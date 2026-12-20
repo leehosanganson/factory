@@ -57,6 +57,7 @@ func runAskAttempt(t *testing.T, runner harness.Runner, threaded bool) remoteWor
 	if threaded {
 		claim.Job.ThreadID = "00000000-0000-4000-8000-000000000005"
 		claim.Job.ThreadPosition = 1
+		claim.Job.Comments = &restjobs.TicketComments{Notes: []restjobs.PromptComment{{Author: "May Chan", Role: "teammate", Body: "keep both"}}}
 	}
 	heartbeat := make(chan remoteHeartbeatResult, 1)
 	heartbeat <- remoteHeartbeatResult{}
@@ -70,7 +71,7 @@ func runAskAttempt(t *testing.T, runner harness.Runner, threaded bool) remoteWor
 func TestRemoteHarnessAsksWhenPromptNonceIsEchoed(t *testing.T) {
 	runner := &askRunner{reply: "Parser is half done.\nFACTORY-ASK-NONCE: Keep the old grammar or switch to the new one?"}
 	finished := runAskAttempt(t, runner, true)
-	if len(runner.prompts) != 1 || !strings.Contains(runner.prompts[0], "refactor the parser\n") || !askNoncePattern.MatchString(runner.prompts[0]) {
+	if len(runner.prompts) != 1 || !strings.HasPrefix(runner.prompts[0], "refactor the parser\n\nTicket comments") || !strings.Contains(runner.prompts[0], ">keep both</comment>\n\nIf you cannot continue") || !askNoncePattern.MatchString(runner.prompts[0]) {
 		t.Fatalf("prompt did not carry the task and an ask instruction: %q", runner.prompts)
 	}
 	if finished.Status != restjobs.StatusSucceeded {

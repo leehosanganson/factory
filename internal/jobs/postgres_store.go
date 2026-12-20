@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -527,6 +528,9 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 					return AttemptClaim{}, err
 				}
 			}
+			if err := claimComments(ctx, tx, &claim.Job, true); err != nil {
+				return AttemptClaim{}, err
+			}
 			if err = tx.Commit(); err != nil {
 				return AttemptClaim{}, postgresClaimContextError(ctx, "commit PostgreSQL remote claim retry")
 			}
@@ -676,6 +680,11 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			return AttemptClaim{}, err
 		}
 	}
+	if !slices.Contains(folders.Notebooks, snap.Request.Repository) {
+		if err := claimComments(ctx, tx, &claim.Job, false); err != nil {
+			return AttemptClaim{}, err
+		}
+	}
 	if err = ctx.Err(); err != nil {
 		return AttemptClaim{}, err
 	}
@@ -752,6 +761,7 @@ func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claim
 
 // FolderEligibility describes the current folder report, not the Worker's fixed capabilities.
 type FolderEligibility struct {
+	Notebooks         []string
 	Names             []string
 	ResearchNotebooks []string
 }

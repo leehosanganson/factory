@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Factory REST Job API",
-    "version": "1.25.0",
+    "version": "1.26.0",
     "description": "Authenticated API for submitting and inspecting bounded Factory jobs and direct-request Threads, with an optional shared-secret HTTP Worker pull API on PostgreSQL-backed Controllers. A successful agent process or PR publication is not an independent correctness verdict. Named submitters can create schedules they own, and named operators can create schedules attributed to their own principal identity and manage schedules across owners. The legacy shared operator credential retains schedule list/get/mutate access but cannot create schedules. A bounded server dispatcher admits due occurrences as standalone Jobs and reports pending and skipped occurrences in schedule responses."
   },
   "paths": {
@@ -1706,6 +1706,25 @@
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "request": { "$ref": "#/components/schemas/RemoteWorkerJobRequest" },
+          "ticket_comments": {
+            "type": "object", "additionalProperties": false, "required": [ "notes", "omitted" ],
+            "description": "Untrusted run context, oldest first. At most 8192 UTF-8 bytes of comment bodies, separate from the task.",
+            "properties": {
+              "omitted": { "type": "integer", "minimum": 0 },
+              "notes": {
+                "type": "array", "maxItems": 20,
+                "items": {
+                  "type": "object", "additionalProperties": false, "required": [ "author", "role", "at", "body" ],
+                  "properties": {
+                    "author": { "type": "string" },
+                    "role": { "type": "string", "enum": [ "submitter", "owner", "teammate" ] },
+                    "at": { "type": "string", "format": "date-time" },
+                    "body": { "type": "string", "maxLength": 4000 }
+                  }
+                }
+              }
+            }
+          },
           "thread_id": { "type": "string", "format": "uuid", "description": "Present for Thread members." },
           "thread_position": { "type": "integer", "minimum": 1, "description": "One-based position within the Thread." }
         }
@@ -1964,13 +1983,20 @@
           "job_id": {
             "type": "string"
           },
+          "delivered_job_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Job that received this comment as prompt context. Unlike job_id, it did not start the Job."
+          },
           "delivery": {
             "type": "string",
+            "description": "A person comment without job_id waits in none or next_run. Claiming a non-notebook Job marks included comments delivered and those outside the context limits omitted.",
             "enum": [
               "none",
               "pending",
               "delivered",
-              "next_run"
+              "next_run",
+              "omitted"
             ]
           },
           "created_at": {
