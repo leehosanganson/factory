@@ -165,11 +165,13 @@ test.describe('on a phone', () => {
     await filters.click();
     const [owner, due, sort, search] = await Promise.all(['Owner', 'Due', 'Sort', 'Search requests'].map(async name =>
       (await page.getByLabel(name, { exact: true }).boundingBox())!));
-    expect(owner.y).toBe(due.y);
-    expect(sort.y).toBe(search.y);
-    expect(sort.y).toBeGreaterThan(owner.y);
-    expect(owner.x).toBeLessThan(due.x);
-    expect([sort.x, search.x]).toEqual([owner.x, due.x]);
+    expect(due.y).toBeGreaterThanOrEqual(owner.y + owner.height);
+    expect(sort.y).toBeGreaterThanOrEqual(due.y + due.height);
+    expect(search.y).toBeGreaterThanOrEqual(sort.y + sort.height);
+    for (const field of [owner, due, sort, search]) {
+      expect(field.height).toBeGreaterThanOrEqual(44);
+      expect(field.x + field.width).toBeCloseTo(owner.x + owner.width, 0);
+    }
     await chooseOption(page.getByLabel('Sort', { exact: true }), 'due');
     await page.getByLabel('Search requests').fill('pricing');
     const active = page.getByRole('button', { name: 'Filter: “pricing”', exact: true });

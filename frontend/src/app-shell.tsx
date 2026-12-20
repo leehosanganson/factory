@@ -46,7 +46,7 @@ function AccountMenu({ current, theme, passwordLogin, signInOff, onSignOut, show
   </div>;
 }
 
-type Command = { name: string; icon: IconName; run: () => void };
+type Command = { navigation?: boolean; name: string; icon: IconName; run: () => void };
 
 function CommandMenu({ commands, close }: { commands: Command[]; close: () => void }) {
   const [query, setQuery] = useState('');
@@ -57,20 +57,23 @@ function CommandMenu({ commands, close }: { commands: Command[]; close: () => vo
     item.run();
   }
   return <Sheet open label="Command menu" className="confirm-layer command-menu" onClose={close}>
-    <input role="combobox" aria-label="Search commands" placeholder="Search commands…" autoComplete="off"
-      aria-expanded="true" aria-controls="commands" aria-activedescendant={matches[index] ? 'command-' + index : undefined}
-      value={query} onChange={event => { setQuery(event.target.value); setIndex(0); }} onKeyDown={event => {
-        if (event.nativeEvent.isComposing || !matches.length) return;
-        if (event.key === 'Enter') run(matches[index]);
-        else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-          event.preventDefault();
-          const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
-          setIndex(next);
-          document.getElementById('command-' + next)?.scrollIntoView({ block: 'nearest' });
-        }
-      }} />
+    <div className="command-search">
+      <Icon name="search" />
+      <input role="combobox" aria-label="Search commands" placeholder="Search commands…" autoComplete="off"
+        aria-expanded="true" aria-controls="commands" aria-activedescendant={matches[index] ? 'command-' + index : undefined}
+        value={query} onChange={event => { setQuery(event.target.value); setIndex(0); }} onKeyDown={event => {
+          if (event.nativeEvent.isComposing || !matches.length) return;
+          if (event.key === 'Enter') run(matches[index]);
+          else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
+            setIndex(next);
+            document.getElementById('command-' + next)?.scrollIntoView({ block: 'nearest' });
+          }
+        }} />
+    </div>
     <div id="commands" role="listbox" aria-label="Commands">
-      {matches.map((item, i) => <div role="option" id={'command-' + i} key={item.name} aria-selected={index === i}
+      {matches.map((item, i) => <div role="option" id={'command-' + i} key={item.name} data-navigation={item.navigation} aria-selected={index === i}
         onMouseMove={() => setIndex(i)} onClick={() => run(item)}>
         <Icon name={item.icon} />{item.name}<Kbd action={item.name} />
       </div>)}
@@ -93,7 +96,7 @@ export function AppShell({ pages, current, theme, passwordLogin, signInOff, onNe
     document.addEventListener('keydown', command);
     return () => document.removeEventListener('keydown', command);
   }, []);
-  const commands: Command[] = pages.map(([icon, name, hash]) => ({ icon, name, run: () => { location.hash = hash ?? icon; } }));
+  const commands: Command[] = pages.map(([icon, name, hash]) => ({ navigation: true, icon, name, run: () => { location.hash = hash ?? icon; } }));
   commands.push({ name: 'New request', icon: 'plus', run: onNewRequest },
     { name: 'Switch theme', icon: 'moon', run: onSwitchTheme },
     { name: 'Keyboard shortcuts', icon: 'keyboard', run: showHelp });

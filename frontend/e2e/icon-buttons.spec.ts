@@ -75,6 +75,20 @@ test('Refresh shows the same hint on hover and keyboard focus', async ({ page })
   await expect(refresh).toHaveAccessibleName('Refresh');
 });
 
+test.describe('touch controls', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('Refresh skips hover hints but keeps keyboard hints', async ({ page }) => {
+    await board(page);
+    const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+    await page.clock.install();
+    await refresh.hover();
+    await page.clock.runFor(500);
+    await expect(refresh.locator('.icon-hint')).toBeHidden();
+    await checkFocusHint(page, refresh, 'Refresh');
+  });
+});
+
 test('Escape closes draft actions and returns focus to More', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await board(page);

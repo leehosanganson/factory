@@ -59,6 +59,7 @@ const icons = {
   menu: 'M4 6h16 M4 12h16 M4 18h16',
   plus: 'M4 12h16 M12 4v16',
   refresh: 'M20 10a8 8 0 1 0-1 6 M20 4v6h-6',
+  search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5',
   filter: 'M3 6h18 M6 12h12 M9 18h6',
   expand: 'M14 4h6v6 M20 4l-7 7 M10 20H4v-6 M4 20l7-7',
   close: 'M5 5l14 14 M5 19L19 5',
@@ -97,7 +98,7 @@ export function Tooltip({ label }: { label: string }) {
       window.addEventListener('scroll', hide, true);
     }
     function hover(event: PointerEvent) {
-      if (event.pointerType === 'mouse') timer = window.setTimeout(show, 400);
+      if (event.pointerType === 'mouse' && matchMedia('(hover: hover) and (pointer: fine)').matches) timer = window.setTimeout(show, 400);
     }
     function focus() {
       clearTimeout(timer);
