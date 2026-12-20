@@ -1,5 +1,6 @@
 import { openBoardFilters } from './navigation.js';
 import { expect, test } from './fixture.js';
+import { chooseProject } from './controls.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -293,7 +294,7 @@ test.describe('menus', () => {
   test('arrow keys move through a menu, and Escape closes it back to its button', async ({ page }) => {
     await signIn(page);
     await page.locator('#new-request').click();
-    await composer(page).getByLabel('Project', { exact: true }).selectOption('fixture');
+    await chooseProject(page, 'fixture');
     await composer(page).getByLabel('Task', { exact: true }).fill('Draft for the menu');
     await composer(page).getByRole('button', { name: 'Save as draft' }).click();
     if (await page.locator('.drafts-tray:not([open])').count()) await page.locator('.drafts-tray summary').click();

@@ -27,6 +27,21 @@ for (const role of ['operator', 'submitter'] as const) {
   });
 }
 
+test('the account popover dismisses outside and opens keyboard help', async ({ page }) => {
+  await signIn(page, 'operator');
+  const trigger = page.getByRole('button', { name: 'Your account' });
+  await trigger.click();
+  await page.getByRole('heading', { name: 'Requests', exact: true }).click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await trigger.click();
+  await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+  const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(help).toContainText('New request C');
+  await expect(help).toContainText('Undo last action Z');
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+});
+
 test('a password teammate has submitter pages and an Account link', async ({ page }) => {
   await signIn(page, 'submitter');
   await page.route('**/ui/session', async route => {
@@ -35,7 +50,9 @@ test('a password teammate has submitter pages and an Account link', async ({ pag
   });
   await reopen(page);
   await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link')).toHaveText(['Requests', 'Inbox', 'Notebooks', 'Goals', 'This week', 'Notifications']);
-  await expect(page.getByRole('link', { name: 'Account' })).toHaveAttribute('href', '#account');
+  await page.getByRole('button', { name: 'Your account' }).click();
+  await expect(page.getByRole('link', { name: 'Account settings' })).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Account settings' })).toHaveAttribute('href', '#account');
 });
 
 test('phone menu restores focus, dismisses on backdrop taps and navigates without overflow', async ({ page }) => {
@@ -49,7 +66,14 @@ test('phone menu restores focus, dismisses on backdrop taps and navigates withou
   await menu.click();
   await expect(drawer.getByRole('link', { name: 'Factory home' })).toBeFocused();
   await expect(page.getByRole('button', { name: 'Menu', exact: true, includeHidden: true })).toHaveAttribute('aria-expanded', 'true');
-  await expect(drawer.getByRole('combobox', { name: 'Theme' })).toBeVisible();
+  const account = drawer.getByRole('button', { name: 'Your account' });
+  await account.click();
+  await expect(drawer.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+  for (const target of [account, drawer.getByRole('button', { name: 'Keyboard shortcuts' }), drawer.getByRole('button', { name: 'Sign out' }), ...await drawer.getByRole('radio').all()]) {
+    expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await page.keyboard.press('Escape');
+  await expect(account).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
   await expect(menu).toBeFocused();

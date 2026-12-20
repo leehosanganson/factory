@@ -1,5 +1,6 @@
 import { openBoardFilters, visitPage } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
+import { openAccount, chooseProject } from './controls.js';
 import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -16,7 +17,7 @@ async function signIn(page: Page, token: string) {
 
 async function addDraft(page: Page, task: string) {
   await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
-  await page.getByLabel('Project', { exact: true }).selectOption('fixture');
+  await chooseProject(page, 'fixture');
   await page.getByLabel('Task', { exact: true }).fill(task);
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
   if (await page.locator('.drafts-tray:not([open])').count()) await page.locator('.drafts-tray summary').click();
@@ -202,6 +203,7 @@ test('drafts admit only from the Working drop zone or Queue, and retry a lost re
   // Unsent drafts survive a reload of this tab.
   await expect(drafts).toContainText(otherTask);
   await addDraft(page, 'Clear this draft at sign-out.');
+  await openAccount(page);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(page, submitterToken);
   await expect(page.locator('#new-request')).toBeVisible();
@@ -287,6 +289,7 @@ test('a replaced account session does not retain the old tab draft', async ({ pa
 
   const otherTab = await context.newPage();
   await otherTab.goto(url);
+  await openAccount(otherTab);
   await otherTab.getByRole('button', { name: 'Sign out' }).click();
   await signIn(otherTab, token);
   await expect(otherTab.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
@@ -294,6 +297,7 @@ test('a replaced account session does not retain the old tab draft', async ({ pa
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible({ timeout: 10_000 });
   // The tab notices the replaced session on focus or its next 5 s check, then clears unsent text and reloads.
   await expect(page.getByText(draftTask)).toHaveCount(0, { timeout: 15_000 });
+  await openAccount(page);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(page, submitterToken);
   await expect(page.locator('#new-request')).toBeVisible();

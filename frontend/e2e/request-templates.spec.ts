@@ -104,6 +104,17 @@ async function mockSessionAgents(page: Page) {
   }
 }
 
+test('the composer fills the task from the saved request listbox', async ({ page }) => {
+  await mockTemplates(page, [hours]);
+  await openWorkbench(page);
+  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByLabel('Project', { exact: true }).click();
+  await page.getByRole('option', { name: 'fixture' }).click();
+  await page.getByLabel('Start from a saved request').click();
+  await page.getByRole('option', { name: hours.name }).click();
+  await expect(page.getByLabel('Task', { exact: true })).toHaveValue(hours.task);
+});
+
 test('starting from a saved request fills the task and agent, and both stay editable', async ({ page }) => {
   const writes = await mockTemplates(page, [hours]);
   const submitted = await mockJobs(page);

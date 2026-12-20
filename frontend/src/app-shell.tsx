@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { InstallApp } from './install-app';
-import { Sheet } from './layer';
+import { Sheet, useLayer, useOutsidePointer } from './layer';
 import { useNarrowScreen } from './phone-fold';
 
 import { Icon, IconButton, type PageIcon } from './icons';
@@ -18,6 +18,45 @@ type Props = {
 };
 
 export const phoneLayout = '(width < 941px)';
+
+function AccountMenu({ current, theme, passwordLogin, signInOff, onSignOut, closeDrawer }: Omit<Props, 'pages' | 'onNewRequest'> & { closeDrawer: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const close = () => setOpen(false);
+  useLayer(panel, open, { close, initialFocus: () => panel.current?.querySelector<HTMLElement>('a, button'), returnFocus: () => trigger.current });
+  useOutsidePointer(wrapper, open, close);
+
+  return <div className="sidebar-footer" ref={wrapper}>
+    <button className="quiet account-trigger" ref={trigger} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <span><Icon name="person" /></span>Your account<Icon name="chevronDown" />
+    </button>
+    {open && <div ref={panel} role="dialog" aria-label="Account menu" className="account-panel"
+      onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) close(); }}>
+      {!signInOff && passwordLogin && <a href="#account" aria-current={current === 'account' ? 'page' : undefined} onClick={() => { close(); closeDrawer(); }}><Icon name="person" />Account settings</a>}
+      <button className="quiet" aria-haspopup="dialog" onClick={() => { close(); setShortcuts(true); }}><Icon name="keyboard" />Keyboard shortcuts</button>
+      <InstallApp place="sidebar" />
+      {theme}
+      {signInOff ? (
+        <span className="sign-in-off" title="Factory can be opened only from this computer, so it does not ask for a password.">Sign-in is off on this computer</span>
+      ) : <button className="quiet" onClick={onSignOut}><Icon name="signOut" />Sign out</button>}
+    </div>}
+    {shortcuts && <Sheet open className="confirm-layer shortcuts" labelledBy="shortcut-title" onClose={() => setShortcuts(false)} returnFocus={() => trigger.current}>
+      <h2 id="shortcut-title">Keyboard shortcuts</h2>
+      <p>New request <kbd>C</kbd></p>
+      <p>Undo last action <kbd>Z</kbd></p>
+      <p>Close a panel <kbd>Esc</kbd></p>
+      <h3>Notebook editor</h3>
+      <p>Save <kbd>Ctrl / ⌘ S</kbd></p>
+      <p>Bold <kbd>Ctrl / ⌘ B</kbd></p>
+      <p>Italic <kbd>Ctrl / ⌘ I</kbd></p>
+      <p>Instruct in a live session <kbd>Ctrl / ⌘ Shift Enter</kbd></p>
+      <button className="secondary" onClick={() => setShortcuts(false)}>Close</button>
+    </Sheet>}
+  </div>;
+}
 
 export function AppShell({ pages, current, theme, passwordLogin, signInOff, onNewRequest, onSignOut }: Props) {
   const phone = useNarrowScreen(phoneLayout);
@@ -41,14 +80,7 @@ export function AppShell({ pages, current, theme, passwordLogin, signInOff, onNe
           </a>
         ))}
       </nav>
-      <div className="sidebar-footer">
-        <InstallApp place="sidebar" />
-        {!signInOff && passwordLogin && <a href="#account" aria-current={current === 'account' ? 'page' : undefined} onClick={close}>Account</a>}
-        <label>Theme {theme}</label>
-        {signInOff ? (
-          <span className="sign-in-off" title="Factory can be opened only from this computer, so it does not ask for a password.">Sign-in is off on this computer</span>
-        ) : <button className="quiet" onClick={onSignOut}>Sign out</button>}
-      </div>
+      <AccountMenu {...{ current, theme, passwordLogin, signInOff, onSignOut }} closeDrawer={close} />
     </aside>
   );
   if (!phone) return sidebar;

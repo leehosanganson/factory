@@ -95,7 +95,7 @@ export function useFormProject(anchor: RefObject<HTMLElement | null>): string {
 // StartFromTemplate is a select placed inside a request form. It shows only when the
 // form's project has saved requests. Picking one fills the task and, when the template
 // names an agent the form offers, the agent. The person can still edit both before queueing.
-export function StartFromTemplate({ id }: { id: string }) {
+export function StartFromTemplate({ id, listbox }: { id: string; listbox?: boolean }) {
   const { templates } = useRequestTemplates();
   const anchor = useRef<HTMLDivElement | null>(null);
   const project = useFormProject(anchor);
@@ -120,7 +120,7 @@ export function StartFromTemplate({ id }: { id: string }) {
   return <div className="template-start" ref={anchor}>
     {choices.length > 0 && <>
       <label htmlFor={id}>Start from a saved request</label>
-      <Select id={id} value="" onChange={(event) => {
+      <Select listboxLabel={listbox ? 'Start from a saved request' : undefined} id={id} value="" onChange={(event) => {
         const picked = choices.find((template) => template.id === event.currentTarget.value);
         if (picked) fill(picked);
       }}>

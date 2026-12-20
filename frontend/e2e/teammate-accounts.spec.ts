@@ -1,5 +1,6 @@
 import { visitSettings } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
+import { openAccount } from './controls.js';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -24,6 +25,7 @@ async function signIn(page: Page, url: string, username: string, password: strin
 
 async function signInOperator(page: Page, url: string, operatorPassword: string) {
   await signIn(page, url, 'operator', operatorPassword);
+  await openAccount(page);
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
 }
 
@@ -76,11 +78,13 @@ test('an operator adds a teammate, passes the starting password on once, and the
   await openTeammates(page);
   await expect(page.getByText(starting)).toHaveCount(0);
 
+  await openAccount(page);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   const chosen = 'riley likes the quiet hour 2026';
   await signIn(page, url, 'riley', starting);
   await chooseOwnPassword(page, starting, chosen);
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await openAccount(page);
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
 
   await page.goto(`${url}/#harness`);
@@ -127,6 +131,7 @@ test('an operator resets a password, and removing a teammate ends their access',
   await expect(teammateCard(page).getByText('Sam Ortiz was removed. Their requests keep their name.')).toBeFocused();
   await expect(teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByText('Removed')).toBeVisible();
 
+  await openAccount(page);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await signIn(page, url, 'sam', reset);
   await expect(page.locator('[data-message="error"]')).toContainText('Username or password was not accepted.');
@@ -139,6 +144,7 @@ test('a teammate who must choose a password sees only that screen until it is do
   await openTeammates(page);
   const starting = await addTeammate(page, 'Jo Park', 'jo-park');
   await issuedPanel(page).getByRole('button', { name: 'Done, I have passed it on', exact: true }).click();
+  await openAccount(page);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
 
   await signIn(page, url, 'jo-park', starting);

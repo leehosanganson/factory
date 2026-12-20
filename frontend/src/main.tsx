@@ -1,4 +1,3 @@
-import { Select } from './select';
 import { changeRequest, ChangeRequestContext, useChangeRequest } from './change-request';
 import { Icon, IconButton, IconLink } from './icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -195,11 +194,19 @@ function ThemeSwitch() {
   }
 
   return (
-    <Select className="theme" aria-label="Theme" title="Theme" defaultValue={document.documentElement.dataset.theme ?? 'system'} onChange={event => choose(event.currentTarget.value)}>
-      <option value="system">System</option>
-      <option value="light">Light</option>
-      <option value="dark">Dark</option>
-    </Select>
+    <div className="theme" role="radiogroup" aria-label="Theme">
+      Theme
+      <div className="theme-options">
+        {([['Light', 'sun'], ['Dark', 'moon'], ['System', 'monitor']] as const).map(([label, icon]) => (
+          <label key={icon} title={label}>
+            <input type="radio" name="theme" aria-label={label} value={label.toLowerCase()}
+              defaultChecked={(document.documentElement.dataset.theme ?? 'system') === label.toLowerCase()}
+              onChange={event => choose(event.currentTarget.value)} />
+            <Icon name={icon} />
+          </label>
+        ))}
+      </div>
+    </div>
   );
 }
 

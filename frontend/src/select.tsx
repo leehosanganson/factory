@@ -1,9 +1,98 @@
-import type { ComponentPropsWithRef } from 'react';
+import { Children, isValidElement, useRef, useState, type ComponentPropsWithRef, type KeyboardEvent } from 'react';
+import { phoneLayout } from './app-shell';
 import { Icon } from './icons';
+import { Sheet, useLayer, useOutsidePointer } from './layer';
+import { useNarrowScreen } from './phone-fold';
 
-export function Select(props: ComponentPropsWithRef<'select'>) {
+type Props = ComponentPropsWithRef<'select'> & { listboxLabel?: string };
+
+export function Select({ listboxLabel, ...props }: Props) {
+  if (listboxLabel) return <Listbox {...props} label={listboxLabel} />;
   return <span className="select-field">
     <select {...props} />
     <Icon name="chevronDown" />
   </span>;
+}
+
+// The listbox takes flat, text-only options. Keep the native field for form data,
+// required validation and the form's existing change listeners.
+function Listbox({ label, id, ...props }: Props & { label: string }) {
+  const phone = useNarrowScreen(phoneLayout);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const field = useRef<HTMLSelectElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const search = useRef({ prefix: '', time: 0 });
+  const [open, setOpen] = useState(false);
+  const [above, setAbove] = useState(false);
+  const options = Children.toArray(props.children).flatMap(child =>
+    isValidElement<ComponentPropsWithRef<'option'>>(child) ? [child.props] : []);
+  const selected = options.find(option => option.value === props.value) ?? options[0];
+  const choices = options.filter(option => !option.disabled);
+  const close = () => setOpen(false);
+  const active = () => list.current?.querySelector<HTMLElement>('[aria-selected="true"]') ?? list.current?.querySelector<HTMLElement>('[role="option"]');
+  const restore = () => trigger.current;
+  useLayer(list, open && !phone, { close, initialFocus: active, returnFocus: restore });
+  useOutsidePointer(wrapper, open && !phone, close);
+
+  function show() {
+    const button = trigger.current!;
+    const bounds = button.getBoundingClientRect();
+    const dialog = button.closest('dialog')?.getBoundingClientRect();
+    setAbove(bounds.top - (dialog?.top ?? 0) > (dialog?.bottom ?? window.innerHeight) - bounds.bottom);
+    search.current.prefix = '';
+    setOpen(true);
+  }
+
+  function pick(index: number) {
+    if (!choices[index]) return;
+    const select = field.current!;
+    select.value = String(choices[index].value);
+    close();
+    trigger.current?.focus({ preventScroll: true });
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function move(event: KeyboardEvent) {
+    const items = Array.from(list.current!.querySelectorAll<HTMLElement>('[role="option"]'));
+    const index = items.indexOf(document.activeElement as HTMLElement);
+    let next: number;
+    if (event.key === 'ArrowDown') next = Math.min(index + 1, items.length - 1);
+    else if (event.key === 'ArrowUp') next = Math.max(index - 1, 0);
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = items.length - 1;
+    else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      pick(index);
+      return;
+    } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const prefix = (event.timeStamp - search.current.time < 600 ? search.current.prefix : '') + event.key.toLowerCase();
+      search.current = { prefix, time: event.timeStamp };
+      next = items.findIndex(item => item.textContent?.toLowerCase().startsWith(prefix));
+    } else return;
+    event.preventDefault();
+    items[next]?.focus();
+  }
+
+  const rows = <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} className="assignee-menu select-list" onKeyDown={move}
+    onBlur={event => { if (!phone && !event.currentTarget.contains(event.relatedTarget)) close(); }}>
+    {choices.map((option, index) => <div role="option" key={String(option.value)} className="assignee-option" tabIndex={-1}
+      aria-selected={option === selected} onFocus={event => event.currentTarget.scrollIntoView({ block: 'nearest' })} onClick={() => pick(index)}>
+      <span className="assignee-option-name">{option.children}</span>{option === selected && <Icon name="check" />}
+    </div>)}
+  </div>;
+  return <div ref={wrapper} className={`select-picker${above ? ' above' : ''}`}>
+    <select {...props} ref={field} hidden onInvalid={event => { event.preventDefault(); trigger.current?.focus(); show(); }} />
+    <button type="button" className="secondary select-trigger" ref={trigger} id={id} disabled={props.disabled || !choices.length}
+      aria-haspopup={phone ? 'dialog' : 'listbox'} aria-expanded={open} aria-controls={open ? `${id}-list` : undefined}
+      aria-describedby={`${id}-value`} onMouseDown={event => { if (open) event.preventDefault(); }} onClick={open ? close : show} onKeyDown={event => {
+        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); show(); }
+      }}>
+      <span className="assignee-option-name" id={`${id}-value`}>{selected?.children}</span><Icon name="chevronDown" />
+    </button>
+    {open && !phone && rows}
+    {open && phone && <Sheet open className="assignee-sheet" label={label} onClose={close} initialFocus={active} returnFocus={restore}>
+      <h2>{label}</h2>{rows}
+    </Sheet>}
+  </div>;
 }
