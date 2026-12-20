@@ -4,6 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,7 +12,19 @@ const token = 'test_factory_invitation'.padEnd(43, '0');
 
 async function fixture(cookie) {
   const server = createServer((req, res) => {
-    if (req.url === '/ui/invite') {
+    if (req.url === '/ui/api/v1/notifications?limit=100') {
+      server.polls++;
+      const notifications = [{ id: 1, thread_id: 'old', status: 'done' }];
+      if (server.polls > 1) notifications.unshift({ id: 2, thread_id: 't-42', status: 'needs_answer' });
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ notifications }));
+      server.emit('poll', req.headers.cookie);
+    } else if (req.url === '/ui/' && server.polls) {
+      res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html>
+        <script>if (location.hash === '#request/t-42') fetch('/opened')</script>`);
+    } else if (req.url === '/opened') {
+      res.end();
+      server.emit('opened', req.headers.cookie);
+    } else if (req.url === '/ui/invite') {
       server.invites++;
       res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html>
         <script>fetch(location.hash === '#' + 'test_factory_invitation'.padEnd(43, '0') ? '/accepted' : '/missing')</script>`);
@@ -39,6 +52,7 @@ async function fixture(cookie) {
     }
   });
   server.invites = 0;
+  server.polls = 0;
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   server.origin = `http://127.0.0.1:${server.address().port}`;
@@ -96,6 +110,38 @@ async function invitations(a, b) {
   }
 }
 
+async function notifications(server) {
+  const wm = spawn('openbox', ['--sm-disable'], { stdio: 'inherit' });
+  const conf = join(home, 'dunstrc');
+  writeFileSync(conf, '[global]\nforce_xwayland = true\n');
+  const daemon = spawn('dunst', ['-config', conf], { stdio: 'inherit' });
+  const visible = ['search', '--onlyvisible', '--name', 'development, unencrypted'];
+  const app = start();
+  const exit = once(app, 'exit');
+  const signal = AbortSignal.timeout(30000);
+  try {
+    const [cookie] = await Promise.race([once(server, 'poll', { signal }), exit]);
+    assert.equal(cookie, 'session=a');
+    execFileSync('wmctrl', ['-c', 'development, unencrypted']);
+    await once(server, 'poll', { signal });
+    assert.throws(() => execFileSync('xdotool', visible));
+    const count = () => Number(execFileSync('dunstctl', ['count', 'displayed']));
+    assert.equal(count(), 0, 'Old inbox entries should not trigger alerts');
+    while (!count()) await delay(200, undefined, { signal });
+    assert.equal(count(), 1);
+    if (process.env.NOTIFICATION_SHOT) execFileSync('import', ['-window', 'root', process.env.NOTIFICATION_SHOT]);
+    const opened = once(server, 'opened', { signal });
+    execFileSync('dunstctl', ['action']);
+    assert.deepEqual(await Promise.race([opened, exit]), ['session=a']);
+    execFileSync('xdotool', visible);
+  } finally {
+    app.kill();
+    daemon.kill();
+    wm.kill();
+    await exit;
+  }
+}
+
 async function launch(server, expected, cookie) {
   const app = start();
   const exit = once(app, 'exit');
@@ -133,8 +179,16 @@ try {
   assert.equal(a.failNext, false);
   console.log('Server A kept its own cookie after restart and recovered from a later HTTP 503');
   await invitations(a, b);
-  checkStorage();
   console.log('Cold and warm invitations waited for confirmation and opened in their own profiles');
+  assert.equal(a.polls + b.polls, 0);
+  if (process.env.TEST_NOTIFICATIONS) {
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    saved[0].notifications = true;
+    writeFileSync(file, JSON.stringify(saved));
+    await notifications(a);
+    console.log('Hidden dashboard delivered a native alert and its action opened the right request');
+  }
+  checkStorage();
 } finally {
   a.close();
   b.close();

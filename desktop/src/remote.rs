@@ -14,7 +14,28 @@ thread_local! {
     static VIEW: RefCell<Option<WebView>> = const { RefCell::new(None) };
 }
 
-pub fn clear() {
+pub fn on_board() -> bool {
+    VIEW.with_borrow(|view| {
+        view.as_ref()
+            .and_then(|v| v.url().ok())
+            .and_then(|raw| Url::parse(&raw).ok())
+            .is_some_and(|url| {
+                matches!(url.path(), "/" | "/ui" | "/ui/")
+                    && matches!(url.fragment(), None | Some("" | "workbench"))
+            })
+    })
+}
+
+pub fn open_alert(link: &str) {
+    VIEW.with_borrow(|view| {
+        if let Some(view) = view {
+            let _ = view.load_url(link);
+        }
+    });
+}
+
+pub fn clear(window: &Window) {
+    crate::alerts::select(window, None, false);
     GENERATION.set(GENERATION.get() + 1);
     READY.set(false);
     VIEW.take();
@@ -30,8 +51,13 @@ enum Load {
     Failed,
 }
 
-pub fn load(window: Window, server: Url, token: Option<String>) {
-    clear();
+pub fn load(window: Window, server: Url, token: Option<String>, notifications: bool) {
+    clear(&window);
+    crate::alerts::select(
+        &window,
+        Some(server.origin().ascii_serialization()),
+        notifications,
+    );
     let generation = GENERATION.get();
     let (tx, rx) = mpsc::channel();
     if build(&window, server, token, tx.clone(), generation).is_err() {
@@ -47,12 +73,25 @@ fn monitor(window: Window, generation: u64, events: Receiver<Load>) {
             Some(time) => {
                 events.recv_timeout(Duration::from_secs(20).saturating_sub(time.elapsed()))
             }
-            None => events.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            None => events.recv_timeout(Duration::from_secs(3)),
         };
         let success = match event {
             Err(RecvTimeoutError::Disconnected) => return,
             Ok(Load::Started) => {
                 started.get_or_insert_with(Instant::now);
+                continue;
+            }
+            Err(RecvTimeoutError::Timeout) if started.is_none() => {
+                let dashboard = window.clone();
+                let _ = window.run_on_main_thread(move || {
+                    if generation == GENERATION.get() && ready() {
+                        VIEW.with_borrow(|view| {
+                            if let Some(view) = view {
+                                crate::alerts::poll(&dashboard, view);
+                            }
+                        });
+                    }
+                });
                 continue;
             }
             Ok(Load::Finished) => true,
@@ -73,7 +112,7 @@ fn monitor(window: Window, generation: u64, events: Receiver<Load>) {
                     crate::show(&dashboard);
                 }
             } else {
-                clear();
+                clear(&dashboard);
                 let _ = form.eval("offline()");
                 if dashboard.is_visible().unwrap_or(false) {
                     let _ = dashboard.hide();
@@ -141,6 +180,7 @@ fn build(
     // Direct Wry: no Tauri scripts, protocol handlers or IPC bridge.
     let builder = builder
         .with_devtools(false)
+        .with_background_throttling(wry::BackgroundThrottlingPolicy::Disabled)
         .with_permission_handler(|_| PermissionResponse::Deny)
         .with_download_started_handler(|_, _| false)
         .with_navigation_handler(move |raw| {

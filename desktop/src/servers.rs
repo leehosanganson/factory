@@ -12,6 +12,8 @@ pub struct Server {
     pub origin: String,
     pub name: String,
     last_used: u64,
+    #[serde(default)]
+    pub notifications: bool,
 }
 
 fn timestamp() -> u64 {
@@ -90,10 +92,21 @@ impl Servers {
                 origin,
                 name: url.host_str().unwrap().into(),
                 last_used: 0,
+                notifications: false,
             },
         };
         entry.last_used = timestamp();
         self.entries.insert(0, entry);
+        self.save()
+    }
+
+    pub fn set_notifications(&mut self, origin: &str, enabled: bool) -> io::Result<()> {
+        let entry = self
+            .entries
+            .iter_mut()
+            .find(|s| s.origin == origin)
+            .ok_or(io::ErrorKind::NotFound)?;
+        entry.notifications = enabled;
         self.save()
     }
 
@@ -144,6 +157,28 @@ mod tests {
         assert_eq!(entries[0].name, "host");
         assert!(entries[0].last_used > 0);
         assert_eq!(entries[1].origin, "https://host:8443");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn notifications_require_opt_in_for_each_origin() {
+        let dir = fixture();
+        let origin = "https://host";
+        fs::write(
+            dir.join("servers.json"),
+            r#"[{"origin":"https://host","name":"host","last_used":1}]"#,
+        )
+        .unwrap();
+        let mut servers = Servers::open(dir.clone()).unwrap();
+        assert!(!servers.entries[0].notifications);
+        servers.set_notifications(origin, true).unwrap();
+        servers.remember("host:8443").unwrap();
+        servers.remember(origin).unwrap();
+        let mut saved = Servers::open(dir.clone()).unwrap();
+        assert!(saved.entries[0].notifications);
+        assert!(!saved.entries[1].notifications);
+        saved.set_notifications(origin, false).unwrap();
+        assert!(!Servers::open(dir.clone()).unwrap().entries[0].notifications);
         fs::remove_dir_all(dir).unwrap();
     }
 
