@@ -83,20 +83,22 @@ async function invitations(a, b) {
   const args = server => [`factory://invite?server=${encodeURIComponent(server.origin)}#${token}`];
   const app = start(args(b));
   const exit = once(app, 'exit');
-  const signal = AbortSignal.timeout(30000);
+  const signal = AbortSignal.timeout(60000);
+  const focus = () => execFileSync('xdotool', ['search', '--sync', '--onlyvisible', '--name', '^Factory Desktop$', 'windowfocus', 'sleep', '1'], { timeout: 10000 });
+  async function deliver(server) {
+    const second = start(args(server));
+    try {
+      const [code] = await once(second, 'exit', { signal });
+      assert.equal(code, 0);
+    } finally {
+      second.kill();
+    }
+  }
   try {
     for (const server of [b, a]) {
-      if (server === a) {
-        const second = start(args(a));
-        try {
-          const [code] = await once(second, 'exit', { signal });
-          assert.equal(code, 0);
-        } finally {
-          second.kill();
-        }
-      }
+      if (server === a) await deliver(a);
       const result = once(server, 'invite', { signal });
-      execFileSync('xdotool', ['search', '--sync', '--onlyvisible', '--name', '^Factory Desktop$', 'windowfocus', 'sleep', '1'], { timeout: 10000 });
+      focus();
       assert.equal(server.invites, 0);
       execFileSync('xdotool', ['key', 'Tab', 'Return']);
       const [path, cookie] = await Promise.race([result, exit]);
@@ -104,6 +106,20 @@ async function invitations(a, b) {
       assert.equal(cookie, server === a ? 'session=a' : 'session=b');
       assert.equal(JSON.parse(readFileSync(join(config, 'servers.json'), 'utf8'))[0].origin, server.origin);
     }
+    // Open a confirmation just as a warm link replaces it. Either the first link
+    // opens or it is stale; the newer confirmation must follow, not an error.
+    await deliver(b);
+    focus();
+    const result = once(a, 'invite', { signal });
+    await deliver(a);
+    execFileSync('xdotool', ['key', 'Tab', 'Return']);
+    if (!await Promise.race([result.then(() => true), delay(3000, false)])) {
+      focus();
+      execFileSync('xdotool', ['key', 'Tab', 'Return']);
+    }
+    const [path, cookie] = await Promise.race([result, exit]);
+    assert.equal(path, '/accepted');
+    assert.equal(cookie, 'session=a');
   } finally {
     app.kill();
     await exit;
@@ -190,7 +206,7 @@ try {
   assert.equal(a.failNext, false);
   console.log('Server A kept its own cookie after restart and recovered from a later HTTP 503');
   await invitations(a, b);
-  console.log('Cold and warm invitations waited for confirmation and opened in their own profiles');
+  console.log('Cold, warm and racing invitations waited for confirmation and opened in their own profiles');
   assert.equal(a.polls + b.polls, 0);
   if (process.env.TEST_NOTIFICATIONS) {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
