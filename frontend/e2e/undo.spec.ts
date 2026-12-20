@@ -295,6 +295,8 @@ test('on a desktop board scrolled down, a change made beside the board does not 
   await page.clock.install();
   await signIn(page);
   await card(page, 'undo-plain').locator('.thread-select').click();
+  // Opening the review scrolls the selected card into view. Measure only the later owner change.
+  await expect(page.locator('[data-current-thread="undo-plain"]')).toBeFocused();
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   const inbox = page.getByRole('heading', { name: 'Inbox', exact: true });

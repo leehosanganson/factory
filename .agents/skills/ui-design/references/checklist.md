@@ -21,8 +21,8 @@ Check each item on screenshots at 390px and 1280px, in light and dark. A "no" is
 ## Icons, colour, size
 
 11. Does every icon-only control use `IconButton` or `IconLink` with a clear `label`, and is it a secondary action (not the one primary action or one that cannot be undone)?
-12. Does every status (lane, chip, card) lead with its status icon and colour, and does only the item that needs the person get a tinted card?
-13. Is blue used only for the primary action, links, focus, selection, and live work, and are agents shown as avatars with a live ring when working?
+12. Does every status (lane, chip, card) lead with its status icon and colour, and do all cards stay neutral, with status colour only in the chip and icon?
+13. Is indigo used only for the primary action, links, focus, selection, and live work, and are agents shown as avatars with a live ring when working?
 14. Are green, amber, and red used only for status?
 15. Do all colours come from `style.css` tokens, does every coloured state also have an icon and a text or `aria-label`, and is text contrast at least 4.5:1 in both themes?
 16. Does spacing use the `--space-*` scale, with more space between groups than within them, and does reading text stay within about 70 characters per line?
@@ -31,7 +31,7 @@ Check each item on screenshots at 390px and 1280px, in light and dark. A "no" is
 ## Pattern
 
 18. Are cards compact: a title, then one row of chips and avatars, with no sentence on the card?
-19. Are agents and people shown as round avatars (initials for people), never a bare letter in a box?
+19. Are agents shown as rounded squares and people as circles with initials, never a bare letter in a box?
 20. Are counts (checks, files, lines changed) shown as short iconed or coloured chips?
 
 ## Phone
@@ -39,4 +39,4 @@ Check each item on screenshots at 390px and 1280px, in light and dark. A "no" is
 21. Is there no horizontal page scroll at 390px, and does wide content scroll in its own box with a cue?
 22. On long screens, is the main action reachable without scrolling (sticky bar inside the safe area)?
 23. Does motion respect reduced-motion settings?
-24. Does the phone layout have the bottom bar (icon navigation plus one New action), and on review screens a sticky bar with an icon-only Send back next to the labelled primary?
+24. Does the phone layout have a top bar with a menu, page name and New action, and on review screens a labelled Send back button when available?

@@ -1,3 +1,4 @@
+import { Select } from './select';
 import { IconButton, IconLink } from './icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -226,9 +227,9 @@ function NewNotebook({ csrf, cancel }: { csrf: string; cancel: () => void }) {
       <label htmlFor="notebook-title">Notebook title</label>
       <input id="notebook-title" value={title} maxLength={80} required aria-describedby={hint} onChange={(event) => setTitle(event.target.value)} />
       <label htmlFor="notebook-template">Start from</label>
-      <select id="notebook-template" value={template} onChange={(event) => setTemplate(event.target.value)}>
+      <Select id="notebook-template" value={template} onChange={(event) => setTemplate(event.target.value)}>
         {notebookTemplates.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-      </select>
+      </Select>
       {error && <p data-message="error" className="notebook-error">{error}</p>}
       <div className="actions">
         <button type="submit" disabled={busy || needsTitle} aria-describedby={hint}>{busy ? 'Creating…' : 'Create notebook'}</button>

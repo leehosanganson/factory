@@ -1,3 +1,4 @@
+import { Select } from './select';
 import { ThreadCard, threadLabel, threadLane, type BoardLane, type SelectCard, type Thread } from './thread-card';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -402,9 +403,9 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     {intro}
     <section id="board-filters" className="board-filters" aria-label="Filter and sort" hidden={!filtersOpen}>
       <div className="board-filter-fields">
-        <span className="board-owner"><label htmlFor="board-owner-filter">Owner</label><select id="board-owner-filter" value={ownerFilter} onChange={(event) => setOwnerFilter(event.currentTarget.value)}><option value="any">Anyone</option><option value="me">Me</option><option value="none">No owner</option>{people.map((person) => <option key={person.id} value={`id:${person.id}`}>{person.name || person.id}</option>)}</select></span>
-        <span className="board-owner"><label htmlFor="board-due-filter">Due</label><select id="board-due-filter" value={dueFilter} onChange={(event) => setDueFilter(event.currentTarget.value as DueFilter)}><option value="any">Any due date</option><option value="overdue">{dueWords.overdue}</option><option value="week">{dueWords.week}</option><option value="none">{dueWords.none}</option></select></span>
-        <span className="board-owner"><label htmlFor="board-sort">Sort</label><select id="board-sort" value={sortOrder} onChange={(event) => setSortOrder(event.currentTarget.value as 'newest' | 'due')}><option value="newest">Newest first</option><option value="due">Due date, soonest first</option></select></span>
+        <span className="board-owner"><label htmlFor="board-owner-filter">Owner</label><Select id="board-owner-filter" value={ownerFilter} onChange={(event) => setOwnerFilter(event.currentTarget.value)}><option value="any">Anyone</option><option value="me">Me</option><option value="none">No owner</option>{people.map((person) => <option key={person.id} value={`id:${person.id}`}>{person.name || person.id}</option>)}</Select></span>
+        <span className="board-owner"><label htmlFor="board-due-filter">Due</label><Select id="board-due-filter" value={dueFilter} onChange={(event) => setDueFilter(event.currentTarget.value as DueFilter)}><option value="any">Any due date</option><option value="overdue">{dueWords.overdue}</option><option value="week">{dueWords.week}</option><option value="none">{dueWords.none}</option></Select></span>
+        <span className="board-owner"><label htmlFor="board-sort">Sort</label><Select id="board-sort" value={sortOrder} onChange={(event) => setSortOrder(event.currentTarget.value as 'newest' | 'due')}><option value="newest">Newest first</option><option value="due">Due date, soonest first</option></Select></span>
         <label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label>
       </div>
     </section>

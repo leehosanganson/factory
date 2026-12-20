@@ -34,7 +34,7 @@ const icons = {
   previous: 'M15 5l-7 7 7 7',
   next: 'M9 5l7 7-7 7',
   chevronDown: 'M6 9l6 6 6-6',
-  more: 'M5 12h.5 M12 12h.5 M19 12h.5',
+  more: 'M4 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0 M11 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0 M18 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0',
   download: 'M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5',
   repeat: 'M3 11V8a2 2 0 0 1 2-2h15l-3-3 M20 6l-3 3 M21 13v3a2 2 0 0 1-2 2H4l3 3 M4 18l3-3',
   checkCircle: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M8 12l3 3 5-6',
@@ -59,7 +59,7 @@ const icons = {
 };
 
 export function Icon({ name }: { name: keyof typeof icons }) {
-  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]} /></svg>;
+  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]} /></svg>;
 }
 
 export type IconName = keyof typeof icons;

@@ -1,3 +1,4 @@
+import { Select } from './select';
 import { createContext, useContext, type ChangeEvent } from 'react';
 
 // FolderProjectsContext lists the project names that come from the projects folder,
@@ -29,8 +30,8 @@ export function RepositoryField({ id, label, repositories, value, defaultValue, 
     return <><label htmlFor={id}>{label}</label><input id={id} name="repository" disabled={disabled} maxLength={64} required autoComplete="off" value={value} defaultValue={defaultValue} onChange={change} aria-describedby={`${id}-help`}/><p id={`${id}-help`} className="muted">The folder of code Factory works on.</p></>;
   }
   const options = value && !repositories.includes(value) ? [value, ...repositories] : defaultValue && !repositories.includes(defaultValue) ? [defaultValue, ...repositories] : repositories;
-  return <><label htmlFor={id}>{label}</label><select id={id} name="repository" disabled={disabled} required value={value} defaultValue={value === undefined ? defaultValue || only || '' : undefined} onChange={change}>
+  return <><label htmlFor={id}>{label}</label><Select id={id} name="repository" disabled={disabled} required value={value} defaultValue={value === undefined ? defaultValue || only || '' : undefined} onChange={change}>
     {!only && <option value="" disabled>Choose a project</option>}
     {options.map((name) => <option key={name} value={name}>{repositoryLabel(name, folders)}</option>)}
-  </select></>;
+  </Select></>;
 }

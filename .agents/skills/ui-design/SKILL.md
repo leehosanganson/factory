@@ -13,7 +13,7 @@ license: MIT
 
 Factory's dashboard should feel like a calm, Linear-like workspace where people assign work to agents and approve the results. The most common failure is too much: too many words, too many sections, too many equal-weight buttons. Each rule below removes something. When in doubt, remove.
 
-**House style: icons and colour.** On 2026-12-18 the product owner compared three styles side by side (quiet words, icons and colour, big and bold) and chose icons and colour as "the obvious choice". Meaning is carried by icons, status colour, and avatars first; words label only what a picture cannot. Section 3a describes the pattern.
+**House style: icons and colour.** Read [Factory taste](../../../docs/ux/taste.md) first for the chosen compact density, type, indigo palette, hairlines and radii. On 2026-12-18 the product owner compared three styles side by side (quiet words, icons and colour, big and bold) and chose icons and colour as "the obvious choice". Meaning is carried by icons, status colour, and avatars first; words label only what a picture cannot. Section 3a describes the pattern.
 
 Use [the review checklist](references/checklist.md) before you finish any screen change. Sources and the reasoning behind each rule are in [sources](references/sources.md).
 
@@ -21,7 +21,7 @@ Use [the review checklist](references/checklist.md) before you finish any screen
 
 - Name the single job of the screen in one short sentence before you design it (for example "approve or send back this result"). Everything on the first phone screen must serve that job.
 - One primary action per view. It is the only filled `--action` button. Every other action is secondary (outline or quiet) or lives behind More (`more` icon) or Filter.
-- De-emphasise rather than emphasise. Make secondary text `--muted`, smaller, or remove it. Do not add boxes, borders, or bold to make something stand out; take weight away from its neighbours instead. The one exception is the status tint in section 3a for the item that needs the person.
+- De-emphasise rather than emphasise. Make secondary text `--muted`, smaller, or remove it. Do not add boxes, borders, or bold to make something stand out; take weight away from its neighbours instead. Status colour lives in the chip and icon, never in a tinted card.
 - Borders, dividers, numbers, and labels must carry information. If removing one loses nothing, remove it.
 - Hide what is empty. An empty section, heading, or list does not render; show one empty state only for the screen's main list.
 - At most two levels of disclosure (screen, then one panel or `<details>`). Put rare options behind one clearly named link, not scattered toggles.
@@ -49,7 +49,7 @@ These budgets are Factory's own rules, not industry numbers. Exceed one only wit
 
 ## 3. Icons
 
-- Use the shared set in `frontend/src/icons.tsx` (`Icon`, `IconButton`, `IconLink`). Add new glyphs there in the same 24-unit viewBox, 1.7 stroke style. No emoji, no second icon library.
+- Use the shared set in `frontend/src/icons.tsx` (`Icon`, `IconButton`, `IconLink`). Add new glyphs there in the same 24-unit viewBox, 1.6 stroke style at 16px. No emoji, no second icon library.
 - Reach for an icon first. If a familiar glyph can say it, show the glyph and drop the word; keep the word in the `label` (tooltip and `aria-label`).
 - Icon only: secondary actions (close, back, more, refresh, filter, copy, download, expand, edit, delete of one item in a list that can be undone or confirmed, Send back in a sticky bar next to a labelled primary; add a glyph such as search to the set before using it). `IconButton` gives the `aria-label` and tooltip from `label`; the label is the text the button would otherwise show.
 - Icon plus a short word: the one primary action (Assign, Answer, Open PR #12 to approve) and actions that cannot be undone (Stop a running request, Discard a result, Delete a notebook).
@@ -58,41 +58,42 @@ These budgets are Factory's own rules, not industry numbers. Exceed one only wit
 
 ## 3a. The icons-and-colour pattern
 
-These are the parts of the chosen style; reuse them instead of inventing new ones. On 2026-12-18 `icons.tsx` already has `checkCircle`, `check`, `reply`, `assign`, `plus`, `filter`, and `server`. The speech bubble, partial ring, eye, cross in circle, clock, shield, folder, and person glyphs still need to be added to it, in the same style, by the first change that uses them.
+Use the shared glyphs in `frontend/src/icons.tsx` for these states and actions. Check that file before adding a glyph.
 
 | State | Icon | Colour | Example |
 |---|---|---|---|
-| Needs you (agent asked, needs approval) | speech bubble (`bubble`) | `--warn` on `--warn-tint`; the whole card is tinted | Card tinted amber with an Answer action and `next` icon |
+| Todo | empty circle (`todo`) | `--muted` on `--sunk` | Lane heading icon |
+| Needs you (agent asked, needs approval) | speech bubble (`bubble`) | `--warn` on `--warn-tint` in the chip; the card stays neutral | Neutral card with an amber chip, an Answer action and `next` icon |
 | Working | partial ring (`progress`) | `--accent` on `--accent-tint` | Lane heading icon; the agent avatar gets a live ring |
 | Queued | clock (`clock`) | `--muted` on `--sunk` | Card chip while the request waits for a helper |
 | Ready to review | eye (`eye`) | `--accent` on `--accent-tint` | Lane heading icon |
 | Done | check in circle (`checkCircle`) | `--ok` on `--ok-tint` | Lane heading icon and card chip |
-| Stopped | square (`stop`) | `--ink-soft` on `--hover` | Card chip in the Done lane |
-| Run failed | cross in circle (`failed`) | `--bad` on `--bad-tint` | Card chip; sits in Needs you until its owner closes it |
+| Stopped | square (`stop`) | `--ink-soft` on `--hover` | Stopped group heading or chip while stopping |
+| Run failed | cross in circle (`failed`) | `--bad` on `--bad-tint` | Run failed group heading |
 
-These seven request states are the only status words. `frontend/src/status.tsx` holds them (`statuses`, `requestStatus`, `jobStatus`, `StatusChip`); every screen that shows a request or run status uses it, and a card shows exactly one status chip. Check results are not a status: a card shows them as one small icon (check in circle, cross in circle, or clock) whose accessible name says "All 4 checks passed", "A check failed" or "Not checked"; the review sheet lists the checks.
+These eight request states are the only status words. `frontend/src/status.tsx` holds them (`statuses`, `requestStatus`, `jobStatus`, `StatusChip`); every screen that shows a request or run status uses it, and a board card shows a chip only when its state differs from its lane or row group. Lists without lanes keep the chip. Check results are not a status: a card shows them as one small icon (check in circle, cross in circle, or clock) whose accessible name says "All 4 checks passed", "A check failed" or "Not checked"; the review sheet lists the checks.
 
-- **Cards are compact.** Title (one or two lines, weight 600), then one row of chips and avatars. No sentence on a card. The project name and owner are small, muted, and iconed (folder, person), or hidden on phone.
-- **Agents are avatars.** Show the agent as a round avatar with its name; a coloured ring shows it is working. People are avatars with initials. Never a bare letter in a box.
+- **Cards are compact.** Title (one or two lines, weight 500), then one row of chips and avatars. No sentence on a card. The project name and owner are small, muted, and iconed (folder, person), or hidden on phone.
+- **Agents are avatars.** Show agents as rounded squares; a coloured ring shows an agent is working. People are circles with initials. Never a bare letter in a box.
 - **Counts are chips.** Numbers (checks, files, +lines −lines) are short chips with an icon or colour: green for additions and passes, red for removals and failures, in tabular numbers.
 - **Review screens are a short stack of iconed rows:** checks, files changed, where it ran (shield icon, "Sandboxed on your server"). One line each; tap a row for detail.
-- **Phone has a bottom bar:** icon-only page navigation plus one filled New (+) action; on review screens, a sticky bar with an icon-only Send back and the labelled primary.
+- **Phone has a top bar:** menu, current page and New (+). The review actions include a labelled Send back button.
 
 ## 4. Colour
 
-- One accent: `--accent` / `--action` blue for the primary action, links, focus, selection, and live work.
-- Status colour is the main way the board speaks: amber for "needs you", green for passed and done, red for failed or destructive, muted grey (clock icon) for waiting or unchecked. Use the tint (`--warn-tint`, `--ok-tint`, `--bad-tint`, `--accent-tint`) as a chip or card background and the strong colour for its icon and text.
+- One accent: `--accent` / `--action` indigo for the primary action, links, focus, selection, and live work.
+- Status colour is the main way the board speaks: amber for "needs you", green for passed and done, red for failed or destructive, muted grey (clock icon) for waiting or unchecked. Use the tint (`--warn-tint`, `--ok-tint`, `--bad-tint`, `--accent-tint`) as a chip background and the strong colour for its icon and text.
 - Status colours mean status only. Never use them for decoration, branding, or emphasis that is not a status.
-- Only the item that needs the person gets a tinted card. Everything else stays on neutral `--panel` so the tinted one stands out.
+- Every card stays on neutral `--panel`, including the one that needs the person; its amber chip, icon and lane make it stand out. A selected card gets a 1px indigo border, not a tint.
 - Neutral chrome: backgrounds `--paper`, `--panel`, `--sunk`; lines `--line`. No gradients; no shadows beyond `--shadow` for raised surfaces.
 - Every colour comes from the tokens at the top of `frontend/src/style.css` (`light-dark()` pairs), so light and dark stay matched. Never rely on colour alone: each coloured state also has its icon and a label in text or `aria-label`. Text contrast at least 4.5:1 in both themes, including text on tints.
 
 ## 5. Size and space
 
 - Spacing uses the scale `--space-1` … `--space-12` (4, 8, 12, 16, 24, 32, 48px). Related items 4–8px apart, groups 16–24px, sections 32–48px. More space between groups than within them.
-- Size shows importance: one clear title, then body. Use the existing h1–h3 sizes; do not invent new font sizes. Use weight 600 for headings and the item title, regular for the rest.
+- Size shows importance: one clear title, then body. Use the existing h1–h3 sizes; do not invent new font sizes. Use weight 500 for titles and buttons, 600 for document headings and regular for body text. Keep text at least 14px.
 - Reading text stays within about 70 characters per line (`--page-width` 960px for pages, narrower for forms). Boards may use the full width.
-- Touch targets at least 44px on phone; at least 24px on desktop, 44px for primary controls everywhere. Inputs use 16px text on phone.
+- Touch targets at least 44px on phone; on desktop aim for 30px buttons, 32px navigation and 36px list rows. Inputs use 16px text on phone.
 - Use tabular numbers for counts and times.
 
 ## 6. Phone first
