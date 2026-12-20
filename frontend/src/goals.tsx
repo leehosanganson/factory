@@ -1,3 +1,4 @@
+import { Select } from './select';
 import { Hint } from './hint';
 import { useChangeRequest } from './change-request';
 import { Icon, IconButton, IconLink } from './icons';
@@ -87,10 +88,10 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
         {(project || showClosed) && <span id="goal-filters-on" className="visually-hidden">Filters on</span>}
         <div id="goal-filters" className="goal-filters" popover="auto" ref={filters} onToggle={(event) => setFiltersOpen(event.newState === 'open')}>
           <label htmlFor="goal-filter">Project</label>
-          <select id="goal-filter" value={project} onChange={(event) => setProject(event.target.value)}>
+          <Select id="goal-filter" value={project} onChange={(event) => setProject(event.target.value)}>
             <option value="">All projects</option>
             {repositories?.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
+          </Select>
           <label className="goal-toggle"><input type="checkbox" checked={showClosed} onChange={(event) => setShowClosed(event.target.checked)}/> Show closed goals</label>
         </div>
         <button type="button" onClick={() => setCreating(true)}>New goal</button>
@@ -344,10 +345,10 @@ export function GoalSelect({ id, label = 'Goal', csrf, repository, value, curren
   return (
     <>
       <label htmlFor={id}>{label}</label>
-      <select id={id} value={value} disabled={disabled || !repository} onChange={(event) => onChange(event.target.value)}>
+      <Select id={id} value={value} disabled={disabled || !repository} onChange={(event) => onChange(event.target.value)}>
         <option value="">No goal</option>
         {options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-      </select>
+      </Select>
       {help && <p className="muted">{help}</p>}
       {failed && <p className="muted" data-message="note">Factory could not load the goals for this project. <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
       {!repository && <p className="muted">Choose a project to pick a goal.</p>}

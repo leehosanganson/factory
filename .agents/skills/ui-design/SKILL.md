@@ -58,25 +58,26 @@ These budgets are Factory's own rules, not industry numbers. Exceed one only wit
 
 ## 3a. The icons-and-colour pattern
 
-These are the parts of the chosen style; reuse them instead of inventing new ones. On 2026-12-18 `icons.tsx` already has `checkCircle`, `check`, `reply`, `assign`, `plus`, `filter`, and `server`. The speech bubble, partial ring, eye, cross in circle, clock, shield, folder, and person glyphs still need to be added to it, in the same style, by the first change that uses them.
+Use the shared glyphs in `frontend/src/icons.tsx` for these states and actions. Check that file before adding a glyph.
 
 | State | Icon | Colour | Example |
 |---|---|---|---|
+| Todo | empty circle (`todo`) | `--muted` on `--sunk` | Lane heading icon |
 | Needs you (agent asked, needs approval) | speech bubble (`bubble`) | `--warn` on `--warn-tint`; the whole card is tinted | Card tinted amber with an Answer action and `next` icon |
 | Working | partial ring (`progress`) | `--accent` on `--accent-tint` | Lane heading icon; the agent avatar gets a live ring |
 | Queued | clock (`clock`) | `--muted` on `--sunk` | Card chip while the request waits for a helper |
 | Ready to review | eye (`eye`) | `--accent` on `--accent-tint` | Lane heading icon |
 | Done | check in circle (`checkCircle`) | `--ok` on `--ok-tint` | Lane heading icon and card chip |
-| Stopped | square (`stop`) | `--ink-soft` on `--hover` | Card chip in the Done lane |
-| Run failed | cross in circle (`failed`) | `--bad` on `--bad-tint` | Card chip; sits in Needs you until its owner closes it |
+| Stopped | square (`stop`) | `--ink-soft` on `--hover` | Stopped group heading or chip while stopping |
+| Run failed | cross in circle (`failed`) | `--bad` on `--bad-tint` | Run failed group heading |
 
-These seven request states are the only status words. `frontend/src/status.tsx` holds them (`statuses`, `requestStatus`, `jobStatus`, `StatusChip`); every screen that shows a request or run status uses it, and a card shows exactly one status chip. Check results are not a status: a card shows them as one small icon (check in circle, cross in circle, or clock) whose accessible name says "All 4 checks passed", "A check failed" or "Not checked"; the review sheet lists the checks.
+These eight request states are the only status words. `frontend/src/status.tsx` holds them (`statuses`, `requestStatus`, `jobStatus`, `StatusChip`); every screen that shows a request or run status uses it, and a board card shows a chip only when its state differs from its lane or row group. Lists without lanes keep the chip. Check results are not a status: a card shows them as one small icon (check in circle, cross in circle, or clock) whose accessible name says "All 4 checks passed", "A check failed" or "Not checked"; the review sheet lists the checks.
 
 - **Cards are compact.** Title (one or two lines, weight 500), then one row of chips and avatars. No sentence on a card. The project name and owner are small, muted, and iconed (folder, person), or hidden on phone.
-- **Agents are avatars.** Show the agent as a round avatar with its name; a coloured ring shows it is working. People are avatars with initials. Never a bare letter in a box.
+- **Agents are avatars.** Show agents as rounded squares; a coloured ring shows an agent is working. People are circles with initials. Never a bare letter in a box.
 - **Counts are chips.** Numbers (checks, files, +lines −lines) are short chips with an icon or colour: green for additions and passes, red for removals and failures, in tabular numbers.
 - **Review screens are a short stack of iconed rows:** checks, files changed, where it ran (shield icon, "Sandboxed on your server"). One line each; tap a row for detail.
-- **Phone has a bottom bar:** icon-only page navigation plus one filled New (+) action; on review screens, a sticky bar with an icon-only Send back and the labelled primary.
+- **Phone has a top bar:** menu, current page and New (+). The review actions include a labelled Send back button.
 
 ## 4. Colour
 

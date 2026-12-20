@@ -39,7 +39,7 @@ test('the installed app shows a "can\'t reach Factory" page while offline and re
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await workerReady(page);
   // Only the offline page and its own files are stored: no app page, sign-in page or API reply.
-  expect(await storedFiles(page)).toEqual(['/ui/assets/offline.css', '/ui/assets/offline.html', '/ui/assets/offline.js']);
+  expect(await storedFiles(page)).toEqual(['/ui/assets/InterVariable.woff2', '/ui/assets/offline.css', '/ui/assets/offline.html', '/ui/assets/offline.js']);
 
   await context.setOffline(true);
   // The installed app opens at /ui/, its start URL and the worker's scope.
@@ -63,7 +63,7 @@ test('the installed app shows a "can\'t reach Factory" page while offline and re
   await context.setOffline(false);
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Can’t reach Factory' })).toHaveCount(0);
-  expect(await storedFiles(page)).toEqual(['/ui/assets/offline.css', '/ui/assets/offline.html', '/ui/assets/offline.js']);
+  expect(await storedFiles(page)).toEqual(['/ui/assets/InterVariable.woff2', '/ui/assets/offline.css', '/ui/assets/offline.html', '/ui/assets/offline.js']);
 });
 
 test('Try again opens the app once Factory can be reached', async ({ page, context }) => {

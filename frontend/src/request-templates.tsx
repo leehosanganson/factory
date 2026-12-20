@@ -1,3 +1,4 @@
+import { Select } from './select';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { Icon, IconButton } from './icons';
 import type { FormEvent, RefObject } from 'react';
@@ -119,13 +120,13 @@ export function StartFromTemplate({ id }: { id: string }) {
   return <div className="template-start" ref={anchor}>
     {choices.length > 0 && <>
       <label htmlFor={id}>Start from a saved request</label>
-      <select id={id} value="" onChange={(event) => {
+      <Select id={id} value="" onChange={(event) => {
         const picked = choices.find((template) => template.id === event.currentTarget.value);
         if (picked) fill(picked);
       }}>
         <option value="">Choose a saved request</option>
         {choices.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
-      </select>
+      </Select>
       <span className="muted" id={`${id}-hint`}>Fills in the task. You can still change it before you send it.</span>
     </>}
   </div>;
