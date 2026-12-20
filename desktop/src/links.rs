@@ -76,8 +76,21 @@ pub struct Pending {
 
 impl Pending {
     pub fn replace(&mut self, link: Link) {
+        self.submit(Some(link));
+    }
+
+    // A typed address supersedes any earlier link, even when it is invalid.
+    fn submit(&mut self, link: Option<Link>) -> Option<Confirmation> {
         self.id += 1;
-        self.link = Some(link);
+        self.link = link;
+        self.preview()
+    }
+
+    // Only the confirmation the form shows may be dismissed; a newer link stays.
+    fn cancel(&mut self, id: u64) {
+        if self.id == id {
+            self.link = None;
+        }
     }
 
     pub fn preview(&self) -> Option<Confirmation> {
@@ -102,18 +115,15 @@ pub static PENDING: Mutex<Pending> = Mutex::new(Pending { id: 0, link: None });
 #[tauri::command]
 pub fn normalize(address: Option<String>) -> Option<Confirmation> {
     let mut pending = PENDING.lock().unwrap();
-    if let Some(address) = address {
-        pending.replace(typed(&address)?);
+    match address {
+        Some(address) => pending.submit(typed(&address)),
+        None => pending.preview(),
     }
-    pending.preview()
 }
 
 #[tauri::command]
 pub fn cancel(id: u64) {
-    let mut pending = PENDING.lock().unwrap();
-    if pending.id == id {
-        pending.link = None;
-    }
+    PENDING.lock().unwrap().cancel(id);
 }
 
 #[cfg(test)]
@@ -161,6 +171,54 @@ mod tests {
         let old = pending.preview().unwrap();
         pending.replace(deep(&raw).unwrap());
         assert!(pending.take(old.id, &old.origin).is_err());
+    }
+
+    #[test]
+    fn back_or_any_typed_address_drops_the_link() {
+        let raw = format!("factory://invite?server=http://localhost:8080#{TOKEN}");
+        let mut pending = Pending::default();
+        pending.replace(deep(&raw).unwrap());
+        let shown = pending.preview().unwrap();
+        assert!(pending
+            .submit(typed("https://host/ui/invite#short"))
+            .is_none());
+        assert!(pending.preview().is_none());
+        assert!(pending.take(shown.id, &shown.origin).is_err());
+
+        pending.replace(deep(&raw).unwrap());
+        let shown = pending.preview().unwrap();
+        pending.cancel(shown.id);
+        assert!(pending.preview().is_none());
+        assert!(pending.take(shown.id, &shown.origin).is_err());
+
+        pending.replace(deep(&raw).unwrap());
+        let shown = pending.preview().unwrap();
+        let typed = pending.submit(typed("example.org")).unwrap();
+        assert_eq!(typed.origin, "https://example.org");
+        assert!(!typed.invite);
+        assert!(pending.take(shown.id, &shown.origin).is_err());
+    }
+
+    #[test]
+    fn stale_open_leaves_the_newer_link_to_confirm() {
+        let mut pending = Pending::default();
+        pending.replace(deep("factory://open?server=https://first.example").unwrap());
+        let first = pending.preview().unwrap();
+        pending.replace(
+            deep(&format!(
+                "factory://invite?server=https://second.example#{TOKEN}"
+            ))
+            .unwrap(),
+        );
+        assert!(pending.take(first.id, &first.origin).is_err());
+        pending.cancel(first.id);
+        let second = pending.preview().unwrap();
+        assert_eq!(second.origin, "https://second.example");
+        assert!(second.invite);
+        assert_eq!(
+            pending.take(second.id, &second.origin).unwrap().as_deref(),
+            Some(TOKEN)
+        );
     }
 
     #[test]
