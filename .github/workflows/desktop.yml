@@ -44,3 +44,20 @@ jobs:
           path: |
             desktop/target/release/bundle/appimage/*.AppImage
             desktop/target/release/bundle/deb/*.deb
+
+  macos:
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup component add clippy
+      - name: Compile and lint the macOS code paths
+        working-directory: desktop
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Run unit tests
+        working-directory: desktop
+        run: cargo test --locked
