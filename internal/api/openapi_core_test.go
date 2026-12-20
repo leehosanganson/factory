@@ -149,6 +149,8 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"GET /v1/notifications":                   "listNotifications",
 		"GET /v1/digest":                          "getDigest",
 		"POST /v1/threads/{id}/jobs":              "addThreadJob",
+		"POST /v1/threads/{id}/comments":          "addThreadComment",
+		"GET /v1/threads/{id}/entries":            "listThreadEntries",
 		"POST /v1/threads/{id}/complete":          "completeThread",
 		"GET /v1/jobs/{id}":                       "getJob",
 		"GET /v1/jobs/{id}/issue-provenance":      "getJobIssueProvenance",
@@ -371,7 +373,7 @@ func TestThreadOpenAPIContract(t *testing.T) {
 			t.Errorf("completion OpenAPI description must include %q", required)
 		}
 	}
-	for _, schema := range []string{"CreateThreadRequest", "CreateThreadResponse", "AddThreadJobResponse", "ThreadPage", "ThreadSummary", "ThreadSnapshot", "Thread", "ThreadNotification", "ThreadNotificationPage", "ThreadOwnerInput", "ThreadOwnerResponse", "PeopleResponse", "Person"} {
+	for _, schema := range []string{"ThreadEntry", "ThreadEntryPage", "CommentInput", "CommentResponse", "CreateThreadRequest", "CreateThreadResponse", "AddThreadJobResponse", "ThreadPage", "ThreadSummary", "ThreadSnapshot", "Thread", "ThreadNotification", "ThreadNotificationPage", "ThreadOwnerInput", "ThreadOwnerResponse", "PeopleResponse", "Person"} {
 		if document.Components.Schemas[schema] == nil {
 			t.Errorf("OpenAPI missing %s schema", schema)
 		}

@@ -103,8 +103,8 @@ func TestSQLiteTicketMigrationRebuildsThreadsWithoutLosingChildren(t *testing.T)
 	}
 	defer store.CloseStore()
 	var version int
-	if err := store.db.QueryRow(`SELECT MAX(version) FROM factory_schema_migrations`).Scan(&version); err != nil || version != 34 {
-		t.Fatalf("migrated SQLite schema version=%d err=%v; want 34", version, err)
+	if err := store.db.QueryRow(`SELECT MAX(version) FROM factory_schema_migrations`).Scan(&version); err != nil || version != 35 {
+		t.Fatalf("migrated SQLite schema version=%d err=%v; want 35", version, err)
 	}
 	for table, rows := range before {
 		if got := dumpRows(t, store.db, table, columns[table]); !reflect.DeepEqual(got, rows) {

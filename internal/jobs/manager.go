@@ -775,6 +775,7 @@ type LocalManager struct {
 	livePages           map[livePageKey]*memoryLivePage
 	liveDelegations     map[string]LiveDelegation
 	notifications       []memoryNotification
+	comments            []memoryComment
 	nextNotificationID  int64
 	queue               []string
 	running             int

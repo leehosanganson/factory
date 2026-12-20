@@ -1113,6 +1113,140 @@
         }
       }
     },
+    "/v1/threads/{id}/entries": {
+      "get": {
+        "operationId": "listThreadEntries",
+        "summary": "Read the ticket timeline",
+        "description": "Oldest first. Use next_cursor as after when has_more is true. Teammates see the discussion but not the first request or execution evidence.",
+        "x-allowed-roles": [
+          "operator",
+          "submitter (own, assigned or visible project)"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ThreadId"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Timeline page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadEntryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "Thread not found or not visible"
+          },
+          "405": { "description": "Method not allowed." },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
+          }
+        }
+      }
+    },
+    "/v1/threads/{id}/comments": {
+      "post": {
+        "operationId": "addThreadComment",
+        "summary": "Comment on a ticket",
+        "description": "Requires Idempotency-Key per person and Thread. A retained identical replay returns the original entry. A submitter comment on an open idle Thread with Jobs starts a follow-up. During active work it is stored for the next run. Teammates never start work. Dashboard sessions also require CSRF and same origin.",
+        "x-allowed-roles": [
+          "operator",
+          "submitter (own, assigned or visible project)"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ThreadId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored or replayed comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "Thread not found or not visible"
+          },
+          "405": { "description": "Method not allowed." },
+          "409": {
+            "description": "Idempotency key conflict"
+          },
+          "413": {
+            "description": "Body too large"
+          },
+          "415": {
+            "description": "Expected JSON"
+          },
+          "429": {
+            "description": "Comment limit reached (20 per minute per principal). Retry after the indicated delay."
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
+          }
+        }
+      }
+    },
     "/v1/threads/{id}/jobs": {
       "post": {
         "operationId": "addThreadJob",
@@ -1779,6 +1913,124 @@
       "FollowupAgentName": {
         "allOf": [ { "$ref": "#/components/schemas/AgentName" } ],
         "description": "Follow-ups only. Omit the field to keep the agent the Thread's latest explicit choice named. Send an empty string to allow any available agent for this follow-up and clear the choice. If the inherited agent is no longer known, the follow-up runs on any available agent. An explicit unknown name is refused with 400 invalid_request."
+      },
+      "ThreadEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "author_kind",
+          "author",
+          "body",
+          "mentions",
+          "delivery",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "comment",
+              "request",
+              "question",
+              "result",
+              "status"
+            ]
+          },
+          "author_kind": {
+            "type": "string",
+            "enum": [
+              "person",
+              "agent"
+            ]
+          },
+          "author": {
+            "type": "string"
+          },
+          "author_name": { "type": "string" },
+          "body": {
+            "type": "string"
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 0
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "none",
+              "pending",
+              "delivered",
+              "next_run"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ThreadEntryPage": {
+        "type": "object",
+        "required": [
+          "entries",
+          "has_more",
+          "next_cursor"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadEntry"
+            }
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CommentInput": {
+        "type": "object",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "additionalProperties": false
+      },
+      "CommentResponse": {
+        "type": "object",
+        "required": [
+          "entry"
+        ],
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/ThreadEntry"
+          },
+          "started_job_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "AddThreadJobRequest": {
         "type": "object",

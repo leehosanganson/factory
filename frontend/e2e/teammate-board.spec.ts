@@ -18,7 +18,7 @@ const otherDetail = {
   thread: otherThread,
   read_only: true,
   jobs: [{
-    id: 'teammate-other-job', status: 'succeeded', created_at: created, updated_at: created,
+    id: 'teammate-other-job', specification: { task: 'Private original request', repository: 'fixture' }, status: 'succeeded', created_at: created, updated_at: created,
     pull_request: { url: 'https://github.com/example/fixture/pull/12', number: 12 },
     changes, verification: { checks: [{ name: 'tests', outcome: 'passed' }] },
   }],
@@ -91,7 +91,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await await shot(page, scope, testInfo.outputPath(`switch-mine-${name}.png`));
     });
 
-    test('a teammate request opens read-only, and a question the owner is answering never shows', async ({ page }, testInfo) => {
+    test('a teammate sees the result and can discuss a question without seeing the first request or controlling jobs', async ({ page }, testInfo) => {
       await openEveryone(page, testInfo);
       // On a phone the empty review is left out, so the lanes come first.
       await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toHaveCount(0);
@@ -110,10 +110,18 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(waitingCard.locator('.status-chip')).toHaveCount(0);
       await await shot(page, waitingCard, testInfo.outputPath(`teammate-waiting-card-${name}.png`));
 
+      const timeline = [{ id: 'q', kind: 'question', author_kind: 'agent', author: 'Agent', body: 'Which heading?', created_at: created }];
+      await page.route('**/threads/' + otherThreadID + '/entries?*', route => route.fulfill({ json: { entries: timeline, has_more: false } }));
+      await page.route('**/threads/' + otherThreadID + '/comments', route => {
+        expect(route.request().headers()['idempotency-key']).toBeTruthy();
+        const entry = { id: 'reply', kind: 'comment', author_kind: 'person', author: 'Carol', body: route.request().postDataJSON().body, created_at: created };
+        timeline.push(entry);
+        return route.fulfill({ json: { entry } });
+      });
       await page.locator(`[data-thread-id="${otherThreadID}"]`).click();
       const review = page.getByRole('dialog', { name: 'Request review', exact: true });
       await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
-      await expect(review.getByText('Read only. A teammate made this request', { exact: false })).toBeVisible();
+      await expect(review.getByText('Read only. You can comment', { exact: false })).toBeVisible();
       await expect(review.locator('.trust-line')).toHaveCount(0);
       await expect(review.locator('.outcome-sentence')).toHaveCount(0);
       await expect(review).not.toContainText(/Waiting for your review|Approved by|Changes requested by|Merged by|closed without merging/);
@@ -124,9 +132,14 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       for (const control of ['Stop', 'Ask Factory to check this work']) {
         await expect(review.getByRole('button', { name: control, exact: true })).toHaveCount(0);
       }
-      await expect(review.getByLabel('Follow-up task', { exact: true })).toHaveCount(0);
+      await expect(review.getByRole('button', { name: 'Send back' })).toHaveCount(0);
       await expect(review.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toHaveCount(0);
       await expect(review.getByText('Needs your answer', { exact: false })).toHaveCount(0);
+      await expect(review.getByText('Which heading?')).toBeVisible();
+      await review.getByPlaceholder('Add a comment').fill('Use the second heading.');
+      await review.getByRole('button', { name: 'Comment', exact: true }).click();
+      await expect(review.getByText('Use the second heading.')).toBeVisible();
+      await expect(review).not.toContainText('Private original request');
       await await shot(page, review, testInfo.outputPath(`teammate-request-${name}.png`));
 
       await page.getByRole('button', { name: 'Close', exact: true }).click();
@@ -148,9 +161,9 @@ test('a teammate request stays redacted on its full page', async ({ page }, test
   await page.goto(new URL(`#request/${failedTeammateID}/page`, fixture.url).href);
   const review = page.getByRole('region', { name: 'Request review' });
   await expect(review.getByRole('heading', { level: 2 })).toHaveText(failedTeammate.title);
-  await expect(review).toContainText('Read only. A teammate made this request');
+  await expect(review).toContainText('Read only. You can comment');
   await expect(review).not.toContainText(/Private reason|Private agent|Private task|Private question|Partway through/);
-  await expect(review.locator('.decision-block, .submitted-specification, .answer-form')).toHaveCount(0);
+  await expect(review.locator('.decision-block, .submitted-specification, .comment-composer:has([placeholder="Answer the question"])')).toHaveCount(0);
 });
 
 // A teammate's failed request shows the same caution and closed disclosure, and still no owner controls.
@@ -181,17 +194,18 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   await expect(failed).not.toContainText(/Private reason|Private agent/);
   await failed.getByText('Tidy the README').click();
   const review = page.getByRole('dialog', { name: 'Request review', exact: true });
-  await expect(review.getByText('Read only. A teammate made this request', { exact: false })).toBeVisible();
+  await expect(review.getByText('Read only. You can comment', { exact: false })).toBeVisible();
   await expect(review).not.toContainText(/Private reason|Private agent|Private task|Private question|Partway through/);
-  await expect(review.locator('.decision-block, .submitted-specification, .answer-form')).toHaveCount(0);
+  await expect(review.locator('.decision-block, .submitted-specification, .comment-composer:has([placeholder="Answer the question"])')).toHaveCount(0);
   await expect(review.locator('.unfinished-caution')).toHaveText("Don't use these changes yet. They are unfinished.");
   await expect(review.locator('.unfinished-changes')).not.toHaveAttribute('open', '');
   await expect(review.locator('.changed-files')).toBeHidden();
   await review.getByText('Show the unfinished changes', { exact: true }).click();
   await expect(review.locator('.changed-files')).toContainText('hello.txt');
+  await expect(review.getByPlaceholder('Add a comment')).toBeVisible();
   for (const control of ['Send back', 'Close request', 'Stop', 'Ask Factory to check this work', 'Start again', 'Apply to project', 'Undo', 'Save for reuse']) {
     await expect(review.getByRole('button', { name: control, exact: true })).toHaveCount(0);
   }
   await expect(review.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toHaveCount(0);
-  await expect(review.getByLabel('Follow-up task', { exact: true })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Send back' })).toHaveCount(0);
 });

@@ -782,8 +782,7 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', /.+/);
   const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   expect(threadID).toBeTruthy();
-  await page.getByLabel('Request review').getByRole('button', { name: 'Send back', exact: true }).click();
-  const followUp = page.getByLabel('Follow-up task', { exact: true });
+  const followUp = page.getByPlaceholder('Add a comment');
   await followUp.fill('Keep this follow-up text');
   // Escape closes the review even with text in the field, because the text is kept.
   await followUp.press('Escape');
@@ -791,22 +790,20 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   const card = page.locator(`[data-thread-id="${threadID}"]`);
   await expect(card).toBeFocused();
   await card.click();
-  await page.getByLabel('Request review').getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(followUp).toHaveValue('Keep this follow-up text');
   await reopen(page);
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
-  await page.getByLabel('Request review').getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(followUp).toHaveValue('Keep this follow-up text');
 
-  await page.getByRole('button', { name: 'Send instructions', exact: true }).click();
+  await page.getByRole('button', { name: 'Send back', exact: true }).click();
   // The sent notice clears itself once the quick fixture job finishes, so check the request instead.
   await expect(page.locator('.submitted-specification')).toContainText('Keep this follow-up text');
   await expect(followUp).toHaveValue('');
   await reopen(page);
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
-  await page.getByLabel('Request review').getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(followUp).toBeVisible();
   await expect(followUp).toHaveValue('');
+  await expect(page.locator('[data-kind=comment]')).toContainText('Keep this follow-up text');
 });
 
 test('unavailable browser storage does not stop drafting or show an error', async ({ page }) => {
@@ -967,7 +964,7 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     const selectionRequest = await holdNextRequest(detailURL);
 
     const peek = threads.getByRole('dialog', { name: 'Request review' });
-    const controls = peek.getByRole('button', { name: 'Send back', exact: true });
+    const controls = peek.getByLabel('More actions', { exact: true });
     await expect(controls).toBeVisible();
     const complete = peek.getByRole('button', { name: 'Close request' });
     await peek.getByLabel('More actions', { exact: true }).click();
@@ -1087,12 +1084,12 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
     await page.unroute(jobURL);
   }
 
-  // The Worker reply is mocked here: the fixture does not guarantee a live model reply, so only the reply projection is checked.
-  await page.route(/\/ui\/api\/v1\/threads\/[^/?]+$/, async (route) => {
-    if (route.request().method() !== 'GET') return route.fallback();
+  // The fixture has no live model. Add its reply to the real timeline response.
+  await page.route('**/ui/api/v1/threads/*/entries?*', async route => {
     const response = await route.fetch();
-    const body = await response.json() as { jobs?: { specification?: { task?: string }; reply?: string }[] };
-    for (const job of body.jobs ?? []) if (job.specification?.task === sourceEditTask) job.reply = operatorReply;
+    const body = await response.json();
+    const request = body.entries.find((entry: { kind: string; body: string }) => entry.kind === 'request' && entry.body === sourceEditTask);
+    if (request) body.entries.push({ ...request, id: request.job_id + ':result', kind: 'result', author_kind: 'agent', author: 'Agent', body: operatorReply });
     await route.fulfill({ response, json: body });
   });
   await page.getByRole('link', { name: 'Requests', exact: true }).click();

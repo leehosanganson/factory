@@ -44,7 +44,7 @@ test('an interrupted request says Factory restarted, shows no work in progress, 
   await expect(page.getByText(/Factory is working on this now/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Stop/ })).toHaveCount(0);
   await expect(job.locator('.check-next')).toHaveText('Start again to retry, or send back with new instructions.');
-  await expect(page.getByRole('button', { name: 'Send back', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeVisible();
 
   let body: unknown;
   await page.route(`**/ui/api/v1/threads/${threadID}/jobs`, (route) => {

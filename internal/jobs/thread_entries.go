@@ -1,0 +1,235 @@
+package restjobs
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// ThreadEntry describes a stored comment or a read-only projection of a Job.
+type ThreadEntry struct {
+	ID         string    `json:"id"`
+	Kind       string    `json:"kind"`
+	AuthorKind string    `json:"author_kind"`
+	Author     string    `json:"author"`
+	AuthorName string    `json:"author_name,omitempty"`
+	Body       string    `json:"body"`
+	Mentions   []string  `json:"mentions"`
+	JobID      string    `json:"job_id,omitempty"`
+	Delivery   string    `json:"delivery"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+type Comment struct {
+	ThreadID, Author, Key, Body string
+	// The controller supplies a validated inherited agent and checks project access.
+	Agent    string
+	CanStart bool
+}
+
+type EntryStore interface {
+	ThreadComments(context.Context, string) ([]ThreadEntry, error)
+	AddComment(context.Context, Comment) (ThreadEntry, error)
+}
+
+func (c *Comment) normalize() error {
+	c.Key = strings.TrimSpace(c.Key)
+	c.Body = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, c.Body))
+	if !validText(c.Key, 1, maxKeyBytes, false) || validatePublicAdmissionKey(c.Key) != nil || !utf8.ValidString(c.Body) || c.Body == "" || utf8.RuneCountInString(c.Body) > 4000 || !ValidAgentName(c.Agent) {
+		return ErrInvalidInput
+	}
+	var err error
+	c.Author, err = normalizePrincipalID(c.Author)
+	return err
+}
+
+func (c Comment) replay(entry ThreadEntry) (ThreadEntry, error) {
+	if entry.Body != c.Body {
+		return ThreadEntry{}, ErrIdempotencyConflict
+	}
+	return entry, nil
+}
+
+// Decide whether to admit while holding the same lock as membership changes.
+func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request, error) {
+	id, err := newJobID()
+	if err != nil {
+		return ThreadEntry{}, nil, err
+	}
+	entry := ThreadEntry{ID: id, Kind: "comment", AuthorKind: "person", Author: c.Author, Body: c.Body, Mentions: []string{}, Delivery: "none", CreatedAt: time.Now().UTC()}
+	if c.Author != s.Thread.Submitter || s.Thread.CompletedAt != nil || len(s.Jobs) == 0 && s.Thread.Agent == "" {
+		return entry, nil, nil
+	}
+	for _, job := range s.Jobs {
+		if !job.Status.Terminal() {
+			entry.Delivery = "next_run"
+			return entry, nil, nil
+		}
+	}
+	if !c.CanStart {
+		return ThreadEntry{}, nil, ErrInvalidInput
+	}
+	_, req, err := normalizeAdmission(c.Key, Request{Repository: ThreadRepository(s), Task: c.Body, Agent: c.Agent}, maxBytes)
+	return entry, &req, err
+}
+
+type memoryComment struct {
+	threadID, key string
+	entry         ThreadEntry
+}
+
+func (m *LocalManager) ThreadComments(ctx context.Context, id string) ([]ThreadEntry, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []ThreadEntry
+	for _, record := range m.comments {
+		if record.threadID == id {
+			out = append(out, record.entry)
+		}
+	}
+	return out, ctx.Err()
+}
+func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, error) {
+	if err := c.normalize(); err != nil {
+		return ThreadEntry{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return ThreadEntry{}, err
+	}
+	if m.closed {
+		return ThreadEntry{}, ErrManagerClosed
+	}
+	thread := m.threads[c.ThreadID]
+	if thread == nil {
+		return ThreadEntry{}, ErrNotFound
+	}
+	for _, record := range m.comments {
+		if record.threadID == c.ThreadID && record.entry.Author == c.Author && record.key == c.Key {
+			return c.replay(record.entry)
+		}
+	}
+	entry, request, err := c.prepare(m.threadSnapshotLocked(thread), m.config.MaxTaskBytes)
+	if err != nil {
+		return ThreadEntry{}, err
+	}
+	if request != nil {
+		job, err := m.admitMemberLocked(thread, *request)
+		if err != nil {
+			return ThreadEntry{}, err
+		}
+		entry.JobID = job.ID
+	}
+	if len(m.comments) >= m.config.MaxRecords {
+		m.comments = m.comments[1:]
+	}
+	m.comments = append(m.comments, memoryComment{c.ThreadID, c.Key, entry})
+	return entry, nil
+}
+
+const commentSelect = `SELECT id,author,body,COALESCE(job_id,''),delivery,created_at FROM factory_thread_entries WHERE thread_id=$1`
+
+func scanComment(row interface{ Scan(...any) error }) (ThreadEntry, error) {
+	entry := ThreadEntry{Kind: "comment", AuthorKind: "person", Mentions: []string{}}
+	var stamp string
+	if err := row.Scan(&entry.ID, &entry.Author, &entry.Body, &entry.JobID, &entry.Delivery, &stamp); err != nil {
+		return ThreadEntry{}, err
+	}
+	var err error
+	entry.CreatedAt, err = time.Parse(time.RFC3339Nano, stamp)
+	return entry, err
+}
+func readComments(ctx context.Context, db *sql.DB, id string) ([]ThreadEntry, error) {
+	rows, err := db.QueryContext(ctx, commentSelect+` ORDER BY seq`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var entries []ThreadEntry
+	for rows.Next() {
+		entry, err := scanComment(rows)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry)
+	}
+	return entries, rows.Err()
+}
+func (s *SQLiteStore) ThreadComments(ctx context.Context, id string) ([]ThreadEntry, error) {
+	return readComments(ctx, s.db, id)
+}
+func (s *PostgresStore) ThreadComments(ctx context.Context, id string) ([]ThreadEntry, error) {
+	return readComments(ctx, s.db, id)
+}
+
+type commentStore interface {
+	checkAccepting() error
+	threadSnapshotTx(context.Context, *sql.Tx, string, string) (ThreadSnapshot, error)
+	admitMemberTx(context.Context, *sql.Tx, string, string, Request, int) (string, error)
+}
+
+func (s *SQLiteStore) AddComment(ctx context.Context, c Comment) (ThreadEntry, error) {
+	return insertComment(ctx, s, s.db, s.config, c, false)
+}
+func (s *PostgresStore) AddComment(ctx context.Context, c Comment) (ThreadEntry, error) {
+	return insertComment(ctx, s, s.db, s.config, c, true)
+}
+func insertComment(ctx context.Context, store commentStore, db *sql.DB, config Config, c Comment, postgres bool) (ThreadEntry, error) {
+	if err := c.normalize(); err != nil {
+		return ThreadEntry{}, err
+	}
+	if err := store.checkAccepting(); err != nil {
+		return ThreadEntry{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return ThreadEntry{}, err
+	}
+	defer tx.Rollback()
+	if postgres {
+		if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
+			return ThreadEntry{}, err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=completed_at WHERE id=$1`, c.ThreadID); err != nil {
+		return ThreadEntry{}, err
+	}
+	prior, err := scanComment(tx.QueryRowContext(ctx, commentSelect+` AND author=$2 AND idempotency_key=$3`, c.ThreadID, c.Author, c.Key))
+	if err == nil {
+		return c.replay(prior)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return ThreadEntry{}, err
+	}
+	snapshot, err := store.threadSnapshotTx(ctx, tx, c.ThreadID, "")
+	if err != nil {
+		return ThreadEntry{}, err
+	}
+	entry, request, err := c.prepare(snapshot, config.MaxTaskBytes)
+	if err != nil {
+		return ThreadEntry{}, err
+	}
+	if request != nil {
+		entry.JobID, err = store.admitMemberTx(ctx, tx, c.ThreadID, c.Author, *request, len(snapshot.Jobs)+1)
+		if err != nil {
+			return ThreadEntry{}, err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO factory_thread_entries(id,thread_id,kind,author_kind,author,body,job_id,delivery,created_at,idempotency_key) VALUES($1,$2,'comment','person',$3,$4,$5,$6,$7,$8)`, entry.ID, c.ThreadID, c.Author, c.Body, nullableText(entry.JobID), entry.Delivery, entry.CreatedAt.Format(time.RFC3339Nano), c.Key)
+	if err != nil {
+		return ThreadEntry{}, err
+	}
+	return entry, tx.Commit()
+}
