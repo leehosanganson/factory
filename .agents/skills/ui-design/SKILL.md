@@ -98,8 +98,8 @@ These eight request states are the only status words. `frontend/src/status.tsx` 
 
 ## 5a. Standard controls
 
-- Use  60Select 60 from  60frontend/src/select.tsx 60 with  60listboxLabel 60 for a controlled choice with plain text options. Keep the visible label and matching field ID. The shared control handles arrow keys, typeahead, the selected tick, the phone sheet and native form submission.
-- Keep personal actions in  60AccountMenu 60 in  60frontend/src/app-shell.tsx 60. Use the existing non-modal layer inside the sidebar or phone drawer, with native radio segments for Theme. Do not add separate sidebar settings.
+- Use `Select` from `frontend/src/select.tsx` with `listboxLabel` for a controlled choice with plain text options. Keep the visible label and matching field ID. The shared control handles arrow keys, typeahead, the selected tick, the phone sheet and native form submission.
+- Keep personal actions in `AccountMenu` in `frontend/src/app-shell.tsx`. Use the existing non-modal layer inside the sidebar or phone drawer, with native radio segments for Theme. Do not add separate sidebar settings.
 
 ## 6. Phone first
 

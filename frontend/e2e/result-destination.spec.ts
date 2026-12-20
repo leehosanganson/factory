@@ -78,6 +78,20 @@ test('Project supports keyboard selection and submits the chosen alias', async (
   await expect(page.locator('.drafts-tray')).toContainText('site');
 });
 
+test('Saving without a Project opens the project list instead of saving', async ({ page }) => {
+  await mockProjects(page);
+  await signIn(page, (await fixture()).token);
+  await page.getByRole('button', { name: 'New request' }).click();
+  const form = draftForm(page);
+  const project = form.getByRole('button', { name: 'Project', exact: true });
+  await expect(project).toHaveText('Choose a project');
+  await form.getByLabel('Task', { exact: true }).fill('Review contact details');
+  await form.getByRole('button', { name: 'Save as draft' }).click();
+  await expect(project).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('listbox', { name: 'Project' })).toBeVisible();
+  await expect(form).toBeVisible();
+});
+
 test('the new request dialog says where each kind of project sends its result', async ({ page }) => {
   await mockProjects(page);
   await signIn(page, (await fixture()).token);
