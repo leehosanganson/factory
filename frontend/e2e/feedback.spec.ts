@@ -61,7 +61,7 @@ for (const [title, path] of [['Requests', threads], ['Inbox', notices], ['Notebo
     }
     await error.getByRole('button', { name: 'Try again' }).click();
     await expect(error).toHaveCount(0);
-    await expect(page.getByText(({ Requests: 'No requests yet.', Inbox: 'No finished requests yet.', Notebooks: 'No notebooks yet.' } as Record<string, string>)[title], { exact: true })).toBeVisible();
+    await expect(page.getByText(({ Requests: 'No requests yet.', Inbox: 'Nothing new yet.', Notebooks: 'No notebooks yet.' } as Record<string, string>)[title], { exact: true })).toBeVisible();
     if (title === 'Requests') {
       await expect(extras).toHaveCount(0);
       expect((await scope.boundingBox())!.y).toBe(position!.y);

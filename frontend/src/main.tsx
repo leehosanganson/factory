@@ -1173,12 +1173,12 @@ function App() {
                 {comment ? `${item.count && item.count > 1 ? `${item.count} new comments` : 'New comment'} on ${notificationLabel(item)}` : notificationLabel(item)}
               </button>
               {!comment && <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>}
-              <time dateTime={item.created_at} title={(comment ? 'Commented ' : 'Completed ') + date(item.created_at)}>{shortDate(item.created_at)}</time>
+              <time dateTime={item.created_at} title={(({ comment: 'Commented ', needs_answer: 'Asked ' } as Record<string, string>)[item.status] ?? 'Completed ') + date(item.created_at)}>{shortDate(item.created_at)}</time>
             </article>
           );
         })
       ) : (
-        <p className="muted">No finished requests yet.</p>
+        <p className="muted">Nothing new yet.</p>
       )}
     </div>
   );
