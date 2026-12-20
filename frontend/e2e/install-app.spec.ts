@@ -42,7 +42,7 @@ async function offerInstall(page: Page) {
   });
 }
 
-const installButton = (page: Page) => page.getByRole('button', { name: 'Install Factory' });
+const installButton = (page: Page) => page.getByRole('button', { name: /^Install (Factory|app)$/ });
 const prompts = (page: Page) => page.evaluate(() => (window as unknown as InstallWindow).installPrompts);
 const height = async (locator: Locator) => (await locator.boundingBox())?.height ?? 0;
 
@@ -104,10 +104,11 @@ test.describe('in a browser that can install Factory', () => {
 
   test('the signed-in app offers to install beside Sign out', async ({ page }) => {
     await openSignedIn(page);
+    await page.getByRole('button', { name: 'Your account' }).click();
     await expect(installButton(page)).toHaveCount(0);
     await offerInstall(page);
     const sidebar = page.getByRole('complementary', { name: 'Workspace navigation' });
-    await expect(sidebar.getByRole('button', { name: 'Install Factory' })).toBeVisible();
+    await expect(sidebar.getByRole('button', { name: 'Install app' })).toBeVisible();
     await expect(sidebar.getByRole('button', { name: 'Sign out' })).toBeVisible();
     await installButton(page).click();
     await expect.poll(() => prompts(page)).toBe(1);
@@ -119,14 +120,16 @@ test.describe('in a browser that can install Factory', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openSignedIn(page);
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await page.getByRole('button', { name: 'Your account' }).click();
     await offerInstall(page);
     const sidebar = page.getByRole('complementary', { name: 'Workspace navigation' });
-    expect(await height(sidebar.getByRole('button', { name: 'Install Factory' }))).toBeGreaterThanOrEqual(44);
+    expect(await height(sidebar.getByRole('button', { name: 'Install app' }))).toBeGreaterThanOrEqual(44);
     expect(await height(sidebar.getByRole('button', { name: 'Sign out' }))).toBeGreaterThanOrEqual(44);
   });
 
   test('the signed-in control hides after the app is installed', async ({ page }) => {
     await openSignedIn(page);
+    await page.getByRole('button', { name: 'Your account' }).click();
     await offerInstall(page);
     await expect(installButton(page)).toBeVisible();
     await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
@@ -159,10 +162,11 @@ test.describe('on an iPhone', () => {
     expect(gap).toBeLessThanOrEqual(36);
   });
 
-  test('the signed-in app shows the same line above its Install Factory control', async ({ page }) => {
+  test('the signed-in app shows the same line above its Install app control', async ({ page }) => {
     await openSignedIn(page);
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    const label = page.getByText('Install Factory', { exact: true });
+    await page.getByRole('button', { name: 'Your account' }).click();
+    const label = page.getByText('Install app', { exact: true });
     const line = page.getByText(iPhoneLine, { exact: true });
     await expect(line).toBeHidden();
     expect(await height(label)).toBeGreaterThanOrEqual(44);
@@ -187,7 +191,8 @@ test.describe('on an iPhone', () => {
   test('Escape closes the Home Screen line and returns to its label', async ({ page }) => {
     await openSignedIn(page);
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    const label = page.getByText('Install Factory', { exact: true });
+    await page.getByRole('button', { name: 'Your account' }).click();
+    const label = page.getByText('Install app', { exact: true });
     await label.click();
     await expect(page.getByText(iPhoneLine, { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
@@ -198,7 +203,8 @@ test.describe('on an iPhone', () => {
   test('a tap elsewhere closes the Home Screen line', async ({ page }) => {
     await openSignedIn(page);
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await page.getByText('Install Factory', { exact: true }).click();
+    await page.getByRole('button', { name: 'Your account' }).click();
+    await page.getByText('Install app', { exact: true }).click();
     await expect(page.getByText(iPhoneLine, { exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'Requests', exact: true }).click();
     await page.getByRole('button', { name: 'Menu', exact: true }).click();

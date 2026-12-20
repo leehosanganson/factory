@@ -202,6 +202,17 @@ export function useLayer(element: RefObject<HTMLElement | null>, open: boolean, 
   }, [open, modal, element]);
 }
 
+export function useOutsidePointer(wrapper: RefObject<HTMLElement | null>, open: boolean, close: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    function outside(event: PointerEvent) {
+      if (!wrapper.current?.contains(event.target as Node)) close();
+    }
+    document.addEventListener('pointerdown', outside, true);
+    return () => document.removeEventListener('pointerdown', outside, true);
+  }, [wrapper, open, close]);
+}
+
 // useShortcut runs action when the single letter key is pressed, except while a modal layer is open,
 // while focus is in a text field, or with a modifier key held.
 export function useShortcut(key: string, action: () => void) {

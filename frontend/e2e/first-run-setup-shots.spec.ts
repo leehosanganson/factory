@@ -1,4 +1,5 @@
 import { expect, test } from './fixture.js';
+import { chooseProject } from './controls.js';
 import type { Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -23,7 +24,7 @@ async function fixture(): Promise<Runtime> {
 async function shoot(page: Page, name: string) {
   mkdirSync(folder!, { recursive: true });
   // The whole request board, so the setup card is judged at its real width beside the other lanes.
-  await page.locator('section.threads-panel').screenshot({ path: `${folder}/${name}.png` });
+  await page.getByRole('region', { name: 'Your requests', exact: true }).screenshot({ path: `${folder}/${name}.png` });
 }
 
 for (const scheme of schemes) {
@@ -38,7 +39,7 @@ for (const scheme of schemes) {
       await page.getByRole('button', { name: 'Sign in' }).click();
       await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'New request' }).click();
-      await page.getByLabel('Project', { exact: true }).selectOption('fixture');
+      await chooseProject(page, 'fixture');
       await page.getByLabel('Task', { exact: true }).fill(task);
       await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
       await page.locator('.drafts-tray summary').click();

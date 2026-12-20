@@ -20,6 +20,7 @@ The owner's reason, in their words: "need to seriously deslop the app. take desi
 - **Radius.** 6px for cards, buttons and inputs; 12px for sheets and the New button. Not one soft radius on everything.
 - **Icons.** 16px line icons, 1.6 stroke, one weight everywhere.
 - **Status and people.** A request has eight states, including Todo. Each card shows at most one status chip, and the board hides a chip that repeats its lane. Agents have rounded-square avatars; people have circles.
+- **Small parts follow the same system.** One account menu, a segmented theme switch and designed selects with a checked choice and a phone sheet.
 - **Few words.** No helper sentences under controls; status is said once (lane, chip or banner, not all three).
 - **Agent changes in text** show inline like tracked changes: inserted text in indigo on a light indigo tint with an underline, removed text struck through in muted grey. No coloured Before/After slabs.
 

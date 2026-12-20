@@ -96,6 +96,11 @@ These eight request states are the only status words. `frontend/src/status.tsx` 
 - Touch targets at least 44px on phone; on desktop aim for 30px buttons, 32px navigation and 36px list rows. Inputs use 16px text on phone.
 - Use tabular numbers for counts and times.
 
+## 5a. Standard controls
+
+- Use `Select` from `frontend/src/select.tsx` with `listboxLabel` for a controlled choice with plain text options. Keep the visible label and matching field ID. The shared control handles arrow keys, typeahead, the selected tick, the phone sheet and native form submission.
+- Keep personal actions in `AccountMenu` in `frontend/src/app-shell.tsx`. Use the existing non-modal layer inside the sidebar or phone drawer, with native radio segments for Theme. Do not add separate sidebar settings.
+
 ## 6. Phone first
 
 - Design at 390px wide first, then widen. No horizontal page scroll; wide content (tables, code) scrolls inside its own box with a visible cue.

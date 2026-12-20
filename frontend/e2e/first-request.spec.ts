@@ -1,6 +1,7 @@
 import { visitPage, visitSettings } from './navigation.js';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, reopen } from './fixture.js';
+import { chooseProject } from './controls.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -126,7 +127,7 @@ test('a draft card for the practice project names it in plain words', async ({ p
   await signIn(page, token);
   await page.getByRole('button', { name: 'New request' }).click();
   const form = page.getByRole('dialog', { name: 'New request' });
-  await form.getByLabel('Project', { exact: true }).selectOption('local');
+  await chooseProject(page, 'Practice project (empty)');
   await form.getByLabel('Task', { exact: true }).fill('Draft for the practice project');
   await form.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();

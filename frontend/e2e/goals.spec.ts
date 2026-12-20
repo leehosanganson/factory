@@ -258,8 +258,9 @@ async function draftFlow(page: Page, width: number, height: number, suffix: stri
   await page.getByRole('button', { name: 'New request' }).click();
   const picker = page.getByLabel('Goal', { exact: true });
   await expect(picker).toBeVisible();
-  await expect(picker.locator('option', { hasText: 'Launch the spring menu' })).toHaveCount(1);
-  await picker.selectOption('goal_launch');
+  await picker.click();
+  await expect(page.getByRole('option', { name: 'Launch the spring menu' })).toHaveCount(1);
+  await page.getByRole('option', { name: 'Launch the spring menu' }).click();
   await page.getByLabel('Task', { exact: true }).fill('Update the spring menu page.');
   await picker.scrollIntoViewIfNeeded();
   await shot(page, `new-request-goal-${suffix}`);
@@ -337,7 +338,8 @@ test('a failed goal attach keeps the request and says so', async ({ page }) => {
   await page.getByRole('button', { name: 'New request' }).click();
   const picker = page.getByLabel('Goal', { exact: true });
   await expect(picker).toBeVisible();
-  await picker.selectOption('goal_launch');
+  await picker.click();
+  await page.getByRole('option', { name: 'Launch the spring menu' }).click();
   await page.getByLabel('Task', { exact: true }).fill('Update the spring menu page.');
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();

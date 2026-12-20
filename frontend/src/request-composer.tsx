@@ -123,9 +123,9 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
         event.preventDefault();
         if (!reason) event.currentTarget.requestSubmit(event.currentTarget.querySelector<HTMLButtonElement>('#assign-request'));
       }}>
-        <RepositoryField id="draft-repository" label="Project" repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); }}/>
+        <RepositoryField listbox id="draft-repository" label="Project" repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); }}/>
         <ResultDestination/>
-        <StartFromTemplate id="draft-template"/>
+        <StartFromTemplate listbox id="draft-template"/>
         <label htmlFor="draft-task">Task</label>
         <textarea ref={field} id="draft-task" name="task" aria-describedby="draft-task-warning" rows={4} maxLength={262144} required value={task} placeholder="What needs doing?" onChange={({ currentTarget }) => {
           setTask(currentTarget.value);
@@ -136,7 +136,7 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
         <p className="muted field-note" id="draft-task-warning">Never paste passwords or API keys.</p>
         <label htmlFor="draft-assignee">Assignee</label>
         <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={setAssignee}/>
-        <GoalSelect id="draft-goal" repository={repository} value={goal} onChange={setGoal} hideWhenEmpty help="Optional. Adds this request to a goal so you can track it with others."/>
+        <GoalSelect listbox id="draft-goal" repository={repository} value={goal} onChange={setGoal} hideWhenEmpty help="Optional. Adds this request to a goal so you can track it with others."/>
         {reason && <p className="muted disabled-reason" id="assign-reason">{reason}</p>}
         {ticketError && <p className="draft-error" data-message="error">{ticketError}</p>}
         <div className="composer-actions">

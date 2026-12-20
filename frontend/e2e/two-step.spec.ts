@@ -1,5 +1,6 @@
 import { visitSettings } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
+import { openAccount } from './controls.js';
 import type { Locator, Page } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -62,6 +63,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
 
   // The admin adds a teammate, who chooses their own password.
   await signInWithPassword(page, url, 'operator', operatorPassword);
+  await openAccount(page);
   await expect(signOut(page)).toBeVisible();
   await visitSettings(page, 'teammates');
   await page.getByText('Add with a starting password', { exact: true }).click();
@@ -69,6 +71,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await teammateCard(page).getByLabel('Username to sign in with', { exact: true }).fill('sasha');
   await teammateCard(page).getByRole('button', { name: 'Add teammate', exact: true }).click();
   const starting = (await teammateCard(page).locator('.teammates-issued .teammates-password code').textContent()) ?? '';
+  await openAccount(page);
   await signOut(page).click();
   const password = 'sasha keeps the lighthouse 2026';
   await signInWithPassword(page, url, 'sasha', starting);
@@ -76,10 +79,12 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await page.getByLabel('New password', { exact: true }).fill(password);
   await page.getByLabel('Confirm new password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
+  await openAccount(page);
   await expect(signOut(page)).toBeVisible();
 
   // Turning it on needs the password and a code from the new secret; the recovery codes are shown once.
-  await page.getByRole('link', { name: 'Account', exact: true }).click();
+  await openAccount(page);
+  await page.getByRole('link', { name: 'Account settings', exact: true }).click();
   await expect(twoStepCard(page).getByText('Two-step sign-in is off.', { exact: false })).toBeVisible();
   await twoStepCard(page).getByRole('button', { name: 'Turn on two-step sign-in', exact: true }).click();
   await expect(twoStepCard(page).getByRole('img', { name: /QR code/ })).toBeVisible();
@@ -123,6 +128,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await reopen(page);
   await expect(twoStepCard(page).getByText('Two-step sign-in is on.', { exact: false })).toBeVisible();
   for (const code of codes) await expect(page.getByText(code)).toHaveCount(0);
+  await openAccount(page);
   await signOut(page).click();
 
   // The password alone no longer signs in; a wrong code shows its error under the field.
@@ -146,8 +152,10 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   // A double click sends the code once, so it cannot use up the one-time ticket and return to the password step.
   await codeField.fill(authenticatorCode(secret, enrolled + 1));
   await page.getByRole('button', { name: 'Sign in', exact: true }).dblclick();
+  await openAccount(page);
   await expect(signOut(page)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Enter your code', exact: true })).toHaveCount(0);
+  await openAccount(page);
   await signOut(page).click();
 
   // A recovery code works once.
@@ -159,9 +167,12 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
     await recoveryField.fill(codes[0]);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     if (attempt === 'first') {
+      await openAccount(page);
       await expect(signOut(page)).toBeVisible();
-      await page.getByRole('link', { name: 'Account', exact: true }).click();
+      await openAccount(page);
+      await page.getByRole('link', { name: 'Account settings', exact: true }).click();
       await expect(twoStepCard(page).getByText('9 recovery codes left.')).toBeVisible();
+      await openAccount(page);
       await signOut(page).click();
     } else {
       await expect(page.locator('#sign-in-code-error')).toHaveText("That recovery code didn't work. Each one works only once.");
@@ -171,6 +182,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
 
   // The admin resets the teammate's two-step sign-in after a confirm step.
   await signInWithPassword(page, url, 'operator', operatorPassword);
+  await openAccount(page);
   await expect(signOut(page)).toBeVisible();
   await visitSettings(page, 'teammates');
   const row = teammateCard(page).locator('li', { hasText: 'Sasha Okafor' });
@@ -183,7 +195,9 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await confirm.getByRole('button', { name: 'Reset two-step sign-in', exact: true }).click();
   await expect(teammateCard(page).getByText('Two-step sign-in is off for Sasha Okafor.', { exact: false })).toBeVisible();
   await expect(row.getByText('Two-step sign-in on', { exact: true })).toHaveCount(0);
+  await openAccount(page);
   await signOut(page).click();
   await signInWithPassword(page, url, 'sasha', password);
+  await openAccount(page);
   await expect(signOut(page)).toBeVisible();
 });

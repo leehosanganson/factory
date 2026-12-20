@@ -1,4 +1,5 @@
 import { test, expect, reopen } from './fixture.js';
+import { openAccount } from './controls.js';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile } from './runtime.js';
 
@@ -19,6 +20,7 @@ test('configured password login preserves roles and sign-out login mode', async 
   await expect(page.getByRole('link', { name: 'Tasks and schedules', exact: true })).toHaveCount(0);
   await reopen(page);
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await openAccount(page);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByLabel('Username', { exact: true })).toBeVisible();
   await reopen(page);

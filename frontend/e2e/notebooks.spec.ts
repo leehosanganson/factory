@@ -1,5 +1,6 @@
 import { visitPage } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
+import { openAccount } from './controls.js';
 import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -626,6 +627,7 @@ test('Sign out keeps the page open while unsaved text is not confirmed', async (
   await open(page, freshMock());
   await openPlan(page);
   await page.getByLabel('Page text').fill('Keep me.');
+  await openAccount(page);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   const prompt = confirmLayer(page, 'Leave this page?');
   await expect(prompt).toContainText(leaveText);
