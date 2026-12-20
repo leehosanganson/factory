@@ -21,7 +21,7 @@ Check each item on screenshots at 390px and 1280px, in light and dark. A "no" is
 ## Icons, colour, size
 
 11. Does every icon-only control use `IconButton` or `IconLink` with a clear `label`, and is it a secondary action (not the one primary action or one that cannot be undone)?
-12. Does every status (lane, chip, card) lead with its status icon and colour, and does only the item that needs the person get a tinted card?
+12. Does every status (lane, chip, card) lead with its status icon and colour, and do all cards stay neutral, with status colour only in the chip and icon?
 13. Is indigo used only for the primary action, links, focus, selection, and live work, and are agents shown as avatars with a live ring when working?
 14. Are green, amber, and red used only for status?
 15. Do all colours come from `style.css` tokens, does every coloured state also have an icon and a text or `aria-label`, and is text contrast at least 4.5:1 in both themes?

@@ -21,7 +21,7 @@ Use [the review checklist](references/checklist.md) before you finish any screen
 
 - Name the single job of the screen in one short sentence before you design it (for example "approve or send back this result"). Everything on the first phone screen must serve that job.
 - One primary action per view. It is the only filled `--action` button. Every other action is secondary (outline or quiet) or lives behind More (`more` icon) or Filter.
-- De-emphasise rather than emphasise. Make secondary text `--muted`, smaller, or remove it. Do not add boxes, borders, or bold to make something stand out; take weight away from its neighbours instead. The one exception is the status tint in section 3a for the item that needs the person.
+- De-emphasise rather than emphasise. Make secondary text `--muted`, smaller, or remove it. Do not add boxes, borders, or bold to make something stand out; take weight away from its neighbours instead. Status colour lives in the chip and icon, never in a tinted card.
 - Borders, dividers, numbers, and labels must carry information. If removing one loses nothing, remove it.
 - Hide what is empty. An empty section, heading, or list does not render; show one empty state only for the screen's main list.
 - At most two levels of disclosure (screen, then one panel or `<details>`). Put rare options behind one clearly named link, not scattered toggles.
@@ -63,7 +63,7 @@ Use the shared glyphs in `frontend/src/icons.tsx` for these states and actions. 
 | State | Icon | Colour | Example |
 |---|---|---|---|
 | Todo | empty circle (`todo`) | `--muted` on `--sunk` | Lane heading icon |
-| Needs you (agent asked, needs approval) | speech bubble (`bubble`) | `--warn` on `--warn-tint`; the whole card is tinted | Card tinted amber with an Answer action and `next` icon |
+| Needs you (agent asked, needs approval) | speech bubble (`bubble`) | `--warn` on `--warn-tint` in the chip; the card stays neutral | Neutral card with an amber chip, an Answer action and `next` icon |
 | Working | partial ring (`progress`) | `--accent` on `--accent-tint` | Lane heading icon; the agent avatar gets a live ring |
 | Queued | clock (`clock`) | `--muted` on `--sunk` | Card chip while the request waits for a helper |
 | Ready to review | eye (`eye`) | `--accent` on `--accent-tint` | Lane heading icon |
@@ -82,9 +82,9 @@ These eight request states are the only status words. `frontend/src/status.tsx` 
 ## 4. Colour
 
 - One accent: `--accent` / `--action` indigo for the primary action, links, focus, selection, and live work.
-- Status colour is the main way the board speaks: amber for "needs you", green for passed and done, red for failed or destructive, muted grey (clock icon) for waiting or unchecked. Use the tint (`--warn-tint`, `--ok-tint`, `--bad-tint`, `--accent-tint`) as a chip or card background and the strong colour for its icon and text.
+- Status colour is the main way the board speaks: amber for "needs you", green for passed and done, red for failed or destructive, muted grey (clock icon) for waiting or unchecked. Use the tint (`--warn-tint`, `--ok-tint`, `--bad-tint`, `--accent-tint`) as a chip background and the strong colour for its icon and text.
 - Status colours mean status only. Never use them for decoration, branding, or emphasis that is not a status.
-- Only the item that needs the person gets a tinted card. Everything else stays on neutral `--panel` so the tinted one stands out.
+- Every card stays on neutral `--panel`, including the one that needs the person; its amber chip, icon and lane make it stand out. A selected card gets a 1px indigo border, not a tint.
 - Neutral chrome: backgrounds `--paper`, `--panel`, `--sunk`; lines `--line`. No gradients; no shadows beyond `--shadow` for raised surfaces.
 - Every colour comes from the tokens at the top of `frontend/src/style.css` (`light-dark()` pairs), so light and dark stay matched. Never rely on colour alone: each coloured state also has its icon and a label in text or `aria-label`. Text contrast at least 4.5:1 in both themes, including text on tints.
 
