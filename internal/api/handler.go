@@ -361,7 +361,7 @@ func dashboardSubmitterRoute(path, method string) bool {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
 		return len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
 			len(parts) == 2 && parts[0] != "" && parts[1] == "jobs" && method == http.MethodPost ||
-			len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date") && method == http.MethodPut
+			len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent") && method == http.MethodPut
 	}
 	if strings.HasPrefix(path, "/v1/jobs/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/jobs/"), "/")
@@ -428,7 +428,7 @@ func dashboardRoute(path, method string) bool {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
 		return (len(parts) == 1 && parts[0] != "" && method == http.MethodGet) ||
 			(len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") && method == http.MethodPost) ||
-			(len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date") && method == http.MethodPut)
+			(len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent") && method == http.MethodPut)
 	}
 	if !strings.HasPrefix(path, "/v1/jobs/") {
 		return false
@@ -633,6 +633,14 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 				return
 			}
 			h.assignThreadOwner(w, r, parts[0], caller)
+			return
+		}
+		if len(parts) == 2 && parts[0] != "" && parts[1] == "agent" {
+			if r.Method != http.MethodPut {
+				methodNotAllowed(w, http.MethodPut)
+				return
+			}
+			h.assignThreadAgent(w, r, parts[0], caller)
 			return
 		}
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "due-date" {
@@ -849,7 +857,7 @@ func submitterRoute(path, method string) bool {
 	if strings.HasPrefix(path, "/v1/threads/") {
 		tail := strings.TrimPrefix(path, "/v1/threads/")
 		parts := strings.Split(tail, "/")
-		return method == http.MethodGet && len(parts) == 1 && parts[0] != "" || method == http.MethodPost && len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") || method == http.MethodPut && len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date")
+		return method == http.MethodGet && len(parts) == 1 && parts[0] != "" || method == http.MethodPost && len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") || method == http.MethodPut && len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent")
 	}
 	if path == "/v1/jobs" {
 		return method == http.MethodGet || method == http.MethodPost
@@ -1200,8 +1208,20 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		return
 	}
 	for name := range fields {
-		if name != "repository" && name != "task" && name != "agent" && name != "sources" && name != "web_research" {
+		if name != "repository" && name != "task" && name != "agent" && name != "sources" && name != "web_research" && name != "start" && name != "owner" {
 			writeError(w, http.StatusBadRequest, "unknown_field", "Request contains an unsupported field.")
+			return
+		}
+	}
+	ticket, ok := h.ticketFields(w, fields)
+	if !ok {
+		return
+	}
+	if ticket != nil {
+		delete(fields, "start")
+		delete(fields, "owner")
+		if body, err = json.Marshal(fields); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
 		}
 	}
@@ -1244,8 +1264,13 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		writeError(w, http.StatusBadRequest, "invalid_request", message)
 		return
 	}
+	sessions := h.config.RemoteWorkerAPI != nil && (folder || isDashboardSubmitter(r) || h.config.RequireWorkerReadiness)
+	if ticket != nil {
+		h.createTicket(w, r, threadStore, keyValues[0], caller, restjobs.Ticket{Repository: request.Repository, Task: request.Task, Owner: ticket.owner, Sessions: sessions})
+		return
+	}
 	admit := threadStore.AdmitThreadAs
-	if h.config.RemoteWorkerAPI != nil && (folder || isDashboardSubmitter(r) || h.config.RequireWorkerReadiness) {
+	if sessions {
 		sessionStore, ok := threadStore.(interface {
 			AdmitSessionThreadAs(string, string, restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 		})
@@ -1262,8 +1287,9 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 	}
 	id := snapshot.Thread.ID
 	if isDashboardOperator(r) || isDashboardSubmitter(r) {
+		job := projectDashboardThreadJob(snapshot.Jobs[0])
 		writeJSON(w, http.StatusAccepted, dashboardThreadCreateResponse{
-			Thread: h.projectDashboardThread(snapshot, "", caller.ID), Job: projectDashboardThreadJob(snapshot.Jobs[0]), Replayed: replayed,
+			Thread: h.projectDashboardThread(snapshot, "", caller.ID), Job: &job, Replayed: replayed,
 		})
 		return
 	}
@@ -1296,7 +1322,7 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 			snapshot, err = threadStore.GetThreadForRepositories(id, h.readableProjects())
 			teammateView = err == nil
 			// The store already filtered by project; this repeats the rule at the handler so it stays the gate.
-			if teammateView && (len(snapshot.Jobs) == 0 || !h.canReadProject(caller, snapshot.Jobs[0].Request.Repository)) {
+			if teammateView && !h.canReadProject(caller, restjobs.ThreadRepository(snapshot)) {
 				err = restjobs.ErrNotFound
 				teammateView = false
 			}

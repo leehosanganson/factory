@@ -197,7 +197,7 @@ func TestGoalProgressAndPullRequestsAreTheSameForEveryViewer(t *testing.T) {
 			t.Fatalf("progress differs across viewers: %v", progress)
 		}
 	}
-	if want := `{"total":3,"done":1,"in_progress":2,"needs_attention":0}`; progress[0] != want {
+	if want := `{"total":3,"todo":0,"done":1,"in_progress":2,"needs_attention":0}`; progress[0] != want {
 		t.Fatalf("progress = %s, want %s", progress[0], want)
 	}
 
@@ -218,6 +218,67 @@ func TestGoalProgressAndPullRequestsAreTheSameForEveryViewer(t *testing.T) {
 	}
 	if !strings.Contains(teammate, `"pull_requests":[{"thread_id":"`+shipped+`","title":"","url":"`+teammateLink+`","number":21}]`) {
 		t.Errorf("teammate pull requests = %s, want the done request only", teammate)
+	}
+}
+
+// A todo ticket in a Goal counts as todo, never as in progress or done, and its
+// row reads todo to every viewer. Assigning an agent moves it to in progress.
+func TestGoalProgressCountsTodoTicketsSeparately(t *testing.T) {
+	handler, manager := goalTestHandler(t)
+	goal := createGoalForTest(t, handler, namedPrincipalToken("alice"), goalTestBody)
+	ticket, _, err := manager.CreateTicketAs("goal-ticket", "alice", restjobs.Ticket{Repository: "widget", Task: "Plan the launch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	running, _, err := manager.AdmitThreadAs("goal-running", "alice", restjobs.Request{Repository: "widget", Task: "Running work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{ticket.Thread.ID, running.Thread.ID} {
+		if err := manager.SetThreadGoal("alice", id, goal.ID, "widget"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type goalDetail struct {
+		Progress json.RawMessage `json:"progress"`
+		Requests []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"requests"`
+	}
+	read := func(token string) goalDetail {
+		t.Helper()
+		response := principalRequest(handler, http.MethodGet, "/v1/goals/"+goal.ID, "", token)
+		if response.Code != http.StatusOK {
+			t.Fatalf("goal detail status=%d body=%s", response.Code, response.Body.String())
+		}
+		var decoded goalDetail
+		if err := json.Unmarshal(response.Body.Bytes(), &decoded); err != nil {
+			t.Fatal(err)
+		}
+		return decoded
+	}
+	for _, token := range []string{namedPrincipalToken("alice"), namedPrincipalToken("bob")} {
+		detail := read(token)
+		if want := `{"total":2,"todo":1,"done":0,"in_progress":1,"needs_attention":0}`; string(detail.Progress) != want {
+			t.Fatalf("progress = %s, want %s", detail.Progress, want)
+		}
+		statuses := map[string]string{}
+		for _, row := range detail.Requests {
+			statuses[row.ID] = row.Status
+		}
+		if statuses[ticket.Thread.ID] != "todo" || statuses[running.Thread.ID] != "in_progress" {
+			t.Fatalf("request statuses = %v, want the ticket todo and the running request in_progress", statuses)
+		}
+	}
+	list := principalRequest(handler, http.MethodGet, "/v1/goals", "", namedPrincipalToken("bob"))
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"progress":{"total":2,"todo":1,"done":0,"in_progress":1,"needs_attention":0}`) {
+		t.Fatalf("goal list status=%d body=%s, want the todo count", list.Code, list.Body.String())
+	}
+
+	assignAgent(t, handler, ticket.Thread.ID, "automatic", namedPrincipalToken("alice"), "", http.StatusOK)
+	if want := `{"total":2,"todo":0,"done":0,"in_progress":2,"needs_attention":0}`; string(read(namedPrincipalToken("alice")).Progress) != want {
+		t.Fatalf("progress after assignment = %s, want %s", read(namedPrincipalToken("alice")).Progress, want)
 	}
 }
 
