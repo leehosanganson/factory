@@ -16,7 +16,7 @@ https://localhost, https://{$FACTORY_UI_HOSTNAME:localhost} {
 		Cache-Control no-store
 	}
 	route {
-		@controller path /ui/login /ui/logout /ui/session /ui/setup /ui/api/* /ui/preview /ui/preview/*
+		@controller path /ui/login /ui/login/code /ui/sign-in/* /ui/logout /ui/session /ui/setup /ui/api/* /ui/preview /ui/preview/*
 		handle @controller {
 			reverse_proxy controller:8080
 		}

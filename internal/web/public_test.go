@@ -1,9 +1,13 @@
 package restweb
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -122,6 +126,87 @@ func TestCaddyfileServesEveryDashboardAsset(t *testing.T) {
 		}
 		if !slices.Contains(listed, "/ui/assets/"+entry.Name()) {
 			t.Errorf("web-service.Caddyfile @asset does not list /ui/assets/%s, so Caddy answers 404 for it", entry.Name())
+		}
+	}
+}
+
+// Caddy answers every /ui/ path its static matchers do not name with 405 or 404,
+// so each /ui/ path the controller's Go code serves must match @controller in
+// every web service Caddyfile. The routes come from the /ui/ string literals in
+// the web handler and the server mux, so a new route fails here until Caddy
+// forwards it.
+func TestCaddyfilesForwardEveryControllerRoute(t *testing.T) {
+	matchers := func(name string) map[string][]string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join("..", "..", "scripts", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := map[string][]string{}
+		for _, line := range strings.Split(string(data), "\n") {
+			if fields := strings.Fields(line); len(fields) > 2 && strings.HasPrefix(fields[0], "@") && fields[1] == "path" {
+				found[fields[0]] = fields[2:]
+			}
+		}
+		return found
+	}
+	// Caddy's path matcher is exact unless the pattern ends in *, which matches
+	// the rest as a prefix.
+	matches := func(patterns []string, path string) bool {
+		for _, pattern := range patterns {
+			if prefix, ok := strings.CutSuffix(pattern, "*"); ok && strings.HasPrefix(path, prefix) || pattern == path {
+				return true
+			}
+		}
+		return false
+	}
+	local := matchers("web-service.Caddyfile")
+	var static []string
+	for _, name := range []string{"@entry", "@index", "@worker", "@asset"} {
+		static = append(static, local[name]...)
+	}
+	sources, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources = append(sources, filepath.Join("..", "server", "runtime", "runtime.go"))
+	routes := map[string]bool{}
+	for _, source := range sources {
+		if strings.HasSuffix(source, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), source, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			literal, ok := node.(*ast.BasicLit)
+			if !ok || literal.Kind != token.STRING {
+				return true
+			}
+			value, err := strconv.Unquote(literal.Value)
+			// Fragments are redirect targets, and /ui/api is only trimmed off /ui/api/ paths.
+			// TestCaddyfileServesEveryDashboardAsset covers /ui/assets/.
+			if err == nil && strings.HasPrefix(value, "/ui/") && !strings.Contains(value, "#") && value != "/ui/api" && !strings.HasPrefix(value, "/ui/assets/") && !matches(static, value) {
+				routes[value] = true
+			}
+			return true
+		})
+	}
+	for _, required := range []string{loginCodePath, signInFlowPrefix, "/ui/setup", "/ui/preview"} {
+		if !routes[required] {
+			t.Fatalf("found no %s literal in the Go sources; the route scan is broken", required)
+		}
+	}
+	for _, name := range []string{"web-service.Caddyfile", "web-service.public.Caddyfile", "web-service.dev.Caddyfile"} {
+		controller := matchers(name)["@controller"]
+		if controller == nil {
+			t.Fatalf("%s has no @controller path matcher", name)
+		}
+		for route := range routes {
+			if !matches(controller, route) {
+				t.Errorf("%s @controller does not match %s, which the controller serves", name, route)
+			}
 		}
 	}
 }
