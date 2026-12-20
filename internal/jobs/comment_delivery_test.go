@@ -32,7 +32,7 @@ func TestTicketCommentPromptLimits(t *testing.T) {
 		comments.Notes = append(comments.Notes, PromptComment{Body: fmt.Sprintf("note-%02d", i)})
 	}
 	got := comments.Prompt("task")
-	if strings.Count(got, "<comment ") != 20 || !strings.Contains(got, "2 earlier comments omitted.\n") || strings.Contains(got, "note-01") || strings.Index(got, "note-02") < 0 || !strings.HasSuffix(got, "note-21</comment>") {
+	if strings.Count(got, "<comment ") != 20 || !strings.Contains(got, "2 earlier comments omitted.\n") || strings.Contains(got, "note-01") || !strings.Contains(got, "note-02") || !strings.HasSuffix(got, "note-21</comment>") {
 		t.Fatal(got)
 	}
 	comments.Notes = []PromptComment{{Body: "old"}, {Body: strings.Repeat("界", 2000)}, {Body: strings.Repeat("x", 2192)}}
