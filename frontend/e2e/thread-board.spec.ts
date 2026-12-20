@@ -546,7 +546,8 @@ test('submitted cards follow recorded Thread status without treating Finished as
   await expect(lane(page, 'Needs you').locator(`[data-thread-id="attention-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Ready to review').locator(`[data-thread-id="finished-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Working').locator('.ticket-agent .ticket-face')).toHaveText('P');
-  await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveText(['Needs you', 'Needs you']);
+  // Each lane says its status once; its cards do not repeat it.
+  await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveCount(0);
   await expect(lane(page, 'Run failed').locator('[data-thread-id="failed"]')).toBeVisible();
   await expect(lane(page, 'Done').locator('[data-thread-id="closed"]')).toBeVisible();
   const card = (id: string) => page.locator('article.ticket', { has: page.locator(`[data-thread-id="${id}"]`) });

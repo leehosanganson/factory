@@ -61,7 +61,7 @@ test('the card sends the check follow-up without opening the request, then moves
 
   const ownCard = card(page, ownID);
   await expect(lane(page, 'finished').locator(`[data-thread-id="${ownID}"]`)).toBeVisible();
-  await expect(ownCard.locator('.ticket-state')).toHaveText('Ready to review');
+  await expect(ownCard.locator('.ticket-state')).toHaveCount(0);
   await expect(ownCard.getByRole('img', { name: 'Not checked', exact: true })).toBeVisible();
   await expect(card(page, passedID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
 
@@ -91,7 +91,7 @@ test('a card whose check failed offers the same follow-up and shows a plain erro
   await signIn(page, testInfo);
 
   const failedCard = card(page, failedID);
-  await expect(failedCard.locator('.ticket-state')).toHaveText('Ready to review');
+  await expect(failedCard.locator('.ticket-state')).toHaveCount(0);
   await expect(failedCard.getByRole('img', { name: 'A check failed', exact: true })).toBeVisible();
   await failedCard.hover();
   const button = failedCard.getByRole('button', { name: cardButton, exact: true });
@@ -124,14 +124,14 @@ test('a finished card whose checks all passed says how many passed in the calm t
   await mockBoard(page, () => [passed, passedOne, plain, own]);
   await signIn(page, testInfo);
 
-  // The check result is one small icon named for screen readers; the single status chip still says Ready to review.
-  await expect(card(page, passedID).locator('.ticket-state')).toHaveText('Ready to review');
+  // The check result is one small icon named for screen readers; the lane, not a chip on the card, says Ready to review.
+  await expect(card(page, passedID).locator('.ticket-state')).toHaveCount(0);
   const passedCheck = card(page, passedID).getByRole('img', { name: 'All 2 checks passed', exact: true });
   await expect(passedCheck).toHaveAttribute('data-check', 'passed');
   await expect(card(page, passedID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
   await expect(card(page, passedOne.id).getByRole('img', { name: '1 check passed', exact: true })).toBeVisible();
   await expect(card(page, passedOne.id).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
-  await expect(card(page, plain.id).locator('.ticket-state')).toHaveText('Ready to review');
+  await expect(card(page, plain.id).locator('.ticket-state')).toHaveCount(0);
   await expect(card(page, plain.id).locator('.ticket-check')).toHaveCount(0);
   await expect(card(page, ownID).getByRole('img', { name: 'Not checked', exact: true })).toHaveAttribute('data-check', 'unchecked');
   await card(page, ownID).hover();

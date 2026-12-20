@@ -2,6 +2,7 @@ import { Icon } from './icons';
 
 // statuses is the one vocabulary for a request's state: every screen that shows a request or job status uses these words, icons and tones.
 export const statuses = {
+  todo: { word: 'Todo', icon: 'todo', tone: 'muted' },
   needs_you: { word: 'Needs you', icon: 'bubble', tone: 'warn' },
   working: { word: 'Working', icon: 'progress', tone: 'accent' },
   queued: { word: 'Queued', icon: 'clock', tone: 'muted' },
@@ -20,13 +21,15 @@ export const statusEntry = (key: StatusKey): Status => ({ key, ...statuses[key] 
 // RequestFields are the request fields that decide its status. A goal row or a notification carries only some of them.
 export type RequestFields = { status: string; outcome?: string; queued?: boolean; stopping?: boolean; completed_at?: string };
 
-// requestStatus names a request's one status. A stop that is still being applied already reads as Stopped, and an unknown server code waits as Queued.
+// requestStatus names a request's one status. A stop that is still being applied already reads as Stopped, a ticket no
+// one has started is Todo, and an unknown server code waits as Queued.
 export function requestStatus(request: RequestFields): Status {
   if (request.outcome === 'failed') return statusEntry('failed');
   if (request.outcome === 'stopped' || request.stopping) return statusEntry('stopped');
   if (request.status === 'needs_answer' || request.status === 'need_attention') return statusEntry('needs_you');
   if (request.completed_at) return statusEntry('done');
   if (request.status === 'done') return statusEntry('review');
+  if (request.status === 'todo') return statusEntry('todo');
   if (request.queued || request.status !== 'in_progress') return statusEntry('queued');
   return statusEntry('working');
 }

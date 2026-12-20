@@ -201,7 +201,7 @@ test.describe('on a phone', () => {
     await expectNoSidewaysScroll(page);
   });
 
-  test('a chosen request shows its answer box over the board, with owner and due date on one line', async ({ page }) => {
+  test('a chosen request shows its answer box over the board, with the assignee beside its status', async ({ page }) => {
     // The due date must stay in the future, or the review shows it as overdue.
     await page.clock.setFixedTime('2026-12-15T12:00:00Z');
     await signIn(page);
@@ -214,14 +214,14 @@ test.describe('on a phone', () => {
     await expect(peek.getByRole('region', { name: 'Request review' })).toHaveCount(0);
     expect(await peek.evaluate(el => [el.clientWidth, el.scrollWidth])).toEqual([390, 390]);
     await review(page).getByText('Request details', { exact: true }).click();
-    await expect(review(page).getByText('Owner: No owner yet · Due date: Wed 16 Dec', { exact: true })).toBeVisible();
-    await expect(review(page).getByLabel('Change owner')).toBeHidden();
+    await expect(review(page).getByText('Due date: Wed 16 Dec', { exact: true })).toBeVisible();
+    const assignee = review(page).locator('.request-context').getByRole('button', { name: /^Assignee:/ });
+    await expect(assignee).toHaveAccessibleName('Assignee: No one');
     await expectNoSidewaysScroll(page);
 
-    await review(page).getByText('Change owner or due date', { exact: true }).click();
-    await review(page).getByLabel('Change owner').selectOption('carol');
-    await review(page).getByRole('button', { name: 'Save owner' }).click();
-    await expect(review(page).getByText('Owner: Carol Chen · Due date: Wed 16 Dec', { exact: true })).toBeVisible();
+    await assignee.click();
+    await page.getByRole('dialog', { name: 'Assignee' }).getByRole('menuitemradio', { name: 'Carol Chen', exact: true }).click();
+    await expect(assignee).toHaveAccessibleName('Assignee: Carol Chen');
     await expect(review(page).getByLabel('Due date', { exact: true })).toHaveValue('2026-12-16');
   });
 });
@@ -243,7 +243,7 @@ test.describe('on a 360px phone', () => {
 
     await card(page, 'ask-thread').locator('.thread-select').focus();
     expect(await laneOf(page)).toBe('attention');
-    for (const name of ['Answer', 'Set owner', 'Set due date']) {
+    for (const name of ['Answer', 'Set due date', /^Assignee:/]) {
       await page.keyboard.press('Tab');
       await expect(card(page, 'ask-thread').getByRole('button', { name })).toBeFocused();
     }
@@ -345,12 +345,10 @@ test.describe('on a desktop', () => {
     await expect(tray.getByRole('button', { name: 'Send back' })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(review(page).getByLabel('Follow-up task')).toBeFocused();
-    for (const [name, label] of [['Set owner', 'Change owner'], ['Set due date', 'Due date']]) {
-      await page.keyboard.press('Escape');
-      await request.hover();
-      await tray.getByRole('button', { name }).click();
-      await expect(review(page).getByLabel(label, { exact: true })).toBeFocused();
-    }
+    await page.keyboard.press('Escape');
+    await request.hover();
+    await tray.getByRole('button', { name: 'Set due date' }).click();
+    await expect(review(page).getByLabel('Due date', { exact: true })).toBeFocused();
   });
 
   test('the highlighted card stays visible when the board narrows', async ({ page }) => {
@@ -369,7 +367,7 @@ test.describe('on a desktop', () => {
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
   });
 
-  test('filters fold behind Filter and owner and due date share a disclosure', async ({ page }) => {
+  test('filters fold behind Filter, the due date folds away, and the assignee stays out', async ({ page }) => {
     await signIn(page);
     await expect(review(page)).toHaveCount(0);
     await expect(page.getByLabel('Owner', { exact: true })).toBeHidden();
@@ -389,9 +387,8 @@ test.describe('on a desktop', () => {
 
     await card(page, 'ask-thread').locator('.thread-select').click();
     await review(page).getByText('Request details', { exact: true }).click();
-    await expect(review(page).getByText('Change owner or due date', { exact: true })).toBeVisible();
-    await review(page).getByText('Change owner or due date', { exact: true }).click();
-    await expect(review(page).getByLabel('Change owner')).toBeVisible();
+    await expect(review(page).locator('.request-context').getByRole('button', { name: /^Assignee:/ })).toBeVisible();
+    await review(page).getByText('Change due date', { exact: true }).click();
     await expect(review(page).getByLabel('Due date', { exact: true })).toBeVisible();
     await expect(review(page).locator('.thread-meta-line')).toBeVisible();
   });

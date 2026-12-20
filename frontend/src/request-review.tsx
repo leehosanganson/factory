@@ -4,7 +4,8 @@ import { useChangeRequest, changeRequest, type PublishingProvider } from './chan
 import { TrustLine, type RunDetails } from './trust-line';
 import { AgentChip, updatedAgo, threadLabel, type CardAction, type Thread } from './thread-card';
 import { jobStatus, requestStatus, StatusChip } from './status';
-import { ThreadOwnerControl, ownerLabel, type Person, type OwnerFields } from './thread-owner';
+import { ownerLabel } from './thread-owner';
+import { ThreadAssigneePicker, ThreadReviewerPicker, type ThreadAssign } from './assignee-picker';
 import { DueSummary, ThreadDueDateControl, type DueFields } from './thread-due-date';
 import { ProjectChecksChoice, chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
 import { SaveAsTemplate } from './request-templates';
@@ -684,13 +685,12 @@ type ReviewProps = {
   threadJobs: Job[];
   threadReadOnly: boolean;
   session: Session;
-  people: Person[];
   threadGoal: GoalRef | null;
   projectSource?: ProjectSource;
   threadHeading: Ref<HTMLHeadingElement>;
   firstRequestID: string;
   threadPending: boolean;
-  applyOwner: (id: string, fields: OwnerFields) => void;
+  assign: ThreadAssign;
   applyDueDate: (id: string, fields: DueFields) => void;
   setThreadGoal: (goal: GoalRef | null) => void;
   inspectThread: (id: string) => Promise<void>;
@@ -731,20 +731,22 @@ export function focusCardAction(heading: HTMLElement, action: CardAction) {
   if (!review) return;
   if (action === 'followup') review.querySelector<HTMLButtonElement>('[data-open-followup][aria-expanded="false"]')?.click();
   if (action === 'stop') review.querySelector<HTMLButtonElement>('[data-open-stop]')?.click();
-  if (action === 'owner' || action === 'due') {
+  if (action === 'due') {
     review.querySelectorAll<HTMLDetailsElement>('.answer-options, .thread-meta-fold').forEach(details => { details.open = true; });
   }
-  const target = { answer: '#answer-request-text', owner: '#thread-owner-select', due: '#thread-due-input', followup: '#thread-append-task', stop: '.stop-confirm' };
+  const target = { answer: '#answer-request-text', due: '#thread-due-input', followup: '#thread-append-task', stop: '.stop-confirm' };
   requestAnimationFrame(() => review.querySelector<HTMLElement>(target[action])?.focus());
 }
 
 export function RequestReview(props: ReviewProps) {
-  const { thread, threadJobs, threadReadOnly, session, people, threadGoal, threadHeading, applyOwner, applyDueDate } = props;
+  const { thread, threadJobs, threadReadOnly, session, threadGoal, threadHeading, assign, applyDueDate } = props;
   const threadRepository = threadReadOnly
     ? (thread.project ?? '')
     : ([...threadJobs].reverse().find((job) => job.specification)?.specification?.repository ?? thread.project ?? '');
   // The submitter, the owner or an operator may change the open request's owner and due date.
   const threadMetaEditable = !threadReadOnly || session.role === 'operator' || thread.owner_mine === true;
+  // They pick the assignee of an open request in one place, beside its status; everyone else reads the owner below.
+  const canAssign = threadMetaEditable && !thread.completed_at;
   const latest = threadJobs.at(-1);
   const failed = thread.outcome === 'failed' || latest?.status === 'failed';
   const stopped = thread.outcome === 'stopped' || latest?.status === 'canceled';
@@ -755,8 +757,7 @@ export function RequestReview(props: ReviewProps) {
   const answering = !threadReadOnly && !!latest?.awaiting_answer && !thread.completed_at && session.role === 'submitter';
   const metadata = <>
       <p className="thread-meta-line">
-        Owner: {ownerLabel(thread)}
-        {' · '}
+        {!canAssign && <>Owner: {ownerLabel(thread)}{' · '}</>}
         {thread.due_date ? (
           <>
             Due date: <DueSummary due={thread.due_date} done={thread.status === 'done'} />
@@ -766,16 +767,7 @@ export function RequestReview(props: ReviewProps) {
         )}
       </p>
       <details className="thread-meta-fold" open={!threadMetaEditable}>
-        <summary hidden={!threadMetaEditable}>Change owner or due date</summary>
-        <ThreadOwnerControl
-          threadID={thread.id}
-          fields={thread}
-          people={people}
-          canChange={threadMetaEditable}
-          csrf={session.csrf || ''}
-          changed={(fields: OwnerFields) => applyOwner(thread.id, fields)}
-          showLabel={false}
-        />
+        <summary hidden={!threadMetaEditable}>Change due date</summary>
         <ThreadDueDateControl
           key={thread.id}
           threadID={thread.id}
@@ -795,6 +787,15 @@ export function RequestReview(props: ReviewProps) {
       </h2>
       <div className="request-context">
         <StatusChip as="p" status={status} className="status"/>
+        {canAssign && <span className="assignee-field">
+          <span className="assignee-field-label" aria-hidden="true">Assignee</span>
+          <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign}/>
+        </span>}
+        {/* While an agent is assigned, the owner is the person who approves its work. */}
+        {canAssign && thread.assigned_agent && <span className="assignee-field is-quiet">
+          <span className="assignee-field-label" aria-hidden="true">Reviewer</span>
+          <ThreadReviewerPicker id="thread-reviewer" thread={thread} assign={assign}/>
+        </span>}
         {threadRepository && (
           <span>
             {isNotebookRepository(threadRepository) || (!threadReadOnly && latest && isNotebookJob(latest))
@@ -816,9 +817,29 @@ export function RequestReview(props: ReviewProps) {
           </span>
         )}
       </div>
-      {threadReadOnly ? <>{metadata}<TeammateJobs jobs={threadJobs} /></> : <OwnerReview {...props} threadRepository={threadRepository} answering={answering} details={metadata} />}
+      {threadReadOnly ? <>{metadata}<TeammateJobs jobs={threadJobs} /></>
+        : thread.status === 'todo' && !threadJobs.length ? <TodoTicket review={props} repository={threadRepository} details={metadata}/>
+          : <OwnerReview {...props} threadRepository={threadRepository} answering={answering} details={metadata} />}
     </div>
   );
+}
+
+// TodoTicket is a ticket no agent has started: its text, and Complete for when a person has finished it. Picking an
+// agent in the Assignee picker above starts the work instead.
+function TodoTicket({ review, repository, details }: { review: ReviewProps; repository: string; details: ReactNode }) {
+  const { thread, threadGoal, session, threadPending, completeThread, setThreadGoal } = review;
+  return <>
+    <article className="thread-job current-attempt todo-ticket">
+      <section className="decision-block" aria-label="Ticket">
+        {thread.task ? <p className="specification-text ticket-task">{thread.task}</p> : <p className="muted">No description.</p>}
+        {!thread.completed_at && <div className="decision-actions">
+          <button type="button" disabled={threadPending} onClick={() => void completeThread()}><Icon name="checkCircle" />Complete</button>
+        </div>}
+      </section>
+    </article>
+    {details}
+    <ThreadGoalControl threadID={thread.id} repository={repository} goal={threadGoal} csrf={session.csrf || ''} changed={setThreadGoal}/>
+  </>;
 }
 
 type OwnerProps = ReviewProps & { threadRepository: string; answering: boolean; details: ReactNode };

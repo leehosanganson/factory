@@ -281,9 +281,10 @@ button.setup-blocked:disabled { background: var(--hover); color: var(--muted); o
 .workbench .board-filter-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 .workbench .board-filters { min-width: 0; }
 .workbench .ticket-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); margin-top: var(--space-2); }
-/* At most three lanes side by side: Needs you, Ready to review, Working. Failed sits above them, Done and Stopped below. */
+/* At most four lanes side by side: Todo (while it holds tickets), Needs you, Ready to review, Working. Failed sits above them, Done and Stopped below. */
 .workbench .ticket-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 14px; }
 .workbench .ticket-lanes[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.workbench .ticket-lanes[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .workbench .ticket-failed .ticket-stack { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
 .workbench .all-clear { display: inline-flex; align-items: center; gap: var(--space-1); justify-self: start; margin: 0; padding: var(--space-1) var(--space-3); border-radius: 999px; background: var(--ok-tint); color: var(--ok); font-size: .875rem; font-weight: 600; }
 .workbench .hidden-needs-you { padding-block: 0; padding-right: 0; background: var(--warn-tint); color: var(--warn); }
@@ -373,8 +374,50 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .ticket-people .ticket-due { margin-left: auto; }
 .ticket-progress { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .ticket-progress .ticket-state { overflow-wrap: normal; }
-.ticket-face { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--sunk); color: var(--ink-soft); font-size: .6875rem; font-weight: 700; }
+.ticket-face { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: light-dark(var(--sunk), #3a414d); color: var(--ink-soft); font-size: .6875rem; font-weight: 700; }
 .agent-face { width: 20px; height: 20px; border-radius: 6px; background: var(--accent-tint); color: var(--accent); }
+/* The Assignee picker: one button with the assignee's face (and name, outside a card) that opens a list of No one, people
+   and agents. It drops down on a desktop and opens as a bottom sheet on a phone. */
+.assignee-picker { position: relative; display: inline-flex; min-width: 0; }
+/* Above the card-wide open target, and its open list above the card tools. */
+.ticket .assignee-picker { z-index: 2; }
+.ticket .assignee-picker:has([aria-expanded="true"]) { z-index: 5; }
+.assignee-trigger { display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 30px; margin: 0; padding: 0 8px 0 4px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink-soft); font-size: .875rem; font-weight: 500; box-shadow: none; }
+.assignee-trigger:hover { background: var(--hover); }
+.assignee-trigger[aria-expanded="true"] { border-color: var(--line); background: var(--hover); }
+.assignee-picker.is-compact .assignee-trigger { padding: 0 3px; min-height: 28px; }
+/* Outside a card the trigger is a chip with a chevron, so it reads as a picker; a quiet one (Reviewer) shows its chip on hover. */
+.assignee-picker:not(.is-compact, .is-quiet) .assignee-trigger { border-color: var(--line); background: var(--panel); color: var(--ink); }
+.assignee-picker:not(.is-compact) .assignee-trigger:is(:hover, [aria-expanded="true"]) { border-color: var(--line-strong); background: var(--hover); }
+.assignee-chevron { display: inline-grid; place-items: center; flex: none; color: var(--muted); }
+.assignee-chevron svg { width: 14px; height: 14px; }
+.assignee-field { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.assignee-field-label { color: var(--muted); font-size: .875rem; }
+.assignee-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assignee-empty { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 1px dashed var(--line-strong); border-radius: 50%; color: var(--muted); }
+.assignee-empty svg { width: 14px; height: 14px; }
+.assignee-menu { display: grid; gap: 2px; padding: 4px; }
+.assignee-picker > .assignee-menu { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: max-content; min-width: 220px; max-width: min(320px, 90vw); max-height: min(360px, 60vh); overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); box-shadow: 0 8px 24px #10162524, var(--shadow); }
+.assignee-group { display: grid; gap: 1px; }
+.assignee-group + .assignee-group { margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--line); }
+.assignee-group-name { margin: 0; padding: 4px 8px 2px; color: var(--muted); font-size: .875rem; }
+.assignee-menu .assignee-option { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; margin: 0; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); font-size: .875rem; font-weight: 400; text-align: left; box-shadow: none; }
+.assignee-menu .assignee-option:is(:hover:not(:disabled), :focus-visible) { background: var(--hover); outline: none; }
+.assignee-menu .assignee-option:disabled { background: transparent; box-shadow: none; color: var(--muted); cursor: not-allowed; }
+.assignee-menu .assignee-option > svg { margin: 0; }
+.assignee-option-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assignee-menu .assignee-option > svg:last-child { color: var(--accent); }
+.assignee-sheet { width: 100%; max-width: none; max-height: 80dvh; margin: auto 0 0; padding: 16px 12px max(16px, env(safe-area-inset-bottom)); color: var(--ink); background: var(--panel); border: 0; border-radius: 12px 12px 0 0; box-shadow: 0 -8px 24px #10162524; }
+.assignee-sheet::backdrop { background: rgb(10 18 32 / 52%); }
+.assignee-sheet h2 { margin: 0 4px 8px; font-size: 1.0625rem; }
+.assignee-sheet .assignee-menu .assignee-option { min-height: 44px; font-size: .9375rem; }
+.request-composer .assignee-picker { justify-self: start; }
+.request-composer .assignee-trigger { min-height: 44px; padding-inline: 8px 12px; border-color: var(--line); }
+.request-context .assignee-trigger { min-height: 32px; }
+.ticket-task { white-space: pre-wrap; }
+@media (width < 941px) {
+  .assignee-trigger, .assignee-picker.is-compact .assignee-trigger { min-height: 44px; min-width: 44px; justify-content: center; }
+}
 .workbench .drag-grip { width: 16px; height: 12px; flex: none; background: radial-gradient(circle, var(--muted) 1px, transparent 1.5px) 0 0 / 4px 4px; }
 .workbench .ticket-open { display: block; width: 100%; min-height: 44px; padding: 5px 0; color: var(--ink); font-weight: 650; font-size: .9375rem; line-height: 1.45; letter-spacing: 0; }
 .workbench .ticket-open > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -760,7 +803,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
   .workbench .board-filters { flex-basis: 100%; padding-block: 6px; }
   .workbench .ticket-lane { padding-bottom: 0; }
   .workbench .ticket-lanes { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .workbench .ticket-lanes[data-count="2"] { grid-template-columns: minmax(0, 1fr); }
+  .workbench .ticket-lanes:is([data-count="2"], [data-count="4"]) { grid-template-columns: minmax(0, 1fr); }
   .workbench .ticket-lane .ticket-stack { margin-top: 6px; gap: 8px; }
   .workbench .ticket-rows .request-card { grid-template-columns: minmax(0, 1fr); }
   .workbench .ticket-lane .ticket { position: relative; padding-block: 9px; }
@@ -1755,7 +1798,10 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
 .request-card:is([data-revealed="true"], :focus-within) .card-tools { visibility: visible; }
 @media (width >= 941px) {
   .request-card:not(.is-selected):hover .card-tools { visibility: visible; }
-  .request-card .card-tools { top: -12px; }
+  /* The tray floats over the card's top edge as a small bordered toolbar, so its icons never read as cut by that edge. */
+  .request-card .card-tools { top: -12px; border: 1px solid var(--line); }
+  /* While a card's Assignee list is open, the list is the only tool shown. */
+  .request-card:has(.assignee-trigger[aria-expanded="true"]) .card-tools { visibility: hidden; }
   .workbench .card-tools .icon-action { width: 32px; min-width: 32px; min-height: 28px; }
 }
 .peek-handle { display: none; }

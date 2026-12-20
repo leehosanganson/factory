@@ -28,7 +28,8 @@ for (const width of [1440, 1024, 390]) {
     await reopen(page);
     const card = page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${thread.id}"]`);
     await expect(card).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.locator('.ticket-owner .ticket-face')).toHaveText('AR');
+    // The owner's initials are the face of the card's Assignee picker.
+    await expect(page.getByRole('button', { name: 'Assignee: Alice Ray', exact: true }).locator('.ticket-face')).toHaveText('AR');
     await expect(page.locator('.ticket-progress .ticket-agent')).toContainText('Pi');
     await card.focus();
     await page.keyboard.press('Enter');

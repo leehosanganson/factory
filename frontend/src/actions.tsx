@@ -1,6 +1,6 @@
 import { useEffect, useId, useSyncExternalStore } from 'react';
 import { announce } from './announcer';
-import { Icon } from './icons';
+import { Icon, type IconName } from './icons';
 import { useShortcut } from './layer';
 
 // Every change a person makes goes through runAction, so each one leaves exactly one message: a toast in the
@@ -11,8 +11,11 @@ import { useShortcut } from './layer';
 export const toastTime = 10_000;
 export const chipTime = 10 * 60_000;
 
-type UndoRecord = { label: string; undo: () => Promise<unknown>; target?: string; scope?: string; at: number; done: boolean };
-type Toast = { id: number; text: string; tone: 'note' | 'error'; record?: UndoRecord; scope?: string };
+// button names the take-back when it is not a plain Undo, such as Stop for work an assignment just started.
+type UndoButton = { text: string; icon: IconName };
+type UndoRecord = { label: string; undo: () => Promise<unknown>; button?: UndoButton; target?: string; scope?: string; at: number; done: boolean };
+// fleeting marks a toast about one request that ends when the person opens another request or the composer.
+type Toast = { id: number; text: string; tone: 'note' | 'error'; record?: UndoRecord; scope?: string; fleeting?: boolean };
 
 let toast: Toast | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -77,9 +80,9 @@ function startTimer() {
   toastTimer = setTimeout(endToast, toastLeft);
 }
 
-function showToast(text: string, tone: Toast['tone'], record?: UndoRecord, scope?: string) {
+function showToast(text: string, tone: Toast['tone'], record?: UndoRecord, scope?: string, fleeting = false) {
   if (toast?.record && toast.record !== record) placeChip(toast.record);
-  toast = { id: nextID++, text, tone, record, scope };
+  toast = { id: nextID++, text, tone, record, scope, fleeting };
   toastLeft = toastTime;
   toastPaused = false;
   startTimer();
@@ -114,6 +117,16 @@ function pauseToast(paused: boolean) {
   } else startTimer();
 }
 
+// leaveToast ends a fleeting toast when the person moves on: to the composer (no target) or to a request other than
+// target. Its Undo (or Stop) stays on its card as the chip.
+export function leaveToast(target?: string) {
+  if (toast?.fleeting && (!target || toast.record?.target !== target)) endToast();
+}
+
+// PartlySaved is a failure after some of a change was saved and could not be taken back; its message says what was
+// saved, so it is shown as it is, never as "Not undone".
+export class PartlySaved extends Error {}
+
 function reason(error: unknown) {
   return (error instanceof Error && error.message) || 'That did not work. Try again.';
 }
@@ -125,13 +138,17 @@ export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: unkno
 // made on ('thread:<id>', 'review:<job id>'), for its Undo chip. scope sends the toast to a slot of the same
 // scope, such as a review that shows its own result in place. inlineFailure leaves a failure to the caller,
 // for a screen that shows it beside the control with more to do; otherwise the toast says why it failed.
-export async function runAction<T>({ label, run, undo, target, scope, inlineFailure = false }: {
+// undoButton renames Undo for a result, such as Stop for an assignment that started work. fleeting, for a result,
+// ends its toast when the person opens another request or the composer (leaveToast).
+export async function runAction<T>({ label, run, undo, undoButton, target, scope, inlineFailure = false, fleeting }: {
   label: string | ((value: T) => string);
   run: () => Promise<T>;
   undo?: (value: T) => Promise<unknown>;
+  undoButton?: (value: T) => UndoButton | undefined;
   target?: string;
   scope?: string;
   inlineFailure?: boolean;
+  fleeting?: (value: T) => boolean;
 }): Promise<ActionResult<T>> {
   try {
     const value = await run();
@@ -142,9 +159,9 @@ export async function runAction<T>({ label, run, undo, target, scope, inlineFail
       if (toast?.record?.target === target) toast.record.done = true;
     }
     const text = typeof label === 'function' ? label(value) : label;
-    const record = undo ? { label: text, undo: () => undo(value), target, scope, at: Date.now(), done: false } : undefined;
+    const record = undo ? { label: text, undo: () => undo(value), button: undoButton?.(value), target, scope, at: Date.now(), done: false } : undefined;
     if (record) latest = record;
-    showToast(text, 'note', record, scope);
+    showToast(text, 'note', record, scope, fleeting?.(value));
     announce(text);
     return { ok: true, value };
   } catch (error) {
@@ -171,10 +188,10 @@ async function undoRecord(record: UndoRecord) {
     await record.undo();
   } catch (error) {
     record.done = false;
-    const why = reason(error);
-    showToast(`Not undone. ${why}`, 'error', undefined, record.scope);
+    const why = error instanceof PartlySaved ? reason(error) : `Not undone. ${reason(error)}`;
+    showToast(why, 'error', undefined, record.scope);
     if (record.target) placeChip(record);
-    announce(`Not undone. ${why}`, 'assertive');
+    announce(why, 'assertive');
     changed();
     return;
   }
@@ -182,7 +199,7 @@ async function undoRecord(record: UndoRecord) {
   if (latest === record) latest = null;
   if (toast?.record === record) endToast();
   else changed();
-  announce(`Undone: ${record.label.replace(/[.!?]$/, '')}`);
+  announce(record.button ? `${record.button.text}: done` : `Undone: ${record.label.replace(/[.!?]$/, '')}`);
 }
 
 // undoLatest takes back the latest change that can still be undone, as Z does.
@@ -238,7 +255,7 @@ export function ToastSlot({ rank, scope }: { rank: number; scope?: string }) {
       onBlur={(event) => pauseToast(held(event.currentTarget, event.relatedTarget as Element | null))}>
       <Icon name={shown.tone === 'error' ? 'failed' : 'checkCircle'} />
       <p data-message={shown.tone} data-outcome tabIndex={-1}>{sentence(shown.text)}</p>
-      {record && <button type="button" className="secondary toast-undo" aria-keyshortcuts="z" title="Undo (Z)" onClick={() => void undoRecord(record)}><Icon name="undo" />Undo</button>}
+      {record && <button type="button" className="secondary toast-undo" aria-keyshortcuts="z" title={`${record.button?.text ?? 'Undo'} (Z)`} onClick={() => void undoRecord(record)}><Icon name={record.button?.icon ?? 'undo'} />{record.button?.text ?? 'Undo'}</button>}
     </div>
   );
 }
@@ -250,9 +267,9 @@ export function UndoChip({ target }: { target: string }) {
   if (!chip || chip.record.done || toast?.record === chip.record) return null;
   const record = chip.record;
   return (
-    <button type="button" className="undo-chip" aria-label={`Undo: ${record.label.replace(/[.!?]$/, '')}`} title="Undo (Z)"
+    <button type="button" className="undo-chip" aria-label={`${record.button?.text ?? 'Undo'}: ${record.label.replace(/[.!?]$/, '')}`} title={`${record.button?.text ?? 'Undo'} (Z)`}
       aria-keyshortcuts={latest === record ? 'z' : undefined} onClick={() => void undoRecord(record)}>
-      <Icon name="undo" />Undo
+      <Icon name={record.button?.icon ?? 'undo'} />{record.button?.text ?? 'Undo'}
     </button>
   );
 }

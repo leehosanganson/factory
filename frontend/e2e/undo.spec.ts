@@ -76,17 +76,18 @@ async function signIn(page: Page, role: 'submitter' | 'operator' = 'submitter') 
 const card = (page: Page, id: string) => page.locator(`[data-thread-id="${id}"]`).locator('xpath=ancestor::article[1]');
 const toast = (page: Page) => page.locator('.action-toast');
 
-// setOwner opens the request's sheet and saves a new owner through its picker.
+// setOwner opens the request's sheet and picks a new owner in its Assignee picker.
 async function setOwner(page: Page, id: string, owner: string) {
   await card(page, id).locator('.thread-select').click();
-  await openOwnerFields(page);
   await saveOwner(page, owner);
 }
-const openOwnerFields = (page: Page) => page.getByText('Change owner or due date', { exact: true }).click();
+const ownerNames: Record<string, string> = { alice: 'Alice Ray', bob: 'Bob Lee' };
 async function saveOwner(page: Page, owner: string) {
-  await page.getByLabel('Change owner', { exact: true }).selectOption(owner);
-  await page.getByRole('button', { name: 'Save owner', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Request review' }).locator('.request-context').getByRole('button', { name: /^Assignee:/ }).click();
+  await page.getByRole('menuitemradio', { name: ownerNames[owner], exact: true }).click();
 }
+// unowned is the card's Assignee picker with nobody picked.
+const unowned = (page: Page, id: string) => card(page, id).getByRole('button', { name: 'Assignee: No one', exact: true });
 
 function overlaps(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -110,17 +111,17 @@ test.describe('undo on the requests board', () => {
     await page.clock.install();
     await signIn(page);
     await setOwner(page, 'undo-plain', 'bob');
-    await expect(card(page, 'undo-plain').getByRole('img', { name: 'Bob Lee', exact: true })).toBeVisible();
+    await expect(card(page, 'undo-plain').getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toBeVisible();
     // One message, in the Requests page's message slot, clear of every card.
     await expect(toast(page)).toHaveCount(1);
-    await expect(page.locator('[data-page="requests"] > .page-messages > .action-toast')).toHaveText(/Owner saved\./);
-    await expect(page.locator('[data-message]:visible').filter({ hasText: /owner/i })).toHaveCount(1);
+    await expect(page.locator('[data-page="requests"] > .page-messages > .action-toast')).toHaveText(/Assigned to Bob Lee\./);
+    await expect(page.locator('[data-message]:visible').filter({ hasText: /Assigned to/ })).toHaveCount(1);
     await expectNoOverlap(toast(page), page.locator('article.request-card'));
     await toast(page).getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(toast(page)).toHaveCount(0);
-    await expect(card(page, 'undo-plain').locator('.ticket-owner')).toHaveCount(0);
+    await expect(unowned(page, 'undo-plain')).toBeVisible();
     expect(saves).toEqual(['bob', '']);
-    await heard(page, 'polite', 'Undone: Owner saved');
+    await heard(page, 'polite', 'Undone: Assigned to Bob Lee');
     await expect(card(page, 'undo-plain').getByRole('button', { name: /^Undo/ })).toHaveCount(0);
   });
 
@@ -130,16 +131,16 @@ test.describe('undo on the requests board', () => {
     await signIn(page);
     await setOwner(page, 'undo-plain', 'bob');
     await expect(toast(page)).toHaveCount(1);
-    await expect(card(page, 'undo-plain').getByRole('button', { name: 'Undo: Owner saved', exact: true })).toHaveCount(0);
+    await expect(card(page, 'undo-plain').getByRole('button', { name: 'Undo: Assigned to Bob Lee', exact: true })).toHaveCount(0);
     await page.clock.runFor(10_500);
     await expect(toast(page)).toHaveCount(0);
-    const chip = card(page, 'undo-plain').getByRole('button', { name: 'Undo: Owner saved', exact: true });
+    const chip = card(page, 'undo-plain').getByRole('button', { name: 'Undo: Assigned to Bob Lee', exact: true });
     await expect(chip).toBeVisible();
     expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expect(card(page, 'undo-other').getByRole('button', { name: /^Undo/ })).toHaveCount(0);
     await chip.click();
     await expect(chip).toHaveCount(0);
-    await expect(card(page, 'undo-plain').locator('.ticket-owner')).toHaveCount(0);
+    await expect(unowned(page, 'undo-plain')).toBeVisible();
     expect(saves).toEqual(['bob', '']);
   });
 
@@ -159,9 +160,9 @@ test.describe('undo on the requests board', () => {
     expect(saves).toEqual(['bob']);
     await page.getByRole('heading', { name: 'Requests', exact: true }).click();
     await page.keyboard.press('z');
-    await expect(card(page, 'undo-plain').locator('.ticket-owner')).toHaveCount(0);
+    await expect(unowned(page, 'undo-plain')).toBeVisible();
     expect(saves).toEqual(['bob', '']);
-    await heard(page, 'polite', 'Undone: Owner saved');
+    await heard(page, 'polite', 'Undone: Assigned to Bob Lee');
     await page.keyboard.press('z');
     await heard(page, 'polite', 'Nothing to undo');
     expect(saves).toEqual(['bob', '']);
@@ -174,9 +175,9 @@ test.describe('undo on the requests board', () => {
     await signIn(page);
     await setOwner(page, 'undo-plain', 'bob');
     await expect(toast(page)).toHaveAttribute('data-toast', 'error');
-    await expect(toast(page)).toHaveText('The owner was not saved. Try again.');
+    await expect(toast(page)).toHaveText('The assignee was not saved. Try again.');
     await expect(toast(page).getByRole('button')).toHaveCount(0);
-    await heard(page, 'assertive', 'The owner was not saved. Try again.');
+    await heard(page, 'assertive', 'The assignee was not saved. Try again.');
     await page.clock.runFor(10_500);
     await expect(toast(page)).toHaveCount(0);
     await expect(card(page, 'undo-plain').getByRole('button', { name: /^Undo/ })).toHaveCount(0);
@@ -200,7 +201,7 @@ test.describe('undo on the requests board, more', () => {
     await page.mouse.move(0, 0);
     await page.clock.runFor(10_500);
     await expect(toast(page)).toHaveCount(0);
-    await expect(card(page, 'undo-plain').getByRole('button', { name: 'Undo: Owner saved', exact: true })).toBeVisible();
+    await expect(card(page, 'undo-plain').getByRole('button', { name: 'Undo: Assigned to Bob Lee', exact: true })).toBeVisible();
   });
 
   test('a failed change on the same card keeps the earlier change\'s Undo chip and Z', async ({ page }) => {
@@ -210,19 +211,19 @@ test.describe('undo on the requests board, more', () => {
     await page.clock.install();
     await signIn(page);
     await setOwner(page, 'undo-plain', 'bob');
-    await expect(toast(page)).toHaveText(/Owner saved\./);
+    await expect(toast(page)).toHaveText(/Assigned to Bob Lee\./);
     options.failSave = true;
     await saveOwner(page, 'alice');
-    await expect(toast(page)).toHaveText('The owner was not saved. Try again.');
+    await expect(toast(page)).toHaveText('The assignee was not saved. Try again.');
     // The earlier change can still be undone, from its chip and from Z.
-    const chip = card(page, 'undo-plain').getByRole('button', { name: 'Undo: Owner saved', exact: true });
+    const chip = card(page, 'undo-plain').getByRole('button', { name: 'Undo: Assigned to Bob Lee', exact: true });
     await expect(chip).toBeVisible();
     options.failSave = false;
     await page.getByRole('heading', { name: 'Requests', exact: true }).click();
     await page.keyboard.press('z');
-    await expect(card(page, 'undo-plain').locator('.ticket-owner')).toHaveCount(0);
+    await expect(unowned(page, 'undo-plain')).toBeVisible();
     expect(saves).toEqual(['bob', 'alice', '']);
-    await heard(page, 'polite', 'Undone: Owner saved');
+    await heard(page, 'polite', 'Undone: Assigned to Bob Lee');
     await expect(chip).toHaveCount(0);
   });
 
@@ -241,12 +242,12 @@ test.describe('undo on the requests board, more', () => {
     await page.keyboard.press('z');
     await expect(confirm).toBeVisible();
     expect(saves).toEqual(['bob']);
-    await expect(card(page, 'undo-plain').getByRole('img', { name: 'Bob Lee', exact: true })).toBeVisible();
+    await expect(card(page, 'undo-plain').getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(confirm).toHaveCount(0);
     await page.getByRole('heading', { name: 'Requests', exact: true }).click();
     await page.keyboard.press('z');
-    await expect(card(page, 'undo-plain').locator('.ticket-owner')).toHaveCount(0);
+    await expect(unowned(page, 'undo-plain')).toBeVisible();
     expect(saves).toEqual(['bob', '']);
   });
 });
@@ -269,7 +270,6 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
     }
     const before = (await target.boundingBox())!.height;
     if (name === 'phone') await target.locator('.thread-select').click();
-    await openOwnerFields(page);
     await saveOwner(page, 'bob');
     await expect(toast(page)).toHaveCount(1);
     if (name === 'phone') {
@@ -279,11 +279,11 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
       await expect(toast(page)).toBeInViewport();
     }
     await page.clock.runFor(10_500);
-    const chip = target.getByRole('button', { name: 'Undo: Owner saved', exact: true });
+    const chip = target.getByRole('button', { name: 'Undo: Assigned to Bob Lee', exact: true });
     await expect(chip).toBeVisible();
     const after = (await target.boundingBox())!.height;
     expect(Math.abs(after - before)).toBeLessThanOrEqual(2);
-    const row = (await target.locator('.ticket-state').boundingBox())!;
+    const row = (await target.locator('.ticket-progress').boundingBox())!;
     const chipBox = (await chip.boundingBox())!;
     expect(Math.abs((chipBox.y + chipBox.height / 2) - (row.y + row.height / 2))).toBeLessThanOrEqual(2);
   });
@@ -295,7 +295,6 @@ test('on a desktop board scrolled down, a change made beside the board does not 
   await page.clock.install();
   await signIn(page);
   await card(page, 'undo-plain').locator('.thread-select').click();
-  await openOwnerFields(page);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   const inbox = page.getByRole('heading', { name: 'Inbox', exact: true });
@@ -316,7 +315,7 @@ test('on a phone, closing the sheet with Escape shows the toast on screen and th
   await signIn(page);
   await setOwner(page, 'undo-plain', 'bob');
   // The result shows in the sheet first; closing the sheet moves it to the page.
-  await expect(page.locator('.peek-messages > .action-toast')).toHaveText(/Owner saved\./);
+  await expect(page.locator('.peek-messages > .action-toast')).toHaveText(/Assigned to Bob Lee\./);
   // The page's message slot, where the toast moves to, sits just above the board, and the board's top is above the screen.
   expect((await page.locator('[data-page="requests"] > .page-content').boundingBox())!.y).toBeLessThan(0);
   await page.keyboard.press('Escape');

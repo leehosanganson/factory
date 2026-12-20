@@ -5,7 +5,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// A request's owner is a label. These specs mock the thread, people, owner and digest responses; the sign-in is the real runtime.
+// A request's owner is a person, picked in the Assignee picker on its card and page. These specs mock the thread, people, owner and digest responses; the sign-in is the real runtime.
 // The mock keeps each request's owner between polls, so a saved owner stays on the card as it would on the server.
 const created = '2026-01-01T12:00:00Z';
 const self = 'alice';
@@ -74,9 +74,15 @@ async function signIn(page: Page) {
 }
 
 const card = (page: Page, id: string) => page.locator(`[data-thread-id="${id}"]`).locator('xpath=ancestor::article[1]');
-// The owner shows on one line with the due date, and its editor folds away under that line.
-const ownerRow = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true }).locator('.thread-meta-line, .thread-owner').first();
-const showOwnerEditor = async (page: Page) => { await page.getByText('Change owner or due date', { exact: true }).click(); };
+const review = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true });
+// Someone who may change the owner gets the Assignee picker beside the status; anyone else reads "Owner:" on the meta line.
+const ownerRow = (page: Page) => review(page).locator('.thread-meta-line');
+const pagePicker = (page: Page) => review(page).locator('.request-context').getByRole('button', { name: /^Assignee:/ });
+async function pickAssignee(page: Page, trigger: ReturnType<Page['locator']>, name: string) {
+  await trigger.click();
+  await page.getByRole('menuitemradio', { name, exact: true }).click();
+}
+const toast = (page: Page) => page.locator('.action-toast');
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
   test.describe(`owner labels on ${name}`, () => {
@@ -85,8 +91,10 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('own and teammate cards show the owner, with no placeholder when unassigned', async ({ page }) => {
       await mockOwners(page);
       await signIn(page);
-      await expect(card(page, bobRow.id).getByRole('img', { name: 'Bob Lee', exact: true })).toBeVisible();
-      await expect(card(page, selfRow.id).getByRole('img', { name: 'Alice Ray (you)', exact: true })).toBeVisible();
+      // On your own cards the owner is the Assignee picker's face; an unassigned card shows an empty face.
+      await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toContainText('BL');
+      await expect(card(page, selfRow.id).getByRole('button', { name: 'Assignee: Alice Ray', exact: true })).toContainText('AR');
+      await expect(card(page, noneRow.id).getByRole('button', { name: 'Assignee: No one', exact: true })).toBeVisible();
       await expect(card(page, noneRow.id).locator('.ticket-owner')).toHaveCount(0);
       await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
       const teammate = card(page, teammateRow.id);
@@ -135,30 +143,22 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(page.getByText('Filters only the requests loaded so far.')).toHaveCount(0);
     });
 
-    test('the owner picker saves a new owner, then clears it, and the card follows', async ({ page }) => {
+    test('the Assignee picker saves a new owner, then clears it, and the card follows', async ({ page }) => {
       const saves = await mockOwners(page);
       await signIn(page);
       await card(page, noneRow.id).locator('.thread-select').click();
-      await expect(ownerRow(page)).toContainText('No owner yet');
-      await showOwnerEditor(page);
-      await expect(page.getByRole('button', { name: 'Save owner', exact: true })).toBeDisabled();
-      await page.getByLabel('Change owner', { exact: true }).selectOption('bob');
-      await expect(page.getByRole('button', { name: 'Save owner', exact: true })).toBeEnabled();
-      await page.getByRole('button', { name: 'Save owner', exact: true }).click();
-      await expect(page.locator('[data-message="note"]').filter({ hasText: 'Owner saved.' })).toBeVisible();
-      await expect(ownerRow(page)).toContainText('Bob Lee');
-      await expect(page.getByRole('button', { name: 'Save owner', exact: true })).toBeDisabled();
-      // While "Owner saved." shows, the reason to turn Save on stays hidden.
-      await expect(page.getByText('Pick a different owner to turn on Save.')).toHaveCount(0);
-      await expect(card(page, noneRow.id).getByRole('img', { name: 'Bob Lee', exact: true })).toBeVisible();
+      await expect(pagePicker(page)).toHaveAccessibleName('Assignee: No one');
+      await pickAssignee(page, pagePicker(page), 'Bob Lee');
+      await expect(toast(page)).toContainText('Assigned to Bob Lee.');
+      await expect(pagePicker(page)).toHaveAccessibleName('Assignee: Bob Lee');
+      await expect(card(page, noneRow.id).getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toBeVisible();
       expect(saves).toEqual([{ owner: 'bob', csrf: expect.any(String) }]);
       expect(saves[0].csrf).not.toBe('');
 
-      await page.getByLabel('Change owner', { exact: true }).selectOption('');
-      await page.getByRole('button', { name: 'Save owner', exact: true }).click();
-      await expect(page.locator('[data-message="note"]').filter({ hasText: 'Owner saved.' })).toBeVisible();
-      await expect(ownerRow(page)).toContainText('No owner yet');
-      await expect(card(page, noneRow.id).locator('.ticket-owner')).toHaveCount(0);
+      await pickAssignee(page, pagePicker(page), 'No one');
+      await expect(toast(page)).toContainText('Assignee cleared.');
+      await expect(pagePicker(page)).toHaveAccessibleName('Assignee: No one');
+      await expect(card(page, noneRow.id).getByRole('button', { name: 'Assignee: No one', exact: true })).toBeVisible();
       expect(saves[1].owner).toBe('');
       if (name === 'desktop') await shoot(page, 'request-owner-picker-desktop.png');
       if (name === 'phone') await shoot(page, 'request-owner-picker-phone.png');
@@ -168,12 +168,10 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await mockOwners(page, { failSave: true });
       await signIn(page);
       await card(page, bobRow.id).locator('.thread-select').click();
-      await showOwnerEditor(page);
-      await page.getByLabel('Change owner', { exact: true }).selectOption('carol');
-      await page.getByRole('button', { name: 'Save owner', exact: true }).click();
-      await expect(page.locator('[data-message="error"]').filter({ hasText: 'The owner was not saved. Try again.' })).toBeVisible();
-      await expect(ownerRow(page)).toContainText('Bob Lee');
-      await expect(card(page, bobRow.id).getByRole('img', { name: 'Bob Lee', exact: true })).toBeVisible();
+      await pickAssignee(page, pagePicker(page), 'Carol Chen');
+      await expect(toast(page)).toContainText('The assignee was not saved. Try again.');
+      await expect(pagePicker(page)).toHaveAccessibleName('Assignee: Bob Lee');
+      await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toBeVisible();
     });
 
     test('a teammate sees the owner label only, with no picker', async ({ page }) => {
@@ -181,21 +179,19 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await signIn(page);
       await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
       await card(page, teammateRow.id).locator('.thread-select').click();
-      await expect(ownerRow(page)).toContainText('Carol Chen');
-      await expect(page.getByLabel('Change owner', { exact: true })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Save owner', exact: true })).toHaveCount(0);
+      await expect(ownerRow(page)).toContainText('Owner: Carol Chen');
+      await expect(pagePicker(page)).toHaveCount(0);
+      await expect(card(page, teammateRow.id).getByRole('button', { name: /^Assignee:/ })).toHaveCount(0);
     });
 
-    test('a teammate request owned by the signed-in person shows the picker, and Save owner works', async ({ page }) => {
+    test('a teammate request owned by the signed-in person shows the picker, and a new owner saves', async ({ page }) => {
       const saves = await mockOwners(page, { project: [...mineRows, teammateRow, teammateOwnedByMeRow] });
       await signIn(page);
       await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
       await card(page, teammateOwnedByMeRow.id).locator('.thread-select').click();
-      await expect(ownerRow(page)).toContainText('Alice Ray (you)');
-      await showOwnerEditor(page);
-      await page.getByLabel('Change owner', { exact: true }).selectOption('bob');
-      await page.getByRole('button', { name: 'Save owner', exact: true }).click();
-      await expect(page.locator('[data-message="note"]').filter({ hasText: 'Owner saved.' })).toBeVisible();
+      await expect(pagePicker(page)).toHaveAccessibleName('Assignee: Alice Ray');
+      await pickAssignee(page, pagePicker(page), 'Bob Lee');
+      await expect(toast(page)).toContainText('Assigned to Bob Lee.');
       expect(saves).toEqual([{ owner: 'bob', csrf: expect.any(String) }]);
     });
 
@@ -205,20 +201,18 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
       await card(page, teammateRow.id).locator('.thread-select').click();
       await expect(ownerRow(page)).toContainText('Carol Chen');
-      await expect(page.getByLabel('Change owner', { exact: true })).toHaveCount(0);
+      await expect(pagePicker(page)).toHaveCount(0);
     });
 
-    test('the owner picker and filter tap targets are at least 44px tall', async ({ page }) => {
+    test('the owner filter is 44px tall, and the picker is 44px on a phone', async ({ page }) => {
       await mockOwners(page);
       await signIn(page);
       await openBoardFilters(page);
       const filterHeight = (await page.getByLabel('Owner', { exact: true }).boundingBox())?.height ?? 0;
       expect(filterHeight).toBeGreaterThanOrEqual(44);
       await card(page, noneRow.id).locator('.thread-select').click();
-      await showOwnerEditor(page);
-      for (const control of [page.getByLabel('Change owner', { exact: true }), page.getByRole('button', { name: 'Save owner', exact: true })]) {
-        expect((await control.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
-      }
+      // A desktop pointer is precise, so the compact picker there is smaller; a phone gets a full 44px target.
+      expect(Math.round((await pagePicker(page).boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(name === 'phone' ? 44 : 30);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow).toBeLessThanOrEqual(0);
     });
@@ -291,7 +285,7 @@ for (const [theme, scheme] of [['light', 'light'], ['dark', 'dark']] as const) {
       await mockOwners(page);
       await signIn(page);
       await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
-      await expect(card(page, bobRow.id).getByRole('img', { name: 'Bob Lee', exact: true })).toBeVisible();
+      await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toBeVisible();
       await expect(card(page, teammateRow.id).getByRole('img', { name: 'Carol Chen', exact: true })).toBeVisible();
       await shoot(page, `board-owner-labels-${theme}.png`);
     });
@@ -301,12 +295,12 @@ for (const [theme, scheme] of [['light', 'light'], ['dark', 'dark']] as const) {
 test.describe('owner picker in the dark theme on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
 
-  test('the request picker shows the owner controls in the dark theme', async ({ page }) => {
+  test('the Assignee picker opens as a sheet in the dark theme', async ({ page }) => {
     await mockOwners(page);
     await signIn(page);
     await card(page, noneRow.id).locator('.thread-select').click();
-    await expect(ownerRow(page)).toContainText('No owner yet');
-    await showOwnerEditor(page);
+    await pagePicker(page).click();
+    await expect(page.getByRole('dialog', { name: 'Assignee' })).toBeVisible();
     await shoot(page, 'request-owner-picker-dark-phone.png');
   });
 });
