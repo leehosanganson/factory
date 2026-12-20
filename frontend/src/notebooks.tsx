@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { jobStatus, statusEntry, StatusChip } from './status';
 import { useAnnounce, useAnnounceChange } from './announcer';
-import { Page } from './page';
+import { ListError, LoadingRows, Page } from './page';
 import { decodePart, downloadFailure, messageOf, notebookCall, NotebookError, notebookZip, saveFile, type NotebookSummary, type PageList, type WorkingHandOff } from './notebook-api';
 import { notebookHref, notebookResultHref, pageHref } from './notebook-links';
 import { handService, type HandSetup } from './notebook-hand';
@@ -28,7 +28,7 @@ export const notebookTemplates = [
   { id: 'diary', label: 'Diary' },
 ];
 
-const loadFailure = "Factory couldn't load your notebooks. Refresh the page to try again.";
+const loadFailure = "Factory couldn't load the pages.";
 const listFailure = "Factory couldn't load your notebooks.";
 
 // notebookRoute reads #notebook/<name>, #notebook/<name>/<page file>, the page's History at
@@ -148,11 +148,11 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
         {!creating && <button type="button" onClick={() => setCreating(true)}>New notebook</button>}
       </>}
       messages={<>
-        {failed && <p data-message="error" className="notebook-error">{failed} <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
-        {!failed && !notebooks && <p className="muted" data-message="note">Loading notebooks…</p>}
+        {failed && <ListError message={failed} pending={pending} retry={() => setAttempt((value) => value + 1)} />}
+        {!failed && !notebooks && <LoadingRows />}
       </>}>
       {creating && <NewNotebook csrf={csrf} cancel={() => setCreating(false)} />}
-      {notebooks && notebooks.length === 0 && <p className="empty">No notebooks yet. Create one to start writing.</p>}
+      {notebooks && notebooks.length === 0 && <p className="empty">No notebooks yet.</p>}
       {notebooks && notebooks.length > 0 && (
         <ul className="notebook-list" aria-label="Your notebooks">
           {notebooks.map((notebook) => (
@@ -168,12 +168,7 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
             {workingCounts.failed > 0 && <>; <strong>{workingCounts.failed} failed or stopped</strong>. <a href="#threads-title">See failed requests</a></>}
           </p>
         )}
-        {workingFailed && (
-          <div className="working-error">
-            <p data-message="error" className="notebook-error">Could not load what is being worked on.</p>
-            <button type="button" className="secondary" onClick={loadWorking}>Try again</button>
-          </div>
-        )}
+        {workingFailed && <ListError message="Could not load what is being worked on." retry={loadWorking} />}
         {working && working.length === 0 && <p className="muted">Nothing is being worked on right now.</p>}
         {working && working.length > 0 && (
           <ul className="working-list" aria-label="Working on">
@@ -245,6 +240,7 @@ function NewNotebook({ csrf, cancel }: { csrf: string; cancel: () => void }) {
 function NotebookPages({ name, serviceLabel }: { name: string; serviceLabel?: string }) {
   const [title, setTitle] = useState('');
   const [list, setList] = useState<PageList>();
+  const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState('');
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
@@ -261,7 +257,7 @@ function NotebookPages({ name, serviceLabel }: { name: string; serviceLabel?: st
       })
       .catch((caught) => { if (active) setFailed(caught instanceof NotebookError && caught.message ? caught.message : loadFailure); });
     return () => { active = false; };
-  }, [name]);
+  }, [name, attempt]);
   const downloadNotebook = async () => {
     setDownloading(true);
     setDownloadError('');
@@ -281,8 +277,8 @@ function NotebookPages({ name, serviceLabel }: { name: string; serviceLabel?: st
       <p><IconLink icon="back" label="Back to notebooks" href="#notebooks" /></p>
       <h1 id="notebook-title">{title}</h1>
       <p className="muted">{notebookPrivacyWords(serviceLabel)}</p>
-      {failed && <p data-message="error" className="notebook-error">{failed}</p>}
-      {!failed && !list && <p className="muted" data-message="note">Loading pages…</p>}
+      {failed && <ListError message={failed} retry={() => { setFailed(''); setAttempt(value => value + 1); }} />}
+      {!failed && !list && <LoadingRows />}
       {list && list.pages.length === 0 && <p className="empty">No pages yet.</p>}
       {list && list.pages.length > 0 && (
         <>

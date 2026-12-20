@@ -137,7 +137,7 @@ test.describe('on a phone', () => {
     await signIn(page);
     await expect(review(page)).toHaveCount(0);
     await expect(page.getByLabel('Owner', { exact: true })).toBeHidden();
-    await expect(page.locator('.phone-bar strong')).toHaveText('Requests');
+    await expect(page.locator('.phone-bar [aria-current]')).toHaveText('Requests');
     const heading = page.getByRole('heading', { level: 1, name: 'Requests' });
     await expect(heading).toHaveCount(1);
     await expect(heading).toBeInViewport();
@@ -216,6 +216,9 @@ test.describe('on a phone', () => {
     await card(page, 'ask-thread').locator('.thread-select').click();
     const answer = review(page).getByRole('button', { name: 'Answer', exact: true });
     await expect(answer).toBeVisible();
+    await expect(page.locator('.phone-bar')).toBeHidden();
+    await expect(review(page).getByLabel('Your answer')).toBeInViewport({ ratio: 1 });
+    await expect(answer).toBeInViewport({ ratio: 1 });
     await expect(page.locator('.notify')).toHaveCount(0);
     const peek = review(page);
     await expect(peek).toHaveCSS('top', '0px');

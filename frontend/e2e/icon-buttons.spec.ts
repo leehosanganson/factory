@@ -47,6 +47,7 @@ for (const width of [390, 1280]) {
     await checkControls(page, size);
     await page.locator('[data-thread-id="menu"]').click();
     await expect(page.getByRole('button', { name: 'Send back' })).toBeVisible();
+    await expect(page.locator('.request-peek')).toHaveCSS('translate', 'none');
     await checkControls(page, size);
     await checkFocusHint(page, page.locator('.peek-actions a'), 'Open full page');
     await page.evaluate(() => { location.hash = '#notebook/cafe/plan.md'; });
@@ -95,7 +96,7 @@ test('Escape closes draft actions and returns focus to More', async ({ page }) =
   await page.evaluate(() => sessionStorage.setItem('factory.drafts.v1', JSON.stringify([{ key: 'draft', requestKey: 'draft', request: { task: 'Add a vegan lunch option', repository: 'fixture' } }])));
   await reopen(page);
   await page.locator('.drafts-tray summary').click();
-  const more = page.getByRole('button', { name: 'More', exact: true });
+  const more = page.locator('.draft-ticket').getByRole('button', { name: 'More', exact: true });
   await more.click();
   const edit = page.getByRole('button', { name: 'Edit', exact: true });
   await expect(edit).toBeVisible();

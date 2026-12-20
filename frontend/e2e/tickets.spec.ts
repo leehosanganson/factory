@@ -362,6 +362,7 @@ test.describe('the Assignee picker on a phone', () => {
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole('menuitemradio', { name: 'No one' })).toBeFocused();
     for (const item of await sheet.getByRole('menuitemradio').all()) expect(Math.round((await item.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(44);
+    await expect(sheet).toHaveCSS('translate', 'none');
     const sheetBox = (await sheet.boundingBox())!;
     expect(Math.round(sheetBox.y + sheetBox.height)).toBe(844);
     await page.keyboard.press('Escape');

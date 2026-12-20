@@ -856,12 +856,12 @@ func TestDashboardSessionProvider(t *testing.T) {
 	}
 }
 
-func TestDashboardSessionListsRepositoriesOnlyAfterLogin(t *testing.T) {
+func TestDashboardSessionListsPrincipalAndRepositoriesOnlyAfterLogin(t *testing.T) {
 	handler := testWebHandler(t)
 	anonymous := httptest.NewRecorder()
 	handler.ServeHTTP(anonymous, httptest.NewRequest(http.MethodGet, "/ui/session", nil))
-	if strings.Contains(anonymous.Body.String(), "repositories") || strings.Contains(anonymous.Body.String(), "widget") {
-		t.Fatalf("signed-out session lists repositories: %s", anonymous.Body.String())
+	if strings.Contains(anonymous.Body.String(), "principal_id") || strings.Contains(anonymous.Body.String(), "repositories") || strings.Contains(anonymous.Body.String(), "widget") {
+		t.Fatalf("signed-out session lists principal or repositories: %s", anonymous.Body.String())
 	}
 	login := httptest.NewRequest(http.MethodPost, "/ui/login", strings.NewReader(url.Values{"token": {"web-test-token"}}.Encode()))
 	login.Host = "factory.example"
@@ -870,17 +870,19 @@ func TestDashboardSessionListsRepositoriesOnlyAfterLogin(t *testing.T) {
 	loginResponse := httptest.NewRecorder()
 	handler.ServeHTTP(loginResponse, login)
 	var loggedIn struct {
+		PrincipalID  string   `json:"principal_id"`
 		Repositories []string `json:"repositories"`
 	}
-	if err := json.Unmarshal(loginResponse.Body.Bytes(), &loggedIn); err != nil || len(loggedIn.Repositories) != 1 || loggedIn.Repositories[0] != "widget" {
+	if err := json.Unmarshal(loginResponse.Body.Bytes(), &loggedIn); err != nil || loggedIn.PrincipalID != "admin" || len(loggedIn.Repositories) != 1 || loggedIn.Repositories[0] != "widget" {
 		t.Fatalf("login response=%s err=%v", loginResponse.Body.String(), err)
 	}
 	session := httptest.NewRequest(http.MethodGet, "/ui/session", nil)
 	session.AddCookie(loginResponse.Result().Cookies()[0])
 	current := httptest.NewRecorder()
 	handler.ServeHTTP(current, session)
+	loggedIn.PrincipalID = ""
 	loggedIn.Repositories = nil
-	if err := json.Unmarshal(current.Body.Bytes(), &loggedIn); err != nil || len(loggedIn.Repositories) != 1 || loggedIn.Repositories[0] != "widget" {
+	if err := json.Unmarshal(current.Body.Bytes(), &loggedIn); err != nil || loggedIn.PrincipalID != "admin" || len(loggedIn.Repositories) != 1 || loggedIn.Repositories[0] != "widget" {
 		t.Fatalf("session response=%s err=%v", current.Body.String(), err)
 	}
 }

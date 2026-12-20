@@ -39,4 +39,4 @@ Check each item on screenshots at 390px and 1280px, in light and dark. A "no" is
 21. Is there no horizontal page scroll at 390px, and does wide content scroll in its own box with a cue?
 22. On long screens, is the main action reachable without scrolling (sticky bar inside the safe area)?
 23. Does motion respect reduced-motion settings?
-24. Does the phone layout have a top bar with a menu, page name and New action, and on review screens a labelled Send back button when available?
+24. Does the phone show one title and a safe-area bottom bar with Requests, Inbox, Notebooks, New and More? Are editing, Answer and Send back unobstructed?

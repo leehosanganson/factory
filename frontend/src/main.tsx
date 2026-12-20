@@ -1,6 +1,6 @@
 import { changeRequest, ChangeRequestContext, useChangeRequest } from './change-request';
 import { Icon, IconButton, IconLink } from './icons';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -9,7 +9,7 @@ import { ConfirmHost, confirmLayer } from './layer';
 import { Announcer, useAnnounce, announce } from './announcer';
 import { leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
-import { Page, PageNotices } from './page';
+import { ListError, LoadingRows, Page, PageNotices } from './page';
 import { threadLabel, type CardAction, type Thread } from './thread-card';
 import { jobStatus, requestStatus, StatusChip } from './status';
 import { usePeople } from './thread-owner';
@@ -145,13 +145,14 @@ function mergeThreadReads(previous: ThreadRead[], incoming: ThreadRead[], mode: 
   return [...page.values(), ...previous.filter((row) => !page.has(row.thread.id))];
 }
 
-type Route = 'workbench' | 'notifications' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook' | 'account';
+type Route = 'inbox' | 'workbench' | 'notifications' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook' | 'account';
 
 function decodeRequestID(value: string) {
   try { return decodeURIComponent(value); } catch { return value; }
 }
 
 function routeFromHash(hash: string): Route {
+  if (hash === '#inbox-title') return 'inbox';
   if (hash === '#notifications' || hash === '#alerts') return 'notifications';
   if (hash === '#digest') return 'digest';
   if (hash === '#goals') return 'goals';
@@ -278,7 +279,7 @@ function App() {
   useEffect(() => {
     const target = (scrollTargets[window.location.hash] ?? []).map((id) => document.getElementById(id)).find(Boolean);
     if (target) target.scrollIntoView({ block: 'start' });
-    else if (route === 'harness') window.scrollTo(0, 0);
+    else if (route === 'harness' || route === 'inbox' || hash === '#workbench') window.scrollTo(0, 0);
   }, [route, hash]);
   const [session, setSession] = useState<Session>({ authenticated: false });
   // The sign-in form waits for the first session read, so a signed-in person never sees it flash before the dashboard.
@@ -350,6 +351,7 @@ function App() {
   const [projectCursor, setProjectCursor] = useState('');
   const [projectHasMore, setProjectHasMore] = useState(false);
   const [projectStatus, setProjectStatus] = useState('');
+  const [projectError, setProjectError] = useState('');
   const projectRead = useRef(0);
   const [threadReads, setThreadReads] = useState<ThreadRead[]>([]);
   const threads = threadReads.map((row) => row.thread);
@@ -364,7 +366,43 @@ function App() {
   const [threadLoading, setThreadLoading] = useState('');
   const [threadPageError, setThreadPageError] = useState('');
   const [threadJobs, setThreadJobs] = useState<Job[]>([]);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>();
+  const [inboxError, setInboxError] = useState('');
+  const [lastSeen, setLastSeen] = useState(0);
+  const inboxRead = useRef<AbortController | null>(null);
+  const refreshInbox = useCallback(async () => {
+    if (inboxRead.current) return;
+    const controller = new AbortController();
+    inboxRead.current = controller;
+    try {
+      const page = await api<{ notifications?: Notification[] }>('/v1/notifications?limit=50', { signal: controller.signal }, session.csrf);
+      if (!controller.signal.aborted) {
+        setNotifications(page.notifications ?? []);
+        setInboxError('');
+      }
+    } catch {
+      if (!controller.signal.aborted) setInboxError("Couldn't load Inbox.");
+    } finally {
+      if (inboxRead.current === controller) inboxRead.current = null;
+    }
+  }, [session.csrf]);
+  // Completion IDs are ordered, but the API has no read receipts.
+  const seenKey = session.principal_id && 'factory.inbox.lastSeen.' + session.principal_id;
+  useLayoutEffect(() => {
+    if (!notifications) return;
+    const newest = route === 'inbox' ? Math.max(0, ...notifications.map(item => item.id)) : 0;
+    let seen = newest;
+    if (seenKey) {
+      try {
+        const value = Number(localStorage.getItem(seenKey));
+        const stored = Number.isSafeInteger(value) ? value : 0;
+        seen = Math.max(stored, newest);
+        if (newest > stored) localStorage.setItem(seenKey, String(newest));
+      } catch { /* Keep tracking this tab when browser storage is blocked. */ }
+    }
+    setLastSeen(previous => Math.max(previous, seen));
+  }, [route, notifications, seenKey]);
+  const unread = notifications?.filter(item => item.id > lastSeen).length ?? 0;
   const [threadPending, setThreadPending] = useState(false);
   const threadMutationGeneration = useRef(0);
   const mounted = useRef(true);
@@ -464,7 +502,6 @@ function App() {
         updatePagination({ ...pagination, expired: true });
       } else {
         const message = controller.signal.aborted ? 'Loading requests timed out. Try again.' : (error as Error).message;
-        // The board's status line under the list is the one place this error shows.
         setThreadPageError(message);
       }
     } finally {
@@ -555,11 +592,6 @@ function App() {
     if (!session.authenticated || session.must_change_password) return;
     if (session.role === 'operator') { void refreshJobs(); void refreshSchedules(); }
     void refreshThreads();
-    const refreshInbox = async () => {
-      if (session.role !== 'submitter') return;
-      try { const page = await api<{ notifications?: Notification[] }>('/v1/notifications?limit=50', {}, session.csrf); if (mounted.current) setNotifications(page.notifications || []); }
-      catch (error) { if (mounted.current) setNotice((error as Error).message); }
-    };
     void refreshInbox();
     let active = true;
     async function checkSubmitterSession() {
@@ -592,6 +624,8 @@ function App() {
     }, 5000);
     return () => {
       active = false;
+      inboxRead.current?.abort();
+      inboxRead.current = null;
       const read = threadListRead.current;
       threadListRead.current = null;
       read?.controller.abort();
@@ -601,7 +635,7 @@ function App() {
     };
     // inspectThread is a new function each render; depending on it would restart the session timers every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session.authenticated, session.role, session.csrf, session.must_change_password, refreshJobs, refreshSchedules, refreshThreads, refreshReadiness, setNotice]);
+  }, [session.authenticated, session.role, session.csrf, session.must_change_password, refreshJobs, refreshSchedules, refreshThreads, refreshReadiness, refreshInbox]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -649,7 +683,7 @@ function App() {
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++; scheduleGeneration.current++;
-      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setNotebookFirst(false); setDetail(null); setNotifications([]); setThread(null); setThreadReads([]); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice(''); setFirstRequestID('');
+      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setNotebookFirst(false); setDetail(null); setNotifications(undefined); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice(''); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null; scheduleAttempt.current = null; scheduleKey.current = ''; admissionAttempt.current = null; setAdmissionPending(false);
     }
@@ -713,6 +747,7 @@ function App() {
   // loadProjectThreads reads the teammate-visible listing of every request in the projects this submitter may read.
   async function loadProjectThreads(older = false) {
     const read = ++projectRead.current;
+    setProjectError('');
     setProjectStatus(older ? 'Loading older requests…' : 'Loading requests…');
     try {
       const cursor = older && projectCursor ? `&cursor=${encodeURIComponent(projectCursor)}` : '';
@@ -723,7 +758,7 @@ function App() {
       setProjectHasMore(page.has_more);
       setProjectStatus('');
     } catch (error) {
-      if (read === projectRead.current) setProjectStatus((error as Error).message);
+      if (read === projectRead.current) { setProjectStatus(''); setProjectError((error as Error).message); }
     }
   }
   useEffect(() => {
@@ -985,6 +1020,10 @@ function App() {
   useAnnounce(!!requestID && thread?.id !== requestID && unavailable !== requestID && 'Loading request', 'polite', 1000);
   useAnnounce(!!requestID && thread?.id !== requestID && unavailable === requestID && 'This request is not available.', 'assertive');
   useAnnounce(threadPageError, 'assertive');
+  useAnnounce(boardScope === 'project' && projectError, 'assertive');
+  useAnnounce((route === 'inbox' || (route === 'workbench' && session.role === 'submitter')) && inboxError, 'assertive');
+  useAnnounce(route === 'inbox' && !inboxError && !notifications && 'Loading Inbox', 'polite', 1000);
+  useAnnounce(route === 'workbench' && !!threadLoading && !threads.length && 'Loading requests', 'polite', 1000);
 
   if (sessionLoaded && session.authenticated && session.must_change_password)
     return <ChoosePasswordPage csrf={session.csrf || ''} onChanged={() => void finishPasswordChange()} onSignOut={() => void logout()} />;
@@ -1085,6 +1124,7 @@ function App() {
       <div className="workbench">
         <AppShell
           pages={pages}
+          unread={unread}
           current={navPage}
           theme={<ThemeSwitch />}
           onSwitchTheme={() => chooseTheme(getComputedStyle(document.documentElement).colorScheme === 'dark' ? 'light' : 'dark')}
@@ -1107,6 +1147,25 @@ function App() {
     </FolderProjectsContext.Provider>
     </ChangeRequestContext.Provider>
   );
+  const inbox = (
+    <div className="notification-list">
+      {inboxError && <ListError message={inboxError} retry={refreshInbox} />}
+      {!notifications ? (!inboxError && <LoadingRows />) : notifications.length ? (
+        notifications.map((item) => (
+          <article className="thread-row" key={item.id}>
+            <button className="thread-select" type="button" title={item.thread_id} onClick={() => selectThread(item.thread_id)}>
+              {notificationLabel(item)}
+            </button>
+            <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>
+            <span className="job-meta">Completed {date(item.created_at)}</span>
+          </article>
+        ))
+      ) : (
+        <p className="muted">No finished requests yet.</p>
+      )}
+    </div>
+  );
+  if (current === 'inbox') return frame(<Page id="inbox" title="Inbox">{inbox}</Page>);
   if (current === 'notifications') return frame(
     <Page id="notifications" className="notifications-page" label="Notifications" title="Notifications">
       <NotificationChoices alerts={alerts} csrf={session.csrf ?? ''} operator={session.role === 'operator'} />
@@ -1138,12 +1197,18 @@ function App() {
   if (fullPage) return frame(<><IconLink className="request-back" icon="back" label="← Requests" href="#workbench" />{review}</>, false);
   const boardThreads = boardScope === 'project' ? projectThreads : threads;
   const emptyBoard = boardScope === 'mine' && 'extended' in threadPagination && !threads.length;
+  const projectFailed = boardScope === 'project' && !!projectError;
+  const boardError = projectFailed ? projectError : threadPageError;
+  const initialLoad = !boardThreads.length && (boardScope === 'mine'
+    ? !threadPageError && (!emptyBoard || !!threadLoading)
+    : !!projectStatus);
   const firstRun = emptyBoard && session.role === 'operator' && (Boolean(firstRequest) || !session.repositories?.some(name => name !== practiceProject));
   if (current === 'workbench') return frame(
     <ThreadBoard
-      count={`${boardThreads.length} ${boardThreads.length === 1 ? 'request' : 'requests'}`}
+      count={!initialLoad && (!boardError || boardThreads.length > 0) ? `${boardThreads.length} ${boardThreads.length === 1 ? 'request' : 'requests'}` : <span aria-hidden="true">{'\u00a0'}</span>}
       subtitle={!firstRun && factoryPromise}
       messages={!requestID && notice && <div className="notice error" data-message="error">{notice}</div>}
+      listError={boardError && <ListError message={boardError} retry={() => projectFailed ? loadProjectThreads() : refreshThreads()} />}
       intro={session.role === 'operator' && <div className="setup-home">
         <SetupSummary needs={setupNeeds(session.execution_ready, session.repositories ?? [])} checking={session.execution_ready === undefined}/>
         {firstRun && firstRequest}
@@ -1170,8 +1235,7 @@ function App() {
               </button>
             )}
             <span data-message="note" className="muted">
-              {threadLoading ||
-                threadPageError ||
+              {(!initialLoad && threadLoading) ||
                 (threadPagination.expired
                   ? 'This page link expired. Select Refresh to restart from the newest requests.'
                   : threadPagination.extended && !threadPagination.page.has_more
@@ -1190,7 +1254,7 @@ function App() {
               </button>
             )}
             <span data-message="note" className="muted">
-              {projectStatus || threadPageError}
+              {!initialLoad && projectStatus}
             </span>
           </div>
         )}
@@ -1199,7 +1263,7 @@ function App() {
       onRefresh={refreshBoard}
       key={session.csrf}
       threads={boardThreads}
-      emptyState={emptyBoard && !firstRun && <EmptyRequests onNewRequest={openNewRequest} />}
+      emptyState={initialLoad ? <LoadingRows /> : !boardError && !firstRun && <EmptyRequests onNewRequest={openNewRequest} />}
       people={people}
       morePages={boardScope === 'project' ? projectHasMore : threadPagination.page.has_more}
       scope={boardScope}
@@ -1215,27 +1279,14 @@ function App() {
       queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} />}
       repositories={session.repositories}
     >
-      <RequestTemplatesPanel csrf={session.csrf || ''} repositories={session.repositories} agents={session.agents} />
-      {session.role === 'submitter' && (
+      {!initialLoad && !boardError && <RequestTemplatesPanel csrf={session.csrf || ''} repositories={session.repositories} agents={session.agents} />}
+      {!initialLoad && !boardError && session.role === 'submitter' && !!notifications?.length && (
         <section className="panel threads-panel" aria-labelledby="inbox-title">
           <div className="section-heading">
             <h2 id="inbox-title">Inbox</h2>
+            {unread > 0 && <span className="count-badge" aria-label={`${unread} unread`}>{unread}</span>}
           </div>
-          <div className="notification-list">
-            {notifications.length ? (
-              notifications.map((item) => (
-                <article className="thread-row" key={item.id}>
-                  <button className="thread-select" type="button" title={item.thread_id} onClick={() => selectThread(item.thread_id)}>
-                    {notificationLabel(item)}
-                  </button>
-                  <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>
-                  <span className="job-meta">Completed {date(item.created_at)}</span>
-                </article>
-              ))
-            ) : (
-              <p className="empty">No finished requests yet. A notice appears here when all the work on a request is done.</p>
-            )}
-          </div>
+          {inbox}
         </section>
       )}
     </ThreadBoard>,

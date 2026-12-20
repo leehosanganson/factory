@@ -9,6 +9,7 @@ export type ShellPage = [key: PageIcon, label: string, hash?: string];
 
 type Props = {
   pages: ShellPage[];
+  unread: number;
   current: string;
   theme: ReactNode;
   passwordLogin?: boolean;
@@ -20,7 +21,7 @@ type Props = {
 
 export const phoneLayout = '(width < 941px)';
 
-function AccountMenu({ current, theme, passwordLogin, signInOff, onSignOut, showHelp, closeDrawer }: Omit<Props, 'pages' | 'onNewRequest' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
+function AccountMenu({ current, theme, passwordLogin, signInOff, onSignOut, showHelp, closeDrawer }: Omit<Props, 'unread' | 'pages' | 'onNewRequest' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -82,7 +83,7 @@ function CommandMenu({ commands, close }: { commands: Command[]; close: () => vo
   </Sheet>;
 }
 
-export function AppShell({ pages, current, theme, passwordLogin, signInOff, onNewRequest, onSignOut, onSwitchTheme }: Props) {
+export function AppShell({ pages, unread, current, theme, passwordLogin, signInOff, onNewRequest, onSignOut, onSwitchTheme }: Props) {
   const [panel, setPanel] = useState<'commands' | 'help' | null>(null);
   const dismiss = () => setPanel(null);
   const showHelp = () => setPanel('help');
@@ -117,7 +118,10 @@ export function AppShell({ pages, current, theme, passwordLogin, signInOff, onNe
     if (!phone) setOpen(false);
   }, [phone]);
   const close = () => setOpen(false);
-  const title = pages.find(([key]) => key === current)?.[1] ?? 'Your account';
+  function badge(key: PageIcon) {
+    const count = key === 'inbox' ? unread : 0;
+    return count > 0 && <span className="count-badge" aria-hidden="true" data-count={count} />;
+  }
   const sidebar = (
     <aside className="sidebar" aria-label="Workspace navigation">
       <div className="sidebar-heading">
@@ -127,8 +131,9 @@ export function AppShell({ pages, current, theme, passwordLogin, signInOff, onNe
       {!phone && <button id="new-request" className="new-request" aria-haspopup="dialog" onClick={onNewRequest}><Icon name="plus" />New request</button>}
       <nav aria-label="Pages">
         {pages.map(([key, label, hash]) => (
-          <a key={key} href={`#${hash ?? key}`} aria-current={current === key ? 'page' : undefined} onClick={close}>
-            <Icon name={key} />{label}
+          <a key={key} href={`#${hash ?? key}`} aria-current={current === key ? 'page' : undefined}
+            aria-description={key === 'inbox' && unread ? `${unread} unread` : undefined} onClick={close}>
+            <Icon name={key} />{label}{badge(key)}
           </a>
         ))}
       </nav>
@@ -137,11 +142,13 @@ export function AppShell({ pages, current, theme, passwordLogin, signInOff, onNe
   );
   if (!phone) return <>{sidebar}{panels}</>;
   return <>
-    <header className="phone-bar">
-      <IconButton icon="menu" label="Menu" aria-expanded={open} aria-controls="page-menu" onClick={() => setOpen(true)} />
-      <strong>{title}</strong>
-      <button id="new-request" aria-haspopup="dialog" className="shell-icon phone-new" aria-label="New request" onClick={onNewRequest}><Icon name="plus" /><span aria-hidden="true">New</span></button>
-    </header>
+    <nav className="phone-bar" aria-label="Quick navigation">
+      <a href="#workbench" aria-current={current === 'workbench' ? 'page' : undefined}><Icon name="workbench" />Requests</a>
+      <a href="#inbox-title" aria-current={current === 'inbox' ? 'page' : undefined} aria-description={unread ? `${unread} unread` : undefined}><Icon name="inbox" />Inbox{badge('inbox')}</a>
+      <a href="#notebooks" aria-current={current === 'notebooks' ? 'page' : undefined}><Icon name="notebooks" />Notebooks</a>
+      <button id="new-request" aria-haspopup="dialog" aria-label="New request" onClick={onNewRequest}><Icon name="plus" />New</button>
+      <button aria-expanded={open} aria-controls="page-menu" aria-current={!['workbench', 'inbox', 'notebooks'].includes(current) ? 'page' : undefined} onClick={() => setOpen(true)}><Icon name="more" />More</button>
+    </nav>
     <Sheet id="page-menu" className="menu-drawer" label="Menu" open={open} onClose={close}
       initialFocus={() => document.querySelector<HTMLElement>('#page-menu a')}>{sidebar}</Sheet>
     {panels}

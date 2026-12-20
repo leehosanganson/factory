@@ -78,7 +78,7 @@ for (const width of [1280, 390]) {
 
       await visitPage(page, 'Tasks and schedules');
       await expect(page.getByRole('region', { name: 'Helper sessions' }).locator('summary')).toBeVisible();
-      await page.getByRole(width < 941 ? 'banner' : 'complementary').screenshot({ path: `${dir}/nav-${width}-${scheme}.png` });
+      await page.getByRole(width < 941 ? 'navigation' : 'complementary').screenshot({ path: `${dir}/nav-${width}-${scheme}.png` });
       await page.screenshot({ path: `${dir}/tasks-${width}-${scheme}.png` });
 
       // The fixture has a schedule and many helper sessions, both below the first screen. Shoot them as one full-page crop.
