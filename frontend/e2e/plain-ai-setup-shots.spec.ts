@@ -1,3 +1,4 @@
+import { chooseOption, nativeField } from './controls.js';
 import { visitSettings } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
 import type { Page } from '@playwright/test';
@@ -53,19 +54,19 @@ for (const scheme of ['light', 'dark'] as const) {
       await open(page, runtime, reported, scheme, viewport);
       const section = await openSettings(page);
       // The helper's first reported service is preselected, so its Model list is filtered and shows names alone.
-      await expect(service(page).locator('option')).toHaveText(['Anthropic', 'OpenAI', 'Other (type a name)']);
-      await expect(model(page).locator('option')).toHaveText(['sonnet', 'Type a different model…']);
+      await expect(nativeField(service(page)).locator('option')).toHaveText(['Anthropic', 'OpenAI', 'Other (type a name)']);
+      await expect(nativeField(model(page)).locator('option')).toHaveText(['sonnet', 'Type a different model…']);
       await section.locator('form.harness-form').screenshot({ path: `${folder}/crop-reported-${scheme}-${viewport.width}-settings.png` });
 
-      await service(page).selectOption('openai');
-      await expect(model(page).locator('option')).toHaveText(['gpt-5', 'Type a different model…']);
+      await chooseOption(service(page), 'openai');
+      await expect(nativeField(model(page)).locator('option')).toHaveText(['gpt-5', 'Type a different model…']);
     });
 
     test(`AI model setup none ${scheme} at ${viewport.width}`, async ({ page }) => {
       const runtime = await fixture();
       await open(page, runtime, [], scheme, viewport);
       const section = await openSettings(page);
-      await expect(service(page).locator('option')).toHaveText(['Choose a service', 'Anthropic', 'OpenAI', 'Google', 'Other (type a name)']);
+      await expect(nativeField(service(page)).locator('option')).toHaveText(['Choose a service', 'Anthropic', 'OpenAI', 'Google', 'Other (type a name)']);
       await expect(page.getByLabel('Model name', { exact: true })).toBeVisible();
       await section.locator('form.harness-form').screenshot({ path: `${folder}/crop-none-${scheme}-${viewport.width}-settings.png` });
     });
@@ -78,7 +79,7 @@ for (const viewport of [desktop, phone]) {
     const runtime = await fixture();
     await open(page, runtime, [], 'light', viewport);
     const section = await openSettings(page);
-    await service(page).selectOption('other');
+    await chooseOption(service(page), 'other');
     await expect(page.getByLabel('Other AI service name', { exact: true })).toBeVisible();
     await section.locator('form.harness-form').screenshot({ path: `${folder}/crop-none-other-light-${viewport.width}-settings.png` });
   });

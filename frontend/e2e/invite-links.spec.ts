@@ -1,6 +1,6 @@
 import { visitSettings } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
-import { openAccount } from './controls.js';
+import { chooseOption, openAccount } from './controls.js';
 import type { Browser, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -32,7 +32,7 @@ async function signInOperator(page: Page) {
 
 async function createInvite(page: Page, name: string, days = '7 days') {
   await teammateCard(page).getByLabel('Their name (optional)', { exact: true }).fill(name);
-  await teammateCard(page).getByLabel('Link works for', { exact: true }).selectOption({ label: days });
+  await chooseOption(teammateCard(page).getByLabel('Link works for', { exact: true }), { label: days });
   await teammateCard(page).getByRole('button', { name: 'Create invite link', exact: true }).click();
   await expect(linkPanel(page)).toBeVisible();
   await expect(linkPanel(page)).toBeFocused();

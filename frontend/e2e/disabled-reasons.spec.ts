@@ -1,3 +1,4 @@
+import { chooseOption } from './controls.js';
 import { visitPage, visitSettings } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
@@ -182,7 +183,7 @@ test('Save for reuse names what is missing and hides the line once a name is wri
     const reason = form.locator('.disabled-reason');
     await expectReason(create, reason, 'Choose a project to create a goal.');
     await shot(page, 'create-goal-reason', form);
-    await form.getByLabel('Project').selectOption('fixture');
+    await chooseOption(form.getByLabel('Project'), 'fixture');
     await expect(reason).toHaveCount(0);
     await expect(create).toBeEnabled();
   });

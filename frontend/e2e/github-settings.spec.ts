@@ -412,7 +412,7 @@ test('a repository added on Settings appears in the Project picker without a rel
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'octo/site was added.' })).toBeVisible();
   // Going to Tasks and schedules, where the Project picker is, shows the alias with no reload in between.
   await page.locator('a[href="#operations"]').first().click();
-  await expect(page.locator('select#repository option[value="site"]')).toHaveCount(1);
+  await expect(page.locator('.select-picker:has(#repository) select option[value="site"]')).toHaveCount(1);
 });
 
 // Screenshots are written only when GITHUB_UI_SHOT_DIR is set, so CI never writes them.

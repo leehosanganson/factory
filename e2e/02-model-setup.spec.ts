@@ -21,8 +21,8 @@ const noKeySaved = harness === "codex"
 // An earlier test may leave a typed service saved; then the list is unfiltered and labels read "Service — model".
 async function pickWorkerModel(page: Page) {
   const select = page.getByLabel("Model", { exact: true });
-  const option = select.locator("option").filter({ hasText: new RegExp(`(^|— )${workerModel}$`) }).first();
-  await select.selectOption({ label: (await option.textContent()) ?? workerModel });
+  await select.click();
+  await page.getByRole("option", { name: new RegExp(`(^|— )${workerModel}$`) }).first().click();
 }
 
 // A sandboxed agent reaches the model only through the gateway, with a key saved in the browser.
@@ -40,15 +40,17 @@ test("before a model is set up, new work is blocked with a pointer to AI model s
 
 test("a model the Worker cannot use fails with a specific reason and is not used", async ({ page }) => {
   await openAiModelSettings(page);
-  await page.getByLabel("Model", { exact: true }).selectOption({ label: "Type a different model…" });
+  await page.getByLabel("Model", { exact: true }).click();
+  await page.getByRole("option", { name: "Type a different model…" }).click();
   // The Worker's names are a select, so a typo is only possible through the Other path. The typo swaps the last two
   // letters of a service this harness lists, so the page offers the listed name before anything is saved.
   const services = page.getByLabel("AI service name", { exact: true });
-  const listed = (await services.locator("option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))).filter((value) => value && value !== "other");
+  const listed = (await services.locator("..").locator("select option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))).filter((value) => value && value !== "other");
   expect(listed.length).toBeGreaterThan(0);
   const service = listed[0];
   const typo = `${service.slice(0, -2)}${service.slice(-1)}${service.slice(-2, -1)}`;
-  await services.selectOption("other");
+  await services.click();
+  await page.getByRole("option", { name: "Other (type a name)" }).click();
   await page.getByLabel("Other AI service name", { exact: true }).fill(typo);
   await expect(page.locator("#root").getByText(`does not list an AI service named "${typo}"`, { exact: false })).toBeVisible();
   await expect(page.locator("#root").getByText(/^Did you mean /)).toBeVisible();

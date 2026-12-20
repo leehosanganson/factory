@@ -27,6 +27,35 @@ for (const role of ['operator', 'submitter'] as const) {
   });
 }
 
+test('the command menu filters and runs a page with the keyboard', async ({ page }) => {
+  await signIn(page, 'operator');
+  await page.keyboard.press('Control+k');
+  const menu = page.getByRole('dialog', { name: 'Command menu' });
+  const search = menu.getByRole('combobox');
+  await expect(search).toBeFocused();
+  await search.fill('not');
+  await expect(menu.getByRole('option')).toHaveText(['Notebooks', 'Notifications']);
+  await search.press('ArrowDown');
+  await search.press('Enter');
+  await expect(menu).toBeHidden();
+  await expect(page).toHaveURL(/#notifications$/);
+});
+
+test('typing k and ? leaves text alone; the command chord and help key work', async ({ page }) => {
+  await signIn(page, 'operator');
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  const field = page.getByLabel('Search requests');
+  await field.pressSequentially('k?');
+  await expect(field).toHaveValue('k?');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await field.press('Meta+k');
+  await expect(page.getByRole('dialog', { name: 'Command menu' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('heading', { name: 'Requests', exact: true }).click();
+  await page.keyboard.press('?');
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText('Command menu Ctrl / ⌘ K');
+});
+
 test('the account popover dismisses outside and opens keyboard help', async ({ page }) => {
   await signIn(page, 'operator');
   const trigger = page.getByRole('button', { name: 'Your account' });

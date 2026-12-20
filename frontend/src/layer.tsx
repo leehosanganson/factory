@@ -127,7 +127,7 @@ function onKeyDown(event: KeyboardEvent) {
 if (typeof window !== 'undefined') window.addEventListener('keydown', onKeyDown, true);
 
 export const layerOpen = () => layers.length > 0;
-const modalOpen = () => layers.some((layer) => layer.modal);
+export const modalOpen = () => layers.some((layer) => layer.modal);
 
 function initialTarget(node: HTMLElement, start: LayerOptions['initialFocus']) {
   if (start === 'none') return firstTarget(node);

@@ -1,3 +1,4 @@
+import { chooseOption } from './controls.js';
 import { visitSettings } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
 import type { Page } from '@playwright/test';
@@ -65,7 +66,7 @@ test('schedule form before and after the time label change, desktop and phone', 
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
   const form = page.locator('.schedule-form').first();
-  await form.getByLabel('How often').selectOption('weekdays');
+  await chooseOption(form.getByLabel('How often'), 'weekdays');
   await shoot(page, 'schedule-form', desktop, form);
   await shoot(page, 'schedule-form', phone, form);
 });

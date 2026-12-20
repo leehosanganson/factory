@@ -1,5 +1,5 @@
 import { expect, test } from './fixture.js';
-import { chooseProject } from './controls.js';
+import { chooseOption, chooseProject } from './controls.js';
 import type { Locator, Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -126,7 +126,7 @@ test('the request form on Tasks and schedules shows the same line', async ({ pag
   await signIn(page, (await fixture()).token);
   await page.locator('a[href="#operations"]').first().click();
   const form = page.getByRole('region', { name: 'Send a request' }).locator('form');
-  await form.getByLabel('Project', { exact: true }).selectOption('site');
+  await chooseOption(form.getByLabel('Project', { exact: true }), 'site');
   await expect(form.locator('.result-destination')).toHaveText(folderLine);
 });
 

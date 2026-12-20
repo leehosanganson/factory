@@ -1,3 +1,4 @@
+import { nativeField } from './controls.js';
 import { visitPage } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
@@ -415,6 +416,6 @@ test('a failed goal picker on a request says so, and Try again loads the goals',
   await expect(control.locator('[data-message="note"]').filter({ hasText: 'Factory could not load the goals for this project.' })).toBeVisible();
   failing = false;
   await control.getByRole('button', { name: 'Try again', exact: true }).click();
-  await expect(control.getByLabel('Change goal', { exact: true }).locator('option', { hasText: 'Launch the spring menu' })).toHaveCount(1);
+  await expect(nativeField(control.getByLabel('Change goal', { exact: true })).locator('option', { hasText: 'Launch the spring menu' })).toHaveCount(1);
   await expect(control.locator('[data-message="note"]').filter({ hasText: 'Factory could not load' })).toHaveCount(0);
 });

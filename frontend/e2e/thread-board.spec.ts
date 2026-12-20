@@ -1,6 +1,6 @@
 import { openBoardFilters, visitPage } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
-import { openAccount, chooseProject } from './controls.js';
+import { chooseOption, openAccount, chooseProject } from './controls.js';
 import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -758,7 +758,7 @@ for (const change of ['task', 'repository', 'unchanged', 'cancel']) {
     await card.getByRole('button', { name: 'More', exact: true }).click();
     await card.getByRole('button', { name: 'Edit', exact: true }).click();
     if (change === 'task' || change === 'cancel') await card.getByLabel('Edit specification').fill('Changed task');
-    if (change === 'repository') await card.getByLabel('Edit project').selectOption('other');
+    if (change === 'repository') await chooseOption(card.getByLabel('Edit project'), 'other');
     await card.getByRole('button', { name: change === 'cancel' ? 'Cancel edit' : 'Save changes' }).click();
     await expect(card).toHaveAttribute('data-original-card', 'true');
     await card.getByRole('button', { name: 'Send', exact: true }).click();

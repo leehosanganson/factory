@@ -1,3 +1,4 @@
+import { chooseOption } from './controls.js';
 import { visitPage } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
@@ -158,7 +159,7 @@ test('an operator finishes setup from Tasks, and the typed request is sent', asy
   const posted: { body: unknown }[] = [];
   await mockSends(page, posted);
   await openTasks(page, url, token);
-  await page.locator('#repository').selectOption('fixture');
+  await chooseOption(page.locator('#repository'), 'fixture');
   await page.locator('#task').fill(requestTask);
   const send = page.getByRole('button', { name: 'Send request', exact: true });
   await expect(send).toBeDisabled();
@@ -182,7 +183,7 @@ test('a Tasks request that the server refuses as not ready says nothing was sent
   const posted: { body: unknown }[] = [];
   await mockSends(page, posted, notReady);
   await openTasks(page, url, token);
-  await page.locator('#repository').selectOption('fixture');
+  await chooseOption(page.locator('#repository'), 'fixture');
   await page.locator('#task').fill(requestTask);
   await page.getByRole('button', { name: 'Send request', exact: true }).click();
   await expect(page.locator('[data-message="error"]').filter({ hasText: 'Nothing was sent. Try again.' })).toBeVisible();
@@ -220,7 +221,7 @@ test.describe('setup gate screenshots', () => {
         await mockAISetup(page);
         await mockSends(page, []);
         await openTasks(page, url, token);
-        await page.locator('#repository').selectOption('fixture');
+        await chooseOption(page.locator('#repository'), 'fixture');
         await page.locator('#task').fill(requestTask);
         await expect(page.getByRole('button', { name: 'Send request', exact: true })).toBeDisabled();
         await page.locator('section.admission').screenshot({ path: `${shotFolder}/tasks-not-ready-${scheme}-${width}.png` });
