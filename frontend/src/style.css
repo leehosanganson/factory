@@ -1871,8 +1871,6 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
 .status-chip[data-tone="ok"] { color: var(--ok); background: var(--ok-tint); }
 .status-chip[data-tone="neutral"] { color: var(--ink-soft); background: var(--hover); }
 .status-chip[data-tone="bad"] { color: var(--bad); background: var(--bad-tint); }
-/* The needs-you card is already tinted amber, so its chip sits on the plain panel. */
-.workbench [data-lane="attention"] .request-card .status-chip[data-tone="warn"] { background: var(--panel); }
 .hand-status-link .status-chip { padding: 3px 7px; border-radius: var(--radius); font-weight: 500; }
 .lane-heading[data-tone="warn"] svg { color: var(--warn); }
 .lane-heading[data-tone="accent"] svg { color: var(--accent); }
