@@ -832,7 +832,6 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .goal-state.closed { background: var(--hover); color: var(--ink); }
 .goal-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .goal-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; white-space: nowrap; font-weight: 500; }
-.goal-toggle input { width: auto; margin: 0; }
 .goal-form, .goal-owner { display: grid; gap: 8px; max-width: 560px; }
 .goal-owner { margin-top: var(--space-4); }
 .goal-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -855,7 +854,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .workbench .date-field input { height: var(--button-height); padding-block: 2px; }
 .date-field input::-webkit-calendar-picker-indicator { opacity: 0; cursor: pointer; }
 .workbench .date-field input:focus, .workbench .select-trigger:focus-visible { outline: 1px solid transparent; border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-soft); }
-.workbench input[type="checkbox"]:not([role="switch"], .cm-md-task-box) { flex: none; width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; accent-color: var(--action); vertical-align: middle; }
+.workbench input[type="checkbox"]:not([role="switch"], .cm-md-task-box) { flex: none; width: 16px; height: 44px; margin: 0; padding: 0; accent-color: var(--action); vertical-align: middle; }
 /* A phone fold stays open on a wider screen, where its summary is hidden, so its content shows as it always has. */
 .phone-fold > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--sunk); color: var(--ink-soft); font-weight: 500; cursor: pointer; list-style: none; }
 .phone-fold > summary::-webkit-details-marker { display: none; }
@@ -1161,8 +1160,6 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .hand-source-list, .review-sources ul, .hand-sources-skipped ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; min-width: 0; }
 .hand-source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 44px; padding: 0 8px; margin: 0 -8px; border-radius: var(--radius); cursor: pointer; }
 .hand-source:hover { background: var(--sunk); }
-/* The box is drawn 24px square; its 44px height keeps the tap target tall. */
-.hand-source input { width: 24px; height: 44px; min-height: 44px; margin: 0; flex: none; accent-color: var(--accent); }
 .hand-source-name { overflow-wrap: anywhere; font-weight: 500; }
 .hand-sources-skipped { display: grid; gap: 2px; }
 .hand-sources-skipped p { margin: 0; }
