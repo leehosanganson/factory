@@ -37,7 +37,7 @@ func TestTicketCommentPromptLimits(t *testing.T) {
 	}
 	comments.Notes = []PromptComment{{Body: "old"}, {Body: strings.Repeat("界", 2000)}, {Body: strings.Repeat("x", 2192)}}
 	got = comments.Prompt("task")
-	if strings.Count(got, "<comment ") != 2 || !strings.Contains(got, "1 earlier comments omitted.") || strings.Contains(got, "old") {
+	if strings.Count(got, "<comment ") != 2 || !strings.Contains(got, "1 earlier comment omitted.") || strings.Contains(got, "old") {
 		t.Fatal("expected exactly 8192 UTF-8 bytes of bodies")
 	}
 	comments.Notes[2].Body += "x"
