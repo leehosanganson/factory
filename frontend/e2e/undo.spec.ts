@@ -132,7 +132,10 @@ test.describe('undo on the requests board', () => {
     await setOwner(page, 'undo-plain', 'bob');
     await expect(toast(page)).toHaveCount(1);
     await expect(card(page, 'undo-plain').getByRole('button', { name: 'Undo: Assigned to Bob Lee', exact: true })).toHaveCount(0);
-    await page.clock.runFor(10_500);
+    await expect(toast(page).locator('kbd')).toHaveText('Z');
+    await page.clock.runFor(9_000);
+    await expect(toast(page)).toBeVisible();
+    await page.clock.runFor(1_500);
     await expect(toast(page)).toHaveCount(0);
     const chip = card(page, 'undo-plain').getByRole('button', { name: 'Undo: Assigned to Bob Lee', exact: true });
     await expect(chip).toBeVisible();
@@ -277,6 +280,8 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
       await expect(sheet).toHaveCount(0);
       // The toast moves to the page and shows on screen, not above it.
       await expect(toast(page)).toBeInViewport();
+      // Closing the sheet can leave the pointer over the relocated toast, pausing it.
+      await page.mouse.move(0, 0);
     }
     await page.clock.runFor(10_500);
     const chip = target.getByRole('button', { name: 'Undo: Assigned to Bob Lee', exact: true });
@@ -291,6 +296,7 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
 
 test('on a desktop board scrolled down, a change made beside the board does not scroll the page to the toast', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 420 });
+  await page.route('**/ui/api/v1/notifications?limit=50', route => route.fulfill({ json: { notifications: [{ id: 1, thread_id: 'older', status: 'done', created_at: created }] } }));
   await mockOwners(page);
   await page.clock.install();
   await signIn(page);

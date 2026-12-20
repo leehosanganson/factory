@@ -21,8 +21,8 @@ export async function signIn(page: Page) {
   await page.getByLabel("Username").fill(operator.username);
   await page.getByLabel(/^Password/).fill(operator.password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  // On a phone, the account menu sits inside the Menu drawer, so the Menu button shows sign-in finished.
-  await expect(page.getByRole("button", { name: "Your account", exact: true }).or(page.getByRole("button", { name: "Menu", exact: true }))).toBeVisible();
+  // On a phone, the account menu sits inside the Menu drawer, so the More button shows sign-in finished.
+  await expect(page.getByRole("button", { name: "Your account", exact: true }).or(page.getByRole("button", { name: "More", exact: true }))).toBeVisible();
 }
 
 // Drafts live only in the browser tab; queueing one starts a Thread.

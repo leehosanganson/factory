@@ -35,6 +35,7 @@ export type Session = {
   sign_in_off?: boolean;
   sign_in_providers?: string[];
   authenticated: boolean;
+  principal_id?: string;
   csrf?: string;
   role?: 'operator' | 'submitter';
 };

@@ -84,7 +84,7 @@ test('finished request before and after the helper text change, desktop and phon
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await reopen(page);
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
   const review = page.getByRole('dialog', { name: 'Request review', exact: true });

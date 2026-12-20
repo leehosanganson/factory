@@ -80,7 +80,7 @@ function useBoardNews(threads: Thread[]) {
   }, [threads]);
 }
 
-export function ThreadBoard({ count, subtitle, messages, intro, label, footer, children, threads, emptyState, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false, assign }: {
+export function ThreadBoard({ count, subtitle, messages, intro, label, footer, children, threads, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false, assign }: {
   // count and subtitle sit beside and under the page title; messages are the page's own notices.
   count?: ReactNode;
   subtitle?: ReactNode;
@@ -93,6 +93,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   children?: ReactNode;
   threads: Thread[];
   emptyState?: ReactNode;
+  listError?: ReactNode;
   onRefresh: () => void;
   selectedID?: string;
   onSelect: SelectCard;
@@ -349,7 +350,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
         <span aria-hidden="true">+</span> Drag a draft here, or press Send on its card, to send it
       </div>}
       <div className="ticket-stack">
-        {rows.length ? cards(rows, group.id) : <p className="lane-empty">No requests here.</p>}
+        {cards(rows, group.id)}
       </div>
     </section>;
   };
@@ -436,7 +437,8 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     {draftsTray && queueBlocked && queueSetup}
     <div id="threads-title" className="owner-board">
       <div className="ticket-board">
-        {emptyState && !draftsTray ? emptyState : board}
+        {listError}
+        {threads.length || draftsTray ? board : emptyState}
       </div>
       {footer}
     </div>

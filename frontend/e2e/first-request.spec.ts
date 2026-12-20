@@ -49,12 +49,12 @@ async function mockRequests(page: Page, existing: object[] = [], refusals = 0) {
   return posted;
 }
 
-async function signIn(page: Page, token: string, heading = 'Requests') {
+async function signIn(page: Page, token: string) {
   const { url } = await fixture();
   await page.goto(url);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
 }
 
 const offer = (page: Page) => page.getByRole('region', { name: offerName, exact: true });
@@ -172,12 +172,12 @@ test('sign-in and the empty Requests board explain the work before a new request
   await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
   await expect(page.locator('#board-filters')).toBeAttached();
   expect(await intro.evaluate(el => el.compareDocumentPosition(document.querySelector('#board-filters')!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
-  await expect(board.getByRole('list').locator('span')).toHaveText(stepsText);
-  await expect(board.getByRole('listitem')).toHaveCount(3);
-  await expect(board.getByRole('list')).toBeInViewport({ ratio: 1 });
-  const steps = await board.getByRole('list').boundingBox();
-  const start = board.getByRole('button', { name: 'New request' });
-  expect((await start.boundingBox())!.y - steps!.y - steps!.height).toBeGreaterThanOrEqual(24);
+  const empty = board.locator('.empty-requests');
+  await expect(empty.getByText('No requests yet.', { exact: true })).toBeVisible();
+  await expect(empty.getByRole('button')).toHaveCount(1);
+  await expect(empty).toBeInViewport({ ratio: 1 });
+  const start = empty.getByRole('button', { name: 'New request' });
+  await expect(start).toBeEnabled();
   await start.click();
   await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Task', { exact: true })).toBeFocused();
 });
@@ -266,7 +266,7 @@ test('a teammate is never offered a first request', async ({ page }) => {
   const { submitterToken } = await fixture();
   await mockAISetup(page, { ready: true, repositories: ['local'] });
   await mockRequests(page);
-  await signIn(page, submitterToken, 'Inbox');
+  await signIn(page, submitterToken);
   await expect(page.locator('#new-request')).toBeVisible();
   await expect(page.getByRole('button', { name: sendButton, exact: true })).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
