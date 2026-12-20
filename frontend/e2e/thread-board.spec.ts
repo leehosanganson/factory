@@ -352,14 +352,14 @@ test('sending a follow-up says so in plain words and lists it as the next reques
   const review = page.getByRole('dialog', { name: 'Request review', exact: true });
   await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
   // The card under the pointer shows its own Send back on hover, so use the one in the review.
-  await review.getByRole('button', { name: 'Send back', exact: true }).click();
-  await page.getByLabel('Follow-up task', { exact: true }).fill('Second request in the same Thread');
+  await expect(review.getByRole('button', { name: 'Send back' })).toBeVisible({ timeout: 15000 });
+  await page.getByPlaceholder('Add a comment').fill('Second request in the same Thread');
   // The notice is dropped once a board refresh shows the request has moved on. The fixture's follow-up can finish
   // before the first refresh after sending, so board refreshes wait until the notice has been seen.
   let showBoard!: () => void;
   const noticeSeen = new Promise<void>((resolve) => { showBoard = resolve; });
   await page.route(firstPage, async (route) => { await noticeSeen; await route.fallback(); });
-  await page.getByRole('button', { name: 'Send instructions', exact: true }).click();
+  await page.getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(page.getByText('Follow-up sent. It appears below.', { exact: true })).toBeVisible();
   showBoard();
   await expect(page.locator('.submitted-specification')).toContainText('Second request in the same Thread');
@@ -373,9 +373,8 @@ test('follow-up fields have readable labels and text with visible hairlines', as
   await addDraft(page, 'Inspect follow-up field boundaries');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
-  for (const name of ['Follow-up project', 'Follow-up task']) {
-    await expectFieldContrast(page.getByLabel(name, { exact: true }));
+  for (const name of ['Add a comment']) {
+    await expectFieldContrast(page.getByPlaceholder(name));
   }
 });
 
@@ -934,18 +933,17 @@ test('the Follow-up sent toast stays 10 seconds, then ends', async ({ page }) =>
   let jobs: object[] = [first];
   await page.route(firstPage, (route) => route.fulfill({ json: { threads: [thread()] } }));
   await page.route('**/ui/api/v1/threads/follow-ticket', (route) => route.fulfill({ json: { thread: thread(), jobs } }));
-  await page.route('**/ui/api/v1/threads/follow-ticket/jobs', (route) => {
+  await page.route('**/ui/api/v1/threads/follow-ticket/comments', (route) => {
     const job = { id: 'second-job', status: 'queued', created_at: before, updated_at: before };
     jobs = [first, job];
-    return route.fulfill({ status: 201, json: { job, replayed: false } });
+    return route.fulfill({ json: { started_job_id: job.id } });
   });
   await page.clock.install();
   await page.goto(url);
   await signIn(page, submitterToken);
   await page.locator('[data-thread-id="follow-ticket"]').click();
-  await page.getByRole('dialog', { name: 'Request review' }).getByRole('button', { name: 'Send back', exact: true }).click();
-  await page.getByLabel('Follow-up task', { exact: true }).fill('Also fix the header');
-  await page.getByRole('button', { name: 'Send instructions', exact: true }).click();
+  await page.getByPlaceholder('Add a comment').fill('Also fix the header');
+  await page.getByRole('button', { name: 'Send back', exact: true }).click();
   const notice = page.locator('#root').getByText('Follow-up sent. It appears below.', { exact: true });
   await expect(notice).toBeVisible();
   // The toast is the result of sending; it stays 10 seconds whatever the request does meanwhile.

@@ -148,7 +148,7 @@ async function openAgentThread(page: Page, jobs: ThreadJob[], submitted: Submitt
   const thread = { id: agentThreadID, status: 'in_progress', created_at: baseTime, updated_at: baseTime, title: 'Agent fixture request' };
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [thread], has_more: false } }));
   await page.route(`**/ui/api/v1/threads/${agentThreadID}`, (route) => route.fulfill({ json: { thread, jobs } }));
-  await page.route(`**/ui/api/v1/threads/${agentThreadID}/jobs`, (route: Route) => {
+  await page.route(`**/ui/api/v1/threads/${agentThreadID}/comments`, (route: Route) => {
     submitted.body = JSON.parse(route.request().postData() || '{}');
     return route.fulfill({ status: 202, json: { thread, job: { id: 'agent-followup', status: 'queued', created_at: baseTime, updated_at: baseTime }, replayed: false } });
   });
@@ -208,36 +208,32 @@ test('a queued request says it is waiting to start', async ({ page }) => {
   await shot(page, 'job-waiting-desktop');
 });
 
-test('the follow-up form preselects the thread agent and Any available agent clears it', async ({ page }) => {
+test('the composer leaves agent inheritance to the server', async ({ page }) => {
   const submitted: Submitted = { body: null };
   await openAgentThread(page, [finishedJob({ requested_agent: 'codex', agent: 'Codex', agent_name: 'codex' })], submitted);
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
-  const select = page.locator('#thread-append-agent');
-  await expect(nativeField(select)).toHaveValue('codex');
+  await expect(page.locator('.trust-line .agent-byline')).toContainText('Codex');
   await shot(page, 'followup-agent-preselected-desktop');
-  await page.locator('#thread-append-task').fill('Also check the notes.');
-  await page.getByRole('button', { name: 'Send instructions' }).click();
+  await page.locator('#thread-comment').fill('Also check the notes.');
+  await page.getByRole('button', { name: 'Send back' }).click();
   await expect.poll(() => submitted.body).not.toBeNull();
-  expect(submitted.body).toMatchObject({ task: 'Also check the notes.', agent: 'codex' });
+  expect(submitted.body).toEqual({ body: 'Also check the notes.' });
 });
 
-test('a follow-up set to Any available agent sends an empty agent to clear the choice', async ({ page }) => {
+test('a comment cannot override the thread agent', async ({ page }) => {
   const submitted: Submitted = { body: null };
   await openAgentThread(page, [finishedJob({ requested_agent: 'codex', agent: 'Codex', agent_name: 'codex' })], submitted);
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
-  await chooseOption(page.locator('#thread-append-agent'), '');
-  await page.locator('#thread-append-task').fill('Use whichever agent is free.');
-  await page.getByRole('button', { name: 'Send instructions' }).click();
+  await expect(page.locator('.comment-composer select')).toHaveCount(0);
+  await page.locator('#thread-comment').fill('Use whichever agent is free.');
+  await page.getByRole('button', { name: 'Send back' }).click();
   await expect.poll(() => submitted.body).not.toBeNull();
-  expect(submitted.body).toMatchObject({ agent: '' });
+  expect(submitted.body).toEqual({ body: 'Use whichever agent is free.' });
 });
 
 test('the job card and follow-up form fit a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openAgentThread(page, [finishedJob({ agent: 'Codex', agent_name: 'codex', requested_agent: 'codex' })], { body: null });
   await expect(page.locator('.trust-line .agent-byline')).toContainText(/Done by.*Codex/);
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
-  await expect(page.locator('#thread-append-agent')).toBeVisible();
+  await expect(page.locator('#thread-comment')).toBeVisible();
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);
   await shot(page, 'job-done-by-phone');

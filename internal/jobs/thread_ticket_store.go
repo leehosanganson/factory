@@ -130,7 +130,7 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 	}
 	jobID := ""
 	if agent != "" && members == 0 && !initialJob.Valid {
-		if jobID, err = s.admitTicketJobTx(ctx, tx, id, submitter, ticketRequest(repository, task, agent)); err != nil {
+		if jobID, err = s.admitMemberTx(ctx, tx, id, submitter, ticketRequest(repository, task, agent), 1); err != nil {
 			return AgentAssignment{}, err
 		}
 	}
@@ -152,8 +152,8 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 	return result, nil
 }
 
-// admitTicketJobTx admits a ticket's first Job with the capacity, position and history steps of AdmitThreadAs.
-func (s *SQLiteStore) admitTicketJobTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request) (string, error) {
+// admitMemberTx admits a Thread Job with the capacity, position and history steps of AdmitThreadAs.
+func (s *SQLiteStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request, position int) (string, error) {
 	var retained, active int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(status IN ('queued','running')),0) FROM factory_jobs`).Scan(&retained, &active); err != nil {
 		return "", errors.New("check SQLite job capacity")
@@ -182,11 +182,11 @@ func (s *SQLiteStore) admitTicketJobTx(ctx context.Context, tx *sql.Tx, threadID
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_jobs(id,request_json,status,created_at,updated_at,queue_sequence,history_truncated,submitter) VALUES(?,?,?,?,?,?,0,?)`, jobID, string(requestJSON), StatusQueued, stamp, stamp, sequence, submitter); err != nil {
 		return "", errors.New("persist SQLite Thread job")
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET initial_job_id=? WHERE id=?`, jobID, threadID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET initial_job_id=? WHERE id=? AND initial_job_id IS NULL`, jobID, threadID); err != nil {
 		return "", errors.New("persist SQLite Thread initial Job")
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position,created_at) VALUES(?,?,1,?)`, threadID, jobID, stamp); err != nil {
-		return "", errors.New("persist initial SQLite Thread membership")
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position,created_at) VALUES(?,?,?,?)`, threadID, jobID, position, stamp); err != nil {
+		return "", errors.New("persist SQLite Thread membership")
 	}
 	if err := insertEvent(ctx, tx, jobID, "queued", "Job admitted", now, s.config.MaxEventsPerJob); err != nil {
 		return "", errors.New("persist SQLite Thread admission history")
@@ -374,7 +374,7 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 	}
 	jobID := ""
 	if agent != "" && members == 0 && !initialJob.Valid {
-		if jobID, err = s.admitTicketJobTx(ctx, tx, id, submitter, ticketRequest(repository, task, agent)); err != nil {
+		if jobID, err = s.admitMemberTx(ctx, tx, id, submitter, ticketRequest(repository, task, agent), 1); err != nil {
 			return AgentAssignment{}, err
 		}
 	}
@@ -396,8 +396,8 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 	return agentAssignment(snapshot, jobID), nil
 }
 
-// admitTicketJobTx admits a ticket's first Job with the capacity, position and history steps of Thread admission.
-func (s *PostgresStore) admitTicketJobTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request) (string, error) {
+// admitMemberTx admits a Thread Job with the capacity, position and history steps of Thread admission.
+func (s *PostgresStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request, position int) (string, error) {
 	var retained, active int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(*) FILTER (WHERE status IN ('queued','running')) FROM factory_jobs`).Scan(&retained, &active); err != nil {
 		return "", errors.New("check PostgreSQL job capacity")
@@ -419,11 +419,11 @@ func (s *PostgresStore) admitTicketJobTx(ctx context.Context, tx *sql.Tx, thread
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_jobs(id,request_json,status,created_at,updated_at,queue_sequence,submitter) VALUES($1,$2,'queued',clock_timestamp(),clock_timestamp(),nextval('factory_rest_job_sequence'),$3)`, jobID, string(requestJSON), submitter); err != nil {
 		return "", errors.New("persist PostgreSQL Thread job")
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET initial_job_id=$1 WHERE id=$2`, jobID, threadID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET initial_job_id=$1 WHERE id=$2 AND initial_job_id IS NULL`, jobID, threadID); err != nil {
 		return "", errors.New("persist PostgreSQL Thread initial Job")
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,1)`, threadID, jobID); err != nil {
-		return "", errors.New("persist initial PostgreSQL Thread membership")
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,$3)`, threadID, jobID, position); err != nil {
+		return "", errors.New("persist PostgreSQL Thread membership")
 	}
 	if err := insertPostgresEvent(ctx, tx, jobID, "queued", "Job admitted", s.config.MaxEventsPerJob); err != nil {
 		return "", errors.New("persist PostgreSQL Thread admission history")

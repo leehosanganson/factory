@@ -45,7 +45,12 @@ async function mockAPI(page: Page, threads: ThreadState[], seen: Seen) {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const detail = /^\/ui\/api\/v1\/threads\/([^/]+)$/.exec(path);
-    const followup = /^\/ui\/api\/v1\/threads\/([^/]+)\/jobs$/.exec(path);
+    if (path.endsWith('/entries')) {
+      const row = threads.find(t => path.endsWith('/' + t.id + '/entries'))!;
+      const entries = [...row.history, row.job].map(job => ({ id: job.id, job_id: job.id, author: job.awaiting_answer ? 'Codex' : 'Alice', author_kind: job.awaiting_answer ? 'agent' : 'person', kind: job.awaiting_answer ? 'question' : 'comment', body: job.awaiting_answer?.question || job.task, created_at: baseTime }));
+      return route.fulfill({ json: { entries, has_more: false } });
+    }
+    const followup = /^\/ui\/api\/v1\/threads\/([^/]+)\/comments$/.exec(path);
     if (request.method() === 'GET' && path === '/ui/api/v1/threads') {
       return route.fulfill({ json: { threads: threads.map(summary), has_more: false } });
     }
@@ -57,12 +62,12 @@ async function mockAPI(page: Page, threads: ThreadState[], seen: Seen) {
     if (request.method() === 'POST' && followup) {
       const row = threads.find((item) => item.id === followup[1]);
       if (!row) return route.fallback();
-      const body = JSON.parse(request.postData() || '{}') as { task: string };
+      const body = { task: request.postDataJSON().body };
       seen.followups.push({ thread: row.id, task: body.task });
       row.history = [...row.history, row.job];
       row.status = 'in_progress';
       row.job = { id: `${row.id}-follow`, status: 'queued', stopping: false, task: body.task };
-      return route.fulfill({ status: 202, json: { thread: summary(row), job: { id: row.job.id, status: 'queued', created_at: baseTime, updated_at: baseTime }, replayed: false } });
+      return route.fulfill({ json: { started_job_id: row.job.id } });
     }
     return route.fallback();
   });
@@ -147,12 +152,12 @@ for (const [label, viewport] of viewports) {
     test('the request page shows the question and sends the answer as a follow-up', async ({ page }) => {
       const seen: Seen = { followups: [] };
       await openRequest(page, freshThreads(), seen, 'ask-thread', 'Parser request');
-      const decision = page.locator('.decision-block');
+      const decision = page.locator('.thread-result');
       await expect(decision.locator('.outcome-sentence')).toHaveCount(0);
       await expect(decision.getByLabel('Your answer')).toBeVisible();
       await expect(decision.getByRole('button', { name: 'Answer', exact: true })).toBeDisabled();
       await expect(page.locator('.submitted-specification .specification-text')).toBeHidden();
-      await expect(page.getByRole('heading', { name: /asks$/ })).toBeVisible();
+      await expect(page.locator('.discussion-question strong')).toBeVisible();
       await expect(page.getByText(question, { exact: true })).toBeVisible();
       await expect(page.locator('.thread-result p.status', { hasText: 'Needs you' })).toBeVisible();
       await expect(page.getByRole('textbox', { name: 'Follow-up task', exact: true })).toHaveCount(0);
@@ -162,21 +167,21 @@ for (const [label, viewport] of viewports) {
       await page.getByLabel('Your answer', { exact: true }).fill('Switch to the new grammar.');
       await expect(sendAnswer).toHaveCSS('background-color', primaryIndigo);
       await expect(sendAnswer).toHaveCSS('color', 'rgb(255, 255, 255)');
-      const card = await page.locator('.answer-request').boundingBox();
+      const card = await page.locator('.comment-composer').boundingBox();
       const field = await page.getByLabel('Your answer', { exact: true }).boundingBox();
       const send = await sendAnswer.boundingBox();
-      expect(field?.width ?? 0).toBeGreaterThanOrEqual((card?.width ?? 0) - 40);
-      expect(send?.width ?? 0).toBeGreaterThanOrEqual((card?.width ?? 0) - 40);
+      expect(field!.width + send!.width).toBeLessThanOrEqual(card!.width);
+      expect(send!.height).toBeGreaterThanOrEqual(44);
       await capture(page, label, 'answer-box');
       await noSideScroll(page, viewport.width);
-      await page.getByRole('button', { name: 'Answer', exact: true }).click();
+      await page.getByLabel('Your answer').press('Control+Enter');
       await expect.poll(() => seen.followups.length).toBe(1);
       expect(seen.followups[0]).toEqual({ thread: 'ask-thread', task: 'Switch to the new grammar.' });
       await expect(page.getByText('Answer sent. The agent is working on it.')).toBeVisible();
       await page.getByText('Earlier attempts', { exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'Answer sent', exact: true })).toBeVisible();
-      await expect(page.getByText('You answered: Switch to the new grammar.')).toBeVisible();
-      await expect(page.getByRole('heading', { name: /asks$/ })).toHaveCount(0);
+      await expect(page.locator('[data-kind=question]')).toBeVisible();
+      await expect(page.locator('[data-kind=comment]').getByText('Switch to the new grammar.')).toBeVisible();
+      await expect(page.locator('.discussion-question strong')).toHaveCount(0);
       await expect(page.locator('.thread-result p.status', { hasText: 'Needs you' })).toHaveCount(0);
       await capture(page, label, 'answer-sent');
     });
@@ -188,7 +193,7 @@ for (const [label, viewport] of viewports) {
       await expect(pill).toHaveText('Stopped');
       await expect(pill).toHaveCSS('color', grey);
       await expect(page.getByText('Working on it.')).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Send back', exact: true })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled();
       await expect(page.getByText('You can send new instructions once the request has stopped.')).toBeVisible();
       await capture(page, label, 'stopping');
       await noSideScroll(page, viewport.width);
@@ -225,16 +230,14 @@ for (const [label, viewport] of viewports) {
       const seen: Seen = { followups: [] };
       const threads = freshThreads();
       await openRequest(page, threads, seen, 'running-thread', 'Running request');
-      await page.getByRole('button', { name: 'Send back', exact: true }).click();
-      await page.getByLabel('Follow-up task', { exact: true }).fill('Keep this draft for later.');
+      await page.getByPlaceholder('Add a comment').fill('Keep this draft for later.');
       const row = threads.find((item) => item.id === 'running-thread')!;
       row.status = 'in_progress';
       row.job = { id: 'running-job-queued', status: 'queued', stopping: false };
       await page.getByRole('button', { name: 'Close', exact: true }).click();
       await page.locator('[data-thread-id="running-thread"]').click();
       await expect(page.getByRole('textbox', { name: 'Follow-up task', exact: true })).toHaveCount(0);
-      await page.getByRole('button', { name: 'Send back', exact: true }).click();
-      await expect(page.getByLabel('Follow-up task', { exact: true })).toHaveValue('Keep this draft for later.');
+      await expect(page.getByPlaceholder('Add a comment')).toHaveValue('Keep this draft for later.');
       await noSideScroll(page, viewport.width);
     });
 
@@ -246,7 +249,7 @@ for (const [label, viewport] of viewports) {
       row.job = { ...row.job, stopping: true };
       await openRequest(page, threads, seen, 'queued-thread', 'Queued request');
       await expect(page.getByText('You can send new instructions once the request has stopped.')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Send back', exact: true })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled();
       await expect(page.getByRole('textbox', { name: 'Follow-up task', exact: true })).toHaveCount(0);
       await noSideScroll(page, viewport.width);
     });
@@ -254,8 +257,7 @@ for (const [label, viewport] of viewports) {
     test('a follow-up being typed keeps its text and caret across a re-render', async ({ page }) => {
       const seen: Seen = { followups: [] };
       await openRequest(page, freshThreads(), seen, 'running-thread', 'Running request');
-      await page.getByRole('button', { name: 'Send back', exact: true }).click();
-      const field = page.getByLabel('Follow-up task', { exact: true });
+      const field = page.getByPlaceholder('Add a comment');
       await field.fill('Half-written follow-up');
       await field.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(5, 5));
       await page.getByRole('button', { name: 'Refresh', exact: true }).first().evaluate((el) => (el as HTMLButtonElement).click());
@@ -273,8 +275,7 @@ for (const [label, viewport] of viewports) {
       });
       const seen: Seen = { followups: [] };
       await openRequest(page, freshThreads(), seen, 'running-thread', 'Running request');
-      await page.getByRole('button', { name: 'Send back', exact: true }).click();
-      const field = page.getByLabel('Follow-up task', { exact: true });
+      const field = page.getByPlaceholder('Add a comment');
       await field.fill('Typed while storage is blocked');
       await page.getByRole('button', { name: 'Refresh', exact: true }).first().evaluate((el) => (el as HTMLButtonElement).click());
       await expect(field).toHaveValue('Typed while storage is blocked');
@@ -293,8 +294,7 @@ for (const [label, viewport] of viewports) {
       await expect(page.locator('[data-message="note"]', { hasText: 'Worker' })).toHaveCount(0);
       await expect(page.getByRole('textbox', { name: 'Follow-up task', exact: true })).toHaveCount(0);
       await capture(page, label, 'queued-followup-folded');
-      await page.getByRole('button', { name: 'Send back', exact: true }).click();
-      await expect(page.getByLabel('Follow-up task', { exact: true })).toBeVisible();
+      await expect(page.getByPlaceholder('Add a comment')).toBeVisible();
       await capture(page, label, 'queued-followup-open');
       await page.getByRole('button', { name: 'Stop', exact: true }).click();
       await expect(page.getByText('The request will not start. Nothing is deleted, and you can send new instructions afterwards.')).toBeVisible();

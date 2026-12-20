@@ -45,10 +45,17 @@ func TestOwnerAndPeopleProxyAllowlist(t *testing.T) {
 
 // The owner PUT is a dashboard write, so it needs the session's CSRF token and the same origin.
 func TestOwnerProxyWriteNeedsCSRFAndOrigin(t *testing.T) {
+	testProxyWrite(t, http.MethodPut, "owner", `{"owner":"bob"}`)
+}
+func TestCommentProxyNeedsCSRFAndOrigin(t *testing.T) {
+	testProxyWrite(t, http.MethodPost, "comments", `{"body":"hello"}`)
+}
+func testProxyWrite(t *testing.T, method, resource, body string) {
+	t.Helper()
 	handler := testWebHandler(t)
 	cookie, csrf := templateProxySession(t, handler)
 	send := func(token, origin string) *httptest.ResponseRecorder {
-		request := httptest.NewRequest(http.MethodPut, "/ui/api/v1/threads/thr_1/owner", strings.NewReader(`{"owner":"bob"}`))
+		request := httptest.NewRequest(method, "/ui/api/v1/threads/thr_1/"+resource, strings.NewReader(body))
 		request.Host = "factory.example"
 		request.AddCookie(cookie)
 		if origin != "" {
@@ -63,9 +70,9 @@ func TestOwnerProxyWriteNeedsCSRFAndOrigin(t *testing.T) {
 		return response
 	}
 	if response := send("", "https://factory.example"); response.Code != http.StatusForbidden {
-		t.Errorf("owner PUT without CSRF status=%d, want 403", response.Code)
+		t.Errorf("proxy write without CSRF status=%d, want 403", response.Code)
 	}
 	if response := send(csrf, "https://evil.example"); response.Code != http.StatusForbidden {
-		t.Errorf("owner PUT from another origin status=%d, want 403", response.Code)
+		t.Errorf("proxy write from another origin status=%d, want 403", response.Code)
 	}
 }

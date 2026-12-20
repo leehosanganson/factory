@@ -113,12 +113,12 @@ test('Answer uses a placeholder and stays disabled until an answer is written', 
     status: 'succeeded', specification: { repository: 'fixture', task: 'Update the notes.' },
     awaiting_answer: { question: 'Which file should I edit?' },
   });
-  const form = page.locator('.answer-form');
+  const form = page.locator('.comment-composer:has([placeholder="Answer the question"])');
   const send = form.getByRole('button', { name: 'Answer', exact: true });
   await expect(send).toBeDisabled();
-  await expect(form.getByLabel('Your answer')).toHaveAttribute('placeholder', 'Write an answer to send it.');
+  await expect(form.getByLabel('Your answer')).toHaveAttribute('placeholder', 'Answer the question');
   // Capture the whole section so the heading above the form is in the picture.
-  await shot(page, 'answer-reason', page.locator('section.answer-request'));
+  await shot(page, 'answer-reason', page.locator('.comment-composer'));
   await form.getByLabel('Your answer').fill('notes.md');
   await expect(form.locator('.disabled-reason')).toHaveCount(0);
   await expect(send).toBeEnabled();

@@ -111,6 +111,7 @@ type RemoteWorkerAPIConfig struct {
 }
 
 type Handler struct {
+	commentRate commentLimiter
 	// combineMu serializes combine admissions, so the run count and the admission of a new run
 	// happen together. One Controller admits all combine jobs, so one lock is enough.
 	combineMu sync.Mutex
@@ -306,7 +307,7 @@ func (h *Handler) ServeAsDashboardOperator(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	if h.config.DashboardOperatorID == "" || r.URL.EscapedPath() != r.URL.Path || isThreadsPath(r.URL.Path) && r.URL.RawQuery != "" && r.URL.Path != "/v1/threads" || !dashboardRoute(r.URL.Path, r.Method) {
+	if h.config.DashboardOperatorID == "" || r.URL.EscapedPath() != r.URL.Path || isThreadsPath(r.URL.Path) && r.URL.RawQuery != "" && r.URL.Path != "/v1/threads" && !IsEntriesPath(r.URL.Path) || !dashboardRoute(r.URL.Path, r.Method) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -360,7 +361,7 @@ func dashboardSubmitterRoute(path, method string) bool {
 	if strings.HasPrefix(path, "/v1/threads/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
 		return len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
-			len(parts) == 2 && parts[0] != "" && parts[1] == "jobs" && method == http.MethodPost ||
+			DiscussionRoute(parts, method) || len(parts) == 2 && parts[0] != "" && parts[1] == "jobs" && method == http.MethodPost ||
 			len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent") && method == http.MethodPut
 	}
 	if strings.HasPrefix(path, "/v1/jobs/") {
@@ -427,7 +428,7 @@ func dashboardRoute(path, method string) bool {
 	if strings.HasPrefix(path, "/v1/threads/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
 		return (len(parts) == 1 && parts[0] != "" && method == http.MethodGet) ||
-			(len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") && method == http.MethodPost) ||
+			DiscussionRoute(parts, method) || (len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") && method == http.MethodPost) ||
 			(len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent") && method == http.MethodPut)
 	}
 	if !strings.HasPrefix(path, "/v1/jobs/") {
@@ -609,6 +610,10 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 				return
 			}
 			h.getThread(w, r, parts[0], caller)
+			return
+		}
+		if len(parts) == 2 && parts[0] != "" && (parts[1] == "entries" || parts[1] == "comments") {
+			h.discussion(w, r, parts[0], parts[1], caller)
 			return
 		}
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "jobs" {
@@ -857,7 +862,7 @@ func submitterRoute(path, method string) bool {
 	if strings.HasPrefix(path, "/v1/threads/") {
 		tail := strings.TrimPrefix(path, "/v1/threads/")
 		parts := strings.Split(tail, "/")
-		return method == http.MethodGet && len(parts) == 1 && parts[0] != "" || method == http.MethodPost && len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") || method == http.MethodPut && len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent")
+		return DiscussionRoute(parts, method) || method == http.MethodGet && len(parts) == 1 && parts[0] != "" || method == http.MethodPost && len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") || method == http.MethodPut && len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent")
 	}
 	if path == "/v1/jobs" {
 		return method == http.MethodGet || method == http.MethodPost

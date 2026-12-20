@@ -176,5 +176,6 @@ test('teammate: a teammate request says only that no pull request was opened', {
   await openThread(page, [finished('teammate', {})], false);
   const job = page.locator('.thread-job').first();
   await expect(job.locator('.delivery-note')).toHaveText('No pull request was opened for this project.');
+  await expect(page.getByPlaceholder('Add a comment')).toBeVisible();
   await expect(job.getByRole('link')).toHaveCount(0);
 });

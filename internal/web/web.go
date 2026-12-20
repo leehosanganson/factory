@@ -441,7 +441,10 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	if apiPath, ok := strings.CutPrefix(r.URL.Path, "/ui/api"); ok && r.URL.RawQuery != "" && restapi.NotebookRouteAllowed(apiPath, r.Method) {
 		queryAllowed = restapi.NotebookRouteQueryAllowed(apiPath, r.Method, query)
 	}
-	if r.URL.EscapedPath() != r.URL.Path || queryErr != nil || !queryAllowed || strings.HasPrefix(r.URL.Path, "/ui/api/v1/threads/") && r.URL.RawQuery != "" {
+	if strings.HasPrefix(r.URL.Path, "/ui/api/v1/threads/") && r.URL.RawQuery != "" {
+		queryAllowed = r.Method == http.MethodGet && restapi.IsEntriesPath(strings.TrimPrefix(r.URL.Path, "/ui/api"))
+	}
+	if r.URL.EscapedPath() != r.URL.Path || queryErr != nil || !queryAllowed {
 		http.NotFound(w, r)
 		return
 	}
@@ -578,7 +581,7 @@ func dashboardProxyAllowed(path, method string) bool {
 	}
 	if strings.HasPrefix(path, "/ui/api/v1/threads/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/threads/"), "/")
-		return (len(parts) == 1 && parts[0] != "" && method == http.MethodGet) ||
+		return restapi.DiscussionRoute(parts, method) || (len(parts) == 1 && parts[0] != "" && method == http.MethodGet) ||
 			(len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") && method == http.MethodPost) ||
 			(len(parts) == 2 && parts[0] != "" && parts[1] == "goal" && method == http.MethodPut) ||
 			(len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent") && method == http.MethodPut)
@@ -649,7 +652,7 @@ func submitterProxyAllowed(path, method string) bool {
 	}
 	if strings.HasPrefix(path, "/ui/api/v1/threads/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/threads/"), "/")
-		return len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
+		return restapi.DiscussionRoute(parts, method) || len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
 			len(parts) == 2 && parts[0] != "" && parts[1] == "jobs" && method == http.MethodPost ||
 			len(parts) == 2 && parts[0] != "" && parts[1] == "goal" && method == http.MethodPut ||
 			len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent") && method == http.MethodPut

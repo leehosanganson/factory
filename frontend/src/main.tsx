@@ -48,7 +48,8 @@ import { NotificationChoices, useDoneAlerts } from './alerts';
 import { AppShell, type ShellPage } from './app-shell';
 import { InstallApp } from './install-app';
 import { SchedulePicker, describeCron } from './schedule-words';
-import { clearUnsentText, loadFollowup, saveFollowup } from './draft-storage';
+import { clearUnsentText } from './draft-storage';
+import type { EntryPage } from './discussion';
 import { ProjectSourceContext, useProjectSource } from './project-source';
 import { ResultDestination } from './result-destination';
 import { FolderProjectsContext } from './repository-field';
@@ -897,12 +898,27 @@ function App() {
       document.querySelector('.ticket.is-selected')?.scrollIntoView({ block: 'nearest' });
     }
   }, [threadFocus, renderedThreadID, route]);
-  async function appendThread(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const formElement = event.currentTarget; const form = new FormData(formElement);
-    // The select is in the form only when two or more agents exist. Its value is always sent then, so Any available agent ("") clears the Thread's choice; without it the follow-up inherits.
-    const agent = form.get('agent');
-    await sendFollowup({ repository: String(form.get('repository') || '').trim(), task: String(form.get('task') || ''), ...(agent === null ? {} : { agent: String(agent) }) }, formElement);
+  const readEntries = useCallback((id: string, cursor: string, signal: AbortSignal) =>
+    api<EntryPage>('/v1/threads/' + encodeURIComponent(id) + '/entries?limit=100' + (cursor ? '&after=' + encodeURIComponent(cursor) : ''), { signal }), []);
+  async function sendComment(text: string, key: string) {
+    if (!thread || activeThreadID.current !== thread.id || threadPending) return false;
+    const id = thread.id;
+    setThreadPending(true);
+    try {
+      const outcome = await runAction({
+        label: (result) => result.started_job_id ? thread.status === 'needs_answer' ? 'Answer sent. The agent is working on it.' : 'Follow-up sent. It appears below.' : 'Comment added.',
+        run: () => api<{ started_job_id?: string }>('/v1/threads/' + encodeURIComponent(id) + '/comments', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text }),
+        }, session.csrf),
+      });
+      if (!outcome.ok) return false;
+      if (activeThreadID.current === id && mounted.current) {
+        threadMutationGeneration.current++;
+        await inspectThread(id);
+        void refreshThreads('quiet');
+      }
+      return true;
+    } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
   }
   // postFollowup adds a follow-up Job to a request. body is the JSON follow-up; key keeps a retried send from adding a second Job.
   const postFollowup = (id: string, body: string, key: string) => api<{ job: Job; replayed: boolean }>(`/v1/threads/${encodeURIComponent(id)}/jobs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body }, session.csrf);
@@ -925,8 +941,8 @@ function App() {
     void refreshThreads('quiet');
     if (boardScope === 'project') void loadProjectThreads(false);
   }
-  // Every follow-up goes through here, typed, from the check button, or from Stop and send. A typed follow-up (formElement given) clears its form and saved draft once sent; the check button leaves any draft the person is still writing alone. notice replaces the default sent message. Resolves true once the follow-up was accepted.
-  async function sendFollowup(input: { repository: string; task: string; agent?: string }, formElement?: HTMLFormElement, notice?: string): Promise<boolean> {
+  // Start again, Check and Stop and send are explicit Job actions, not comments.
+  async function sendFollowup(input: { repository: string; task: string; agent?: string }, notice?: string): Promise<boolean> {
     if (!thread || activeThreadID.current !== thread.id || thread.completed_at || threadPending) return false;
     const fingerprint = JSON.stringify(input);
     if (!appendAttempt.current || appendAttempt.current.thread !== thread.id || appendAttempt.current.fingerprint !== fingerprint) appendAttempt.current = { thread: thread.id, fingerprint, key: idempotency() };
@@ -944,12 +960,10 @@ function App() {
         },
       });
       if (!outcome.ok) return false;
-      // Sent text is cleared even if the person has moved to another Thread meanwhile.
-      if (formElement) saveFollowup(id, '');
+
       if (activeThreadID.current === id && mounted.current) {
         threadMutationGeneration.current++;
         appendAttempt.current = null;
-        formElement?.reset();
         await inspectThread(id);
         void refreshThreads('quiet');
       }
@@ -1000,9 +1014,7 @@ function App() {
   }
 
   const notificationLabel = (item: Notification) => { const match = threads.find((row) => row.id === item.thread_id); return match ? threadLabel(match) : `Request from ${date(item.created_at)}`; };
-  const followupThread = thread?.id ?? '';
-  // The callback is stable per Thread, so React does not re-run it on every render and overwrite what the owner is typing.
-  const restoreFollowup = useCallback((field: HTMLTextAreaElement | null) => { if (field && followupThread) field.value = loadFollowup(followupThread); }, [followupThread]);
+
   // A new operator with a ready AI model and no requests is offered one ready-made request to the practice project.
   // threadPagination gains extended after the first list read, so the offer never shows before the list is known.
   const firstRequest = session.role === 'operator' && session.execution_ready === true && !firstRequestID && 'extended' in threadPagination
@@ -1185,7 +1197,7 @@ function App() {
         threadHeading={threadHeading} session={session} firstRequestID={firstRequestID}
         threadGoal={threadGoal} setThreadGoal={setThreadGoal} projectSource={projectSource}
         limitationWords={limitationWords} threadPending={threadPending} assign={assign} applyDueDate={applyDueDate}
-        sendFollowup={sendFollowup} appendThread={appendThread} restoreFollowup={restoreFollowup}
+        sendFollowup={sendFollowup} readEntries={readEntries} sendComment={sendComment}
         completeThread={completeThread} inspectThread={inspectThread} repeatOnSchedule={repeatOnSchedule}
         cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)}
         readStatus={(id) => api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf).then((latest) => latest.status)}
