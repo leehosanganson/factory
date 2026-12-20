@@ -163,6 +163,11 @@ test.describe('on a phone', () => {
     await expectNoSidewaysScroll(page);
 
     await filters.click();
+    // The filter menu spans the content width, so no page text shows beside it.
+    const panel = (await page.locator('#board-filters').boundingBox())!;
+    const lanes = (await page.locator('.ticket-lanes').boundingBox())!;
+    expect(panel.x).toBeCloseTo(lanes.x, 0);
+    expect(panel.x + panel.width).toBeCloseTo(lanes.x + lanes.width, 0);
     const [owner, due, sort, search] = await Promise.all(['Owner', 'Due', 'Sort', 'Search requests'].map(async name =>
       (await page.getByLabel(name, { exact: true }).boundingBox())!));
     expect(due.y).toBeGreaterThanOrEqual(owner.y + owner.height);

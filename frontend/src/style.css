@@ -886,7 +886,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
   .page-actions:has(.filter-on) { flex-wrap: nowrap; }
   .workbench .filter-on .filter-button { padding-inline: 4px; min-width: 52px; }
   .workbench .filter-on .filter-button svg { margin: 0; }
-  .workbench .board-filters { top: 52px; }
+  .workbench .board-filters { top: 52px; left: 0; width: auto; }
   .workbench .ticket-lane { padding-bottom: 0; }
   .workbench .ticket-lanes { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .workbench .ticket-lanes:is([data-count="2"], [data-count="4"]) { grid-template-columns: minmax(0, 1fr); }
