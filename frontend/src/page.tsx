@@ -1,6 +1,17 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { ToastSlot } from './actions';
 
+export function LoadingRows() {
+  return <div className="loading-rows" aria-hidden="true"><span /><span /><span /></div>;
+}
+
+export function ListError({ message, retry, pending }: { message: string; retry: () => void; pending?: boolean }) {
+  return <p data-message="error" className="list-error">
+    <span>{message}</span>
+    <button type="button" className="secondary" disabled={pending} onClick={retry}>Try again</button>
+  </p>;
+}
+
 // PageNotices carries the frame's own page-level notices (such as the setup result) into the page's message slot.
 export const PageNotices = createContext<ReactNode>(null);
 

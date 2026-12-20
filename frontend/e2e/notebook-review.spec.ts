@@ -712,7 +712,9 @@ test('review decisions fit on the first phone screen before the end of the chang
   await page.setViewportSize({ width: 390, height: 844 });
   const mock = keepableMock();
   // Keep the review longer than one screen even with compact spacing.
-  mock.pages.splice(1, 0, { ...mock.pages[0], title: 'Questions for the plumber', path: 'pages/plumber.md' });
+  mock.pages.splice(1, 0,
+    { ...mock.pages[0], title: 'Questions for the plumber', path: 'pages/plumber.md' },
+    { ...mock.pages[0], title: 'Questions for the builder', path: 'pages/builder.md' });
   mock.handOffs = [reviewHandOff];
   mock.trust = sandboxed;
   await openResult(page, mock);
@@ -722,6 +724,7 @@ test('review decisions fit on the first phone screen before the end of the chang
   }
   await expect(page.locator('.review-page').first().getByRole('heading').first()).toBeInViewport({ ratio: 1 });
   await expect(page.locator('.review-page').last()).not.toBeInViewport();
+  await expect(page.locator('.phone-bar')).toBeHidden();
   await expect(page.locator('.selection-action')).toBeHidden();
   expect((await page.locator('.review-actions').boundingBox())!.height).toBeLessThanOrEqual(68);
 });

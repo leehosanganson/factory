@@ -105,7 +105,7 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await reopen(page);
   await expect(page.getByRole('link', { name: 'Choose an AI model' })).toBeVisible();
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Task', { exact: true }).fill('Keep this draft');
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -472,7 +472,7 @@ test('operator returning from confirmed AI model settings sees readiness without
 
   await page.getByRole('link', { name: 'Requests', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Choose an AI model' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Task', { exact: true }).fill('Ready after confirming the model.');
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -721,10 +721,10 @@ test('unsent task text and draft cards survive a reload in this tab until they a
   await page.getByRole('button', { name: 'Sign in' }).click();
   const threads = page.getByRole('region', { name: 'Your requests', exact: true });
   const drafts = threads.getByRole('region', { name: 'Drafts', exact: true });
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   await threads.getByLabel('Task', { exact: true }).fill('Keep this unsent task text');
   await reopen(page);
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   await expect(threads.getByLabel('Task', { exact: true })).toHaveValue('Keep this unsent task text');
 
   await chooseProject(page, 'fixture');
@@ -751,7 +751,7 @@ test('a queued draft is removed from browser storage once it is sent', async ({ 
   await page.getByRole('button', { name: 'Sign in' }).click();
   const threads = page.getByRole('region', { name: 'Your requests', exact: true });
   const drafts = threads.getByRole('region', { name: 'Drafts', exact: true });
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await threads.getByLabel('Task', { exact: true }).fill('Queue this draft and then reload');
   await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -773,7 +773,7 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   const threads = page.getByRole('region', { name: 'Your requests', exact: true });
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await threads.getByLabel('Task', { exact: true }).fill('Start a request for the follow-up check');
   await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -821,7 +821,7 @@ test('unavailable browser storage does not stop drafting or show an error', asyn
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   const threads = page.getByRole('region', { name: 'Your requests', exact: true });
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await threads.getByLabel('Task', { exact: true }).fill('Draft while storage is blocked');
   await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -844,7 +844,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
     await expect(page.getByRole('heading', { name: forbidden, exact: true })).toHaveCount(0);
   }
 
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Task', { exact: true }).fill(sourceEditTask);
   await page.getByRole('button', { name: 'Save as draft' }).click();
@@ -887,7 +887,7 @@ for (const role of ['submitter', 'operator'] as const) {
     await page.getByRole('button', { name: 'Sign in' }).click();
 
     const threads = page.getByRole('region', { name: 'Your requests', exact: true });
-    await page.getByRole('button', { name: 'New request' }).click();
+    await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
     await chooseProject(page, 'fixture');
     await threads.getByLabel('Task', { exact: true }).fill('Create a Thread to reopen on mobile.');
     await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -941,7 +941,7 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     await page.getByRole('button', { name: 'Sign in' }).click();
 
     const threads = page.getByRole('region', { name: 'Your requests', exact: true });
-    await page.getByRole('button', { name: 'New request' }).click();
+    await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
     await chooseProject(page, 'fixture');
     await threads.getByLabel('Task', { exact: true }).fill('Create a Thread for the completion race.');
     await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -1097,7 +1097,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   });
   await page.getByRole('link', { name: 'Requests', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Task', { exact: true }).fill(sourceEditTask);
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();

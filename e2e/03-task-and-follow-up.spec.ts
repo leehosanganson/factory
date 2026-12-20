@@ -24,7 +24,7 @@ test("Notifications offers alerts in this browser", async ({ page }) => {
 test("phone alerts are saved and a test alert arrives", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("link", { name: "Notifications" }).click();
   await page.getByRole("button", { name: "Use a phone app instead" }).click();
   // The setup steps, as a person sees them on a phone before saving a link.

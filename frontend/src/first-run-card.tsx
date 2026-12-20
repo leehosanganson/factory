@@ -1,20 +1,10 @@
 import { useChangeRequest } from './change-request';
 import { Icon } from './icons';
-import { promiseSteps } from './promise';
-
-export function PromiseSteps() {
-  return <ol className="promise-steps">
-    {promiseSteps.map(({ title, icon, text }) => <li key={title}>
-      <strong><Icon name={icon} />{title}</strong>
-      <span>{text}</span>
-    </li>)}
-  </ol>;
-}
 
 export function EmptyRequests({ onNewRequest }: { onNewRequest: () => void }) {
   return <div className="empty-requests">
-    <PromiseSteps />
-    <button type="button" aria-haspopup="dialog" onClick={onNewRequest}>New request</button>
+    <span>No requests yet.</span>
+    <button className="secondary" type="button" aria-haspopup="dialog" onClick={onNewRequest}>New request</button>
   </div>;
 }
 

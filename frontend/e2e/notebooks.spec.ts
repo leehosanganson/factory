@@ -654,6 +654,7 @@ test('a notebook list that cannot load says so, and Try again loads it', async (
   await page.route('**/ui/api/v1/folder/notebooks**', (route) => (failing && route.request().method() === 'GET'
     ? route.fulfill({ status: 500, body: 'unreadable' })
     : serveNotebooks(route, mock)));
+  await page.route('**/ui/api/v1/folder/notebooks/working**', route => route.fulfill({ json: { hand_offs: [] } }));
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();

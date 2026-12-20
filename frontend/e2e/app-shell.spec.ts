@@ -87,14 +87,14 @@ test('a password teammate has submitter pages and an Account link', async ({ pag
 test('phone menu restores focus, dismisses on backdrop taps and navigates without overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, 'operator');
-  const bar = page.getByRole('banner');
-  const menu = bar.getByRole('button', { name: 'Menu' });
+  const bar = page.getByRole('navigation', { name: 'Quick navigation' });
+  const menu = bar.getByRole('button', { name: 'More', exact: true });
   const drawer = page.getByRole('dialog', { name: 'Menu' });
   await expect(bar).toContainText('Requests');
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   await menu.click();
   await expect(drawer.getByRole('link', { name: 'Factory home' })).toBeFocused();
-  await expect(page.getByRole('button', { name: 'Menu', exact: true, includeHidden: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('button', { name: 'More', exact: true, includeHidden: true })).toHaveAttribute('aria-expanded', 'true');
   const account = drawer.getByRole('button', { name: 'Your account' });
   await account.click();
   await expect(drawer.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
@@ -112,7 +112,8 @@ test('phone menu restores focus, dismisses on backdrop taps and navigates withou
   await menu.click();
   await drawer.getByRole('link', { name: 'Settings' }).click();
   await expect(drawer).toBeHidden();
-  await expect(bar).toContainText('Settings');
+  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+  await expect(menu).toHaveAttribute('aria-current', 'page');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await bar.getByRole('button', { name: 'New request' }).click();
   await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Task', { exact: true })).toBeFocused();

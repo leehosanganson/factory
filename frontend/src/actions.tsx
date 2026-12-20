@@ -2,6 +2,7 @@ import { useEffect, useId, useSyncExternalStore } from 'react';
 import { announce } from './announcer';
 import { Icon, type IconName } from './icons';
 import { useShortcut } from './layer';
+import { Kbd } from './shortcuts';
 
 // Every change a person makes goes through runAction, so each one leaves exactly one message: a toast in the
 // current page's message slot with the result in a few words and, for a change that can be taken back, Undo.
@@ -255,7 +256,7 @@ export function ToastSlot({ rank, scope }: { rank: number; scope?: string }) {
       onBlur={(event) => pauseToast(held(event.currentTarget, event.relatedTarget as Element | null))}>
       <Icon name={shown.tone === 'error' ? 'failed' : 'checkCircle'} />
       <p data-message={shown.tone} data-outcome tabIndex={-1}>{sentence(shown.text)}</p>
-      {record && <button type="button" className="secondary toast-undo" aria-keyshortcuts="z" title={`${record.button?.text ?? 'Undo'} (Z)`} onClick={() => void undoRecord(record)}><Icon name={record.button?.icon ?? 'undo'} />{record.button?.text ?? 'Undo'}</button>}
+      {record && <button type="button" className="secondary toast-undo" aria-keyshortcuts="z" title={`${record.button?.text ?? 'Undo'} (Z)`} onClick={() => void undoRecord(record)}><Icon name={record.button?.icon ?? 'undo'} />{record.button?.text ?? 'Undo'}<span aria-hidden="true"><Kbd action="Undo last action" /></span></button>}
     </div>
   );
 }

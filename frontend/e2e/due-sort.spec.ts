@@ -53,7 +53,8 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(page.locator('[data-lane="attention"]')).toHaveCount(0);
       // The filter hides the requests that need you, so the board says so rather than All clear.
       await expect(page.locator('.hidden-needs-you')).toContainText('2 need you · hidden by filter');
-      await expect(page.locator('[data-lane="finished"] .lane-empty')).toHaveText('No requests here.');
+      await expect(page.locator('[data-lane="finished"] .lane-count')).toHaveText('0');
+      await expect(page.locator('[data-lane="finished"] .ticket-stack')).toBeEmpty();
 
       await chooseOption(due(page), { label: 'Due in the next 7 days' });
       await expect(titles(page, 'work')).toHaveText(['Due in a week', 'Due today']);
@@ -63,7 +64,8 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await chooseOption(due(page), { label: 'No due date' });
       await expect(titles(page, 'work')).toHaveText(['No date yet']);
       await expect(titles(page, 'attention')).toHaveText(['Answer the question']);
-      await expect(page.locator('[data-lane="finished"] .lane-empty')).toHaveText('No requests here.');
+      await expect(page.locator('[data-lane="finished"] .lane-count')).toHaveText('0');
+      await expect(page.locator('[data-lane="finished"] .ticket-stack')).toBeEmpty();
 
       // The filter and sort work together.
       await chooseOption(due(page), { label: 'Due in the next 7 days' });

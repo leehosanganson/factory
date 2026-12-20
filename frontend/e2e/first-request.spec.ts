@@ -172,12 +172,12 @@ test('sign-in and the empty Requests board explain the work before a new request
   await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
   await expect(page.locator('#board-filters')).toBeAttached();
   expect(await intro.evaluate(el => el.compareDocumentPosition(document.querySelector('#board-filters')!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
-  await expect(board.getByRole('list').locator('span')).toHaveText(stepsText);
-  await expect(board.getByRole('listitem')).toHaveCount(3);
-  await expect(board.getByRole('list')).toBeInViewport({ ratio: 1 });
-  const steps = await board.getByRole('list').boundingBox();
-  const start = board.getByRole('button', { name: 'New request' });
-  expect((await start.boundingBox())!.y - steps!.y - steps!.height).toBeGreaterThanOrEqual(24);
+  const empty = board.locator('.empty-requests');
+  await expect(empty.getByText('No requests yet.', { exact: true })).toBeVisible();
+  await expect(empty.getByRole('button')).toHaveCount(1);
+  await expect(empty).toBeInViewport({ ratio: 1 });
+  const start = empty.getByRole('button', { name: 'New request' });
+  await expect(start).toBeEnabled();
   await start.click();
   await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Task', { exact: true })).toBeFocused();
 });

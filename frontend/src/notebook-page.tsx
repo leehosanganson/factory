@@ -1,5 +1,6 @@
 import { Icon, IconButton, IconLink } from './icons';
 import { confirmLayer } from './layer';
+import { phoneLayout } from './app-shell';
 import { Component, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AgentChip } from './thread-card';
@@ -681,7 +682,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       <div className="page-editor-panes" data-view={preview && !handing ? 'preview' : 'write'}>
         <div className="page-editor" ref={editorBox} data-instructing={instructShown || undefined} onPointerDownCapture={() => { settle.current.pointer = true; }}>
           <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week.</p>
-          <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus
+          <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus={!matchMedia(phoneLayout).matches}
             key={liveSession ? `live-${editorGeneration}-${prefix.length}` : undefined} extensions={liveBinding}
             value={body} readOnly={saving || handing || offer !== null || (!!liveStatus && !liveStatus.canEdit)}
             onView={(view) => { pageEditor.current = view; }}
