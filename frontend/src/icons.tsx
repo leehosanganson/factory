@@ -1,4 +1,5 @@
-import type { ComponentProps, HTMLAttributes, SyntheticEvent } from 'react';
+import { useEffect, useRef, type ComponentProps } from 'react';
+import { Kbd } from './shortcuts';
 
 const pages = {
   workbench: 'M3 4h18v16H3z M9 4v16 M15 4v16',
@@ -70,34 +71,63 @@ export function Icon({ name }: { name: keyof typeof icons }) {
 export type IconName = keyof typeof icons;
 type Action = { icon: IconName; label: string };
 
-// Keep long hints inside the viewport, including at the edges of a phone.
-function placeHint({ currentTarget }: SyntheticEvent<HTMLElement>) {
-  const rect = currentTarget.getBoundingClientRect();
-  const hint = currentTarget.querySelector<HTMLElement>('.icon-hint')!;
-  const center = (rect.width - hint.offsetWidth) / 2;
-  hint.style.left = Math.max(6 - rect.left, Math.min(center, document.documentElement.clientWidth - rect.left - hint.offsetWidth - 6)) + 'px';
-  hint.classList.toggle('above', rect.bottom + hint.offsetHeight + 8 > window.innerHeight);
-}
-
-function withHint<E extends SyntheticEvent<HTMLElement>>(handler?: (event: E) => void) {
-  return (event: E) => {
-    placeHint(event);
-    handler?.(event);
-  };
-}
-
-function actionProps<T extends HTMLElement>(label: string, { className = '', onMouseEnter, onFocus }: HTMLAttributes<T>) {
-  return { className: `icon-action ${className}`.trim(), 'aria-label': label, onMouseEnter: withHint(onMouseEnter), onFocus: withHint(onFocus) };
+export function Tooltip({ label }: { label: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const tip = ref.current!;
+    const control = tip.parentElement!;
+    let timer: number;
+    function hide() {
+      clearTimeout(timer);
+      if (tip.matches(':popover-open')) tip.hidePopover();
+      window.removeEventListener('keydown', dismiss, true);
+      window.removeEventListener('scroll', hide, true);
+    }
+    function dismiss(event: KeyboardEvent) {
+      if (event.key === 'Escape') hide();
+    }
+    function show() {
+      if (!tip.isConnected || control.matches('[aria-expanded="true"]')) return;
+      tip.showPopover();
+      const box = control.getBoundingClientRect();
+      const center = box.left + (box.width - tip.offsetWidth) / 2;
+      tip.style.left = Math.max(6, Math.min(center, document.documentElement.clientWidth - tip.offsetWidth - 6)) + 'px';
+      tip.style.top = (box.bottom + tip.offsetHeight + 8 > innerHeight ? box.top - tip.offsetHeight - 6 : box.bottom + 6) + 'px';
+      window.addEventListener('keydown', dismiss, true);
+      window.addEventListener('scroll', hide, true);
+    }
+    function hover(event: PointerEvent) {
+      if (event.pointerType === 'mouse') timer = window.setTimeout(show, 400);
+    }
+    function focus() {
+      clearTimeout(timer);
+      if (control.matches(':focus-visible')) show();
+    }
+    control.addEventListener('pointerenter', hover);
+    control.addEventListener('focus', focus);
+    control.addEventListener('pointerleave', hide);
+    control.addEventListener('blur', hide);
+    control.addEventListener('click', hide);
+    return () => {
+      hide();
+      control.removeEventListener('pointerenter', hover);
+      control.removeEventListener('focus', focus);
+      control.removeEventListener('pointerleave', hide);
+      control.removeEventListener('blur', hide);
+      control.removeEventListener('click', hide);
+    };
+  }, []);
+  return <span ref={ref} popover="manual" className="icon-hint" role="tooltip">{label}<Kbd action={label} /></span>;
 }
 
 function ActionIcon({ icon, label }: Action) {
-  return <><Icon name={icon} /><span className="icon-hint" aria-hidden="true">{label}</span></>;
+  return <><Icon name={icon} /><Tooltip label={label} /></>;
 }
 
 export function IconButton({ icon, label, children, ...props }: Action & ComponentProps<'button'>) {
-  return <button {...props} type="button" {...actionProps(label, props)}><ActionIcon icon={icon} label={label} />{children}</button>;
+  return <button {...props} type="button" title={props.title === label ? undefined : props.title} aria-label={label} className={`icon-action ${props.className ?? ''}`.trim()}><ActionIcon icon={icon} label={label} />{children}</button>;
 }
 
 export function IconLink({ icon, label, ...props }: Action & ComponentProps<'a'>) {
-  return <a {...props} {...actionProps(label, props)}><ActionIcon icon={icon} label={label} /></a>;
+  return <a {...props} title={props.title === label ? undefined : props.title} aria-label={label} className={`icon-action ${props.className ?? ''}`.trim()}><ActionIcon icon={icon} label={label} /></a>;
 }

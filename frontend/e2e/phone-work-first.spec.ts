@@ -1,3 +1,4 @@
+import { chooseOption } from './controls.js';
 import { openBoardFilters } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
 import type { Locator, Page, Route } from '@playwright/test';
@@ -169,7 +170,7 @@ test.describe('on a phone', () => {
     expect(sort.y).toBeGreaterThan(owner.y);
     expect(owner.x).toBeLessThan(due.x);
     expect([sort.x, search.x]).toEqual([owner.x, due.x]);
-    await page.getByLabel('Sort', { exact: true }).selectOption('due');
+    await chooseOption(page.getByLabel('Sort', { exact: true }), 'due');
     await page.getByLabel('Search requests').fill('pricing');
     const active = page.getByRole('button', { name: 'Filter: “pricing”', exact: true });
     await active.click();
@@ -258,6 +259,7 @@ test('Close, Escape and Back each restore the selected card and keep filters', a
   const search = page.getByLabel('Search requests');
   await openBoardFilters(page);
   await search.fill('pricing');
+  await page.getByRole('button', { name: /^Filter:/ }).click();
   const pick = page.locator('[data-thread-id="run-thread"]');
   const peek = page.getByRole('dialog', { name: 'Request review' });
   for (const action of ['Close', 'Escape', 'Back']) {

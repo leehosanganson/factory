@@ -1,3 +1,4 @@
+import { chooseOption, nativeField } from './controls.js';
 import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -31,7 +32,7 @@ async function openSchedules(page: Page, listed: object[]) {
 }
 
 async function create(page: Page) {
-  await page.getByLabel('Project', { exact: true }).last().selectOption('fixture');
+  await chooseOption(page.getByLabel('Project', { exact: true }).last(), 'fixture');
   await page.locator('#schedule-task').fill('Check the links on the site.');
   await page.getByRole('button', { name: 'Create schedule' }).click();
   await expect(page.getByText(/^Schedule created\. It runs .+\.$/)).toBeVisible();
@@ -48,13 +49,13 @@ test.describe('in New York in winter', () => {
     await page.clock.setFixedTime(new Date('2026-01-15T12:00:00Z'));
     const posted = await openSchedules(page, [row('0 14 * * 1-5'), row('0 2 * * 2', 'weekly'), row('*/15 * * * *', 'custom'), row('0 * * * 1-5', 'hourly-weekdays')]);
     const form = page.locator('.schedule-form').first();
-    await expect(form.getByLabel('How often')).toHaveValue('weekdays');
+    await expect(nativeField(form.getByLabel('How often'))).toHaveValue('weekdays');
     await expect(form.getByLabel('Time (your time zone: America/New_York)')).toHaveValue('09:00');
     await expect(form.locator('.schedule-preview')).toContainText('Runs: Every weekday (Monday to Friday) at 9:00 AM (your time zone: America/New_York).');
     await expect(form.locator('.schedule-preview')).toContainText('after a daylight-saving change');
     await create(page);
-    await form.getByLabel('How often').selectOption('weekly');
-    await form.getByLabel('Day').selectOption('Monday');
+    await chooseOption(form.getByLabel('How often'), 'weekly');
+    await chooseOption(form.getByLabel('Day'), 'Monday');
     await form.getByLabel('Time (your time zone: America/New_York)').fill('21:00');
     await create(page);
     await form.getByLabel('Time (your time zone: America/New_York)').fill('21:00');
@@ -70,21 +71,21 @@ test.describe('in New York in winter', () => {
     await expect(rows.nth(3)).toContainText('Custom timing');
     await expect(rows.nth(3).locator('h3')).toHaveAttribute('title', 'Stored as 0 * * * 1-5 (UTC)');
     await page.getByRole('region', { name: 'Schedules' }).screenshot({ path: testInfo.outputPath('schedules.png') });
-    await form.getByLabel('How often').selectOption('weekly');
+    await chooseOption(form.getByLabel('How often'), 'weekly');
     await form.screenshot({ path: testInfo.outputPath('schedule-form-weekly.png') });
-    await form.getByLabel('How often').selectOption('weekdays');
+    await chooseOption(form.getByLabel('How often'), 'weekdays');
 
     // Edit opens on the plain choice that matches the stored cron, or on custom cron.
     const opened = async (index: number) => { await rows.nth(index).getByRole('button', { name: 'Edit' }).click(); return rows.nth(index).getByRole('form'); };
     const weekdays = await opened(0);
-    await expect(weekdays.getByLabel('How often')).toHaveValue('weekdays');
+    await expect(nativeField(weekdays.getByLabel('How often'))).toHaveValue('weekdays');
     await expect(weekdays.getByLabel('Time (your time zone: America/New_York)')).toHaveValue('09:00');
     const weekly = await opened(1);
-    await expect(weekly.getByLabel('How often')).toHaveValue('weekly');
-    await expect(weekly.getByLabel('Day')).toHaveValue('1');
+    await expect(nativeField(weekly.getByLabel('How often'))).toHaveValue('weekly');
+    await expect(nativeField(weekly.getByLabel('Day'))).toHaveValue('1');
     await expect(weekly.getByLabel('Time (your time zone: America/New_York)')).toHaveValue('21:00');
     const hourlyWeekdays = await opened(3);
-    await expect(hourlyWeekdays.getByLabel('How often')).toHaveValue('custom');
+    await expect(nativeField(hourlyWeekdays.getByLabel('How often'))).toHaveValue('custom');
     await expect(hourlyWeekdays.getByLabel('Cron (UTC)')).toHaveValue('0 * * * 1-5');
   });
 });
@@ -99,10 +100,10 @@ test.describe('in India, with a half-hour offset and no daylight saving', () => 
     await form.getByLabel(/^Time \(your time zone: Asia\/(Kolkata|Calcutta)\)$/).fill('03:00');
     await expect(form.locator('.schedule-preview')).toHaveText(/^Runs: Every weekday \(Monday to Friday\) at 3:00 AM \(your time zone: Asia\/(Kolkata|Calcutta)\)\.$/);
     await create(page);
-    await form.getByLabel('How often').selectOption('hourly');
+    await chooseOption(form.getByLabel('How often'), 'hourly');
     await expect(form.locator('.schedule-preview')).toHaveText('Runs: Every hour, on the hour.');
     await create(page);
-    await form.getByLabel('How often').selectOption('custom');
+    await chooseOption(form.getByLabel('How often'), 'custom');
     await form.getByLabel('Cron (UTC)').fill('*/15 * * * *');
     await create(page);
     expect(posted).toEqual(['30 21 * * 0-4', '30 * * * *', '*/15 * * * *']);

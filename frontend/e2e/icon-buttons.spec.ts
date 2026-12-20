@@ -64,11 +64,15 @@ test('Refresh shows the same hint on hover and keyboard focus', async ({ page })
   const hint = refresh.locator('.icon-hint');
   await expect(hint).toBeHidden();
   await refresh.hover();
+  await expect(hint).toBeHidden();
   await expect(hint).toBeVisible();
   await expect(hint).toHaveText('Refresh');
   await page.mouse.move(0, 0);
   await expect(hint).toBeHidden();
   await checkFocusHint(page, refresh, 'Refresh');
+  await page.keyboard.press('Escape');
+  await expect(hint).toBeHidden();
+  await expect(refresh).toHaveAccessibleName('Refresh');
 });
 
 test('Escape closes draft actions and returns focus to More', async ({ page }) => {

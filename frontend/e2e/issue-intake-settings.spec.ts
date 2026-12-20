@@ -116,6 +116,8 @@ test('the switch is a visible control that saves at once and says so', { tag: '@
   await stubIntake(page, { sources: [project({ enabled: false })] }, (body) => project({ enabled: body.enabled, label: body.label }));
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
+  await expect(projectSwitch(region, 'octo/widgets')).toHaveAttribute('type', 'checkbox');
+  await expect(projectSwitch(region, 'octo/widgets')).not.toBeChecked();
   await projectSwitch(region, 'octo/widgets').click();
   await expect(projectSwitch(region, 'octo/widgets')).toBeChecked();
   await expect(region.getByText('On', { exact: true })).toBeVisible();

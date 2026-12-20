@@ -1,3 +1,4 @@
+import { chooseOption, nativeField } from './controls.js';
 import { openBoardFilters } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
@@ -30,14 +31,14 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await mockDue(page, { mine: rows });
       await signIn(page, testInfo);
       await openBoardFilters(page);
-      await expect(sort(page)).toHaveValue('newest');
+      await expect(nativeField(sort(page))).toHaveValue('newest');
       await expect(titles(page, 'work')).toHaveText(['No date yet', 'Due in a fortnight', 'Due in a week', 'Already late', 'Due today']);
-      await sort(page).selectOption({ label: 'Due date, soonest first' });
+      await chooseOption(sort(page), { label: 'Due date, soonest first' });
       await expect(titles(page, 'work')).toHaveText(['Already late', 'Due today', 'Due in a week', 'Due in a fortnight', 'No date yet']);
       // A question waiting for your answer stays first in its lane, ahead of an earlier due date.
       await expect(titles(page, 'attention')).toHaveText(['Answer the question', 'Check the problem']);
       await expect(titles(page, 'finished')).toHaveText(['Finished after its day', 'Finished early']);
-      await sort(page).selectOption({ label: 'Newest first' });
+      await chooseOption(sort(page), { label: 'Newest first' });
       await expect(titles(page, 'work')).toHaveText(['No date yet', 'Due in a fortnight', 'Due in a week', 'Already late', 'Due today']);
     });
 
@@ -45,31 +46,31 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await mockDue(page, { mine: rows });
       await signIn(page, testInfo);
       await openBoardFilters(page);
-      await expect(due(page)).toHaveValue('any');
+      await expect(nativeField(due(page))).toHaveValue('any');
 
-      await due(page).selectOption({ label: 'Overdue' });
+      await chooseOption(due(page), { label: 'Overdue' });
       await expect(titles(page, 'work')).toHaveText(['Already late']);
       await expect(page.locator('[data-lane="attention"]')).toHaveCount(0);
       // The filter hides the requests that need you, so the board says so rather than All clear.
       await expect(page.locator('.hidden-needs-you')).toContainText('2 need you · hidden by filter');
       await expect(page.locator('[data-lane="finished"] .lane-empty')).toHaveText('No requests here.');
 
-      await due(page).selectOption({ label: 'Due in the next 7 days' });
+      await chooseOption(due(page), { label: 'Due in the next 7 days' });
       await expect(titles(page, 'work')).toHaveText(['Due in a week', 'Due today']);
       await expect(titles(page, 'attention')).toHaveText(['Check the problem']);
       await expect(titles(page, 'finished')).toHaveText(['Finished early']);
 
-      await due(page).selectOption({ label: 'No due date' });
+      await chooseOption(due(page), { label: 'No due date' });
       await expect(titles(page, 'work')).toHaveText(['No date yet']);
       await expect(titles(page, 'attention')).toHaveText(['Answer the question']);
       await expect(page.locator('[data-lane="finished"] .lane-empty')).toHaveText('No requests here.');
 
       // The filter and sort work together.
-      await due(page).selectOption({ label: 'Due in the next 7 days' });
-      await sort(page).selectOption({ label: 'Due date, soonest first' });
+      await chooseOption(due(page), { label: 'Due in the next 7 days' });
+      await chooseOption(sort(page), { label: 'Due date, soonest first' });
       await expect(titles(page, 'work')).toHaveText(['Due today', 'Due in a week']);
 
-      await due(page).selectOption({ label: 'Any due date' });
+      await chooseOption(due(page), { label: 'Any due date' });
       await expect(titles(page, 'work')).toHaveCount(5);
     });
   });

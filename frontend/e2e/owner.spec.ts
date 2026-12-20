@@ -1,3 +1,4 @@
+import { chooseOption } from './controls.js';
 import { openBoardFilters, visitPage } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
@@ -112,7 +113,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       const headerHeight = async () => (await page.locator('.page-head').boundingBox())?.height ?? 0;
       const unfiltered = await headerHeight();
       const filter = page.getByLabel('Owner', { exact: true });
-      await filter.selectOption('me');
+      await chooseOption(filter, 'me');
       // The note sits in the message slot, so the header keeps its height with the filter active.
       await expect(page.locator('.page-head').getByText('Filters only the requests loaded so far.')).toHaveCount(0);
       expect(Math.abs((await headerHeight()) - unfiltered)).toBeLessThanOrEqual(1);
@@ -121,13 +122,13 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(page.getByText('Filters only the requests loaded so far.')).toBeVisible();
       if (name === 'desktop') await shoot(page, 'board-owner-filter-me-desktop.png');
       if (name === 'phone') await shoot(page, 'board-owner-filter-me-phone.png');
-      await filter.selectOption('none');
+      await chooseOption(filter, 'none');
       await expect(page.locator('[data-thread-id]')).toHaveCount(1);
       await expect(card(page, noneRow.id)).toBeVisible();
-      await filter.selectOption('id:bob');
+      await chooseOption(filter, 'id:bob');
       await expect(page.locator('[data-thread-id]')).toHaveCount(1);
       await expect(card(page, bobRow.id)).toBeVisible();
-      await filter.selectOption('any');
+      await chooseOption(filter, 'any');
       await expect(page.locator('[data-thread-id]')).toHaveCount(3);
       await expect(page.getByText('Filters only the requests loaded so far.')).toHaveCount(0);
       if (name === 'desktop') await shoot(page, 'board-owner-filter-desktop.png');
@@ -138,7 +139,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await mockOwners(page, { more: false });
       await signIn(page);
       await openBoardFilters(page);
-      await page.getByLabel('Owner', { exact: true }).selectOption('me');
+      await chooseOption(page.getByLabel('Owner', { exact: true }), 'me');
       await expect(page.locator('[data-thread-id]')).toHaveCount(1);
       await expect(page.getByText('Filters only the requests loaded so far.')).toHaveCount(0);
     });

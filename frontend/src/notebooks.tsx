@@ -227,7 +227,7 @@ function NewNotebook({ csrf, cancel }: { csrf: string; cancel: () => void }) {
       <label htmlFor="notebook-title">Notebook title</label>
       <input id="notebook-title" value={title} maxLength={80} required aria-describedby={hint} onChange={(event) => setTitle(event.target.value)} />
       <label htmlFor="notebook-template">Start from</label>
-      <Select id="notebook-template" value={template} onChange={(event) => setTemplate(event.target.value)}>
+      <Select listboxLabel="Start from" id="notebook-template" value={template} onChange={(event) => setTemplate(event.target.value)}>
         {notebookTemplates.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
       </Select>
       {error && <p data-message="error" className="notebook-error">{error}</p>}

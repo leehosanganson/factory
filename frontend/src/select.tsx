@@ -1,33 +1,32 @@
-import { Children, isValidElement, useRef, useState, type ComponentPropsWithRef, type KeyboardEvent } from 'react';
+import { Children, isValidElement, useEffect, useImperativeHandle, useRef, useState, type ComponentPropsWithRef, type KeyboardEvent } from 'react';
 import { phoneLayout } from './app-shell';
 import { Icon } from './icons';
 import { Sheet, useLayer, useOutsidePointer } from './layer';
 import { useNarrowScreen } from './phone-fold';
 
-type Props = ComponentPropsWithRef<'select'> & { listboxLabel?: string };
+type Props = ComponentPropsWithRef<'select'> & { listboxLabel: string };
 
-export function Select({ listboxLabel, ...props }: Props) {
-  if (listboxLabel) return <Listbox {...props} label={listboxLabel} />;
-  return <span className="select-field">
-    <select {...props} />
-    <Icon name="chevronDown" />
-  </span>;
-}
-
-// The listbox takes flat, text-only options. Keep the native field for form data,
-// required validation and the form's existing change listeners.
-function Listbox({ label, id, ...props }: Props & { label: string }) {
+// Keep a native field for form data, validation, resets and change listeners.
+export function Select({ listboxLabel: label, id, ref, onChange, ...props }: Props) {
   const phone = useNarrowScreen(phoneLayout);
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLSelectElement>(null);
+  useImperativeHandle(ref, () => field.current!, []);
+  const [choice, setChoice] = useState(props.defaultValue);
+  useEffect(() => {
+    const form = field.current?.form;
+    const reset = () => setChoice(props.defaultValue);
+    form?.addEventListener('reset', reset);
+    return () => form?.removeEventListener('reset', reset);
+  }, [props.defaultValue]);
   const list = useRef<HTMLDivElement>(null);
   const search = useRef({ prefix: '', time: 0 });
   const [open, setOpen] = useState(false);
   const [above, setAbove] = useState(false);
   const options = Children.toArray(props.children).flatMap(child =>
     isValidElement<ComponentPropsWithRef<'option'>>(child) ? [child.props] : []);
-  const selected = options.find(option => option.value === props.value) ?? options[0];
+  const selected = options.find(option => option.value === (props.value ?? choice)) ?? options[0];
   const choices = options.filter(option => !option.disabled);
   const close = () => setOpen(false);
   const active = () => list.current?.querySelector<HTMLElement>('[aria-selected="true"]') ?? list.current?.querySelector<HTMLElement>('[role="option"]');
@@ -82,10 +81,10 @@ function Listbox({ label, id, ...props }: Props & { label: string }) {
     </div>)}
   </div>;
   return <div ref={wrapper} className={`select-picker${above ? ' above' : ''}`}>
-    <select {...props} ref={field} hidden onInvalid={event => { event.preventDefault(); trigger.current?.focus(); show(); }} />
+    <select {...props} ref={field} hidden onChange={event => { if (props.value === undefined) setChoice(event.target.value); onChange?.(event); }} onInvalid={event => { event.preventDefault(); trigger.current?.focus(); show(); }} />
     <button type="button" className="secondary select-trigger" ref={trigger} id={id} disabled={props.disabled || !choices.length}
       aria-haspopup={phone ? 'dialog' : 'listbox'} aria-expanded={open} aria-controls={open ? `${id}-list` : undefined}
-      aria-describedby={`${id}-value`} onMouseDown={event => { if (open) event.preventDefault(); }} onClick={open ? close : show} onKeyDown={event => {
+      aria-describedby={[`${id}-value`, props['aria-describedby']].filter(Boolean).join(' ')} onMouseDown={event => { if (open) event.preventDefault(); }} onClick={open ? close : show} onKeyDown={event => {
         if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); show(); }
       }}>
       <span className="assignee-option-name" id={`${id}-value`}>{selected?.children}</span><Icon name="chevronDown" />

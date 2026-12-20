@@ -1,3 +1,4 @@
+import { chooseOption, nativeField } from './controls.js';
 import { expect, test, reopen } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -212,14 +213,15 @@ test('Filter shows the active filter as its label and clears it', async ({ page 
   await expect(page.getByLabel('Owner', { exact: true })).toBeHidden();
   await filter.click();
   await expect(filter).toHaveAttribute('aria-expanded', 'true');
-  await page.getByLabel('Owner', { exact: true }).selectOption('me');
+  await chooseOption(page.getByLabel('Owner', { exact: true }), 'me');
   const active = tools.getByRole('button', { name: 'Filter: Owner: Me', exact: true });
   await expect(active).toBeVisible();
   await expect(active).toContainText('Owner: Me');
+  await expect(active.locator('.filter-count')).toHaveText('1');
   await expect(page.locator('[data-thread-id]')).toHaveCount(1);
   await tools.getByRole('button', { name: 'Clear filters', exact: true }).click();
   await expect(tools.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
-  await expect(page.getByLabel('Owner', { exact: true })).toHaveValue('any');
+  await expect(nativeField(page.getByLabel('Owner', { exact: true }))).toHaveValue('any');
   await expect(page.locator('[data-thread-id]')).toHaveCount(boardThreads.length);
 });
 

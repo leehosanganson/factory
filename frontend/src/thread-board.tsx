@@ -10,8 +10,8 @@ import type { ThreadAssign } from './assignee-picker';
 import type { Person } from './thread-owner';
 import { compareDue, matchesDueFilter, type DueFilter } from './thread-due-date';
 import { useNarrowScreen } from './phone-fold';
-import { Icon, IconButton, type IconName } from './icons';
-import { MenuButton } from './layer';
+import { Icon, IconButton, Tooltip, type IconName } from './icons';
+import { MenuButton, useLayer } from './layer';
 import { phoneLayout } from './app-shell';
 import { requestStatus, statuses, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
@@ -121,6 +121,25 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   useEffect(() => saveDrafts(drafts), [drafts]);
   const phone = useNarrowScreen(phoneLayout);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const filters = useRef<HTMLElement>(null);
+  const filterButton = useRef<HTMLButtonElement>(null);
+  useLayer(filters, filtersOpen, {
+    close: () => {
+      const search = filters.current?.querySelector('input');
+      if (search === document.activeElement && search?.value) setQuery('');
+      else setFiltersOpen(false);
+    },
+    returnFocus: () => filterButton.current,
+  });
+  useEffect(() => {
+    if (!filtersOpen) return;
+    function outside(event: PointerEvent) {
+      const node = event.target as Node;
+      if (!filters.current?.contains(node) && !filterButton.current?.contains(node)) setFiltersOpen(false);
+    }
+    document.addEventListener('pointerdown', outside, true);
+    return () => document.removeEventListener('pointerdown', outside, true);
+  }, [filtersOpen]);
   const [folded, setFolded] = useState(loadFolded);
   function fold(id: BoardLane, close: boolean) {
     const next = close ? [...folded, id] : folded.filter((item) => item !== id);
@@ -369,12 +388,13 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     <div className="ticket-lanes" data-count={shownLanes.length}>{shownLanes.map(lane)}</div>
     {rowGroups.map(rowGroup)}
   </>;
-  const filterWords = [
+  const activeFilters = [
     ownerFilter === 'me' ? 'Owner: Me' : ownerFilter === 'none' ? 'No owner' : ownerFilter !== 'any' && `Owner: ${people.find(person => `id:${person.id}` === ownerFilter)?.name || ownerFilter.slice('id:'.length)}`,
     dueFilter !== 'any' && dueWords[dueFilter],
     query.trim() && `“${query.trim()}”`,
-  ].filter(Boolean).join(' · ');
-  const filterToggle = { 'aria-expanded': filtersOpen, 'aria-controls': 'board-filters', onClick: () => setFiltersOpen(!filtersOpen) };
+  ].filter(Boolean);
+  const filterWords = activeFilters.join(' · ');
+  const filterToggle = { ref: filterButton, 'aria-expanded': filtersOpen, 'aria-controls': 'board-filters', onClick: () => setFiltersOpen(!filtersOpen) };
   // On a phone the Mine and Everyone switch opens the page body, so the title row keeps room for the title.
   const scopeSwitch = onScope && <div className="board-scope" role="group" aria-label="Which requests to show">
     <button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button>
@@ -388,10 +408,14 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     </button>}
     <RequestComposer repositories={repositories} agents={agents} people={people} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create} onAddTicket={onAddTicket}/>
     <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
-    {filterWords ? <span className="filter-on">
-      <button type="button" className="secondary filter-button" {...filterToggle}><Icon name="filter"/><span className="visually-hidden">Filter: </span><span className="filter-label">{filterWords}</span></button>
-      <IconButton icon="close" label="Clear filters" onClick={clearFilters}/>
-    </span> : <button type="button" className="secondary filter-button" {...filterToggle}><Icon name="filter"/><span className="filter-label">Filter</span></button>}
+    <span className={filterWords ? 'filter-on' : 'filter-off'}>
+      <button type="button" className="secondary filter-button" aria-label={filterWords ? `Filter: ${filterWords}` : 'Filter'} {...filterToggle}>
+        <Icon name="filter"/><span className="filter-label">{filterWords || 'Filter'}</span>
+        {filterWords && <span className="filter-count">{activeFilters.length}</span>}
+        <Tooltip label="Filter" />
+      </button>
+      {filterWords && <IconButton icon="close" label="Clear filters" onClick={clearFilters}/>}
+    </span>
   </>;
 
   return <Page id="requests" title="Requests" label={label} count={count} subtitle={subtitle} tools={tools} messages={<>
@@ -401,11 +425,11 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   </>}>
     {phone && scopeSwitch}
     {intro}
-    <section id="board-filters" className="board-filters" aria-label="Filter and sort" hidden={!filtersOpen}>
+    <section ref={filters} id="board-filters" className="board-filters" aria-label="Filter and sort" hidden={!filtersOpen}>
       <div className="board-filter-fields">
-        <span className="board-owner"><label htmlFor="board-owner-filter">Owner</label><Select id="board-owner-filter" value={ownerFilter} onChange={(event) => setOwnerFilter(event.currentTarget.value)}><option value="any">Anyone</option><option value="me">Me</option><option value="none">No owner</option>{people.map((person) => <option key={person.id} value={`id:${person.id}`}>{person.name || person.id}</option>)}</Select></span>
-        <span className="board-owner"><label htmlFor="board-due-filter">Due</label><Select id="board-due-filter" value={dueFilter} onChange={(event) => setDueFilter(event.currentTarget.value as DueFilter)}><option value="any">Any due date</option><option value="overdue">{dueWords.overdue}</option><option value="week">{dueWords.week}</option><option value="none">{dueWords.none}</option></Select></span>
-        <span className="board-owner"><label htmlFor="board-sort">Sort</label><Select id="board-sort" value={sortOrder} onChange={(event) => setSortOrder(event.currentTarget.value as 'newest' | 'due')}><option value="newest">Newest first</option><option value="due">Due date, soonest first</option></Select></span>
+        <span className="board-owner"><label htmlFor="board-owner-filter">Owner</label><Select listboxLabel="Owner" id="board-owner-filter" value={ownerFilter} onChange={(event) => setOwnerFilter(event.currentTarget.value)}><option value="any">Anyone</option><option value="me">Me</option><option value="none">No owner</option>{people.map((person) => <option key={person.id} value={`id:${person.id}`}>{person.name || person.id}</option>)}</Select></span>
+        <span className="board-owner"><label htmlFor="board-due-filter">Due</label><Select listboxLabel="Due" id="board-due-filter" value={dueFilter} onChange={(event) => setDueFilter(event.currentTarget.value as DueFilter)}><option value="any">Any due date</option><option value="overdue">{dueWords.overdue}</option><option value="week">{dueWords.week}</option><option value="none">{dueWords.none}</option></Select></span>
+        <span className="board-owner"><label htmlFor="board-sort">Sort</label><Select listboxLabel="Sort" id="board-sort" value={sortOrder} onChange={(event) => setSortOrder(event.currentTarget.value as 'newest' | 'due')}><option value="newest">Newest first</option><option value="due">Due date, soonest first</option></Select></span>
         <label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label>
       </div>
     </section>

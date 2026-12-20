@@ -89,7 +89,7 @@ export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: str
     {!snapshot && !pollError && <p data-message="note">Loading settings...</p>}
     {agents.length > 1 && <div className="harness-form">
       <div className="label-hint"><label htmlFor="harness-agent">Agent</label><Hint id="agent-hint" label="About agents">Each agent has its own settings.</Hint></div>
-      <Select id="harness-agent" aria-describedby="agent-hint" value={agentName} onChange={(event) => setChosen(event.target.value)}>
+      <Select listboxLabel="Agent" id="harness-agent" aria-describedby="agent-hint" value={agentName} onChange={(event) => setChosen(event.target.value)}>
         {agents.map((item) => <option key={item.name} value={item.name}>{item.label}</option>)}
       </Select>
     </div>}
@@ -294,7 +294,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   return <>
     <form className="harness-form" onSubmit={(event) => { event.preventDefault(); saveAndCheck(); }}>
       <label htmlFor="harness-provider-choice">AI service name</label>
-      <Select id="harness-provider-choice" value={typedProvider ? 'other' : provider} onChange={(event) => chooseService(event.target.value)}>
+      <Select listboxLabel="AI service name" id="harness-provider-choice" value={typedProvider ? 'other' : provider} onChange={(event) => chooseService(event.target.value)}>
         {!provider && <option value="" disabled>Choose a service</option>}
         {services.map((name) => <option key={name} value={name}>{serviceLabel(name)}</option>)}
         <option value="other">Other (type a name)</option>
@@ -308,7 +308,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
       </>}
       {showModelSelect && <>
         <label htmlFor="harness-choice">Model</label>
-        <Select id="harness-choice" value={manual || modelIndex < 0 ? 'other' : String(modelIndex)} onChange={(event) => chooseModel(event.target.value)}>
+        <Select listboxLabel="Model" id="harness-choice" value={manual || modelIndex < 0 ? 'other' : String(modelIndex)} onChange={(event) => chooseModel(event.target.value)}>
           {listedModels.map(({ item, index }) => <option key={`${item.provider}/${item.model}`} value={String(index)}>{serviceReported ? item.model : `${serviceLabel(item.provider)} — ${item.model}`}</option>)}
           <option value="other">Type a different model…</option>
         </Select>

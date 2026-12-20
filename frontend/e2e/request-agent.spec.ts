@@ -1,3 +1,4 @@
+import { chooseOption, nativeField } from './controls.js';
 import { visitPage } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
@@ -77,12 +78,12 @@ test('the agent choice appears with two agents and sends the picked agent', asyn
   await openDashboard(page, agents, submitted);
   const select = page.getByLabel('Assign to', { exact: true }).first();
   await expect(select).toBeVisible();
-  await expect(select).toHaveValue('');
-  await expect(select.locator('option').nth(0)).toHaveText('Any available agent');
-  await expect(select.locator('option', { hasText: 'Claude Code (not ready)' })).toHaveCount(1);
-  await expect(select.locator('option', { hasText: 'Codex (not ready)' })).toHaveCount(0);
+  await expect(nativeField(select)).toHaveValue('');
+  await expect(nativeField(select).locator('option').nth(0)).toHaveText('Any available agent');
+  await expect(nativeField(select).locator('option', { hasText: 'Claude Code (not ready)' })).toHaveCount(1);
+  await expect(nativeField(select).locator('option', { hasText: 'Codex (not ready)' })).toHaveCount(0);
   await shot(page, 'agent-select-desktop');
-  await select.selectOption('codex');
+  await chooseOption(select, 'codex');
   await page.getByLabel('Task', { exact: true }).first().fill('Tidy the notes.');
   await page.getByRole('button', { name: 'Send request' }).click();
   await expect.poll(() => submitted.body).not.toBeNull();
@@ -212,7 +213,7 @@ test('the follow-up form preselects the thread agent and Any available agent cle
   await openAgentThread(page, [finishedJob({ requested_agent: 'codex', agent: 'Codex', agent_name: 'codex' })], submitted);
   await page.getByRole('button', { name: 'Send back', exact: true }).click();
   const select = page.locator('#thread-append-agent');
-  await expect(select).toHaveValue('codex');
+  await expect(nativeField(select)).toHaveValue('codex');
   await shot(page, 'followup-agent-preselected-desktop');
   await page.locator('#thread-append-task').fill('Also check the notes.');
   await page.getByRole('button', { name: 'Send instructions' }).click();
@@ -224,7 +225,7 @@ test('a follow-up set to Any available agent sends an empty agent to clear the c
   const submitted: Submitted = { body: null };
   await openAgentThread(page, [finishedJob({ requested_agent: 'codex', agent: 'Codex', agent_name: 'codex' })], submitted);
   await page.getByRole('button', { name: 'Send back', exact: true }).click();
-  await page.locator('#thread-append-agent').selectOption('');
+  await chooseOption(page.locator('#thread-append-agent'), '');
   await page.locator('#thread-append-task').fill('Use whichever agent is free.');
   await page.getByRole('button', { name: 'Send instructions' }).click();
   await expect.poll(() => submitted.body).not.toBeNull();

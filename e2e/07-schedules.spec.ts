@@ -9,9 +9,11 @@ test("an operator schedules a weekday task in plain words, runs it now, and sees
   await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Tasks and schedules", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Schedules", exact: true })).toBeVisible();
 
-  await page.getByLabel("How often", { exact: true }).selectOption("weekdays");
+  await page.getByLabel("How often", { exact: true }).click();
+  await page.getByRole("option", { name: "Every weekday (Monday to Friday)" }).click();
   await page.getByLabel(/^Time \((UTC|your time zone: .+)\)$/).fill("08:30");
-  await page.locator("#schedule-repository").selectOption("local");
+  await page.locator("#schedule-repository").click();
+  await page.getByRole("option", { name: "Practice project (empty)" }).click();
   await page.locator("#schedule-task").fill("Check the project each weekday and write a short status note.");
   await page.getByRole("button", { name: "Create schedule" }).click();
 

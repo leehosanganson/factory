@@ -1,3 +1,4 @@
+import { chooseOption } from './controls.js';
 import { expect, test, reopen } from './fixture.js';
 import type { Locator, Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
@@ -157,9 +158,9 @@ for (const multiple of [false, true]) {
     if (multiple) {
       const picker = form.getByLabel('Assign to', { exact: true });
       await expect(form.locator('#hand-off-help')).toContainText('sent to the AI service');
-      await picker.selectOption('pi');
+      await chooseOption(picker, 'pi');
       await expect(form.locator('#hand-off-help')).toContainText('sent to Anthropic');
-      await picker.selectOption('codex');
+      await chooseOption(picker, 'codex');
       await expect(form.locator('#hand-off-help')).toContainText('sent to OpenAI');
     } else {
       await expect(form.getByText('Assign to:', { exact: true })).toBeVisible();
