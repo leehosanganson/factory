@@ -1,5 +1,6 @@
 import { visitSettings } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
+import { openAccount } from './controls.js';
 import type { Browser, Page } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -45,6 +46,7 @@ async function signInWithPassword(page: Page, url: string, password: string) {
   await page.getByLabel('Username', { exact: true }).fill('operator');
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await openAccount(page);
   await expect(signOut(page)).toBeVisible();
 }
 
@@ -71,7 +73,8 @@ test('an admin links Google, signs in with it and still gives the two-step code,
 
   // Linking from Account asks for the password first, then goes to the provider.
   await signInWithPassword(page, url, operatorPassword);
-  await page.getByRole('link', { name: 'Account', exact: true }).click();
+  await openAccount(page);
+  await page.getByRole('link', { name: 'Account settings', exact: true }).click();
   const google = linkedCard(page).getByRole('listitem').filter({ hasText: 'Google' });
   await expect(google).toContainText('Not linked');
   await linkedCard(page).getByRole('button', { name: 'Link Google', exact: true }).click();
@@ -86,12 +89,15 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await expect(page).toHaveURL(`${url}/ui/#account`);
   await expect(linkedCard(page).locator('[data-message="note"]')).toHaveText('Linked. You can now sign in with it from the sign-in page.');
   await expect(google).toContainText('Linked as operator@example.com');
+  await openAccount(page);
   await expect(signOut(page)).toBeVisible();
 
   // Signed out, Google alone signs the admin back in.
+  await openAccount(page);
   await signOut(page).click();
   await page.getByRole('button', { name: 'Continue with Google', exact: true }).click();
   await chooseAtProvider(page, 'Google', 'operator@example.com');
+  await openAccount(page);
   await expect(signOut(page)).toBeVisible();
 
   // A teammate accepts an invite through GitHub: they choose a username, and the account is created linked to GitHub.
@@ -109,9 +115,11 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await invited.page.getByLabel('Username', { exact: true }).fill('noor');
   await invited.page.getByRole('button', { name: 'Continue with GitHub', exact: true }).click();
   await chooseAtProvider(invited.page, 'GitHub', 'octo-newcomer');
+  await openAccount(invited.page);
   await expect(invited.page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
   await expect(invited.page).toHaveURL(`${url}/ui/`);
-  await invited.page.getByRole('link', { name: 'Account', exact: true }).click();
+  await openAccount(invited.page);
+  await invited.page.getByRole('link', { name: 'Account settings', exact: true }).click();
   await expect(linkedCard(invited.page).getByRole('listitem').filter({ hasText: 'GitHub' })).toContainText('Linked as octo-newcomer');
   await expect(linkedCard(invited.page)).toContainText('Your account has no Factory password');
   await invited.context.close();
@@ -121,7 +129,8 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await expect(teammateCard(page)).not.toContainText('octo-newcomer');
 
   // With two-step sign-in on, Google still leads to the code step.
-  await page.getByRole('link', { name: 'Account', exact: true }).click();
+  await openAccount(page);
+  await page.getByRole('link', { name: 'Account settings', exact: true }).click();
   await twoStepCard(page).getByRole('button', { name: 'Turn on two-step sign-in', exact: true }).click();
   const secret = ((await twoStepCard(page).locator('.two-step-key code').textContent()) ?? '').replace(/\s/g, '');
   const enrolled = Math.floor(Date.now() / 30000);
@@ -131,6 +140,7 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await expect(page.locator('.two-step-codes code')).toHaveCount(10);
   const recovery = await page.locator('.two-step-codes code').allTextContents();
   await page.getByRole('button', { name: 'Done, I have saved them', exact: true }).click();
+  await openAccount(page);
   await signOut(page).click();
   await page.getByRole('button', { name: 'Continue with Google', exact: true }).click();
   await chooseAtProvider(page, 'Google', 'operator@example.com');
@@ -138,10 +148,12 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await expect(signOut(page)).toHaveCount(0);
   await page.getByLabel('6-digit code', { exact: true }).fill(authenticatorCode(secret, enrolled + 1));
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await openAccount(page);
   await expect(signOut(page)).toBeVisible();
 
   // The fixture's server is shared with later tests, which sign the admin in with the password alone.
-  await page.getByRole('link', { name: 'Account', exact: true }).click();
+  await openAccount(page);
+  await page.getByRole('link', { name: 'Account settings', exact: true }).click();
   await twoStepCard(page).getByRole('button', { name: 'Turn off', exact: true }).click();
   await twoStepCard(page).getByLabel('Password', { exact: true }).fill(operatorPassword);
   await twoStepCard(page).getByLabel('6-digit code or recovery code', { exact: true }).fill(recovery[0]);

@@ -85,14 +85,14 @@ input, progress { accent-color: var(--brand); }
   color: var(--ink-soft); background: var(--sunk); border-right: 1px solid var(--line);
   font-size: .875rem;
 }
-.sidebar-heading, .sidebar-footer label { display: flex; align-items: center; justify-content: space-between; }
+.sidebar-heading { display: flex; align-items: center; justify-content: space-between; }
 .sidebar .brand { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-inline: 10px; font-size: .875rem; letter-spacing: -.02em; }
 .sidebar .brand::before { width: 20px; height: 20px; }
 .sidebar svg { flex: none; }
 .sidebar nav, .sidebar-footer { display: grid; gap: 2px; }
-.sidebar-footer { margin-top: auto; border-top: 1px solid var(--line); padding-top: 8px; }
-.sidebar-footer label, .sidebar-footer .sign-in-off { padding-inline: 10px; font-size: inherit; }
-.sidebar-footer select { min-height: var(--button-height); }
+.sidebar-footer { position: relative; margin-top: auto; border-top: 1px solid var(--line); padding-top: 8px; }
+.sidebar-footer .sign-in-off { padding-inline: 10px; font-size: inherit; }
+
 .sidebar nav a, .sidebar-footer a, .sidebar-footer .quiet, .sidebar .install-app-menu summary, .sidebar .new-request {
   display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 4px 10px; border-radius: var(--radius);
 }
@@ -136,7 +136,24 @@ button:not(.icon-action, .shell-icon, .new-request) > svg[aria-hidden], .pr-link
 .phone-bar .phone-new { display: inline-flex; gap: 4px; min-height: 44px; width: auto; padding: 0 12px; font-weight: 500; }
 .menu-drawer { position: fixed; inset: 0 auto 0 0; width: min(304px, 86vw); height: 100%; max-height: none; margin: 0; padding: 0; border: none; }
 .menu-drawer .sidebar { height: 100%; padding-top: max(8px, env(safe-area-inset-top)); padding-left: max(12px, env(safe-area-inset-left)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
-.menu-drawer select.theme { font-size: 16px; }
+.account-trigger > span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); }
+.sidebar-footer button > svg[aria-hidden] { margin: 0; color: var(--muted); }
+.sidebar-footer .account-trigger > svg[aria-hidden] { margin-left: auto; transform: rotate(180deg); }
+.sidebar-footer .account-trigger[aria-expanded="true"] > svg[aria-hidden] { transform: none; }
+.account-panel { position: absolute; bottom: 100%; left: -6px; right: -6px; padding: 4px; display: grid; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
+.account-panel .theme { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 8px; margin-block: 2px; border-block: 1px solid var(--line); font-weight: 500; }
+.theme-options { display: flex; background: var(--sunk); border-radius: var(--radius); padding: 2px; }
+.theme-options label { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius); }
+.theme-options input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.theme-options label:hover { color: var(--ink); }
+.theme-options label:has(:checked) { color: var(--accent); background: var(--panel); box-shadow: inset 0 0 0 1px var(--control-line); }
+.theme-options label:has(:focus-visible) { outline: 2px solid var(--accent); }
+.shortcuts p { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.shortcuts kbd { padding: 2px 6px; border: 1px solid var(--line); background: var(--sunk); border-radius: var(--radius); font: inherit; }
+@media (width >= 941px) {
+  .theme-options label { width: 36px; height: 30px; }
+  .sidebar .account-panel :is(a, .quiet, summary) { min-height: 36px; padding-inline: 8px; }
+}
 html:has(.menu-drawer[open]) { overflow: hidden; }
 .menu-drawer::backdrop { background: var(--scrim); }
 html:has(.phone-bar) { scroll-padding-top: calc(60px + env(safe-area-inset-top)); }
@@ -422,7 +439,18 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .assignee-empty { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 1px dashed var(--muted); border-radius: 50%; color: var(--muted); }
 .assignee-empty svg { width: 16px; height: 16px; }
 .assignee-menu { display: grid; gap: 2px; padding: 4px; }
-.assignee-picker > .assignee-menu { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: max-content; min-width: 220px; max-width: min(320px, 90vw); max-height: min(360px, 60vh); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow); }
+.assignee-picker > .assignee-menu, .select-picker > .select-list { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: max-content; min-width: 220px; max-width: min(320px, 90vw); max-height: min(360px, 60vh); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow); }
+.select-picker select[hidden] { display: none; }
+.select-picker { position: relative; min-width: 0; }
+.select-trigger { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; font-weight: 400; }
+.select-picker .select-trigger > svg[aria-hidden] { margin: 0; color: var(--muted); }
+.select-picker > .select-list { width: 100%; min-width: 0; max-width: none; max-height: min(240px, 38dvh); }
+.select-picker.above > .select-list { top: auto; bottom: calc(100% + 4px); }
+.select-picker > .select-list .assignee-option { cursor: pointer; min-height: 36px; border-radius: var(--radius); }
+.select-picker .select-list .assignee-option:focus { background: var(--hover); outline: 1px solid var(--accent); outline-offset: -1px; }
+@media (width < 941px) {
+  .workbench .select-trigger { min-height: 44px; font-size: 16px; }
+}
 .assignee-group { display: grid; gap: 1px; }
 .assignee-group + .assignee-group { margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--line); }
 .assignee-group-name { margin: 0; padding: 4px 8px 2px; color: var(--muted); font-size: .875rem; }
@@ -1651,7 +1679,7 @@ button:disabled, .teammates-settings [aria-disabled="true"], .choose-password-sa
 .invite-page input[aria-invalid="true"] { border-color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
 .invite-page .invite-field-error { margin: 0; color: var(--bad); font-size: .875rem; font-weight: 500; }
 /* Installing Factory: one calm control, shown only when the browser can install it or, on an iPhone or iPad, as the Home Screen line. */
-select.theme { width: auto; font-size: .875rem; cursor: pointer; }
+
 /* An empty sign-in error takes no room, so the install control sits close under the form; it is still there to announce an error. */
 .narrow:has(> .install-app, > .install-app-line) > .error:empty { min-height: 0; margin: 0; }
 .narrow .install-app { display: block; width: fit-content; margin-top: 28px; }

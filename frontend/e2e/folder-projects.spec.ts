@@ -1,5 +1,6 @@
 import { visitPage, visitSettings } from './navigation.js';
 import { expect, test } from './fixture.js';
+import { chooseProject } from './controls.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -142,7 +143,7 @@ test('the projects folder card shows the path, each state, and the picker label'
   await visitPage(page, 'Requests');
   await page.getByRole('button', { name: 'New request' }).click();
   const draft = page.getByRole('dialog', { name: 'New request' });
-  await draft.getByLabel('Project', { exact: true }).selectOption('site');
+  await chooseProject(page, 'site (projects folder)');
   await draft.getByLabel('Task', { exact: true }).fill('Tidy the site footer');
   await draft.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();

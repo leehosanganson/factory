@@ -1,5 +1,6 @@
 import { visitSettings } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
+import { openAccount } from './controls.js';
 import type { Browser, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -23,6 +24,7 @@ async function signInOperator(page: Page) {
   await page.getByLabel('Username', { exact: true }).fill('operator');
   await page.getByLabel('Password', { exact: true }).fill(operatorPassword);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await openAccount(page);
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
   await visitSettings(page, 'teammates');
   await expect(teammateCard(page)).toBeVisible();
@@ -89,6 +91,7 @@ test('an admin sends an invite link once, and the invited person chooses their o
   await invited.page.getByLabel('Username', { exact: true }).fill('morgan');
   await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
   await expect(invited.page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await openAccount(invited.page);
   await expect(invited.page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
   expect(new URL(invited.page.url()).hash).toBe('');
   await invited.context.close();

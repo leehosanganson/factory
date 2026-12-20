@@ -1,4 +1,5 @@
 import { expect, test } from './fixture.js';
+import { chooseProject } from './controls.js';
 import type { Locator, Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -14,6 +15,7 @@ const created = '2026-01-01T12:00:00Z';
 const threadID = 'result-path-thread';
 const jobID = 'result-path-job';
 const repositories = ['local', 'shop', 'site', 'blog', 'notes'];
+const projectLabel = (name: string) => name === 'local' ? 'Practice project (empty)' : ['site', 'notes'].includes(name) ? name + ' (projects folder)' : name;
 const pullRequestLine = 'Factory will open a pull request for you to review.';
 const folderLine = 'The result is saved in your projects folder. Use Apply to project on the result to copy it into the project.';
 const downloadLine = "No pull request: you'll download the changed files from the result.";
@@ -50,6 +52,32 @@ async function signIn(page: Page, token: string) {
 const draftForm = (page: Page) => page.getByRole('dialog', { name: 'New request' });
 const destination = (form: Locator) => form.locator('.result-destination');
 
+test('Project supports keyboard selection and submits the chosen alias', async ({ page }) => {
+  await mockProjects(page);
+  await signIn(page, (await fixture()).token);
+  await page.getByRole('button', { name: 'New request' }).click();
+  const form = draftForm(page);
+  const project = form.getByLabel('Project', { exact: true });
+  await project.press('ArrowDown');
+  await page.keyboard.press('End');
+  await expect(page.getByRole('option', { name: /notes/ })).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(page.getByRole('option', { name: /Practice project/ })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('option', { name: 'shop' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(project).toBeFocused();
+  await project.press('Enter');
+  await page.keyboard.type('si');
+  await expect(page.getByRole('option', { name: /site/ })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(project).toHaveText('site (projects folder)');
+  await form.getByLabel('Task', { exact: true }).fill('Review contact details');
+  await form.getByRole('button', { name: 'Save as draft' }).click();
+  await page.locator('.drafts-tray summary').click();
+  await expect(page.locator('.drafts-tray')).toContainText('site');
+});
+
 test('the new request dialog says where each kind of project sends its result', async ({ page }) => {
   await mockProjects(page);
   await signIn(page, (await fixture()).token);
@@ -58,12 +86,12 @@ test('the new request dialog says where each kind of project sends its result', 
   await expect(destination(form)).toBeHidden();
   const cases: [string, string][] = [['shop', pullRequestLine], ['site', folderLine], ['blog', downloadLine]];
   for (const [project, line] of cases) {
-    await form.getByLabel('Project', { exact: true }).selectOption(project);
+    await chooseProject(page, projectLabel(project));
     await expect(destination(form)).toHaveText(line);
     await expect(destination(form)).toBeVisible();
   }
   for (const project of ['notes', 'local']) {
-    await form.getByLabel('Project', { exact: true }).selectOption(project);
+    await chooseProject(page, projectLabel(project));
     await expect(destination(form)).toBeHidden();
   }
 });
@@ -73,9 +101,9 @@ test('a GitHub repository gets no line while GitHub is not connected', async ({ 
   await signIn(page, (await fixture()).token);
   await page.getByRole('button', { name: 'New request' }).click();
   const form = draftForm(page);
-  await form.getByLabel('Project', { exact: true }).selectOption('shop');
+  await chooseProject(page, 'shop');
   await expect(destination(form)).toBeHidden();
-  await form.getByLabel('Project', { exact: true }).selectOption('blog');
+  await chooseProject(page, 'blog');
   await expect(destination(form)).toHaveText(downloadLine);
 });
 
@@ -94,7 +122,7 @@ test('a submitter, who cannot read the project settings, sees no line', async ({
   await page.getByRole('button', { name: 'New request' }).click();
   const form = draftForm(page);
   for (const project of ['shop', 'site', 'blog']) {
-    await form.getByLabel('Project', { exact: true }).selectOption(project);
+    await chooseProject(page, projectLabel(project));
     await expect(destination(form)).toBeHidden();
   }
 });
@@ -105,10 +133,10 @@ test('screenshots of the form line for a GitHub and a projects-folder project', 
   await signIn(page, (await fixture()).token);
   await page.getByRole('button', { name: 'New request' }).click();
   const form = draftForm(page);
-  await form.getByLabel('Project', { exact: true }).selectOption('shop');
+  await chooseProject(page, 'shop');
   await checkScreen(page, 'form-github', { dir: shotDir, dark: true, tap: false, scope: '.page-frame' });
   await cropScreen(page, form, 'form-github', { dir: shotDir, dark: true });
-  await form.getByLabel('Project', { exact: true }).selectOption('site');
+  await chooseProject(page, 'site (projects folder)');
   await checkScreen(page, 'form-folder', { dir: shotDir, dark: true, tap: false, scope: '.page-frame' });
   await cropScreen(page, form, 'form-folder', { dir: shotDir, dark: true });
 });

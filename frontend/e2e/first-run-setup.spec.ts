@@ -1,4 +1,5 @@
 import { expect, test } from './fixture.js';
+import { chooseProject } from './controls.js';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -20,7 +21,7 @@ async function signIn(page: Page, token: string, url: string) {
 
 async function addDraft(page: Page, task: string) {
   await page.getByRole('button', { name: 'New request' }).click();
-  await page.getByLabel('Project', { exact: true }).selectOption('fixture');
+  await chooseProject(page, 'fixture');
   await page.getByLabel('Task', { exact: true }).fill(task);
   await expect(page.getByLabel('Task', { exact: true })).toHaveAccessibleDescription('Never paste passwords or API keys.');
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
