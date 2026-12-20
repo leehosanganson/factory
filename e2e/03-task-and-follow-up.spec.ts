@@ -82,7 +82,7 @@ test("a follow-up in the same Thread builds on the earlier work", async ({ page 
   const review = page.getByRole("dialog", { name: "Request review" });
   // Send back opens the follow-up form, which starts in the Thread's repository.
   await review.getByRole("button", { name: "Send back", exact: true }).click();
-  await expect(review.getByLabel("Follow-up project")).toHaveValue("local");
+  await expect(review.getByLabel("Follow-up project").locator("..").locator("select")).toHaveValue("local");
   await review.getByLabel("Follow-up task").fill("what did you create?");
   await review.getByRole("button", { name: "Send instructions" }).click();
 

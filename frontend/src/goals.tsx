@@ -88,7 +88,7 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
         {(project || showClosed) && <span id="goal-filters-on" className="visually-hidden">Filters on</span>}
         <div id="goal-filters" className="goal-filters" popover="auto" ref={filters} onToggle={(event) => setFiltersOpen(event.newState === 'open')}>
           <label htmlFor="goal-filter">Project</label>
-          <Select id="goal-filter" value={project} onChange={(event) => setProject(event.target.value)}>
+          <Select listboxLabel="Project" id="goal-filter" value={project} onChange={(event) => setProject(event.target.value)}>
             <option value="">All projects</option>
             {repositories?.map((name) => <option key={name} value={name}>{name}</option>)}
           </Select>
@@ -307,7 +307,7 @@ function GoalEditor({ csrf, goal, saved, fail }: { csrf: string; goal: Goal; sav
 
 // GoalSelect picks an open Goal in one project. The current Goal stays listed even when closed.
 // Goals from another project are never shown: the list is kept with the project it was loaded for.
-export function GoalSelect({ id, listbox, label = 'Goal', csrf, repository, value, current, onChange, disabled, hideWhenEmpty, help }: {
+export function GoalSelect({ id, label = 'Goal', csrf, repository, value, current, onChange, disabled, hideWhenEmpty, help }: {
   id: string;
   label?: string;
   csrf?: string;
@@ -316,7 +316,6 @@ export function GoalSelect({ id, listbox, label = 'Goal', csrf, repository, valu
   current?: GoalRef | null;
   onChange: (goalID: string) => void;
   disabled?: boolean;
-  listbox?: boolean;
   // hideWhenEmpty omits the picker when the project has no open goals, or when the goals did not load.
   // The request composer uses it: a failed fetch there means "no goal", so the composer keeps its height
   // and shows no note. Pages that have a goal to show keep the note and its Try again button.
@@ -346,7 +345,7 @@ export function GoalSelect({ id, listbox, label = 'Goal', csrf, repository, valu
   return (
     <>
       <label htmlFor={id}>{label}</label>
-      <Select listboxLabel={listbox ? label : undefined} id={id} value={value} disabled={disabled || !repository} onChange={(event) => onChange(event.target.value)}>
+      <Select listboxLabel={label} id={id} value={value} disabled={disabled || !repository} onChange={(event) => onChange(event.target.value)}>
         <option value="">No goal</option>
         {options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
       </Select>

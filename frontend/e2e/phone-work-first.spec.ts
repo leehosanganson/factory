@@ -1,3 +1,4 @@
+import { chooseOption } from './controls.js';
 import { openBoardFilters } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
 import type { Locator, Page, Route } from '@playwright/test';
@@ -162,14 +163,21 @@ test.describe('on a phone', () => {
     await expectNoSidewaysScroll(page);
 
     await filters.click();
+    // The filter menu spans the content width, so no page text shows beside it.
+    const panel = (await page.locator('#board-filters').boundingBox())!;
+    const lanes = (await page.locator('.ticket-lanes').boundingBox())!;
+    expect(panel.x).toBeCloseTo(lanes.x, 0);
+    expect(panel.x + panel.width).toBeCloseTo(lanes.x + lanes.width, 0);
     const [owner, due, sort, search] = await Promise.all(['Owner', 'Due', 'Sort', 'Search requests'].map(async name =>
       (await page.getByLabel(name, { exact: true }).boundingBox())!));
-    expect(owner.y).toBe(due.y);
-    expect(sort.y).toBe(search.y);
-    expect(sort.y).toBeGreaterThan(owner.y);
-    expect(owner.x).toBeLessThan(due.x);
-    expect([sort.x, search.x]).toEqual([owner.x, due.x]);
-    await page.getByLabel('Sort', { exact: true }).selectOption('due');
+    expect(due.y).toBeGreaterThanOrEqual(owner.y + owner.height);
+    expect(sort.y).toBeGreaterThanOrEqual(due.y + due.height);
+    expect(search.y).toBeGreaterThanOrEqual(sort.y + sort.height);
+    for (const field of [owner, due, sort, search]) {
+      expect(field.height).toBeGreaterThanOrEqual(44);
+      expect(field.x + field.width).toBeCloseTo(owner.x + owner.width, 0);
+    }
+    await chooseOption(page.getByLabel('Sort', { exact: true }), 'due');
     await page.getByLabel('Search requests').fill('pricing');
     const active = page.getByRole('button', { name: 'Filter: “pricing”', exact: true });
     await active.click();
@@ -258,6 +266,7 @@ test('Close, Escape and Back each restore the selected card and keep filters', a
   const search = page.getByLabel('Search requests');
   await openBoardFilters(page);
   await search.fill('pricing');
+  await page.getByRole('button', { name: /^Filter:/ }).click();
   const pick = page.locator('[data-thread-id="run-thread"]');
   const peek = page.getByRole('dialog', { name: 'Request review' });
   for (const action of ['Close', 'Escape', 'Back']) {

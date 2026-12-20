@@ -1,6 +1,6 @@
 import { visitPage, visitSettings } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
-import { openAccount, chooseProject } from './controls.js';
+import { chooseOption, nativeField, openAccount, chooseProject } from './controls.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -112,7 +112,7 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await page.locator('.drafts-tray summary').click();
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
-  await page.locator('#repository').selectOption('fixture');
+  await chooseOption(page.locator('#repository'), 'fixture');
   await page.locator('#task').fill('Keep this draft');
   const queueJob = page.getByRole('button', { name: 'Send request', exact: true });
   await expect(queueJob).toBeDisabled();
@@ -148,7 +148,7 @@ test('operator picks a Worker model, saves and tests it, then confirms new work'
   await openAiModelSettings(page);
   await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
   // With nothing saved, the Worker's first model is preselected and ready to save.
-  await expect(page.getByLabel('Model', { exact: true })).toHaveValue('0');
+  await expect(nativeField(page.getByLabel('Model', { exact: true }))).toHaveValue('0');
   await expect(page.locator('.model-state')).toHaveText('Not tested');
   await page.getByRole('button', { name: 'Use this model', exact: true }).click();
   await expect(page.getByText('Testing', { exact: true })).toBeVisible();
@@ -169,19 +169,19 @@ test('AI model settings picks the AI service and model from the Worker list', { 
   await openAiModelSettings(page);
   // The saved service is preselected, and the Model list shows only its models.
   const service = page.getByLabel('AI service name', { exact: true });
-  await expect(service).toHaveValue('litellm');
-  await expect(service.locator('option')).toHaveText(['local', 'litellm', 'Other (type a name)']);
-  await expect(page.getByLabel('Model', { exact: true })).toHaveValue('1');
-  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['chatgpt/gpt-6-astra', 'Type a different model…']);
+  await expect(nativeField(service)).toHaveValue('litellm');
+  await expect(nativeField(service).locator('option')).toHaveText(['local', 'litellm', 'Other (type a name)']);
+  await expect(nativeField(page.getByLabel('Model', { exact: true }))).toHaveValue('1');
+  await expect(nativeField(page.getByLabel('Model', { exact: true })).locator('option')).toHaveText(['chatgpt/gpt-6-astra', 'Type a different model…']);
   await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveCount(0);
 
   // Picking a service starts from its first model, so the operator only has to choose the service.
-  await service.selectOption('local');
-  await expect(page.getByLabel('Model', { exact: true })).toHaveValue('0');
-  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['safe-model', 'Type a different model…']);
+  await chooseOption(service, 'local');
+  await expect(nativeField(page.getByLabel('Model', { exact: true }))).toHaveValue('0');
+  await expect(nativeField(page.getByLabel('Model', { exact: true })).locator('option')).toHaveText(['safe-model', 'Type a different model…']);
 
   // Other reveals a typed name for a local or self-hosted service, and an unlisted spelling gets a hint.
-  await service.selectOption('other');
+  await chooseOption(service, 'other');
   const typed = page.getByLabel('Other AI service name', { exact: true });
   await expect(typed).toBeVisible();
   await expect(page.getByLabel('Model name', { exact: true })).toBeVisible();
@@ -200,7 +200,7 @@ test('a misspelled AI service name offers the listed service it most likely mean
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
-  await page.getByLabel('AI service name', { exact: true }).selectOption('other');
+  await chooseOption(page.getByLabel('AI service name', { exact: true }), 'other');
   const typed = page.getByLabel('Other AI service name', { exact: true });
   // A name far from every listed service gets the spelling hint but no guess.
   await typed.fill('my-local-llm');
@@ -221,9 +221,9 @@ test('a misspelled AI service name offers the listed service it most likely mean
     }
   }
   await page.getByRole('button', { name: 'Use OpenAI', exact: true }).click();
-  await expect(page.getByLabel('AI service name', { exact: true })).toHaveValue('openai');
+  await expect(nativeField(page.getByLabel('AI service name', { exact: true }))).toHaveValue('openai');
   await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveCount(0);
-  await expect(page.getByLabel('Model', { exact: true }).locator('option:checked')).toHaveText('gpt-4o');
+  await expect(nativeField(page.getByLabel('Model', { exact: true })).locator('option:checked')).toHaveText('gpt-4o');
   await expect(page.getByText(/Did you mean/)).toHaveCount(0);
 });
 
@@ -237,11 +237,11 @@ test('a saved AI service the Worker does not report keeps every model in the Mod
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
   // The saved name is typed, so the Model list still offers every reported model and a different one can be picked.
-  await expect(page.getByLabel('AI service name', { exact: true })).toHaveValue('other');
+  await expect(nativeField(page.getByLabel('AI service name', { exact: true }))).toHaveValue('other');
   await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveValue('openia');
-  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['local — safe-model', 'litellm — chatgpt/gpt-6-astra', 'Type a different model…']);
-  await page.getByLabel('Model', { exact: true }).selectOption({ label: 'litellm — chatgpt/gpt-6-astra' });
-  await expect(page.getByLabel('AI service name', { exact: true })).toHaveValue('litellm');
+  await expect(nativeField(page.getByLabel('Model', { exact: true })).locator('option')).toHaveText(['local — safe-model', 'litellm — chatgpt/gpt-6-astra', 'Type a different model…']);
+  await chooseOption(page.getByLabel('Model', { exact: true }), { label: 'litellm — chatgpt/gpt-6-astra' });
+  await expect(nativeField(page.getByLabel('AI service name', { exact: true }))).toHaveValue('litellm');
   await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveCount(0);
 });
 
@@ -263,10 +263,10 @@ test('AI model settings offers known services and explains a model name until th
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
   const service = page.getByLabel('AI service name', { exact: true });
-  await expect(service.locator('option')).toHaveText(['Choose a service', 'Anthropic', 'OpenAI', 'Google', 'Other (type a name)']);
+  await expect(nativeField(service).locator('option')).toHaveText(['Choose a service', 'Anthropic', 'OpenAI', 'Google', 'Other (type a name)']);
   await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Model name', { exact: true })).toHaveAccessibleDescription(/Use the name from your AI service/);
-  await service.selectOption('openai');
+  await chooseOption(service, 'openai');
   await page.getByLabel('Model name', { exact: true }).fill('gpt-6.2-sol');
   await page.getByRole('button', { name: 'Use this model', exact: true }).click();
   await expect.poll(() => saves.length).toBe(1);
@@ -274,7 +274,7 @@ test('AI model settings offers known services and explains a model name until th
   await expect(page.getByRole('button', { name: 'Use this model', exact: true })).toBeEnabled();
 
   // Other still takes a typed name for a local or self-hosted service.
-  await service.selectOption('other');
+  await chooseOption(service, 'other');
   await page.getByLabel('Other AI service name', { exact: true }).fill('local');
   await page.getByLabel('Model name', { exact: true }).fill('safe-model');
   await page.getByRole('button', { name: 'Use this model', exact: true }).click();
@@ -392,7 +392,7 @@ test('AI model settings labels every field and says why actions are off', { tag:
   await expect(page.getByText('Choose an AI service and a model to test.', { exact: true })).toBeVisible();
   await expect(page.getByText('Not tested', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Use this model for new work', exact: true })).toHaveCount(0);
-  await page.getByLabel('AI service name', { exact: true }).selectOption('other');
+  await chooseOption(page.getByLabel('AI service name', { exact: true }), 'other');
   await page.getByLabel('Other AI service name', { exact: true }).fill('local');
   await page.getByLabel('Model name', { exact: true }).fill('safe-model');
   await expect(save).toBeEnabled();
@@ -509,9 +509,9 @@ test('operator can manage schedules without exposing definitions in summaries', 
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
 
-  await page.getByLabel('How often').selectOption('custom');
+  await chooseOption(page.getByLabel('How often'), 'custom');
   await page.getByLabel('Cron (UTC)').fill('0 9 * * 1-5');
-  await page.getByLabel('Project', { exact: true }).last().selectOption('fixture');
+  await chooseOption(page.getByLabel('Project', { exact: true }).last(), 'fixture');
   await page.locator('#schedule-task').fill(marker);
   await page.getByRole('button', { name: 'Create schedule' }).click();
   const createdRow = page.locator('.schedule-row').filter({ has: page.locator('h3[title="Stored as 0 9 * * 1-5 (UTC)"]') });
@@ -527,7 +527,7 @@ test('operator can manage schedules without exposing definitions in summaries', 
     if (route.request().method() === 'POST') await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Fixture admission unavailable.' }) });
     else await route.continue();
   });
-  await page.getByLabel('Project', { exact: true }).first().selectOption('fixture');
+  await chooseOption(page.getByLabel('Project', { exact: true }).first(), 'fixture');
   await page.getByLabel('Task', { exact: true }).first().fill('No Job is created by this intercepted request.');
   await page.getByRole('button', { name: 'Send request' }).click();
   await expect(page.locator('.action-toast')).toHaveText('Fixture admission unavailable.');
@@ -539,7 +539,7 @@ test('operator can manage schedules without exposing definitions in summaries', 
   const editForm = row.getByRole('form', { name: `Edit schedule ${scheduleID}` });
   await expect(editForm.getByLabel('Task')).toHaveValue(marker);
   await expect.poll(() => requests.filter((request) => request.method === 'GET' && request.path === `/ui/api/v1/schedules/${scheduleID}`).length).toBe(1);
-  await editForm.getByLabel('How often').selectOption('custom');
+  await chooseOption(editForm.getByLabel('How often'), 'custom');
   await editForm.getByLabel('Cron (UTC)').fill('30 10 * * 1-5');
   await editForm.getByLabel('Task').fill('updated schedule task');
   await editForm.getByRole('button', { name: 'Save schedule' }).click();
@@ -1055,7 +1055,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
 
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Tasks and schedules', exact: true })).toBeVisible();
-  await page.getByLabel('Project', { exact: true }).first().selectOption('fixture');
+  await chooseOption(page.getByLabel('Project', { exact: true }).first(), 'fixture');
   await page.getByLabel('Task').first().fill(sourceEditTask);
   const admission = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/ui/api/v1/jobs');
   await page.getByRole('button', { name: 'Send request' }).click();

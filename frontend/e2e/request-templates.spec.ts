@@ -1,3 +1,4 @@
+import { chooseOption, nativeField } from './controls.js';
 import { visitPage } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
 import type { Locator, Page, Route } from '@playwright/test';
@@ -121,14 +122,14 @@ test('starting from a saved request fills the task and agent, and both stay edit
   await page.setViewportSize({ width: 1280, height: 800 });
   await openTasks(page);
   const picker = page.getByLabel('Start from a saved request', { exact: true });
-  await page.getByLabel('Project', { exact: true }).first().selectOption('fixture');
+  await chooseOption(page.getByLabel('Project', { exact: true }).first(), 'fixture');
   await expect(picker).toBeVisible();
   await expect(page.getByLabel('Assign to', { exact: true }).first()).toBeVisible();
   await shot(page, 'saved-request-picker-1280', picker.locator('xpath=ancestor::form[1]'));
-  await picker.selectOption('tpl-hours');
+  await chooseOption(picker, 'tpl-hours');
   const task = page.getByLabel('Task', { exact: true }).first();
   await expect(task).toHaveValue('Update the opening hours on the contact page.');
-  await expect(page.getByLabel('Assign to', { exact: true }).first()).toHaveValue('codex');
+  await expect(nativeField(page.getByLabel('Assign to', { exact: true }).first())).toHaveValue('codex');
   await task.fill('Update the opening hours on the contact page and the footer.');
   await page.getByRole('button', { name: 'Send request' }).click();
   await expect.poll(() => submitted.body).not.toBeNull();
@@ -141,7 +142,7 @@ test('the picker fits a phone and shows saved requests for the chosen project', 
   await mockJobs(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await openTasks(page);
-  await page.getByLabel('Project', { exact: true }).first().selectOption('fixture');
+  await chooseOption(page.getByLabel('Project', { exact: true }).first(), 'fixture');
   const picker = page.getByLabel('Start from a saved request', { exact: true });
   await expect(picker).toBeVisible();
   await shot(page, 'saved-request-picker-390', picker.locator('xpath=ancestor::form[1]'));

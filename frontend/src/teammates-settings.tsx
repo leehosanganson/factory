@@ -320,7 +320,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
       <input id="invite-name" ref={at('invite-name')} value={inviteName} onChange={(event) => setInviteName(event.target.value)} autoComplete="off" maxLength={200} readOnly={busy !== ''} aria-describedby="invite-name-hint"/>
 
       <label htmlFor="invite-days">Link works for</label>
-      <Select id="invite-days" value={days} onChange={(event) => setDays(Number(event.target.value))} disabled={busy !== ''}>
+      <Select listboxLabel="Link works for" id="invite-days" value={days} onChange={(event) => setDays(Number(event.target.value))} disabled={busy !== ''}>
         {inviteDays.map((count) => <option key={count} value={count}>{count === 1 ? '1 day' : `${count} days`}</option>)}
       </Select>
       {inviteError && <p className="github-field-error" data-message="error">{inviteError}</p>}

@@ -113,6 +113,8 @@ test.describe('New request composer', () => {
     await expect(composer(page)).toBeHidden();
     await page.getByLabel('Search requests').fill('');
 
+    await page.keyboard.press('Escape');
+
     // With the review open as a modal sheet, C neither opens the composer nor types anywhere.
     await page.setViewportSize({ width: 1000, height: 800 });
     await card.click();
@@ -309,8 +311,8 @@ test.describe('menus', () => {
     await expect(more).toBeFocused();
 
     // A click elsewhere closes the menu and leaves focus where the person clicked.
-    await openBoardFilters(page);
     await more.click();
+    await openBoardFilters(page);
     const search = page.getByLabel('Search requests');
     await search.click();
     await expect(page.locator('.draft-ticket').getByRole('button', { name: 'Discard', exact: true })).toHaveCount(0);

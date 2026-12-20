@@ -102,7 +102,7 @@ export function SchedulePicker({ id, initialCron }: { id: string; initialCron?: 
   const update = (change: Partial<Plan>) => setPlan((current) => ({ ...current, ...change, cron: change.repeat === 'custom' && current.repeat !== 'custom' ? cronFromPlan(current) : change.cron ?? current.cron }));
   return <div className="schedule-picker">
     <label htmlFor={`${id}-repeat`}>How often</label>
-    <Select id={`${id}-repeat`} value={plan.repeat} onChange={(event) => update({ repeat: event.target.value as Repeat })}>
+    <Select listboxLabel="How often" id={`${id}-repeat`} value={plan.repeat} onChange={(event) => update({ repeat: event.target.value as Repeat })}>
       <option value="weekdays">Every weekday (Monday to Friday)</option>
       <option value="daily">Every day</option>
       <option value="weekly">Once a week</option>
@@ -110,7 +110,7 @@ export function SchedulePicker({ id, initialCron }: { id: string; initialCron?: 
       <option value="custom">Custom (cron, UTC)</option>
     </Select>
     {plan.repeat === 'weekly' && <><label htmlFor={`${id}-day`}>Day</label>
-      <Select id={`${id}-day`} value={plan.day} onChange={(event) => update({ day: Number(event.target.value) })}>{dayNames.map((name, day) => <option key={name} value={day}>{name}</option>)}</Select></>}
+      <Select listboxLabel="Day" id={`${id}-day`} value={plan.day} onChange={(event) => update({ day: Number(event.target.value) })}>{dayNames.map((name, day) => <option key={name} value={day}>{name}</option>)}</Select></>}
     {['weekdays', 'daily', 'weekly'].includes(plan.repeat) && <><label htmlFor={`${id}-time`}>{`Time (${zoneWords()})`}</label>
       <input id={`${id}-time`} type="time" required value={plan.time} onChange={(event) => update({ time: event.target.value })}/></>}
     {plan.repeat === 'custom'

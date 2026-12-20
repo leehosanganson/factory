@@ -183,16 +183,16 @@ try {
   // Storage may be blocked. Keep following the system preference.
 }
 
-function ThemeSwitch() {
-  function choose(theme: string) {
-    applyTheme(theme);
-    try {
-      localStorage.setItem(themeKey, theme);
-    } catch {
-      // The selection still applies to this page.
-    }
+function chooseTheme(theme: string) {
+  applyTheme(theme);
+  try {
+    localStorage.setItem(themeKey, theme);
+  } catch {
+    // The selection still applies to this page.
   }
+}
 
+function ThemeSwitch() {
   return (
     <div className="theme" role="radiogroup" aria-label="Theme">
       Theme
@@ -201,7 +201,7 @@ function ThemeSwitch() {
           <label key={icon} title={label}>
             <input type="radio" name="theme" aria-label={label} value={label.toLowerCase()}
               defaultChecked={(document.documentElement.dataset.theme ?? 'system') === label.toLowerCase()}
-              onChange={event => choose(event.currentTarget.value)} />
+              onChange={event => chooseTheme(event.currentTarget.value)} />
             <Icon name={icon} />
           </label>
         ))}
@@ -1087,6 +1087,7 @@ function App() {
           pages={pages}
           current={navPage}
           theme={<ThemeSwitch />}
+          onSwitchTheme={() => chooseTheme(getComputedStyle(document.documentElement).colorScheme === 'dark' ? 'light' : 'dark')}
           passwordLogin={session.password_login}
           signInOff={session.sign_in_off}
           onNewRequest={openNewRequest}

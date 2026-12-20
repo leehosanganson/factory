@@ -98,7 +98,10 @@ These eight request states are the only status words. `frontend/src/status.tsx` 
 
 ## 5a. Standard controls
 
-- Use `Select` from `frontend/src/select.tsx` with `listboxLabel` for a controlled choice with plain text options. Keep the visible label and matching field ID. The shared control handles arrow keys, typeahead, the selected tick, the phone sheet and native form submission.
+- Use `Select` from `frontend/src/select.tsx` with `listboxLabel` for a choice with plain text options. Keep the visible label and matching field ID. The shared control handles arrow keys, typeahead, the selected tick, the phone sheet and native form submission.
+- Keep native dates and checkboxes. Use a native checkbox with `role="switch"` only for a setting that saves immediately, not a filter, a selection, or a change that needs Save.
+- Use the shared `Tooltip` in `IconButton` and `IconLink`. Keep the accessible name. Show the tip after 400ms on hover, immediately on keyboard focus, and hide it on Escape. Use `Kbd` and the shared shortcut lists in `frontend/src/shortcuts.tsx` for key hints and keyboard help.
+- Keep the command menu in `AppShell` aligned with the signed-in user's pages and actions. Ctrl/Command+K works in text fields, but ordinary shortcuts such as ? do not. Respect editor bindings and modal layers.
 - Keep personal actions in `AccountMenu` in `frontend/src/app-shell.tsx`. Use the existing non-modal layer inside the sidebar or phone drawer, with native radio segments for Theme. Do not add separate sidebar settings.
 
 ## 6. Phone first

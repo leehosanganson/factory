@@ -1,6 +1,6 @@
 import { visitPage } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
-import { openAccount } from './controls.js';
+import { chooseOption, openAccount } from './controls.js';
 import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -195,7 +195,7 @@ test('lists notebooks, creates one from a template, and opens it', async ({ page
   await expect(create).toHaveAccessibleDescription('Add a title first.');
   await checkAt(page, 'new-notebook');
   await page.getByLabel('Notebook title').fill('Garden plan');
-  await page.getByLabel('Start from').selectOption({ label: 'Product research' });
+  await chooseOption(page.getByLabel('Start from'), { label: 'Product research' });
   await page.getByRole('button', { name: 'Create notebook', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Garden plan', exact: true, level: 1 })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Welcome', exact: true })).toBeVisible();
@@ -207,7 +207,7 @@ test('New notebook offers Compare options, and creates from it', async ({ page }
   await open(page, mock);
   await page.getByRole('button', { name: 'New notebook', exact: true }).click();
   await page.getByLabel('Notebook title').fill('Kettle choice');
-  await page.getByLabel('Start from').selectOption({ label: 'Compare options' });
+  await chooseOption(page.getByLabel('Start from'), { label: 'Compare options' });
   await page.getByRole('button', { name: 'Create notebook', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Kettle choice', exact: true, level: 1 })).toBeVisible();
   expect(mock.created).toEqual(['Kettle choice|compare-options']);
