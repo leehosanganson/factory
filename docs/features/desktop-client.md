@@ -10,6 +10,17 @@ The app reopens the last server you selected. If a dashboard page fails to load 
 
 Closing a window hides it. Use the tray or menu bar icon to **Show Factory**, **Switch server** or **Quit Factory**. Linux needs a desktop environment with AppIndicator support to show this menu.
 
+## Invitations and desktop links
+
+Paste the whole invitation link (`https://factory.example.com/ui/invite#<token>`) into **Server address or invitation link** and select **Continue**. Check the hostname and port against the address your team gave you, then select **Open invitation**. The server's invitation page opens in that server's profile. If the page fails to load, open the original invitation again. Retrying a connection opens the dashboard without the invitation.
+
+When Factory Desktop is registered as the `factory` link handler, it also accepts these links, including while it is running:
+
+- `factory://open?server=https%3A%2F%2Ffactory.example.com` asks you to confirm the server before opening its dashboard.
+- `factory://invite?server=https%3A%2F%2Ffactory.example.com#<token>` asks you to confirm the invitation, even for a saved server.
+
+Use an HTTPS origin without credentials, path or query. The origin may be percent-encoded. The invitation token is the 43-character fragment from the original link. The app saves only the server details, not the link. The fragment is not part of the HTTP request for the page. The page sends the token to the confirmed server to check and accept the invitation. Treat links as secrets: on Linux the desktop passes the link as a process argument. Paste the original web link instead if you do not want it in the command line.
+
 ## Saved servers
 
 Choose **Switch server** in the tray to open a saved server, or **Manage servers** to see the list. Select a server to connect, **Add server** to confirm another address, or **Remove** to delete an entry and its local browser data. Removing a server does not delete your account.
@@ -20,7 +31,7 @@ WebKit keeps cookies and site storage separate for each origin, even for two por
 
 ## Security boundaries
 
-- The bundled form has a restrictive content security policy and permission to normalize an address, list and remove saved servers and connect. The separate remote view uses Wry (Tauri's webview library) without a native command bridge, Tauri scripts or capabilities. It loads `/ui/` directly, not a bundled copy or a proxy.
+- The bundled form has a restrictive content security policy and permission to normalize an address, list and remove saved servers and connect. The separate remote view uses Wry (Tauri's webview library) without a native command bridge, Tauri scripts or capabilities. It loads `/ui/` or `/ui/invite` directly, not a bundled copy or a proxy.
 - Only the confirmed origin can open inside the dashboard. The same rule applies to redirects and new windows. Same-origin popups reuse the window. Other HTTP and HTTPS links go to the system browser. Unsupported schemes and links with embedded credentials are refused. The dashboard denies permission requests and downloads.
 - HTTP inside the app is for development only. Enter `http://localhost:PORT` or `http://127.0.0.1:PORT` explicitly. The form warns that the connection is not encrypted. Use HTTPS for real sign-in.
 
@@ -35,8 +46,8 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 make desktop-build
 ```
 
-Find bundles under `desktop/target/release/bundle/`: AppImage and deb on Linux, unsigned app and dmg on macOS. The [desktop workflow](../../.github/workflows/desktop.yml) checks the Rust code on Linux and compiles and tests it on macOS, builds Linux test artifacts and runs a headless smoke test. It does not publish releases. To repeat the smoke test on Linux with Node.js and Xvfb installed, run `cd desktop && dbus-run-session -- xvfb-run -a node smoke.mjs target/debug/factory-desktop` after a debug build. The test uses two disposable loopback servers. It checks migration, redirects, the absence of a native bridge, cookie isolation across ports, persistence after restart and recovery after a later HTTP 503 response.
+Find bundles under `desktop/target/release/bundle/`: AppImage and deb on Linux, unsigned app and dmg on macOS. The [desktop workflow](../../.github/workflows/desktop.yml) checks the Rust code on Linux and compiles and tests it on macOS, builds Linux test artifacts and runs a headless smoke test. It does not publish releases. To repeat the smoke test on Linux with Node.js, xdotool and Xvfb installed, run `cd desktop && dbus-run-session -- xvfb-run -a node smoke.mjs target/debug/factory-desktop` after a debug build. The test uses two disposable loopback servers. It checks migration, redirects, the absence of a native bridge, cookie isolation across ports, persistence after restart, recovery after a later HTTP 503 response and invitation confirmation on first and subsequent launches.
 
 ## Not included
 
-This version does not implement invitation links, desktop single sign-on, Windows builds, signed releases, updates or native notifications.
+This version does not implement desktop single sign-on, Windows builds, signed releases, updates or native notifications.

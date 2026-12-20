@@ -30,11 +30,11 @@ enum Load {
     Failed,
 }
 
-pub fn load(window: Window, server: Url) {
+pub fn load(window: Window, server: Url, token: Option<String>) {
     clear();
     let generation = GENERATION.get();
     let (tx, rx) = mpsc::channel();
-    if build(&window, server, tx.clone(), generation).is_err() {
+    if build(&window, server, token, tx.clone(), generation).is_err() {
         let _ = tx.send(Load::Failed);
     }
     tauri::async_runtime::spawn_blocking(move || monitor(window, generation, rx));
@@ -105,7 +105,8 @@ pub fn store_id(origin: &str) -> [u8; 16] {
 
 fn build(
     window: &Window,
-    server: Url,
+    mut server: Url,
+    token: Option<String>,
     result: Sender<Load>,
     generation: u64,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -222,6 +223,11 @@ fn build(
         "Factory"
     };
     window.set_title(&format!("{title} — {origin}"))?;
+    // Keep the fragment out of the long-lived navigation callbacks above.
+    if let Some(token) = token {
+        server.set_path("/ui/invite");
+        server.set_fragment(Some(&token));
+    }
     view.load_url(server.as_str())?;
     VIEW.set(Some(view));
     Ok(())

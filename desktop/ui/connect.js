@@ -5,6 +5,8 @@ const confirmed = $('output');
 const delays = [2, 5, 15, 30, 60];
 let entries = [];
 let current;
+let confirmation;
+let revision = 0;
 let attempts = 0;
 let timer;
 
@@ -17,7 +19,14 @@ function screen(selector, title) {
   }
 }
 
+function discard() {
+  revision++;
+  if (confirmation) invoke('cancel', { id: confirmation.id });
+  confirmation = null;
+}
+
 function edit() {
+  discard();
   screen('form', 'Connect to Factory');
   address.hidden = false;
   confirmed.hidden = true;
@@ -29,23 +38,52 @@ function edit() {
 
 $('form').onsubmit = async event => {
   event.preventDefault();
-  if (!confirmed.hidden) return selectServer(confirmed.value);
-  const origin = await invoke('normalize', { address: address.value });
-  if (!origin) {
-    $('#hint').textContent = 'Enter a host or HTTPS address without a path or password.';
+  if (confirmation) {
+    const { origin, id } = confirmation;
+    confirmation = null;
+    return selectServer(origin, id);
+  }
+  const request = ++revision;
+  const pending = invoke('normalize', { address: address.value });
+  if (address.value.includes('#')) address.value = '';
+  const result = await pending;
+  if (request !== revision) {
+    if (result) invoke('cancel', { id: result.id });
+    return;
+  }
+  if (!result) {
+    $('#hint').textContent = 'Enter a host, HTTPS address or complete invitation link.';
     address.focus();
     return;
   }
+  confirmServer(result);
+};
+
+function confirmServer(result) {
+  current = null;
+  confirmation = result;
+  const { origin, invite } = result;
+  screen('form', invite ? 'Open invitation from ' + new URL(origin).host + '?' : 'Connect to Factory');
+  address.value = origin;
   address.hidden = true;
   confirmed.value = origin;
   confirmed.hidden = false;
   $('#back').hidden = false;
-  $('#submit').textContent = 'Connect';
+  $('#submit').textContent = invite ? 'Open invitation' : 'Connect';
   $('#hint').textContent = origin.startsWith('http:')
     ? 'Development only: HTTP is not encrypted.'
     : 'Check this address before you sign in.';
-  $('#submit').focus();
-};
+  $('#back').focus();
+}
+
+async function receiveLink(startup = false) {
+  const request = ++revision;
+  clearTimeout(timer);
+  const result = await invoke('normalize');
+  if (request !== revision) return;
+  if (result) confirmServer(result);
+  else if (startup) switchServer(null, true);
+}
 
 function row({ name, origin }) {
   const item = document.createElement('li');
@@ -72,10 +110,13 @@ function row({ name, origin }) {
 }
 
 async function switchServer(origin, startup = false) {
+  discard();
+  const request = revision;
   clearTimeout(timer);
   current = null;
   try {
     entries = await invoke('saved_servers');
+    if (request !== revision) return;
     if (!entries.length) return edit();
     if (startup || origin) return selectServer(origin || entries[0].origin);
     screen('#servers', 'Saved servers');
@@ -86,21 +127,22 @@ async function switchServer(origin, startup = false) {
   }
 }
 
-function selectServer(origin) {
+function selectServer(origin, id) {
   current = origin;
   attempts = 0;
   $('strong').textContent = entries.find(entry => entry.origin === origin)?.name || new URL(origin).hostname;
   $('#connection small').textContent = origin;
-  connect();
+  connect(id);
 }
 
-async function connect() {
+async function connect(id) {
   screen('#connection', 'Connecting…');
   $('#message').textContent = '';
   $('#retry').disabled = $('#switch').disabled = true;
   try {
-    await invoke('connect', { address: current });
+    await invoke('connect', { address: current, id });
   } catch (error) {
+    if (id) invoke('cancel', { id });
     offline(String(error));
   }
 }
@@ -127,4 +169,4 @@ $('#back').onclick = () => confirmed.hidden ? switchServer() : edit();
 $('#add').onclick = () => { address.value = ''; edit(); };
 $('#switch').onclick = () => switchServer();
 $('#retry').onclick = () => selectServer(current);
-switchServer(null, true);
+receiveLink(true);
