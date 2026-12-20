@@ -48,6 +48,18 @@ const attempt = (id: string, extra: Record<string, unknown>): Job => ({
   id, created_at: created, updated_at: created, changes, specification: { repository: 'site', task: 'Fix the footer' }, ...extra,
 });
 
+test('the owner sees delivered and waiting notes but no delivery label for the task', async ({ page }) => {
+  const note = { kind: 'comment', author_kind: 'person', author: 'May', created_at: created };
+  const entries = [
+    { ...note, id: '1', body: 'Keep this.', delivery: 'delivered', delivered_job_id: 'job' },
+    { ...note, id: '2', body: 'Change it.', delivery: 'none', job_id: 'job' },
+    { ...note, id: '3', body: 'One more thing.', delivery: 'next_run' },
+  ];
+  await page.route(detailPage + '/entries?*', route => route.fulfill({ json: { entries, has_more: false } }));
+  await openThread(page, await runtime(), [attempt('job', { status: 'running' })], 'in_progress', 'submitter', { agent: 'pi', owner_mine: true });
+  await expect(page.locator('.discussion-delivery')).toHaveText(['Seen by the agent', 'The agent will see this on its next run']);
+});
+
 // top returns where a visible element sits on the page, so the test reads the layout the owner sees top-down.
 async function top(locator: Locator): Promise<number> {
   const box = await locator.boundingBox();

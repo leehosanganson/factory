@@ -5,10 +5,10 @@ The Thread owns the discussion. Jobs remain the record of execution. A discussio
 ## Six pull requests
 
 1. **Comments and one timeline.** Store person comments and idempotency keys. Merge Job events at read time. A submitter's answer or send-back comment can start a Job in the same transaction. See [current behavior](../features/ticket-comments.md).
-2. **Run context.** Include a bounded, attributed snapshot of comments in the run-start prompt. Do not repeat the comment already used as the task. Treat discussion text as untrusted input.
+2. **Run context (done).** Each non-notebook claim takes a bounded, attributed snapshot of waiting notes. The prompt treats comments as untrusted input and excludes comments used as tasks. The timeline shows delivery. See [selection and limits](../features/ticket-comments.md#what-the-agent-sees).
 3. **Notifications.** Notify the ticket creator and assignee about new discussion. Group activity on the same ticket within five minutes and recheck access when opening it.
 4. **Mentions.** Resolve and bound mentions on the server. Populate the reserved mentions array and make mentions visible in the timeline. A mention does not grant project access.
 5. **Read-only agent replies.** Use mentions to invite an embedded agent to respond as an `agent_reply`. Keep these responses separate from work that can modify a project or publish changes.
 6. **Mid-run steering.** Start with Pi. Only the authorized person can steer. Use `steer_note` and explicit delivery states (`pending`, `delivered`, `next_run`) so a retry cannot silently send instructions twice. Keep Stop and redirect separate.
 
-Steps 2 through 6 are future work. The first migration accepts only `comment`; extend its constraint before writing a new kind. The current `next_run` marker records intent, not delivery.
+Steps 3 through 6 are future work. The first migration accepts only `comment`; extend its constraint before writing a new kind. The `next_run` marker means the note is waiting for a claim, not that it has been delivered.

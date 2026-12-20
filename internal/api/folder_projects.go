@@ -97,7 +97,7 @@ func (f *folderRegistry) workerFolders(workerID, bootID string) restjobs.FolderE
 	if !ok || report.bootID != bootID || f.now().Sub(report.at) > folderReportTTL {
 		return restjobs.FolderEligibility{}
 	}
-	return restjobs.FolderEligibility{Names: slices.Clone(report.ready.Names), ResearchNotebooks: slices.Clone(report.ready.ResearchNotebooks)}
+	return restjobs.FolderEligibility{Names: slices.Clone(report.ready.Names), Notebooks: slices.Clone(report.ready.Notebooks), ResearchNotebooks: slices.Clone(report.ready.ResearchNotebooks)}
 }
 
 func (f *folderRegistry) offersWebResearch(name string) bool {
@@ -302,8 +302,11 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 			continue
 		}
 		report.ready.Names = append(report.ready.Names, project.Name)
-		if req.WebResearch && project.Kind == projectsfolder.NotebookKind {
-			report.ready.ResearchNotebooks = append(report.ready.ResearchNotebooks, project.Name)
+		if project.Kind == projectsfolder.NotebookKind {
+			report.ready.Notebooks = append(report.ready.Notebooks, project.Name)
+			if req.WebResearch {
+				report.ready.ResearchNotebooks = append(report.ready.ResearchNotebooks, project.Name)
+			}
 		}
 	}
 	f.workers[req.WorkerID] = report

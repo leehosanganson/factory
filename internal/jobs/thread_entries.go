@@ -12,16 +12,17 @@ import (
 
 // ThreadEntry describes a stored comment or a read-only projection of a Job.
 type ThreadEntry struct {
-	ID         string    `json:"id"`
-	Kind       string    `json:"kind"`
-	AuthorKind string    `json:"author_kind"`
-	Author     string    `json:"author"`
-	AuthorName string    `json:"author_name,omitempty"`
-	Body       string    `json:"body"`
-	Mentions   []string  `json:"mentions"`
-	JobID      string    `json:"job_id,omitempty"`
-	Delivery   string    `json:"delivery"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID             string    `json:"id"`
+	Kind           string    `json:"kind"`
+	AuthorKind     string    `json:"author_kind"`
+	Author         string    `json:"author"`
+	AuthorName     string    `json:"author_name,omitempty"`
+	Body           string    `json:"body"`
+	Mentions       []string  `json:"mentions"`
+	JobID          string    `json:"job_id,omitempty"`
+	DeliveredJobID string    `json:"delivered_job_id,omitempty"`
+	Delivery       string    `json:"delivery"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 type Comment struct {
@@ -137,12 +138,12 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 	return entry, nil
 }
 
-const commentSelect = `SELECT id,author,body,COALESCE(job_id,''),delivery,created_at FROM factory_thread_entries WHERE thread_id=$1`
+const commentSelect = `SELECT id,author,body,COALESCE(job_id,''),COALESCE(delivered_job_id,''),CASE WHEN omitted_job_id IS NULL THEN delivery ELSE 'omitted' END,created_at FROM factory_thread_entries WHERE thread_id=$1`
 
 func scanComment(row interface{ Scan(...any) error }) (ThreadEntry, error) {
 	entry := ThreadEntry{Kind: "comment", AuthorKind: "person", Mentions: []string{}}
 	var stamp string
-	if err := row.Scan(&entry.ID, &entry.Author, &entry.Body, &entry.JobID, &entry.Delivery, &stamp); err != nil {
+	if err := row.Scan(&entry.ID, &entry.Author, &entry.Body, &entry.JobID, &entry.DeliveredJobID, &entry.Delivery, &stamp); err != nil {
 		return ThreadEntry{}, err
 	}
 	var err error

@@ -110,13 +110,16 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// in the notebook. Only other Thread Jobs get the ask instruction and marker parsing.
 	askOwner := thread && !notebook
 	prompt, nonce := task, ""
+	if !notebook {
+		prompt = job.Comments.Prompt(task)
+	}
 	if askOwner {
 		var nonceErr error
 		nonce, nonceErr = harness.NewAskNonce()
 		if nonceErr != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
 		}
-		prompt = harness.WithAskInstruction(task, nonce)
+		prompt = harness.WithAskInstruction(prompt, nonce)
 	}
 	stateDir := ws.StatePath
 	if stateAgent != "" {

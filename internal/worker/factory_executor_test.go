@@ -558,6 +558,7 @@ func (f testJobPublisher) Publish(ctx context.Context, request restprovider.Publ
 func (f testJobPublisher) Ping(context.Context) error { return nil }
 
 type executorTestAgent struct {
+	tasks                 []string
 	calls                 []string
 	output                io.Writer
 	failAt                string
@@ -574,7 +575,8 @@ func (a *executorTestAgent) Run(stage, prompt, task, workdir, log string) error 
 	return a.RunWithContext(context.Background(), stage, prompt, task, workdir, log)
 }
 
-func (a *executorTestAgent) RunWithContext(ctx context.Context, stage, _, _, workdir, logPath string) error {
+func (a *executorTestAgent) RunWithContext(ctx context.Context, stage, _, task, workdir, logPath string) error {
+	a.tasks = append(a.tasks, task)
 	a.calls = append(a.calls, stage)
 	if stage == a.createFileDuringStage {
 		if err := os.WriteFile(filepath.Join(workdir, "provider-change"), []byte("verified\n"), 0o600); err != nil {
@@ -973,6 +975,19 @@ func TestFactoryExecutorRejectsInvalidWorkspaceBeforeVerifyingOrRunningWorkflow(
 				t.Fatalf("MarkSucceeded() called for rejected workspace: %q", manager.markedID)
 			}
 		})
+	}
+}
+
+func TestFactoryExecutorIncludesTicketComments(t *testing.T) {
+	agent := &executorTestAgent{}
+	executor, _, _ := newExecutorFixture(t, "10s", restJobOutputLimit, agent)
+	job := executorJob("implement feature")
+	job.Comments = &restjobs.TicketComments{Notes: []restjobs.PromptComment{{Author: "bob", Role: "owner", Body: "keep both"}}}
+	if err := executeFactoryForTest(executor, context.Background(), job, executorAttempt()); err != nil {
+		t.Fatal(err)
+	}
+	if len(agent.tasks) == 0 || !strings.Contains(agent.tasks[0], job.Comments.Prompt(job.Request.Task)) {
+		t.Fatalf("missing context: %q", agent.tasks)
 	}
 }
 

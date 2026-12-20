@@ -96,7 +96,7 @@ func claimFolderJobAs(handler *Handler, id, workerID, bootID string) *httptest.R
 }
 
 func TestPostgresNotebookAPIHandOff(t *testing.T) {
-	_, handler := newPostgresRemoteWorkerHTTPFixture(t)
+	store, handler := newPostgresRemoteWorkerHTTPFixture(t)
 	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{{Name: "plan", State: "ready", Kind: "notebook", Versioned: true}}})
 	created := principalRequest(handler, http.MethodPost, "/v1/threads", `{"repository":"plan","task":"Draft"}`, namedPrincipalToken("admin"))
 	var admitted struct {
@@ -106,15 +106,18 @@ func TestPostgresNotebookAPIHandOff(t *testing.T) {
 	if created.Code != http.StatusAccepted || json.Unmarshal(created.Body.Bytes(), &admitted) != nil || admitted.Job.ID == "" || admitted.Thread.ID == "" {
 		t.Fatalf("hand-off: %d %s", created.Code, created.Body.String())
 	}
+	if _, err := store.AddComment(context.Background(), restjobs.Comment{ThreadID: admitted.Thread.ID, Author: "bob", Key: "note", Body: "notebook note"}); err != nil {
+		t.Fatal(err)
+	}
 	response := claimFolderJob(handler, "claim-notebook")
 	var claim remoteClaimResponse
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &claim) != nil || claim.Job.ID != admitted.Job.ID || claim.Job.ThreadID != admitted.Thread.ID || claim.Job.ThreadPosition != 1 {
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &claim) != nil || claim.Job.ID != admitted.Job.ID || claim.Job.ThreadID != admitted.Thread.ID || claim.Job.ThreadPosition != 1 || claim.Job.Comments != nil {
 		t.Fatalf("session claim: %d %s", response.Code, response.Body.String())
 	}
 }
 
 func TestPostgresFolderThreadAPIClaim(t *testing.T) {
-	_, handler := newPostgresRemoteWorkerHTTPFixture(t)
+	store, handler := newPostgresRemoteWorkerHTTPFixture(t)
 	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{{Name: "site", State: "ready", Versioned: true}}})
 	created := principalRequest(handler, http.MethodPost, "/v1/threads", `{"repository":"site","task":"Update site"}`, namedPrincipalToken("admin"))
 	var admitted struct {
@@ -124,10 +127,24 @@ func TestPostgresFolderThreadAPIClaim(t *testing.T) {
 	if created.Code != http.StatusAccepted || json.Unmarshal(created.Body.Bytes(), &admitted) != nil || admitted.Job.ID == "" || admitted.Thread.ID == "" {
 		t.Fatalf("create thread: %d %s", created.Code, created.Body.String())
 	}
+	handler.config.People = []Person{{ID: "bob", Name: "May Chan", Enabled: true}}
+	add := func(body string) {
+		if _, err := store.AddComment(context.Background(), restjobs.Comment{ThreadID: admitted.Thread.ID, Author: "bob", Key: body, Body: body}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("before")
 	response := claimFolderJob(handler, "claim-site")
 	var claim remoteClaimResponse
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &claim) != nil || claim.Job.ID != admitted.Job.ID || claim.Job.ThreadID != admitted.Thread.ID || claim.FolderProject == nil || claim.FolderProject.Alias != "site" {
 		t.Fatalf("folder session claim: %d %s", response.Code, response.Body.String())
+	}
+	add("after")
+	for _, res := range []*httptest.ResponseRecorder{response, claimFolderJob(handler, "claim-site")} {
+		var got remoteClaimResponse
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &got) != nil || got.Job.Request.Task != "Update site" || got.Job.Comments == nil || len(got.Job.Comments.Notes) != 1 || got.Job.Comments.Notes[0].Author != "May Chan" || got.Job.Comments.Notes[0].Body != "before" {
+			t.Fatalf("comment snapshot: %d %s", res.Code, res.Body.String())
+		}
 	}
 }
 

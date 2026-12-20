@@ -86,9 +86,10 @@ func (c *remoteWorkerClient) useSandbox(executor *sandboxExecutor) {
 }
 
 type remoteWorkerJob struct {
-	ThreadID       string `json:"thread_id,omitempty"`
-	ThreadPosition int    `json:"thread_position,omitempty"`
-	ID             string `json:"id"`
+	Comments       *restjobs.TicketComments `json:"ticket_comments,omitempty"`
+	ThreadID       string                   `json:"thread_id,omitempty"`
+	ThreadPosition int                      `json:"thread_position,omitempty"`
+	ID             string                   `json:"id"`
 	Request        struct {
 		Repository      string `json:"repository"`
 		Task            string `json:"task"`
@@ -982,7 +983,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	if provenance := claim.Job.Request.IssueProvenance; provenance != nil {
 		jobRequest.IssueProvenance = &restjobs.IssueProvenance{Tracker: provenance.Tracker, SourceRepository: provenance.SourceRepository, IssueNumber: provenance.IssueNumber, Version: provenance.Version, URL: provenance.URL, Title: provenance.Title}
 	}
-	job := restjobs.Snapshot{ID: claim.Job.ID, Request: jobRequest}
+	job := restjobs.Snapshot{ID: claim.Job.ID, Request: jobRequest, Comments: claim.Job.Comments}
 	attemptHandle := restjobs.AttemptHandle{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID}
 	result := executor.Execute(jobCtx, job, attemptHandle)
 	if result.Err == nil && executor.Complete(jobCtx, job, attemptHandle, result) != nil {

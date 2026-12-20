@@ -1055,7 +1055,13 @@ func TestPostgresControlPlaneAndSeparateWorkerProcess(t *testing.T) {
 		}
 	}
 	harness := filepath.Join(root, "harness.sh")
-	if err := os.WriteFile(harness, []byte("#!/bin/sh\nprintf 'safe result\\n' > result.txt\nexit 0\n"), 0o700); err != nil {
+	if err := os.WriteFile(harness, []byte(`#!/bin/sh
+case "$2" in
+  *"check ticket context"*">use blue</comment>"*) ;;
+  *"check ticket context"*) exit 1 ;;
+esac
+printf 'safe result\n' > result.txt
+`), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	config := restserver.DefaultConfig()
@@ -1151,6 +1157,18 @@ func TestPostgresControlPlaneAndSeparateWorkerProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	store, err := restjobs.OpenPostgresStore(scopedDSN, restjobs.Config{QueueCapacity: config.Limits.QueueCapacity, MaxConcurrentJobs: config.Limits.Workers, MaxRecords: config.Limits.MaxRecords, MaxEventsPerJob: config.Limits.MaxEventsPerJob, MaxTaskBytes: config.Limits.TaskBytes, RegistryBytes: config.Limits.RegistryBytes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseStore()
+	thread, _, err := store.AdmitThreadAs("thread-process", "alice", restjobs.Request{Repository: "trusted", Task: "check ticket context"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddComment(context.Background(), restjobs.Comment{ThreadID: thread.Thread.ID, Author: "bob", Key: "context", Body: "use blue"}); err != nil {
+		t.Fatal(err)
+	}
 	worker := exec.Command(binary, "worker", "--config", workerPath)
 	worker.Env = append(os.Environ(), "XDG_STATE_HOME="+filepath.Join(root, "state"))
 	workerLog, err := os.Create(filepath.Join(root, "worker.log"))
@@ -1199,14 +1217,23 @@ func TestPostgresControlPlaneAndSeparateWorkerProcess(t *testing.T) {
 	if response.StatusCode != http.StatusOK || decodeErr != nil || history.Worker == nil || history.Progress == nil {
 		t.Fatalf("API history summary status=%d history=%+v err=%v", response.StatusCode, history, decodeErr)
 	}
-	store, err := restjobs.OpenPostgresStore(scopedDSN, restjobs.Config{QueueCapacity: config.Limits.QueueCapacity, MaxConcurrentJobs: config.Limits.Workers, MaxRecords: config.Limits.MaxRecords, MaxEventsPerJob: config.Limits.MaxEventsPerJob, MaxTaskBytes: config.Limits.TaskBytes, RegistryBytes: config.Limits.RegistryBytes})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.CloseStore()
 	stored, err := store.Get(admitted.ID)
 	if err != nil || stored.Status != restjobs.StatusSucceeded || stored.Worker == nil || stored.Progress == nil {
 		t.Fatalf("shared store state=%+v err=%v", stored, err)
+	}
+	var follow restjobs.Snapshot
+	for time.Now().Before(deadline) {
+		follow, err = store.Get(thread.Jobs[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if follow.Status.Terminal() {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if follow.Status != restjobs.StatusSucceeded {
+		t.Fatalf("separate Worker did not receive ticket context: %+v", follow)
 	}
 	_ = worker.Process.Signal(os.Interrupt)
 	if err := worker.Wait(); err != nil {

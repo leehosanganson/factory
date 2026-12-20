@@ -11,7 +11,7 @@ const otherThreadID = 'teammate-other-thread';
 const waitingThreadID = 'teammate-waiting-thread';
 const created = '2026-01-01T12:00:00Z';
 const ownThread = { id: ownThreadID, title: 'Add a greeting to hello.txt', status: 'done', created_at: created, updated_at: created, mine: true, project: 'fixture' };
-const otherThread = { id: otherThreadID, title: 'Rename the sample heading', status: 'done', created_at: created, updated_at: created, mine: false, project: 'fixture' };
+const otherThread = { id: otherThreadID, title: 'Rename the sample heading', agent: 'Claude Code', status: 'done', created_at: created, updated_at: created, mine: false, project: 'fixture' };
 const waitingThread = { id: waitingThreadID, title: 'Tighten the README wording', agent: 'Claude Code', owner: 'carol', owner_name: 'Carol Chen', status: 'in_progress', created_at: created, updated_at: created, mine: false, project: 'fixture' };
 const changes = [{ path: 'hello.txt', added: 3, deleted: 0, preview: '@@ -0,0 +1,3 @@\n+hello\n+from\n+Factory\n' }];
 const otherDetail = {
@@ -110,11 +110,13 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(waitingCard.locator('.status-chip')).toHaveCount(0);
       await await shot(page, waitingCard, testInfo.outputPath(`teammate-waiting-card-${name}.png`));
 
-      const timeline = [{ id: 'q', kind: 'question', author_kind: 'agent', author: 'Agent', body: 'Which heading?', created_at: created }];
+      const timeline = [
+        { id: 'seen', kind: 'comment', author_kind: 'person', author: 'May', body: 'Keep this.', delivery: 'delivered', created_at: created },
+        { id: 'q', kind: 'question', author_kind: 'agent', author: 'Agent', body: 'Which heading?', created_at: created }];
       await page.route('**/threads/' + otherThreadID + '/entries?*', route => route.fulfill({ json: { entries: timeline, has_more: false } }));
       await page.route('**/threads/' + otherThreadID + '/comments', route => {
         expect(route.request().headers()['idempotency-key']).toBeTruthy();
-        const entry = { id: 'reply', kind: 'comment', author_kind: 'person', author: 'Carol', body: route.request().postDataJSON().body, created_at: created };
+        const entry = { id: 'reply', kind: 'comment', author_kind: 'person', author: 'Carol', delivery: 'none', body: route.request().postDataJSON().body, created_at: created };
         timeline.push(entry);
         return route.fulfill({ json: { entry } });
       });
@@ -139,6 +141,8 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await review.getByPlaceholder('Add a comment').fill('Use the second heading.');
       await review.getByRole('button', { name: 'Comment', exact: true }).click();
       await expect(review.getByText('Use the second heading.')).toBeVisible();
+      await expect(review.getByText('Seen by the agent')).toBeVisible();
+      await expect(review.getByText('The agent will see this on its next run')).toBeVisible();
       await expect(review).not.toContainText('Private original request');
       await await shot(page, review, testInfo.outputPath(`teammate-request-${name}.png`));
 

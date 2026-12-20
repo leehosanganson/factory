@@ -388,7 +388,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		result.Err = errExecutionFailed
 		return result
 	}
-	runErr := workflow.RunContext(jobCtx, job.Request.Task)
+	runErr := workflow.RunContext(jobCtx, job.Comments.Prompt(job.Request.Task))
 	flushErr := capture.Flush()
 	closeErr := outputFile.Close()
 	if runErr != nil || flushErr != nil || closeErr != nil || jobCtx.Err() != nil {
