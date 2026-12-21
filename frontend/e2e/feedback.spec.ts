@@ -127,14 +127,18 @@ test('the last phone card scrolls fully above the bottom bar', async ({ page }) 
   await expect(page.locator('.request-templates-panel, #inbox-title')).toHaveCount(0);
 });
 
-// contrast is the WCAG ratio of two computed colours, as rgb() or color(srgb ...).
+// contrast is the WCAG ratio of two computed colours, as rgb(), rgba() or color(srgb ... / alpha). A translucent first colour is composited over the opaque second one, as the reader sees it.
 function contrast(one: string, two: string) {
-  const luminance = (value: string) => {
+  const parse = (value: string) => {
     const numbers = value.match(/[\d.]+/g)!.map(Number);
     const channels = value.startsWith('color(') ? numbers.slice(0, 3) : numbers.slice(0, 3).map(n => n / 255);
-    return channels.map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    return { channels, alpha: numbers.length > 3 ? numbers[3] : 1 };
   };
-  const [a, b] = [luminance(one), luminance(two)];
+  const back = parse(two).channels;
+  const front = parse(one);
+  const seen = front.channels.map((v, i) => v * front.alpha + back[i] * (1 - front.alpha));
+  const luminance = (channels: number[]) => channels.map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const [a, b] = [luminance(seen), luminance(back)];
   return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
 }
 
@@ -165,7 +169,7 @@ test('on a phone in light mode the loading rows show, Refresh has an edge and Ne
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`disabled buttons stay readable and What changed has room under the pull request in ${colorScheme}`, async ({ page }) => {
+  test(`disabled buttons recede but stay legible and What changed has room under the pull request in ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
     const prLink = 'https://github.com/example/site/pull/3';
     const done = { ...row, id: 'shipped', title: 'Ship the footer', status: 'done', pull_request: { url: prLink, number: 3 } };
@@ -188,7 +192,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     }));
     for (const [opacity, color, surface] of looks) {
       expect(opacity).toBe('1');
-      expect(contrast(color, surface)).toBeGreaterThanOrEqual(4.5);
+      // Disabled controls are exempt from the 4.5:1 text rule; they fade to recede but keep at least 3:1, so the label is still legible.
+      const seen = contrast(color, surface);
+      expect(seen).toBeGreaterThanOrEqual(3);
+      expect(seen).toBeLessThan(contrast(color.replace(/ \/ [\d.]+\)$/, ')').replace(/^rgba\((.*), [\d.]+\)$/, 'rgb($1)'), surface));
     }
   });
 }
