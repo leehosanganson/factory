@@ -544,6 +544,25 @@ func LoadModelKeySecret(path string) (ModelKeySecret, error) {
 	return ModelKeySecret{key: sha256.Sum256(data), set: true}, nil
 }
 
+// ErrDSNFile marks a persistence.dsn_file that could not be read or does not
+// hold a valid PostgreSQL URL.
+var ErrDSNFile = errors.New("persistence.dsn_file")
+
+// LoadPostgresDSN reads the PostgreSQL connection string named by
+// persistence.dsn_file with the same rules as the provider token file:
+// private, owned by the effective user, one value with an optional trailing
+// newline. Errors name only the field, never the path or the content.
+func LoadPostgresDSN(path string) (string, error) {
+	token, err := LoadProviderToken(path)
+	if err != nil {
+		return "", fmt.Errorf("%w must be a private, owner-readable regular file owned by the effective user, holding one PostgreSQL URL", ErrDSNFile)
+	}
+	if err := validatePostgresDSN(token.Value()); err != nil {
+		return "", fmt.Errorf("%w %w", ErrDSNFile, err)
+	}
+	return token.Value(), nil
+}
+
 // SignInClientSecret is a sign-in provider's OAuth client secret. Formatting
 // it never shows the value.
 type SignInClientSecret struct{ value string }

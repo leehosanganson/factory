@@ -204,3 +204,62 @@ func TestEnvironmentAdminRejectsUnsafeSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestEnvironmentAdminFromPlainPassword(t *testing.T) {
+	directory := t.TempDir()
+	t.Setenv("FACTORY_ADMIN_USERNAME", "owner")
+	t.Setenv("FACTORY_ADMIN_PASSWORD_FILE", "")
+	t.Setenv("FACTORY_ADMIN_PASSWORD", "correct-horse-battery-staple")
+	if err := SetupAccountFromEnvironment(directory, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(directory, "web-passwords.json")
+	principals := []restserver.PrincipalConfig{{ID: "operator", Role: "operator", Enabled: true}}
+	accounts, err := restserver.LoadPasswordAccounts(path, principals, "operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := accounts.Authenticate("owner", "correct-horse-battery-staple"); !ok {
+		t.Fatal("account from FACTORY_ADMIN_PASSWORD was rejected")
+	}
+	before, _ := os.ReadFile(path)
+	t.Setenv("FACTORY_ADMIN_PASSWORD", "a-different-long-password")
+	if err := SetupAccountFromEnvironment(directory, "operator"); err != nil {
+		t.Fatalf("restart with the variables still set: %v", err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Fatal("restart changed the existing account")
+	}
+}
+
+func TestEnvironmentAdminPlainPasswordRejectsUnsafeSettings(t *testing.T) {
+	passwordFile := filepath.Join(t.TempDir(), "admin-password")
+	if err := os.WriteFile(passwordFile, []byte("correct-horse-battery-staple"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, username, password, file, legacy, want string }{
+		{"short password", "owner", "short-secret", "", "", "FACTORY_ADMIN_PASSWORD must hold a password of 16 to 1024 characters"},
+		{"long password", "owner", strings.Repeat("p", 1025), "", "", "FACTORY_ADMIN_PASSWORD must hold a password of 16 to 1024 characters"},
+		{"missing username", "", "correct-horse-battery-staple", "", "", "FACTORY_ADMIN_USERNAME needs"},
+		{"password and password file", "owner", "correct-horse-battery-staple", passwordFile, "", "set FACTORY_ADMIN_PASSWORD_FILE or FACTORY_ADMIN_PASSWORD, not both"},
+		{"mixed with test shortcut", "owner", "correct-horse-battery-staple", "", "tester", "not both"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			directory := t.TempDir()
+			t.Setenv("FACTORY_ADMIN_USERNAME", tc.username)
+			t.Setenv("FACTORY_ADMIN_PASSWORD", tc.password)
+			t.Setenv("FACTORY_ADMIN_PASSWORD_FILE", tc.file)
+			t.Setenv("ADMIN_USERNAME", tc.legacy)
+			err := SetupAccountFromEnvironment(directory, "operator")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+			if strings.Contains(err.Error(), tc.password) {
+				t.Fatal("error includes the password")
+			}
+			if _, err := os.Stat(filepath.Join(directory, "web-passwords.json")); !os.IsNotExist(err) {
+				t.Fatal("account created from unsafe environment")
+			}
+		})
+	}
+}
