@@ -256,6 +256,10 @@ func TestThreadTicketSQLiteSurvivesRestart(t *testing.T) {
 }
 
 func postgresTicketStore(t *testing.T) *PostgresStore {
+	return postgresTicketStoreWithConfig(t, testConfig())
+}
+
+func postgresTicketStoreWithConfig(t *testing.T, config Config) *PostgresStore {
 	t.Helper()
 	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
 	if dsn == "" {
@@ -269,7 +273,7 @@ func postgresTicketStore(t *testing.T) *PostgresStore {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = admin.Close() })
-	store, err := NewPostgresStore(scopedPostgresDB(t, admin, dsn), testConfig())
+	store, err := NewPostgresStore(scopedPostgresDB(t, admin, dsn), config)
 	if err != nil {
 		t.Fatal(err)
 	}

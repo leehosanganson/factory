@@ -137,6 +137,8 @@ type Request struct {
 	// Combine marks a notebook job that combines clashing changes. Only the
 	// Controller's combine route sets it; public admission refuses the field.
 	Combine *Combine `json:"combine,omitempty"`
+	// Reply marks a controller-created, read-only ticket response.
+	Reply *ReplyRef `json:"reply,omitempty"`
 	// Sources names files in a notebook's sources folder that the agent is given to read and cite.
 	// The Controller checks each name when a notebook hand-off is admitted, and the Worker checks
 	// each file again before the agent starts.
@@ -181,6 +183,7 @@ var (
 // Config contains the process-local harness selection, capacity and payload bounds.
 // Zero MaxRecords, MaxEventsPerJob, MaxTaskBytes, and RegistryBytes use bounded defaults.
 type Config struct {
+	JobTimeout        time.Duration
 	LocalHarness      HarnessSelection
 	QueueCapacity     int
 	MaxConcurrentJobs int
@@ -778,6 +781,7 @@ type LocalManager struct {
 	liveDelegations     map[string]LiveDelegation
 	notifications       []memoryNotification
 	comments            []memoryComment
+	replies             map[string]ReplyRef
 	nextNotificationID  int64
 	queue               []string
 	running             int
@@ -797,6 +801,9 @@ func NewManager(config Config) (*LocalManager, error) {
 	}
 	if config.MaxEventsPerJob == 0 {
 		config.MaxEventsPerJob = maxEventsLimit
+	}
+	if config.JobTimeout == 0 {
+		config.JobTimeout = 30 * time.Minute
 	}
 	if config.MaxTaskBytes == 0 {
 		config.MaxTaskBytes = maxTaskBytes
@@ -819,6 +826,7 @@ func NewManager(config Config) (*LocalManager, error) {
 		idempotency:         make(map[idempotencyIdentity]string),
 		provenance:          make(map[issueProvenanceKey]string),
 		threads:             make(map[string]*threadRecord),
+		replies:             make(map[string]ReplyRef),
 		threadIdempotency:   make(map[idempotencyIdentity]string),
 		threadJobKeys:       make(map[threadJobIdentity]string),
 		threadAgentKeys:     make(map[threadJobIdentity]agentKeyRecord),
@@ -1276,7 +1284,7 @@ func (m *LocalManager) listJobs(ctx context.Context, principalID string, afterSe
 	}
 	ordered := make([]*job, 0, limit+1)
 	for _, entry := range m.jobs {
-		if (principalID != "" && entry.snapshot.Submitter != principalID) || entry.sequence <= afterSequence || entry.sequence > snapshotSequence {
+		if entry.snapshot.Request.Reply != nil || (principalID != "" && entry.snapshot.Submitter != principalID) || entry.sequence <= afterSequence || entry.sequence > snapshotSequence {
 			continue
 		}
 		index := sort.Search(len(ordered), func(i int) bool { return ordered[i].sequence >= entry.sequence })
@@ -1510,6 +1518,9 @@ func (m *LocalManager) RecordProviderAttemptForAttempt(attemptHandle AttemptHand
 	if err != nil {
 		return err
 	}
+	if entry.snapshot.Request.Reply != nil {
+		return ErrInvalidInput
+	}
 	if entry.providerAttempt != nil {
 		if *entry.providerAttempt != attempt {
 			return ErrInvalidTransition
@@ -1545,6 +1556,9 @@ func (m *LocalManager) RecordProviderOutcomeForAttempt(attempt AttemptHandle, ou
 	if err != nil {
 		return err
 	}
+	if entry.snapshot.Request.Reply != nil {
+		return ErrInvalidInput
+	}
 	copy := outcome
 	entry.snapshot.Provider = &copy
 	entry.snapshot.UpdatedAt = time.Now().UTC()
@@ -1561,6 +1575,9 @@ func (m *LocalManager) RecordVerificationEvidenceForAttempt(attempt AttemptHandl
 	entry, err := m.ownsAttemptLocked(attempt)
 	if err != nil {
 		return err
+	}
+	if entry.snapshot.Request.Reply != nil && invalidReplyEvidence(evidence) {
+		return ErrInvalidInput
 	}
 	previousCharge := verificationEvidenceBytes(entry.snapshot.Verification)
 	nextCharge := verificationEvidenceBytes(&evidence)
@@ -1599,6 +1616,9 @@ func (m *LocalManager) RecordProviderOutcome(id string, outcome ProviderOutcome)
 	if entry.snapshot.Status != StatusRunning {
 		return ErrInvalidTransition
 	}
+	if entry.snapshot.Request.Reply != nil {
+		return ErrInvalidInput
+	}
 	copy := outcome
 	entry.snapshot.Provider = &copy
 	entry.snapshot.UpdatedAt = time.Now().UTC()
@@ -1620,6 +1640,9 @@ func (m *LocalManager) RecordVerificationEvidence(id string, evidence Verificati
 	}
 	if entry.snapshot.Status != StatusRunning {
 		return ErrInvalidTransition
+	}
+	if entry.snapshot.Request.Reply != nil && invalidReplyEvidence(evidence) {
+		return ErrInvalidInput
 	}
 	previousCharge := verificationEvidenceBytes(entry.snapshot.Verification)
 	nextCharge := verificationEvidenceBytes(&evidence)
@@ -1859,6 +1882,11 @@ func (m *LocalManager) removeThreadForJobLocked(entry *job) {
 
 	if wasInitial || len(thread.jobIDs) == 0 {
 		delete(m.threads, entry.threadID)
+		for id, ref := range m.replies {
+			if ref.ThreadID == entry.threadID {
+				delete(m.replies, id)
+			}
+		}
 		// A removed request leaves its Goal, so the Goal's membership and cap count stay accurate.
 		delete(m.goalThreads, entry.threadID)
 		for identity := range m.threadAgentKeys {
@@ -1887,6 +1915,7 @@ func (m *LocalManager) removeThreadForJobLocked(entry *job) {
 func (m *LocalManager) removeJobLocked(entry *job) {
 	m.registryBytes -= entry.accountedBytes
 	delete(m.jobs, entry.snapshot.ID)
+	delete(m.replies, entry.snapshot.ID)
 	m.removeThreadForJobLocked(entry)
 	if entry.snapshot.Request.IssueProvenance != nil {
 		delete(m.provenance, keyForIssueProvenance(*entry.snapshot.Request.IssueProvenance))
@@ -2038,6 +2067,9 @@ func normalizeAdmission(key string, request Request, maxTaskBytes int) (string, 
 	if !ValidAgentName(request.Agent) {
 		return "", Request{}, ErrInvalidInput
 	}
+	if request.Reply != nil {
+		return "", Request{}, ErrInvalidInput
+	}
 	if request.Combine != nil {
 		combine := *request.Combine
 		if !combineJobIDPattern.MatchString(combine.Result) || !combineJobIDPattern.MatchString(combine.Original) || !validText(combine.Request, 1, maxTaskBytes, true) || request.Issue != nil || request.IssueProvenance != nil {
@@ -2117,7 +2149,7 @@ func normalizeSources(sources []string) ([]string, bool) {
 }
 
 func sameRequest(a, b Request) bool {
-	if a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) || !sameCombine(a.Combine, b.Combine) || a.WebResearch != b.WebResearch || !slices.Equal(a.Sources, b.Sources) {
+	if a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) || !sameCombine(a.Combine, b.Combine) || !sameReply(a.Reply, b.Reply) || a.WebResearch != b.WebResearch || !slices.Equal(a.Sources, b.Sources) {
 		return false
 	}
 	if a.Issue == nil || b.Issue == nil {
@@ -2161,6 +2193,10 @@ func cloneProgress(progress *ProgressSummary) *ProgressSummary {
 }
 
 func cloneSnapshot(snapshot Snapshot) Snapshot {
+	if snapshot.Request.Reply != nil {
+		ref := *snapshot.Request.Reply
+		snapshot.Request.Reply = &ref
+	}
 	if snapshot.Status.Terminal() {
 		snapshot.CancellationRequested = false
 	}

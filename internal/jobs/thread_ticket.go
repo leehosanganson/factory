@@ -213,18 +213,31 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 }
 
 func (m *LocalManager) admitMemberLocked(thread *threadRecord, request Request) (Snapshot, error) {
-	if len(m.queue) >= m.config.QueueCapacity {
-		return Snapshot{}, ErrQueueFull
-	}
 	jobID, err := newJobID()
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("create job ID: %w", err)
 	}
+	created, err := m.enqueueTicketJobLocked(thread, jobID, thread.submitter, request)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	m.jobs[jobID].threadID = thread.id
+	if thread.initialJobID == "" {
+		thread.initialJobID = jobID
+	}
+	thread.jobIDs = append(thread.jobIDs, jobID)
+	return created, nil
+}
+
+func (m *LocalManager) enqueueTicketJobLocked(thread *threadRecord, jobID, submitter string, request Request) (Snapshot, error) {
+	if len(m.queue) >= m.config.QueueCapacity {
+		return Snapshot{}, ErrQueueFull
+	}
 	now := time.Now().UTC()
-	created := Snapshot{ID: jobID, Submitter: thread.submitter, Request: request, Status: StatusQueued, CreatedAt: now, UpdatedAt: now}
-	entry := &job{snapshot: created, sequence: m.nextSequence + 1, threadID: thread.id}
+	created := Snapshot{ID: jobID, Submitter: submitter, Request: request, Status: StatusQueued, CreatedAt: now, UpdatedAt: now}
+	entry := &job{snapshot: created, sequence: m.nextSequence + 1}
 	initialEvent := Event{Type: "queued", Message: "Job admitted"}
-	recordCharge := recordBytes(request, "", thread.submitter) + threadRecordOverheadBytes
+	recordCharge := recordBytes(request, "", submitter) + threadRecordOverheadBytes
 	if !m.makeThreadRoomLocked(recordCharge+eventBytes(initialEvent), m.jobs[thread.initialJobID]) {
 		return Snapshot{}, ErrRegistryFull
 	}
@@ -232,16 +245,8 @@ func (m *LocalManager) admitMemberLocked(thread *threadRecord, request Request) 
 	m.registryBytes += recordCharge
 	m.nextSequence++
 	m.jobs[jobID] = entry
-	if thread.initialJobID == "" {
-		thread.initialJobID = jobID
-	}
-	thread.jobIDs = append(thread.jobIDs, jobID)
 	if !m.appendEventLocked(entry, initialEvent.Type, initialEvent.Message) {
 		delete(m.jobs, jobID)
-		if thread.initialJobID == jobID {
-			thread.initialJobID = ""
-		}
-		thread.jobIDs = thread.jobIDs[:len(thread.jobIDs)-1]
 		m.registryBytes -= entry.accountedBytes
 		m.nextSequence--
 		return Snapshot{}, ErrRegistryFull

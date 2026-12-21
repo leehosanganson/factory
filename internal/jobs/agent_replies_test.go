@@ -1,0 +1,74 @@
+package restjobs
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSQLiteAgentReplyMigrationFrom37(t *testing.T) {
+	s, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "old.db"), testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.CloseStore()
+	checkReplyMigration(t, s, s.db, "factory_schema_migrations", 38, s.migrate)
+}
+
+func TestPostgresAgentReplyMigrationFrom39(t *testing.T) {
+	s := postgresTicketStore(t)
+	checkReplyMigration(t, s, s.db, "factory_rest_schema_migrations", 40, s.migrate)
+}
+
+func checkReplyMigration(t *testing.T, s replyContractStore, db *sql.DB, ledger string, version int, migrate func(context.Context) error) {
+	ctx := context.Background()
+	th, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Repository: "widget", Task: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{"DROP TABLE factory_agent_replies", "ALTER TABLE factory_thread_entries DROP COLUMN skipped_replies", fmt.Sprintf("DELETE FROM %s WHERE version=%d", ledger, version)} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO factory_thread_entries(id,thread_id,kind,author_kind,author,body,delivery,created_at,idempotency_key) VALUES ('old',$1,'comment','person','alice','before','none','2026-01-01T00:00:00Z','before')`, th.Thread.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := s.ThreadComments(ctx, th.Thread.ID)
+	if err != nil || len(entries) != 1 || entries[0].Body != "before" || len(entries[0].SkippedReplies) != 0 {
+		t.Fatalf("upgraded comments %+v %v", entries, err)
+	}
+	if _, err := s.AddComment(ctx, Comment{ThreadID: th.Thread.ID, Key: "after", Author: "bob", Body: "@codex", Directory: MentionDirectory{{Mention: Mention{Kind: "agent", ID: "codex"}}}, Reply: &ReplyPolicy{Repository: "widget", ReadyAgents: []string{"codex"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := s.ThreadReplies(ctx, th.Thread.ID); err != nil || len(rows) != 1 {
+		t.Fatalf("after upgrade %+v %v", rows, err)
+	}
+}
+
+func TestReplyPromptBounds(t *testing.T) {
+	trigger := ThreadEntry{Author: "alice", AuthorKind: "person", Body: "@codex <trigger>"}
+	var entries []ThreadEntry
+	for i := 0; i < 21; i++ {
+		entries = append(entries, ThreadEntry{Body: fmt.Sprintf("note-%02d", i)})
+	}
+	prompt := replyPrompt("Alex", "Title", entries, nil, trigger, maxTaskBytes)
+	if strings.Count(prompt, "note-") != 20 || strings.Contains(prompt, "note-00") || !strings.Contains(prompt, "note-20") {
+		t.Fatalf("history: %s", prompt)
+	}
+	entries[20].Body = strings.Repeat("x", 8192)
+	prompt = replyPrompt("Alex", "Title", entries, nil, trigger, maxTaskBytes)
+	if strings.Contains(prompt, "note-") || !strings.Contains(prompt, entries[20].Body) {
+		t.Fatal("expected only the last 8 KiB note")
+	}
+	prompt = replyPrompt("Alex", "Title", entries, nil, trigger, 512)
+	if len(prompt) > 512 || !strings.HasSuffix(prompt, "@codex &lt;trigger&gt;</comment>") {
+		t.Fatalf("task budget: %s", prompt)
+	}
+}

@@ -921,7 +921,7 @@ func (s *PostgresStore) listJobs(ctx context.Context, principal string, after, s
 			return JobPage{}, errors.New("read PostgreSQL listing snapshot")
 		}
 	}
-	q := `SELECT id,status,created_at,updated_at,queue_sequence,submitter,request_json FROM factory_jobs WHERE queue_sequence>$1 AND queue_sequence<=$2`
+	q := `SELECT id,status,created_at,updated_at,queue_sequence,submitter,request_json FROM factory_jobs WHERE queue_sequence>$1 AND queue_sequence<=$2 AND request_json::jsonb->>'reply' IS NULL`
 	args := []any{after, snapshot}
 	if principal != "" {
 		q += ` AND submitter=$3`
@@ -1267,6 +1267,9 @@ func (s *PostgresStore) recordProviderIntent(id string, a *AttemptHandle, p Prov
 		return err
 	}
 	defer tx.Rollback()
+	if err := rejectReplyWrite(ctx, tx, id); err != nil {
+		return err
+	}
 	var status string
 	if err = tx.QueryRowContext(ctx, `SELECT status FROM factory_jobs WHERE id=$1`, id).Scan(&status); err != nil {
 		return ErrNotFound
@@ -1414,6 +1417,9 @@ func (s *PostgresStore) recordOutcome(id string, a *AttemptHandle, p ProviderOut
 		return err
 	}
 	defer tx.Rollback()
+	if err := rejectReplyWrite(ctx, tx, id); err != nil {
+		return err
+	}
 	var status string
 	if err = tx.QueryRowContext(ctx, `SELECT status FROM factory_jobs WHERE id=$1`, id).Scan(&status); errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
@@ -1473,6 +1479,11 @@ func (s *PostgresStore) recordEvidence(id string, a *AttemptHandle, e Verificati
 		return err
 	}
 	defer tx.Rollback()
+	if invalidReplyEvidence(e) {
+		if err := rejectReplyWrite(ctx, tx, id); err != nil {
+			return err
+		}
+	}
 	var status string
 	if err = tx.QueryRowContext(ctx, `SELECT status FROM factory_jobs WHERE id=$1`, id).Scan(&status); errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
@@ -1523,13 +1534,16 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	defer tx.Rollback()
 	// Match beginAttempt's job-then-ownership lock order, but do not require a
 	// live lease yet: an exact retry arrives after the first result releases it.
-	var lockedID string
-	err = tx.QueryRowContext(ctx, `SELECT j.id FROM factory_jobs j JOIN factory_rest_worker_ownership o ON o.job_id=j.id WHERE j.id=$1 AND o.generation=$2 AND o.owner_token=$3 AND o.worker_id=$4 AND o.boot_id=$5 FOR UPDATE OF j,o`, a.JobID, a.Generation, a.OwnerToken, pgIdentityOrDefault(a.WorkerID, "worker-local"), pgIdentityOrDefault(a.BootID, "boot-local")).Scan(&lockedID)
+	var replyJob bool
+	err = tx.QueryRowContext(ctx, `SELECT j.request_json::jsonb->>'reply' IS NOT NULL FROM factory_jobs j JOIN factory_rest_worker_ownership o ON o.job_id=j.id WHERE j.id=$1 AND o.generation=$2 AND o.owner_token=$3 AND o.worker_id=$4 AND o.boot_id=$5 FOR UPDATE OF j,o`, a.JobID, a.Generation, a.OwnerToken, pgIdentityOrDefault(a.WorkerID, "worker-local"), pgIdentityOrDefault(a.BootID, "boot-local")).Scan(&replyJob)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrStaleAttempt
 	}
 	if err != nil {
 		return errors.New("lock PostgreSQL remote result ownership")
+	}
+	if replyJob && (publication != nil || invalidReplyEvidence(evidence)) {
+		return ErrInvalidInput
 	}
 	// Bind the Worker's mode to the original Controller selection, even on a retry after settings changed.
 	var provider string
@@ -1599,7 +1613,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if err != nil {
 		return err
 	}
-	if evidence.Reply != "" && (threadID == "" || status != StatusSucceeded) {
+	if evidence.Reply != "" && (threadID == "" && !replyJob || status != StatusSucceeded) {
 		return ErrInvalidInput
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_results(job_id,generation,worker_id,boot_id,owner_token,status,evidence_json) VALUES($1,$2,$3,$4,$5,$6,$7)`, a.JobID, a.Generation, a.WorkerID, a.BootID, a.OwnerToken, status, string(encoded)); err != nil {

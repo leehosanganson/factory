@@ -1039,6 +1039,9 @@ func (s *SQLiteStore) RecordProviderAttemptForAttempt(handle AttemptHandle, atte
 	}
 	defer cancel()
 	defer tx.Rollback()
+	if err := rejectReplyWrite(ctx, tx, handle.JobID); err != nil {
+		return err
+	}
 	var existing string
 	err = tx.QueryRowContext(ctx, `SELECT attempt_json FROM factory_job_provider_attempts WHERE job_id=?`, handle.JobID).Scan(&existing)
 	if err == nil {
@@ -1096,6 +1099,9 @@ func (s *SQLiteStore) RecordProviderOutcomeForAttempt(handle AttemptHandle, outc
 	}
 	defer cancel()
 	defer tx.Rollback()
+	if err := rejectReplyWrite(ctx, tx, handle.JobID); err != nil {
+		return err
+	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_provider_outcomes(job_id,provider_json,updated_at) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM factory_jobs j JOIN factory_worker_ownership o ON o.job_id=j.id WHERE j.id=? AND j.status='running' AND o.generation=? AND o.owner_token=?) ON CONFLICT(job_id) DO UPDATE SET provider_json=excluded.provider_json,updated_at=excluded.updated_at`, handle.JobID, string(encoded), now, handle.JobID, handle.Generation, handle.OwnerToken); err != nil {
 		return errors.New("record SQLite provider outcome")
@@ -1120,6 +1126,11 @@ func (s *SQLiteStore) RecordVerificationEvidenceForAttempt(handle AttemptHandle,
 	}
 	defer cancel()
 	defer tx.Rollback()
+	if invalidReplyEvidence(evidence) {
+		if err := rejectReplyWrite(ctx, tx, handle.JobID); err != nil {
+			return err
+		}
+	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_verification_evidence(job_id,evidence_json,updated_at) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM factory_jobs j JOIN factory_worker_ownership o ON o.job_id=j.id WHERE j.id=? AND j.status='running' AND o.generation=? AND o.owner_token=?) ON CONFLICT(job_id) DO UPDATE SET evidence_json=excluded.evidence_json,updated_at=excluded.updated_at`, handle.JobID, string(encoded), now, handle.JobID, handle.Generation, handle.OwnerToken); err != nil {
 		return errors.New("record SQLite verification evidence")
@@ -1182,6 +1193,9 @@ func (s *SQLiteStore) RecordProviderAttempt(id string, attempt ProviderAttempt) 
 		return errors.New("SQLite job store unavailable")
 	}
 	defer tx.Rollback()
+	if err := rejectReplyWrite(ctx, tx, id); err != nil {
+		return err
+	}
 	var status string
 	if err := tx.QueryRowContext(ctx, `SELECT status FROM factory_jobs WHERE id=?`, id).Scan(&status); errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
@@ -1486,6 +1500,9 @@ func (s *SQLiteStore) RecordProviderOutcome(id string, outcome ProviderOutcome) 
 		return errors.New("SQLite job store unavailable")
 	}
 	defer tx.Rollback()
+	if err := rejectReplyWrite(ctx, tx, id); err != nil {
+		return err
+	}
 	var status string
 	if err := tx.QueryRowContext(ctx, `SELECT status FROM factory_jobs WHERE id=?`, id).Scan(&status); errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
@@ -1530,6 +1547,11 @@ func (s *SQLiteStore) RecordVerificationEvidence(id string, evidence Verificatio
 		return errors.New("SQLite job store unavailable")
 	}
 	defer tx.Rollback()
+	if invalidReplyEvidence(evidence) {
+		if err := rejectReplyWrite(ctx, tx, id); err != nil {
+			return err
+		}
+	}
 	var status string
 	if err := tx.QueryRowContext(ctx, `SELECT status FROM factory_jobs WHERE id=?`, id).Scan(&status); errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
@@ -1645,7 +1667,7 @@ func (s *SQLiteStore) listJobs(ctx context.Context, principalID string, afterSeq
 			return JobPage{}, errors.New("read SQLite job listing snapshot")
 		}
 	}
-	query := `SELECT id,status,created_at,updated_at,queue_sequence,submitter,request_json FROM factory_jobs WHERE queue_sequence>? AND queue_sequence<=?`
+	query := `SELECT id,status,created_at,updated_at,queue_sequence,submitter,request_json FROM factory_jobs WHERE queue_sequence>? AND queue_sequence<=? AND request_json->>'reply' IS NULL`
 	args := []any{afterSequence, snapshotSequence}
 	if principalID != "" {
 		query += ` AND submitter=?`
