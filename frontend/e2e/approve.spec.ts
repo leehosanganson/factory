@@ -157,6 +157,36 @@ test.describe('Approve on the review sheet', () => {
     expect(mock.merges).toBe(1);
   });
 
+  test('an operator approves a request someone else submitted, from its redacted job', async ({ page }) => {
+    const { token } = await fixture();
+    const mock: Mock = { merges: 0, merged: false };
+    const thread = () => ({ id, status: 'done', created_at: now, updated_at: now, ...(mock.merged ? { completed_at: now } : {}) });
+    // The operator's view of another person's request: no specification, reply or changes, only the pull request it may approve.
+    const job = () => ({
+      id: 'approve-job', status: 'succeeded', created_at: now, updated_at: now,
+      ...(mock.merged ? {} : { pull_request: { url: prLink, number: 3, review: { state: 'waiting' }, can_merge: true } }),
+    });
+    await page.route('**/ui/api/v1/threads?limit=50', (route: Route) => route.fulfill({ json: { threads: [thread()] } }));
+    await page.route(`**/ui/api/v1/threads/${id}`, (route: Route) => route.fulfill({ json: { thread: thread(), jobs: [job()] } }));
+    await page.route(`**/ui/api/v1/threads/${id}/entries**`, (route: Route) => route.fulfill({ json: {
+      entries: mock.merged ? [{ id: 'merge-entry', kind: 'comment', author: 'ops', author_name: 'Operator', author_kind: 'person', body: 'Merged pull request #3 (squash).', created_at: now }] : [],
+      has_more: false, next_cursor: '',
+    } }));
+    await page.route(`**/ui/api/v1/threads/${id}/merge`, async (route: Route) => {
+      mock.merges++;
+      mock.merged = true;
+      await route.fulfill({ json: { thread: thread(), merged: true, already_merged: false } });
+    });
+    await signIn(page, token);
+    await page.evaluate((target) => { window.location.hash = target; }, `#request/${id}`);
+    await expect(approveButton(page)).toHaveText('Approve');
+    await expect(sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review on GitHub (#3)' })).toHaveAttribute('href', prLink);
+    await approveButton(page).click();
+    await expect(sheet(page).getByRole('list', { name: 'Discussion' }).getByText('Merged pull request #3 (squash).')).toBeVisible();
+    await expect(approveButton(page)).toHaveCount(0);
+    expect(mock.merges).toBe(1);
+  });
+
   test('a double press sends one request', async ({ page }) => {
     const { submitterToken } = await fixture();
     let release = () => {};
