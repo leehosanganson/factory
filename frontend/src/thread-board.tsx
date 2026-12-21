@@ -80,7 +80,7 @@ function useBoardNews(threads: Thread[]) {
   }, [threads]);
 }
 
-export function ThreadBoard({ count, subtitle, messages, intro, label, footer, children, threads, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false, assign }: {
+export function ThreadBoard({ count, subtitle, messages, intro, label, footer, children, threads, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onAskCheck, onRestart, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false, assign }: {
   // count and subtitle sit beside and under the page title; messages are the page's own notices.
   count?: ReactNode;
   subtitle?: ReactNode;
@@ -102,6 +102,8 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   onAddTicket: (ticket: TicketRequest, key: string, goalID?: string) => Promise<void>;
   // onAskCheck sends the request page's check follow-up for a finished card; it rejects with a message to show on the card.
   onAskCheck?: (id: string) => Promise<void>;
+  // onRestart sends a stopped card's latest task again (the request page's Start again); it rejects with a message to show on the card.
+  onRestart?: (id: string) => Promise<void>;
   queueBlocked?: boolean;
   // queueSetup is shown above the drafts while queueBlocked is set; it says how to finish AI model setup.
   queueSetup?: ReactNode;
@@ -162,8 +164,10 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   const [pending, setPending] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [overWork, setOverWork] = useState(false);
+  // asking and restarting name the card whose check or Start again is being sent; one card action is sent at a time.
   const [asking, setAsking] = useState<string | null>(null);
-  const [askErrors, setAskErrors] = useState<Record<string, string>>({});
+  const [restarting, setRestarting] = useState<string | null>(null);
+  const [cardErrors, setCardErrors] = useState<Record<string, string>>({});
   const inFlight = useRef(false);
   const draggedKey = useRef<string | null>(null);
   const ticketButtons = useRef(new Map<string, HTMLButtonElement>());
@@ -231,19 +235,20 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     }
   }
 
-  async function askCheck(id: string) {
-    if (!onAskCheck || asking !== null) return;
-    setAsking(id);
-    setAskErrors((rows) => { const next = { ...rows }; delete next[id]; return next; });
+  // cardFollowup sends a card's follow-up without opening the request. A refusal shows on the card and is read at once.
+  async function cardFollowup(id: string, send: ((id: string) => Promise<void>) | undefined, setBusy: (id: string | null) => void) {
+    if (!send || asking !== null || restarting !== null) return;
+    setBusy(id);
+    setCardErrors((rows) => { const next = { ...rows }; delete next[id]; return next; });
     try {
-      await onAskCheck(id);
-      // The card moves to In progress; focusing its open button lets the lane-change handling keep keyboard focus on the card.
+      await send(id);
+      // The card moves to Working; focusing its open button lets the lane-change handling keep keyboard focus on the card.
       ticketButtons.current.get(id)?.focus({ preventScroll: true });
     } catch (error) {
-      setAskErrors((rows) => ({ ...rows, [id]: (error as Error).message }));
+      setCardErrors((rows) => ({ ...rows, [id]: (error as Error).message }));
       announce((error as Error).message, 'assertive');
     } finally {
-      setAsking(null);
+      setBusy(null);
     }
   }
 
@@ -325,7 +330,8 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   });
   // Each lane or row group names its status, so its cards leave out that chip.
   const cards = (rows: Thread[], group: BoardLane) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
-    registerTicket={registerTicket} onSelect={onSelect} onCheck={onAskCheck && askCheck} asking={asking} error={askErrors[thread.id]}
+    registerTicket={registerTicket} onSelect={onSelect} onCheck={onAskCheck && ((id) => void cardFollowup(id, onAskCheck, setAsking))} asking={asking}
+    onRestart={onRestart && ((id) => void cardFollowup(id, onRestart, setRestarting))} restarting={restarting} error={cardErrors[thread.id]}
     showProject={showProject} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={assign} laneStatus={laneStatus[group]}/>);
   const heading = ({ id, word, icon, tone }: Group, count: number) => <div className="lane-heading" data-tone={tone}>
     <Icon name={icon}/><h2 id={`lane-${id}`}>{word}</h2><span className="lane-count">{count}</span>
