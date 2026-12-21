@@ -22,7 +22,8 @@ var (
 	ErrMergeNotPermitted   = errors.New("the GitHub token may not merge this pull request")
 	ErrMergeClosed         = errors.New("the pull request is closed without merging")
 	ErrMergeRefused        = errors.New("GitHub refused the merge")
-	ErrMergeUnavailable    = errors.New("GitHub is unavailable")
+	// ErrMergeUnavailable may hide a merge that went through; call Merge again, which reports AlreadyMerged.
+	ErrMergeUnavailable = errors.New("GitHub is unavailable")
 )
 
 // MergeResult reports a merged pull request. AlreadyMerged means it was merged
@@ -151,7 +152,7 @@ func (g *GitHubPublisher) mergeError(status int, message, mergeableState string)
 		refusal = ErrMergeNotPermitted
 	case status == http.StatusConflict:
 		refusal = ErrMergeConflict
-		if strings.Contains(lower, "head branch was modified") || strings.Contains(lower, "sha") {
+		if strings.Contains(lower, "head branch was modified") || strings.Contains(lower, "head sha") || strings.Contains(lower, "sha does not match") {
 			refusal = ErrMergeHeadChanged
 		}
 	case status == http.StatusMethodNotAllowed:

@@ -206,6 +206,8 @@ func TestGitHubMergeRefusals(t *testing.T) {
 		{"not mergeable unstable", "unstable", 405, `{"message":"Pull Request is not mergeable"}`, ErrMergeChecksFailed},
 		{"conflict", "clean", 409, `{"message":"Merge conflict"}`, ErrMergeConflict},
 		{"head changed", "clean", 409, `{"message":"Head branch was modified. Review and try the merge again."}`, ErrMergeHeadChanged},
+		{"shared wording stays a conflict", "clean", 409, `{"message":"Branch shared with another merge"}`, ErrMergeConflict},
+		{"head sha mismatch", "clean", 409, `{"message":"Head sha does not match the expected value"}`, ErrMergeHeadChanged},
 		{"forbidden", "clean", 403, `{"message":"Resource not accessible by integration"}`, ErrMergeNotPermitted},
 		{"not found", "clean", 404, `{"message":"Not Found"}`, ErrMergeNotPermitted},
 		{"server error", "clean", 502, `<html>bad gateway</html>`, ErrMergeUnavailable},
