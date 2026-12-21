@@ -17,7 +17,13 @@ type Runner interface {
 	Run(context.Context, Task) (Reply, error)
 }
 
+var ErrTextOnlyUnsupported = errors.New("agent cannot run without tools")
+
+func SupportsTextOnly(adapter string) bool { return adapter == "pi" || adapter == "claude" }
+
 type Task struct {
+	// TextOnly requires a fresh, unsaved session without tools.
+	TextOnly   bool
 	WorkDir    string
 	StateDir   string
 	Prompt     string

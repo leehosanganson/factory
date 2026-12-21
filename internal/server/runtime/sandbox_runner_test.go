@@ -174,6 +174,38 @@ func testAgent(executor *sandboxExecutor) sandboxAgent {
 
 const sandboxTestJob = "00000000-0000-4000-8000-0000000000aa"
 
+func TestSandboxReplyOmitsProjectAndDiscardsPatch(t *testing.T) {
+	worktree, stateDir, outputDir := sandboxWorkspace(t)
+	executor, _, _ := newTestSandboxExecutor(t, func(_ context.Context, _ sandbox.Job, dir, out string) error {
+		data, err := os.ReadFile(filepath.Join(dir, sandbox.JobFile))
+		if err != nil {
+			return err
+		}
+		spec, err := sandbox.DecodeJobSpec(data)
+		if err != nil || !spec.TextOnly || len(spec.Checks) > 0 {
+			return fmt.Errorf("unexpected job %+v: %v", spec, err)
+		}
+		files, err := sandbox.TreeFiles(dir)
+		if err != nil || len(files) != 1 {
+			return fmt.Errorf("snapshot includes other files %+v: %v", files, err)
+		}
+		result := succeeded("hello")
+		result.files = map[string]string{"added.txt": "unexpected"}
+		result.state = map[string]string{"session": "unexpected"}
+		return result.write(t, out)
+	})
+	task := harness.Task{WorkDir: worktree, StateDir: stateDir, Prompt: "thread", ReplyLimit: 1024, TextOnly: true}
+	reply, _, err := testAgent(executor).runAttempt(context.Background(), sandboxTestJob, 1, task, nil, outputDir)
+	if err != nil || reply.Text != "hello" {
+		t.Fatalf("reply %+v: %v", reply, err)
+	}
+	for _, path := range []string{filepath.Join(worktree, "added.txt"), filepath.Join(stateDir, sandboxStateDir, "session")} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("unexpected file %s: %v", path, err)
+		}
+	}
+}
+
 func TestSandboxAttemptSendsJobAndAppliesResult(t *testing.T) {
 	worktree, stateDir, outputDir := sandboxWorkspace(t)
 	if err := os.MkdirAll(filepath.Join(stateDir, sandboxStateDir), 0o700); err != nil {

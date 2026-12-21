@@ -75,7 +75,7 @@ opencode)
 pi)
   dir=; prev=
   for arg in "$@"; do [ "$prev" = "--session-dir" ] && dir=$arg; prev=$arg; done
-  echo turn >> "$dir/1_thread.jsonl"
+  [ -z "$dir" ] || echo turn >> "$dir/1_thread.jsonl"
   echo "pi replied" ;;
 gemini)
   sid=; prev=
@@ -212,6 +212,32 @@ func environment(t *testing.T, path string) map[string]string {
 		}
 	}
 	return env
+}
+
+func TestTextOnlyAgentFlagsAndReplyOnlyResult(t *testing.T) {
+	agentEnv(t)
+	for adapter, flags := range map[string][]string{"pi": {"--no-tools\n", "--no-context-files\n", "--no-session\n", "--no-mcp\n"}, "claude": {"--tools\n\n", "--no-session-persistence\n", "--strict-mcp-config\n"}} {
+		t.Run(adapter, func(t *testing.T) {
+			spec := agentJob(adapter, "anthropic")
+			spec.TextOnly = true
+			got := runAgent(t, spec, nil, nil)
+			args := readText(t, filepath.Join(got.scratch, adapter+".args"))
+			for _, flag := range flags {
+				if !strings.Contains(args, flag) {
+					t.Errorf("missing %q in %q", flag, args)
+				}
+			}
+			if strings.Contains(args, "bypassPermissions") || strings.Contains(args, "--no-approve") || strings.Contains(args, "--session-id") {
+				t.Errorf("unsafe args %q", args)
+			}
+			if _, err := os.Stat(filepath.Join(got.scratch, "project", ".git")); !os.IsNotExist(err) {
+				t.Errorf("unexpected Git baseline: %v", err)
+			}
+			if got.result.Reply != adapter+" replied" || len(got.bundle.Files) != 2 {
+				t.Fatalf("want only status and reply, got %+v %+v", got.result, got.bundle.Files)
+			}
+		})
+	}
 }
 
 func TestAgentModeReturnsTheChangesReplyAndState(t *testing.T) {

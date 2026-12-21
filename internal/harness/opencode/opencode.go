@@ -69,6 +69,9 @@ type Runner struct {
 // Thread keeps one OpenCode session, whose ID is stored in the Thread's state
 // directory together with a private HOME that holds the session's history.
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
+	if task.TextOnly {
+		return harness.Reply{}, harness.ErrTextOnlyUnsupported
+	}
 	if err := r.checkChoice(); err != nil {
 		return harness.Reply{}, err
 	}

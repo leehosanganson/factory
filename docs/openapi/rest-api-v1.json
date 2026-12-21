@@ -1658,6 +1658,7 @@
           "folder_projects": { "type": "boolean", "description": "Worker has the projects folder mounted and can run jobs in its version-controlled projects. Only such a claim carries a folder_project, which names the project by alias and has no token, no zip and no publication policy." },
           "checks_presets": { "type": "boolean", "description": "Worker understands checks_preset and checks the project with its saved preset. Without this flag the claim carries no checks_preset, so an older Worker never receives a field it rejects." },
           "web_research": { "type": "boolean", "description": "This standalone Worker serves a Projects folder and can fetch web pages before a notebook agent starts." },
+          "reply_jobs": { "type": "boolean", "description": "Worker can run ticket replies without tools or project access. Missing support or more than ten minutes in the queue fails the reply at claim with HTTP 204." },
           "notebook_sources": { "type": "boolean", "description": "Worker copies a notebook hand-off's sources into the agent's workspace. A claim without this flag never receives a job with sources: the Controller fails that job and answers 204, so an older Worker never runs a hand-off without its sources." },
           "claim_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "description": "Worker-generated idempotency identity for this claim request. Retry an ambiguous request with the same ID and exact repository alias set." },
           "worker_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
@@ -1736,6 +1737,7 @@
           "task": { "type": "string", "maxLength": 262144, "x-maxBytes": 262144, "description": "UTF-8 task text bounded to 256 KiB by byte length." },
           "issue": { "type": "integer", "minimum": 1 },
           "issue_provenance": { "$ref": "#/components/schemas/IssueProvenance" },
+          "reply": { "type": "boolean", "description": "Run only the supplied thread prompt without tools, project access, retained state or publication." },
           "web_research": { "type": "boolean", "description": "Fetch web pages before starting this notebook agent. Sent only to a Worker that offers web_research." },
           "sources": { "type": "array", "maxItems": 10, "items": { "type": "string" }, "description": "File names in the notebook's sources/ folder that a notebook hand-off gives the agent. Sent only to a Worker that claimed with notebook_sources." }
         }
