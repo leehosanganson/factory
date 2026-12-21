@@ -48,7 +48,7 @@ func (l *commentLimiter) allow(id string) bool {
 	return true
 }
 
-func (h *Handler) mentionDirectory(repository string) restjobs.MentionDirectory {
+func (h *Handler) mentionDirectory(repository string, policy *restjobs.ReplyPolicy) restjobs.MentionDirectory {
 	var directory restjobs.MentionDirectory
 	shared := h.canReadProject(restserver.Principal{Role: "submitter"}, repository)
 	for _, p := range h.people() {
@@ -57,7 +57,11 @@ func (h *Handler) mentionDirectory(repository string) restjobs.MentionDirectory 
 		}
 	}
 	for _, a := range h.AgentChoices() {
-		if a.Ready {
+		// Keep a manually typed mention if readiness changed after selection.
+		if policy != nil && a.Ready && a.supportsReply {
+			policy.ReadyAgents = append(policy.ReadyAgents, a.Name)
+		}
+		if a.Ready || policy != nil {
 			directory = append(directory, restjobs.MentionCandidate{Mention: restjobs.Mention{Kind: "agent", ID: a.Name, Name: a.Label}})
 		}
 	}
@@ -98,19 +102,26 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 			h.writeManagerError(w, err)
 			return
 		}
-		entries := timeline(snapshot, comments, mine)
+		replies, err := store.ThreadReplies(r.Context(), id)
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+		entries := timeline(snapshot, comments, replies, mine)
 		names := make(map[string]string)
 		for _, person := range h.people() {
 			names[person.ID] = person.label()
 		}
 		for i := range entries {
-			if entries[i].AuthorKind == "person" {
+			if entries[i].Kind == "agent_reply" {
+				entries[i].RequestedByName = names[entries[i].RequestedBy]
+			} else if entries[i].AuthorKind == "person" {
 				entries[i].AuthorName = names[entries[i].Author]
 			}
 		}
 		var choices []restjobs.Mention
 		if r.URL.Query().Get("after") == "" {
-			choices = h.mentionDirectory(repository).Visible(snapshot.Thread)
+			choices = h.mentionDirectory(repository, nil).Visible(snapshot.Thread)
 		}
 		writeTimeline(w, r, entries, choices)
 		return
@@ -132,12 +143,16 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		return
 	}
 	comment := restjobs.Comment{ThreadID: id, Author: caller.ID, Key: keys[0], Body: input.Body}
+	ready := h.executionReady() && h.repositoryAllowed(repository)
 	if strings.Contains(input.Body, "@") {
-		comment.Directory = h.mentionDirectory(repository)
+		if ready {
+			comment.Reply = &restjobs.ReplyPolicy{Repository: repository}
+		}
+		comment.Directory = h.mentionDirectory(repository, comment.Reply)
 	}
 	if mine {
 		comment.Agent = h.inheritedAgent(store, id, caller)
-		comment.CanStart = h.executionReady() && h.repositoryAllowed(repository)
+		comment.CanStart = ready
 	}
 	entry, err := store.AddComment(r.Context(), comment)
 	if err != nil {
@@ -151,13 +166,32 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 	}{entry, entry.JobID})
 }
 
-func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry, mine bool) []restjobs.ThreadEntry {
-	entries := make([]restjobs.ThreadEntry, 0, len(comments)+3*len(snapshot.Jobs))
+func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry, replies []restjobs.ThreadReply, mine bool) []restjobs.ThreadEntry {
+	entries := make([]restjobs.ThreadEntry, 0, len(comments)+len(replies)+3*len(snapshot.Jobs))
 	entries = append(entries, comments...)
 	linked := make(map[string]bool)
 	for _, entry := range comments {
 		linked[entry.JobID] = true
 	}
+	// The ID and position survive state changes so pending cursors remain valid.
+	for _, reply := range replies {
+		entry := restjobs.ThreadEntry{
+			ID: "reply:" + reply.JobID, Kind: "agent_reply", CreatedAt: reply.CreatedAt,
+			AuthorKind: "agent", Author: reply.Agent, AuthorName: reply.AgentName,
+			ReplyState: reply.State, ReplyTo: reply.TriggerEntryID, RequestedBy: reply.RequestedBy,
+			Delivery: "none", Mentions: []restjobs.Mention{},
+		}
+		switch reply.State {
+		case restjobs.ReplyDone:
+			entry.Body = reply.Text
+		case restjobs.ReplyFailed:
+			entry.Body = "Couldn't reply."
+		}
+		entries = append(entries, entry)
+	}
+	// Memory replies can come from a map. Give simultaneous replies a stable tie order.
+	replyRows := entries[len(comments):]
+	sort.Slice(replyRows, func(i, j int) bool { return replyRows[i].ID < replyRows[j].ID })
 	for index, job := range snapshot.Jobs {
 		agent := job.ClaimedAgent
 		if agent == "" {
@@ -201,7 +235,7 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 		}
 		add("status", status, job.UpdatedAt)
 	}
-	// Ties retain comment sequence, then Job position and event order within each Job.
+	// Ties retain comment sequence, then replies, then Job position and event order.
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].CreatedAt.Before(entries[j].CreatedAt) })
 	return entries
 }

@@ -318,7 +318,13 @@ func TestThreadOpenAPIContract(t *testing.T) {
 		t.Fatalf("comment notification schema: %+v %v", notice, err)
 	}
 	var entry struct {
-		Mentions struct {
+		Kind            struct{ Enum []string }
+		ReplyState      struct{ Enum []string }                     `json:"reply_state"`
+		ReplyTo         struct{ Type string }                       `json:"reply_to"`
+		RequestedBy     struct{ Type string }                       `json:"requested_by"`
+		RequestedByName struct{ Type string }                       `json:"requested_by_name"`
+		SkippedReplies  struct{ Items struct{ Required []string } } `json:"skipped_replies"`
+		Mentions        struct {
 			MaxItems int
 			Items    struct {
 				Ref string `json:"$ref"`
@@ -329,6 +335,9 @@ func TestThreadOpenAPIContract(t *testing.T) {
 	}
 	if err := json.Unmarshal(document.Components.Schemas["ThreadEntry"]["properties"], &entry); err != nil || entry.DeliveredJobID.Format != "uuid" || !slices.Contains(entry.Delivery.Enum, "delivered") || !slices.Contains(entry.Delivery.Enum, "omitted") {
 		t.Fatalf("comment delivery schema: %+v %v", entry, err)
+	}
+	if !slices.Contains(entry.Kind.Enum, "agent_reply") || !slices.Equal(entry.ReplyState.Enum, []string{"pending", "done", "failed"}) || entry.ReplyTo.Type != "string" || entry.RequestedBy.Type != "string" || entry.RequestedByName.Type != "string" || !slices.Equal(entry.SkippedReplies.Items.Required, []string{"agent", "reason"}) {
+		t.Fatalf("agent reply schema: %+v", entry)
 	}
 	if entry.Mentions.MaxItems != 10 || entry.Mentions.Items.Ref != "#/components/schemas/Mention" {
 		t.Fatalf("comment mentions schema: %+v", entry.Mentions)
@@ -341,8 +350,8 @@ func TestThreadOpenAPIContract(t *testing.T) {
 	if err := json.Unmarshal(document.Components.Schemas["RemoteWorkerJob"]["properties"], &worker); err != nil || worker.Comments.Properties.Notes.MaxItems != 20 {
 		t.Fatalf("worker comment schema: %+v %v", worker, err)
 	}
-	if document.Info.Version != "1.27.0" {
-		t.Fatalf("version=%q want 1.27.0", document.Info.Version)
+	if document.Info.Version != "1.28.0" {
+		t.Fatalf("version=%q want 1.28.0", document.Info.Version)
 	}
 	if document.Paths["/v1/threads"]["get"] == nil {
 		t.Error("OpenAPI missing GET /v1/threads operation")
@@ -539,8 +548,8 @@ func TestOpenAPIRoleDependentListingContract(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
 	}
-	if document.Info.Version != "1.27.0" {
-		t.Errorf("OpenAPI version = %q, want 1.27.0", document.Info.Version)
+	if document.Info.Version != "1.28.0" {
+		t.Errorf("OpenAPI version = %q, want 1.28.0", document.Info.Version)
 	}
 	workerSessions := document.Paths["/v1/worker-sessions"].Get
 	if !strings.Contains(workerSessions.Description, "Heartbeat is advisory") || !strings.Contains(workerSessions.Description, "boot ID") || !strings.Contains(workerSessions.Description, "active and retired") {

@@ -330,9 +330,10 @@ func (h *Handler) claimableHarnessSelectionsLocked(workerReady func(string) bool
 
 // agentStatus includes only safe labels and readiness.
 type agentStatus struct {
-	ServiceLabel string
-	Label        string
-	Ready        bool
+	supportsReply bool
+	ServiceLabel  string
+	Label         string
+	Ready         bool
 }
 
 // agentStatuses maps each named agent the Controller knows to its current status.
@@ -348,7 +349,10 @@ func (h *Handler) agentStatuses() map[string]agentStatus {
 		if agent.adapter != "" {
 			label = HarnessAgentLabel(agent.adapter)
 		}
-		statuses[name] = agentStatus{Label: label, ServiceLabel: serviceLabel(agent.settings.Provider), Ready: h.agentReadyLocked(agent)}
+		statuses[name] = agentStatus{
+			Label: label, ServiceLabel: serviceLabel(agent.settings.Provider), Ready: h.agentReadyLocked(agent),
+			supportsReply: agent.present && harness.SupportsTextOnly(agent.adapter),
+		}
 	}
 	return statuses
 }
@@ -390,10 +394,11 @@ func serviceLabel(provider string) string {
 
 // AgentChoice is one named agent a submitter may choose. It carries no models, keys, or Worker identity.
 type AgentChoice struct {
-	ServiceLabel string `json:"service_label,omitempty"`
-	Name         string `json:"name"`
-	Label        string `json:"label"`
-	Ready        bool   `json:"ready"`
+	supportsReply bool
+	ServiceLabel  string `json:"service_label,omitempty"`
+	Name          string `json:"name"`
+	Label         string `json:"label"`
+	Ready         bool   `json:"ready"`
 }
 
 // AgentChoices lists the named agents in default order for the request forms.
@@ -406,7 +411,8 @@ func (h *Handler) AgentChoices() []AgentChoice {
 	sortAgentNames(names)
 	choices := make([]AgentChoice, 0, len(names))
 	for _, name := range names {
-		choices = append(choices, AgentChoice{Name: name, ServiceLabel: statuses[name].ServiceLabel, Label: statuses[name].Label, Ready: statuses[name].Ready})
+		s := statuses[name]
+		choices = append(choices, AgentChoice{Name: name, ServiceLabel: s.ServiceLabel, Label: s.Label, Ready: s.Ready, supportsReply: s.supportsReply})
 	}
 	return choices
 }

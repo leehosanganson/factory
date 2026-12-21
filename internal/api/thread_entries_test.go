@@ -93,7 +93,7 @@ func TestCommentPermissionsAndTimeline(t *testing.T) {
 	get("bob", "", 200)
 	post("bob", "owner", answer, 200)
 	get("dana", "", 404)
-	post("dana", "outsider", answer, 404)
+	post("dana", "outsider", `{"body":"@codex"}`, 404)
 }
 func TestCommentNoticeWithholdsTeammateTitleAndBody(t *testing.T) {
 	h, manager := ticketHandler(t)
@@ -144,6 +144,85 @@ func TestCommentMentionsRespectVisibility(t *testing.T) {
 	}
 }
 
+func TestAgentReplyTimeline(t *testing.T) {
+	h, m := ticketHandler(t)
+	h.harness.agents["helper"] = &agentHarness{present: true, adapter: "pi"}
+	ticket, _, err := m.CreateTicketAs("ticket", "alice", restjobs.Ticket{Repository: "widget", Task: "task", Owner: "bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/v1/threads/" + ticket.Thread.ID
+	post := func(key, body string) restjobs.ThreadEntry {
+		t.Helper()
+		res := keyedRequest(h, "POST", path+"/comments", fmt.Sprintf(`{"body":%q}`, body), namedPrincipalToken("bob"), key)
+		var got struct{ Entry restjobs.ThreadEntry }
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &got) != nil || got.Entry.JobID != "" {
+			t.Fatalf("comment: %s", res.Body)
+		}
+		return got.Entry
+	}
+	type page struct {
+		Entries []restjobs.ThreadEntry
+		Cursor  string `json:"next_cursor"`
+	}
+	get := func(query string) page {
+		t.Helper()
+		res := keyedRequest(h, "GET", path+"/entries"+query, "", namedPrincipalToken("bob"), "")
+		var p page
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &p) != nil {
+			t.Fatalf("timeline: %s", res.Body)
+		}
+		return p
+	}
+	post("person", "@alice")
+	if rows := get("").Entries; len(rows) != 1 || len(rows[0].Mentions) != 1 {
+		t.Fatalf("person mention: %+v", rows)
+	}
+	trigger := post("ask", "@helper please review")
+	skipped := post("skip", "@helper @claude @codex")
+	want := []restjobs.SkippedReply{{Agent: "helper", Reason: "pending"}, {Agent: "claude", Reason: "not_ready"}, {Agent: "codex", Reason: "comment_limit"}}
+	if !slices.Equal(skipped.SkippedReplies, want) {
+		t.Fatalf("skipped: %+v", skipped)
+	}
+	pending := get("?limit=3")
+	if len(pending.Entries) != 3 || pending.Entries[1].ID != trigger.ID {
+		t.Fatalf("order: %+v", pending)
+	}
+	reply := pending.Entries[2]
+	if reply.Kind != "agent_reply" || reply.AuthorKind != "agent" || reply.Author != "helper" || reply.AuthorName != "Pi" || reply.ReplyState != "pending" || reply.Body != "" || reply.ReplyTo != trigger.ID || reply.RequestedBy != "bob" || reply.RequestedByName != "Bob" || pending.Cursor != reply.ID {
+		t.Fatalf("pending: %+v", pending)
+	}
+	finish := func(status restjobs.Status, body string) string {
+		t.Helper()
+		claim, err := m.ClaimNextAttempt()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := m.RecordVerificationEvidenceForAttempt(claim.Attempt, restjobs.VerificationEvidence{Reply: body}); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.FinishAttempt(claim.Attempt, status); err != nil {
+			t.Fatal(err)
+		}
+		return "reply:" + claim.Job.ID
+	}
+	if id := finish(restjobs.StatusSucceeded, "Checked"); reply.ID != id {
+		t.Fatalf("id %s want %s", reply.ID, id)
+	}
+	if rows := get("?after=" + pending.Cursor).Entries; len(rows) != 1 || rows[0].ID != skipped.ID || !slices.Equal(rows[0].SkippedReplies, want) {
+		t.Fatalf("after completion: %+v", rows)
+	}
+	retry := post("retry", "@codex @helper again")
+	if !slices.Equal(retry.SkippedReplies, []restjobs.SkippedReply{{Agent: "codex", Reason: "not_ready"}}) {
+		t.Fatalf("unsupported: %+v", retry)
+	}
+	failedID := finish(restjobs.StatusFailed, "private failure detail")
+	rows := get("").Entries
+	if len(rows) != 6 || rows[2].ID != reply.ID || !rows[2].CreatedAt.Equal(reply.CreatedAt) || rows[2].ReplyState != "done" || rows[2].Body != "Checked" || rows[4].ID != retry.ID || rows[5].ID != failedID || rows[5].ReplyState != "failed" || rows[5].Body != "Couldn't reply." {
+		t.Fatalf("terminal: %+v", rows)
+	}
+}
+
 func TestCommentRateLimit(t *testing.T) {
 	h, _ := ticketHandler(t)
 	ticket := createTicket(t, h, "todo", `{"repository":"widget","task":"test","start":false}`)
@@ -165,8 +244,9 @@ func TestCommentRateLimit(t *testing.T) {
 func TestTimelineStableTies(t *testing.T) {
 	stamp := time.Now()
 	snapshot := restjobs.ThreadSnapshot{Jobs: []restjobs.Snapshot{{ID: "j", CreatedAt: stamp, UpdatedAt: stamp, Status: restjobs.StatusSucceeded, Verification: &restjobs.VerificationEvidence{Reply: "done"}}}}
-	rows := timeline(snapshot, []restjobs.ThreadEntry{{ID: "b", CreatedAt: stamp}, {ID: "a", CreatedAt: stamp}}, true)
-	for i, want := range []string{"b", "a", "j:request", "j:status:queued", "j:result", "j:status:done"} {
+	replies := []restjobs.ThreadReply{{JobID: "z", CreatedAt: stamp}, {JobID: "c", CreatedAt: stamp}}
+	rows := timeline(snapshot, []restjobs.ThreadEntry{{ID: "b", CreatedAt: stamp}, {ID: "a", CreatedAt: stamp}}, replies, true)
+	for i, want := range []string{"b", "a", "reply:c", "reply:z", "j:request", "j:status:queued", "j:result", "j:status:done"} {
 		if rows[i].ID != want {
 			t.Fatalf("tie order %+v", rows)
 		}
