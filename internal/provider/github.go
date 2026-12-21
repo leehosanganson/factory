@@ -207,9 +207,16 @@ func (g *GitHubPublisher) Ping(ctx context.Context) error {
 }
 
 func (g *GitHubPublisher) doJSON(ctx context.Context, method, endpoint string, body []byte, target any) error {
+	_, _, err := g.callJSON(ctx, method, endpoint, body, target)
+	return err
+}
+
+// callJSON is doJSON that also reports the HTTP status (0 when no response
+// arrived) and, for a non-2xx response, GitHub's short "message" field.
+func (g *GitHubPublisher) callJSON(ctx context.Context, method, endpoint string, body []byte, target any) (int, string, error) {
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return errors.New("build GitHub request")
+		return 0, "", errors.New("build GitHub request")
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("Authorization", "Bearer "+g.token)
@@ -219,24 +226,29 @@ func (g *GitHubPublisher) doJSON(ctx context.Context, method, endpoint string, b
 	}
 	resp, err := g.client.Do(req)
 	if err != nil {
-		return errors.New("GitHub request transport failed")
+		return 0, "", errors.New("GitHub request transport failed")
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("GitHub API returned HTTP %d", resp.StatusCode)
+	status := resp.StatusCode
+	if status < 200 || status >= 300 {
+		var failure struct {
+			Message string `json:"message"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&failure)
+		return status, failure.Message, fmt.Errorf("GitHub API returned HTTP %d", status)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil || len(bytes.TrimSpace(data)) == 0 || bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
-		return errors.New("GitHub API response was malformed")
+		return status, "", errors.New("GitHub API response was malformed")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	if err := decoder.Decode(target); err != nil {
-		return errors.New("GitHub API response was malformed")
+		return status, "", errors.New("GitHub API response was malformed")
 	}
 	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return errors.New("GitHub API response was malformed")
+		return status, "", errors.New("GitHub API response was malformed")
 	}
-	return nil
+	return status, "", nil
 }
 
 var _ Publisher = (*GitHubPublisher)(nil)
