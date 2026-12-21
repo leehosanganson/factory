@@ -1688,7 +1688,7 @@ button:disabled { box-shadow: inset 0 0 0 1px var(--ink); }
 .workbench button:disabled:not(.icon-action, .shell-icon, .assignee-option, .undo-chip) svg { opacity: .6; }
 /* What changed starts its own section under the result's pull request button. */
 .workbench .thread-job > .job-changes:not(:first-child) { margin-top: var(--space-3); }
-/* A failed card's reason, one line; the full reason is its tooltip and on the request page. */
+/* A failed or Needs you card's reason, one line; the full reason is its tooltip and on the request page. */
 .workbench .ticket .ticket-reason { grid-column: 1 / -1; margin: var(--space-1) 0 0; overflow: hidden; color: var(--muted); font-size: .875rem; white-space: nowrap; text-overflow: ellipsis; }
 .invite-page input, .invite-page button, .invite-page .invite-sign-in { min-height: 44px; }
 .invite-page .invite-hint { margin: 0 0 6px; font-size: .875rem; }
@@ -1914,6 +1914,11 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
   .request-card .card-tools { top: -12px; border: 1px solid var(--line); }
   /* On a lane card the tray rises above the card's top edge and ends where the title starts (the card's 10px top padding), so the title stays readable. */
   .ticket-lane .request-card .card-tools { top: auto; bottom: calc(100% - 10px); }
+  /* On a Done or Stopped row the tools take their own place before the meta, hidden until hover or focus, so they never cover the face, project or time and the row never moves. */
+  .workbench .ticket-rows .request-card { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .workbench .ticket-rows .request-card .card-tools { grid-area: 1 / 2; position: static; flex-wrap: nowrap; border: 0; background: transparent; box-shadow: none; }
+  .workbench .ticket-rows .request-card > .ticket-open { grid-area: 1 / 1; }
+  .workbench .ticket-rows .request-card > .ticket-label { grid-area: 1 / 3; }
   /* While a card's Assignee list is open, the list is the only tool shown. */
   .request-card:has(.assignee-trigger[aria-expanded="true"]) .card-tools { visibility: hidden; }
   .workbench .card-tools .icon-action { width: 32px; min-width: 32px; min-height: 32px; }
@@ -1933,6 +1938,17 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
   .request-card .card-tools { top: auto; bottom: var(--space-1); right: var(--space-1); }
   .decision-actions[data-finished="true"] { flex-wrap: nowrap; gap: var(--space-1); }
   .workbench .decision-actions[data-finished="true"] > a:not(.icon-action) { flex: 1; min-width: 0; width: auto; padding-inline: var(--space-2); font-size: .875rem; }
+}
+/* A stopped row's Restart is a small text button in the card's tools: it shows with them on a computer and always on a phone. */
+.workbench .card-tools .row-restart { min-height: 32px; padding: 0 var(--space-2); background: transparent; color: var(--accent); font-size: .875rem; }
+.workbench .card-tools .row-restart:is(:hover, :focus-visible) { background: var(--accent-tint); }
+@media (width < 941px) {
+  .workbench .ticket-rows .request-card:has(.row-restart) { padding-right: 96px; }
+  .request-card .card-tools:has(.row-restart) { top: 50%; bottom: auto; transform: translateY(-50%); }
+  .request-card .card-tools .row-restart { visibility: visible; min-height: 44px; }
+  /* Until a swipe or the keyboard opens the tools, Restart stands alone at the row's end: the other tools take no room, and a tap that focuses the card never hides or moves it. */
+  .request-card:not([data-revealed="true"]):not(:has(:focus-visible)) .card-tools:has(.row-restart) { opacity: 1; pointer-events: auto; border: 0; background: transparent; box-shadow: none; }
+  .request-card:not([data-revealed="true"]):not(:has(:focus-visible)) .card-tools:has(.row-restart) > :not(.row-restart) { display: none; }
 }
 
 /* One status chip for every request and run status: the table's icon and word, coloured by its tone (status.tsx). */

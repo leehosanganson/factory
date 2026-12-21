@@ -54,6 +54,20 @@ export function threadLane(thread: Pick<Thread, 'status' | 'outcome' | 'complete
   }
 }
 
+// cardReason is the one short line under a card that says why it is in its lane, from the list row alone: why a request
+// needs you, or why its run failed. The list carries no question text, so a question is named but not quoted. Only the
+// owner sees a failure reason, and only the owner can answer a question.
+export function cardReason(thread: Pick<Thread, 'status' | 'outcome' | 'completed_at' | 'mine' | 'failure_reason'>) {
+  const teammate = thread.mine === false;
+  switch (threadLane(thread)) {
+    case 'failed': return teammate ? undefined : thread.failure_reason?.trim() || undefined;
+    case 'attention':
+      if (thread.status === 'needs_answer') return teammate ? 'Waiting for an answer' : 'The agent asked you a question';
+      return 'Factory lost track of this run, so it did not finish';
+    default: return undefined;
+  }
+}
+
 export function updatedAgo(date: Date) {
   const minutes = Math.floor((Date.now() - date.getTime()) / 60000);
   if (minutes < 1) return 'Just now';
@@ -77,9 +91,12 @@ export function AgentChip({ name, avatarOnly = false, note }: { name: string; av
 }
 
 // laneStatus is the status the card's lane already names; the card then leaves out the same chip, so status is said once.
-export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck, asking, error, agentLabel, showProject, submitter, assign, laneStatus }: {
+// onRestart sends a stopped request's latest task again, as the request page's Start again does; restarting names the
+// card whose restart is being sent.
+export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, showProject, submitter, assign, laneStatus }: {
   thread: Thread; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
-  onCheck?: (id: string) => void; asking: string | null; error?: string; agentLabel?: string; showProject: boolean; submitter: boolean;
+  onCheck?: (id: string) => void; asking: string | null; onRestart?: (id: string) => void; restarting?: string | null;
+  error?: string; agentLabel?: string; showProject: boolean; submitter: boolean;
   assign?: ThreadAssign; laneStatus?: StatusKey;
 }) {
   const folders = useContext(FolderProjectsContext);
@@ -105,8 +122,11 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
   const pr = !teammate && thread.pull_request;
   // Work an assignment just started is stopped from the Stop chip on this card, so the tools leave out their own Stop.
   const stopChip = !!useCardTakeBack(`thread:${thread.id}`);
-  // The Failed lane already says the run failed, so the card says why in one short line; the request page has it all.
-  const failureReason = !teammate && lane === 'failed' ? thread.failure_reason?.trim() : undefined;
+  // The Failed and Needs you lanes already name the status, so the card says why in one short line; the request page has it all.
+  const reason = cardReason(thread);
+  const sending = asking !== null || restarting !== null;
+  // Start again is offered where the request page offers it: the owner's own stopped request that is still open.
+  const canRestart = !!onRestart && lane === 'stopped' && open;
   const [revealed, setRevealed] = useState(false);
   const card = useRef<HTMLElement>(null);
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -155,11 +175,12 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
     }}>
     <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => select()}><span>{threadLabel(thread)}</span></button>
     {(!teammate || thread.owner_mine) && <div className="card-tools" role="group" aria-label="Request actions">
+      {canRestart && <button type="button" className="row-restart" aria-disabled={sending} aria-label={restarting === thread.id ? `Restarting ${threadLabel(thread)}…` : `Restart ${threadLabel(thread)}`} onClick={() => { if (!sending) onRestart(thread.id); }}>{restarting === thread.id ? 'Restarting…' : 'Restart'}</button>}
       {pr && pr.url.startsWith('https://') && <IconLink icon="external" className="ticket-pr-link" label={cr.label(pr.number)} title={cr.open(pr.number)} href={pr.url} target="_blank" rel="noreferrer noopener"/>}
       {open && answer && submitter && <IconButton icon="reply" title="Answer" label="Answer" onClick={() => select('answer')}/>}
       {open && !answer && !todo && <IconButton icon="reply" title="Send back" label="Send back" onClick={() => select('followup')}/>}
       {open && running && submitter && !stopChip && <IconButton icon="stop" title="Stop" label="Stop" onClick={() => select('stop')}/>}
-      {onCheck && canAskCheck(thread) && <IconButton icon="checkCircle" title="Ask Factory to check this" label={asking === thread.id ? 'Asking…' : 'Ask Factory to check this'} aria-disabled={asking !== null} onClick={() => onCheck(thread.id)}/>}
+      {onCheck && canAskCheck(thread) && <IconButton icon="checkCircle" title="Ask Factory to check this" label={asking === thread.id ? 'Asking…' : 'Ask Factory to check this'} aria-disabled={sending} onClick={() => onCheck(thread.id)}/>}
       <IconButton icon="digest" title="Set due date" label="Set due date" onClick={() => select('due')}/>
     </div>}
     <div className="ticket-label">
@@ -178,7 +199,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
       <UndoChip target={`thread:${thread.id}`}/>
       <time className="ticket-when" dateTime={thread.updated_at} title={updated.toLocaleString()}>{updatedAgo(updated)}</time>
     </div>
-    {failureReason && <p className="ticket-reason" title={failureReason}>{failureReason}</p>}
+    {reason && <p className="ticket-reason" title={reason}>{reason}</p>}
     {error && <p className="draft-error" data-message="error">{error}</p>}
   </article>;
 }
