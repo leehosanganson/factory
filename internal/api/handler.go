@@ -1353,6 +1353,11 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	goal := h.threadGoalRef(caller, snapshot.Thread.ID)
 	if teammateView {
 		response := h.projectTeammateThreadDetail(snapshot, caller.ID)
+		// The Thread's owner reads it as a teammate does, and may still approve it.
+		if last := len(response.Jobs) - 1; last >= 0 && mayApprove(snapshot.Thread, caller) {
+			h.loadReview(r.Context(), snapshot.Jobs[last], response.Jobs[last].PullRequest)
+			h.markCanMerge(snapshot, caller, response.Jobs[last].PullRequest)
+		}
 		response.Goal = goal
 		writeJSON(w, http.StatusOK, response)
 		return
@@ -1360,9 +1365,13 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	if isDashboardOperator(r) {
 		jobs := projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID, h.agentStatuses())
 		if last := len(jobs) - 1; last >= 0 {
-			if owned, ok := jobs[last].(submitterThreadJobResponse); ok {
-				h.loadReview(r.Context(), snapshot.Jobs[last], owned.PullRequest)
-				h.markCanMerge(snapshot, caller, owned.PullRequest)
+			switch projected := jobs[last].(type) {
+			case submitterThreadJobResponse:
+				h.loadReview(r.Context(), snapshot.Jobs[last], projected.PullRequest)
+				h.markCanMerge(snapshot, caller, projected.PullRequest)
+			case dashboardThreadJobResponse:
+				projected.PullRequest = h.approvablePullRequest(r.Context(), snapshot, caller)
+				jobs[last] = projected
 			}
 		}
 		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{
