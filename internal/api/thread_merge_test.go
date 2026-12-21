@@ -1,0 +1,432 @@
+package restapi
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/provider"
+	"github.com/leehosanganson/factory/internal/server"
+)
+
+const mergeToken = "ghp-merge-secret-token"
+
+// fakeGitHub answers the pull request, review and merge calls for example/widget#21.
+type fakeGitHub struct {
+	mu        sync.Mutex
+	merged    bool
+	review    string // APPROVED, CHANGES_REQUESTED or empty for no review
+	refuse    int    // status for the merge PUT; zero merges
+	message   string // message sent with a refusal
+	dropFirst bool   // merge, then answer the first PUT with 502
+	shas      []string
+	puts      atomic.Int32
+	reached   chan struct{} // closed when a PUT arrives, if set
+	hold      chan struct{} // a PUT waits for this, if set
+}
+
+func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21":
+		fmt.Fprintf(w, `{"state":"open","merged":%t,"merge_commit_sha":"feedbeef","mergeable_state":"clean"}`, f.merged)
+	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21/reviews":
+		if f.review == "" {
+			fmt.Fprint(w, `[]`)
+			return
+		}
+		fmt.Fprintf(w, `[{"state":%q,"user":{"login":"Ada"},"submitted_at":"2026-01-02T11:00:00Z"}]`, f.review)
+	case r.Method == http.MethodPut && r.URL.Path == "/repos/example/widget/pulls/21/merge":
+		f.puts.Add(1)
+		var body struct {
+			SHA string `json:"sha"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.shas = append(f.shas, body.SHA)
+		if f.reached != nil {
+			close(f.reached)
+			f.reached = nil
+		}
+		if f.hold != nil {
+			hold := f.hold
+			f.mu.Unlock()
+			<-hold
+			f.mu.Lock()
+		}
+		if f.refuse != 0 {
+			w.WriteHeader(f.refuse)
+			fmt.Fprintf(w, `{"message":%q}`, f.message)
+			return
+		}
+		f.merged = true
+		if f.dropFirst {
+			f.dropFirst = false
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		fmt.Fprint(w, `{"merged":true,"sha":"feedbeef"}`)
+	default:
+		http.Error(w, "unexpected", http.StatusTeapot)
+	}
+}
+
+type mergeFixture struct {
+	manager  *restjobs.LocalManager
+	handler  *Handler
+	github   *fakeGitHub
+	server   *httptest.Server
+	threadID string
+}
+
+func newMergeFixture(t *testing.T, outcome restjobs.ProviderOutcome, status restjobs.Status) *mergeFixture {
+	t.Helper()
+	manager := newTestManager(t, managerConfig(4, 16, 8))
+	created, _, err := manager.AdmitThreadAs("merge-thread", "alice", restjobs.Request{Repository: "widget", Task: "ship it"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := manager.ClaimNextAttemptForWorker("worker", "boot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.RecordProviderOutcomeForAttempt(claim.Attempt, outcome); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.FinishAttempt(claim.Attempt, status); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.AssignThreadOwnerAs(created.Thread.ID, "alice", false, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeGitHub{}
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	handler := newTestHandler(t, manager, nil)
+	handler.config.DashboardOperatorID = "ops"
+	handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(srv.URL, mergeToken, srv.Client(), nil)
+	return &mergeFixture{manager: manager, handler: handler, github: fake, server: srv, threadID: created.Thread.ID}
+}
+
+func githubOutcome(commit string) restjobs.ProviderOutcome {
+	return restjobs.ProviderOutcome{Provider: "github", Repository: "example/widget", Number: 21, URL: teammateLink, Branch: "factory/branch", Commit: commit, State: "open"}
+}
+
+func newGitHubMergeFixture(t *testing.T) *mergeFixture {
+	return newMergeFixture(t, githubOutcome("abc1234"), restjobs.StatusSucceeded)
+}
+
+// merge posts an approval as an API principal, or through the dashboard for
+// the dashboard operator ("ops") and dashboard submitters (dashboard=true).
+func (f *mergeFixture) merge(t *testing.T, principal restserver.Principal, dashboard bool) *httptest.ResponseRecorder {
+	t.Helper()
+	res := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/threads/"+f.threadID+"/merge", nil)
+	switch {
+	case dashboard && principal.Role == "operator":
+		f.handler.ServeAsDashboardOperator(res, req)
+	case dashboard:
+		f.handler.ServeAsDashboardSubmitter(res, req, principal)
+	default:
+		f.handler.serveHTTP(res, req, &principal)
+	}
+	if strings.Contains(res.Body.String(), mergeToken) {
+		t.Fatalf("response exposes the token: %s", res.Body.String())
+	}
+	return res
+}
+
+func (f *mergeFixture) mergeEntries(t *testing.T) []restjobs.ThreadEntry {
+	t.Helper()
+	comments, err := f.manager.ThreadComments(context.Background(), f.threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries []restjobs.ThreadEntry
+	for _, entry := range comments {
+		if strings.HasPrefix(entry.Body, "Merged pull request #21") {
+			entries = append(entries, entry)
+		}
+	}
+	return entries
+}
+
+func wantMergeError(t *testing.T, res *httptest.ResponseRecorder, status int, code string) {
+	t.Helper()
+	var body struct {
+		Error struct{ Code, Message string } `json:"error"`
+	}
+	if res.Code != status || json.Unmarshal(res.Body.Bytes(), &body) != nil || body.Error.Code != code || body.Error.Message == "" {
+		t.Fatalf("got %d %s, want %d %s", res.Code, res.Body.String(), status, code)
+	}
+}
+
+var (
+	alice   = restserver.Principal{ID: "alice", Role: "submitter"}
+	bob     = restserver.Principal{ID: "bob", Role: "submitter"}
+	mallory = restserver.Principal{ID: "mallory", Role: "submitter"}
+	ops     = restserver.Principal{ID: "ops", Role: "operator"}
+)
+
+func TestMergeThreadActors(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		principal restserver.Principal
+		dashboard bool
+		want      int
+	}{
+		{"submitter", alice, false, http.StatusOK},
+		{"dashboard submitter", alice, true, http.StatusOK},
+		{"owner", bob, false, http.StatusOK},
+		{"dashboard owner", bob, true, http.StatusOK},
+		{"operator", ops, false, http.StatusOK},
+		{"dashboard operator", ops, true, http.StatusOK},
+		{"stranger", mallory, false, http.StatusNotFound},
+		{"dashboard stranger", mallory, true, http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newGitHubMergeFixture(t)
+			res := f.merge(t, tc.principal, tc.dashboard)
+			if res.Code != tc.want {
+				t.Fatalf("status=%d body=%s, want %d", res.Code, res.Body.String(), tc.want)
+			}
+			snapshot, err := f.manager.GetThread(f.threadID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == http.StatusNotFound {
+				wantMergeError(t, res, http.StatusNotFound, "not_found")
+				if f.github.puts.Load() != 0 || snapshot.Thread.CompletedAt != nil || len(f.mergeEntries(t)) != 0 {
+					t.Fatal("a stranger's approval merged or changed the Thread")
+				}
+				return
+			}
+			var body struct {
+				Thread        json.RawMessage `json:"thread"`
+				Merged        bool            `json:"merged"`
+				AlreadyMerged bool            `json:"already_merged"`
+			}
+			if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil || !body.Merged || body.AlreadyMerged || !strings.Contains(string(body.Thread), f.threadID) {
+				t.Fatalf("body=%s", res.Body.String())
+			}
+			// API operators read every Thread in full, as GET /v1/threads/{id} gives them.
+			if (tc.principal.ID == "bob" || tc.dashboard && tc.principal.ID == "ops") && strings.Contains(string(body.Thread), "ship it") {
+				t.Fatalf("non-submitter sees the private task: %s", body.Thread)
+			}
+			if snapshot.Thread.CompletedAt == nil || snapshot.Thread.CompletedBy != tc.principal.ID {
+				t.Fatalf("thread=%+v, want completed by %s", snapshot.Thread, tc.principal.ID)
+			}
+			entries := f.mergeEntries(t)
+			if len(entries) != 1 || entries[0].Author != tc.principal.ID || entries[0].Body != "Merged pull request #21 (squash)." {
+				t.Fatalf("entries=%+v, want one squash entry by %s", entries, tc.principal.ID)
+			}
+			if f.github.shas[0] != "abc1234" {
+				t.Fatalf("merge sha=%q, want the Job's head", f.github.shas[0])
+			}
+		})
+	}
+}
+
+func TestMergeThreadAlreadyMergedIsIdempotent(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	if res := f.merge(t, alice, false); res.Code != http.StatusOK {
+		t.Fatalf("first: %d %s", res.Code, res.Body.String())
+	}
+	res := f.merge(t, bob, false)
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"merged":true,"already_merged":true`) {
+		t.Fatalf("second: %d %s", res.Code, res.Body.String())
+	}
+	if f.github.puts.Load() != 1 || len(f.mergeEntries(t)) != 1 {
+		t.Fatalf("puts=%d entries=%+v, want one merge and one entry", f.github.puts.Load(), f.mergeEntries(t))
+	}
+	snapshot, _ := f.manager.GetThread(f.threadID)
+	if snapshot.Thread.CompletedBy != "alice" {
+		t.Fatalf("completed by %q, want the first approver kept", snapshot.Thread.CompletedBy)
+	}
+}
+
+func TestMergeThreadMergedElsewhereRecordsOnce(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.github.merged = true
+	for range 2 {
+		res := f.merge(t, alice, false)
+		if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"already_merged":true`) {
+			t.Fatalf("%d %s", res.Code, res.Body.String())
+		}
+	}
+	entries := f.mergeEntries(t)
+	if f.github.puts.Load() != 0 || len(entries) != 1 || entries[0].Body != "Merged pull request #21." {
+		t.Fatalf("puts=%d entries=%+v", f.github.puts.Load(), entries)
+	}
+}
+
+func TestMergeThreadRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		status  int
+		message string
+		want    int
+		code    string
+	}{
+		{405, "Required status check \"ci\" is expected.", 409, "checks_pending"},
+		{405, "Required status check \"ci\" is failing.", 409, "checks_failed"},
+		{405, "At least 1 approving review is required by reviewers with write access.", 409, "review_required"},
+		{405, "Pull Request has a merge conflict", 409, "conflicts"},
+		{409, "Head branch was modified. Review and try the merge again.", 409, "branch_changed"},
+		{409, "Merge conflict", 409, "conflicts"},
+		{403, "Resource not accessible by integration " + mergeToken, 422, "not_permitted"},
+		{422, "Something else", 422, "not_permitted"},
+		{503, "down", 503, "provider_unavailable"},
+	} {
+		t.Run(tc.code+" "+tc.message, func(t *testing.T) {
+			f := newGitHubMergeFixture(t)
+			f.github.refuse, f.github.message = tc.status, tc.message
+			res := f.merge(t, alice, false)
+			wantMergeError(t, res, tc.want, tc.code)
+			if strings.Contains(res.Body.String(), tc.message) {
+				t.Fatalf("response echoes GitHub's text: %s", res.Body.String())
+			}
+			snapshot, _ := f.manager.GetThread(f.threadID)
+			if snapshot.Thread.CompletedAt != nil || len(f.mergeEntries(t)) != 0 {
+				t.Fatal("a refused merge completed the Thread or added an entry")
+			}
+		})
+	}
+}
+
+func TestMergeThreadBehindAndClosed(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/repos/example/widget/pulls/21/reviews":
+			fmt.Fprint(w, `[]`)
+		case r.URL.Path == "/repos/example/widget/pulls/21" && r.Method == http.MethodGet:
+			fmt.Fprint(w, `{"state":"open","merged":false,"mergeable_state":"behind"}`)
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			fmt.Fprint(w, `{"message":"Base branch was modified."}`)
+		}
+	}))
+	defer srv.Close()
+	f.handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(srv.URL, mergeToken, srv.Client(), nil)
+	wantMergeError(t, f.merge(t, alice, false), http.StatusConflict, "behind")
+
+	closed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"state":"closed","merged":false}`)
+	}))
+	defer closed.Close()
+	f.handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(closed.URL, mergeToken, closed.Client(), nil)
+	wantMergeError(t, f.merge(t, alice, false), http.StatusConflict, "pr_closed")
+}
+
+func TestMergeThreadChangesRequested(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.github.review = "CHANGES_REQUESTED"
+	wantMergeError(t, f.merge(t, bob, false), http.StatusConflict, "changes_requested")
+	if f.github.puts.Load() != 0 {
+		t.Fatal("merged despite a request for changes")
+	}
+}
+
+func TestMergeThreadNotAvailable(t *testing.T) {
+	t.Run("gitlab", func(t *testing.T) {
+		f := newMergeFixture(t, restjobs.ProviderOutcome{Provider: "gitlab", Repository: "group/widget", Number: 7, URL: "https://gitlab.example.com/group/widget/-/merge_requests/7", Branch: "factory/branch", Commit: "abc1234", State: "open"}, restjobs.StatusSucceeded)
+		wantMergeError(t, f.merge(t, alice, false), http.StatusUnprocessableEntity, "not_available")
+	})
+	t.Run("no publisher", func(t *testing.T) {
+		f := newGitHubMergeFixture(t)
+		f.handler.config.GitHubReviewer = nil
+		wantMergeError(t, f.merge(t, alice, false), http.StatusUnprocessableEntity, "not_available")
+	})
+	t.Run("failed job", func(t *testing.T) {
+		f := newMergeFixture(t, githubOutcome("abc1234"), restjobs.StatusFailed)
+		wantMergeError(t, f.merge(t, alice, false), http.StatusUnprocessableEntity, "not_available")
+		if f.github.puts.Load() != 0 {
+			t.Fatal("merged a failed Job's pull request")
+		}
+	})
+}
+
+func TestMergeThreadRetriesWhenGitHubDropsTheAnswer(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.github.dropFirst = true
+	res := f.merge(t, alice, false)
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"already_merged":true`) {
+		t.Fatalf("%d %s", res.Code, res.Body.String())
+	}
+	if f.github.puts.Load() != 1 || len(f.mergeEntries(t)) != 1 {
+		t.Fatalf("puts=%d entries=%d, want one merge and one entry", f.github.puts.Load(), len(f.mergeEntries(t)))
+	}
+}
+
+func TestMergeThreadSkipsAnInvalidHead(t *testing.T) {
+	f := newMergeFixture(t, githubOutcome("abc123"), restjobs.StatusSucceeded)
+	if res := f.merge(t, alice, false); res.Code != http.StatusOK {
+		t.Fatalf("%d %s", res.Code, res.Body.String())
+	}
+	if f.github.shas[0] != "" {
+		t.Fatalf("merge sha=%q, want none for a malformed head", f.github.shas[0])
+	}
+}
+
+func TestMergeThreadOneAtATime(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	reached, hold := make(chan struct{}), make(chan struct{})
+	f.github.reached, f.github.hold = reached, hold
+	first := make(chan *httptest.ResponseRecorder)
+	go func() { first <- f.merge(t, alice, false) }()
+	<-reached
+	wantMergeError(t, f.merge(t, bob, false), http.StatusConflict, "merge_in_progress")
+	close(hold)
+	if res := <-first; res.Code != http.StatusOK {
+		t.Fatalf("first: %d %s", res.Code, res.Body.String())
+	}
+	if res := f.merge(t, bob, false); res.Code != http.StatusOK {
+		t.Fatalf("after release: %d %s", res.Code, res.Body.String())
+	}
+}
+
+func TestMergeThreadRejectsBodyAndOtherMethods(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	res := httptest.NewRecorder()
+	f.handler.serveHTTP(res, httptest.NewRequest(http.MethodPost, "/v1/threads/"+f.threadID+"/merge", strings.NewReader(`{"repository":"evil/repo"}`)), &alice)
+	wantMergeError(t, res, http.StatusBadRequest, "invalid_request")
+	res = httptest.NewRecorder()
+	f.handler.serveHTTP(res, httptest.NewRequest(http.MethodGet, "/v1/threads/"+f.threadID+"/merge", nil), &ops)
+	if res.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET status=%d", res.Code)
+	}
+	if f.github.puts.Load() != 0 {
+		t.Fatal("merged on a rejected request")
+	}
+}
+
+func TestDashboardThreadCanMerge(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	path := "/v1/threads/" + f.threadID
+	view := func(want bool) {
+		t.Helper()
+		res := teammateGet(t, f.handler, path, alice)
+		if res.Code != http.StatusOK || strings.Contains(res.Body.String(), `"can_merge":true`) != want {
+			t.Fatalf("can_merge want %t: %d %s", want, res.Code, res.Body.String())
+		}
+	}
+	view(true)
+	if res := teammateGet(t, f.handler, path, mallory); strings.Contains(res.Body.String(), "can_merge") {
+		t.Fatalf("a teammate sees can_merge: %s", res.Body.String())
+	}
+	// A fresh publisher drops the cached review.
+	f.handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(f.server.URL, mergeToken, f.server.Client(), nil)
+	f.github.mu.Lock()
+	f.github.review = "CHANGES_REQUESTED"
+	f.github.mu.Unlock()
+	view(false)
+	f.handler.config.GitHubReviewer = nil
+	view(false)
+}

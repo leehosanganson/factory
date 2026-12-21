@@ -36,14 +36,25 @@ type MergeResult struct {
 
 var headSHAPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
 
+// MergeReady reports whether Merge has a client, a token and a valid API URL
+// to work with. It makes no GitHub call.
+func (g *GitHubPublisher) MergeReady() bool {
+	return g != nil && g.client != nil && g.token != "" && validateProviderURL(g.apiURL) == nil
+}
+
+// ValidHeadSHA reports whether sha has the shape Merge accepts as an expected head.
+func ValidHeadSHA(sha string) bool {
+	return headSHAPattern.MatchString(sha)
+}
+
 // Merge merges one pull request, squash first, falling back once to a method
 // the repository allows. A non-empty expectedHeadSHA makes GitHub refuse the
 // merge when the head moved. It never deletes branches or bypasses protection.
 func (g *GitHubPublisher) Merge(ctx context.Context, repository string, number int, expectedHeadSHA string) (MergeResult, error) {
-	if ctx == nil || g == nil || g.client == nil || g.token == "" || validateProviderURL(g.apiURL) != nil {
+	if ctx == nil || !g.MergeReady() {
 		return MergeResult{}, errors.New("GitHub provider is not configured")
 	}
-	if !ValidRepository(repository) || number < 1 || expectedHeadSHA != "" && !headSHAPattern.MatchString(expectedHeadSHA) {
+	if !ValidRepository(repository) || number < 1 || expectedHeadSHA != "" && !ValidHeadSHA(expectedHeadSHA) {
 		return MergeResult{}, errors.New("invalid GitHub merge request")
 	}
 	endpoint := g.pullEndpoint(repository, number)

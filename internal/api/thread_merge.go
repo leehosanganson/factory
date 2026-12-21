@@ -1,0 +1,210 @@
+package restapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/provider"
+	"github.com/leehosanganson/factory/internal/server"
+)
+
+// mergeTimeout bounds one Approve, including the review read and one retry.
+const mergeTimeout = 15 * time.Second
+
+type mergeThreadResponse struct {
+	Thread        any  `json:"thread"`
+	Merged        bool `json:"merged"`
+	AlreadyMerged bool `json:"already_merged"`
+}
+
+// mergeRefusal is the plain answer for one reason GitHub did not merge.
+type mergeRefusal struct {
+	err     error
+	status  int
+	code    string
+	message string
+}
+
+var mergeRefusals = []mergeRefusal{
+	{restprovider.ErrMergeChecksPending, http.StatusConflict, "checks_pending", "Checks are still running. Try again in a minute."},
+	{restprovider.ErrMergeChecksFailed, http.StatusConflict, "checks_failed", "Checks failed on GitHub. Send it back for changes."},
+	{restprovider.ErrMergeReviewRequired, http.StatusConflict, "review_required", "GitHub needs an approving review before this can merge."},
+	{restprovider.ErrMergeConflict, http.StatusConflict, "conflicts", "This change conflicts with newer work. Send it back to fix the conflicts."},
+	{restprovider.ErrMergeBehind, http.StatusConflict, "behind", "This change is behind the main branch. Update it on GitHub, then try again."},
+	{restprovider.ErrMergeHeadChanged, http.StatusConflict, "branch_changed", "This change was updated after Factory finished it. Look at it again, then approve."},
+	{restprovider.ErrMergeNotPermitted, http.StatusUnprocessableEntity, "not_permitted", "Factory's GitHub access may not merge this pull request."},
+	{restprovider.ErrMergeClosed, http.StatusConflict, "pr_closed", "This pull request was closed on GitHub."},
+	{restprovider.ErrMergeRefused, http.StatusUnprocessableEntity, "not_permitted", "GitHub would not merge this pull request. Check its settings on GitHub."},
+}
+
+func writeMergeError(w http.ResponseWriter, err error) {
+	for _, refusal := range mergeRefusals {
+		if errors.Is(err, refusal.err) {
+			writeError(w, refusal.status, refusal.code, refusal.message)
+			return
+		}
+	}
+	writeError(w, http.StatusServiceUnavailable, "provider_unavailable", "GitHub is not responding. Try again in a minute.")
+}
+
+// mayApprove reports whether caller may approve, and so merge, a Thread's pull
+// request: its submitter, its owner, or an operator.
+func mayApprove(thread restjobs.Thread, caller restserver.Principal) bool {
+	return caller.ID != "" && (caller.ID == thread.Submitter || caller.ID == thread.Owner || caller.Role == "operator")
+}
+
+// markCanMerge sets can_merge on the latest Job's pull request after its review
+// was read. It makes no GitHub call of its own.
+func (h *Handler) markCanMerge(snapshot restjobs.ThreadSnapshot, caller restserver.Principal, pr *ownerPullRequest) {
+	if pr == nil || pr.Review == nil || len(snapshot.Jobs) == 0 || !mayApprove(snapshot.Thread, caller) {
+		return
+	}
+	state := pr.Review.State
+	pr.CanMerge = (state == "waiting" || state == "approved") && h.githubPublisherFor(snapshot.Jobs[len(snapshot.Jobs)-1]).MergeReady()
+}
+
+// beginMerge claims the Thread's single merge slot; the returned func releases it.
+func (h *Handler) beginMerge(threadID string) (func(), bool) {
+	h.mergeMu.Lock()
+	defer h.mergeMu.Unlock()
+	if _, busy := h.merging[threadID]; busy {
+		return nil, false
+	}
+	if h.merging == nil {
+		h.merging = make(map[string]struct{})
+	}
+	h.merging[threadID] = struct{}{}
+	return func() {
+		h.mergeMu.Lock()
+		defer h.mergeMu.Unlock()
+		delete(h.merging, threadID)
+	}, true
+}
+
+// mergeThread approves a request: it merges the pull request of the Thread's
+// latest succeeded Job on GitHub, completes the Thread and records the merge in
+// the Thread once. Repeating it after a merge converges without a second entry.
+func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
+	if !bodyless(r) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	store, ok := h.manager.(interface {
+		restjobs.ThreadStore
+		restjobs.EntryStore
+	})
+	if !ok {
+		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
+		return
+	}
+	snapshot, err := store.GetThread(threadID)
+	if err == nil && !mayApprove(snapshot.Thread, caller) {
+		err = restjobs.ErrNotFound
+	}
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	if len(snapshot.Jobs) == 0 {
+		writeError(w, http.StatusUnprocessableEntity, "not_available", "There is no pull request to approve yet.")
+		return
+	}
+	job := snapshot.Jobs[len(snapshot.Jobs)-1]
+	if job.Status != restjobs.StatusSucceeded || job.Provider == nil || job.Provider.Number < 1 {
+		writeError(w, http.StatusUnprocessableEntity, "not_available", "There is no pull request to approve yet.")
+		return
+	}
+	publisher := h.githubPublisherFor(job)
+	if !publisher.MergeReady() {
+		writeError(w, http.StatusUnprocessableEntity, "not_available", "Approve is not available for this project. Merge the change where it is hosted.")
+		return
+	}
+	release, ok := h.beginMerge(threadID)
+	if !ok {
+		writeError(w, http.StatusConflict, "merge_in_progress", "This request is already being approved.")
+		return
+	}
+	defer release()
+
+	ctx, cancel := context.WithTimeout(r.Context(), mergeTimeout)
+	defer cancel()
+	repository, number := job.Provider.Repository, job.Provider.Number
+	review := publisher.Review(ctx, repository, number)
+	if review == nil {
+		writeMergeError(w, restprovider.ErrMergeUnavailable)
+		return
+	}
+	if review.State == "changes_requested" {
+		writeError(w, http.StatusConflict, "changes_requested", "A reviewer asked for changes. Send it back before approving.")
+		return
+	}
+	head := ""
+	if restprovider.ValidHeadSHA(job.Provider.Commit) {
+		head = job.Provider.Commit
+	}
+	result, err := publisher.Merge(ctx, repository, number, head)
+	if errors.Is(err, restprovider.ErrMergeUnavailable) {
+		// The first call may have merged before GitHub failed to answer; a
+		// second call then reports AlreadyMerged.
+		result, err = publisher.Merge(ctx, repository, number, head)
+	}
+	if err != nil {
+		writeMergeError(w, err)
+		return
+	}
+
+	completed, err := store.CompleteMergedThreadAs(threadID, caller.ID, caller.Role == "operator")
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	if err := h.recordMerge(r.Context(), store, threadID, caller.ID, number, result); err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, mergeThreadResponse{Thread: h.mergedThreadView(r, completed, caller), Merged: true, AlreadyMerged: result.AlreadyMerged})
+}
+
+// recordMerge adds one Thread entry naming the merged pull request, unless one
+// is already there.
+func (h *Handler) recordMerge(ctx context.Context, store restjobs.EntryStore, threadID, actorID string, number int, result restprovider.MergeResult) error {
+	comments, err := store.ThreadComments(ctx, threadID)
+	if err != nil {
+		return err
+	}
+	for _, entry := range comments {
+		if isMergeEntry(entry.Body, number) {
+			return nil
+		}
+	}
+	body := mergeEntryPrefix(number) + "."
+	if result.Method != "" {
+		body = fmt.Sprintf("%s (%s).", mergeEntryPrefix(number), result.Method)
+	}
+	_, err = store.AddComment(ctx, restjobs.Comment{ThreadID: threadID, Author: actorID, Key: fmt.Sprintf("merge-pr-%d", number), Body: body})
+	return err
+}
+
+func mergeEntryPrefix(number int) string {
+	return fmt.Sprintf("Merged pull request #%d", number)
+}
+
+func isMergeEntry(body string, number int) bool {
+	rest, ok := strings.CutPrefix(body, mergeEntryPrefix(number))
+	return ok && (rest == "." || strings.HasPrefix(rest, " ("))
+}
+
+// mergedThreadView answers with the Thread in the shape POST /complete uses for
+// the same caller. A caller who did not submit the Thread gets the card
+// projection, never the submitter's private Job details.
+func (h *Handler) mergedThreadView(r *http.Request, snapshot restjobs.ThreadSnapshot, caller restserver.Principal) any {
+	if !isDashboardOperator(r) && !isDashboardSubmitter(r) && (caller.ID == snapshot.Thread.Submitter || caller.Role == "operator") {
+		return snapshot
+	}
+	return h.projectDashboardThread(snapshot, threadTitleFor(snapshot, caller.ID), caller.ID)
+}
