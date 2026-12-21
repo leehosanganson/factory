@@ -3,6 +3,7 @@ package restapi
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -113,6 +114,33 @@ func TestCommentNoticeWithholdsTeammateTitleAndBody(t *testing.T) {
 	detail := teammateGet(t, h, path, restserver.Principal{ID: "bob", Role: "submitter"})
 	if detail.Code != 200 || strings.Contains(detail.Body.String(), "secret request") {
 		t.Fatalf("unexpected detail: %s", detail.Body)
+	}
+}
+
+func TestCommentMentionsRespectVisibility(t *testing.T) {
+	h, manager := ticketHandler(t)
+	ticket, _, err := manager.CreateTicketAs("old", "alice", restjobs.Ticket{Repository: "retired", Task: "secret", Owner: "bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/v1/threads/" + ticket.Thread.ID
+	response := keyedRequest(h, "POST", path+"/comments", `{"body":"@aLiCe @Bob @OPS Lead @Codex @claude @Carol Chen @gone @unknown"}`, namedPrincipalToken("bob"), "note")
+	var got struct{ Entry restjobs.ThreadEntry }
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &got) != nil || got.Entry.JobID != "" || len(got.Entry.Mentions) != 4 {
+		t.Fatalf("comment: %s", response.Body)
+	}
+	page := keyedRequest(h, "GET", path+"/entries", "", namedPrincipalToken("bob"), "")
+	var timeline struct {
+		Choices []restjobs.Mention `json:"mention_choices"`
+	}
+	if json.Unmarshal(page.Body.Bytes(), &timeline) != nil || len(timeline.Choices) != 4 {
+		t.Fatalf("choices: %s", page.Body)
+	}
+	for i, id := range []string{"alice", "bob", "ops", "codex"} {
+		m := got.Entry.Mentions[i]
+		if m.ID != id || !slices.Contains(timeline.Choices, m) {
+			t.Fatalf("mentions %+v, choices %+v", got.Entry.Mentions, timeline.Choices)
+		}
 	}
 }
 

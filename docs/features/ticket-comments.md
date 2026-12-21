@@ -12,9 +12,15 @@ Use the box below the timeline. Press Ctrl+Enter or Command+Enter to send. The b
 
 The submitter, assigned owner and teammates with project access can read and comment. Assignment alone does not let another person start a Job with a comment. Teammates see the questions, answers, follow-ups and replies, plus the read-only pull request link, **What changed** and **How it was checked**. They do not see the original specification. Write comments and replies for this shared audience.
 
+## Mentions
+
+Type `@` in a comment to see people who can read the ticket and agents that are ready. Narrow the list by typing a name or ID. Tap a suggestion or use Up and Down, then Enter or Tab. Escape closes the list. The timeline shows a person or code icon beside each matched mention.
+
+Factory matches names and IDs without regard to case. It keeps the first ten distinct matches. Unknown names, ambiguous names and people without access stay plain text. Mentioning someone does not grant access. Mentioning an agent does not notify it, request a reply or start a Job. The usual **Answer** and **Send back** rules still apply.
+
 ## Comment notifications
 
-Factory notifies the ticket submitter and the assigned person, never the author. If one person fills both roles, they get one notice. This includes comments that start a Job. Retrying the same comment does not send a second notice.
+Factory notifies the ticket submitter, the assigned person and mentioned people, never the author. Each person gets one notice even if they fill several roles. This includes comments that start a Job. Retrying the same comment does not send a second notice.
 
 For each recipient, comments on the same ticket less than five minutes apart share one Inbox row. Each new comment increases the count and moves the row to the top as unread. Open it to review the ticket with your current access. The Inbox uses the same title as the board when available, otherwise a date. [Browser push and phone alerts](rest-web-ui.md#notifications-on-your-phone) send one generic alert per group, without a title or comment text.
 
@@ -27,6 +33,8 @@ Each note includes the author's display name when available (otherwise their ID)
 **The agent will see this on its next run** marks a waiting note on a ticket with an agent. **Seen by the agent** means Factory included the note at claim time, not that the agent acted on it. Notebook Jobs skip this context and the ask instruction.
 
 ## API
+
+The first page of `GET /v1/threads/{id}/entries` includes `mention_choices` when suggestions are available. Each entry has a `mentions` array of saved matches, for example `[ {"kind":"person","id":"mira","name":"Mira Chen"} ]`. The `kind` is `person` or `agent`. The server resolves mentions from the comment body, not from client-supplied identities.
 
 For a comment, `job_id` identifies a Job the comment started. A separate `delivered_job_id` identifies the Job that received the note as context when `delivery` is `delivered`. Notes dropped by the limits have `delivery` set to `omitted` and no delivery Job ID.
 

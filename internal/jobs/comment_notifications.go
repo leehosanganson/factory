@@ -10,7 +10,8 @@ import (
 
 const NotificationComment = "comment"
 
-func commentRecipients(thread Thread, author string) []string {
+func commentRecipients(thread Thread, entry ThreadEntry) []string {
+	author := entry.Author
 	var recipients []string
 	if thread.Submitter != author {
 		recipients = append(recipients, thread.Submitter)
@@ -18,6 +19,11 @@ func commentRecipients(thread Thread, author string) []string {
 	// Owner is a person ID; a ticket's agent is a separate field.
 	if thread.Owner != "" && thread.Owner != author && thread.Owner != thread.Submitter {
 		recipients = append(recipients, thread.Owner)
+	}
+	for _, m := range entry.Mentions {
+		if m.Kind == "person" && m.ID != author && !slices.Contains(recipients, m.ID) {
+			recipients = append(recipients, m.ID)
+		}
 	}
 	return recipients
 }
@@ -37,7 +43,7 @@ func commentNotice(id string, now time.Time, prior ThreadNotification) ThreadNot
 }
 
 func (m *LocalManager) notifyCommentLocked(thread Thread, entry ThreadEntry) {
-	for _, owner := range commentRecipients(thread, entry.Author) {
+	for _, owner := range commentRecipients(thread, entry) {
 		var prior ThreadNotification
 		i := len(m.notifications) - 1
 		for ; i >= 0; i-- {
@@ -57,7 +63,7 @@ func (m *LocalManager) notifyCommentLocked(thread Thread, entry ThreadEntry) {
 
 // insertComment already holds the Thread's write lock for this transaction.
 func notifyCommentTx(ctx context.Context, tx *sql.Tx, thread Thread, entry ThreadEntry, postgres bool) error {
-	recipients := commentRecipients(thread, entry.Author)
+	recipients := commentRecipients(thread, entry)
 	if len(recipients) == 0 {
 		return nil
 	}

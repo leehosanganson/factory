@@ -48,6 +48,22 @@ func (l *commentLimiter) allow(id string) bool {
 	return true
 }
 
+func (h *Handler) mentionDirectory(repository string) restjobs.MentionDirectory {
+	var directory restjobs.MentionDirectory
+	shared := h.canReadProject(restserver.Principal{Role: "submitter"}, repository)
+	for _, p := range h.people() {
+		if p.Enabled && (p.Role == "submitter" || p.Role == "operator") {
+			directory = append(directory, restjobs.MentionCandidate{Mention: restjobs.Mention{Kind: "person", ID: p.ID, Name: p.label()}, RequiresMembership: p.Role != "operator" && !shared})
+		}
+	}
+	for _, a := range h.AgentChoices() {
+		if a.Ready {
+			directory = append(directory, restjobs.MentionCandidate{Mention: restjobs.Mention{Kind: "agent", ID: a.Name, Name: a.Label}})
+		}
+	}
+	return directory
+}
+
 func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resource string, caller restserver.Principal) {
 	method := http.MethodGet
 	if resource == "comments" {
@@ -92,7 +108,11 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 				entries[i].AuthorName = names[entries[i].Author]
 			}
 		}
-		writeTimeline(w, r, entries)
+		var choices []restjobs.Mention
+		if r.URL.Query().Get("after") == "" {
+			choices = h.mentionDirectory(repository).Visible(snapshot.Thread)
+		}
+		writeTimeline(w, r, entries, choices)
 		return
 	}
 	keys := r.Header.Values("Idempotency-Key")
@@ -112,6 +132,9 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		return
 	}
 	comment := restjobs.Comment{ThreadID: id, Author: caller.ID, Key: keys[0], Body: input.Body}
+	if strings.Contains(input.Body, "@") {
+		comment.Directory = h.mentionDirectory(repository)
+	}
 	if mine {
 		comment.Agent = h.inheritedAgent(store, id, caller)
 		comment.CanStart = h.executionReady() && h.repositoryAllowed(repository)
@@ -144,7 +167,7 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 			agent = ""
 		}
 		add := func(kind, body string, at time.Time) {
-			entry := restjobs.ThreadEntry{ID: job.ID + ":" + kind, Kind: kind, JobID: job.ID, Body: body, AuthorKind: "agent", Author: agent, CreatedAt: at, Delivery: "none", Mentions: []string{}}
+			entry := restjobs.ThreadEntry{ID: job.ID + ":" + kind, Kind: kind, JobID: job.ID, Body: body, AuthorKind: "agent", Author: agent, CreatedAt: at, Delivery: "none", Mentions: []restjobs.Mention{}}
 			if kind == "request" {
 				entry.AuthorKind = "person"
 				entry.Author = snapshot.Thread.Submitter
@@ -183,7 +206,7 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 	return entries
 }
 
-func writeTimeline(w http.ResponseWriter, r *http.Request, entries []restjobs.ThreadEntry) {
+func writeTimeline(w http.ResponseWriter, r *http.Request, entries []restjobs.ThreadEntry, choices []restjobs.Mention) {
 	invalid := func() { writeError(w, 400, "invalid_request", "Invalid timeline cursor or limit.") }
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
@@ -224,8 +247,9 @@ func writeTimeline(w http.ResponseWriter, r *http.Request, entries []restjobs.Th
 		next = entries[limit-1].ID
 	}
 	writeJSON(w, 200, struct {
-		Entries    []restjobs.ThreadEntry `json:"entries"`
-		HasMore    bool                   `json:"has_more"`
-		NextCursor string                 `json:"next_cursor"`
-	}{entries, more, next})
+		Entries        []restjobs.ThreadEntry `json:"entries"`
+		HasMore        bool                   `json:"has_more"`
+		NextCursor     string                 `json:"next_cursor"`
+		MentionChoices []restjobs.Mention     `json:"mention_choices,omitempty"`
+	}{entries, more, next, choices})
 }

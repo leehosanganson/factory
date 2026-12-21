@@ -3,7 +3,9 @@ package restjobs
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -18,7 +20,7 @@ type ThreadEntry struct {
 	Author         string    `json:"author"`
 	AuthorName     string    `json:"author_name,omitempty"`
 	Body           string    `json:"body"`
-	Mentions       []string  `json:"mentions"`
+	Mentions       []Mention `json:"mentions"`
 	JobID          string    `json:"job_id,omitempty"`
 	DeliveredJobID string    `json:"delivered_job_id,omitempty"`
 	Delivery       string    `json:"delivery"`
@@ -28,8 +30,9 @@ type ThreadEntry struct {
 type Comment struct {
 	ThreadID, Author, Key, Body string
 	// The controller supplies a validated inherited agent and checks project access.
-	Agent    string
-	CanStart bool
+	Agent     string
+	CanStart  bool
+	Directory MentionDirectory
 }
 
 type EntryStore interface {
@@ -66,7 +69,7 @@ func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request,
 	if err != nil {
 		return ThreadEntry{}, nil, err
 	}
-	entry := ThreadEntry{ID: id, Kind: "comment", AuthorKind: "person", Author: c.Author, Body: c.Body, Mentions: []string{}, Delivery: "none", CreatedAt: time.Now().UTC()}
+	entry := ThreadEntry{ID: id, Kind: "comment", AuthorKind: "person", Author: c.Author, Body: c.Body, Mentions: resolveMentions(c.Body, c.Directory.Visible(s.Thread)), Delivery: "none", CreatedAt: time.Now().UTC()}
 	if c.Author != s.Thread.Submitter || s.Thread.CompletedAt != nil || len(s.Jobs) == 0 && s.Thread.Agent == "" {
 		return entry, nil, nil
 	}
@@ -83,6 +86,11 @@ func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request,
 	return entry, &req, err
 }
 
+func (entry ThreadEntry) clone() ThreadEntry {
+	entry.Mentions = slices.Clone(entry.Mentions)
+	return entry
+}
+
 type memoryComment struct {
 	threadID, key string
 	entry         ThreadEntry
@@ -94,7 +102,7 @@ func (m *LocalManager) ThreadComments(ctx context.Context, id string) ([]ThreadE
 	var out []ThreadEntry
 	for _, record := range m.comments {
 		if record.threadID == id {
-			out = append(out, record.entry)
+			out = append(out, record.entry.clone())
 		}
 	}
 	return out, ctx.Err()
@@ -117,7 +125,7 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 	}
 	for _, record := range m.comments {
 		if record.threadID == c.ThreadID && record.entry.Author == c.Author && record.key == c.Key {
-			return c.replay(record.entry)
+			return c.replay(record.entry.clone())
 		}
 	}
 	snapshot := m.threadSnapshotLocked(thread)
@@ -135,17 +143,20 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 	if len(m.comments) >= m.config.MaxRecords {
 		m.comments = m.comments[1:]
 	}
-	m.comments = append(m.comments, memoryComment{c.ThreadID, c.Key, entry})
+	m.comments = append(m.comments, memoryComment{c.ThreadID, c.Key, entry.clone()})
 	m.notifyCommentLocked(snapshot.Thread, entry)
 	return entry, nil
 }
 
-const commentSelect = `SELECT id,author,body,COALESCE(job_id,''),COALESCE(delivered_job_id,''),CASE WHEN omitted_job_id IS NULL THEN delivery ELSE 'omitted' END,created_at FROM factory_thread_entries WHERE thread_id=$1`
+const commentSelect = `SELECT id,author,body,COALESCE(job_id,''),COALESCE(delivered_job_id,''),CASE WHEN omitted_job_id IS NULL THEN delivery ELSE 'omitted' END,created_at,mentions FROM factory_thread_entries WHERE thread_id=$1`
 
 func scanComment(row interface{ Scan(...any) error }) (ThreadEntry, error) {
-	entry := ThreadEntry{Kind: "comment", AuthorKind: "person", Mentions: []string{}}
-	var stamp string
-	if err := row.Scan(&entry.ID, &entry.Author, &entry.Body, &entry.JobID, &entry.DeliveredJobID, &entry.Delivery, &stamp); err != nil {
+	entry := ThreadEntry{Kind: "comment", AuthorKind: "person", Mentions: []Mention{}}
+	var stamp, mentions string
+	if err := row.Scan(&entry.ID, &entry.Author, &entry.Body, &entry.JobID, &entry.DeliveredJobID, &entry.Delivery, &stamp, &mentions); err != nil {
+		return ThreadEntry{}, err
+	}
+	if err := json.Unmarshal([]byte(mentions), &entry.Mentions); err != nil {
 		return ThreadEntry{}, err
 	}
 	var err error
@@ -230,7 +241,11 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 			return ThreadEntry{}, err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO factory_thread_entries(id,thread_id,kind,author_kind,author,body,job_id,delivery,created_at,idempotency_key) VALUES($1,$2,'comment','person',$3,$4,$5,$6,$7,$8)`, entry.ID, c.ThreadID, c.Author, c.Body, nullableText(entry.JobID), entry.Delivery, entry.CreatedAt.Format(time.RFC3339Nano), c.Key)
+	mentions, err := json.Marshal(entry.Mentions)
+	if err != nil {
+		return ThreadEntry{}, err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO factory_thread_entries(id,thread_id,kind,author_kind,author,body,job_id,delivery,created_at,idempotency_key,mentions) VALUES($1,$2,'comment','person',$3,$4,$5,$6,$7,$8,$9)`, entry.ID, c.ThreadID, c.Author, c.Body, nullableText(entry.JobID), entry.Delivery, entry.CreatedAt.Format(time.RFC3339Nano), c.Key, string(mentions))
 	if err != nil {
 		return ThreadEntry{}, err
 	}

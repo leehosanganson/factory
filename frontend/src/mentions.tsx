@@ -1,0 +1,100 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Icon } from './icons';
+import { useLayer } from './layer';
+
+export type Mention = { kind: 'person' | 'agent'; id: string; name: string };
+
+function MentionIcon({ kind }: Mention) {
+  return <><Icon name={kind === 'person' ? 'person' : 'code'} /><span className="visually-hidden">{kind === 'person' ? 'Person' : 'Agent'} </span></>;
+}
+
+// Only match the identities saved on this comment, never the current directory.
+export function mentionText(body: string, mentions?: Mention[]) {
+  if (!mentions?.length) return body;
+  const aliases = mentions.flatMap(item => [item.name, item.id].map(alias => ({ alias, item })))
+    .sort((a, b) => b.alias.length - a.alias.length);
+  const parts: ReactNode[] = [];
+  let end = 0;
+  for (const at of body.matchAll(/(?<![^\s([{"'])@/gu)) {
+    if (at.index < end) continue;
+    const rest = body.slice(at.index + 1);
+    const match = aliases.find(({ alias }) => rest.slice(0, alias.length).toLowerCase() === alias.toLowerCase() &&
+      !/^\.?[\p{L}\p{N}\p{M}_@-]/u.test(rest.slice(alias.length)));
+    if (!match) continue;
+    parts.push(body.slice(end, at.index));
+    end = at.index + 1 + match.alias.length;
+    parts.push(<span className="mention" key={at.index} title={match.item.name}><MentionIcon {...match.item} />@{match.item.name}</span>);
+  }
+  return [...parts, body.slice(end)];
+}
+
+type Props = { value: string; change: (value: string) => void; choices: Mention[]; answering: boolean; pending: boolean };
+
+export function CommentField({ value, change, choices, answering, pending }: Props) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const [caret, setCaret] = useState<number>();
+  // Place the caret in the same commit as the inserted mention, so fast typing cannot land before it.
+  const placeCaret = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (placeCaret.current === undefined || !input.current) return;
+    input.current.setSelectionRange(placeCaret.current, placeCaret.current);
+    placeCaret.current = undefined;
+  }, [value]);
+  const [index, setIndex] = useState(0);
+  const token = caret === undefined ? null : value.slice(0, caret).match(/(?<![^\s([{"'])@([^@\n]*)$/u);
+  const query = token?.[1].toLowerCase();
+  const matches = query === undefined ? [] : choices.filter(item =>
+    item.name.toLowerCase().startsWith(query) || item.id.toLowerCase().startsWith(query));
+  const open = matches.length > 0;
+  const active = index < matches.length ? index : 0;
+  const close = () => setCaret(undefined);
+  useLayer(list, open, { close, initialFocus: 'none', leaveFocus: () => true });
+  useEffect(() => {
+    list.current?.children[active]?.scrollIntoView({ block: 'nearest' });
+  }, [active, open]);
+
+  function pick(item: Mention) {
+    if (!token || !input.current) return;
+    const duplicate = choices.some(other => other !== item && other.name.toLowerCase() === item.name.toLowerCase());
+    const before = value.slice(0, token.index) + '@' + (duplicate ? item.id : item.name) + ' ';
+    change(before + value.slice(caret));
+    placeCaret.current = before.length;
+    close();
+    input.current.focus();
+  }
+
+  return <>
+    <textarea id="thread-comment" ref={input} placeholder={answering ? 'Answer the question' : 'Add a comment'}
+      rows={2} data-kept required value={value} readOnly={pending} aria-autocomplete="list"
+      aria-controls={open ? id : undefined} aria-activedescendant={open ? `${id}-${active}` : undefined}
+      onBlur={close} onClick={close} onChange={event => {
+        change(event.currentTarget.value);
+        setCaret(event.currentTarget.selectionStart);
+        setIndex(0);
+      }}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          close();
+          event.currentTarget.form?.requestSubmit();
+        } else if (open && !event.shiftKey) {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            setIndex((active + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length);
+          } else if (event.key === 'Enter' || event.key === 'Tab') {
+            event.preventDefault();
+            pick(matches[active]);
+          } else if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) close();
+        }
+      }} />
+    {open && <div className="mention-list" id={id} ref={list} role="listbox" aria-label="Mention">
+      {matches.map((item, i) => <div key={`${item.kind}:${item.id}`} id={`${id}-${i}`} role="option" aria-selected={i === active}
+        onMouseDown={event => event.preventDefault()} onClick={() => pick(item)}>
+        <MentionIcon {...item} />{item.name}<span className="muted">@{item.id}</span>
+      </div>)}
+    </div>}
+  </>;
+}
