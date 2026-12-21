@@ -1,4 +1,4 @@
-import { visitPage } from './navigation.js';
+import { visitNotifications } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Locator, Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -30,7 +30,7 @@ async function openNotifications(page: Page) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await visitPage(page, 'Notifications');
+  await visitNotifications(page);
   return posted;
 }
 

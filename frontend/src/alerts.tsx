@@ -333,7 +333,7 @@ function PhoneChoice({ s, operator }: { s: Phone; operator: boolean }) {
 
   // The code holds only the page address, never a token: the phone signs in on its own.
   return <>
-    <p>Scan this code with your phone's camera to open Factory. Sign in, open Notifications, then press <strong>Notify me when work finishes</strong>.</p>
+    <p>Scan this code with your phone's camera to open Factory. Sign in, open the Inbox and press its Notification settings button, then press <strong>Notify me when work finishes</strong>.</p>
     <QrCode text={address} label="QR code that opens Factory on your phone"/>
     <p>Or open this address on your phone:</p>
     <div className="notify-address"><code>{address}</code><IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy address'} onClick={copy} /></div>

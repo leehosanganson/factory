@@ -1,4 +1,4 @@
-import { visitPage } from './navigation.js';
+import { visitNotifications } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -18,7 +18,7 @@ async function signIn(page: Page) {
   // Let the initial alert preferences load before enabling notifications. Otherwise the new setting can fold the controls away.
   const preferences = page.waitForResponse('**/ui/api/v1/phone-alerts');
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await visitPage(page, 'Notifications');
+  await visitNotifications(page);
   await preferences;
 }
 

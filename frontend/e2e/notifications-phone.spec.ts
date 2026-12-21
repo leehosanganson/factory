@@ -1,4 +1,4 @@
-import { visitPage } from './navigation.js';
+import { visitNotifications } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page, TestInfo } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -33,7 +33,7 @@ async function openNotifications(page: Page, address: string, token: string) {
   await page.goto(address);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await visitPage(page, 'Notifications');
+  await visitNotifications(page);
 }
 
 // qrPath draws the cells of a QR code for text the same way the page does: the same encoder and error
@@ -111,7 +111,7 @@ test.describe('notifications on this computer (localhost)', () => {
     await page.goto(fixture.url);
     await page.getByLabel('Access token').fill(fixture.token);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await visitPage(page, 'Notifications');
+    await visitNotifications(page);
     const phoneCard = page.locator('section.notify-choice', { has: page.getByRole('heading', { name: 'On your phone' }) });
     const setupButton = page.getByRole('button', { name: 'Use a phone app instead' });
 
@@ -145,7 +145,7 @@ test.describe('notifications on this computer (localhost)', () => {
     await page.goto(fixture.url);
     await page.getByLabel('Access token').fill(fixture.token);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await visitPage(page, 'Notifications');
+    await visitNotifications(page);
 
     await page.getByRole('button', { name: 'Use a phone app instead' }).click();
     const form = page.getByRole('form', { name: 'Send alerts to your phone or chat' });
@@ -178,7 +178,7 @@ test.describe('notifications from a secure address that is not this computer', (
     const fixture = await runtime();
     await openNotifications(page, secureAddress(fixture), fixture.token);
     const phoneAddress = `${new URL(page.url()).origin}/ui/`;
-    await expect(page.getByText("Scan this code with your phone's camera to open Factory. Sign in, open Notifications, then press Notify me when work finishes.")).toBeVisible();
+    await expect(page.getByText("Scan this code with your phone's camera to open Factory. Sign in, open the Inbox and press its Notification settings button, then press Notify me when work finishes.")).toBeVisible();
     await expect(page.getByText(phoneAddress, { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy address' })).toBeVisible();
     await expect(page.getByText('This address only works on this computer.', { exact: false })).toHaveCount(0);
@@ -193,7 +193,7 @@ test.describe('notifications from a secure address that is not this computer', (
     const phoneAddress = `${origin}/ui/`;
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     const card = page.locator('section.notify-choice', { has: page.getByRole('heading', { name: 'On your phone' }) });
-    await expect(card.getByText("Scan this code with your phone's camera to open Factory. Sign in, open Notifications, then press Notify me when work finishes.", { exact: true })).toBeVisible();
+    await expect(card.getByText("Scan this code with your phone's camera to open Factory. Sign in, open the Inbox and press its Notification settings button, then press Notify me when work finishes.", { exact: true })).toBeVisible();
     const code = card.getByRole('img', { name: 'QR code that opens Factory on your phone' });
     await expect(code).toBeVisible();
 

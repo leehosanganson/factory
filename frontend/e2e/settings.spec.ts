@@ -25,7 +25,7 @@ async function openOverview(page: Page) {
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
   await expect(page.locator('#setup-checklist')).toHaveCount(0);
   await expect(page.locator('.settings-list span')).toHaveText([
-    'Ready · Anthropic / sonnet', 'Connected as octo-operator · 2 repositories', '2 active · 1 invite pending', '1 project · Automatic', 'On for 1 project',
+    'Ready · Anthropic / sonnet', 'Connected as octo-operator · 2 repositories', '2 active · 1 invite pending', '1 project · Automatic', 'On for 1 project', 'Browser and phone alerts',
   ]);
 }
 

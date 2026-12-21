@@ -16,8 +16,8 @@ for (const role of ['operator', 'submitter'] as const) {
     const sidebar = page.getByRole('complementary', { name: 'Workspace navigation' });
     const pages = sidebar.getByRole('navigation', { name: 'Pages' });
     await expect(pages.getByRole('link')).toHaveText(role === 'operator'
-      ? ['Requests', 'Inbox', 'Notebooks', 'Goals', 'This week', 'Tasks and schedules', 'Settings', 'Notifications']
-      : ['Requests', 'Inbox', 'Notebooks', 'Goals', 'This week', 'Notifications']);
+      ? ['Requests', 'Inbox', 'Notebooks', 'Goals', 'This week', 'Tasks and schedules', 'Settings']
+      : ['Requests', 'Inbox', 'Notebooks', 'Goals', 'This week']);
     await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
     await expect(pages.getByRole('link', { name: 'Requests' })).toHaveAttribute('aria-current', 'page');
     await pages.getByRole('link', { name: 'Goals' }).click();
@@ -33,12 +33,12 @@ test('the command menu filters and runs a page with the keyboard', async ({ page
   const menu = page.getByRole('dialog', { name: 'Command menu' });
   const search = menu.getByRole('combobox');
   await expect(search).toBeFocused();
-  await search.fill('not');
-  await expect(menu.getByRole('option')).toHaveText(['Notebooks', 'Notifications']);
+  await search.fill('ks');
+  await expect(menu.getByRole('option')).toHaveText(['Notebooks', 'Tasks and schedules']);
   await search.press('ArrowDown');
   await search.press('Enter');
   await expect(menu).toBeHidden();
-  await expect(page).toHaveURL(/#notifications$/);
+  await expect(page).toHaveURL(/#operations$/);
 });
 
 test('typing k and ? leaves text alone; the command chord and help key work', async ({ page }) => {
@@ -78,7 +78,7 @@ test('a password teammate has submitter pages and an Account link', async ({ pag
     await route.fulfill({ response, json: { ...await response.json(), password_login: true } });
   });
   await reopen(page);
-  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link')).toHaveText(['Requests', 'Inbox', 'Notebooks', 'Goals', 'This week', 'Notifications']);
+  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link')).toHaveText(['Requests', 'Inbox', 'Notebooks', 'Goals', 'This week']);
   await page.getByRole('button', { name: 'Your account' }).click();
   await expect(page.getByRole('link', { name: 'Account settings' })).toBeFocused();
   await expect(page.getByRole('link', { name: 'Account settings' })).toHaveAttribute('href', '#account');

@@ -1,4 +1,4 @@
-import { openBoardFilters, visitPage } from './navigation.js';
+import { openBoardFilters, visitNotifications } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
 import { chooseOption, openAccount, chooseProject } from './controls.js';
 import type { Locator, Page } from '@playwright/test';
@@ -853,7 +853,7 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await page.goto(url);
   await signIn(page, submitterToken);
   await expect(lane(page, 'Working').locator('[data-thread-id="alert-ticket"]')).toBeVisible();
-  await visitPage(page, 'Notifications');
+  await visitNotifications(page);
   await page.getByRole('button', { name: 'Notify me when work finishes' }).click();
   await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
 
@@ -870,7 +870,7 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await page.evaluate(() => (window as unknown as { clickAlert: () => void }).clickAlert());
   await expect(lane(page, 'Ready to review').locator('[data-thread-id="alert-ticket"]')).toHaveCount(1);
   await expect(page.locator('.thread-result h2[data-current-thread="alert-ticket"]')).toBeFocused();
-  await visitPage(page, 'Notifications');
+  await visitNotifications(page);
   await reopen(page);
   // Alerts that already work fold into one line; Change alerts opens the full choices.
   await expect(page.getByText('Alerts are on: this browser.', { exact: true })).toBeVisible();
@@ -891,7 +891,7 @@ test('a browser that blocks notifications is explained only after the owner asks
   });
   await page.goto(url);
   await signIn(page, submitterToken);
-  await visitPage(page, 'Notifications');
+  await visitNotifications(page);
   const blocked = page.getByText('This browser blocks notifications from Factory.');
   await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
   await expect(blocked).toHaveCount(0);

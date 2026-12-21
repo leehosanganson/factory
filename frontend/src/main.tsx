@@ -28,7 +28,7 @@ import { DraftSetup, setupBlockedReason } from './draft-setup';
 import { StartChoice, hasCodeProject, hasLinkedProject } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { TeammatesSettings } from './teammates-settings';
-import { SettingsOverview, settingsTitle, settingsSection } from './settings';
+import { SettingsOverview, settingsTitle, settingsSection, notificationSettings } from './settings';
 import { SetupSummary, setupNeeds } from './setup-checklist';
 import { SignInCode, TwoStepSettings } from './two-step';
 import { LinkedSignIns, ProviderButtons, signInOutcome, startProviderSignIn } from './sign-in-providers';
@@ -149,7 +149,7 @@ function mergeThreadReads(previous: ThreadRead[], incoming: ThreadRead[], mode: 
   return [...page.values(), ...previous.filter((row) => !page.has(row.thread.id))];
 }
 
-type Route = 'inbox' | 'workbench' | 'notifications' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook' | 'account';
+type Route = 'inbox' | 'workbench' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook' | 'account';
 
 function decodeRequestID(value: string) {
   try { return decodeURIComponent(value); } catch { return value; }
@@ -157,11 +157,10 @@ function decodeRequestID(value: string) {
 
 function routeFromHash(hash: string): Route {
   if (hash === '#inbox-title') return 'inbox';
-  if (hash === '#notifications' || hash === '#alerts') return 'notifications';
   if (hash === '#digest') return 'digest';
   if (hash === '#goals') return 'goals';
   if (hash.startsWith('#goal/')) return 'goal';
-  if (hash === '#settings' || hash.startsWith('#settings/') || hash === '#harness' || hash === '#setup' || hash === '#ai-model' || hash === '#add-project' || hash === '#github' || hash === '#teammates') return 'harness';
+  if (hash === '#settings' || hash.startsWith('#settings/') || hash === '#notifications' || hash === '#alerts' || hash === '#harness' || hash === '#setup' || hash === '#ai-model' || hash === '#add-project' || hash === '#github' || hash === '#teammates') return 'harness';
   if (hash === '#notebooks' || hash === '#notebooks/new') return 'notebooks';
   if (hash.startsWith('#notebook/')) return 'notebook';
   if (hash === '#operations') return 'operations';
@@ -1140,9 +1139,13 @@ function App() {
       </>
     );
 
-  const current: Route = session.role === 'submitter' && (route === 'operations' || route === 'harness') ? 'workbench' : route;
+  // A submitter has no settings except their own Notifications section.
+  const submitterBlocked = route === 'operations' || (route === 'harness' && settingsSection(hash) !== 'notifications');
+  const current: Route = session.role === 'submitter' && submitterBlocked ? 'workbench' : route;
   // A Goal page is listed under Goals in the navigation.
-  const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'notebooks' : current;
+  // A submitter opens Notifications from the Inbox and has no Settings link, so the Inbox stays marked as the current page.
+  const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'notebooks'
+    : current === 'harness' && session.role === 'submitter' ? 'inbox' : current;
   function refreshBoard() {
     void refreshThreads();
     if (thread) void inspectThread(thread.id);
@@ -1152,7 +1155,6 @@ function App() {
     : notebookFirst
     ? [['notebooks', 'Notebooks'], ['inbox', 'Inbox', 'inbox-title'], ['digest', 'This week'], ['workbench', 'Requests'], ['goals', 'Goals'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']]
     : [['workbench', 'Requests'], ['inbox', 'Inbox', 'inbox-title'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']];
-  pages.push(['notifications', 'Notifications']);
   // Every signed-in page shares one frame so navigation and styling stay consistent.
   const cr = changeRequest(session.provider);
   const folderNames = session.folder_projects ?? [];
@@ -1214,12 +1216,8 @@ function App() {
       )}
     </div>
   );
-  if (current === 'inbox') return frame(<Page id="inbox" title="Inbox">{inbox}</Page>);
-  if (current === 'notifications') return frame(
-    <Page id="notifications" className="notifications-page" label="Notifications" title="Notifications">
-      <NotificationChoices alerts={alerts} csrf={session.csrf ?? ''} operator={session.role === 'operator'} />
-    </Page>
-  );
+  const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
+  if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={notificationLink}>{inbox}</Page>);
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'account') return frame(<><TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></>, false);
   if (current === 'goals') return frame(<GoalsPage csrf={session.csrf || ''} repositories={session.repositories}/>);
@@ -1334,6 +1332,7 @@ function App() {
           <div className="section-heading">
             <h2 id="inbox-title">Inbox</h2>
             {unread > 0 && <span className="count-badge" aria-label={`${unread} unread`}>{unread}</span>}
+            {notificationLink}
           </div>
           {inbox}
         </section>
@@ -1346,8 +1345,13 @@ function App() {
     // Keep the target of a GitHub link above the other code forms as they finish loading.
     const githubFirst = hash === '#github' || hash.startsWith('#settings/code/');
     const csrf = session.csrf || '';
-    return frame(<Page id="settings" key={csrf} className="settings-page" title={section ? settingsTitle(section) : 'Settings'}
-      back={section && <IconLink className="settings-back" icon="back" label="Back to Settings" href="#settings" />}>
+    // A submitter reaches Notifications from the Inbox and has no other settings, so its back link returns there.
+    const back = session.role === 'submitter'
+      ? <IconLink className="settings-back" icon="back" label="Back to Inbox" href="#inbox-title" />
+      : <IconLink className="settings-back" icon="back" label="Back to Settings" href="#settings" />;
+    const notificationsSection = section === 'notifications';
+    return frame(<Page id="settings" key={csrf} className={'settings-page' + (notificationsSection ? ' notifications-page' : '')}
+      label={notificationsSection ? 'Notifications' : undefined} title={section ? settingsTitle(section) : 'Settings'} back={section && back}>
       {!section && <SettingsOverview session={session} source={projectSource} alertsOn={alerts.enabled} showSetup={hash === '#setup'} />}
       {section === 'ai-model' && <>
         <HarnessSettings csrf={csrf} onReady={refreshReadiness} />
@@ -1361,6 +1365,7 @@ function App() {
       </div>}
       {section === 'teammates' && <TeammatesSettings csrf={csrf} />}
       {(section === 'issues' || section === 'code') && <IssueIntakeSettings csrf={csrf} monitorOnly={section === 'code'} />}
+      {notificationsSection && <NotificationChoices alerts={alerts} csrf={csrf} operator={session.role === 'operator'} />}
       {section === 'checks' && <ProjectChecksSettings csrf={csrf} projects={session.repositories ?? []} folders={folderNames} />}
     </Page>);
   }

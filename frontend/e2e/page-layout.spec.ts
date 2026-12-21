@@ -45,7 +45,7 @@ const mainPages = [
   ['Goals', '#goals', 'Goals'],
   ['Goal page', '#goal/goal_launch', 'Launch the spring menu'],
   ['This week', '#digest', /This week|\d/],
-  ['Notifications', '#notifications', 'Notifications'],
+  ['Notifications', '#settings/notifications', 'Notifications'],
   ['History', '#notebook/house-plan/plan.md/history', 'History'],
   ['Settings', '#settings', 'Settings'],
   ['Settings section', '#settings/ai-model', 'AI model'],
