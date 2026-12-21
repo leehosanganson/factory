@@ -734,6 +734,10 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .start-again { grid-column: 1 / -1; margin: 8px 0 0; }
 .start-again button { min-height: 44px; }
 .start-again .error { margin: 8px 0 0; }
+/* Approve is the request's primary action: the shared indigo button, with the refusal in plain words below the row. */
+.decision-actions .approve-button { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
+.workbench main .decision-actions .approve-button[aria-disabled="true"] { cursor: wait; }
+.decision-block > .approve-error { color: var(--bad); }
 .check-next { margin-top: 8px; color: var(--ink); }
 .harness-ready { color: var(--ok); font-weight: 500; }
 
@@ -1953,6 +1957,7 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
   .request-card:not([data-revealed="true"]):focus-within:not(:has(:focus-visible)) .card-tools { opacity: 0; pointer-events: none; }
   .request-card .card-tools { top: auto; bottom: var(--space-1); right: var(--space-1); }
   .decision-actions[data-finished="true"] { flex-wrap: nowrap; gap: var(--space-1); }
+  .workbench .decision-actions[data-finished="true"] > .approve-button { flex: 1; min-width: 0; width: auto; }
   .workbench .decision-actions[data-finished="true"] > a:not(.icon-action) { flex: 1; min-width: 0; width: auto; padding-inline: var(--space-2); font-size: .875rem; }
 }
 /* A stopped row's Restart is a small text button in the card's tools: it shows with them on a computer and always on a phone. */

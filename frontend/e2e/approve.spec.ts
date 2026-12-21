@@ -1,0 +1,279 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from './fixture.js';
+import type { Page, Route } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
+
+// Approve on the review sheet merges the request's pull request through POST /v1/threads/{id}/merge.
+// The thread listing, the request, its discussion and the merge are mocked so each answer is fixed;
+// the sign-in is the real runtime. No call reaches GitHub.
+const id = 'approve-request';
+const now = '2026-12-21T10:00:00Z';
+const prLink = 'https://github.com/example/site/pull/3';
+const changes = [{ path: 'footer.html', added: 1, deleted: 1 }];
+
+type Refusal = { status: number; code: string; message: string };
+type Mock = {
+  merges: number;
+  merged: boolean;
+  // refuse answers the next merges with a refusal instead of merging.
+  refuse?: Refusal;
+  // hold keeps the merge answer back until it resolves.
+  hold?: Promise<void>;
+};
+
+async function fixture(): Promise<Runtime> {
+  return JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
+}
+
+async function signIn(page: Page, token: string) {
+  const { url } = await fixture();
+  await page.goto(url);
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+}
+
+// mockRequest serves a finished request whose pull request is waiting for review. pullRequest overrides the
+// pull_request fields; readOnly serves it the way a teammate (or an owner who did not submit it) reads it.
+async function mockRequest(page: Page, pullRequest: object, options: { readOnly?: boolean; ownerMine?: boolean } = {}): Promise<Mock> {
+  const mock: Mock = { merges: 0, merged: false };
+  const thread = () => ({
+    id, title: 'Fix the footer', status: 'done', created_at: now, updated_at: now, project: 'site',
+    ...(options.readOnly ? { mine: false, owner: 'alice', owner_name: 'Alice', owner_mine: options.ownerMine === true } : { pull_request: { url: prLink, number: 3 } }),
+    ...(mock.merged ? { completed_at: now } : {}),
+  });
+  const job = () => ({
+    id: 'approve-job', status: 'succeeded', created_at: now, updated_at: now, changes,
+    ...(options.readOnly ? {} : { reply: 'Updated the footer links.', specification: { repository: 'site', task: 'Fix the footer links' } }),
+    pull_request: mock.merged
+      ? { url: prLink, number: 3, review: { state: 'merged', by: 'maya', at: now } }
+      : { url: prLink, number: 3, review: { state: 'waiting' }, ...pullRequest },
+  });
+  await page.route('**/ui/api/v1/threads?limit=50', (route: Route) => route.fulfill({ json: { threads: [thread()] } }));
+  await page.route(`**/ui/api/v1/threads/${id}`, (route: Route) => route.fulfill({ json: { thread: thread(), jobs: [job()], ...(options.readOnly ? { read_only: true } : {}) } }));
+  await page.route(`**/ui/api/v1/threads/${id}/entries**`, (route: Route) => route.fulfill({ json: {
+    entries: mock.merged ? [{ id: 'merge-entry', kind: 'comment', author: 'alice', author_name: 'Alice', author_kind: 'person', body: 'Merged pull request #3 (squash).', created_at: now }] : [],
+    has_more: false, next_cursor: '',
+  } }));
+  await page.route(`**/ui/api/v1/threads/${id}/merge`, async (route: Route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    mock.merges++;
+    await mock.hold;
+    if (mock.refuse) return route.fulfill({ status: mock.refuse.status, json: { error: { code: mock.refuse.code, message: mock.refuse.message } } });
+    mock.merged = true;
+    await route.fulfill({ json: { thread: thread(), merged: true, already_merged: false } });
+  });
+  return mock;
+}
+
+async function openRequest(page: Page) {
+  await page.evaluate((target) => { window.location.hash = target; }, `#request/${id}`);
+  await expect(page.locator('.thread-result h2')).toHaveText('Fix the footer');
+}
+
+const sheet = (page: Page) => page.locator('.thread-result');
+const approveButton = (page: Page) => sheet(page).getByRole('button', { name: /^(Approve|Merging…)$/ });
+
+test.describe('Approve on the review sheet', () => {
+  test('shows Approve only when the pull request can merge, with the GitHub link beside it', async ({ page }) => {
+    const { submitterToken } = await fixture();
+    await mockRequest(page, { can_merge: true });
+    await signIn(page, submitterToken);
+    await openRequest(page);
+    const approve = approveButton(page);
+    await expect(approve).toHaveText('Approve');
+    const link = sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review on GitHub (#3)' });
+    await expect(link).toHaveAttribute('href', prLink);
+    await expect(link).toHaveClass(/secondary/);
+    // Approve is the indigo primary action; Send back below is plain secondary while it shows.
+    const colours = await approve.evaluate((button) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--action)';
+      document.body.append(probe);
+      const action = getComputedStyle(probe).color;
+      probe.remove();
+      return { action, background: getComputedStyle(button).backgroundColor };
+    });
+    expect(colours.background).toBe(colours.action);
+    await sheet(page).getByLabel('Add a comment').fill('Please also fix the header.');
+    const sendBack = sheet(page).getByRole('button', { name: 'Send back' });
+    await expect(sendBack).toBeEnabled();
+    expect(await sendBack.evaluate((button) => getComputedStyle(button).backgroundColor)).not.toBe(colours.action);
+  });
+
+  for (const [name, pullRequest] of [['false', { can_merge: false }], ['missing', {}]] as const) {
+    test(`hides Approve when can_merge is ${name}, and keeps the link`, async ({ page }) => {
+      const { submitterToken } = await fixture();
+      await mockRequest(page, pullRequest);
+      await signIn(page, submitterToken);
+      await openRequest(page);
+      await expect(sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review on GitHub (#3)' })).toBeVisible();
+      await expect(approveButton(page)).toHaveCount(0);
+    });
+  }
+
+  test('never shows Approve to a teammate, even if can_merge were sent', async ({ page }) => {
+    const { submitterToken } = await fixture();
+    await mockRequest(page, { can_merge: true }, { readOnly: true });
+    await signIn(page, submitterToken);
+    await openRequest(page);
+    await expect(sheet(page).getByText('Read only.')).toBeVisible();
+    await expect(sheet(page).getByRole('link', { name: 'Open pull request #3' })).toBeVisible();
+    await expect(approveButton(page)).toHaveCount(0);
+  });
+
+  test('offers Approve to the owner of a request someone else submitted', async ({ page }) => {
+    const { submitterToken } = await fixture();
+    const mock = await mockRequest(page, { can_merge: true }, { readOnly: true, ownerMine: true });
+    await signIn(page, submitterToken);
+    await openRequest(page);
+    await expect(sheet(page).getByRole('link', { name: 'Open pull request #3' })).toBeVisible();
+    await approveButton(page).click();
+    await expect(sheet(page).getByText('Merged pull request #3 (squash).')).toBeVisible();
+    await expect(approveButton(page)).toHaveCount(0);
+    expect(mock.merges).toBe(1);
+  });
+
+  test('pressing Approve shows Merging…, then the merged request in Done', async ({ page }) => {
+    const { token } = await fixture();
+    let release = () => {};
+    const mock = await mockRequest(page, { can_merge: true });
+    mock.hold = new Promise<void>((resolve) => { release = resolve; });
+    await signIn(page, token);
+    await openRequest(page);
+    const approve = approveButton(page);
+    await approve.click();
+    await expect(approve).toHaveText('Merging…');
+    await expect(approve).toHaveAttribute('aria-disabled', 'true');
+    release();
+    await expect(page.locator('[data-announcer="polite"]')).toContainText('Approved. Pull request #3 merged.');
+    const decision = sheet(page).locator('.decision-block');
+    await expect(decision.locator('.outcome-sentence')).toContainText('Merged by @maya');
+    await expect(sheet(page).locator('.status-chip').first()).toHaveText(/Done/);
+    await expect(approveButton(page)).toHaveCount(0);
+    await expect(sheet(page).getByRole('list', { name: 'Discussion' }).getByText('Merged pull request #3 (squash).')).toBeVisible();
+    await expect(page.locator(`section[data-lane="done"] [data-thread-id="${id}"]`)).toHaveCount(1);
+    expect(mock.merges).toBe(1);
+  });
+
+  test('an operator approves a request someone else submitted, from its redacted job', async ({ page }) => {
+    const { token } = await fixture();
+    const mock: Mock = { merges: 0, merged: false };
+    const thread = () => ({ id, status: 'done', created_at: now, updated_at: now, ...(mock.merged ? { completed_at: now } : {}) });
+    // The operator's view of another person's request: no specification, reply or changes, only the pull request it may approve.
+    const job = () => ({
+      id: 'approve-job', status: 'succeeded', created_at: now, updated_at: now,
+      ...(mock.merged ? {} : { pull_request: { url: prLink, number: 3, review: { state: 'waiting' }, can_merge: true } }),
+    });
+    await page.route('**/ui/api/v1/threads?limit=50', (route: Route) => route.fulfill({ json: { threads: [thread()] } }));
+    await page.route(`**/ui/api/v1/threads/${id}`, (route: Route) => route.fulfill({ json: { thread: thread(), jobs: [job()] } }));
+    await page.route(`**/ui/api/v1/threads/${id}/entries**`, (route: Route) => route.fulfill({ json: {
+      entries: mock.merged ? [{ id: 'merge-entry', kind: 'comment', author: 'ops', author_name: 'Operator', author_kind: 'person', body: 'Merged pull request #3 (squash).', created_at: now }] : [],
+      has_more: false, next_cursor: '',
+    } }));
+    await page.route(`**/ui/api/v1/threads/${id}/merge`, async (route: Route) => {
+      mock.merges++;
+      mock.merged = true;
+      await route.fulfill({ json: { thread: thread(), merged: true, already_merged: false } });
+    });
+    await signIn(page, token);
+    await page.evaluate((target) => { window.location.hash = target; }, `#request/${id}`);
+    await expect(approveButton(page)).toHaveText('Approve');
+    await expect(sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review on GitHub (#3)' })).toHaveAttribute('href', prLink);
+    await approveButton(page).click();
+    await expect(sheet(page).getByRole('list', { name: 'Discussion' }).getByText('Merged pull request #3 (squash).')).toBeVisible();
+    await expect(approveButton(page)).toHaveCount(0);
+    expect(mock.merges).toBe(1);
+  });
+
+  test('a double press sends one request', async ({ page }) => {
+    const { submitterToken } = await fixture();
+    let release = () => {};
+    const mock = await mockRequest(page, { can_merge: true });
+    mock.hold = new Promise<void>((resolve) => { release = resolve; });
+    await signIn(page, submitterToken);
+    await openRequest(page);
+    const approve = approveButton(page);
+    await approve.dblclick();
+    await expect(approve).toHaveText('Merging…');
+    await approve.click({ force: true }); // aria-disabled keeps it focusable, so a press still lands and must do nothing.
+    await approve.press('Enter');
+    release();
+    await expect(sheet(page).getByText('Merged pull request #3 (squash).')).toBeVisible();
+    expect(mock.merges).toBe(1);
+  });
+
+  const refusals: [Refusal, boolean][] = [
+    [{ status: 409, code: 'checks_pending', message: 'Checks are still running. Try again in a minute.' }, true],
+    [{ status: 409, code: 'checks_failed', message: 'Checks failed on GitHub. Send it back for changes.' }, true],
+    [{ status: 409, code: 'review_required', message: 'GitHub needs an approving review before this can merge.' }, true],
+    [{ status: 409, code: 'conflicts', message: 'This change conflicts with newer work. Send it back to fix the conflicts.' }, true],
+    [{ status: 409, code: 'behind', message: 'This change is behind the main branch. Update it on GitHub, then try again.' }, true],
+    [{ status: 409, code: 'branch_changed', message: 'This change was updated after Factory finished it. Look at it again, then approve.' }, true],
+    [{ status: 422, code: 'not_permitted', message: "Factory's GitHub access may not merge this pull request." }, true],
+    [{ status: 409, code: 'merge_in_progress', message: 'This request is already being approved.' }, true],
+    [{ status: 503, code: 'provider_unavailable', message: 'GitHub is not responding. Try again in a minute.' }, true],
+    [{ status: 409, code: 'changes_requested', message: 'A reviewer asked for changes. Send it back before approving.' }, false],
+    [{ status: 409, code: 'pr_closed', message: 'This pull request was closed on GitHub.' }, false],
+    [{ status: 422, code: 'not_available', message: 'Approve is not available for this project. Merge the change where it is hosted.' }, false],
+  ];
+  for (const [refusal, retry] of refusals) {
+    test(`a refusal shows its words: ${refusal.code}`, async ({ page }) => {
+      const { submitterToken } = await fixture();
+      const mock = await mockRequest(page, { can_merge: true });
+      mock.refuse = refusal;
+      await signIn(page, submitterToken);
+      await openRequest(page);
+      await approveButton(page).click();
+      const error = sheet(page).locator('.decision-block [data-message="error"]');
+      await expect(error).toHaveText(refusal.message);
+      await expect(page.locator('[data-announcer="assertive"]')).toContainText(refusal.message);
+      // The words sit under the buttons, and the link to GitHub stays.
+      const row = (await sheet(page).locator('.decision-actions').boundingBox())!;
+      expect((await error.boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height);
+      await expect(sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review on GitHub (#3)' })).toBeVisible();
+      if (retry) {
+        await expect(approveButton(page)).toHaveText('Approve');
+        await expect(approveButton(page)).not.toHaveAttribute('aria-disabled');
+        mock.refuse = undefined;
+        await approveButton(page).click();
+        await expect(sheet(page).getByText('Merged pull request #3 (squash).')).toBeVisible();
+        expect(mock.merges).toBe(2);
+      } else {
+        await expect(approveButton(page)).toHaveCount(0);
+        expect(mock.merges).toBe(1);
+      }
+    });
+  }
+});
+
+test.describe('Approve on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`is tall enough to tap, works from the keyboard and passes axe (${colorScheme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
+      const { submitterToken } = await fixture();
+      const mock = await mockRequest(page, { can_merge: true });
+      mock.refuse = { status: 409, code: 'checks_pending', message: 'Checks are still running. Try again in a minute.' };
+      await signIn(page, submitterToken);
+      await openRequest(page);
+      const approve = approveButton(page);
+      await expect(approve).toBeVisible();
+      const box = (await approve.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      await approve.focus();
+      await page.keyboard.press('Enter');
+      await expect(sheet(page).locator('.decision-block [data-message="error"]')).toHaveText(mock.refuse.message);
+      await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+      const results = await new AxeBuilder({ page }).include('.thread-result').withTags(['wcag2a', 'wcag2aa']).analyze();
+      expect(results.violations).toEqual([]);
+      mock.refuse = undefined;
+      await approve.focus();
+      await page.keyboard.press('Space');
+      await expect(sheet(page).getByText('Merged pull request #3 (squash).')).toBeVisible();
+      expect(mock.merges).toBe(2);
+    });
+  }
+});
