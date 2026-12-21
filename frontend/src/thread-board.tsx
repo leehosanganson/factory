@@ -424,9 +424,10 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
       {!line && jump}
       <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
       <span className={filterWords ? 'filter-on' : 'filter-off'}>
-        <button type="button" className="secondary filter-button" aria-label={filterWords ? `Filter: ${filterWords}` : 'Filter'} {...filterToggle}>
+        <button type="button" className="secondary filter-button" aria-label={filterWords ? `Filter: ${filterWords}` : 'Filter'} title={filterWords ? `Filter: ${filterWords}` : undefined} {...filterToggle}>
           <Icon name="filter"/><span className="filter-label">{filterWords || 'Filter'}</span>
-          {filterWords && <span className="filter-count">{activeFilters.length}</span>}
+          {/* On a phone's tools line a single filter leaves out its count, so the words keep that room. */}
+          {filterWords && (!line || activeFilters.length > 1) && <span className="filter-count">{activeFilters.length}</span>}
           {phone && !filterWords && <Tooltip label="Filter" />}
         </button>
         {filterWords && <IconButton icon="close" label="Clear filters" onClick={clearFilters}/>}

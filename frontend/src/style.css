@@ -221,6 +221,9 @@ body:has(dialog[open], .request-peek, .thread-review, .review-screen, .selection
 :is(.page-actions, .board-tools) > .filter-on { flex: 0 1 auto; }
 .workbench .filter-on .filter-button { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 56px; max-width: 320px; overflow: hidden; white-space: nowrap; border: 0; background: transparent; color: var(--accent); box-shadow: none; }
 .filter-on .filter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The active filter is one surface: hovering its words shades the whole chip, not only the words' half. */
+.workbench .filter-on .filter-button:hover { background: transparent; }
+.filter-on:has(> .filter-button:hover) { background: var(--accent-tint-strong); }
 .workbench .filter-button[aria-expanded="true"] { background: var(--accent-tint); color: var(--accent); }
 @media (width < 941px) {
   /* A long title wraps to a second line rather than losing its end. */
@@ -369,7 +372,8 @@ button.secondary:disabled { box-shadow: none; }
 .workbench .ticket-lanes[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .workbench .ticket-failed .ticket-stack { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
 .workbench .all-clear { display: inline-flex; align-items: center; gap: var(--space-1); justify-self: start; margin: 0; padding: var(--space-1) var(--space-3); border-radius: 999px; background: var(--ok-tint); color: var(--ok); font-size: .875rem; font-weight: 500; }
-.workbench .hidden-needs-you { padding-block: 0; padding-right: 0; background: var(--warn-tint); color: var(--warn); }
+/* Like the Needs you jump: in light mode the stronger amber fill and an amber edge; dark mode keeps its soft fill. */
+.workbench .hidden-needs-you { padding-block: 0; padding-right: 0; background: light-dark(var(--waiting-tint), var(--warn-tint)); box-shadow: inset 0 0 0 1px light-dark(var(--waiting-line), transparent); color: var(--warn); }
 .workbench .hidden-needs-you button { min-height: 44px; margin-left: var(--space-1); padding: 0 var(--space-3); border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-size: .875rem; }
 .workbench .hidden-needs-you button:hover { background: var(--hover); }
 .workbench .ticket-rows { min-width: 0; border-top: 1px solid var(--line); }
@@ -445,7 +449,8 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .draft-ticket[draggable="true"] { cursor: grab; }
 .workbench .draft-ticket.is-dragging { opacity: .55; }
 /* A card is two lines: the title, then one meta row with the avatar, project, due date and time. The project gives way first,
-   but keeps a readable stub; when a due date or a status chip leaves no room, the date and time wrap to a second meta line. */
+   but keeps a readable stub; when a due date or a status chip leaves no room, the date and time wrap to a second meta line.
+   Between 941px and 1100px a card without either keeps a stub of about eight characters (see below). */
 .workbench .ticket-label { container-type: inline-size; display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: baseline; gap: 6px 8px; font-size: .875rem; color: var(--muted); }
 .workbench .ticket-state { padding: 3px 7px; border-radius: var(--radius); font-size: .875rem; background: var(--sunk); color: var(--ink-soft); font-weight: 500; }
 .workbench .ticket-context { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: .875rem; color: var(--muted); }
@@ -454,6 +459,14 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .ticket-project > span { overflow: hidden; text-overflow: ellipsis; }
 .workbench .ticket-project > svg { flex: none; }
 .workbench .ticket-label .ticket-due { flex: none; margin-left: auto; white-space: nowrap; }
+/* Between 941px and 1100px the four lanes leave a card little room. The time drops the word ago (2d) and the gaps
+   tighten, and on a card with no due date or status chip the project takes the room left, whole when it fits and never
+   cut below about eight characters; when even that does not fit, the project and time wrap as above. */
+@media (941px <= width <= 1100px) {
+  .workbench .ticket-label { column-gap: var(--space-1); }
+  .workbench .ticket-when .when-tail { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .workbench .ticket-label:not(:has(.ticket-due, .ticket-state)) .ticket-project { --stub: min(calc(4.75em + 20px), 100%); flex: 1 1 var(--stub); min-width: var(--stub); max-width: max-content; }
+}
 .workbench .ticket-label .ticket-due ~ .ticket-when { margin-left: 0; }
 .workbench .ticket-owner, .agent-byline, .ticket-agent { display: inline-flex; align-items: center; gap: 5px; }
 .agent-byline, .ticket-agent { min-width: 0; max-width: 100%; color: var(--accent); }
@@ -1922,8 +1935,10 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
   [data-live="true"] .agent-face, .request-context .agent-byline .agent-face { animation: live-agent 1.6s ease-in-out alternate infinite; }
 }
 @keyframes live-agent { to { outline-color: transparent; outline-offset: 4px; } }
-.workbench .answer-jump { display: flex; align-items: center; margin: 0; padding: 0 var(--space-3); gap: var(--space-1); min-height: 44px; border: 0; background: var(--warn-tint); color: var(--warn); white-space: nowrap; }
-.workbench .answer-jump:hover { background: var(--warn-tint); color: var(--ink); }
+/* In light mode the jump takes the stronger amber fill and an amber edge, so it reads as a chip on the pale page;
+   dark mode keeps its soft fill, which already stands out. */
+.workbench .answer-jump { --jump-fill: light-dark(var(--waiting-tint), var(--warn-tint)); display: flex; align-items: center; margin: 0; padding: 0 var(--space-3); gap: var(--space-1); min-height: 44px; border: 0; background: var(--jump-fill); box-shadow: inset 0 0 0 1px light-dark(var(--waiting-line), transparent); color: var(--warn); white-space: nowrap; }
+.workbench .answer-jump:hover { background: var(--jump-fill); color: var(--ink); }
 @media (width < 941px) { .workbench .answer-jump { min-width: 44px; padding-inline: var(--space-2); justify-content: center; } }
 /* A phone shows the short words Needs you before the count; a computer says the whole sentence after it. */
 .workbench .answer-jump .jump-short { display: none; }
