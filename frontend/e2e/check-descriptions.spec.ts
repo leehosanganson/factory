@@ -62,6 +62,59 @@ for (const scheme of ['light', 'dark'] as const) {
   });
 }
 
+// colourOf resolves a colour token in the page's current scheme, as computed rgb().
+const colourOf = (page: Page, token: string) => page.evaluate((name) => {
+  const probe = document.createElement('span');
+  probe.style.color = `var(${name})`;
+  document.querySelector('.thread-result')!.append(probe);
+  const colour = getComputedStyle(probe).color;
+  probe.remove();
+  return colour;
+}, token);
+
+// Done by names who did the run. It is plain text, not a link, so neither the words nor the agent's name use the link
+// colour; only the agent's face is tinted.
+for (const scheme of ['light', 'dark'] as const) {
+  test('Done by is plain text, not a link, in ' + scheme, async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const fixture = await runtime(testInfo);
+    await openRequest(page, fixture, fixture.submitterToken, { ...checkedJob([{ name: 'tests', outcome: 'passed' }]), agent: 'Codex' });
+    const byline = page.locator('.trust-line .agent-byline');
+    await expect(byline).toHaveText(/^Done by\s*CX\s*Codex$/);
+    await expect(byline.getByRole('link')).toHaveCount(0);
+    expect(await byline.evaluate((element) => element.closest('a'))).toBeNull();
+    const accent = await colourOf(page, '--accent');
+    await expect(byline).not.toHaveCSS('color', accent);
+    await expect(byline.locator('.agent-name')).not.toHaveCSS('color', accent);
+    await expect(byline.locator('.agent-face')).toBeVisible();
+  });
+
+  // The comment box's button (Send back or Comment) is disabled while the box is empty. Once there is text it is a filled, tinted button that stands out
+  // from the panel, not an outline that looks like the disabled one.
+  test('the comment button looks enabled once there is text, in ' + scheme, async ({ page }, testInfo) => {
+    // Buttons ease between colours; reduced motion reads the settled ones.
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+    const fixture = await runtime(testInfo);
+    await openRequest(page, fixture, fixture.submitterToken, checkedJob([{ name: 'tests', outcome: 'passed' }]));
+    const composer = page.getByRole('form', { name: 'Post to discussion' });
+    const send = composer.locator('button[type="submit"]');
+    await expect(send).toHaveText(/^(Send back|Comment)$/);
+    const look = () => send.evaluate((button) => {
+      const style = getComputedStyle(button);
+      return { background: style.backgroundColor, color: style.color, border: style.borderTopColor, panel: getComputedStyle(button.parentElement!).backgroundColor };
+    });
+    await expect(send).toBeDisabled();
+    const disabled = await look();
+    await composer.getByRole('textbox').fill('Use the old refund fixture.');
+    await expect(send).toBeEnabled();
+    const enabled = await look();
+    expect(enabled.background).not.toBe(enabled.panel);
+    expect(enabled.background).not.toBe(disabled.background);
+    expect(enabled.color).not.toBe(disabled.color);
+    expect(enabled.color).toBe(await colourOf(page, '--accent-strong'));
+  });
+}
+
 test('a failed check prevents a pass claim for a process run', async ({ page }, testInfo) => {
   const fixture = await runtime(testInfo);
   await openRequest(page, fixture, fixture.token, {

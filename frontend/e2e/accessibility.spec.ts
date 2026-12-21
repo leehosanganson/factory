@@ -502,6 +502,34 @@ for (const scheme of schemes) {
   });
 }
 
+// Muted text (card times, project names, Asked by, captions) meets WCAG AA (4.5:1) on every surface it sits on, and
+// stays lighter than body text so the hierarchy holds. Axe only measures what a page shows, so the tokens are checked here.
+for (const scheme of schemes) {
+  test(`muted text meets AA on panel, page and sunk surfaces in ${scheme} mode`, async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await pages[0].open(page, await runtimeFixture(testInfo));
+    const ratios = await page.evaluate(() => {
+      const rgb = (token: string) => {
+        const probe = document.createElement('span');
+        probe.style.color = `var(${token})`;
+        document.body.append(probe);
+        const channels = (getComputedStyle(probe).color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+        probe.remove();
+        return channels;
+      };
+      const luminance = (colour: number[]) => colour.map((value) => { const v = value / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const ratio = (a: string, b: string) => { const [x, y] = [luminance(rgb(a)), luminance(rgb(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+      return {
+        panel: ratio('--muted', '--panel'), paper: ratio('--muted', '--paper'), sunk: ratio('--muted', '--sunk'), hover: ratio('--muted', '--hover'),
+        softOnPanel: ratio('--ink-soft', '--panel'),
+      };
+    });
+    for (const surface of ['panel', 'paper', 'sunk', 'hover'] as const) expect(ratios[surface], `muted on ${surface}`).toBeGreaterThanOrEqual(4.5);
+    expect(ratios.softOnPanel - ratios.panel).toBeGreaterThanOrEqual(3);
+  });
+}
+
 // Axe skips disabled controls and placeholders, so these are measured directly from computed colours in dark mode:
 // a disabled button's edge against the page behind it (3:1, the non-text contrast level) and placeholder text
 // against its field (4.5:1).

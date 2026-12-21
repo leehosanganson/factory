@@ -26,6 +26,9 @@
 .ticket-discussion .agent-face { display: none; }
 .ticket-discussion .ticket-agent { border-radius: 6px; background: var(--accent-tint); padding: 2px 7px; }
 .comment-composer textarea { min-height: 44px; max-height: 28dvh; font-size: .875rem; line-height: 1.5; }
+/* An enabled Comment or Send back is tinted, so it reads as ready next to the box; while the box is empty it keeps the shared disabled look. */
+.workbench .comment-composer button.secondary:enabled { background: var(--accent-tint); color: var(--accent-strong); border-color: var(--accent); }
+.workbench .comment-composer button.secondary:enabled:hover { background: var(--accent-tint-strong); border-color: var(--accent-strong); }
 .comment-composer button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; font-size: .875rem; }
 .comment-composer .steer-option { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); min-height: 44px; font-size: .875rem; color: var(--ink-soft); cursor: pointer; }
 .comment-composer p { margin: 0; grid-column: 1 / -1; }
