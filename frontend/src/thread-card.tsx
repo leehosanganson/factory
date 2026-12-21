@@ -6,6 +6,7 @@ import { DueLine } from './thread-due-date';
 import { requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip } from './actions';
 import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
+import { faceInitials } from './face-initials';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
 // task is a ticket's own text; agent is the assigned agent's name, or '' when none is.
@@ -59,16 +60,6 @@ export function updatedAgo(date: Date) {
   if (minutes < 60) return minutes + 'm ago';
   if (minutes < 1440) return Math.floor(minutes / 60) + 'h ago';
   return Math.floor(minutes / 1440) + 'd ago';
-}
-
-// faceInitials gives every avatar two letters so faces tell apart: the first letters of the first two words (Claude Code is
-// CC, Mira Chen is MC), or for one word the first and last letters (Codex is CX). A word split by case counts as two (OpenCode is OC).
-export function faceInitials(name: string) {
-  const words = name.trim().split(/[\s_-]+|(?<=\p{Ll})(?=\p{Lu})/u).filter(Boolean);
-  const first = (word: string) => Array.from(word)[0] ?? '';
-  if (words.length > 1) return (first(words[0]) + first(words[1])).toUpperCase();
-  const letters = Array.from(words[0] ?? '');
-  return (letters.length > 1 ? letters[0] + letters[letters.length - 1] : letters.join('')).toUpperCase();
 }
 
 // Any agent is no one agent in particular, so its face is the assign icon rather than letters.
