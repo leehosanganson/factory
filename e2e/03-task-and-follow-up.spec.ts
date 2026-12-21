@@ -16,7 +16,8 @@ async function receivedAlerts(page: Page) {
 
 test("Notifications offers alerts in this browser", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("link", { name: "Notifications" }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.locator('.settings-list a[href="#settings/notifications"]').click();
   await expect(page.getByRole("button", { name: "Notify me when work finishes" })).toBeVisible();
   await shot(page, "15a-browser-notifications");
 });
@@ -25,7 +26,8 @@ test("phone alerts are saved and a test alert arrives", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("link", { name: "Notifications" }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.locator('.settings-list a[href="#settings/notifications"]').click();
   await page.getByRole("button", { name: "Use a phone app instead" }).click();
   // The setup steps, as a person sees them on a phone before saving a link.
   await shot(page, "15-phone-alerts");

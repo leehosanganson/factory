@@ -148,8 +148,8 @@ test('each step link scrolls to its own control', async ({ page }) => {
     await expect(target()).toBeInViewport();
   }
   await page.evaluate(() => { window.location.hash = '#setup'; });
-  await checklist(page).getByRole('link', { name: 'Go to Notifications', exact: true }).click();
-  await expect(page).toHaveURL(/#notifications$/);
+  await checklist(page).getByRole('link', { name: 'Go to Notification settings', exact: true }).click();
+  await expect(page).toHaveURL(/#settings\/notifications$/);
   await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
   await expect(page.locator('.notify')).toBeInViewport();
 });

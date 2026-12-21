@@ -396,6 +396,7 @@ test('secondary pages share one content width on desktop', async ({ page }, test
     ['Settings', 'section[aria-labelledby="harness-title"]'],
   ]) {
     if (name === 'Settings') await visitSettings(page, 'ai-model');
+    else if (name === 'Notifications') await visitSettings(page, 'notifications');
     else await visitPage(page, name);
     const content = page.locator(selector);
     await expect(content).toBeVisible();

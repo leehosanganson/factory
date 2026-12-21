@@ -12,6 +12,7 @@ const sections = {
   teammates: ['Teammates', 'assign'],
   checks: ['Project checks', 'checkCircle'],
   issues: ['Issue intake', 'inbox'],
+  notifications: ['Notifications', 'notifications'],
 } as const;
 type Section = keyof typeof sections;
 
@@ -20,8 +21,13 @@ export function settingsSection(hash: string): Section | undefined {
   if (hash === '#github' || hash === '#add-project') return 'code';
   if (/^#settings\/code\/(github-new-token|github-token|github-repository)$/.test(hash)) return 'code';
   if (hash === '#teammates') return 'teammates';
+  // Notifications was its own page before it became a Settings section, so its old addresses still open it.
+  if (hash === '#notifications' || hash === '#alerts') return 'notifications';
   return (Object.keys(sections) as Section[]).find(key => hash === `#settings/${key}`);
 }
+
+// notificationSettings is the address of the Notifications section. Each person sets their own notifications there.
+export const notificationSettings = '#settings/notifications';
 
 export const settingsTitle = (section: Section) => sections[section][0];
 
@@ -90,6 +96,7 @@ export function SettingsOverview({ session, source, alertsOn, showSetup }: Props
       {team.state !== 'hidden' && <Row section="teammates" tone={team.state === 'known' ? team.teammates ? 'ok' : 'idle' : team.state === 'failed' ? 'todo' : 'idle'} status={team.state === 'known' ? `${team.teammates} active · ${plural(team.invites, 'invite')} pending` : team.state === 'checking' ? 'Checking…' : 'Status unavailable'}/>}
       <Row section="checks" status={plural(repositories.length, 'project') + (choice ? ` · ${choice.title}` : '')}/>
       {intake && source && source.github !== 'unavailable' && <Row section="issues" tone={source.github !== 'connected' ? 'todo' : enabled ? 'ok' : 'idle'} status={source.github !== 'connected' ? 'Connect GitHub first' : enabled ? `On for ${plural(enabled, 'project')}` : 'Off'}/>}
+      <Row section="notifications" tone={alertsOn ? 'ok' : 'idle'} status={alertsOn ? 'On in this browser' : 'Browser and phone alerts'}/>
     </ul>
     {(showSetup || setupNeeds(ready, repositories).length > 0) && <SetupChecklist csrf={csrf} team={team} executionReady={ready} repositories={repositories} folders={folders} github={source?.github} alertsOn={alertsOn}/>}
   </>;

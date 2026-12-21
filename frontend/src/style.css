@@ -235,7 +235,7 @@ body:has(dialog[open], .request-peek, .thread-review, .review-screen, .selection
   .page-actions { gap: var(--space-1); margin-left: var(--space-2); }
   .workbench .filter-off .filter-button { width: 44px; min-width: 44px; padding: 0; justify-content: center; }
   /* A page's icon tools, such as Refresh, get the same soft edge and 44px target as Filter beside them. */
-  .workbench :is(.page-actions, .board-tools) > .icon-action { width: 44px; min-width: 44px; max-width: 44px; min-height: 44px; border: 1px solid var(--control-line); background: var(--panel); }
+  .workbench :is(.page-actions, .board-tools) > .icon-action, .workbench .threads-panel .section-heading > .icon-action { width: 44px; min-width: 44px; max-width: 44px; min-height: 44px; border: 1px solid var(--control-line); background: var(--panel); }
   .filter-off .filter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .answer-jump .jump-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
@@ -1060,9 +1060,13 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
   .github-settings .issue-intake-actions > button { width: 100%; }
   .github-settings #github-title { line-height: 1.2; }
 }
+/* The Inbox's Notification settings link sits at the right end of its heading row, after any unread count. */
+.threads-panel .section-heading > .icon-action { margin-left: auto; }
 /* Notifications on the Requests board: "On this device" and "On your phone" side by side. */
 .notify { display: grid; gap: var(--space-4); }
 .notify-choices { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); gap: var(--space-4); }
+/* On Settings › Notifications each card is only as tall as its own content. */
+.notifications-page .notify-choices { align-items: start; }
 .notify-fallback { margin-top: 10px; }
 .notify-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; color: var(--ink-soft); font-size: .875rem; }
 .notify-status p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
