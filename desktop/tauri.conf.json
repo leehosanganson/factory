@@ -13,10 +13,32 @@
   "plugins": { "deep-link": { "desktop": { "schemes": ["factory"] } } },
   "bundle": {
     "active": true,
-    "linux": { "deb": { "desktopTemplate": "factory.desktop" } },
     "targets": ["appimage", "deb", "app", "dmg"],
+    "createUpdaterArtifacts": false,
     "icon": ["icons/icon.png"],
+    "publisher": "Anson Lee",
+    "copyright": "Copyright (c) 2026 Anson Lee",
+    "license": "MIT",
+    "licenseFile": "../LICENSE",
+    "homepage": "https://github.com/leehosanganson/factory",
     "category": "Productivity",
-    "shortDescription": "Connect to a Factory server"
+    "shortDescription": "Connect to a Factory server",
+    "longDescription": "A thin desktop client for a team's Factory server. The server hosts the dashboard and runs the agents; the app keeps one signed-in session per server, shows tray alerts and opens factory:// links.",
+    "linux": {
+      "deb": {
+        "desktopTemplate": "factory.desktop",
+        "section": "net",
+        "priority": "optional"
+      },
+      "appimage": { "bundleMediaFramework": false }
+    },
+    "macOS": {
+      "signingIdentity": "-",
+      "dmg": {
+        "windowSize": { "width": 540, "height": 380 },
+        "appPosition": { "x": 140, "y": 180 },
+        "applicationFolderPosition": { "x": 400, "y": 180 }
+      }
+    }
   }
 }
