@@ -60,6 +60,16 @@ func (g *GitHubPublisher) Review(ctx context.Context, repository string, number 
 	return review
 }
 
+// ReviewFresh reads the review from GitHub, skipping any cached answer, for a
+// decision such as a merge that must not act on a stale review.
+func (g *GitHubPublisher) ReviewFresh(ctx context.Context, repository string, number int) *PullRequestReview {
+	if g == nil {
+		return nil
+	}
+	g.forgetReview(repository, number)
+	return g.Review(ctx, repository, number)
+}
+
 // pullEndpoint is the pull request URL, which is also the review cache key.
 func (g *GitHubPublisher) pullEndpoint(repository string, number int) string {
 	return fmt.Sprintf("%s/repos/%s/pulls/%d", g.apiURL, repository, number)

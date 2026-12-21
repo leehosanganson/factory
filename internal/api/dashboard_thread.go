@@ -171,6 +171,8 @@ type ownerPullRequest struct {
 	URL    string                          `json:"url"`
 	Number int                             `json:"number"`
 	Review *restprovider.PullRequestReview `json:"review,omitempty"`
+	// CanMerge is true when the viewer may approve, which merges the pull request.
+	CanMerge bool `json:"can_merge,omitempty"`
 }
 
 // Enrich only the latest owner result, never board rows, shared links or earlier attempts.
@@ -178,14 +180,23 @@ func (h *Handler) loadReview(ctx context.Context, job restjobs.Snapshot, pr *own
 	if pr == nil || job.Provider == nil || job.Provider.Provider != restjobs.ProviderGitHub {
 		return
 	}
-	repository := job.Provider.Repository
-	reviewer := h.config.GitHubReviewer
+	pr.Review = h.githubPublisherFor(job).Review(ctx, job.Provider.Repository, pr.Number)
+}
+
+// githubPublisherFor is the server-side GitHub client for a Job's pull request:
+// the configured publisher, or the connected project's. Reviews and merges use it,
+// so neither ever takes a repository or token from the client. It may be nil.
+func (h *Handler) githubPublisherFor(job restjobs.Snapshot) *restprovider.GitHubPublisher {
+	if job.Provider == nil || job.Provider.Provider != restjobs.ProviderGitHub {
+		return nil
+	}
+	publisher := h.config.GitHubReviewer
 	if h.github != nil {
 		if _, static := h.config.RepositoryAliases[job.Request.Repository]; !static {
-			reviewer = h.github.projectReviewer(job.Request.Repository, repository)
+			publisher = h.github.projectReviewer(job.Request.Repository, job.Provider.Repository)
 		}
 	}
-	pr.Review = reviewer.Review(ctx, repository, pr.Number)
+	return publisher
 }
 
 type ownerSpecification struct {

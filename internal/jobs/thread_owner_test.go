@@ -2,6 +2,7 @@ package restjobs
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -83,6 +84,43 @@ func runThreadOwnerStore(t *testing.T, store ThreadStore) {
 	fetched, err := store.GetThreadForPrincipal(id, "alice")
 	if err != nil || fetched.Thread.Owner != "" || fetched.Thread.Submitter != "alice" {
 		t.Fatalf("submitter view=(%+v,%v), want unassigned owner and submitter alice", fetched.Thread, err)
+	}
+	runMergedCompletion(t, store)
+}
+
+// runMergedCompletion checks who may close a Thread after its pull request merged:
+// the submitter, the current owner or an operator, and nobody else.
+func runMergedCompletion(t *testing.T, store ThreadStore) {
+	t.Helper()
+	for index, actor := range []struct {
+		id       string
+		operator bool
+	}{{"alice", false}, {"bob", false}, {"ops", true}} {
+		created, _, err := store.AdmitThreadAs(fmt.Sprintf("merged-%d", index), "alice", Request{Repository: "widget", Task: "merged work"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := created.Thread.ID
+		if _, err := store.AssignThreadOwnerAs(id, "alice", false, "bob"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.CompleteMergedThreadAs(id, "mallory", false); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("stranger merged completion error=%v, want ErrNotFound", err)
+		}
+		if _, err := store.CompleteThreadAs(id, "bob"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("owner plain completion error=%v, want ErrNotFound", err)
+		}
+		done, err := store.CompleteMergedThreadAs(id, actor.id, actor.operator)
+		if err != nil || done.Thread.CompletedAt == nil || done.Thread.CompletedBy != actor.id || done.Thread.Submitter != "alice" {
+			t.Fatalf("%s merged completion=(%+v,%v), want completed by %s", actor.id, done.Thread, err, actor.id)
+		}
+		again, err := store.CompleteMergedThreadAs(id, "alice", false)
+		if err != nil || again.Thread.CompletedBy != actor.id || !again.Thread.CompletedAt.Equal(*done.Thread.CompletedAt) {
+			t.Fatalf("repeat merged completion=(%+v,%v), want the first completion kept", again.Thread, err)
+		}
+	}
+	if _, err := store.CompleteMergedThreadAs("missing-thread", "ops", true); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing Thread error=%v, want ErrNotFound", err)
 	}
 }
 
