@@ -9,7 +9,7 @@
   color-scheme: light;
   --paper: light-dark(#fcfcfd, #0e0f11); --panel: light-dark(#fff, #16171a);
   --sunk: light-dark(#f4f4f6, #0a0a0c); --hover: light-dark(#ececef, #222328); --rail: var(--sunk);
-  --ink: light-dark(#1b1b1f, #ededf0); --ink-soft: light-dark(#3a3b42, #d1d1d7); --muted: light-dark(#5d5e66, #9b9ca4);
+  --ink: light-dark(#1b1b1f, #ededf0); --ink-soft: light-dark(#3a3b42, #d1d1d7); --muted: light-dark(#55565e, #a5a6ae);
   --line: light-dark(#e3e3e8, #24252a); --line-strong: light-dark(#80818b, #90919a);
   --accent: light-dark(#4b52c4, #9aa0ff); --accent-strong: light-dark(#3d43aa, #b8bcff); --on-accent: light-dark(#fff, #0e0f11);
   --action: light-dark(#4b52c4, #5a61d6); --action-strong: light-dark(#3d43aa, #4b52c4); --on-action: #fff;
@@ -622,6 +622,9 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .trust-line { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0; font-size: .875rem; color: var(--muted); }
 .trust-line > span { display: inline-flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
 .trust-line .checks-failed { color: var(--bad); }
+/* Done by names who did the run; it is plain text, not a link, so it keeps the line's quiet colour and only the agent's face is tinted. */
+.trust-line .agent-byline { color: inherit; }
+.trust-line .ticket-agent { color: var(--ink-soft); }
 .trust-line svg { width: 16px; height: 16px; flex: none; }
 .job-changes { grid-column: 1 / -1; min-width: 0; }
 .changed-files { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 2px; font-size: .875rem; }
@@ -1908,6 +1911,8 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
   .request-card:not(.is-selected):hover .card-tools { visibility: visible; }
   /* The tray floats over the card's top edge as a small bordered toolbar, so its icons never read as cut by that edge. */
   .request-card .card-tools { top: -12px; border: 1px solid var(--line); }
+  /* On a lane card the tray rises above the card's top edge and ends where the title starts (the card's 10px top padding), so the title stays readable. */
+  .ticket-lane .request-card .card-tools { top: auto; bottom: calc(100% - 10px); }
   /* While a card's Assignee list is open, the list is the only tool shown. */
   .request-card:has(.assignee-trigger[aria-expanded="true"]) .card-tools { visibility: hidden; }
   .workbench .card-tools .icon-action { width: 32px; min-width: 32px; min-height: 32px; }
