@@ -145,3 +145,22 @@ func TestCheckLocalPrerequisitesValidatesSignInClientSecretsWithoutLeakingPath(t
 		t.Fatalf("valid client secret preflight issues=%s", joined)
 	}
 }
+
+func TestCheckLocalPrerequisitesValidatesPostgresDSNFileWithoutLeaking(t *testing.T) {
+	root := t.TempDir()
+	dsnFile := filepath.Join(root, "postgres-dsn")
+	config := validConfig()
+	config.Persistence = PersistenceConfig{Backend: PersistenceBackendPostgres, DSNFile: dsnFile}
+	issues := CheckLocalPrerequisites(config)
+	joined := strings.Join(issues, "\n")
+	if !strings.Contains(joined, "persistence.dsn_file: unavailable or invalid") || strings.Contains(joined, root) {
+		t.Fatalf("missing dsn_file preflight issues=%v", issues)
+	}
+	if err := os.WriteFile(dsnFile, []byte("postgres://factory:dsn-file-secret@localhost/factory\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	issues = CheckLocalPrerequisites(config)
+	if strings.Contains(strings.Join(issues, "\n"), "persistence.dsn_file") {
+		t.Fatalf("valid dsn_file preflight issues=%v", issues)
+	}
+}

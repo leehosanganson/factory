@@ -372,6 +372,66 @@ func TestLoadConfigAcceptsPostgresPersistenceAndSanitizesDSNErrors(t *testing.T)
 	}
 }
 
+func TestLoadConfigReadsPostgresDSNFromPrivateFile(t *testing.T) {
+	const dsn = "postgres://factory:dsn-file-secret@db.example/factory?sslmode=require"
+	const base = `{"mode":"local_process","repositories":{"widget":"/srv/widget"},"harness":{"executable":"pi","args":["{system_prompt}","{task}"]},"api_key_file":"/run/key","persistence":`
+	dsnFile := filepath.Join(t.TempDir(), "postgres-dsn")
+	if err := os.WriteFile(dsnFile, []byte(dsn+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config, err := LoadConfig(writeConfig(t, base+`{"backend":"postgres","dsn_file":"`+dsnFile+`"}}`))
+	if err != nil {
+		t.Fatalf("LoadConfig() rejected persistence.dsn_file: %v", err)
+	}
+	if config.Persistence.DSN != dsn || config.Persistence.DSNFile != "" {
+		t.Fatalf("persistence = %+v, want the file's DSN without its trailing newline", config.Persistence)
+	}
+	if err := config.Validate(); err != nil {
+		t.Fatalf("loaded config no longer validates: %v", err)
+	}
+
+	missing := filepath.Join(t.TempDir(), "absent-dsn")
+	world := filepath.Join(t.TempDir(), "world-readable-dsn")
+	if err := os.WriteFile(world, []byte(dsn), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	invalid := filepath.Join(t.TempDir(), "invalid-dsn")
+	if err := os.WriteFile(invalid, []byte("mysql://user:dsn-file-secret@db/factory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, persistence, want string }{
+		{"both dsn and dsn_file", `{"backend":"postgres","dsn":"postgres://user:dsn-file-secret@localhost/factory","dsn_file":"` + dsnFile + `"}`, "set persistence.dsn or persistence.dsn_file, not both"},
+		{"sqlite backend", `{"backend":"sqlite","path":"/var/lib/factory/jobs.db","dsn_file":"` + dsnFile + `"}`, "persistence.dsn and persistence.dsn_file are only valid with postgres backend"},
+		{"memory backend", `{"backend":"memory","dsn_file":"` + dsnFile + `"}`, "persistence.dsn_file are only valid with their matching backend"},
+		{"relative path", `{"backend":"postgres","dsn_file":"postgres-dsn"}`, "persistence.dsn_file must be an absolute path"},
+		{"missing file", `{"backend":"postgres","dsn_file":"` + missing + `"}`, "persistence.dsn_file must be a private"},
+		{"group or world readable file", `{"backend":"postgres","dsn_file":"` + world + `"}`, "persistence.dsn_file must be a private"},
+		{"invalid DSN in file", `{"backend":"postgres","dsn_file":"` + invalid + `"}`, "persistence.dsn_file must be a PostgreSQL URL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := LoadConfig(writeConfig(t, base+tc.persistence+`}`))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("LoadConfig() error = %v, want %q", err, tc.want)
+			}
+			if strings.Contains(err.Error(), "dsn-file-secret") || strings.Contains(err.Error(), filepath.Dir(missing)) || strings.Contains(err.Error(), filepath.Dir(dsnFile)) {
+				t.Fatalf("error leaks the DSN or its path: %v", err)
+			}
+		})
+	}
+}
+
+func TestLoadWorkerConfigReadsPostgresDSNFile(t *testing.T) {
+	const dsn = "postgres://worker:dsn-file-secret@localhost/factory"
+	dsnFile := filepath.Join(t.TempDir(), "postgres-dsn")
+	if err := os.WriteFile(dsnFile, []byte(dsn), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config, err := LoadWorkerConfig(writeConfig(t, `{"mode":"local_process","repositories":{"widget":"/srv/widget"},"harness":{"executable":"pi","args":["{system_prompt}","{task}"]},"persistence":{"backend":"postgres","dsn_file":"`+dsnFile+`"},"worker_controller":{"base_url":"https://controller.example","client_cert_file":"/secret/worker.crt","client_key_file":"/secret/worker.key","server_ca_file":"/secret/controller-ca.crt"}}`))
+	if err != nil || config.Persistence.DSN != dsn {
+		t.Fatalf("LoadWorkerConfig() = (%+v, %v), want the file's DSN", config.Persistence, err)
+	}
+}
+
 func TestLoadConfigAcceptsGitHubProviderAndRejectsPartialProviderConfig(t *testing.T) {
 	valid := `{"mode":"local_process","repositories":{"widget":"/srv/widget"},"harness":{"executable":"pi","args":["{system_prompt}","{task}"]},"api_key_file":"/run/key","provider":{"backend":"github","token_file":"/run/secrets/provider","base_branch":"main","repositories":{"widget":"acme/widget"}}}`
 	path := writeConfig(t, valid)

@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 	"unicode"
 	"unicode/utf8"
 
@@ -66,26 +65,14 @@ func LoadAPIKey(path string) (APIKey, error) {
 	if path == "" {
 		return APIKey{}, fmt.Errorf("API key file path must not be empty")
 	}
-	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, info, err := OpenSecretFile(path)
+	if errors.Is(err, ErrUnsafeSecretFile) {
+		return APIKey{}, fmt.Errorf("API key file must be %s", secretFileRule)
+	}
 	if err != nil {
 		return APIKey{}, fmt.Errorf("open API key file: %w", err)
 	}
-	file := os.NewFile(uintptr(fd), path)
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return APIKey{}, fmt.Errorf("stat API key file: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return APIKey{}, fmt.Errorf("API key file must be a regular file")
-	}
-	if info.Mode().Perm()&^0o600 != 0 || info.Mode().Perm()&0o400 == 0 {
-		return APIKey{}, fmt.Errorf("API key file must be owner-readable and inaccessible to group and others")
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || stat.Uid != uint32(os.Geteuid()) {
-		return APIKey{}, fmt.Errorf("API key file must be owned by the effective user")
-	}
 	if info.Size() > apiKeyFileLimit {
 		return APIKey{}, fmt.Errorf("API key file exceeds %d bytes", apiKeyFileLimit)
 	}
@@ -116,20 +103,14 @@ func LoadProviderToken(path string) (ProviderToken, error) {
 	if path == "" {
 		return ProviderToken{}, fmt.Errorf("provider token file path must not be empty")
 	}
-	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, info, err := OpenSecretFile(path)
+	if errors.Is(err, ErrUnsafeSecretFile) {
+		return ProviderToken{}, errors.New("provider token file must be " + secretFileRule)
+	}
 	if err != nil {
 		return ProviderToken{}, fmt.Errorf("open provider token file: %w", err)
 	}
-	file := os.NewFile(uintptr(fd), path)
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return ProviderToken{}, fmt.Errorf("stat provider token file: %w", err)
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !info.Mode().IsRegular() || info.Mode().Perm()&^0o600 != 0 || info.Mode().Perm()&0o400 == 0 || !ok || stat.Uid != uint32(os.Geteuid()) {
-		return ProviderToken{}, errors.New("provider token file must be a private, owner-readable regular file owned by the effective user")
-	}
 	if info.Size() > apiKeyFileLimit {
 		return ProviderToken{}, errors.New("provider token file is too large")
 	}
@@ -160,19 +141,16 @@ func LoadWebhookSecret(path string) (WebhookSecret, error) {
 	if path == "" {
 		return WebhookSecret{}, errors.New("webhook secret file path must not be empty")
 	}
-	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, info, err := OpenSecretFile(path)
+	if errors.Is(err, ErrUnsafeSecretFile) {
+		return WebhookSecret{}, errors.New("webhook secret file must be " + secretFileRule + ", with at least 32 bytes")
+	}
 	if err != nil {
 		return WebhookSecret{}, errors.New("webhook secret file is unavailable or invalid")
 	}
-	file := os.NewFile(uintptr(fd), path)
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return WebhookSecret{}, errors.New("webhook secret file is unavailable or invalid")
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !info.Mode().IsRegular() || info.Mode().Perm()&^0o600 != 0 || info.Mode().Perm()&0o400 == 0 || !ok || stat.Uid != uint32(os.Geteuid()) || info.Size() < 32 || info.Size() > apiKeyFileLimit {
-		return WebhookSecret{}, errors.New("webhook secret file must be a private, owner-readable regular file with at least 32 bytes")
+	if info.Size() < 32 || info.Size() > apiKeyFileLimit {
+		return WebhookSecret{}, errors.New("webhook secret file must be " + secretFileRule + ", with at least 32 bytes")
 	}
 	value, err := io.ReadAll(io.LimitReader(file, apiKeyFileLimit+1))
 	if err != nil || len(value) < 32 || len(value) > apiKeyFileLimit || !utf8.Valid(value) || bytes.ContainsAny(value, "\x00\r\n") {
@@ -316,20 +294,14 @@ func LoadPrincipalResolver(config Config) (*PrincipalResolver, error) {
 
 func loadPrincipalTokenDigest(path, principalID string) ([sha256.Size]byte, error) {
 	var empty [sha256.Size]byte
-	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return empty, err
-	}
-	file := os.NewFile(uintptr(fd), path)
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return empty, err
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !info.Mode().IsRegular() || info.Mode().Perm()&^0o600 != 0 || info.Mode().Perm()&0o400 == 0 || !ok || stat.Uid != uint32(os.Geteuid()) {
+	file, info, err := OpenSecretFile(path)
+	if errors.Is(err, ErrUnsafeSecretFile) {
 		return empty, errors.New("unsafe verifier file")
 	}
+	if err != nil {
+		return empty, err
+	}
+	defer file.Close()
 	const verifierLimit = 1 << 20
 	if info.Size() > verifierLimit {
 		return empty, errors.New("verifier file too large")
@@ -519,20 +491,14 @@ func LoadModelKeySecret(path string) (ModelKeySecret, error) {
 	if path == "" {
 		return ModelKeySecret{}, fmt.Errorf("model key secret file path must not be empty")
 	}
-	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, _, err := OpenSecretFile(path)
+	if errors.Is(err, ErrUnsafeSecretFile) {
+		return ModelKeySecret{}, fmt.Errorf("model key secret file must be %s", secretFileRule)
+	}
 	if err != nil {
 		return ModelKeySecret{}, fmt.Errorf("open model key secret file: %w", err)
 	}
-	file := os.NewFile(uintptr(fd), path)
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return ModelKeySecret{}, fmt.Errorf("stat model key secret file: %w", err)
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !info.Mode().IsRegular() || info.Mode().Perm()&^0o600 != 0 || info.Mode().Perm()&0o400 == 0 || !ok || stat.Uid != uint32(os.Geteuid()) {
-		return ModelKeySecret{}, fmt.Errorf("model key secret file must be a regular file owned by the effective user and inaccessible to group and others")
-	}
 	data, err := io.ReadAll(io.LimitReader(file, apiKeyFileLimit+1))
 	if err != nil {
 		return ModelKeySecret{}, fmt.Errorf("read model key secret file: %w", err)
@@ -544,16 +510,35 @@ func LoadModelKeySecret(path string) (ModelKeySecret, error) {
 	return ModelKeySecret{key: sha256.Sum256(data), set: true}, nil
 }
 
+// ErrDSNFile marks a persistence.dsn_file that could not be read or does not
+// hold a valid PostgreSQL URL.
+var ErrDSNFile = errors.New("persistence.dsn_file")
+
+// LoadPostgresDSN reads the PostgreSQL connection string named by
+// persistence.dsn_file with the same rules as the provider token file:
+// a protected secret file (see OpenSecretFile), one value with an optional trailing
+// newline. Errors name only the field, never the path or the content.
+func LoadPostgresDSN(path string) (string, error) {
+	token, err := LoadProviderToken(path)
+	if err != nil {
+		return "", fmt.Errorf("%w must be %s, holding one PostgreSQL URL", ErrDSNFile, secretFileRule)
+	}
+	if err := validatePostgresDSN(token.Value()); err != nil {
+		return "", fmt.Errorf("%w %w", ErrDSNFile, err)
+	}
+	return token.Value(), nil
+}
+
 // SignInClientSecret is a sign-in provider's OAuth client secret. Formatting
 // it never shows the value.
 type SignInClientSecret struct{ value string }
 
 // LoadSignInClientSecret reads a client secret file with the same rules as the
-// provider token file: private, owned by the effective user, one value.
+// provider token file: a protected secret file (see OpenSecretFile), one value.
 func LoadSignInClientSecret(path string) (SignInClientSecret, error) {
 	token, err := LoadProviderToken(path)
 	if err != nil {
-		return SignInClientSecret{}, errors.New("sign-in client secret file must be a private, owner-readable regular file owned by the effective user, holding one secret without whitespace")
+		return SignInClientSecret{}, errors.New("sign-in client secret file must be " + secretFileRule + ", holding one secret without whitespace")
 	}
 	return SignInClientSecret(token), nil
 }

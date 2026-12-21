@@ -213,31 +213,41 @@ func (h *setupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // SetupAccountFromEnvironment creates the first account from the environment.
-// FACTORY_ADMIN_USERNAME with FACTORY_ADMIN_PASSWORD_FILE is the supported
-// form: once an account exists it is left unchanged, so the variables may stay
-// set across restarts. ADMIN_USERNAME with ADMIN_PASSWORD is a local-test
-// shortcut that refuses to start when an account already exists. Neither ever
-// resets a password.
+// FACTORY_ADMIN_USERNAME with FACTORY_ADMIN_PASSWORD_FILE is the recommended
+// form; FACTORY_ADMIN_PASSWORD holds the password in plain text instead, for
+// local start-up. Once an account exists either form leaves it unchanged, so
+// the variables may stay set across restarts. ADMIN_USERNAME with
+// ADMIN_PASSWORD is a local-test shortcut that refuses to start when an
+// account already exists. None ever resets a password.
 func SetupAccountFromEnvironment(directory, principal string) error {
-	if username, passwordFile := os.Getenv("FACTORY_ADMIN_USERNAME"), os.Getenv("FACTORY_ADMIN_PASSWORD_FILE"); username != "" || passwordFile != "" {
+	username, passwordFile := os.Getenv("FACTORY_ADMIN_USERNAME"), os.Getenv("FACTORY_ADMIN_PASSWORD_FILE")
+	plainPassword := os.Getenv("FACTORY_ADMIN_PASSWORD")
+	hasPlainPassword := plainPassword != ""
+	if username != "" || passwordFile != "" || hasPlainPassword {
 		if os.Getenv("ADMIN_USERNAME") != "" || os.Getenv("ADMIN_PASSWORD") != "" {
-			return errors.New("set FACTORY_ADMIN_USERNAME and FACTORY_ADMIN_PASSWORD_FILE, or ADMIN_USERNAME and ADMIN_PASSWORD, not both")
+			return errors.New("set FACTORY_ADMIN_USERNAME with FACTORY_ADMIN_PASSWORD_FILE or FACTORY_ADMIN_PASSWORD, or ADMIN_USERNAME and ADMIN_PASSWORD, not both")
 		}
-		if directory == "" || !usernamePattern.MatchString(username) || !filepath.IsAbs(passwordFile) {
-			return errors.New("FACTORY_ADMIN_USERNAME needs a setup directory, a valid username, and FACTORY_ADMIN_PASSWORD_FILE as an absolute path")
+		if passwordFile != "" && hasPlainPassword {
+			return errors.New("set FACTORY_ADMIN_PASSWORD_FILE or FACTORY_ADMIN_PASSWORD, not both")
+		}
+		if directory == "" || !usernamePattern.MatchString(username) || (!hasPlainPassword && !filepath.IsAbs(passwordFile)) {
+			return errors.New("FACTORY_ADMIN_USERNAME needs a setup directory, a valid username, and FACTORY_ADMIN_PASSWORD_FILE as an absolute path or FACTORY_ADMIN_PASSWORD")
 		}
 		if _, err := os.Lstat(filepath.Join(directory, "web-passwords.json")); err == nil {
 			return nil
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return errors.New("setup unavailable")
 		}
-		data, err := os.ReadFile(passwordFile)
-		if err != nil {
-			return errors.New("FACTORY_ADMIN_PASSWORD_FILE could not be read")
+		password, source := plainPassword, "FACTORY_ADMIN_PASSWORD"
+		if !hasPlainPassword {
+			data, err := os.ReadFile(passwordFile)
+			if err != nil {
+				return errors.New("FACTORY_ADMIN_PASSWORD_FILE could not be read")
+			}
+			password, source = strings.TrimRight(string(data), "\r\n"), "FACTORY_ADMIN_PASSWORD_FILE"
 		}
-		password := strings.TrimRight(string(data), "\r\n")
 		if len(password) < 16 || len(password) > 1024 {
-			return errors.New("FACTORY_ADMIN_PASSWORD_FILE must hold a password of 16 to 1024 characters")
+			return errors.New(source + " must hold a password of 16 to 1024 characters")
 		}
 		return createSetupAccount(directory, principal, username, password)
 	}

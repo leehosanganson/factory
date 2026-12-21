@@ -4,7 +4,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -68,19 +67,20 @@ func validGitLabBaseURL(raw string) bool {
 }
 
 // LoadProviderCA returns the system roots plus the certificates in path, a PEM
-// file that must be a regular file no one but its owner can change.
+// file that must be a regular file no one but its owner can change. The CA is
+// public, so any owner is accepted, but a symbolic link is followed only to a
+// root-owned file, as for operator secret files (see OpenSecretFile).
 func LoadProviderCA(path string) (*x509.CertPool, error) {
 	if !filepath.IsAbs(path) {
 		return nil, errors.New("provider CA file path must be absolute")
 	}
-	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, info, viaSymlink, err := openNoFollowOrLink(path)
 	if err != nil {
 		return nil, errors.New("open provider CA file")
 	}
-	file := os.NewFile(uintptr(fd), path)
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 || (viaSymlink && stat.Uid != 0) {
 		return nil, errors.New("provider CA file must be a regular file that only its owner can change")
 	}
 	data, err := io.ReadAll(io.LimitReader(file, providerCAFileLimit+1))

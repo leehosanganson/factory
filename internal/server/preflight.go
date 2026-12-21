@@ -65,6 +65,11 @@ func CheckLocalPrerequisites(config Config) []string {
 			issues = append(issues, "persistence.path: unavailable or unsafe")
 		}
 	}
+	if config.Persistence.DSNFile != "" {
+		if _, err := LoadPostgresDSN(config.Persistence.DSNFile); err != nil {
+			issues = append(issues, "persistence.dsn_file: unavailable or invalid")
+		}
+	}
 	if config.WorkersEnabledValue() {
 		if config.Provider.Backend != "" {
 			if _, err := LoadProviderToken(config.Provider.TokenFile); err != nil {
