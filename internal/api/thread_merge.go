@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/jobs"
@@ -65,7 +65,7 @@ func (h *Handler) markCanMerge(snapshot restjobs.ThreadSnapshot, caller restserv
 		return
 	}
 	state := pr.Review.State
-	pr.CanMerge = (state == "waiting" || state == "approved") && h.githubPublisherFor(snapshot.Jobs[len(snapshot.Jobs)-1]).MergeReady()
+	pr.CanMerge = snapshot.Thread.CompletedAt == nil && (state == "waiting" || state == "approved") && h.githubPublisherFor(snapshot.Jobs[len(snapshot.Jobs)-1]).MergeReady()
 }
 
 // beginMerge claims the Thread's single merge slot; the returned func releases it.
@@ -134,7 +134,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	ctx, cancel := context.WithTimeout(r.Context(), mergeTimeout)
 	defer cancel()
 	repository, number := job.Provider.Repository, job.Provider.Number
-	review := publisher.Review(ctx, repository, number)
+	review := publisher.ReviewFresh(ctx, repository, number)
 	if review == nil {
 		writeMergeError(w, restprovider.ErrMergeUnavailable)
 		return
@@ -163,40 +163,26 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		h.writeManagerError(w, err)
 		return
 	}
-	if err := h.recordMerge(r.Context(), store, threadID, caller.ID, number, result); err != nil {
-		h.writeManagerError(w, err)
-		return
+	// Record the merge once: when this call merged the pull request, or when it
+	// is the call that closed the Thread after a merge made elsewhere or one whose
+	// answer GitHub dropped. Neither condition depends on text a person can type.
+	if !result.AlreadyMerged || snapshot.Thread.CompletedAt == nil && completed.Thread.CompletedAt != nil && completed.Thread.CompletedBy == caller.ID {
+		if err := h.recordMerge(r.Context(), store, threadID, caller.ID, number, result); err != nil {
+			// The merge went through, so Approve still succeeds; only the entry is missing.
+			log.Printf("approve: merged pull request #%d of Thread %s but could not record it: %v", number, threadID, err)
+		}
 	}
 	writeJSON(w, http.StatusOK, mergeThreadResponse{Thread: h.mergedThreadView(r, completed, caller), Merged: true, AlreadyMerged: result.AlreadyMerged})
 }
 
-// recordMerge adds one Thread entry naming the merged pull request, unless one
-// is already there.
+// recordMerge adds the Thread entry naming the merged pull request and its method.
 func (h *Handler) recordMerge(ctx context.Context, store restjobs.EntryStore, threadID, actorID string, number int, result restprovider.MergeResult) error {
-	comments, err := store.ThreadComments(ctx, threadID)
-	if err != nil {
-		return err
-	}
-	for _, entry := range comments {
-		if isMergeEntry(entry.Body, number) {
-			return nil
-		}
-	}
-	body := mergeEntryPrefix(number) + "."
+	body := fmt.Sprintf("Merged pull request #%d.", number)
 	if result.Method != "" {
-		body = fmt.Sprintf("%s (%s).", mergeEntryPrefix(number), result.Method)
+		body = fmt.Sprintf("Merged pull request #%d (%s).", number, result.Method)
 	}
-	_, err = store.AddComment(ctx, restjobs.Comment{ThreadID: threadID, Author: actorID, Key: fmt.Sprintf("merge-pr-%d", number), Body: body})
+	_, err := store.AddComment(ctx, restjobs.Comment{ThreadID: threadID, Author: actorID, Key: fmt.Sprintf("merge-pr-%d", number), Body: body})
 	return err
-}
-
-func mergeEntryPrefix(number int) string {
-	return fmt.Sprintf("Merged pull request #%d", number)
-}
-
-func isMergeEntry(body string, number int) bool {
-	rest, ok := strings.CutPrefix(body, mergeEntryPrefix(number))
-	return ok && (rest == "." || strings.HasPrefix(rest, " ("))
 }
 
 // mergedThreadView answers with the Thread in the shape POST /complete uses for

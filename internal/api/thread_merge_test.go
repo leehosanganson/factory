@@ -430,3 +430,85 @@ func TestDashboardThreadCanMerge(t *testing.T) {
 	f.handler.config.GitHubReviewer = nil
 	view(false)
 }
+
+func TestDashboardThreadCannotMergeWhenMergedOrCompleted(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	path := "/v1/threads/" + f.threadID
+	f.github.merged = true
+	if res := teammateGet(t, f.handler, path, alice); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"state":"merged"`) || strings.Contains(res.Body.String(), "can_merge") {
+		t.Fatalf("merged pull request: %d %s", res.Code, res.Body.String())
+	}
+
+	f = newGitHubMergeFixture(t)
+	if _, err := f.manager.CompleteThreadAs(f.threadID, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if res := teammateGet(t, f.handler, "/v1/threads/"+f.threadID, alice); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"review":`) || strings.Contains(res.Body.String(), "can_merge") {
+		t.Fatalf("completed Thread: %d %s", res.Code, res.Body.String())
+	}
+}
+
+// The dashboard warms the review cache before Approve; a request for changes
+// made since then must still stop the merge.
+func TestMergeThreadReadsTheReviewFresh(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.github.review = "APPROVED"
+	if res := teammateGet(t, f.handler, "/v1/threads/"+f.threadID, alice); !strings.Contains(res.Body.String(), `"can_merge":true`) {
+		t.Fatalf("warm view: %s", res.Body.String())
+	}
+	f.github.mu.Lock()
+	f.github.review = "CHANGES_REQUESTED"
+	f.github.mu.Unlock()
+	wantMergeError(t, f.merge(t, alice, true), http.StatusConflict, "changes_requested")
+	if f.github.puts.Load() != 0 {
+		t.Fatal("merged over a fresh request for changes")
+	}
+}
+
+// A comment that only looks like the merge entry neither hides nor replaces it.
+func TestMergeThreadIgnoresLookalikeComments(t *testing.T) {
+	for _, mergedElsewhere := range []bool{false, true} {
+		f := newGitHubMergeFixture(t)
+		f.github.merged = mergedElsewhere
+		if _, err := f.manager.AddComment(context.Background(), restjobs.Comment{ThreadID: f.threadID, Author: "bob", Key: "fake", Body: "Merged pull request #21."}); err != nil {
+			t.Fatal(err)
+		}
+		if res := f.merge(t, alice, false); res.Code != http.StatusOK {
+			t.Fatalf("%d %s", res.Code, res.Body.String())
+		}
+		if res := f.merge(t, alice, false); res.Code != http.StatusOK {
+			t.Fatalf("repeat: %d %s", res.Code, res.Body.String())
+		}
+		var real []restjobs.ThreadEntry
+		for _, entry := range f.mergeEntries(t) {
+			if entry.Author == "alice" {
+				real = append(real, entry)
+			}
+		}
+		if len(real) != 1 || len(f.mergeEntries(t)) != 2 {
+			t.Fatalf("merged elsewhere=%t entries=%+v, want the lookalike and one real entry", mergedElsewhere, f.mergeEntries(t))
+		}
+	}
+}
+
+// failingEntries stores Threads normally but cannot add comments.
+type failingEntries struct{ *restjobs.LocalManager }
+
+func (failingEntries) AddComment(context.Context, restjobs.Comment) (restjobs.ThreadEntry, error) {
+	return restjobs.ThreadEntry{}, restjobs.ErrManagerClosed
+}
+
+func TestMergeThreadSucceedsWhenTheEntryCannotBeSaved(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	handler := newTestHandler(t, failingEntries{f.manager}, nil)
+	handler.config.GitHubReviewer = f.handler.config.GitHubReviewer
+	f.handler = handler
+	res := f.merge(t, alice, false)
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"merged":true,"already_merged":false`) {
+		t.Fatalf("%d %s", res.Code, res.Body.String())
+	}
+	snapshot, _ := f.manager.GetThread(f.threadID)
+	if f.github.puts.Load() != 1 || snapshot.Thread.CompletedAt == nil || len(f.mergeEntries(t)) != 0 {
+		t.Fatalf("puts=%d thread=%+v", f.github.puts.Load(), snapshot.Thread)
+	}
+}
