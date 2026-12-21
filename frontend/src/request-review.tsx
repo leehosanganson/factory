@@ -889,9 +889,11 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const canStartAgain = !!stoppedHere && !thread.completed_at && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const step = job?.status === 'running' && !job.stopping && !job.interrupted && job.recorded_progress;
   const firstQueued = thread.id === firstRequestID && job?.status === 'queued' && !job.stopping;
-  const outcome = !review.answering && !firstQueued && outcomeSentence(thread, job, session.provider);
   const approvable = job?.status === 'succeeded' && !thread.completed_at && !pendingAnswer && !!job.pull_request?.can_merge;
   const approval = useApprove(review.approveThread, job?.id);
+  // Where Approve works here, "Waiting for your review on GitHub" is untrue, and a refusal says what to do instead.
+  const approveHere = approvable && job?.pull_request?.review?.state === 'waiting';
+  const outcome = !review.answering && !firstQueued && !approveHere && outcomeSentence(thread, job, session.provider);
   useAnnounce(firstQueued && 'Sent. Factory will start shortly.');
   return (
     <section className="decision-block" aria-label="Outcome and next action">
