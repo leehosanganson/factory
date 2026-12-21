@@ -1024,8 +1024,8 @@
     "/v1/notifications": {
       "get": {
         "operationId": "listNotifications",
-        "summary": "List Thread Done notifications",
-        "description": "Read-only authenticated inbox filtered to the principal attributed as Thread submitter. Each notification records committed availability in Factory's in-product inbox; no external sender or read-ack state exists. A notification is committed atomically with the Job transition that first makes an unclosed aggregate Thread Done. Reads never create notifications or mutate Jobs. A later Done transition after adding a member creates a new notification. Responses expose only notification ID, Thread ID, fixed status, and timestamp; request/task text and secrets are omitted. Pages are bounded to 1–100 items (default 50), newest first; use before with next_cursor for continuation. Missing and foreign owners both receive an empty filtered page.",
+        "summary": "List Thread notifications",
+        "description": "Read-only inbox for the authenticated recipient, with no read-ack state. Notices are atomic with the triggering Job transition or comment. Reads never create notifications. Submitters receive done and needs_answer transitions. A person comment notifies the submitter and assigned person except the author, once each. Comments less than five minutes apart per recipient and Thread replace the last comment notice with an increased count, new ID and latest timestamp. Notices contain no titles, tasks, questions or comment text. Newest first; use before with next_cursor for continuation.",
         "x-allowed-roles": [ "legacy-shared operator (own submitted Threads only)", "named operator (own submitted Threads only)", "submitter (own Threads only)" ],
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
@@ -2173,7 +2173,9 @@
         "properties": {
           "id": { "type": "integer", "format": "int64", "minimum": 1 },
           "thread_id": { "type": "string" },
-          "status": { "type": "string", "enum": [ "done" ] },
+          "status": { "type": "string", "enum": [ "done", "needs_answer", "comment" ] },
+          "needs_answer": { "type": "boolean" },
+          "count": { "type": "integer", "minimum": 1, "description": "Number of comments in a comment notice." },
           "created_at": { "type": "string", "format": "date-time" }
         }
       },

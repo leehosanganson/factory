@@ -110,6 +110,44 @@ func dashboardPush(h *Handler, who, method, body string) *httptest.ResponseRecor
 	return w
 }
 
+func TestCommentPushAndPhoneAlertsAreGenericAndGrouped(t *testing.T) {
+	h, inbox, service := newPushHandler(t, 9, filepath.Join(t.TempDir(), "push"))
+	response := dashboardPush(h, "admin", http.MethodPost, `{"action":"subscribe","origin":"https://factory.example","subscription":`+browserSubscription(t, "phone")+`}`)
+	if response.Code != 200 {
+		t.Fatal(response.Body)
+	}
+	phone := &fakeAlertService{}
+	server := httptest.NewServer(phone)
+	defer server.Close()
+	alerts, _, _ := newAlertHandler(t, 7)
+	alerts.manager = inbox
+	if res := postAlerts(t, alerts, namedPrincipalToken("admin"), `{"action":"save","url":"`+server.URL+`/topic"}`); res.Code != 200 {
+		t.Fatal(res.Body)
+	}
+	inbox.finish("admin", 1, "private comment", restjobs.StatusSucceeded)
+	for i := 1; i <= 2; i++ {
+		n := &inbox.entries[0]
+		n.Status = restjobs.NotificationComment
+		n.Count = i
+		n.ID = int64(i)
+		n.FirstID = 1
+		if err := h.SendBrowserPush(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if err := alerts.SendPhoneAlerts(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const title = "New comment on a request"
+	const body = "Open Factory to read the discussion."
+	if len(service.sent) != 1 || service.sent[0].payload.Title != title || service.sent[0].payload.Body != body {
+		t.Fatalf("push: %+v", service.sent)
+	}
+	if got := phone.messages(); len(got) != 1 || got[0].title != title || got[0].body != body {
+		t.Fatalf("phone: %+v", got)
+	}
+}
+
 func TestBrowserPushSendsEachPersonTheirOwnFinishedRequests(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "browser-push.json")
 	h, inbox, service := newPushHandler(t, 9, path)

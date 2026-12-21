@@ -120,7 +120,8 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 			return c.replay(record.entry)
 		}
 	}
-	entry, request, err := c.prepare(m.threadSnapshotLocked(thread), m.config.MaxTaskBytes)
+	snapshot := m.threadSnapshotLocked(thread)
+	entry, request, err := c.prepare(snapshot, m.config.MaxTaskBytes)
 	if err != nil {
 		return ThreadEntry{}, err
 	}
@@ -135,6 +136,7 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 		m.comments = m.comments[1:]
 	}
 	m.comments = append(m.comments, memoryComment{c.ThreadID, c.Key, entry})
+	m.notifyCommentLocked(snapshot.Thread, entry)
 	return entry, nil
 }
 
@@ -230,6 +232,9 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO factory_thread_entries(id,thread_id,kind,author_kind,author,body,job_id,delivery,created_at,idempotency_key) VALUES($1,$2,'comment','person',$3,$4,$5,$6,$7,$8)`, entry.ID, c.ThreadID, c.Author, c.Body, nullableText(entry.JobID), entry.Delivery, entry.CreatedAt.Format(time.RFC3339Nano), c.Key)
 	if err != nil {
+		return ThreadEntry{}, err
+	}
+	if err := notifyCommentTx(ctx, tx, snapshot.Thread, entry, postgres); err != nil {
 		return ThreadEntry{}, err
 	}
 	return entry, tx.Commit()
