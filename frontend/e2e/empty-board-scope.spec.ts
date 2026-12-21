@@ -155,7 +155,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         // Once its 140ms fade has settled, the popover is opaque, opens below the tools, and covers what is under it.
         const popover = page.locator('#board-filters');
         await expect(popover).toHaveCSS('opacity', '1');
-        await expect(popover).toHaveCSS('background-color', colorScheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(22, 23, 26)');
+        await expect(popover).toHaveCSS('background-color', colorScheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(28, 29, 33)');
         expect((await popover.boundingBox())!.y).toBeGreaterThanOrEqual(chip.y + chip.height);
         const covered = await popover.evaluate((element) => {
           const box = element.getBoundingClientRect();
