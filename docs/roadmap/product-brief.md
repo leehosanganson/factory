@@ -15,7 +15,7 @@ Two capabilities come first. Other work waits unless it makes one of them strong
 
 ## Who it is for
 
-The first audience is an enterprise that hosts its own tools: an operator runs Factory on company infrastructure, and the team uses it from a browser or phone. Hobbyists can run the same thing with Docker. Managed hosting may come later (see [hosting and LLM model](hosting-and-llm-model.md)).
+Factory is for two groups, set by the owner on 2026-12-21. **Self-hosting hobbyists** run the whole stack on their own machines with Docker Compose, Kubernetes or bare metal. **Average users** will use a managed service that Factory runs, and never see a server. For both, starting should be as easy as Discord: open a link, choose a name, and you are in a shared space with your team and its agents. The managed service does not exist yet (see [hosting and LLM model](hosting-and-llm-model.md)).
 
 ## Why the others are not this
 
