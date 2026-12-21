@@ -175,7 +175,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
     }}>
     <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => select()}><span>{threadLabel(thread)}</span></button>
     {(!teammate || thread.owner_mine) && <div className="card-tools" role="group" aria-label="Request actions">
-      {canRestart && <button type="button" className="row-restart" aria-disabled={sending} aria-label={restarting === thread.id ? 'Restarting…' : `Restart ${threadLabel(thread)}`} onClick={() => { if (!sending) onRestart(thread.id); }}>{restarting === thread.id ? 'Restarting…' : 'Restart'}</button>}
+      {canRestart && <button type="button" className="row-restart" aria-disabled={sending} aria-label={restarting === thread.id ? `Restarting ${threadLabel(thread)}…` : `Restart ${threadLabel(thread)}`} onClick={() => { if (!sending) onRestart(thread.id); }}>{restarting === thread.id ? 'Restarting…' : 'Restart'}</button>}
       {pr && pr.url.startsWith('https://') && <IconLink icon="external" className="ticket-pr-link" label={cr.label(pr.number)} title={cr.open(pr.number)} href={pr.url} target="_blank" rel="noreferrer noopener"/>}
       {open && answer && submitter && <IconButton icon="reply" title="Answer" label="Answer" onClick={() => select('answer')}/>}
       {open && !answer && !todo && <IconButton icon="reply" title="Send back" label="Send back" onClick={() => select('followup')}/>}

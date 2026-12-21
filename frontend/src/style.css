@@ -1914,6 +1914,11 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
   .request-card .card-tools { top: -12px; border: 1px solid var(--line); }
   /* On a lane card the tray rises above the card's top edge and ends where the title starts (the card's 10px top padding), so the title stays readable. */
   .ticket-lane .request-card .card-tools { top: auto; bottom: calc(100% - 10px); }
+  /* On a Done or Stopped row the tools take their own place before the meta, hidden until hover or focus, so they never cover the face, project or time and the row never moves. */
+  .workbench .ticket-rows .request-card { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .workbench .ticket-rows .request-card .card-tools { grid-area: 1 / 2; position: static; flex-wrap: nowrap; border: 0; background: transparent; box-shadow: none; }
+  .workbench .ticket-rows .request-card > .ticket-open { grid-area: 1 / 1; }
+  .workbench .ticket-rows .request-card > .ticket-label { grid-area: 1 / 3; }
   /* While a card's Assignee list is open, the list is the only tool shown. */
   .request-card:has(.assignee-trigger[aria-expanded="true"]) .card-tools { visibility: hidden; }
   .workbench .card-tools .icon-action { width: 32px; min-width: 32px; min-height: 32px; }

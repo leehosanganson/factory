@@ -125,3 +125,47 @@ test('on a phone Restart is always shown and the reason line fits at 390px', asy
   await button.click();
   await expect.poll(() => jobs.length).toBe(1);
 });
+
+test('on a computer a row\'s tools take their own place and never cover its face, project or time', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockTickets(page, rows());
+  await mockRestart(page);
+  await signIn(page, info);
+  const row = card(page, 'stopped');
+  const tools = row.locator('.card-tools');
+  const meta = row.locator('.ticket-label');
+  await expect(row.locator('.ticket-project')).toBeVisible();
+  const height = (await row.boundingBox())!.height;
+  const clear = async () => {
+    await expect(tools).toBeVisible();
+    const box = (await tools.boundingBox())!;
+    for (const part of [meta, row.locator('.ticket-label > .ticket-progress'), row.locator('.ticket-project'), row.locator('.ticket-when')]) {
+      const other = (await part.boundingBox())!;
+      const overlap = box.x < other.x + other.width && other.x < box.x + box.width && box.y < other.y + other.height && other.y < box.y + box.height;
+      expect(overlap).toBe(false);
+    }
+    expect((await row.boundingBox())!.height).toBe(height);
+  };
+  await row.hover();
+  await clear();
+  await page.mouse.move(0, 0);
+  await expect(tools).toBeHidden();
+  await row.locator('.ticket-open').focus();
+  await page.keyboard.press('Tab');
+  await expect(restart(page, 'stopped')).toBeFocused();
+  await clear();
+});
+
+test('while Restart sends, its name still names the request', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockTickets(page, rows());
+  await mockRestart(page);
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/ui/api/v1/threads/*/jobs', async (route) => { await held; await route.fallback(); });
+  await signIn(page, info);
+  await card(page, 'stopped').hover();
+  await restart(page, 'stopped').click();
+  await expect(card(page, 'stopped').getByRole('button', { name: 'Restarting Speed up the importer…' })).toHaveText('Restarting…');
+  release();
+});
