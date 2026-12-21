@@ -36,6 +36,8 @@ func sameReply(a, b *ReplyRef) bool { return a == b || a != nil && b != nil && *
 type ReplyPolicy struct {
 	Repository  string
 	ReadyAgents []string
+	// Names maps person IDs to display names. Names are untrusted text.
+	Names map[string]string
 }
 
 type SkippedReply struct {
@@ -45,28 +47,35 @@ type SkippedReply struct {
 
 type ThreadReply struct {
 	ReplyRef
-	JobID     string
-	Status    Status
+	JobID  string
+	Status Status
+	// CreatedAt is when the reply was requested; limits and staleness count from it.
 	CreatedAt time.Time
-	State     string
-	Text      string
+	// At places the reply in the timeline: when it finished, or CreatedAt while pending.
+	At    time.Time
+	State string
+	Text  string
 }
 
 // Staleness never requeues an interrupted Job, but a stale reply no longer
 // blocks a new one for the same agent. A stale running reply is past its Job
 // timeout, and Workers refuse queued replies older than the queue limit, so a
-// stale reply cannot post late.
-func (r *ThreadReply) project(now time.Time, timeout time.Duration, text string) {
+// stale reply cannot post late. finished is the Job's last update; a stale
+// reply is placed where it went stale.
+func (r *ThreadReply) project(now time.Time, timeout time.Duration, finished time.Time, text string) {
 	r.State = ReplyFailed
+	r.At = finished
 	age := now.Sub(r.CreatedAt)
 	switch r.Status {
 	case StatusQueued:
+		r.At = r.CreatedAt.Add(ReplyQueueLimit)
 		if age <= ReplyQueueLimit {
-			r.State = ReplyPending
+			r.State, r.At = ReplyPending, r.CreatedAt
 		}
 	case StatusRunning:
+		r.At = r.CreatedAt.Add(timeout + 2*time.Minute)
 		if age <= timeout+2*time.Minute {
-			r.State = ReplyPending
+			r.State, r.At = ReplyPending, r.CreatedAt
 		}
 	case StatusSucceeded:
 		if strings.TrimSpace(text) != "" {
@@ -117,7 +126,7 @@ func (m *LocalManager) threadRepliesLocked(id string) []ThreadReply {
 		if j.Verification != nil {
 			body = j.Verification.Reply
 		}
-		r.project(now, m.config.JobTimeout, body)
+		r.project(now, m.config.JobTimeout, j.UpdatedAt, body)
 		out = append(out, r)
 	}
 	slices.SortFunc(out, func(a, b ThreadReply) int { return a.CreatedAt.Compare(b.CreatedAt) })
@@ -140,7 +149,7 @@ func readReplies(ctx context.Context, db replyReader, id string, timeout time.Du
 	if postgres {
 		fields = `j.request_json::jsonb->'reply'->>'agent_name',COALESCE(v.evidence_json::jsonb->>'reply','')`
 	}
-	rows, err := db.QueryContext(ctx, `SELECT r.job_id,r.trigger_entry_id,r.agent,r.requested_by,r.created_at,j.status,`+fields+`
+	rows, err := db.QueryContext(ctx, `SELECT r.job_id,r.trigger_entry_id,r.agent,r.requested_by,r.created_at,j.status,j.updated_at,`+fields+`
  FROM factory_agent_replies r JOIN factory_jobs j ON j.id=r.job_id
  LEFT JOIN factory_job_verification_evidence v ON v.job_id=j.id
  WHERE r.thread_id=$1 ORDER BY j.queue_sequence`, id)
@@ -152,8 +161,8 @@ func readReplies(ctx context.Context, db replyReader, id string, timeout time.Du
 	var out []ThreadReply
 	for rows.Next() {
 		var r ThreadReply
-		var stamp, body string
-		if err := rows.Scan(&r.JobID, &r.TriggerEntryID, &r.Agent, &r.RequestedBy, &stamp, &r.Status, &r.AgentName, &body); err != nil {
+		var stamp, updated, body string
+		if err := rows.Scan(&r.JobID, &r.TriggerEntryID, &r.Agent, &r.RequestedBy, &stamp, &r.Status, &updated, &r.AgentName, &body); err != nil {
 			return nil, err
 		}
 		r.ThreadID = id
@@ -161,7 +170,11 @@ func readReplies(ctx context.Context, db replyReader, id string, timeout time.Du
 		if err != nil {
 			return nil, err
 		}
-		r.project(now, timeout, body)
+		finished, err := time.Parse(time.RFC3339Nano, updated)
+		if err != nil {
+			return nil, err
+		}
+		r.project(now, timeout, finished, body)
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -206,7 +219,7 @@ func (entry *ThreadEntry) admitReplies(policy *ReplyPolicy, s ThreadSnapshot, hi
 			if name == "" {
 				name = a.ID
 			}
-			task := replyPrompt(name, SnapshotPublicTitle(s), history, replies, *entry, limit)
+			task := replyPrompt(name, SnapshotPublicTitle(s), history, replies, *entry, limit, policy.Names)
 			if task == "" {
 				entry.skipReply(a.ID, "task_limit")
 				continue
