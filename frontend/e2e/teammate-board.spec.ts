@@ -151,6 +151,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(page.getByText('Needs your answer', { exact: false })).toHaveCount(0);
       await expect(review.getByRole('button', { name: 'Answer', exact: true })).toHaveCount(0);
       await expect(review.getByRole('heading', { level: 2 })).toHaveText('Tighten the README wording');
+      await expect(review.getByText('Working', { exact: true })).toHaveCount(1);
       await expect(review.locator('.trust-line')).toHaveCount(0);
       await expect(review).not.toContainText('Done by');
       await await shot(page, review, testInfo.outputPath(`teammate-waiting-request-${name}.png`));

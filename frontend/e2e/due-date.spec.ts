@@ -3,9 +3,8 @@ import type { Page } from '@playwright/test';
 import { card, dayFrom, dayWords, doneLateRow, futureRow, mockDue, overdueRow, signIn, teammateDatedRow, todayRow, undatedRow } from './due-date-fixtures.js';
 
 const dueInput = (page: Page) => page.getByLabel('Due date', { exact: true });
-// The due date shows on one line with the owner, and its editor folds away under that line as Change due date.
-const showDueEditor = async (page: Page) => { await page.getByText('Change due date', { exact: true }).click(); };
-const dueSummary = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true }).locator('.thread-meta-line, form.thread-due > p, p.thread-due').first();
+const showDueEditor = async (page: Page) => { await page.locator('.request-details > summary').click(); };
+const dueSummary = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true }).locator('.thread-meta-line').first();
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
   test.describe(`due dates on ${name}`, () => {
@@ -33,6 +32,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await signIn(page, testInfo);
       await card(page, undatedRow.id).locator('.thread-select').click();
       await showDueEditor(page);
+      await expect(dueSummary(page)).toHaveCount(0);
       const save = page.getByRole('button', { name: 'Save due date', exact: true });
       await expect(dueInput(page)).toHaveValue('');
       await expect(save).toBeDisabled();
@@ -119,7 +119,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(card(page, teammateDatedRow.id).getByText(`Due ${dayWords(teammateDatedRow.due_date!)}`, { exact: true })).toBeVisible();
       await card(page, teammateDatedRow.id).locator('.thread-select').click();
       await expect(dueSummary(page)).toHaveText(new RegExp(`Due date: ${dayWords(teammateDatedRow.due_date!)}$`));
-      await expect(page.getByText('Change due date', { exact: true })).toBeHidden();
+      await showDueEditor(page);
       await expect(dueInput(page)).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Save due date', exact: true })).toHaveCount(0);
     });

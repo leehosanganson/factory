@@ -224,10 +224,13 @@ test.describe('on a phone', () => {
     await expect(peek).toHaveCSS('top', '0px');
     await expect(peek.getByRole('region', { name: 'Request review' })).toHaveCount(0);
     expect(await peek.evaluate(el => [el.clientWidth, el.scrollWidth])).toEqual([390, 390]);
-    await review(page).getByText('Request details', { exact: true }).click();
+    await review(page).getByText('Details', { exact: true }).click();
     await expect(review(page).getByText('Due date: Wed 16 Dec', { exact: true })).toBeVisible();
     const assignee = review(page).locator('.request-context').getByRole('button', { name: /^Assignee:/ });
     await expect(assignee).toHaveAccessibleName('Assignee: No one');
+    const chip = await review(page).locator('.request-context .status').first().boundingBox();
+    const pick = await assignee.boundingBox();
+    expect(Math.abs((chip!.y + chip!.height / 2) - (pick!.y + pick!.height / 2))).toBeLessThan(12);
     await expectNoSidewaysScroll(page);
 
     await assignee.click();
@@ -398,9 +401,8 @@ test.describe('on a desktop', () => {
     expect(await laneOrder(page)).toEqual(['attention', 'finished', 'work']);
 
     await card(page, 'ask-thread').locator('.thread-select').click();
-    await review(page).getByText('Request details', { exact: true }).click();
     await expect(review(page).locator('.request-context').getByRole('button', { name: /^Assignee:/ })).toBeVisible();
-    await review(page).getByText('Change due date', { exact: true }).click();
+    await review(page).getByText('Details', { exact: true }).click();
     await expect(review(page).getByLabel('Due date', { exact: true })).toBeVisible();
     await expect(review(page).locator('.thread-meta-line')).toBeVisible();
   });

@@ -76,8 +76,8 @@ async function signIn(page: Page) {
 
 const card = (page: Page, id: string) => page.locator(`[data-thread-id="${id}"]`).locator('xpath=ancestor::article[1]');
 const review = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true });
-// Someone who may change the owner gets the Assignee picker beside the status; anyone else reads "Owner:" on the meta line.
-const ownerRow = (page: Page) => review(page).locator('.thread-meta-line');
+// Someone who may change the owner gets the Assignee picker beside the status; anyone else reads "Owner:" in Details.
+const ownerRow = (page: Page) => review(page).locator('.request-details');
 const pagePicker = (page: Page) => review(page).locator('.request-context').getByRole('button', { name: /^Assignee:/ });
 async function pickAssignee(page: Page, trigger: ReturnType<Page['locator']>, name: string) {
   await trigger.click();
@@ -180,6 +180,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await signIn(page);
       await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
       await card(page, teammateRow.id).locator('.thread-select').click();
+      await ownerRow(page).locator('summary').click();
       await expect(ownerRow(page)).toContainText('Owner: Carol Chen');
       await expect(pagePicker(page)).toHaveCount(0);
       await expect(card(page, teammateRow.id).getByRole('button', { name: /^Assignee:/ })).toHaveCount(0);
@@ -201,6 +202,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await signIn(page);
       await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
       await card(page, teammateRow.id).locator('.thread-select').click();
+      await ownerRow(page).locator('summary').click();
       await expect(ownerRow(page)).toContainText('Carol Chen');
       await expect(pagePicker(page)).toHaveCount(0);
     });
