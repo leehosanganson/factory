@@ -396,8 +396,17 @@ func TestThreadListingQuestionFollowsDetailVisibility(t *testing.T) {
 		{"operator on their own request", "admin", "/v1/threads", adminThread, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if detail := strings.Contains(get(tc.who, "/v1/threads/"+tc.thread), `"awaiting_answer":{"question":"private question"}`); detail != tc.reads {
-				t.Fatalf("detail shows the question = %v, want %v", detail, tc.reads)
+			detail := get(tc.who, "/v1/threads/"+tc.thread)
+			if shown := strings.Contains(detail, `"awaiting_answer":{"question":"private question"}`); shown != tc.reads {
+				t.Fatalf("detail shows the question = %v, want %v", shown, tc.reads)
+			}
+			// The opened Thread repeats the card's preview, so opening a request never changes its card.
+			var opened struct{ Thread map[string]any }
+			if err := json.Unmarshal([]byte(detail), &opened); err != nil {
+				t.Fatal(err)
+			}
+			if preview := opened.Thread["question"] == "private question"; preview != tc.reads || !tc.reads && strings.Contains(detail, "private question") {
+				t.Fatalf("detail preview = %v, want %v: %s", preview, tc.reads, detail)
 			}
 			got, present := question(tc.who, tc.list, tc.thread)
 			if present != tc.reads || tc.reads && got != "private question" {
