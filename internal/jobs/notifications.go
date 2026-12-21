@@ -129,6 +129,7 @@ func (m *LocalManager) finishThreadTransitionLocked(entry *job, status Status, n
 	entry.snapshot.Status = status
 	entry.snapshot.CancellationRequested = false
 	entry.snapshot.UpdatedAt = now
+	m.notifyReplyLocked(entry.snapshot.ID, now)
 	if thread == nil || thread.completedAt != nil {
 		return
 	}
