@@ -105,6 +105,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
   const owner = thread.owner && (thread.owner_name || thread.owner);
   const ownerLabel = owner + (thread.owner_mine ? ' (you)' : '');
   const updated = new Date(thread.updated_at);
+  const ago = updatedAgo(updated);
   const lane = threadLane(thread);
   // Only a running request is live or can be stopped; an unknown code shares the Working lane but waits as Queued.
   const running = thread.status === 'in_progress' && !thread.outcome;
@@ -197,7 +198,8 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
       <DueLine due={thread.due_date} done={thread.status === 'done'} />
       {/* After its toast ends, the latest owner or due date change on this card can still be undone here. */}
       <UndoChip target={`thread:${thread.id}`}/>
-      <time className="ticket-when" dateTime={thread.updated_at} title={updated.toLocaleString()}>{updatedAgo(updated)}</time>
+      {/* A narrow card shows the short time, such as 2d; the word ago stays for screen readers and in the title. */}
+      <time className="ticket-when" dateTime={thread.updated_at} title={`${ago}, ${updated.toLocaleString()}`}>{ago.endsWith(' ago') ? <>{ago.slice(0, -4)}<span className="when-tail"> ago</span></> : ago}</time>
     </div>
     {reason && <p className="ticket-reason" title={reason}>{reason}</p>}
     {error && <p className="draft-error" data-message="error">{error}</p>}
