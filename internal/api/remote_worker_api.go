@@ -480,7 +480,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		}
 	}
 	if reply && (!request.ReplyJobs || h.now().Sub(claim.Job.CreatedAt) > restjobs.ReplyQueueLimit) {
-		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{}); err != nil {
+		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}}); err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return
 		}

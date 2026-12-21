@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -221,4 +222,23 @@ func TestExtraEnvironmentReachesRunAndModelCheckBehindClaudesOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("model check")
+}
+
+func TestTextOnlyRunHasNoToolsPermissionsOrSession(t *testing.T) {
+	exe, log := fakeClaude(t, "echo 'Looks good.'\n")
+	state := t.TempDir()
+	reply, err := Runner{Executable: exe}.Run(context.Background(), harness.Task{WorkDir: t.TempDir(), StateDir: state, Prompt: "review", ReplyLimit: 1024, TextOnly: true})
+	if err != nil || reply.Text != "Looks good." {
+		t.Fatalf("run = (%+v, %v)", reply, err)
+	}
+	args := strings.Split(read(t, log+".args"), "\n")
+	if !slices.Contains(args, "--no-session-persistence") || !slices.Contains(args, "--tools") || argAfter(args, "--tools") != "" {
+		t.Fatalf("args = %q, want no tools and no saved session", args)
+	}
+	if slices.Contains(args, "bypassPermissions") || argAfter(args, "--session-id") != "" {
+		t.Fatalf("args = %q, want no permission bypass or session", args)
+	}
+	if entries, _ := os.ReadDir(state); len(entries) != 0 {
+		t.Fatalf("state dir has %d files, want none", len(entries))
+	}
 }
