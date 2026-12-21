@@ -121,9 +121,13 @@ func (s *SQLiteStore) sqliteThreadDoneTransition(ctx context.Context, tx *sql.Tx
 }
 
 // recordSQLiteDoneTransition notifies the owner when the Thread enters a
-// notifiable status it did not have before the Job changed.
-func (s *SQLiteStore) recordSQLiteDoneTransition(ctx context.Context, tx *sql.Tx, threadID string, before ThreadStatus, now time.Time) error {
+// notifiable status it did not have before the Job changed. A finished agent
+// reply, which is not a Thread member, notifies its asker instead.
+func (s *SQLiteStore) recordSQLiteDoneTransition(ctx context.Context, tx *sql.Tx, jobID, threadID string, before ThreadStatus, now time.Time) error {
 	if threadID == "" {
+		if err := notifyReplyTx(ctx, tx, jobID, false); err != nil {
+			return errors.New("persist SQLite agent reply notification")
+		}
 		return nil
 	}
 	after, err := s.sqliteThreadStatus(ctx, tx, threadID)
