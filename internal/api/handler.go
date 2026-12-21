@@ -145,6 +145,9 @@ type Handler struct {
 	now              func() time.Time
 	workerReadyMu    sync.Mutex
 	workerReadyUntil time.Time
+	// merging holds the Threads with a merge in flight, so one Approve runs at a time per Thread.
+	mergeMu sync.Mutex
+	merging map[string]struct{}
 }
 
 type submitterCursorKey struct {
@@ -361,7 +364,7 @@ func dashboardSubmitterRoute(path, method string) bool {
 	if strings.HasPrefix(path, "/v1/threads/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
 		return len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
-			DiscussionRoute(parts, method) || len(parts) == 2 && parts[0] != "" && parts[1] == "jobs" && method == http.MethodPost ||
+			DiscussionRoute(parts, method) || len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "merge") && method == http.MethodPost ||
 			len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent") && method == http.MethodPut
 	}
 	if strings.HasPrefix(path, "/v1/jobs/") {
@@ -428,7 +431,7 @@ func dashboardRoute(path, method string) bool {
 	if strings.HasPrefix(path, "/v1/threads/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
 		return (len(parts) == 1 && parts[0] != "" && method == http.MethodGet) ||
-			DiscussionRoute(parts, method) || (len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") && method == http.MethodPost) ||
+			DiscussionRoute(parts, method) || (len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete" || parts[1] == "merge") && method == http.MethodPost) ||
 			(len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent") && method == http.MethodPut)
 	}
 	if !strings.HasPrefix(path, "/v1/jobs/") {
@@ -664,6 +667,14 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			h.completeThread(w, r, parts[0], caller)
 			return
 		}
+		if len(parts) == 2 && parts[0] != "" && parts[1] == "merge" {
+			if r.Method != http.MethodPost {
+				methodNotAllowed(w, http.MethodPost)
+				return
+			}
+			h.mergeThread(w, r, parts[0], caller)
+			return
+		}
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 	case isGoalsPath(path):
 		h.serveGoals(w, r, caller)
@@ -862,7 +873,7 @@ func submitterRoute(path, method string) bool {
 	if strings.HasPrefix(path, "/v1/threads/") {
 		tail := strings.TrimPrefix(path, "/v1/threads/")
 		parts := strings.Split(tail, "/")
-		return DiscussionRoute(parts, method) || method == http.MethodGet && len(parts) == 1 && parts[0] != "" || method == http.MethodPost && len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") || method == http.MethodPut && len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent")
+		return DiscussionRoute(parts, method) || method == http.MethodGet && len(parts) == 1 && parts[0] != "" || method == http.MethodPost && len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete" || parts[1] == "merge") || method == http.MethodPut && len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent")
 	}
 	if path == "/v1/jobs" {
 		return method == http.MethodGet || method == http.MethodPost
@@ -1351,6 +1362,7 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		if last := len(jobs) - 1; last >= 0 {
 			if owned, ok := jobs[last].(submitterThreadJobResponse); ok {
 				h.loadReview(r.Context(), snapshot.Jobs[last], owned.PullRequest)
+				h.markCanMerge(snapshot, caller, owned.PullRequest)
 			}
 		}
 		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{
@@ -1369,6 +1381,7 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		}
 		if last := len(jobs) - 1; last >= 0 && snapshot.Jobs[last].Submitter == caller.ID {
 			h.loadReview(r.Context(), snapshot.Jobs[last], jobs[last].PullRequest)
+			h.markCanMerge(snapshot, caller, jobs[last].PullRequest)
 		}
 		writeJSON(w, http.StatusOK, submitterDashboardJobPageResponse{Thread: h.projectDashboardThread(snapshot, threadTitleFor(snapshot, caller.ID), caller.ID), Jobs: jobs, Goal: goal})
 		return

@@ -244,6 +244,7 @@ type ThreadStore interface {
 	ListThreadsForPrincipal(ctx context.Context, principalID string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error)
 	ListThreadsForRepositories(ctx context.Context, repositories []string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error)
 	CompleteThreadAs(id, principalID string) (ThreadSnapshot, error)
+	CompleteMergedThreadAs(id, actorID string, operator bool) (ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error)
 	AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (ThreadSnapshot, error)
 	CreateTicketAs(idempotencyKey, principalID string, ticket Ticket) (ThreadSnapshot, bool, error)
@@ -457,6 +458,17 @@ func validateThreadPageRequest(ctx context.Context, beforeSequence, snapshotSequ
 // CompleteThreadAs explicitly closes an owned Thread without changing its Jobs
 // or derived aggregate status. A repeated call is an idempotent read.
 func (m *LocalManager) CompleteThreadAs(id, principalID string) (ThreadSnapshot, error) {
+	return m.completeThread(id, principalID, completedBySubmitter)
+}
+
+// CompleteMergedThreadAs closes a Thread whose pull request was merged. The
+// actor may be the submitter, the current owner, or an operator; anyone else,
+// or a missing Thread, gets ErrNotFound. A repeated call is an idempotent read.
+func (m *LocalManager) CompleteMergedThreadAs(id, actorID string, operator bool) (ThreadSnapshot, error) {
+	return m.completeThread(id, actorID, completedByApprover(operator))
+}
+
+func (m *LocalManager) completeThread(id, principalID string, allowed completionRule) (ThreadSnapshot, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
 		return ThreadSnapshot{}, err
@@ -467,7 +479,7 @@ func (m *LocalManager) CompleteThreadAs(id, principalID string) (ThreadSnapshot,
 		return ThreadSnapshot{}, ErrManagerClosed
 	}
 	thread := m.threads[id]
-	if thread == nil || thread.submitter != principalID {
+	if thread == nil || !allowed(principalID, thread.submitter, thread.owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	if thread.completedAt == nil {

@@ -582,7 +582,7 @@ func dashboardProxyAllowed(path, method string) bool {
 	if strings.HasPrefix(path, "/ui/api/v1/threads/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/threads/"), "/")
 		return restapi.DiscussionRoute(parts, method) || (len(parts) == 1 && parts[0] != "" && method == http.MethodGet) ||
-			(len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") && method == http.MethodPost) ||
+			(len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete" || parts[1] == "merge") && method == http.MethodPost) ||
 			(len(parts) == 2 && parts[0] != "" && parts[1] == "goal" && method == http.MethodPut) ||
 			(len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent") && method == http.MethodPut)
 	}
@@ -653,7 +653,7 @@ func submitterProxyAllowed(path, method string) bool {
 	if strings.HasPrefix(path, "/ui/api/v1/threads/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/threads/"), "/")
 		return restapi.DiscussionRoute(parts, method) || len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
-			len(parts) == 2 && parts[0] != "" && parts[1] == "jobs" && method == http.MethodPost ||
+			len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "merge") && method == http.MethodPost ||
 			len(parts) == 2 && parts[0] != "" && parts[1] == "goal" && method == http.MethodPut ||
 			len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent") && method == http.MethodPut
 	}
