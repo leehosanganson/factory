@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	restapi "github.com/leehosanganson/factory/internal/api"
+	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
@@ -68,6 +69,7 @@ type remoteWorkerClient struct {
 	folderProjects      bool
 	research            func(context.Context, string) ([]webresearch.Page, error)
 	webResearchRejected atomic.Bool
+	replyJobsRejected   atomic.Bool
 	// folderMu guards folderPublished, results stored in projects for the next folder sync.
 	folderMu        sync.Mutex
 	folderPublished []folderPublished
@@ -102,6 +104,7 @@ type remoteWorkerJob struct {
 			URL              string `json:"url"`
 			Title            string `json:"title"`
 		} `json:"issue_provenance,omitempty"`
+		Reply       bool     `json:"reply,omitempty"`
 		Sources     []string `json:"sources,omitempty"`
 		WebResearch bool     `json:"web_research,omitempty"`
 	} `json:"request"`
@@ -298,11 +301,20 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	sendPresets := !c.checksPresetsRejected.Load()
 	sendSources := c.folderProjects && !c.notebookSourcesRejected.Load()
 	sendResearch := c.offersWebResearch()
-	status, err := c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, &claim)
+	sendReplies := c.offersReplies()
+	status, err := c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, &claim)
+	if err != nil && sendReplies && status == http.StatusBadRequest {
+		// Older Controllers reject unknown capability fields before claiming.
+		claim = remoteWorkerClaim{}
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, false, &claim)
+		if err == nil {
+			c.replyJobsRejected.Store(true)
+		}
+	}
 	if err != nil && sendResearch && status == http.StatusBadRequest {
 		// Keep sources available on Controllers that predate web research.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, false, false, &claim)
 		if err == nil {
 			c.webResearchRejected.Store(true)
 		}
@@ -311,7 +323,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		// A Controller from before notebook sources rejects notebook_sources the same way. Retry once
 		// without it; such a Controller never admits a hand-off with sources.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, false, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, false, false, false, &claim)
 		if err == nil {
 			c.notebookSourcesRejected.Store(true)
 		}
@@ -320,7 +332,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		// An older Controller decodes claims strictly and rejects checks_presets with a 400 before
 		// it makes any claim. Retry once without the field, and send no presets from now on.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, false, false, false, &claim)
+		status, err = c.postClaim(ctx, id, false, false, false, false, &claim)
 		if err == nil {
 			c.checksPresetsRejected.Store(true)
 		}
@@ -341,7 +353,7 @@ func (c *remoteWorkerClient) offersWebResearch() bool {
 	return c.folderProjects && c.research != nil && !c.webResearchRejected.Load()
 }
 
-func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPresets, notebookSources, webResearch bool, claim *remoteWorkerClaim) (int, error) {
+func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPresets, notebookSources, webResearch, replyJobs bool, claim *remoteWorkerClaim) (int, error) {
 	return c.do(ctx, http.MethodPost, "/v1/worker/claims", struct {
 		ClaimID         string    `json:"claim_id"`
 		WorkerID        string    `json:"worker_id"`
@@ -356,7 +368,8 @@ func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPre
 		ChecksPresets   bool      `json:"checks_presets,omitempty"`
 		NotebookSources bool      `json:"notebook_sources,omitempty"`
 		WebResearch     bool      `json:"web_research,omitempty"`
-	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.executionReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents(), checksPresets, notebookSources, webResearch}, claim)
+		ReplyJobs       bool      `json:"reply_jobs,omitempty"`
+	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.executionReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents(), checksPresets, notebookSources, webResearch, replyJobs}, claim)
 }
 
 // validateClaim checks a claim the Controller returned.
@@ -877,10 +890,27 @@ func monitorRemoteAttempt(ctx context.Context, cancel context.CancelFunc, client
 	return done
 }
 
+func (c *remoteWorkerClient) claimRunner(profile restserver.RemoteHarnessConfig, claim remoteWorkerClaim) harness.Runner {
+	settings, apiKey := restapi.HarnessSettings{}, ""
+	if claim.Harness != nil {
+		settings, apiKey = claim.Harness.HarnessSettings, claim.Harness.APIKey
+	}
+	native := nativeHarness{adapter: profile.Adapter, executable: profile.Executable, sandbox: c.sandbox}
+	return native.runner(settings, keyForNative(native, settings.Provider, apiKey))
+}
+
 func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim) error {
 	jobCtx, cancel := context.WithCancel(parent)
 	defer cancel()
 	heartbeatDone := monitorRemoteAttempt(jobCtx, cancel, client, claim.Attempt, remoteWorkerHeartbeatInterval)
+	if claim.Job.Request.Reply {
+		// A reply has no project DTO or local repository requirement.
+		_, profile, err := selectClaimedHarness(config, claim, true)
+		if err != nil || !harness.SupportsTextOnly(profile.Adapter) || !validRemoteWorkerTask(claim.Job.Request.Task) {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+		}
+		return runRemoteReplyAttempt(parent, jobCtx, cancel, heartbeatDone, config, client, claim, client.claimRunner(profile, claim))
+	}
 	project := claim.GitHubProject
 	if project != nil {
 		// Drop the token from this attempt's claim once the attempt returns.
@@ -932,12 +962,6 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
 	}
 	if isNativeAdapter(profile.Adapter) {
-		settings, apiKey := restapi.HarnessSettings{}, ""
-		if claim.Harness != nil {
-			settings, apiKey = claim.Harness.HarnessSettings, claim.Harness.APIKey
-		}
-		native := nativeHarness{adapter: profile.Adapter, executable: profile.Executable, sandbox: client.sandbox}
-		apiKey = keyForNative(native, settings.Provider, apiKey)
 		attemptConfig := config
 		if project != nil {
 			// Project commits belong to the person who connected GitHub, not to the Worker operator.
@@ -952,7 +976,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		if len(configuredNativeHarnesses(config)) > 1 {
 			stateAgent = profileName
 		}
-		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, attemptConfig, client, claim, native.runner(settings, apiKey), root, resultsBase, publisher, stateAgent)
+		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, attemptConfig, client, claim, client.claimRunner(profile, claim), root, resultsBase, publisher, stateAgent)
 	}
 	workspace, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(resultsBase, aliasDirectory(claim.Job.Request.Repository), "results")})
 	if err != nil {
@@ -1018,7 +1042,10 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	if heartbeatResult.cancellationRequested && status != restjobs.StatusCanceled && (publication == nil || !publication.Uncertain) {
 		return errors.New("remote Worker execution did not confirm cooperative cancellation; assigned job remains inspectable")
 	}
-	if len(evidence.Limitations) == 0 {
+	if claim.Job.Request.Reply {
+		// The finish protocol requires arrays, but a reply has no check plan.
+		evidence = restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated}
+	} else if len(evidence.Limitations) == 0 {
 		evidence = restjobs.VerificationEvidence{Checks: make([]restjobs.VerificationCheck, len(config.VerificationChecks)), Limitations: []string{restjobs.LimitationAgentNotVerdict}}
 		if len(evidence.Checks) == 0 {
 			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationNoChecksConfigured)

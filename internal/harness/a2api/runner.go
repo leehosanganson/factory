@@ -80,6 +80,9 @@ func (e *execution) Cancel(ctx context.Context, ec *a2asrv.ExecutorContext) iter
 }
 
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
+	if task.TextOnly {
+		return harness.Reply{}, harness.ErrTextOnlyUnsupported
+	}
 	if err := ctx.Err(); err != nil {
 		return harness.Reply{}, err
 	}

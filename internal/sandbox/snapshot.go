@@ -51,12 +51,9 @@ type Snapshot struct {
 // and untracked but not ignored), plus JobFile for spec and the agent state
 // under stateDir. It writes JobFile into scratch, which the caller owns and
 // must keep until the snapshot is sent. An empty stateDir sends no state.
+// A text-only job sends only JobFile, without reading the project or state.
 func BuildSnapshot(ctx context.Context, project string, spec JobSpec, stateDir, scratch string) (Snapshot, error) {
 	data, err := spec.Encode()
-	if err != nil {
-		return Snapshot{}, err
-	}
-	files, skipped, err := ProjectFiles(ctx, project)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -64,7 +61,15 @@ func BuildSnapshot(ctx context.Context, project string, spec JobSpec, stateDir, 
 	if err := os.WriteFile(jobFile, data, 0o600); err != nil {
 		return Snapshot{}, err
 	}
-	files = append(files, SourceFile{Name: JobFile, Path: jobFile})
+	job := SourceFile{Name: JobFile, Path: jobFile}
+	if spec.TextOnly {
+		return Snapshot{Files: []SourceFile{job}}, nil
+	}
+	files, skipped, err := ProjectFiles(ctx, project)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	files = append(files, job)
 	if stateDir != "" {
 		state, err := TreeFiles(stateDir)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {

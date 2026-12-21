@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -142,4 +143,31 @@ func TestPiProcessFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Exit(0)
+}
+
+func TestTextOnlyRunHasNoToolsSessionOrContextFiles(t *testing.T) {
+	root := t.TempDir()
+	exe, log := filepath.Join(root, "pi"), filepath.Join(root, "args")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > '"+log+"'\necho ok\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	if _, err := (Runner{Executable: exe}).Run(context.Background(), harness.Task{WorkDir: t.TempDir(), StateDir: state, Prompt: "hi", ReplyLimit: 64, TextOnly: true}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Split(strings.TrimSpace(string(data)), "\n")
+	for _, want := range []string{"--no-tools", "--no-session", "--no-context-files", "--no-extensions", "--no-mcp"} {
+		if !slices.Contains(args, want) {
+			t.Fatalf("args = %q, missing %s", args, want)
+		}
+	}
+	for _, unwanted := range []string{"--session-dir", "--session-id", "--session", "--no-approve"} {
+		if slices.Contains(args, unwanted) {
+			t.Fatalf("args = %q, want no %s", args, unwanted)
+		}
+	}
 }

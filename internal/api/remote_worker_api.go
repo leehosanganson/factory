@@ -52,6 +52,7 @@ type remoteClaimRequest struct {
 	FolderProjects bool `json:"folder_projects,omitempty"`
 	// ChecksPresets is set by a Worker that understands checks_preset. Only then does the claim carry one, so older Workers never see the field they reject.
 	ChecksPresets bool `json:"checks_presets,omitempty"`
+	ReplyJobs     bool `json:"reply_jobs,omitempty"`
 	// NotebookSources is set by a Worker that copies a hand-off's sources for the agent. A hand-off with
 	// sources is never handed to a Worker without it, which would run the agent without them.
 	NotebookSources bool `json:"notebook_sources,omitempty"`
@@ -162,6 +163,7 @@ type remoteJobDTO struct {
 }
 
 type remoteRequestDTO struct {
+	Reply           bool                      `json:"reply,omitempty"`
 	Repository      string                    `json:"repository"`
 	Task            string                    `json:"task"`
 	Issue           *int                      `json:"issue,omitempty"`
@@ -435,16 +437,17 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	} else {
 		err = restjobs.ErrNoQueuedJobs
 	}
+	reply := claim.Job.Request.Reply != nil
 	var project *GitHubProject
 	var projectToken string
 	var projectIdentity gitHubIdentity
-	if err == nil && projectsClaimable {
+	if err == nil && !reply && projectsClaimable {
 		if found, token, ok := h.github.projectLocked(claim.Job.Request.Repository); ok {
 			project, projectToken, projectIdentity = &found, token, h.github.identityLocked()
 		}
 	}
 	var gitProject *GitLinkProject
-	if err == nil && gitProjectsClaimable {
+	if err == nil && !reply && gitProjectsClaimable {
 		if found, ok := h.gitLinks.project(claim.Job.Request.Repository); ok {
 			gitProject = &found
 		}
@@ -453,7 +456,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var notebookCombine *remoteNotebookCombineDTO
 	// Only folder jobs can be assigned outside the repository set. The report
 	// that made the job eligible may have expired before this retry.
-	if err == nil && request.FolderProjects && !slices.Contains(repositories, claim.Job.Request.Repository) {
+	if err == nil && !reply && request.FolderProjects && !slices.Contains(repositories, claim.Job.Request.Repository) {
 		folderProject = &remoteFolderProjectDTO{Alias: claim.Job.Request.Repository}
 		if combine := claim.Job.Request.Combine; combine != nil {
 			notebookCombine = &remoteNotebookCombineDTO{Result: combine.Result, Request: combine.Request}
@@ -476,7 +479,15 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			sources++
 		}
 	}
-	if sources != 1 {
+	if reply && (!request.ReplyJobs || h.now().Sub(claim.Job.CreatedAt) > restjobs.ReplyQueueLimit) {
+		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}}); err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if !reply && sources != 1 {
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
 		return
 	}
@@ -490,18 +501,24 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	jobRequest := remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: claim.Job.Request.Task, Issue: claim.Job.Request.Issue, Sources: claim.Job.Request.Sources, WebResearch: claim.Job.Request.WebResearch}
-	if provenance := claim.Job.Request.IssueProvenance; provenance != nil {
-		jobRequest.IssueProvenance = &remoteIssueProvenanceDTO{Tracker: provenance.Tracker, SourceRepository: provenance.SourceRepository, IssueNumber: provenance.IssueNumber, Version: provenance.Version, URL: provenance.URL, Title: provenance.Title}
-	}
-	job := remoteJobDTO{ID: claim.Job.ID, Request: jobRequest, Comments: claim.Job.Comments}
-	if job.Comments != nil {
-		for i, note := range job.Comments.Notes {
-			job.Comments.Notes[i].Author = h.personName(note.Author)
+	job := remoteJobDTO{ID: claim.Job.ID, Request: remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: claim.Job.Request.Task, Reply: reply}}
+	if !reply {
+		job.Request.Issue = claim.Job.Request.Issue
+		job.Request.Sources = claim.Job.Request.Sources
+		job.Request.WebResearch = claim.Job.Request.WebResearch
+		if provenance := claim.Job.Request.IssueProvenance; provenance != nil {
+			job.Request.IssueProvenance = &remoteIssueProvenanceDTO{Tracker: provenance.Tracker, SourceRepository: provenance.SourceRepository, IssueNumber: provenance.IssueNumber, Version: provenance.Version, URL: provenance.URL, Title: provenance.Title}
 		}
-	}
-	if request.ThreadSessions {
-		job.ThreadID, job.ThreadPosition = claim.ThreadID, claim.ThreadPosition
+		job.Comments = claim.Job.Comments
+		if job.Comments != nil {
+			for i, note := range job.Comments.Notes {
+				job.Comments.Notes[i].Author = h.personName(note.Author)
+			}
+		}
+
+		if request.ThreadSessions {
+			job.ThreadID, job.ThreadPosition = claim.ThreadID, claim.ThreadPosition
+		}
 	}
 	var publication *restjobs.RemotePublicationPolicy
 	policyStore, bindable := store.(interface {
@@ -520,13 +537,19 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		}
 		publication = &policy
 	} else if bindable {
-		// A link project has no entry here, so it binds an empty policy and its result is a download.
-		policy, err := policyStore.BindRemotePublicationPolicy(claim.Attempt, h.config.RemoteWorkerAPI.PublicationPolicies[claim.Job.Request.Repository])
+		// A reply never inherits the repository's publication policy.
+		var desired restjobs.RemotePublicationPolicy
+		if !reply {
+			desired = h.config.RemoteWorkerAPI.PublicationPolicies[claim.Job.Request.Repository]
+		}
+		policy, err := policyStore.BindRemotePublicationPolicy(claim.Attempt, desired)
 		if err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return
 		}
-		publication = &policy
+		if !reply {
+			publication = &policy
+		}
 	} else if len(h.config.RemoteWorkerAPI.PublicationPolicies) != 0 {
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
 		return
@@ -547,10 +570,10 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		githubProject = &remoteGitHubProjectDTO{Alias: project.Alias, Repository: project.Repository, BaseBranch: project.BaseBranch, Token: projectToken, CommitName: projectIdentity.Name, CommitEmail: projectIdentity.Email}
 	}
 	var checksPreset string
-	if request.ChecksPresets {
+	if !reply && request.ChecksPresets {
 		checksPreset = restjobs.ProjectChecksAutomatic
 	}
-	if presetStore, ok := store.(restjobs.ProjectCheckPresetStore); ok && request.ChecksPresets {
+	if presetStore, ok := store.(restjobs.ProjectCheckPresetStore); ok && !reply && request.ChecksPresets {
 		preset, err := presetStore.ProjectCheckPreset(claim.Job.Request.Repository)
 		if err != nil {
 			writeRemoteWorkerStoreError(w, err)

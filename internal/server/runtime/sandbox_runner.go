@@ -338,7 +338,7 @@ func (sandboxAgent) Run(context.Context, harness.Task) (harness.Reply, error) {
 // A resume that finds no session retries once without memory inside the
 // sandbox, as the native harness does on the host.
 func (a sandboxAgent) runAttempt(ctx context.Context, jobID string, generation int64, task harness.Task, checks []sandbox.CheckSpec, outputDir string) (harness.Reply, []sandbox.CheckResult, error) {
-	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: task.Prompt, Resume: task.Resume, ReplyLimit: task.ReplyLimit, Checks: checks, LoginEnv: a.executor.login(a.adapter)}
+	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: task.Prompt, TextOnly: task.TextOnly, Resume: task.Resume, ReplyLimit: task.ReplyLimit, Checks: checks, LoginEnv: a.executor.login(a.adapter)}
 	if err := spec.Validate(); err != nil {
 		return harness.Reply{}, nil, err
 	}
@@ -359,9 +359,11 @@ func (a sandboxAgent) runAttempt(ctx context.Context, jobID string, generation i
 	if err != nil {
 		return harness.Reply{}, nil, err
 	}
-	keepSandboxLogs(bundle, outputDir)
-	if err := sandbox.ReplaceState(bundle, stateDir); err != nil {
-		return harness.Reply{}, nil, fmt.Errorf("keep sandboxed agent state: %w", err)
+	if !task.TextOnly {
+		keepSandboxLogs(bundle, outputDir)
+		if err := sandbox.ReplaceState(bundle, stateDir); err != nil {
+			return harness.Reply{}, nil, fmt.Errorf("keep sandboxed agent state: %w", err)
+		}
 	}
 	if result.Status.Outcome != sandbox.OutcomeSucceeded {
 		return harness.Reply{}, nil, fmt.Errorf("%w: %s", errSandboxAgentFailed, result.Status.Reason)
@@ -371,6 +373,9 @@ func (a sandboxAgent) runAttempt(ctx context.Context, jobID string, generation i
 	}
 	if !checksMatchPlan(checks, result.Checks) {
 		return harness.Reply{}, nil, fmt.Errorf("%w: check results do not match the plan", sandbox.ErrMalformed)
+	}
+	if task.TextOnly {
+		return harness.Reply{Text: result.Reply, Truncated: result.Status.ReplyTruncated}, nil, nil
 	}
 	// A thread's later jobs reuse its worktree, which may hold ignored files
 	// and leftovers the snapshot did not send; the patch must not replace them.

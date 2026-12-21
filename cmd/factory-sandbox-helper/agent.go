@@ -113,7 +113,7 @@ func prepareRun(scratch, snapshot string) (_ *agentRun, err error) {
 	if err := os.WriteFile(filepath.Join(run.home, ".gitconfig"), []byte("[user]\n\tname = Factory agent\n\temail = agent@factory.invalid\n"), 0o600); err != nil {
 		return nil, err
 	}
-	if spec.Mode == sandbox.ModeAgent {
+	if spec.Mode == sandbox.ModeAgent && !spec.TextOnly {
 		if err := baselineCommit(run.project, filepath.Join(scratch, "git")); err != nil {
 			return nil, fmt.Errorf("record the baseline: %w", err)
 		}
@@ -156,12 +156,15 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		}
 		return out.write(resultDir)
 	}
-	base, err := manifest(r.project)
-	if err != nil {
-		return err
+	var base map[string]fileState
+	if !r.spec.TextOnly {
+		base, err = manifest(r.project)
+		if err != nil {
+			return err
+		}
 	}
 	agentLog := &harness.BoundedCapture{Max: maxAgentLogBytes}
-	task := harness.Task{WorkDir: r.project, StateDir: r.state, Prompt: r.spec.Prompt, ReplyLimit: r.spec.ReplyLimit, Resume: r.spec.Resume, Log: agentLog}
+	task := harness.Task{WorkDir: r.project, StateDir: r.state, Prompt: r.spec.Prompt, ReplyLimit: r.spec.ReplyLimit, TextOnly: r.spec.TextOnly, Resume: r.spec.Resume, Log: agentLog}
 	reply, runErr := agent.runner.Run(ctx, task)
 	if task.Resume && errors.Is(runErr, harness.ErrSessionUnavailable) {
 		// As on a worker: the files remain, only the conversation is lost.
@@ -170,6 +173,14 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	}
 	if err := stopStrays(); err != nil {
 		return err
+	}
+	if task.TextOnly {
+		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonAgentFailed}
+		if runErr == nil {
+			out.text(sandbox.EvidenceReply, safeReply(reply.Text, r.secrets))
+			out.status = sandbox.Status{Outcome: sandbox.OutcomeSucceeded, ReplyTruncated: reply.Truncated && reply.Text != ""}
+		}
+		return out.write(resultDir)
 	}
 	out.text("logs/agent.txt", agentLog.String())
 	if runErr != nil {

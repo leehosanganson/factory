@@ -285,6 +285,9 @@ func (e *FactoryExecutor) ReconcileInterruptedProvider(ctx context.Context, job 
 // checks with one job-wide deadline. All returned errors are intentionally
 // generic because lower layers can include paths, command output, or secrets.
 func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, attempt restjobs.AttemptHandle) (result ExecutionResult) {
+	if job.Request.Reply != nil {
+		return ExecutionResult{Err: errors.New("agent replies require a text-only remote Worker")}
+	}
 	defer func() {
 		if recover() != nil {
 			result.Err = errExecutionFailed

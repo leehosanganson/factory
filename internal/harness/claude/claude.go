@@ -50,12 +50,18 @@ var isolation = []string{"--setting-sources", "user", "--strict-mcp-config", "--
 // Run sends the task on stdin and captures the printed reply. Each Thread keeps
 // one Claude session, named by an ID stored in the Thread's state directory.
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
-	args := append([]string{"-p", "--output-format", "text", "--permission-mode", "bypassPermissions"}, isolation...)
+	args := []string{"-p", "--output-format", "text"}
+	if !task.TextOnly {
+		args = append(args, "--permission-mode", "bypassPermissions")
+	}
+	args = append(args, isolation...)
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)
 	}
 	path := filepath.Join(task.StateDir, sessionFile)
-	if task.Resume {
+	if task.TextOnly {
+		args = append(args, "--no-session-persistence", "--tools", "")
+	} else if task.Resume {
 		data, err := os.ReadFile(path)
 		id := strings.TrimSpace(string(data))
 		if err != nil || !sessionIDPattern.MatchString(id) {

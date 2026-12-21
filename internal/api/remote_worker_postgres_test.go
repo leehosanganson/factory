@@ -58,7 +58,7 @@ func newPostgresRemoteWorkerHTTPFixture(t *testing.T) (*restjobs.PostgresStore, 
 	db := stdlib.OpenDB(*config)
 	db.SetMaxOpenConns(1)
 	store, err := restjobs.NewPostgresStore(db, restjobs.Config{
-		QueueCapacity: 4, MaxConcurrentJobs: 2, MaxRecords: 16, MaxEventsPerJob: 8, MaxTaskBytes: 128,
+		QueueCapacity: 4, MaxConcurrentJobs: 2, MaxRecords: 16, MaxEventsPerJob: 8, MaxTaskBytes: 1024,
 	})
 	if err != nil {
 		_ = db.Close()
@@ -73,7 +73,7 @@ func newPostgresRemoteWorkerHTTPFixture(t *testing.T) (*restjobs.PostgresStore, 
 	)
 	handler, err := New(store, principalHandler.key, Config{
 		MaxRequestBodyBytes: 2048,
-		MaxTaskBytes:        128,
+		MaxTaskBytes:        1024,
 		RepositoryAliases:   map[string]struct{}{"widget": {}},
 		Ready:               func() bool { return true },
 		ReadyError:          func(context.Context) error { return nil },
