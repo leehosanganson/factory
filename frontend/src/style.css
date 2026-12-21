@@ -454,6 +454,12 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .ticket-project > span { overflow: hidden; text-overflow: ellipsis; }
 .workbench .ticket-project > svg { flex: none; }
 .workbench .ticket-label .ticket-due { flex: none; margin-left: auto; white-space: nowrap; }
+/* Between 941px and 1100px the four lanes leave a card little room, so a card with no due date or status chip keeps
+   its face, project and time on one line and the project name gives way first, down to an ellipsis. */
+@media (941px <= width <= 1100px) {
+  .workbench .ticket-label:not(:has(.ticket-due, .ticket-state)) { flex-wrap: nowrap; }
+  .workbench .ticket-label:not(:has(.ticket-due, .ticket-state)) .ticket-project { min-width: 0; }
+}
 .workbench .ticket-label .ticket-due ~ .ticket-when { margin-left: 0; }
 .workbench .ticket-owner, .agent-byline, .ticket-agent { display: inline-flex; align-items: center; gap: 5px; }
 .agent-byline, .ticket-agent { min-width: 0; max-width: 100%; color: var(--accent); }
@@ -1918,8 +1924,10 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
   [data-live="true"] .agent-face, .request-context .agent-byline .agent-face { animation: live-agent 1.6s ease-in-out alternate infinite; }
 }
 @keyframes live-agent { to { outline-color: transparent; outline-offset: 4px; } }
-.workbench .answer-jump { display: flex; align-items: center; margin: 0; padding: 0 var(--space-3); gap: var(--space-1); min-height: 44px; border: 0; background: var(--warn-tint); color: var(--warn); white-space: nowrap; }
-.workbench .answer-jump:hover { background: var(--warn-tint); color: var(--ink); }
+/* In light mode the jump takes the stronger amber fill and an amber edge, so it reads as a chip on the pale page;
+   dark mode keeps its soft fill, which already stands out. */
+.workbench .answer-jump { --jump-fill: light-dark(var(--waiting-tint), var(--warn-tint)); display: flex; align-items: center; margin: 0; padding: 0 var(--space-3); gap: var(--space-1); min-height: 44px; border: 0; background: var(--jump-fill); box-shadow: inset 0 0 0 1px light-dark(var(--waiting-line), transparent); color: var(--warn); white-space: nowrap; }
+.workbench .answer-jump:hover { background: var(--jump-fill); color: var(--ink); }
 @media (width < 941px) { .workbench .answer-jump { min-width: 44px; padding-inline: var(--space-2); justify-content: center; } }
 /* A phone shows the short words Needs you before the count; a computer says the whole sentence after it. */
 .workbench .answer-jump .jump-short { display: none; }
