@@ -155,7 +155,7 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 					return err
 				}
 				config, err := restserver.LoadConfig(configPath)
-				if err != nil {
+				if err != nil && !errors.Is(err, restserver.ErrDSNFile) {
 					fmt.Fprintln(out, "REST server preflight (local-only)")
 					fmt.Fprintln(out, "config: invalid")
 					return fmt.Errorf("REST server config is missing or invalid")

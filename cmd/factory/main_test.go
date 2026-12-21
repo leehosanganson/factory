@@ -898,6 +898,30 @@ func TestServerDoctorProcessIsLocalOnlyAndReadOnly(t *testing.T) {
 			t.Errorf("preflight output exposed configured path %q: %s", secretPath, output)
 		}
 	}
+	dsnConfig := config
+	dsnConfig.Persistence = restserver.PersistenceConfig{Backend: restserver.PersistenceBackendPostgres, DSNFile: filepath.Join(root, "missing-dsn-secret-path")}
+	dsnConfigPath := filepath.Join(root, "missing-dsn.json")
+	dsnData, err := json.Marshal(dsnConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dsnConfigPath, dsnData, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output, err = exec.Command(binary, "server", "doctor", "--config", dsnConfigPath).CombinedOutput()
+	if err == nil {
+		t.Fatalf("preflight with a missing dsn_file succeeded: %s", output)
+	}
+	if !strings.Contains(string(output), "local prerequisite: persistence.dsn_file: unavailable or invalid") || strings.Contains(string(output), "missing-dsn-secret-path") || strings.Contains(string(output), root) {
+		t.Errorf("missing dsn_file output must name the field only: %s", output)
+	}
+	if err := os.WriteFile(dsnConfig.Persistence.DSNFile, []byte("postgres://factory:dsn-file-secret@localhost/factory\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output, err = exec.Command(binary, "server", "doctor", "--config", dsnConfigPath).CombinedOutput()
+	if err != nil || strings.Contains(string(output), "persistence.dsn_file") || strings.Contains(string(output), "dsn-file-secret") {
+		t.Errorf("preflight with a readable dsn_file: err=%v output=%s", err, output)
+	}
 	if _, err := os.Stat(missingConfig.Persistence.Path); !os.IsNotExist(err) {
 		t.Fatalf("preflight created SQLite file: stat error=%v", err)
 	}

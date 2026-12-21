@@ -9,9 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"regexp"
-	"syscall"
 )
 
 const PasswordIterations = 600000
@@ -30,21 +28,18 @@ type PasswordAccounts struct {
 	principals map[string]Principal
 }
 
-// readPasswordFile reads the account file only when it is an owner-only regular
-// file that is not a symbolic link and fits the size limit.
+// readPasswordFile reads the account file only when it passes the operator
+// secret file rules (see OpenSecretFile) and fits the size limit.
 func readPasswordFile(path string) ([]byte, error) {
-	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, info, err := OpenSecretFile(path)
+	if errors.Is(err, ErrUnsafeSecretFile) {
+		return nil, errors.New("unsafe web password file")
+	}
 	if err != nil {
 		return nil, errors.New("web password file unavailable")
 	}
-	file := os.NewFile(uintptr(fd), path)
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, errors.New("web password file unavailable")
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !info.Mode().IsRegular() || info.Mode().Perm()&^0600 != 0 || info.Mode().Perm()&0400 == 0 || !ok || stat.Uid != uint32(os.Geteuid()) || info.Size() > 1<<20 {
+	if info.Size() > 1<<20 {
 		return nil, errors.New("unsafe web password file")
 	}
 	data, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))

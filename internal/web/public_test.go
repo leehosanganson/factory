@@ -35,6 +35,7 @@ func TestValidatePublicMode(t *testing.T) {
 			t.Setenv("FACTORY_UI_HOSTNAME", tc.hostname)
 			t.Setenv("FACTORY_ADMIN_USERNAME", tc.username)
 			t.Setenv("FACTORY_ADMIN_PASSWORD_FILE", tc.passwordFile)
+			t.Setenv("FACTORY_ADMIN_PASSWORD", "")
 			err := ValidatePublicMode()
 			got := ""
 			if err != nil {
@@ -44,6 +45,20 @@ func TestValidatePublicMode(t *testing.T) {
 				t.Fatalf("ValidatePublicMode() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestValidatePublicModeRefusesPlainAdminPassword(t *testing.T) {
+	t.Setenv("FACTORY_PUBLIC", "1")
+	t.Setenv("FACTORY_UI_HOSTNAME", "factory.example.com")
+	t.Setenv("FACTORY_ADMIN_USERNAME", "owner")
+	for _, passwordFile := range []string{"", "/var/lib/factory/setup/admin-password"} {
+		t.Setenv("FACTORY_ADMIN_PASSWORD_FILE", passwordFile)
+		t.Setenv("FACTORY_ADMIN_PASSWORD", "correct-horse-battery-staple")
+		err := ValidatePublicMode()
+		if err == nil || !strings.Contains(err.Error(), "a password file is required when the server is public") || strings.Contains(err.Error(), "correct-horse-battery-staple") {
+			t.Fatalf("ValidatePublicMode() with FACTORY_ADMIN_PASSWORD and file %q = %v", passwordFile, err)
+		}
 	}
 }
 

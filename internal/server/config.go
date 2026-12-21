@@ -117,11 +117,14 @@ type Limits struct {
 }
 
 // PersistenceConfig selects a volatile memory, file-backed SQLite, or
-// explicitly configured PostgreSQL store.
+// explicitly configured PostgreSQL store. The PostgreSQL connection string is
+// either inline (DSN) or in a private file (DSNFile); loading a config reads
+// the file into DSN and clears DSNFile.
 type PersistenceConfig struct {
 	Backend string `json:"backend"`
 	Path    string `json:"path,omitempty"`
 	DSN     string `json:"dsn,omitempty"`
+	DSNFile string `json:"dsn_file,omitempty"`
 }
 
 // PrincipalConfig binds a stable caller identity and role to a protected bearer-token file.
@@ -266,6 +269,8 @@ func DefaultConfig() Config {
 }
 
 // LoadConfig reads a strict JSON config. Omitted resource limits receive defaults.
+// When only persistence.dsn_file cannot be used, it returns the otherwise
+// validated config with an error wrapping ErrDSNFile.
 func LoadConfig(path string) (Config, error) { return loadConfig(path, true) }
 
 // LoadControlPlaneConfig requires PostgreSQL persistence and explicitly disabled local workers.
@@ -353,7 +358,35 @@ func loadConfig(path string, requireAuth bool) (Config, error) {
 	} else {
 		config.Principals = nil
 	}
+	if config.Persistence.DSNFile != "" {
+		dsn, err := LoadPostgresDSN(config.Persistence.DSNFile)
+		if err != nil {
+			// The rest of the config is valid: the error wraps ErrDSNFile and
+			// the config is returned so preflight can still check the other
+			// prerequisites and report this file by field name.
+			return config, fmt.Errorf("invalid REST server config: %w", err)
+		}
+		config.Persistence.DSN, config.Persistence.DSNFile = dsn, ""
+	}
 	return config, nil
+}
+
+// validatePostgresDSN checks a PostgreSQL URL; its errors never include the value.
+func validatePostgresDSN(dsn string) error {
+	if strings.TrimSpace(dsn) == "" || strings.ContainsRune(dsn, 0) {
+		return errors.New("must be a valid PostgreSQL connection string")
+	}
+	parsed, err := url.Parse(dsn)
+	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") || parsed.Hostname() == "" || strings.Trim(parsed.Path, "/") == "" {
+		return errors.New("must be a PostgreSQL URL with a host and database name")
+	}
+	if _, err := url.ParseQuery(parsed.RawQuery); err != nil {
+		return errors.New("must be a valid PostgreSQL URL")
+	}
+	if _, err := pgx.ParseConfig(dsn); err != nil {
+		return errors.New("must be a valid PostgreSQL URL")
+	}
+	return nil
 }
 
 // Validate checks server-only configuration without consulting CLI settings.
@@ -363,32 +396,31 @@ func (c Config) Validate() error {
 	}
 	switch c.Persistence.Backend {
 	case PersistenceBackendMemory:
-		if c.Persistence.Path != "" || c.Persistence.DSN != "" {
-			return errors.New("persistence.path and persistence.dsn are only valid with their matching backend")
+		if c.Persistence.Path != "" || c.Persistence.DSN != "" || c.Persistence.DSNFile != "" {
+			return errors.New("persistence.path, persistence.dsn and persistence.dsn_file are only valid with their matching backend")
 		}
 	case PersistenceBackendSQLite:
 		if !filepath.IsAbs(c.Persistence.Path) || strings.TrimSpace(c.Persistence.Path) == "" || strings.ContainsRune(c.Persistence.Path, 0) {
 			return errors.New("persistence.path must be an absolute SQLite database file path")
 		}
-		if c.Persistence.DSN != "" {
-			return errors.New("persistence.dsn is only valid with postgres backend")
+		if c.Persistence.DSN != "" || c.Persistence.DSNFile != "" {
+			return errors.New("persistence.dsn and persistence.dsn_file are only valid with postgres backend")
 		}
 	case PersistenceBackendPostgres:
 		if c.Persistence.Path != "" {
 			return errors.New("persistence.path is only valid with sqlite backend")
 		}
-		if strings.TrimSpace(c.Persistence.DSN) == "" || strings.ContainsRune(c.Persistence.DSN, 0) {
-			return errors.New("persistence.dsn must be a valid PostgreSQL connection string")
+		if c.Persistence.DSNFile != "" {
+			if c.Persistence.DSN != "" {
+				return errors.New("set persistence.dsn or persistence.dsn_file, not both")
+			}
+			if !filepath.IsAbs(c.Persistence.DSNFile) || strings.ContainsRune(c.Persistence.DSNFile, 0) {
+				return errors.New("persistence.dsn_file must be an absolute path")
+			}
+			break
 		}
-		parsed, err := url.Parse(c.Persistence.DSN)
-		if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") || parsed.Hostname() == "" || strings.Trim(parsed.Path, "/") == "" {
-			return errors.New("persistence.dsn must be a PostgreSQL URL with a host and database name")
-		}
-		if _, err := url.ParseQuery(parsed.RawQuery); err != nil {
-			return errors.New("persistence.dsn must be a valid PostgreSQL URL")
-		}
-		if _, err := pgx.ParseConfig(c.Persistence.DSN); err != nil {
-			return errors.New("persistence.dsn must be a valid PostgreSQL URL")
+		if err := validatePostgresDSN(c.Persistence.DSN); err != nil {
+			return fmt.Errorf("persistence.dsn %w", err)
 		}
 	default:
 		return errors.New("persistence.backend must be memory, sqlite, or postgres")
@@ -879,7 +911,7 @@ func configFieldAllowed(parent, key string) bool {
 	case "principals":
 		fields = map[string]struct{}{"id": {}, "role": {}, "token_file": {}, "enabled": {}, "display_name": {}}
 	case "persistence":
-		fields = map[string]struct{}{"backend": {}, "path": {}, "dsn": {}}
+		fields = map[string]struct{}{"backend": {}, "path": {}, "dsn": {}, "dsn_file": {}}
 	case "web_ui":
 		fields = map[string]struct{}{"enabled": {}, "operator_id": {}, "local_read_only_preview": {}, "password_file": {}, "setup_directory": {}, "model_key_secret_file": {}, "sign_in_providers": {}}
 	case "sign_in_providers":

@@ -27,6 +27,9 @@ func ValidatePublicMode() error {
 	if sharedUIName() == "" {
 		return errors.New("Factory will not start publicly without a domain name. Set FACTORY_UI_HOSTNAME to your domain, such as factory.example.com.")
 	}
+	if os.Getenv("FACTORY_ADMIN_PASSWORD") != "" {
+		return errors.New("Factory will not start publicly with FACTORY_ADMIN_PASSWORD: a password file is required when the server is public. Set FACTORY_ADMIN_PASSWORD_FILE instead.")
+	}
 	if os.Getenv("FACTORY_ADMIN_USERNAME") == "" || os.Getenv("FACTORY_ADMIN_PASSWORD_FILE") == "" {
 		return errors.New("Factory will not start publicly without an admin account. Set FACTORY_ADMIN_USERNAME and FACTORY_ADMIN_PASSWORD_FILE.")
 	}

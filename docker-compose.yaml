@@ -122,8 +122,11 @@ services:
       FACTORY_SIGN_IN: ${FACTORY_SIGN_IN:-off}
       # Optional: create the first account at start instead. The password file
       # path is inside the container, e.g. /var/lib/factory/setup/admin-password.
+      # FACTORY_ADMIN_PASSWORD holds the password in plain text for local
+      # start-up only; a public Factory requires the password file.
       FACTORY_ADMIN_USERNAME: ${FACTORY_ADMIN_USERNAME:-}
       FACTORY_ADMIN_PASSWORD_FILE: ${FACTORY_ADMIN_PASSWORD_FILE:-}
+      FACTORY_ADMIN_PASSWORD: ${FACTORY_ADMIN_PASSWORD:-}
       # The projects folder as the launcher shows it, such as ~/.factory/projects.
       # Empty shows only the folder name.
       FACTORY_PROJECTS_DISPLAY: ${FACTORY_PROJECTS_DISPLAY:-}

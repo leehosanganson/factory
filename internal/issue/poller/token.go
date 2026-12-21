@@ -3,26 +3,23 @@ package poller
 import (
 	"errors"
 	"io"
-	"os"
-	"syscall"
+
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 const tokenLimit = 4096
 
 func loadToken(path string) (string, error) {
-	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, info, err := restserver.OpenSecretFile(path)
+	if errors.Is(err, restserver.ErrUnsafeSecretFile) {
+		return "", errors.New("GitHub token file must be private and owner-readable, or a read-only root-owned file such as a Kubernetes Secret")
+	}
 	if err != nil {
 		return "", errors.New("GitHub token file is unavailable")
 	}
-	file := os.NewFile(uintptr(fd), path)
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return "", errors.New("GitHub token file is unavailable")
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !info.Mode().IsRegular() || info.Mode().Perm()&^0o600 != 0 || info.Mode().Perm()&0o400 == 0 || !ok || stat.Uid != uint32(os.Geteuid()) || info.Size() > tokenLimit {
-		return "", errors.New("GitHub token file must be private and owner-readable")
+	if info.Size() > tokenLimit {
+		return "", errors.New("GitHub token file must be private and owner-readable, or a read-only root-owned file such as a Kubernetes Secret")
 	}
 	data, err := io.ReadAll(io.LimitReader(file, tokenLimit+1))
 	if err != nil || len(data) > tokenLimit {

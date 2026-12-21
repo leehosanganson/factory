@@ -117,7 +117,7 @@ func readGatewaySecretFile(path string) (string, error) {
 	}
 	secret, err := LoadWebhookSecret(path)
 	if err != nil {
-		return "", errors.New("must be a private (0600 or 0400), owner-readable regular file holding one secret of 32 to 4096 bytes without a newline")
+		return "", errors.New("must be a private (0600 or 0400), owner-readable regular file, or a read-only root-owned file such as a Kubernetes Secret, holding one secret of 32 to 4096 bytes without a newline")
 	}
 	return string(secret.Value()), nil
 }
