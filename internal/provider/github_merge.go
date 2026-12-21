@@ -1,0 +1,202 @@
+package restprovider
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+)
+
+// Merge refusals. Callers match them with errors.Is to explain why GitHub did
+// not merge; the wrapped text adds at most GitHub's short message.
+var (
+	ErrMergeChecksPending  = errors.New("required checks have not finished")
+	ErrMergeChecksFailed   = errors.New("required checks failed")
+	ErrMergeReviewRequired = errors.New("a required review is missing")
+	ErrMergeBehind         = errors.New("the branch is behind its base and must be updated")
+	ErrMergeConflict       = errors.New("the pull request has merge conflicts")
+	ErrMergeHeadChanged    = errors.New("the pull request head changed")
+	ErrMergeNotPermitted   = errors.New("the GitHub token may not merge this pull request")
+	ErrMergeClosed         = errors.New("the pull request is closed without merging")
+	ErrMergeRefused        = errors.New("GitHub refused the merge")
+	ErrMergeUnavailable    = errors.New("GitHub is unavailable")
+)
+
+// MergeResult reports a merged pull request. AlreadyMerged means it was merged
+// before this call, so Factory sent no merge request.
+type MergeResult struct {
+	AlreadyMerged bool   `json:"already_merged"`
+	Method        string `json:"method,omitempty"`
+	SHA           string `json:"sha,omitempty"`
+}
+
+var headSHAPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
+
+// Merge merges one pull request, squash first, falling back once to a method
+// the repository allows. A non-empty expectedHeadSHA makes GitHub refuse the
+// merge when the head moved. It never deletes branches or bypasses protection.
+func (g *GitHubPublisher) Merge(ctx context.Context, repository string, number int, expectedHeadSHA string) (MergeResult, error) {
+	if ctx == nil || g == nil || g.client == nil || g.token == "" || validateProviderURL(g.apiURL) != nil {
+		return MergeResult{}, errors.New("GitHub provider is not configured")
+	}
+	if !ValidRepository(repository) || number < 1 || expectedHeadSHA != "" && !headSHAPattern.MatchString(expectedHeadSHA) {
+		return MergeResult{}, errors.New("invalid GitHub merge request")
+	}
+	endpoint := g.pullEndpoint(repository, number)
+	var pr struct {
+		State          string  `json:"state"`
+		Merged         *bool   `json:"merged"`
+		MergeCommitSHA *string `json:"merge_commit_sha"`
+		MergeableState string  `json:"mergeable_state"`
+	}
+	if status, message, err := g.callJSON(ctx, http.MethodGet, endpoint, nil, &pr); err != nil {
+		return MergeResult{}, g.mergeError(status, message, "")
+	}
+	if pr.Merged == nil {
+		return MergeResult{}, fmt.Errorf("%w: pull request response was incomplete", ErrMergeUnavailable)
+	}
+	if *pr.Merged {
+		g.forgetReview(repository, number)
+		result := MergeResult{AlreadyMerged: true}
+		if pr.MergeCommitSHA != nil {
+			result.SHA = *pr.MergeCommitSHA
+		}
+		return result, nil
+	}
+	if pr.State != "open" {
+		return MergeResult{}, ErrMergeClosed
+	}
+
+	method := "squash"
+	for attempt := 0; ; attempt++ {
+		result, status, message, err := g.putMerge(ctx, endpoint+"/merge", method, expectedHeadSHA)
+		if err == nil {
+			g.forgetReview(repository, number)
+			return result, nil
+		}
+		if attempt == 0 && status == http.StatusMethodNotAllowed && methodNotAllowed(message) {
+			fallback, err := g.allowedMergeMethod(ctx, repository)
+			if err != nil {
+				return MergeResult{}, err
+			}
+			method = fallback
+			continue
+		}
+		return MergeResult{}, g.mergeError(status, message, pr.MergeableState)
+	}
+}
+
+func (g *GitHubPublisher) putMerge(ctx context.Context, endpoint, method, sha string) (MergeResult, int, string, error) {
+	body := map[string]string{"merge_method": method}
+	if sha != "" {
+		body["sha"] = sha
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return MergeResult{}, 0, "", errors.New("encode GitHub merge request")
+	}
+	var merged struct {
+		Merged bool   `json:"merged"`
+		SHA    string `json:"sha"`
+	}
+	status, message, err := g.callJSON(ctx, http.MethodPut, endpoint, payload, &merged)
+	if err != nil {
+		return MergeResult{}, status, message, err
+	}
+	if !merged.Merged {
+		// A 2xx that does not confirm the merge leaves the outcome unknown.
+		return MergeResult{}, http.StatusBadGateway, "", errors.New("merge response did not confirm the merge")
+	}
+	return MergeResult{Method: method, SHA: merged.SHA}, status, "", nil
+}
+
+// allowedMergeMethod picks the repository's allowed method after squash was
+// refused, preferring a merge commit over a rebase.
+func (g *GitHubPublisher) allowedMergeMethod(ctx context.Context, repository string) (string, error) {
+	var repo struct {
+		AllowMergeCommit bool `json:"allow_merge_commit"`
+		AllowRebaseMerge bool `json:"allow_rebase_merge"`
+	}
+	if status, message, err := g.callJSON(ctx, http.MethodGet, fmt.Sprintf("%s/repos/%s", g.apiURL, repository), nil, &repo); err != nil {
+		return "", g.mergeError(status, message, "")
+	}
+	switch {
+	case repo.AllowMergeCommit:
+		return "merge", nil
+	case repo.AllowRebaseMerge:
+		return "rebase", nil
+	}
+	return "", fmt.Errorf("%w: the repository allows no merge method Factory can use", ErrMergeRefused)
+}
+
+// methodNotAllowed recognises GitHub's 405 for a disabled merge method, such
+// as "Squash merges are not allowed on this repository."
+func methodNotAllowed(message string) bool {
+	message = strings.ToLower(message)
+	return strings.Contains(message, "merges are not allowed") || strings.Contains(message, "merge method")
+}
+
+// mergeError maps a failed GitHub call to a refusal. mergeableState comes
+// from the pull request read before the merge attempt.
+func (g *GitHubPublisher) mergeError(status int, message, mergeableState string) error {
+	var refusal error
+	lower := strings.ToLower(message)
+	switch {
+	case status == 0 || status >= 500:
+		refusal = ErrMergeUnavailable
+	case status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusNotFound:
+		refusal = ErrMergeNotPermitted
+	case status == http.StatusConflict:
+		refusal = ErrMergeConflict
+		if strings.Contains(lower, "head branch was modified") || strings.Contains(lower, "sha") {
+			refusal = ErrMergeHeadChanged
+		}
+	case status == http.StatusMethodNotAllowed:
+		refusal = blockedMergeError(lower, mergeableState)
+	default:
+		refusal = ErrMergeRefused
+	}
+	if message = g.shortMessage(message); message == "" {
+		return refusal
+	}
+	return fmt.Errorf("%w: %s", refusal, message)
+}
+
+func blockedMergeError(message, mergeableState string) error {
+	switch {
+	case strings.Contains(message, "review"):
+		return ErrMergeReviewRequired
+	case strings.Contains(message, "conflict"):
+		return ErrMergeConflict
+	case strings.Contains(message, "fail"):
+		return ErrMergeChecksFailed
+	case strings.Contains(message, "status check") || strings.Contains(message, "expected") || strings.Contains(message, "pending") || strings.Contains(message, "in progress"):
+		return ErrMergeChecksPending
+	}
+	switch mergeableState {
+	case "dirty":
+		return ErrMergeConflict
+	case "behind":
+		return ErrMergeBehind
+	case "unstable":
+		return ErrMergeChecksFailed
+	case "blocked":
+		return ErrMergeChecksPending
+	}
+	return ErrMergeRefused
+}
+
+// shortMessage keeps GitHub's message to one bounded line without the token.
+func (g *GitHubPublisher) shortMessage(message string) string {
+	message = strings.Join(strings.Fields(message), " ")
+	if g.token != "" {
+		message = strings.ReplaceAll(message, g.token, "[redacted]")
+	}
+	if runes := []rune(message); len(runes) > 200 {
+		message = string(runes[:200]) + "..."
+	}
+	return message
+}

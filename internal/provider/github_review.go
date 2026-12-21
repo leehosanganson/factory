@@ -32,7 +32,7 @@ func (g *GitHubPublisher) Review(ctx context.Context, repository string, number 
 	if g == nil || g.client == nil || g.token == "" || validateProviderURL(g.apiURL) != nil || !ValidRepository(repository) || number < 1 {
 		return nil
 	}
-	endpoint := fmt.Sprintf("%s/repos/%s/pulls/%d", g.apiURL, repository, number)
+	endpoint := g.pullEndpoint(repository, number)
 	g.reviews.Lock()
 	entry := g.reviews.entries[endpoint]
 	g.reviews.Unlock()
@@ -58,6 +58,17 @@ func (g *GitHubPublisher) Review(ctx context.Context, repository string, number 
 	}
 	g.reviews.entries[endpoint] = cachedReview{*review, time.Now().Add(time.Minute)}
 	return review
+}
+
+// pullEndpoint is the pull request URL, which is also the review cache key.
+func (g *GitHubPublisher) pullEndpoint(repository string, number int) string {
+	return fmt.Sprintf("%s/repos/%s/pulls/%d", g.apiURL, repository, number)
+}
+
+func (g *GitHubPublisher) forgetReview(repository string, number int) {
+	g.reviews.Lock()
+	defer g.reviews.Unlock()
+	delete(g.reviews.entries, g.pullEndpoint(repository, number))
 }
 
 type reviewUser struct {
