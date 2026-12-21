@@ -127,6 +127,83 @@ test('the last phone card scrolls fully above the bottom bar', async ({ page }) 
   await expect(page.locator('.request-templates-panel, #inbox-title')).toHaveCount(0);
 });
 
+// contrast is the WCAG ratio of two computed colours, as rgb(), rgba() or color(srgb ... / alpha). A translucent first colour is composited over the opaque second one, as the reader sees it.
+function contrast(one: string, two: string) {
+  const parse = (value: string) => {
+    const numbers = value.match(/[\d.]+/g)!.map(Number);
+    const channels = value.startsWith('color(') ? numbers.slice(0, 3) : numbers.slice(0, 3).map(n => n / 255);
+    return { channels, alpha: numbers.length > 3 ? numbers[3] : 1 };
+  };
+  const back = parse(two).channels;
+  const front = parse(one);
+  const seen = front.channels.map((v, i) => v * front.alpha + back[i] * (1 - front.alpha));
+  const luminance = (channels: number[]) => channels.map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const [a, b] = [luminance(seen), luminance(back)];
+  return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+}
+
+test('on a phone in light mode the loading rows show, Refresh has an edge and New reads as an action', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(threads, async route => { await held; return route.fulfill({ json: { threads: [row] } }); });
+  await page.route(notices, route => route.fulfill({ json: { notifications: [] } }));
+  await signIn(page);
+  const rows = page.locator('[data-page="requests"] .loading-rows');
+  await expect(rows).toBeVisible();
+  const [block, paper] = await rows.locator('span').first().evaluate(element => [getComputedStyle(element, '::before').backgroundColor, getComputedStyle(document.body).backgroundColor]);
+  expect(contrast(block, paper)).toBeGreaterThanOrEqual(1.3);
+  release();
+  const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+  await expect(refresh).toBeVisible();
+  const edge = await refresh.evaluate(element => [getComputedStyle(element).borderTopWidth, getComputedStyle(element).borderTopColor, getComputedStyle(document.body).backgroundColor]);
+  expect(edge[0]).toBe('1px');
+  expect(contrast(edge[1], edge[2])).toBeGreaterThan(1.4);
+  const box = (await refresh.boundingBox())!;
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  // New is the bar's one filled accent tile, so it reads as an action rather than a place.
+  const tile = page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('button', { name: 'New request' }).locator('svg');
+  const [fill, glyph] = await tile.evaluate(element => [getComputedStyle(element).backgroundColor, getComputedStyle(element).color]);
+  expect(contrast(fill, glyph)).toBeGreaterThanOrEqual(4.5);
+});
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`disabled buttons recede but stay legible and What changed has room under the pull request in ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    const prLink = 'https://github.com/example/site/pull/3';
+    const done = { ...row, id: 'shipped', title: 'Ship the footer', status: 'done', pull_request: { url: prLink, number: 3 } };
+    await page.route(threads, route => route.fulfill({ json: { threads: [done] } }));
+    await page.route(notices, route => route.fulfill({ json: { notifications: [] } }));
+    await page.route('**/ui/api/v1/threads/shipped', route => route.fulfill({ json: { thread: done, jobs: [{ id: 'job-1', status: 'succeeded', created_at: created, updated_at: created, changes: [{ path: 'footer.html', added: 1, deleted: 1 }], pull_request: { url: prLink, number: 3 } }] } }));
+    await signIn(page);
+    await page.locator('[data-thread-id="shipped"]').click();
+    const heading = page.getByRole('heading', { name: 'What changed' });
+    await expect(heading).toBeVisible();
+    const link = page.locator('.thread-result').getByRole('link', { name: /pull request #3/ });
+    const gap = (await heading.boundingBox())!.y - ((await link.boundingBox())!.y + (await link.boundingBox())!.height);
+    expect(gap).toBeGreaterThanOrEqual(20);
+    const disabled = page.locator('.thread-review button:disabled').filter({ visible: true });
+    await expect(disabled.first()).toBeVisible();
+    const looks = await disabled.evaluateAll(elements => elements.map(element => {
+      let surface: Element = element;
+      while (getComputedStyle(surface).backgroundColor === 'rgba(0, 0, 0, 0)') surface = surface.parentElement!;
+      const probe = element.parentElement!.appendChild(document.createElement('span'));
+      probe.style.color = 'var(--muted)';
+      const muted = getComputedStyle(probe).color;
+      probe.remove();
+      return [getComputedStyle(element).opacity, getComputedStyle(element).color, getComputedStyle(surface).backgroundColor, muted];
+    }));
+    for (const [opacity, color, surface, muted] of looks) {
+      expect(opacity).toBe('1');
+      // Disabled controls are exempt from the 4.5:1 text rule; they fade to recede but keep at least 3:1, so the label is still legible.
+      const seen = contrast(color, surface);
+      expect(seen).toBeGreaterThanOrEqual(3);
+      expect(seen).toBeLessThan(contrast(muted, surface));
+    }
+  });
+}
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`counts and helper text meet AA, and phone navigation tracks Inbox in ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'no-preference' });

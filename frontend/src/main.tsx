@@ -901,15 +901,15 @@ function App() {
   }, [threadFocus, renderedThreadID, route]);
   const readEntries = useCallback((id: string, cursor: string, signal: AbortSignal) =>
     api<EntryPage>('/v1/threads/' + encodeURIComponent(id) + '/entries?limit=100' + (cursor ? '&after=' + encodeURIComponent(cursor) : ''), { signal }), []);
-  async function sendComment(text: string, key: string) {
+  async function sendComment(text: string, key: string, steerJob?: string) {
     if (!thread || activeThreadID.current !== thread.id || threadPending) return false;
     const id = thread.id;
     setThreadPending(true);
     try {
       const outcome = await runAction({
-        label: (result) => result.started_job_id ? thread.status === 'needs_answer' ? 'Answer sent. The agent is working on it.' : 'Follow-up sent. It appears below.' : 'Comment added.',
+        label: (result) => result.started_job_id ? thread.status === 'needs_answer' ? 'Answer sent. The agent is working on it.' : 'Follow-up sent. It appears below.' : steerJob ? 'Steer note saved.' : 'Comment added.',
         run: () => api<{ started_job_id?: string }>('/v1/threads/' + encodeURIComponent(id) + '/comments', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text }),
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text, steer_job_id: steerJob }),
         }, session.csrf),
       });
       if (!outcome.ok) return false;
@@ -1118,8 +1118,8 @@ function App() {
   const pages: ShellPage[] = session.role === 'submitter'
     ? [['workbench', 'Requests', 'threads-title'], ['inbox', 'Inbox', 'inbox-title'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week']]
     : notebookFirst
-    ? [['notebooks', 'Notebooks'], ['digest', 'This week'], ['workbench', 'Requests'], ['goals', 'Goals'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']]
-    : [['workbench', 'Requests'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']];
+    ? [['notebooks', 'Notebooks'], ['inbox', 'Inbox', 'inbox-title'], ['digest', 'This week'], ['workbench', 'Requests'], ['goals', 'Goals'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']]
+    : [['workbench', 'Requests'], ['inbox', 'Inbox', 'inbox-title'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']];
   pages.push(['notifications', 'Notifications']);
   // Every signed-in page shares one frame so navigation and styling stay consistent.
   const cr = changeRequest(session.provider);
