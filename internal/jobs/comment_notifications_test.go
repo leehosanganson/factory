@@ -3,6 +3,7 @@ package restjobs
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -59,7 +60,26 @@ func checkCommentNotifications(t *testing.T, s interface {
 		}
 		return page.Notifications[0]
 	}
-	add("bob", "first")
+	directory := MentionDirectory{
+		{Mention: Mention{"person", "alice", "Alice"}}, {Mention: Mention{"person", "bob", "Bob"}},
+		{Mention: Mention{"person", "carol", "Carol Chen"}}, {Mention: Mention{"agent", "codex", "Codex"}},
+	}
+	comment := Comment{ThreadID: id, Author: "bob", Key: "first", Body: "@Alice @bob @Carol Chen @CAROL @codex", Directory: directory}
+	entry, err := s.AddComment(ctx, comment)
+	if err != nil || entry.JobID != "" || !slices.Equal(entry.Mentions, directory.Visible(ticket.Thread)) {
+		t.Fatalf("comment: %+v %v", entry, err)
+	}
+	comment.Directory = nil
+	replay, err := s.AddComment(ctx, comment)
+	if err != nil || !slices.Equal(replay.Mentions, entry.Mentions) {
+		t.Fatalf("replay: %+v %v", replay, err)
+	}
+	entries, err := s.ThreadComments(ctx, id)
+	if err != nil || len(entries) != 1 || !slices.Equal(entries[0].Mentions, entry.Mentions) {
+		t.Fatalf("entries: %+v %v", entries, err)
+	}
+	check("carol", 1)
+	check("codex", 0)
 	first := check("alice", 1)
 	check("bob", 0)
 	assign("alice")
@@ -73,7 +93,7 @@ func checkCommentNotifications(t *testing.T, s interface {
 	add("carol", "third")
 	check("alice", 3)
 	check("bob", 1)
-	check("carol", 0)
+	check("carol", 1)
 	add("alice", "fourth")
 	check("alice", 3)
 	check("bob", 2)
