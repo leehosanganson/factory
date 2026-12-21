@@ -102,7 +102,13 @@ func (c *remoteWorkerClient) agentReportLocked() harnessAgentsReport {
 		if name == "" {
 			continue
 		}
-		report.Agents = append(report.Agents, harnessAgentReport{Name: name, Adapter: run.native.adapter, Revision: run.revision, Validation: run.validation, Result: nonEmpty(run.result, "idle"), Reason: run.reason, Models: run.models, KeyUsers: run.native.apiKeyProviders()})
+		// Without credential checks the Worker asks for no saved key, so the
+		// Controller sends none; the agent uses the Worker's own setup.
+		var keyUsers []string
+		if c.requireCredentials {
+			keyUsers = run.native.apiKeyProviders()
+		}
+		report.Agents = append(report.Agents, harnessAgentReport{Name: name, Adapter: run.native.adapter, Revision: run.revision, Validation: run.validation, Result: nonEmpty(run.result, "idle"), Reason: run.reason, Models: run.models, KeyUsers: keyUsers})
 	}
 	return report
 }
