@@ -368,6 +368,7 @@ test('a notebook job shows the review wording and hides the code-check and pull 
   const review = page.locator('.thread-result');
   await expect(review.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toBeVisible();
   await expect(review.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
+  await review.locator('.request-details > summary').click();
   await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
   await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toHaveCount(0);
   await expect(review.locator('.check-headline')).toHaveCount(0);
@@ -380,6 +381,7 @@ test('an operator sees a notebook job as a notebook while it runs, with no folde
   const runningJob = { ...notebookJob, status: 'running', verification: undefined, changes: undefined, reply: undefined };
   await openNotebookJob(page, (await fixture()).token, runningJob, 'in_progress');
   const review = page.locator('.thread-result');
+  await review.locator('.request-details > summary').click();
   await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
   await expectNoCodeWording(review);
   await expectNoBannedNotebookWords(page, '.thread-result');
@@ -391,15 +393,16 @@ test('an operator sees the notebook review wording on a finished notebook job', 
   await expect(review.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toBeVisible();
   await expect(review.getByRole('list', { name: 'Changed pages', exact: true }).locator(':scope > li')).toHaveCount(1);
   await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toHaveCount(0);
+  await review.locator('.request-details > summary').click();
   await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
   await expectNoCodeWording(review);
   await expectNoBannedNotebookWords(page, '.thread-result');
 });
 
-test('a notebook job keeps More details with its job ID, so a failed job can still be traced', async ({ page }) => {
+test('a notebook job keeps Details with its job ID, so a failed job can still be traced', async ({ page }) => {
   await openNotebookJob(page, (await fixture()).token);
   const review = page.locator('.thread-result');
-  await expect(review.locator('details.technical-details summary', { hasText: 'More details' })).toBeVisible();
+  await expect(review.locator('details.technical-details summary', { hasText: 'Details' })).toBeVisible();
   await expect(review.locator('details.technical-details .job-id')).toHaveText(`ID ${notebookJob.id}`);
 });
 

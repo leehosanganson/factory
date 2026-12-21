@@ -63,7 +63,7 @@ test('an interrupted attempt before a newer one keeps its restart words but offe
   await expect(jobs.last().getByText(restartWords, { exact: true })).toBeVisible();
   await expect(jobs.last().getByRole('button', { name: 'Start again', exact: true })).toHaveCount(0);
   await expect(page.locator('.request-context .status')).toHaveText('Working');
-  await expect(jobs.first().locator('.outcome-sentence')).toHaveText('Working on it.');
+  await expect(jobs.first().locator('.outcome-sentence')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(1);
 });
 

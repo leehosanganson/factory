@@ -203,7 +203,10 @@ for (const [label, viewport] of viewports) {
       const seen: Seen = { followups: [] };
       await openRequest(page, freshThreads(), seen, 'running-thread', 'Running request');
       const decision = page.locator('.decision-block');
-      await expect(decision.locator('.outcome-sentence')).toHaveText('Working on it.');
+      const sheet = page.locator('.thread-result');
+      await expect(sheet.locator('.status')).toHaveText('Working');
+      await expect(sheet.getByText(/working/i)).toHaveCount(1);
+      await expect(sheet.locator('.ticket-discussion ~ details:not([open])').getByText('Details', { exact: true })).toBeVisible();
       const stop = decision.getByRole('button', { name: 'Stop', exact: true });
       // Check the resting style, not the hover style left by the click that opened the request.
       await page.mouse.move(0, 0);
