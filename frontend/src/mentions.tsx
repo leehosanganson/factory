@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './icons';
 import { useLayer } from './layer';
 
@@ -35,6 +35,13 @@ export function CommentField({ value, change, choices, answering, pending }: Pro
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
   const [caret, setCaret] = useState<number>();
+  // Place the caret in the same commit as the inserted mention, so fast typing cannot land before it.
+  const placeCaret = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (placeCaret.current === undefined || !input.current) return;
+    input.current.setSelectionRange(placeCaret.current, placeCaret.current);
+    placeCaret.current = undefined;
+  }, [value]);
   const [index, setIndex] = useState(0);
   const token = caret === undefined ? null : value.slice(0, caret).match(/(?<![^\s([{"'])@([^@\n]*)$/u);
   const query = token?.[1].toLowerCase();
@@ -53,9 +60,9 @@ export function CommentField({ value, change, choices, answering, pending }: Pro
     const duplicate = choices.some(other => other !== item && other.name.toLowerCase() === item.name.toLowerCase());
     const before = value.slice(0, token.index) + '@' + (duplicate ? item.id : item.name) + ' ';
     change(before + value.slice(caret));
+    placeCaret.current = before.length;
     close();
     input.current.focus();
-    requestAnimationFrame(() => input.current?.setSelectionRange(before.length, before.length));
   }
 
   return <>
