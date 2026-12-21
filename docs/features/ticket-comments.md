@@ -12,6 +12,12 @@ Use the box below the timeline. Press Ctrl+Enter or Command+Enter to send. The b
 
 The submitter, assigned owner and teammates with project access can read and comment. Assignment alone does not let another person start a Job with a comment. Teammates see the questions, answers, follow-ups and replies, plus the read-only pull request link, **What changed** and **How it was checked**. They do not see the original specification. Write comments and replies for this shared audience.
 
+## Comment notifications
+
+Factory notifies the ticket submitter and the assigned person, never the author. If one person fills both roles, they get one notice. This includes comments that start a Job. Retrying the same comment does not send a second notice.
+
+For each recipient, comments on the same ticket less than five minutes apart share one Inbox row. Each new comment increases the count and moves the row to the top as unread. Open it to review the ticket with your current access. The Inbox uses the same title as the board when available, otherwise a date. [Browser push and phone alerts](rest-web-ui.md#notifications-on-your-phone) send one generic alert per group, without a title or comment text.
+
 ## What the agent sees
 
 When a Worker claims a non-notebook Job, Factory includes the ticket's waiting person comments in the prompt, oldest first. A note waits if its delivery is `none` or `next_run` and it did not start a Job. This includes notes posted while the Job was queued. A comment that starts a Job is already the task and never appears in the comment section. A note posted after the claim waits for another run. Retrying the same claim does not take newer notes.

@@ -24,7 +24,7 @@ func (s *SQLiteStore) ListNotificationsForPrincipal(ctx context.Context, princip
 	if err := validateNotificationPage(ctx, before, limit); err != nil {
 		return NotificationPage{}, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,thread_id,status,created_at FROM factory_thread_notifications WHERE owner=? AND (?=0 OR id<?) ORDER BY id DESC LIMIT ?`, principalID, before, before, limit+1)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,thread_id,status,count,first_id,created_at FROM factory_thread_notifications WHERE owner=? AND (?=0 OR id<?) ORDER BY id DESC LIMIT ?`, principalID, before, before, limit+1)
 	if err != nil {
 		return NotificationPage{}, errors.New("read SQLite notification inbox")
 	}
@@ -33,7 +33,7 @@ func (s *SQLiteStore) ListNotificationsForPrincipal(ctx context.Context, princip
 	for rows.Next() {
 		var item ThreadNotification
 		var created string
-		if err := rows.Scan(&item.ID, &item.ThreadID, &item.Status, &created); err != nil {
+		if err := rows.Scan(&item.ID, &item.ThreadID, &item.Status, &item.Count, &item.FirstID, &created); err != nil {
 			return NotificationPage{}, errors.New("read SQLite notification inbox")
 		}
 		item.CreatedAt, err = time.Parse(time.RFC3339Nano, created)

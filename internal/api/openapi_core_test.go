@@ -310,6 +310,13 @@ func TestThreadOpenAPIContract(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
 	}
+	var notice struct {
+		Status struct{ Enum []string }
+		Count  struct{ Minimum int }
+	}
+	if err := json.Unmarshal(document.Components.Schemas["ThreadNotification"]["properties"], &notice); err != nil || !slices.Contains(notice.Status.Enum, "comment") || notice.Count.Minimum != 1 {
+		t.Fatalf("comment notification schema: %+v %v", notice, err)
+	}
 	var entry struct {
 		DeliveredJobID struct{ Format string } `json:"delivered_job_id"`
 		Delivery       struct{ Enum []string }
@@ -359,7 +366,7 @@ func TestThreadOpenAPIContract(t *testing.T) {
 	if err := json.Unmarshal(document.Paths["/v1/notifications"]["get"], &inboxOperation); err != nil {
 		t.Fatal(err)
 	}
-	for _, required := range []string{"filtered to the principal attributed as Thread submitter", "atomic", "Reads never create notifications", "no external sender or read-ack state"} {
+	for _, required := range []string{"authenticated recipient", "atomic", "Reads never create notifications", "no read-ack state", "except the author"} {
 		if !strings.Contains(inboxOperation.Description, required) {
 			t.Errorf("notification OpenAPI description must include %q", required)
 		}
