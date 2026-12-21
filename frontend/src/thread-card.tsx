@@ -4,7 +4,7 @@ import { FolderProjectsContext, repositoryLabel } from './repository-field';
 import { Icon, IconButton, IconLink } from './icons';
 import { DueLine } from './thread-due-date';
 import { requestStatus, StatusChip, type StatusKey } from './status';
-import { UndoChip } from './actions';
+import { UndoChip, useCardTakeBack } from './actions';
 import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
@@ -102,6 +102,10 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
   // works or waits, even when the request names none.
   const runAgent = !thread.assigned_agent && agentLabel && (running || lane === 'finished' || answer) ? agentLabel : undefined;
   const pr = !teammate && thread.pull_request;
+  // Work an assignment just started is stopped from the Stop chip on this card, so the tools leave out their own Stop.
+  const stopChip = !!useCardTakeBack(`thread:${thread.id}`);
+  // The Failed lane already says the run failed, so the card says why in one short line; the request page has it all.
+  const failureReason = !teammate && lane === 'failed' ? thread.failure_reason?.trim() : undefined;
   const [revealed, setRevealed] = useState(false);
   const card = useRef<HTMLElement>(null);
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -153,7 +157,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
       {pr && pr.url.startsWith('https://') && <IconLink icon="external" className="ticket-pr-link" label={cr.label(pr.number)} title={cr.open(pr.number)} href={pr.url} target="_blank" rel="noreferrer noopener"/>}
       {open && answer && submitter && <IconButton icon="reply" title="Answer" label="Answer" onClick={() => select('answer')}/>}
       {open && !answer && !todo && <IconButton icon="reply" title="Send back" label="Send back" onClick={() => select('followup')}/>}
-      {open && running && submitter && <IconButton icon="stop" title="Stop" label="Stop" onClick={() => select('stop')}/>}
+      {open && running && submitter && !stopChip && <IconButton icon="stop" title="Stop" label="Stop" onClick={() => select('stop')}/>}
       {onCheck && canAskCheck(thread) && <IconButton icon="checkCircle" title="Ask Factory to check this" label={asking === thread.id ? 'Asking…' : 'Ask Factory to check this'} aria-disabled={asking !== null} onClick={() => onCheck(thread.id)}/>}
       <IconButton icon="digest" title="Set due date" label="Set due date" onClick={() => select('due')}/>
     </div>}
@@ -171,6 +175,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
       <UndoChip target={`thread:${thread.id}`}/>
       <time className="ticket-when" dateTime={thread.updated_at} title={updated.toLocaleString()}>{updatedAgo(updated)}</time>
     </div>
+    {failureReason && <p className="ticket-reason" title={failureReason}>{failureReason}</p>}
     {(showProject && thread.project || thread.due_date) && <div className="ticket-people">
       {showProject && thread.project && <span><Icon name="folder"/>{repositoryLabel(thread.project, folders)}</span>}
       <DueLine due={thread.due_date} done={thread.status === 'done'} />

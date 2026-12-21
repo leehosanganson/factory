@@ -1118,8 +1118,8 @@ function App() {
   const pages: ShellPage[] = session.role === 'submitter'
     ? [['workbench', 'Requests', 'threads-title'], ['inbox', 'Inbox', 'inbox-title'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week']]
     : notebookFirst
-    ? [['notebooks', 'Notebooks'], ['digest', 'This week'], ['workbench', 'Requests'], ['goals', 'Goals'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']]
-    : [['workbench', 'Requests'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']];
+    ? [['notebooks', 'Notebooks'], ['inbox', 'Inbox', 'inbox-title'], ['digest', 'This week'], ['workbench', 'Requests'], ['goals', 'Goals'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']]
+    : [['workbench', 'Requests'], ['inbox', 'Inbox', 'inbox-title'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']];
   pages.push(['notifications', 'Notifications']);
   // Every signed-in page shares one frame so navigation and styling stay consistent.
   const cr = changeRequest(session.provider);

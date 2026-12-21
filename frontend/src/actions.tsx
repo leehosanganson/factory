@@ -8,11 +8,13 @@ import { Kbd } from './shortcuts';
 // current page's message slot with the result in a few words and, for a change that can be taken back, Undo.
 // The toast stays 10 seconds (paused while it is hovered or the person has moved focus to its Undo). After it
 // ends, the card or line the change was made on shows a small Undo chip until the next action on it, a reload,
-// or 10 minutes. Z undoes the latest change that can still be undone. Toasts sit in the page flow, never over cards or controls.
+// or 10 minutes. A take-back with its own name, such as Stop for work an assignment started, is never in the toast:
+// it shows on the card at once, so it has one place and stays beside the work it stops. Z undoes the latest change that can still be undone. Toasts sit in the page flow, never over cards or controls.
 export const toastTime = 10_000;
 export const chipTime = 10 * 60_000;
 
-// button names the take-back when it is not a plain Undo, such as Stop for work an assignment just started.
+// button names the take-back when it is not a plain Undo, such as Stop for work an assignment just started. Such a
+// take-back lives on its card only (onCard).
 type UndoButton = { text: string; icon: IconName };
 type UndoRecord = { label: string; undo: () => Promise<unknown>; button?: UndoButton; target?: string; scope?: string; at: number; done: boolean };
 // fleeting marks a toast about one request that ends when the person opens another request or the composer.
@@ -45,6 +47,8 @@ function subscribe(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 const useVersion = () => useSyncExternalStore(subscribe, () => version);
+
+const onCard = (record: UndoRecord) => !!record.button && !!record.target;
 
 function sentence(text: string) {
   return /[.!?]$/.test(text) ? text : `${text}.`;
@@ -162,6 +166,7 @@ export async function runAction<T>({ label, run, undo, undoButton, target, scope
     const text = typeof label === 'function' ? label(value) : label;
     const record = undo ? { label: text, undo: () => undo(value), button: undoButton?.(value), target, scope, at: Date.now(), done: false } : undefined;
     if (record) latest = record;
+    if (record && onCard(record)) placeChip(record);
     showToast(text, 'note', record, scope, fleeting?.(value));
     announce(text);
     return { ok: true, value };
@@ -247,7 +252,7 @@ export function ToastSlot({ rank, scope }: { rank: number; scope?: string }) {
   }, [key, rank, scope]);
   if (!toast || activeSlot(toast.scope)?.key !== key) return null;
   const shown = toast;
-  const record = shown.record && !shown.record.done ? shown.record : undefined;
+  const record = shown.record && !shown.record.done && !onCard(shown.record) ? shown.record : undefined;
   return (
     <div className="action-toast" data-toast={shown.tone} key={shown.id} ref={(element) => reveal(element, shown.id, key)}
       onMouseEnter={() => pauseToast(true)}
@@ -261,14 +266,36 @@ export function ToastSlot({ rank, scope }: { rank: number; scope?: string }) {
   );
 }
 
-// UndoChip shows Undo on the card or line named by target once that change's toast has ended.
+// revealed holds the on-card take-backs already scrolled into view, so each pulls the page at most once.
+const revealed = new WeakSet<UndoRecord>();
+
+// showChip scrolls a new on-card take-back into view: the card may have moved to another lane, out of sight on a phone.
+function showChip(element: HTMLElement | null, record: UndoRecord) {
+  if (!element || revealed.has(record)) return;
+  revealed.add(record);
+  if (Date.now() - record.at < 2000) element.scrollIntoView({ block: 'nearest' });
+}
+
+function shownChip(target: string) {
+  const chip = chips.get(target);
+  if (!chip || chip.record.done || (toast?.record === chip.record && !onCard(chip.record))) return undefined;
+  return chip.record;
+}
+
+// useCardTakeBack tells a card whether it shows a named take-back such as Stop, so it leaves out its own Stop.
+export function useCardTakeBack(target: string) {
+  useVersion();
+  return shownChip(target)?.button;
+}
+
+// UndoChip shows Undo on the card or line named by target once that change's toast has ended, and a named
+// take-back such as Stop at once.
 export function UndoChip({ target }: { target: string }) {
   useVersion();
-  const chip = chips.get(target);
-  if (!chip || chip.record.done || toast?.record === chip.record) return null;
-  const record = chip.record;
+  const record = shownChip(target);
+  if (!record) return null;
   return (
-    <button type="button" className="undo-chip" aria-label={`${record.button?.text ?? 'Undo'}: ${record.label.replace(/[.!?]$/, '')}`} title={`${record.button?.text ?? 'Undo'} (Z)`}
+    <button type="button" className="undo-chip" ref={(element) => { if (onCard(record)) showChip(element, record); }} aria-label={`${record.button?.text ?? 'Undo'}: ${record.label.replace(/[.!?]$/, '')}`} title={`${record.button?.text ?? 'Undo'} (Z)`}
       aria-keyshortcuts={latest === record ? 'z' : undefined} onClick={() => void undoRecord(record)}>
       <Icon name={record.button?.icon ?? 'undo'} />{record.button?.text ?? 'Undo'}
     </button>
