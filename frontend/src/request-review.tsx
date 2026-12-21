@@ -121,7 +121,7 @@ function RequestTrustLine({ job }: { job: Job }) {
   const checks = job.verification && checkSummary(outcomes);
   const failed = outcomes.some((check) => check.outcome === 'failed');
   const passed = outcomes.length > 0 && outcomes.every((check) => check.outcome === 'passed');
-  return <TrustLine job={job} checks={checks} failed={failed} passed={passed} />;
+  return <TrustLine job={job} finished={job.status === 'succeeded' && !job.awaiting_answer} checks={checks} failed={failed} passed={passed} />;
 }
 
 // Named project checks the Worker detected get plain labels. Generated check names (check-01) become "Project check 1" for everyone; operators also see the command each one ran.

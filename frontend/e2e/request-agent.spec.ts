@@ -171,6 +171,14 @@ test('a finished request says which agent did the work', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Request review' }).locator('.trust-line .agent-byline')).toContainText(/Done by.*Codex/);
 });
 
+for (const [name, fields] of [['failed', { status: 'failed' }], ['stopped', { status: 'canceled' }], ['waiting for an answer', { awaiting_answer: { question: 'Which notes?' } }]] as const) {
+  test(`a run that is ${name} says who ran it, never that it is done`, async ({ page }) => {
+    await openAgentThread(page, [finishedJob({ agent: 'Codex', agent_name: 'codex', requested_agent: 'codex', ...fields })], { body: null });
+    await expect(page.locator('.trust-line .agent-byline')).toContainText(/Run by.*Codex/);
+    await expect(page.locator('.trust-line')).not.toContainText('Done by');
+  });
+}
+
 test('one configured agent is not attributed to redacted or teammate requests', async ({ page }) => {
   const row = { status: 'done', created_at: baseTime, updated_at: baseTime };
   const threads = [{ ...row, id: 'redacted' }, { ...row, id: 'other', mine: false, title: 'Another request' }];
