@@ -1,4 +1,4 @@
-import { visitPage, visitSettings } from './navigation.js';
+import { visitNotifications, visitPage, visitSettings } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
 import { chooseOption, nativeField, openAccount, chooseProject } from './controls.js';
 import type { Page, Route } from '@playwright/test';
@@ -25,8 +25,8 @@ for (const role of ['operator', 'submitter'] as const) {
     const setup = page.getByRole('region', { name: 'Notifications', exact: true });
     await expect(setup).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toHaveCount(0);
-    await visitPage(page, 'Notifications');
-    await expect(page).toHaveURL(/#notifications$/);
+    await visitNotifications(page);
+    await expect(page).toHaveURL(/#settings\/notifications$/);
     await expect(setup.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
     await expect(setup.getByRole('button', { name: 'Use a phone app instead' })).toHaveCount(role === 'operator' ? 1 : 0);
     await expect(setup.getByRole('button', { name: 'Slack', exact: true })).toHaveCount(role === 'operator' ? 1 : 0);
