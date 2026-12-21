@@ -56,23 +56,28 @@ func removeStalePiSessions(stateDir string) error {
 // On cancellation Pi gets a chance to clean up tool groups it tracks. The
 // fallback only targets Pi's original group, not arbitrary detached descendants.
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
-	args := []string{"-p", "--session-dir", task.StateDir, "--no-extensions", "--no-skills", "--no-mcp", "--no-prompt-templates", "--no-approve"}
-	if task.Resume {
-		matches, err := filepath.Glob(filepath.Join(task.StateDir, "*_thread.jsonl"))
-		if err != nil || len(matches) != 1 {
-			return harness.Reply{}, fmt.Errorf("retained Pi %w", harness.ErrSessionUnavailable)
-		}
-		info, err := os.Lstat(matches[0])
-		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-			return harness.Reply{}, fmt.Errorf("retained Pi %w", harness.ErrSessionUnavailable)
-		}
-		args = append(args, "--session", matches[0])
+	args := []string{"-p", "--no-extensions", "--no-skills", "--no-mcp", "--no-prompt-templates"}
+	if task.TextOnly {
+		args = append(args, "--no-tools", "--no-session", "--no-context-files")
 	} else {
-		// A fresh session must not sit beside an unusable retained transcript.
-		if err := removeStalePiSessions(task.StateDir); err != nil {
-			return harness.Reply{}, err
+		args = append(args, "--session-dir", task.StateDir, "--no-approve")
+		if task.Resume {
+			matches, err := filepath.Glob(filepath.Join(task.StateDir, "*_thread.jsonl"))
+			if err != nil || len(matches) != 1 {
+				return harness.Reply{}, fmt.Errorf("retained Pi %w", harness.ErrSessionUnavailable)
+			}
+			info, err := os.Lstat(matches[0])
+			if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+				return harness.Reply{}, fmt.Errorf("retained Pi %w", harness.ErrSessionUnavailable)
+			}
+			args = append(args, "--session", matches[0])
+		} else {
+			// A fresh session must not sit beside an unusable retained transcript.
+			if err := removeStalePiSessions(task.StateDir); err != nil {
+				return harness.Reply{}, err
+			}
+			args = append(args, "--session-id", "thread")
 		}
-		args = append(args, "--session-id", "thread")
 	}
 	if r.Provider != "" && r.Model != "" {
 		args = append(args, "--provider", r.Provider, "--model", r.Model)

@@ -100,6 +100,9 @@ type Runner struct {
 // keeps one Gemini session, whose ID is stored in the Thread's state directory
 // with a private HOME (and Gemini config directory) that holds the session's history.
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
+	if task.TextOnly {
+		return harness.Reply{}, harness.ErrTextOnlyUnsupported
+	}
 	if err := r.checkChoice(); err != nil {
 		return harness.Reply{}, err
 	}

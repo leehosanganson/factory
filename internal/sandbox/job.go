@@ -73,6 +73,7 @@ type JobSpec struct {
 	Model      string      `json:"model"`
 	Prompt     string      `json:"prompt,omitempty"`
 	Resume     bool        `json:"resume,omitempty"`
+	TextOnly   bool        `json:"text_only,omitempty"`
 	ReplyLimit int         `json:"reply_limit,omitempty"`
 	Checks     []CheckSpec `json:"checks,omitempty"`
 	// LoginEnv names the operator's login variables the agent uses in place
@@ -110,6 +111,9 @@ func (s JobSpec) Validate() error {
 		if err := ValidateLogin(s.Adapter, s.LoginEnv); err != nil {
 			return err
 		}
+	}
+	if s.TextOnly && (s.Mode != ModeAgent || !harness.SupportsTextOnly(s.Adapter) || s.Resume || len(s.Checks) != 0) {
+		return errors.New("invalid text-only sandbox job")
 	}
 	switch s.Mode {
 	case ModeAgent:

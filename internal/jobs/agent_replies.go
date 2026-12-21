@@ -11,6 +11,7 @@ import (
 )
 
 const (
+	ReplyQueueLimit           = 10 * time.Minute
 	MaxPendingRepliesPerAgent = 1
 	MaxRepliesPerTicketHour   = 5
 	MaxRepliesPerPersonHour   = 20
@@ -60,7 +61,7 @@ func (r *ThreadReply) project(now time.Time, timeout time.Duration, text string)
 	age := now.Sub(r.CreatedAt)
 	switch r.Status {
 	case StatusQueued:
-		if age <= 10*time.Minute {
+		if age <= ReplyQueueLimit {
 			r.State = ReplyPending
 		}
 	case StatusRunning:
