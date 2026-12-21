@@ -136,8 +136,9 @@ func TestThreadOwnerSQLiteMigrationLeavesOldThreadsUnassigned(t *testing.T) {
 	// Rewind to the schema before the owner columns existed, then reopen so the
 	// migration runs again over a Thread created before the owner was recorded.
 	for _, statement := range []string{
+		`DROP TABLE factory_agent_replies`,
 		`DROP TABLE factory_thread_entries`,
-		`DELETE FROM factory_schema_migrations WHERE version IN (35,36,37)`,
+		`DELETE FROM factory_schema_migrations WHERE version IN (35,36,37,38)`,
 		`DROP TABLE factory_thread_agent_idempotency`,
 		`ALTER TABLE factory_threads DROP COLUMN list_sequence`,
 		`ALTER TABLE factory_threads DROP COLUMN agent`,

@@ -54,10 +54,14 @@ func (c *TicketComments) Prompt(task string) string {
 		}
 	}
 	for _, note := range comments.Notes {
-		body := strings.ReplaceAll(note.Body, "FACTORY-ASK-", " ")
-		fmt.Fprintf(&out, "\n<comment author=\"%s\" role=\"%s\" at=\"%s\">%s</comment>", html.EscapeString(note.Author), html.EscapeString(note.Role), note.At.UTC().Format(time.RFC3339), html.EscapeString(body))
+		note.writeTo(&out)
 	}
 	return out.String()
+}
+
+func (note PromptComment) writeTo(out *strings.Builder) {
+	body := strings.ReplaceAll(note.Body, "FACTORY-ASK-", " ")
+	fmt.Fprintf(out, "\n<comment author=\"%s\" role=\"%s\" at=\"%s\">%s</comment>", html.EscapeString(note.Author), html.EscapeString(note.Role), note.At.UTC().Format(time.RFC3339), html.EscapeString(body))
 }
 
 func (m *LocalManager) claimSnapshotLocked(job *job) Snapshot {

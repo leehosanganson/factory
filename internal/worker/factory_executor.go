@@ -187,7 +187,9 @@ func newLocalJobManager(config restserver.Config, server bool) (restjobs.Store, 
 	if err := config.Validate(); err != nil {
 		return nil, errors.New("invalid REST job manager configuration")
 	}
+	timeout, _ := time.ParseDuration(config.Limits.JobTimeout)
 	limits := restjobs.Config{
+		JobTimeout:    timeout,
 		LocalHarness:  localHarnessSelection(config.Harness),
 		QueueCapacity: config.Limits.QueueCapacity, MaxConcurrentJobs: config.Limits.Workers,
 		MaxRecords: config.Limits.MaxRecords, MaxEventsPerJob: config.Limits.MaxEventsPerJob,
