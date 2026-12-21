@@ -1965,7 +1965,8 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
 .undo-chip { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; margin-block: -10px; padding: 0 4px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-size: .875rem; font-weight: 500; scroll-margin-block: var(--space-3); }
 .undo-chip:hover { background: var(--accent-tint); }
 /* On a card the chip joins the status row; the time caption gives way so the card keeps its height. */
-.workbench .ticket-label:has(> .undo-chip) { flex-wrap: nowrap; }
+.workbench .ticket-label:has(> .undo-chip), .workbench .ticket-rows .ticket-label { flex-wrap: nowrap; }
+.workbench .ticket-label:has(> .undo-chip) .ticket-project, .workbench .ticket-rows .ticket-project { min-width: 0; }
 .workbench .ticket-label > .undo-chip { flex: none; margin-left: auto; margin-right: -4px; }
 .workbench .ticket-label > .undo-chip ~ .ticket-when { display: none; }
 /* On a notebook result the chip sits on its own row, lined up with the words above it, with its full 44px. */
