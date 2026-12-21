@@ -1113,6 +1113,25 @@
         }
       }
     },
+    "/v1/threads/{id}/merge": {
+      "post": {
+        "operationId": "mergeThread",
+        "summary": "Approve a Thread by merging its pull request",
+        "x-allowed-roles": [ "submitter (Threads they submitted or own)", "operator" ],
+        "description": "Bodyless action behind the dashboard's Approve button. It merges the GitHub pull request of the Thread's latest succeeded Job with the server's configured GitHub access, completes the Thread and records one Thread entry, \"Merged pull request #N\" with the merge method. The Thread's submitter, its owner and operators may approve; anyone else gets 404. The review is read fresh from GitHub first, and a reviewer's request for changes stops the merge. One approval runs per Thread at a time. Repeating it after a merge converges without a second entry and reports already_merged. Every refusal carries a plain message that is safe to show.",
+        "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
+        "responses": {
+          "200": { "description": "Merged. thread is the completed Thread in the shape POST /v1/threads/{id}/complete returns to this caller; a dashboard caller who did not submit it gets the card projection.", "content": { "application/json": { "schema": { "type": "object", "required": [ "thread", "merged", "already_merged" ], "properties": { "thread": { "type": "object" }, "merged": { "type": "boolean", "enum": [ true ] }, "already_merged": { "type": "boolean" } } } } } },
+          "400": { "description": "The request must be bodyless.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "description": "Authentication is required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "404": { "description": "The Thread does not exist or this principal may not approve it (not_found).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Method not allowed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "GitHub or Factory refused the merge for now: checks_pending, checks_failed, review_required, conflicts, behind, branch_changed, pr_closed, changes_requested or merge_in_progress.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "422": { "description": "There is no pull request to approve, or Approve is not available for this project (not_available), or Factory's GitHub access may not merge it (not_permitted).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "503": { "description": "GitHub is not responding (provider_unavailable), or Thread operations are unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
     "/v1/threads/{id}/entries": {
       "get": {
         "operationId": "listThreadEntries",

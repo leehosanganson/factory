@@ -19,7 +19,7 @@ import { StopRequest } from './stop-request';
 import { FolderResultLine, type FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
 import { confirmLayer, MenuButton } from './layer';
-import { useAnnounce } from './announcer';
+import { announce, useAnnounce } from './announcer';
 
 // A Job the server marks interrupted is still recorded as running, but a restart cut it off and Factory does not run it again by itself.
 const interruptedWords = 'Factory lost track of this while it was running, for example after a restart, so it did not finish.';
@@ -57,7 +57,8 @@ export type Job = RunDetails & {
   reply_truncated?: boolean;
   changes?: ChangedFile[];
   changes_truncated?: boolean;
-  pull_request?: { url: string; number: number; review?: PullRequestReview };
+  // can_merge is true when this viewer may approve, which merges the pull request. A missing value means no.
+  pull_request?: { url: string; number: number; review?: PullRequestReview; can_merge?: boolean };
   download?: boolean;
   folder_result?: FolderResult;
   stopping?: boolean;
@@ -624,7 +625,48 @@ type ReviewProps = DiscussionProps & {
   readStatus: (id: string) => Promise<string>;
   sendFollowup: (input: { repository: string; task: string; agent?: string }, notice?: string) => Promise<boolean>;
   completeThread: () => void;
+  approveThread: () => Promise<ApproveOutcome>;
 };
+export type ApproveOutcome = { ok: true } | { ok: false; code: string; message: string };
+// After these refusals, trying again cannot work: the reviewer wants changes, the pull request is closed, or Approve is not available here.
+const approveGone = ['changes_requested', 'pr_closed', 'not_available'];
+
+// useApprove runs Approve, which merges the pull request in one tap. One press sends one request; while it runs the
+// button says Merging… and ignores presses. A refusal keeps the server's plain words, which the sheet shows below its buttons.
+function useApprove(approve: () => Promise<ApproveOutcome>, jobID = '') {
+  const [busy, setBusy] = useState(false);
+  // A refusal belongs to the run it was given for, so a newer run starts without it.
+  const [answer, setRefusal] = useState<{ jobID: string; code: string; message: string } | null>(null);
+  const refusal = answer?.jobID === jobID ? answer : null;
+  const sending = useRef(false);
+  async function press() {
+    if (sending.current) return;
+    sending.current = true; setBusy(true); setRefusal(null);
+    try {
+      const outcome = await approve();
+      if (!outcome.ok) { setRefusal({ ...outcome, jobID }); announce(outcome.message, 'assertive'); }
+    } finally { sending.current = false; setBusy(false); }
+  }
+  const shown = !refusal || !approveGone.includes(refusal.code);
+  const button = shown && (
+    <button type="button" className="approve-button" aria-disabled={busy || undefined} onClick={() => void press()}>
+      <Icon name="checkCircle" />{busy ? 'Merging…' : 'Approve'}
+    </button>
+  );
+  const error = refusal && <p className="approve-error" data-message="error">{refusal.message}</p>;
+  return { button, error };
+}
+
+// OwnerApprove offers Approve to the owner of a request someone else submitted, who otherwise reads it as a teammate does.
+function OwnerApprove({ approve }: { approve: () => Promise<ApproveOutcome> }) {
+  const { button, error } = useApprove(approve);
+  return (
+    <section className="decision-block" aria-label="Outcome and next action">
+      {button && <div className="decision-actions">{button}</div>}
+      {error}
+    </section>
+  );
+}
 
 // The server supplies a safe, owner-only failure reason. Never derive one from a reply or diagnostics.
 export function outcomeSentence(thread: Thread, job: Job | undefined, provider?: PublishingProvider) {
@@ -745,6 +787,9 @@ export function RequestReview(props: ReviewProps) {
         {threadGoal && thread.due_date && ' · '}
         {thread.due_date && <>Due date: <DueSummary due={thread.due_date} done={thread.status === 'done'} /></>}
       </div>}
+      {threadReadOnly && thread.owner_mine === true && !thread.completed_at && latest?.status === 'succeeded' && latest.pull_request?.can_merge && (
+        <OwnerApprove key={latest.id} approve={props.approveThread} />
+      )}
       {threadReadOnly ? <TeammateJobs jobs={threadJobs} status={status} /> : todo ? <TodoTicket review={props}/> : (
         <article className="thread-job current-attempt" data-status={latest?.status}>
           <Decision review={review} job={latest} />
@@ -842,6 +887,8 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const step = job?.status === 'running' && !job.stopping && !job.interrupted && job.recorded_progress;
   const firstQueued = thread.id === firstRequestID && job?.status === 'queued' && !job.stopping;
   const outcome = !review.answering && !firstQueued && outcomeSentence(thread, job, session.provider);
+  const approvable = job?.status === 'succeeded' && !thread.completed_at && !pendingAnswer && !!job.pull_request?.can_merge;
+  const approval = useApprove(review.approveThread, job?.id);
   useAnnounce(firstQueued && 'Sent. Factory will start shortly.');
   return (
     <section className="decision-block" aria-label="Outcome and next action">
@@ -879,7 +926,8 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
             start={() => sendFollowup({ repository: threadRepository, task: job.specification!.task })}
           />
         )}
-        {job?.status === 'succeeded' && !isNotebookJob(job) && <ResultLinks job={job} secondary={pendingAnswer} />}
+        {approvable && approval.button}
+        {job?.status === 'succeeded' && !isNotebookJob(job) && <ResultLinks job={job} secondary={pendingAnswer || approvable} />}
 
         {canClose && (
           <MenuButton label="More actions" className="close-options" menuClassName="close-options-menu">
@@ -892,6 +940,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
           </MenuButton>
         )}
       </div>
+      {approvable && approval.error}
       {outcome && <p className="outcome-sentence" data-message="note">{outcome}</p>}
       {stoppedHere && <p className="check-next">{stoppedNextStep(!thread.completed_at, canStartAgain)}</p>}
       {threadStopping && <p className="muted">You can send new instructions once the request has stopped.</p>}

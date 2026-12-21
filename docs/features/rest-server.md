@@ -18,7 +18,7 @@ The server also supports persistent recurring schedules, direct-request Threads,
 
 ## Trust boundary
 
-The server executes configured harnesses and repository content with the service account's local authority. A process or container is not a security sandbox. Operators control repository roots, credentials, network access, and resource bounds. API requests cannot select arbitrary executables, shell commands, or filesystem paths. Factory does not merge, release, or deploy.
+The server executes configured harnesses and repository content with the service account's local authority. A process or container is not a security sandbox. Operators control repository roots, credentials, network access, and resource bounds. API requests cannot select arbitrary executables, shell commands, or filesystem paths. Factory does not release or deploy, and merges a pull request only when a person approves the request (`POST /v1/threads/{id}/merge`, the dashboard's **Approve**).
 
 ## Source and API reference
 

@@ -68,6 +68,26 @@ func (h *Handler) markCanMerge(snapshot restjobs.ThreadSnapshot, caller restserv
 	pr.CanMerge = snapshot.Thread.CompletedAt == nil && (state == "waiting" || state == "approved") && h.githubPublisherFor(snapshot.Jobs[len(snapshot.Jobs)-1]).MergeReady()
 }
 
+// approvablePullRequest is the latest Job's pull request with can_merge set, for
+// an approver whose detail view otherwise redacts that Job. It is nil unless the
+// caller may approve it now, so the redacted view gains nothing else.
+func (h *Handler) approvablePullRequest(ctx context.Context, snapshot restjobs.ThreadSnapshot, caller restserver.Principal) *ownerPullRequest {
+	if len(snapshot.Jobs) == 0 || !mayApprove(snapshot.Thread, caller) {
+		return nil
+	}
+	job := snapshot.Jobs[len(snapshot.Jobs)-1]
+	if job.Status != restjobs.StatusSucceeded || job.Provider == nil || job.Provider.URL == "" {
+		return nil
+	}
+	pr := &ownerPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
+	h.loadReview(ctx, job, pr)
+	h.markCanMerge(snapshot, caller, pr)
+	if !pr.CanMerge {
+		return nil
+	}
+	return pr
+}
+
 // beginMerge claims the Thread's single merge slot; the returned func releases it.
 func (h *Handler) beginMerge(threadID string) (func(), bool) {
 	h.mergeMu.Lock()

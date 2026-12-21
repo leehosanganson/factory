@@ -94,6 +94,9 @@ type dashboardThreadJobResponse struct {
 	Status    restjobs.Status `json:"status"`
 	CreatedAt time.Time       `json:"created_at"`
 	UpdatedAt time.Time       `json:"updated_at"`
+	// PullRequest is set only on an operator's Thread detail, and only while that
+	// operator may approve the latest Job's pull request; see approvablePullRequest.
+	PullRequest *ownerPullRequest `json:"pull_request,omitempty"`
 }
 
 type dashboardThreadCreateResponse struct {
