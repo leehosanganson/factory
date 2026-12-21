@@ -92,7 +92,7 @@ Each instance needs its own `stateDir` and `worker_id`. The Worker reads its con
 }
 ```
 
-The unit runs as `factory-worker` with `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome=read-only`, `PrivateTmp`, `PrivateDevices`, no capabilities, `UMask=0077` and `Restart=on-failure`. It can write only its state directory, the `repositories` roots, the `projects_folder`, and `readWritePaths`. Give the account write access to each checkout yourself, for example with `systemd.tmpfiles` or `chown`. Membership in the `docker` group lets the Worker reach `/run/docker.sock`, which controls the Docker daemon and so the whole host; for a shared or public service, use a separate sandbox host through `DOCKER_HOST` instead. Logs go to the journal: `journalctl -u factory-worker-main -f`.
+The unit runs as `factory-worker` with `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome=read-only`, `PrivateTmp`, `PrivateDevices`, no capabilities, `UMask=0077` and `Restart=on-failure`. It can write only its state directory, the `repositories` roots, the `projects_folder`, and `readWritePaths`. Give the account write access to each checkout yourself, for example with `systemd.tmpfiles` or `chown`. Membership in the `docker` group lets the Worker reach `/run/docker.sock`, which controls the Docker daemon and so the whole host; for a shared or public service, use a separate sandbox host through `DOCKER_HOST` instead. When the sandbox is enabled, the unit's `PATH` has `git`, the docker CLI and `ssh`, so an `ssh://` `DOCKER_HOST` works; add any other tool the Worker needs with `extraPackages`. Logs go to the journal: `journalctl -u factory-worker-main -f`.
 
 ## Mac mini with nix-darwin
 
@@ -167,7 +167,7 @@ sops.secrets."factory-worker/shared" = {
 
 and `shared_secret_file = config.sops.secrets."factory-worker/shared".path;`. As with agenix, leave `path` unset so the file is not reached through a link. `restartUnits` applies on NixOS; on a Mac, restart the daemon with `sudo launchctl kickstart -k system/org.nixos.factory-worker-main`.
 
-Keep the Controller's copy of the shared secret identical, and the secret at 32 to 4096 bytes. Factory does not check the `environmentFiles` itself (systemd or the start script reads them), but they hold model keys and tokens, so store them the same way: owned by root or `factory-worker`, mode 0400.
+Keep the Controller's copy of the shared secret identical, and the secret at 32 to 4096 bytes. Factory does not check the `environmentFiles` itself (systemd or the start script reads them), but they hold model keys and tokens, so store them the same way. On NixOS, systemd reads them before dropping privileges, so they may be owned by root or `factory-worker` with mode 0400. On nix-darwin, the start script reads them as `factory-worker`, so they must be owned by `factory-worker` with mode 0400; a root-owned file stops the Worker from starting.
 
 ## Upgrading
 

@@ -109,7 +109,13 @@ rec {
 
   workerPath =
     instance:
-    [ pkgs.git ] ++ lib.optional (sandboxEnabled instance) pkgs.docker-client ++ instance.extraPackages;
+    [ pkgs.git ]
+    # The docker CLI runs ssh for an ssh:// DOCKER_HOST.
+    ++ lib.optionals (sandboxEnabled instance) [
+      pkgs.docker-client
+      pkgs.openssh
+    ]
+    ++ instance.extraPackages;
 
   # Paths the Worker writes besides its state: the configured checkouts
   # (job worktrees) and the projects folder.
