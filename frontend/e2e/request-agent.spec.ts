@@ -65,7 +65,7 @@ test('Start sends the chosen available agent from the request dialog', async ({ 
   await expect(assign).toBeDisabled();
   await expect(assign).toHaveAccessibleDescription(/agent is not ready/);
   await pick('Codex');
-  await expect(picker.locator('.agent-face')).toHaveText('C');
+  await expect(picker.locator('.agent-face')).toHaveText('CX');
   expect(await dialog.evaluate((element) => [element.clientWidth, element.scrollWidth])).toEqual([390, 390]);
   const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/v1/threads'));
   await assign.click();
@@ -110,7 +110,7 @@ test('a single agent configuration shows no agent choice', async ({ page }) => {
   // The only agent is picked at first, and Any agent is left out of the list.
   const picker = page.getByRole('dialog').getByRole('button', { name: /^Assignee:/ });
   await expect(picker).toHaveAccessibleName('Assignee: Codex');
-  await expect(picker.locator('.agent-face')).toHaveText('C');
+  await expect(picker.locator('.agent-face')).toHaveText('CX');
   await picker.click();
   await expect(page.getByRole('menuitemradio', { name: 'Any agent' })).toHaveCount(0);
 });
@@ -165,7 +165,7 @@ test('a finished request says which agent did the work', async ({ page }) => {
   const byline = page.locator('.trust-line .agent-byline');
   await expect(byline).toContainText('Done by');
   await expect(byline).toContainText('Codex');
-  await expect(byline.locator('.agent-face')).toHaveText('C');
+  await expect(byline.locator('.agent-face')).toHaveText('CX');
   await shot(page, 'job-done-by-desktop');
   await page.getByRole('link', { name: 'Open full page' }).click();
   await expect(page.getByRole('region', { name: 'Request review' }).locator('.trust-line .agent-byline')).toContainText(/Done by.*Codex/);

@@ -372,3 +372,82 @@ test.describe('the Assignee picker on a phone', () => {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 });
+
+// Board density: a card is two lines (the title, then one meta row), faces carry two distinct letters that fit,
+// the promise shows only on an empty board, and desktop card tools are 32px targets.
+const promiseWords = 'Assign work to an agent. It runs on your own servers. Nothing changes until you approve it.';
+const denseRows = () => [
+  todoRow('d-mira', 'Rename billing environment variables', { owner: 'mira', owner_name: 'Mira Chen', project: 'billing-api' }),
+  todoRow('d-codex', 'Add CSV export to the invoices page', { status: 'in_progress', assigned_agent: 'codex', agent: 'Codex', project: 'web-app' }),
+  todoRow('d-claude', 'Migrate the docs site to the new theme', { status: 'in_progress', assigned_agent: 'claude', agent: 'Claude Code', project: 'docs-site' }),
+];
+for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
+  test.describe(`board density on ${name}`, () => {
+    test.use({ viewport });
+
+    test('cards are two lines with one meta row, faces are distinct and fit, and the promise is left out', async ({ page }) => {
+      await mockTickets(page, denseRows());
+      await page.route('**/ui/api/v1/people', (route) => route.fulfill({ json: { people: [{ id: 'alice', name: 'Alice Ray' }, { id: 'mira', name: 'Mira Chen' }] } }));
+      await signIn(page, test.info());
+      await expect(card(page, 'd-claude')).toBeVisible();
+      await expect(page.getByText(promiseWords, { exact: true })).toHaveCount(0);
+      for (const id of ['d-mira', 'd-codex', 'd-claude']) {
+        const ticket = card(page, id);
+        const title = (await ticket.locator('.ticket-open').boundingBox())!;
+        const parts = [ticket.locator('.ticket-face').first(), ticket.locator('.ticket-project'), ticket.locator('.ticket-when')];
+        const boxes = await Promise.all(parts.map(async (part) => (await part.boundingBox())!));
+        const middles = boxes.map((box) => box.y + box.height / 2);
+        // Face, project and time share one row, below the title.
+        expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(3);
+        for (const box of boxes) expect(box.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+        await expect(ticket.locator('.ticket-people')).toHaveCount(0);
+        const height = (await ticket.boundingBox())!.height;
+        expect(height).toBeLessThanOrEqual(name === 'phone' ? 96 : 84);
+      }
+      const faces = { 'd-mira': 'MC', 'd-codex': 'CX', 'd-claude': 'CC' };
+      for (const [id, letters] of Object.entries(faces)) {
+        const face = card(page, id).locator('.ticket-face').first();
+        await expect(face).toHaveText(letters);
+        // Two letters fit inside the circle or square.
+        expect(await face.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      }
+      if (name === 'desktop') {
+        await card(page, 'd-codex').hover();
+        const tools = card(page, 'd-codex').locator('.card-tools .icon-action');
+        await expect(tools.first()).toBeVisible();
+        for (const tool of await tools.all()) {
+          const box = (await tool.boundingBox())!;
+          expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(32);
+          expect((await tool.locator('svg').boundingBox())!.width).toBe(16);
+        }
+      }
+    });
+
+    test('an empty board states the promise once and offers a primary New request', async ({ page }) => {
+      await mockTickets(page, []);
+      await signIn(page, test.info());
+      const empty = page.locator('.empty-requests');
+      await expect(empty.getByText(promiseWords, { exact: true })).toBeVisible();
+      await expect(page.getByText(promiseWords, { exact: true })).toHaveCount(1);
+      await expect(page.locator('[data-page="requests"] .page-subtitle')).toHaveCount(0);
+      const start = empty.getByRole('button', { name: 'New request' });
+      await expect(start).not.toHaveClass(/secondary/);
+      // The indigo primary fill (#4b52c4), as on the sidebar's New request.
+      await expect(start).toHaveCSS('background-color', 'rgb(75, 82, 196)');
+    });
+  });
+}
+
+test.describe('the Needs you shortcut on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('shows the words Needs you and the count', async ({ page }) => {
+    const todos = Array.from({ length: 8 }, (_, index) => todoRow(`n-todo-${index}`, `Todo task ${index}`));
+    await mockTickets(page, [...todos, todoRow('n-ask', 'Pick a colour', { status: 'needs_answer', assigned_agent: 'codex', agent: 'Codex' })]);
+    await signIn(page, test.info());
+    const jump = page.getByRole('button', { name: '1 request needs you', exact: true });
+    await expect(jump).toBeVisible();
+    await expect(jump).toHaveText(/Needs you\s*1/);
+    expect((await jump.locator('.jump-short').boundingBox())!.width).toBeGreaterThan(20);
+  });
+});

@@ -386,7 +386,8 @@ test.describe('on a desktop', () => {
     await page.getByRole('button', { name: 'Filter', exact: true }).click();
     const heading = page.getByRole('heading', { level: 1, name: 'Requests' });
     await expect(heading).toBeInViewport({ ratio: 1 });
-    await expect(page.getByText('Assign work to an agent. It runs on your own servers. Nothing changes until you approve it.')).toBeInViewport({ ratio: 1 });
+    // A board with requests leaves out the promise; only the empty board and the sign-in card say it.
+    await expect(page.getByText('Assign work to an agent. It runs on your own servers. Nothing changes until you approve it.')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: /^(Your requests|Board)$/ })).toHaveCount(0);
     await expect(page.getByText('Board', { exact: true })).toHaveCount(0);
     await expect(page.getByText('4 requests', { exact: true })).toBeVisible();
