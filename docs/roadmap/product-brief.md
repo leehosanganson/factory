@@ -34,8 +34,8 @@ No rival offers all of these together. Some are partly in place today; the rest 
 
 1. **Notes, projects and building in one place.** Pages are plain Markdown files you own, the board tracks the work, and code changes come back as pull requests, all in one "assign, watch, approve" flow.
 2. **Multi-player with agents.** People and agents edit the same page live and appear on the same board as teammates.
-3. **Your own servers.** Code, documents and model keys stay inside the company. The goal is for agents to run in locked-down sandboxes on your hardware.
-4. **Any agent, no lock-in.** Claude Code, Codex, OpenCode, Gemini CLI and Pi can already run behind the same board, so a company can change models without changing tools.
+3. **Your own servers.** Code, documents and model keys can stay on servers you run. The goal is for agents to run in locked-down sandboxes on your hardware.
+4. **Any agent, no lock-in.** Claude Code, Codex, OpenCode, Gemini CLI and Pi can already run behind the same board, so you can change models without changing tools.
 5. **Nothing changes without a person saying yes.** Every agent result should come back as a change to review — a pull request, or tracked changes inside a page — with how it was checked.
 
 ## The hero moment
