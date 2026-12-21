@@ -14,17 +14,18 @@ import (
 
 // ThreadEntry describes a stored comment or a read-only projection of a Job.
 type ThreadEntry struct {
-	ID             string    `json:"id"`
-	Kind           string    `json:"kind"`
-	AuthorKind     string    `json:"author_kind"`
-	Author         string    `json:"author"`
-	AuthorName     string    `json:"author_name,omitempty"`
-	Body           string    `json:"body"`
-	Mentions       []Mention `json:"mentions"`
-	JobID          string    `json:"job_id,omitempty"`
-	DeliveredJobID string    `json:"delivered_job_id,omitempty"`
-	Delivery       string    `json:"delivery"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID             string         `json:"id"`
+	Kind           string         `json:"kind"`
+	AuthorKind     string         `json:"author_kind"`
+	Author         string         `json:"author"`
+	AuthorName     string         `json:"author_name,omitempty"`
+	Body           string         `json:"body"`
+	Mentions       []Mention      `json:"mentions"`
+	SkippedReplies []SkippedReply `json:"skipped_replies,omitempty"`
+	JobID          string         `json:"job_id,omitempty"`
+	DeliveredJobID string         `json:"delivered_job_id,omitempty"`
+	Delivery       string         `json:"delivery"`
+	CreatedAt      time.Time      `json:"created_at"`
 }
 
 type Comment struct {
@@ -33,6 +34,7 @@ type Comment struct {
 	Agent     string
 	CanStart  bool
 	Directory MentionDirectory
+	Reply     *ReplyPolicy
 }
 
 type EntryStore interface {
@@ -88,6 +90,7 @@ func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request,
 
 func (entry ThreadEntry) clone() ThreadEntry {
 	entry.Mentions = slices.Clone(entry.Mentions)
+	entry.SkippedReplies = slices.Clone(entry.SkippedReplies)
 	return entry
 }
 
@@ -139,8 +142,17 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 			return ThreadEntry{}, err
 		}
 		entry.JobID = job.ID
+	} else if c.Reply != nil && entry.mentionsAgent() {
+		if err := m.admitRepliesLocked(thread, snapshot, &entry, c.Reply); err != nil {
+			return ThreadEntry{}, err
+		}
 	}
 	if len(m.comments) >= m.config.MaxRecords {
+		for id, ref := range m.replies {
+			if ref.TriggerEntryID == m.comments[0].entry.ID && m.jobs[id].snapshot.Status.Terminal() {
+				delete(m.replies, id)
+			}
+		}
 		m.comments = m.comments[1:]
 	}
 	m.comments = append(m.comments, memoryComment{c.ThreadID, c.Key, entry.clone()})
@@ -148,13 +160,18 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 	return entry, nil
 }
 
-const commentSelect = `SELECT id,author,body,COALESCE(job_id,''),COALESCE(delivered_job_id,''),CASE WHEN omitted_job_id IS NULL THEN delivery ELSE 'omitted' END,created_at,mentions FROM factory_thread_entries WHERE thread_id=$1`
+const commentSelect = `SELECT id,author,body,COALESCE(job_id,''),COALESCE(delivered_job_id,''),CASE WHEN omitted_job_id IS NULL THEN delivery ELSE 'omitted' END,created_at,mentions,skipped_replies FROM factory_thread_entries WHERE thread_id=$1`
 
 func scanComment(row interface{ Scan(...any) error }) (ThreadEntry, error) {
 	entry := ThreadEntry{Kind: "comment", AuthorKind: "person", Mentions: []Mention{}}
-	var stamp, mentions string
-	if err := row.Scan(&entry.ID, &entry.Author, &entry.Body, &entry.JobID, &entry.DeliveredJobID, &entry.Delivery, &stamp, &mentions); err != nil {
+	var stamp, mentions, skipped string
+	if err := row.Scan(&entry.ID, &entry.Author, &entry.Body, &entry.JobID, &entry.DeliveredJobID, &entry.Delivery, &stamp, &mentions, &skipped); err != nil {
 		return ThreadEntry{}, err
+	}
+	if skipped != "[]" {
+		if err := json.Unmarshal([]byte(skipped), &entry.SkippedReplies); err != nil {
+			return ThreadEntry{}, err
+		}
 	}
 	if err := json.Unmarshal([]byte(mentions), &entry.Mentions); err != nil {
 		return ThreadEntry{}, err
@@ -164,7 +181,10 @@ func scanComment(row interface{ Scan(...any) error }) (ThreadEntry, error) {
 	return entry, err
 }
 func readComments(ctx context.Context, db *sql.DB, id string) ([]ThreadEntry, error) {
-	rows, err := db.QueryContext(ctx, commentSelect+` ORDER BY seq`, id)
+	return queryComments(ctx, db, commentSelect+` ORDER BY seq`, id)
+}
+func queryComments(ctx context.Context, db replyReader, query string, args ...any) ([]ThreadEntry, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +206,12 @@ func (s *PostgresStore) ThreadComments(ctx context.Context, id string) ([]Thread
 	return readComments(ctx, s.db, id)
 }
 
+func (entry ThreadEntry) mentionsAgent() bool {
+	return slices.ContainsFunc(entry.Mentions, func(m Mention) bool { return m.Kind == "agent" })
+}
+
 type commentStore interface {
+	enqueueTicketJobTx(context.Context, *sql.Tx, string, Request) (string, error)
 	checkAccepting() error
 	threadSnapshotTx(context.Context, *sql.Tx, string, string) (ThreadSnapshot, error)
 	admitMemberTx(context.Context, *sql.Tx, string, string, Request, int) (string, error)
@@ -248,6 +273,20 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	_, err = tx.ExecContext(ctx, `INSERT INTO factory_thread_entries(id,thread_id,kind,author_kind,author,body,job_id,delivery,created_at,idempotency_key,mentions) VALUES($1,$2,'comment','person',$3,$4,$5,$6,$7,$8,$9)`, entry.ID, c.ThreadID, c.Author, c.Body, nullableText(entry.JobID), entry.Delivery, entry.CreatedAt.Format(time.RFC3339Nano), c.Key, string(mentions))
 	if err != nil {
 		return ThreadEntry{}, err
+	}
+	if request == nil && c.Reply != nil && entry.mentionsAgent() {
+		if err := admitReplyTx(ctx, store, tx, config, snapshot, &entry, c.Reply, postgres); err != nil {
+			return ThreadEntry{}, err
+		}
+		if len(entry.SkippedReplies) > 0 {
+			skipped, err := json.Marshal(entry.SkippedReplies)
+			if err != nil {
+				return ThreadEntry{}, err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_entries SET skipped_replies=$1 WHERE id=$2`, string(skipped), entry.ID); err != nil {
+				return ThreadEntry{}, err
+			}
+		}
 	}
 	if err := notifyCommentTx(ctx, tx, snapshot.Thread, entry, postgres); err != nil {
 		return ThreadEntry{}, err

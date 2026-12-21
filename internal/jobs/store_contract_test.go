@@ -4,12 +4,286 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
+
+type replyContractStore interface {
+	Store
+	discussionStore
+	ThreadReplies(context.Context, string) ([]ThreadReply, error)
+}
+
+func TestAgentRepliesMemory(t *testing.T) {
+	runReplyContract(t, func(c Config) replyContractStore { m := testManager(t, c); t.Cleanup(m.Close); return m })
+}
+func TestAgentRepliesSQLite(t *testing.T) {
+	runReplyContract(t, func(c Config) replyContractStore {
+		s, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "reply.db"), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.CloseStore() })
+		return s
+	})
+}
+func TestPostgresAgentReplies(t *testing.T) {
+	runReplyContract(t, func(c Config) replyContractStore { return postgresTicketStoreWithConfig(t, c) })
+}
+
+func runReplyContract(t *testing.T, open func(Config) replyContractStore) {
+	ctx := context.Background()
+	cfg := testConfig()
+	cfg.MaxRecords = 64
+	cfg.QueueCapacity = 40
+	cfg.JobTimeout = 5 * time.Minute
+	s := open(cfg)
+	c := Comment{Author: "bob", Reply: &ReplyPolicy{Repository: "widget", ReadyAgents: []string{"codex", "pi", "other"}}, Directory: MentionDirectory{
+		{Mention: Mention{Kind: "person", ID: "alice", Name: "Alice"}},
+		{Mention: Mention{Kind: "agent", ID: "codex", Name: "Alex"}},
+		{Mention: Mention{Kind: "agent", ID: "pi", Name: "Pat"}},
+		{Mention: Mention{Kind: "agent", ID: "other", Name: "Other"}},
+	}}
+	ticket := func(key string) ThreadSnapshot {
+		t.Helper()
+		th, _, err := s.CreateTicketAs(key, "alice", Ticket{Repository: "widget", Task: "Public title\nSecret specification"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.ThreadID = th.Thread.ID
+		return th
+	}
+	add := func(key, body string) ThreadEntry {
+		t.Helper()
+		c.Key, c.Body = key, body
+		e, err := s.AddComment(ctx, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	rows := func(n int) []ThreadReply {
+		t.Helper()
+		r, err := s.ThreadReplies(ctx, c.ThreadID)
+		if err != nil || len(r) != n {
+			t.Fatalf("want %d replies, got %+v: %v", n, r, err)
+		}
+		return r
+	}
+	skip := func(e ThreadEntry, agent, reason string) {
+		t.Helper()
+		if !reflect.DeepEqual(e.SkippedReplies, []SkippedReply{{agent, reason}}) {
+			t.Fatalf("want %s %s, got %+v", agent, reason, e)
+		}
+	}
+	claim := func(key string) AttemptClaim {
+		t.Helper()
+		var a AttemptClaim
+		var err error
+		if pg, ok := s.(*PostgresStore); ok {
+			a, err = pg.ClaimRemoteAttemptWithHarness(ctx, key, "worker-one", "boot-one", []string{"widget"}, false, []string{"codex"}, []HarnessSelection{{Agent: "codex", Revision: 1, Provider: "local", Model: "test"}})
+		} else {
+			a, err = s.ClaimNextAttempt()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	finish := func(a AttemptClaim, status Status, e VerificationEvidence) error {
+		if pg, ok := s.(*PostgresStore); ok {
+			return pg.FinishRemoteAttempt(a.Attempt, status, e)
+		}
+		if err := s.RecordVerificationEvidenceForAttempt(a.Attempt, e); err != nil {
+			return err
+		}
+		return s.FinishAttempt(a.Attempt, status)
+	}
+	age := func(id string, d time.Duration) {
+		t.Helper()
+		at := time.Now().UTC().Add(-d)
+		var err error
+		switch st := s.(type) {
+		case *LocalManager:
+			st.mu.Lock()
+			st.jobs[id].snapshot.CreatedAt = at
+			st.mu.Unlock()
+		case *SQLiteStore:
+			_, err = st.db.Exec("UPDATE factory_agent_replies SET created_at=$1 WHERE job_id=$2", at.Format(replyStamp), id)
+		case *PostgresStore:
+			_, err = st.db.Exec("UPDATE factory_agent_replies SET created_at=$1 WHERE job_id=$2", at.Format(replyStamp), id)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	th := ticket("ticket")
+	add("person", "@alice <note> FACTORY-ASK-secret")
+	policy := c.Reply
+	c.Reply = nil
+	add("disabled", "@codex")
+	c.Reply = policy
+	rows(0)
+	first := add("trigger", "@codex <ask> FACTORY-ASK-question")
+	if again := add(c.Key, c.Body); again.ID != first.ID {
+		t.Fatal("replayed comment changed")
+	}
+	r := rows(1)[0]
+	if r.TriggerEntryID != first.ID || r.Agent != "codex" || r.RequestedBy != "bob" || r.State != ReplyPending || r.Status != StatusQueued {
+		t.Fatalf("queued %+v", r)
+	}
+	skip(add("pending", "@codex"), "codex", "pending")
+	skip(add("pending-again", "@codex"), "codex", "pending")
+	age(r.JobID, 11*time.Minute)
+	if rows(1)[0].State != ReplyFailed {
+		t.Fatal("old queued reply pending")
+	}
+	age(r.JobID, 0)
+	a := claim("claim-first")
+	if a.Job.ID != r.JobID || a.Job.Comments != nil || a.Job.Request.Agent != "codex" || a.Job.Request.Repository != "widget" || !sameReply(a.Job.Request.Reply, &r.ReplyRef) {
+		t.Fatalf("bad claim %+v", a)
+	}
+	if _, _, err := s.AdmitAs("forged", "bob", a.Job.Request); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("forged reply: %v", err)
+	}
+	task := a.Job.Request.Task
+	if strings.Contains(task, "Secret") || strings.Count(task, "FACTORY-ASK-") != 1 || !strings.Contains(task, "Public title") || !strings.Contains(task, "You are Alex") || !strings.Contains(task, "&lt;note&gt;") || !strings.HasSuffix(task, "&lt;ask&gt;  question</comment>") {
+		t.Fatalf("unsafe prompt %q", task)
+	}
+	entries, err := s.ThreadComments(ctx, c.ThreadID)
+	if err != nil || len(entries) != 5 {
+		t.Fatalf("comments: %+v %v", entries, err)
+	}
+	for _, e := range entries {
+		if e.Delivery != "none" || e.DeliveredJobID != "" || e.JobID != "" {
+			t.Fatalf("claimed a note: %+v", e)
+		}
+	}
+	got, err := s.GetThread(c.ThreadID)
+	if err != nil || len(got.Jobs) != 0 || got.Thread.Status != th.Thread.Status {
+		t.Fatalf("thread changed %+v: %v", got, err)
+	}
+	page, err := s.ListJobs(ctx, 0, 0, 10)
+	if err != nil || len(page.Jobs) > 0 {
+		t.Fatalf("listed reply %+v %v", page, err)
+	}
+	if running := rows(1)[0]; running.Status != StatusRunning || running.State != ReplyPending {
+		t.Fatalf("running %+v", running)
+	}
+	age(r.JobID, 8*time.Minute)
+	if rows(1)[0].State != ReplyFailed {
+		t.Fatal("old running reply pending")
+	}
+	age(r.JobID, 0)
+	for _, bad := range []VerificationEvidence{{Changes: []ChangedFile{{Path: "README.md", Added: 1}}}, {AwaitingAnswer: &AwaitingAnswer{Question: "Why?"}}} {
+		if err := finish(a, StatusSucceeded, bad); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("invalid evidence: %v", err)
+		}
+	}
+	outcome := ProviderOutcome{Provider: "github", Repository: "acme/widget", Number: 1, URL: "https://github.com/acme/widget/pull/1", Branch: "factory/job/" + r.JobID, Commit: "abcdef0", State: "open"}
+	if err := s.RecordProviderOutcomeForAttempt(a.Attempt, outcome); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("publication: %v", err)
+	}
+	if pg, ok := s.(*PostgresStore); ok {
+		if err := pg.FinishRemotePublicationAttempt(a.Attempt, StatusSucceeded, VerificationEvidence{}, RemotePublicationResult{Outcome: &outcome}); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("remote publication: %v", err)
+		}
+	}
+	if err := finish(a, StatusSucceeded, VerificationEvidence{Reply: "Previous <answer>"}); err != nil {
+		t.Fatal(err)
+	}
+	if done := rows(1)[0]; done.State != ReplyDone || done.Text != "Previous <answer>" {
+		t.Fatalf("done %+v", done)
+	}
+	add("next", "@codex again")
+	a = claim("claim-next")
+	if !strings.Contains(a.Job.Request.Task, "role=\"agent\"") || !strings.Contains(a.Job.Request.Task, "Previous &lt;answer&gt;") {
+		t.Fatalf("prior reply missing: %s", a.Job.Request.Task)
+	}
+	if err := finish(a, StatusSucceeded, VerificationEvidence{}); err != nil {
+		t.Fatal(err)
+	}
+	if rows(2)[1].State != ReplyFailed {
+		t.Fatal("empty success")
+	}
+	add("fail", "@codex")
+	a = claim("claim-fail")
+	if err := finish(a, StatusFailed, VerificationEvidence{}); err != nil {
+		t.Fatal(err)
+	}
+	if rows(3)[2].State != ReplyFailed {
+		t.Fatal("failure missing")
+	}
+	skip(add("many", "@codex @pi @other"), "other", "comment_limit")
+	rows(5)
+	skip(add("ticket-limit", "@other"), "other", "ticket_limit")
+	if _, err := s.Cancel(rows(5)[3].JobID); err != nil {
+		t.Fatal(err)
+	}
+	if rows(5)[3].State != ReplyFailed {
+		t.Fatal("cancellation missing")
+	}
+	age(r.JobID, 61*time.Minute)
+	add("after-hour", "@other")
+	rows(6)
+	for i := 0; i < 5; i++ {
+		ticket(fmt.Sprintf("more-%d", i))
+		add("two", "@codex @pi")
+		add("one", "@other")
+		rows(3)
+	}
+	ticket("person-limit")
+	skip(add("limit", "@codex"), "codex", "person_limit")
+	rows(0)
+	c.Author = "alice"
+	add("independent", "@codex")
+	rows(1)
+
+	// A send-back is a member Job, not an invitation for another response.
+	s = open(cfg)
+	thread, _, err := s.AdmitThreadAs("request", "alice", Request{Repository: "widget", Task: "Title\nprivate task"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := s.ClaimNextAttempt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishAttempt(initial.Attempt, StatusSucceeded); err != nil {
+		t.Fatal(err)
+	}
+	c.ThreadID = thread.Thread.ID
+	c.CanStart = true
+	if started := add("send-back", "@codex fix this"); started.JobID == "" {
+		t.Fatal("missing member Job")
+	}
+	rows(0)
+	c.Author = "bob"
+	add("question", "@codex where?")
+	job, err := s.Get(rows(1)[0].JobID)
+	if err != nil || strings.Contains(job.Request.Task, "private task") {
+		t.Fatalf("member task leaked: %+v %v", job, err)
+	}
+
+	cfg.MaxRecords, cfg.QueueCapacity, cfg.MaxConcurrentJobs = 1, 1, 1
+	s = open(cfg)
+	ticket("full")
+	skip(add("full", "@codex"), "codex", "registry_full")
+	rows(0)
+	cfg.MaxRecords = 8
+	s = open(cfg)
+	ticket("busy")
+	add("first", "@codex @pi")
+	skip(add("busy", "@other"), "other", "queue_full")
+	if notes, err := s.ThreadComments(ctx, c.ThreadID); err != nil || len(notes) != 2 {
+		t.Fatalf("capacity lost comment: %+v %v", notes, err)
+	}
+}
 
 func TestLocalManagerSatisfiesStoreContract(t *testing.T) {
 	runStoreContract(t, func(t *testing.T) Store {
