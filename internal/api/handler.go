@@ -403,7 +403,7 @@ func dashboardRoute(path, method string) bool {
 	if path == "/v1/harness" || path == "/v1/phone-alerts" || path == "/v1/browser-push" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
-	if path == "/v1/worker-sessions" || path == "/v1/operations" || path == "/v1/digest" || path == "/v1/people" {
+	if path == "/v1/worker-sessions" || path == "/v1/operations" || path == "/v1/digest" || path == "/v1/people" || path == "/v1/notifications" {
 		return method == http.MethodGet
 	}
 	if isTemplatesPath(path) {

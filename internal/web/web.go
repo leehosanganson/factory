@@ -589,7 +589,7 @@ func dashboardProxyAllowed(path, method string) bool {
 	if path == "/ui/api/v1/jobs" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
-	if path == "/ui/api/v1/worker-sessions" || path == "/ui/api/v1/operations" || path == "/ui/api/v1/digest" || path == "/ui/api/v1/people" {
+	if path == "/ui/api/v1/worker-sessions" || path == "/ui/api/v1/operations" || path == "/ui/api/v1/digest" || path == "/ui/api/v1/people" || path == "/ui/api/v1/notifications" {
 		return method == http.MethodGet
 	}
 	if strings.HasPrefix(path, "/ui/api/v1/jobs/") {
