@@ -51,8 +51,10 @@ type ThreadReply struct {
 	Text      string
 }
 
-// Staleness only affects the timeline. It must not requeue an interrupted Job
-// or make a second simultaneous reply eligible for the same agent.
+// Staleness never requeues an interrupted Job, but a stale reply no longer
+// blocks a new one for the same agent. A stale running reply is past its Job
+// timeout, and Workers refuse queued replies older than the queue limit, so a
+// stale reply cannot post late.
 func (r *ThreadReply) project(now time.Time, timeout time.Duration, text string) {
 	r.State = ReplyFailed
 	age := now.Sub(r.CreatedAt)
@@ -177,7 +179,7 @@ func (entry *ThreadEntry) admitReplies(policy *ReplyPolicy, s ThreadSnapshot, hi
 		if r.CreatedAt.After(entry.CreatedAt.Add(-time.Hour)) {
 			ticketCount++
 		}
-		if r.Status == StatusQueued || r.Status == StatusRunning {
+		if r.State == ReplyPending {
 			pending[r.Agent]++
 		}
 	}

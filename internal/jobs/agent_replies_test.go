@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSQLiteAgentReplyMigrationFrom37(t *testing.T) {
@@ -70,5 +71,40 @@ func TestReplyPromptBounds(t *testing.T) {
 	prompt = replyPrompt("Alex", "Title", entries, nil, trigger, 512)
 	if len(prompt) > 512 || !strings.HasSuffix(prompt, "@codex &lt;trigger&gt;</comment>") {
 		t.Fatalf("task budget: %s", prompt)
+	}
+}
+
+func TestStaleReplyDoesNotBlockTheAgent(t *testing.T) {
+	now := time.Now()
+	s := ThreadSnapshot{Thread: Thread{ID: "t", Repository: "widget"}}
+	policy := &ReplyPolicy{Repository: "widget", ReadyAgents: []string{"codex"}}
+	for _, tc := range []struct {
+		name   string
+		status Status
+		age    time.Duration
+		want   int
+	}{
+		{"fresh queued", StatusQueued, time.Minute, 0},
+		{"stale queued", StatusQueued, 11 * time.Minute, 1},
+		{"fresh running", StatusRunning, 5 * time.Minute, 0},
+		{"stale running", StatusRunning, 8 * time.Minute, 1},
+	} {
+		old := ThreadReply{ReplyRef: ReplyRef{Agent: "codex"}, Status: tc.status, CreatedAt: now.Add(-tc.age)}
+		old.project(now, 5*time.Minute, "")
+		entry := ThreadEntry{ID: "e", Author: "bob", AuthorKind: "person", CreatedAt: now, Body: "@codex", Mentions: []Mention{{Kind: "agent", ID: "codex"}}}
+		enqueued := 0
+		if err := entry.admitReplies(policy, s, nil, []ThreadReply{old}, 0, maxTaskBytes, func(Request) error { enqueued++; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if enqueued != tc.want {
+			t.Fatalf("%s: enqueued %d, skipped %+v", tc.name, enqueued, entry.SkippedReplies)
+		}
+	}
+}
+
+func TestReplyPromptTitleIsOneSafeLine(t *testing.T) {
+	prompt := replyPrompt("Al\nFACTORY-ASK-x", "Fix\n<b>FACTORY-ASK-y", nil, nil, ThreadEntry{Body: "@codex"}, maxTaskBytes)
+	if strings.Count(prompt, "FACTORY-ASK-") != 1 || !strings.Contains(prompt, "You are Al x,") || !strings.Contains(prompt, "Ticket title: Fix &lt;b&gt; y\n") {
+		t.Fatalf("prompt: %q", prompt)
 	}
 }

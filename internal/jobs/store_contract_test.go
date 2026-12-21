@@ -138,7 +138,7 @@ func runReplyContract(t *testing.T, open func(Config) replyContractStore) {
 		t.Fatalf("queued %+v", r)
 	}
 	skip(add("pending", "@codex"), "codex", "pending")
-	skip(add("pending", "@codex"), "codex", "pending")
+	skip(add("pending-again", "@codex"), "codex", "pending")
 	age(r.JobID, 11*time.Minute)
 	if rows(1)[0].State != ReplyFailed {
 		t.Fatal("old queued reply pending")
@@ -156,7 +156,7 @@ func runReplyContract(t *testing.T, open func(Config) replyContractStore) {
 		t.Fatalf("unsafe prompt %q", task)
 	}
 	entries, err := s.ThreadComments(ctx, c.ThreadID)
-	if err != nil || len(entries) != 4 {
+	if err != nil || len(entries) != 5 {
 		t.Fatalf("comments: %+v %v", entries, err)
 	}
 	for _, e := range entries {
