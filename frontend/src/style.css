@@ -129,7 +129,10 @@ input, progress { accent-color: var(--brand); }
 }
 .phone-bar :is(button, a):hover { background: var(--hover); }
 .phone-bar [aria-current] { color: var(--accent); background: var(--accent-tint); }
-.phone-bar #new-request { color: var(--accent); }
+.phone-bar #new-request { color: var(--ink); }
+/* New is an action, not a place: its icon sits on the one filled accent tile in the bar. */
+.workbench .phone-bar #new-request > svg { box-sizing: content-box; margin: -4px 0; padding: 4px 12px; border-radius: var(--radius-lg); background: var(--action); color: var(--on-action); }
+.workbench .phone-bar #new-request:hover > svg { background: var(--action-strong); }
 .workbench .phone-bar button > svg[aria-hidden] { margin: 0; }
 .phone-bar .count-badge { position: absolute; top: 0; left: calc(50% + 6px); }
 .sidebar .count-badge { margin-left: auto; }
@@ -226,6 +229,8 @@ body:has(dialog[open], .request-peek, .thread-review, .review-screen, .selection
   .page-count:has(> button) { flex-basis: auto; }
   .page-actions { gap: var(--space-1); margin-left: var(--space-2); }
   .workbench .filter-off .filter-button { width: 44px; min-width: 44px; padding: 0; justify-content: center; }
+  /* A page's icon tools, such as Refresh, get the same soft edge and 44px target as Filter beside them. */
+  .workbench .page-actions > .icon-action { width: 44px; min-width: 44px; max-width: 44px; min-height: 44px; border: 1px solid var(--control-line); background: var(--panel); }
   .filter-off .filter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .answer-jump .jump-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
@@ -592,7 +597,7 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .list-error { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--bad); }
 .loading-rows { display: grid; gap: 8px; grid-column: 1 / -1; }
 .loading-rows span { display: flex; gap: 12px; align-items: center; height: 44px; border-bottom: 1px solid var(--line); }
-.loading-rows span::before, .loading-rows span::after { content: ''; width: 20px; height: 20px; border-radius: var(--radius); background: light-dark(var(--hover), var(--control-line)); }
+.loading-rows span::before, .loading-rows span::after { content: ''; width: 20px; height: 20px; border-radius: var(--radius); background: light-dark(color-mix(in srgb, var(--control-line) 75%, var(--paper)), var(--control-line)); }
 .loading-rows span::after { width: min(62%, 30rem); height: 12px; }
 .loading-rows span:nth-child(2)::after { width: min(46%, 24rem); }
 .session-opening, .loading-rows { visibility: hidden; animation: session-opening-reveal 0s linear 300ms forwards; }
@@ -1669,6 +1674,13 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 button:disabled { box-shadow: inset 0 0 0 1px var(--ink); }
 .teammates-settings [aria-disabled="true"], .choose-password-save[aria-disabled="true"] { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .workbench main button[aria-disabled="true"] { color: var(--muted); background: var(--hover); border-color: var(--line-strong); }
+/* A disabled button or select recedes: faded muted text and no fill, so it never looks like a live control, with an edge that keeps 3:1. */
+.workbench button:disabled:not(.icon-action, .shell-icon, .assignee-option, .undo-chip), .workbench select:disabled { opacity: 1; color: color-mix(in srgb, var(--muted) 72%, var(--panel)); background-color: transparent; border-color: var(--line-strong); box-shadow: inset 0 0 0 1px var(--line-strong); cursor: not-allowed; }
+.workbench button:disabled:not(.icon-action, .shell-icon, .assignee-option, .undo-chip) svg { opacity: .6; }
+/* What changed starts its own section under the result's pull request button. */
+.workbench .thread-job > .job-changes:not(:first-child) { margin-top: var(--space-3); }
+/* A failed card's reason, one line; the full reason is its tooltip and on the request page. */
+.workbench .ticket .ticket-reason { grid-column: 1 / -1; margin: var(--space-1) 0 0; overflow: hidden; color: var(--muted); font-size: .875rem; white-space: nowrap; text-overflow: ellipsis; }
 .invite-page input, .invite-page button, .invite-page .invite-sign-in { min-height: 44px; }
 .invite-page .invite-hint { margin: 0 0 6px; font-size: .875rem; }
 .invite-page .invite-expiry { margin: 4px 0 0; padding: 8px 12px; background: var(--accent-tint); border-radius: var(--radius); color: var(--ink-soft); }
@@ -1990,7 +2002,8 @@ textarea::-webkit-resizer { background: transparent; }
   .request-peek, .menu-drawer[open] { animation: slide-in 180ms var(--ease); }
   .menu-drawer { --slide-x: -100%; }
   @media (width < 941px) {
-    /* A fractional transform can shrink measured 44px targets during the slide. */
+    /* A fractional transform can shrink measured 44px targets during the slide, so sheets slide by position: their
+       size never changes and the layout keeps whole pixels. */
     .request-peek { height: 100%; animation: peek-in 180ms var(--ease); }
     .assignee-sheet[open], .request-composer[open], .live-suggest-pop.is-sheet { animation: sheet-in 180ms var(--ease); }
   }
@@ -1998,7 +2011,7 @@ textarea::-webkit-resizer { background: transparent; }
 @keyframes surface-in { from { opacity: 0; } }
 @keyframes slide-in { from { translate: var(--slide-x, 100%) 0; } }
 @keyframes peek-in { from { top: 100%; } }
-@keyframes sheet-in { from { translate: 0 100%; } }
+@keyframes sheet-in { from { bottom: -100dvh; } }
 
 /* Sheet hierarchy */
 .thread-result > .request-context { margin: var(--space-2) 0; gap: var(--space-2); }

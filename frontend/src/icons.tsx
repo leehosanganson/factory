@@ -54,6 +54,7 @@ const icons = {
   failed: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M9 9l6 6 M15 9l-6 6',
   folder: 'M3 5h7l2 3h9v11H3z',
   stop: 'M5 5h14v14H5z',
+  start: 'M7 4.5v15L19.5 12z',
   save: 'M4 3h12l5 5v13H4z M8 3v6h8V3 M8 21v-8h9v8',
   assign: 'M12 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M2 20a6 6 0 0 1 12 0 M15 10h7 M18.5 6.5v7',
   menu: 'M4 6h16 M4 12h16 M4 18h16',

@@ -71,6 +71,7 @@ jobs:
         with:
           name: factory-desktop-linux
           if-no-files-found: error
+          retention-days: 7
           path: |
             desktop/target/release/bundle/appimage/*.AppImage
             desktop/target/release/bundle/deb/*.deb
@@ -91,3 +92,47 @@ jobs:
       - name: Run unit tests
         working-directory: desktop
         run: cargo test --locked
+
+  # macOS runners are costly, so the unsigned app and disk image build only on request.
+  macos-bundle:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust and the Tauri CLI
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          cargo install tauri-cli --version '=2.12.6' --locked
+      - name: Build the unsigned app and disk image
+        working-directory: desktop
+        run: cargo tauri build --ci --bundles app,dmg
+      - name: Check the disk image, link handler and startup
+        timeout-minutes: 5
+        run: |
+          dmg=$(ls desktop/target/release/bundle/dmg/*.dmg)
+          hdiutil verify "$dmg"
+          mount=$(mktemp -d)
+          trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true' EXIT
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
+          app="$mount/Factory Desktop.app"
+          test -L "$mount/Applications"
+          plist="$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$plist")" = com.leehosanganson.factory.desktop
+          plutil -extract CFBundleURLTypes xml1 -o - "$plist" | grep '<string>factory</string>'
+          codesign --verify --deep --strict "$app"
+          codesign -dv "$app" 2>&1 | grep 'Signature=adhoc'
+          home=$(mktemp -d)
+          HOME=$home "$app/Contents/MacOS/factory-desktop" & pid=$!
+          sleep 15
+          kill -0 "$pid"
+          kill "$pid"
+          wait "$pid" || true
+      - name: Keep the unsigned disk image
+        uses: actions/upload-artifact@v4
+        with:
+          name: factory-desktop-macos
+          if-no-files-found: error
+          retention-days: 7
+          path: desktop/target/release/bundle/dmg/*.dmg
