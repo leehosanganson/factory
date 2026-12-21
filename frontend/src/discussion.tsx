@@ -168,7 +168,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
             <p className="discussion-text muted">{entry.reply_state === 'pending' ? 'Replying…' : `Couldn't reply. Mention ${person} again to retry.`}</p> :
             reply || entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :
             <p className="discussion-text">{mentionText(entry.body, entry.mentions)}</p>}
-          {entry.kind === 'steer_note' && <small className="discussion-delivery">Steer note · {entry.delivery === 'delivered' ? 'Seen by the agent' : entry.delivery === 'pending' ? 'Pending' : 'Waiting for next run'}</small>}
+          {entry.kind === 'steer_note' && <small className="discussion-delivery steer-state"><Icon name={entry.delivery === 'delivered' ? 'check' : 'clock'} />Steer note · {entry.delivery === 'delivered' ? 'Seen by the agent' : entry.delivery === 'pending' ? 'Pending' : 'Waiting for next run'}</small>}
           {note && <small className="discussion-delivery">{note}</small>}
           {entry.kind === 'comment' && !entry.job_id && (entry.delivery === 'delivered' || waiting) &&
             <small className="discussion-delivery">{waiting ? 'The agent will see this on its next run' : 'Seen by the agent'}</small>}
