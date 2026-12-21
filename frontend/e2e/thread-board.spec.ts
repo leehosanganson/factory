@@ -103,7 +103,7 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await poll;
   await oldest.press('Enter');
   await expect(board.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
-  await board.locator('.technical-details').filter({ hasText: 'ID retained-job-1' }).getByText('More details', { exact: true }).click();
+  await board.locator('.technical-details').filter({ hasText: 'ID retained-job-1' }).getByText('Details', { exact: true }).click();
   await expect(board.getByText('ID retained-job-1')).toBeVisible();
   await expect(board.locator('.request-context .status')).toHaveText('Ready to review');
   await checkPrivacy();
@@ -812,7 +812,8 @@ test('owner can read the retained specification after reloading', async ({ page 
   await expect(page).toHaveURL(new RegExp('#request/' + id + '$'));
   await expect(page.locator('.submitted-specification summary')).toHaveText('What you asked');
   await expect(page.locator('.submitted-specification')).toContainText('Retained specification <script>not executable</script>');
-  await expect(page.locator('.request-context')).toContainText('Project: fixture');
+  await page.locator('.request-details > summary').click();
+  await expect(page.locator('.request-details')).toContainText('Project: fixture');
   await expect(page.locator('.submitted-specification script')).toHaveCount(0);
 });
 

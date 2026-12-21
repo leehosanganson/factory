@@ -271,8 +271,9 @@ async function draftFlow(page: Page, width: number, height: number, suffix: stri
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(() => attached).toEqual({ goal_id: 'goal_launch' });
   const control = page.getByRole('form', { name: 'Request goal' });
-  await expect(control).toBeVisible();
-  await expect(page.locator('.request-context').getByRole('link', { name: 'Launch the spring menu' })).toBeVisible();
+  await expect(page.locator('.thread-meta-line').getByRole('link', { name: 'Launch the spring menu' })).toBeVisible();
+  await expect(control).toBeHidden();
+  await page.locator('.request-details > summary').click();
   await expect(control.getByLabel('Change goal', { exact: true })).toBeVisible();
   await expect(control.getByRole('button', { name: 'Save goal', exact: true })).toBeDisabled();
   await expect(control.getByText('Pick a different goal to turn on Save.')).toBeVisible();
@@ -413,6 +414,7 @@ test('a failed goal picker on a request says so, and Try again loads the goals',
   await page.locator('.drafts-tray summary').click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const control = page.getByRole('form', { name: 'Request goal' });
+  await page.locator('.request-details > summary').click();
   await expect(control.locator('[data-message="note"]').filter({ hasText: 'Factory could not load the goals for this project.' })).toBeVisible();
   failing = false;
   await control.getByRole('button', { name: 'Try again', exact: true }).click();

@@ -67,7 +67,7 @@ async function top(locator: Locator): Promise<number> {
   return box.y;
 }
 
-test('a finished request leads with download, then reply, checks, changes and the original request', async ({ page }) => {
+test('a finished request leads with download, checks and changes, then discussion before details', async ({ page }) => {
   const fixture = await runtime();
   await openThread(page, fixture, [attempt('finished-once', {
     status: 'succeeded',
@@ -84,7 +84,7 @@ test('a finished request leads with download, then reply, checks, changes and th
   const asked = result.locator('.submitted-specification');
   await expect(asked.locator('summary')).toHaveText('What you asked');
   await expect(asked.locator('.specification-text')).toBeHidden();
-  const order = [download, ...['How it was checked', 'What changed'].map(name => result.getByRole('heading', { name, exact: true })), asked, result.getByRole('button', { name: 'Save for reuse' }), result.getByLabel('Change goal'), result.locator('.technical-details'), result.locator('[data-kind=result]')];
+  const order = [download, ...['How it was checked', 'What changed'].map(name => result.getByRole('heading', { name, exact: true })), result.locator('[data-kind=result]'), result.locator('.request-details'), asked, result.getByRole('button', { name: 'Save for reuse' })];
   for (const item of order) await expect(item).toBeVisible();
   for (let i = 1; i < order.length; i++) expect(await top(order[i])).toBeGreaterThan(await top(order[i - 1]));
   await asked.locator('summary').click();
@@ -135,7 +135,7 @@ test('failure shows its safe reason and stopped work offers a restart', async ({
   const canceled = await page.context().newPage();
   await openThread(canceled, fixture, [attempt('canceled-once', { status: 'canceled', reply: 'Stopped by the owner.' })], 'need_attention');
   await expect(canceled.locator('.thread-result .status')).toHaveText('Stopped');
-  await expect(canceled.locator('.decision-block .outcome-sentence')).toHaveText('Stopped.');
+  await expect(canceled.locator('.decision-block .outcome-sentence')).toHaveCount(0);
   await expect(canceled.locator('.decision-block').getByRole('button', { name: 'Start again' })).toBeVisible();
 });
 

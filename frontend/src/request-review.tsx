@@ -1,11 +1,11 @@
-import { Fragment, useId, useRef, useState, type ReactNode, type Ref } from 'react';
+import { Fragment, useId, useRef, useState, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, changeRequest, type PublishingProvider } from './change-request';
 import { TrustLine, type RunDetails } from './trust-line';
 import { AgentChip, updatedAgo, threadLabel, type CardAction, type Thread } from './thread-card';
-import { jobStatus, requestStatus, StatusChip } from './status';
+import { jobStatus, requestStatus, StatusChip, type Status } from './status';
 import { ownerLabel } from './thread-owner';
-import { ThreadAssigneePicker, ThreadReviewerPicker, type ThreadAssign } from './assignee-picker';
+import { assignedAgentLabel, ThreadAssigneePicker, ThreadReviewerPicker, type ThreadAssign } from './assignee-picker';
 import { DueSummary, ThreadDueDateControl, type DueFields } from './thread-due-date';
 import { ProjectChecksChoice, chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
 import { SaveAsTemplate } from './request-templates';
@@ -633,11 +633,11 @@ export function outcomeSentence(thread: Thread, job: Job | undefined, provider?:
     const reason = thread.failure_reason?.trim();
     return reason ? reason + (/[.!?]$/.test(reason) ? '' : '.') : 'Factory could not finish this request.';
   }
-  if (job?.status === 'canceled' || thread.outcome === 'stopped') return 'Stopped.';
+  if (job?.status === 'canceled' || thread.outcome === 'stopped') return null;
   if (!thread.completed_at && (job?.awaiting_answer || thread.status === 'needs_answer')) return 'Waiting for your answer.';
   if (job?.stopping) return 'Waiting for the agent to stop.';
   if (job?.status === 'queued') return progressLine(job);
-  if (job?.status === 'running' || (!job && thread.status === 'in_progress')) return 'Working on it.';
+  if (job?.status === 'running' || (!job && thread.status === 'in_progress')) return null;
   if (job?.status === 'succeeded') {
     if (job.pull_request?.review) return <ReviewLine review={job.pull_request.review} />;
     if (job.pull_request) return changeRequest(provider).label(job.pull_request.number) + ' is open.';
@@ -655,21 +655,22 @@ export function focusCardAction(heading: HTMLElement, action: CardAction) {
 
   if (action === 'stop') review.querySelector<HTMLButtonElement>('[data-open-stop]')?.click();
   if (action === 'due') {
-    review.querySelectorAll<HTMLDetailsElement>('.answer-options, .thread-meta-fold').forEach(details => { details.open = true; });
+    const details = review.querySelector<HTMLDetailsElement>('.request-details');
+    if (details) details.open = true;
   }
   const target = { answer: '#thread-comment', due: '#thread-due-input', followup: '#thread-comment', stop: '.stop-confirm' };
   requestAnimationFrame(() => review.querySelector<HTMLElement>(target[action])?.focus());
 }
 
 // TeammateJobs shows a teammate's request: the pull request, What changed and the checks. It shows no reply, question, agent, progress or controls.
-function TeammateJobs({ jobs }: { jobs: Job[] }) {
+function TeammateJobs({ jobs, status }: { jobs: Job[]; status: Status }) {
   return (
     <>
       <p className="teammate-callout" role="note"><strong>Read only.</strong> You can comment, but only the submitter can send work back.</p>
       {jobs.map((job, index) => (
         <article className="thread-job teammate-job" data-status={job.status} key={job.id}>
           <strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong>
-          <StatusChip status={jobStatus(job)} className="status"/>
+          {(index < jobs.length - 1 || jobStatus(job).key !== status.key) && <StatusChip status={jobStatus(job)} className="status"/>}
           {job.interrupted && <p className="interrupted-note">{interruptedWords}</p>}
           <span className="job-meta">
             Started {date(job.created_at)} · Updated {date(job.updated_at)}
@@ -713,32 +714,10 @@ export function RequestReview(props: ReviewProps) {
   const status = requestStatus({ ...thread, outcome: failed ? 'failed' : stopped ? 'stopped' : thread.outcome, stopping: thread.stopping || latest?.stopping });
   const agent = !threadReadOnly && (latest?.agent || threadAgentLabel(session.agents, thread, latest?.agent_name || thread.agent || latest?.requested_agent));
   const working = latest?.status === 'running' && !latest.stopping && !latest.interrupted;
+  const showingAgent = canAssign && agent && agent === assignedAgentLabel(assign.agents, thread);
   const answering = !threadReadOnly && !!latest?.awaiting_answer && !thread.completed_at && session.role === 'submitter';
-  const metadata = <>
-      <p className="thread-meta-line">
-        {!canAssign && <>Owner: {ownerLabel(thread)}{' · '}</>}
-        {thread.due_date ? (
-          <>
-            Due date: <DueSummary due={thread.due_date} done={thread.status === 'done'} />
-          </>
-        ) : (
-          'No due date'
-        )}
-      </p>
-      <details className="thread-meta-fold" open={!threadMetaEditable}>
-        <summary hidden={!threadMetaEditable}>Change due date</summary>
-        <ThreadDueDateControl
-          key={thread.id}
-          threadID={thread.id}
-          due={thread.due_date}
-          done={thread.status === 'done'}
-          canChange={threadMetaEditable}
-          csrf={session.csrf || ''}
-          changed={(fields: DueFields) => applyDueDate(thread.id, fields)}
-          showLabel={false}
-        />
-      </details>
-  </>;
+  const todo = thread.status === 'todo' && !threadJobs.length;
+  const review = { ...props, threadRepository, answering };
   return (
     <div className="thread-result">
       <h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>
@@ -746,27 +725,15 @@ export function RequestReview(props: ReviewProps) {
       </h2>
       <div className="request-context">
         <StatusChip as="p" status={status} className="status"/>
-        {canAssign && <span className="assignee-field">
+        {canAssign && <span className="assignee-field" data-live={working && showingAgent ? 'true' : undefined}>
           <span className="assignee-field-label" aria-hidden="true">Assignee</span>
           <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign}/>
         </span>}
-        {/* While an agent is assigned, the owner is the person who approves its work. */}
-        {canAssign && thread.assigned_agent && <span className="assignee-field is-quiet">
-          <span className="assignee-field-label" aria-hidden="true">Reviewer</span>
-          <ThreadReviewerPicker id="thread-reviewer" thread={thread} assign={assign}/>
-        </span>}
-        {threadRepository && (
-          <span>
-            {isNotebookRepository(threadRepository) || (!threadReadOnly && latest && isNotebookJob(latest))
-              ? 'Notebook: ' + threadRepository
-              : 'Project: ' + repositoryLabel(threadRepository, session.folder_projects ?? [])}
-          </span>
+        {working && agent && !showingAgent && (
+          <span className="agent-byline"><AgentChip name={agent}/></span>
         )}
-        {agent && working && (
-          <span className="agent-byline">
-            <AgentChip name={agent}/> is working on this
-          </span>
-        )}
+      </div>
+      {(threadGoal || thread.due_date) && <div className="thread-meta-line">
         {threadGoal && (
           <span>
             Goal:{' '}
@@ -775,20 +742,69 @@ export function RequestReview(props: ReviewProps) {
             </a>
           </span>
         )}
-      </div>
-      {threadReadOnly ? <>{metadata}<TeammateJobs jobs={threadJobs} /></>
-        : thread.status === 'todo' && !threadJobs.length ? <TodoTicket review={props} repository={threadRepository} details={metadata}/>
-          : <OwnerReview {...props} threadRepository={threadRepository} answering={answering} details={metadata} />}
+        {threadGoal && thread.due_date && ' · '}
+        {thread.due_date && <>Due date: <DueSummary due={thread.due_date} done={thread.status === 'done'} /></>}
+      </div>}
+      {threadReadOnly ? <TeammateJobs jobs={threadJobs} status={status} /> : todo ? <TodoTicket review={props}/> : (
+        <article className="thread-job current-attempt" data-status={latest?.status}>
+          <Decision review={review} job={latest} />
+          {!answering && latest && <Attempt key={latest.id} job={latest} review={review} index={threadJobs.length - 1} />}
+        </article>
+      )}
       <Discussion {...props} />
+      <details className="request-details technical-details">
+        <summary>Details</summary>
+        {!canAssign && <p>Owner: {ownerLabel(thread)}</p>}
+        {/* While an agent is assigned, the owner is the person who approves its work. */}
+        {canAssign && thread.assigned_agent && <span className="assignee-field is-quiet">
+          <span className="assignee-field-label" aria-hidden="true">Reviewer</span>
+          <ThreadReviewerPicker id="thread-reviewer" thread={thread} assign={assign}/>
+        </span>}
+        {threadRepository && (
+          <p>
+            {isNotebookRepository(threadRepository) || (!threadReadOnly && latest && isNotebookJob(latest))
+              ? 'Notebook: ' + threadRepository
+              : 'Project: ' + repositoryLabel(threadRepository, session.folder_projects ?? [])}
+          </p>
+        )}
+        {!threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
+        <ThreadDueDateControl
+          threadID={thread.id}
+          due={thread.due_date}
+          done={thread.status === 'done'}
+          canChange={threadMetaEditable}
+          csrf={session.csrf || ''}
+          changed={(fields: DueFields) => applyDueDate(thread.id, fields)}
+          showLabel={false}
+        />
+        {!threadReadOnly && !todo && <>
+          <p className="job-meta">
+            Request <code>{thread.id}</code>
+          </p>
+          {threadJobs.map((job, index) => (
+            <div key={job.id}>
+              <strong>{index === 0 ? 'First request' : 'Follow-up request ' + index}</strong>
+              <p className="job-meta">
+                Started {date(job.created_at)} · Updated {date(job.updated_at)}
+              </p>
+              <p className="job-meta">
+                <span className="job-id">ID {job.id}</span>
+              </p>
+            </div>
+          ))}
+        </>}
+        {answering && <OwnerOptions {...review} />}
+      </details>
+      {!threadReadOnly && !todo && !answering && <OwnerOptions {...review} />}
     </div>
   );
 }
 
 // TodoTicket is a ticket no agent has started: its text, and Complete for when a person has finished it. Picking an
 // agent in the Assignee picker above starts the work instead.
-function TodoTicket({ review, repository, details }: { review: ReviewProps; repository: string; details: ReactNode }) {
-  const { thread, threadGoal, session, threadPending, completeThread, setThreadGoal } = review;
-  return <>
+function TodoTicket({ review }: { review: ReviewProps }) {
+  const { thread, threadPending, completeThread } = review;
+  return (
     <article className="thread-job current-attempt todo-ticket">
       <section className="decision-block" aria-label="Ticket">
         {thread.task ? <p className="specification-text ticket-task">{thread.task}</p> : <p className="muted">No description.</p>}
@@ -797,12 +813,10 @@ function TodoTicket({ review, repository, details }: { review: ReviewProps; repo
         </div>}
       </section>
     </article>
-    {details}
-    <ThreadGoalControl threadID={thread.id} repository={repository} goal={threadGoal} csrf={session.csrf || ''} changed={setThreadGoal}/>
-  </>;
+  );
 }
 
-type OwnerProps = ReviewProps & { threadRepository: string; answering: boolean; details: ReactNode };
+type OwnerProps = ReviewProps & { threadRepository: string; answering: boolean };
 function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const {
     thread,
@@ -826,13 +840,12 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const stoppedHere = job && (isUnfinishedJob(job) || job.interrupted);
   const canStartAgain = !!stoppedHere && !thread.completed_at && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const step = job?.status === 'running' && !job.stopping && !job.interrupted && job.recorded_progress;
-  useAnnounce(thread.id === firstRequestID && thread.status === 'in_progress' && 'Sent. Factory will start shortly.');
+  const firstQueued = thread.id === firstRequestID && job?.status === 'queued' && !job.stopping;
+  const outcome = !review.answering && !firstQueued && outcomeSentence(thread, job, session.provider);
+  useAnnounce(firstQueued && 'Sent. Factory will start shortly.');
   return (
     <section className="decision-block" aria-label="Outcome and next action">
-      {!review.answering && <p className="outcome-sentence" data-message="note">
-        {outcomeSentence(thread, job, session.provider)}
-      </p>}
-      {thread.id === firstRequestID && thread.status === 'in_progress' && (
+      {firstQueued && (
         <p className="notice success" data-message="note">
           Sent. Factory will start shortly; progress shows here.
         </p>
@@ -855,8 +868,6 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
               refresh={() => inspectThread(thread.id)}
             />
           )}
-
-          {stoppedHere && <p className="check-next">{stoppedNextStep(!thread.completed_at, canStartAgain)}</p>}
           {job.status === 'succeeded' && !isNotebookJob(job) && <FolderAction key={'folder-' + job.id} job={job} review={review} />}
         </>
       )}
@@ -881,6 +892,8 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
           </MenuButton>
         )}
       </div>
+      {outcome && <p className="outcome-sentence" data-message="note">{outcome}</p>}
+      {stoppedHere && <p className="check-next">{stoppedNextStep(!thread.completed_at, canStartAgain)}</p>}
       {threadStopping && <p className="muted">You can send new instructions once the request has stopped.</p>}
     </section>
   );
@@ -987,8 +1000,8 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
     </>
   );
 }
-function OwnerReview(review: OwnerProps) {
-  const { thread, threadJobs, threadRepository, threadGoal, session, repeatOnSchedule, setThreadGoal } = review;
+function OwnerOptions(review: OwnerProps) {
+  const { thread, threadJobs, session, repeatOnSchedule } = review;
   const job = threadJobs.at(-1);
   const waiting =
     !thread.completed_at &&
@@ -996,8 +1009,8 @@ function OwnerReview(review: OwnerProps) {
       !!job?.awaiting_answer ||
       (job && !job.interrupted && (job.status === 'running' || job.status === 'queued')));
   const folderNames = session.folder_projects ?? [];
-  const options = <>
-      {review.details}
+  return (
+    <>
       {review.answering && job && <Attempt key={job.id} job={job} review={review} index={threadJobs.length - 1} />}
       {threadJobs.length > 1 && (
         <details className="earlier-attempts">
@@ -1054,38 +1067,6 @@ function OwnerReview(review: OwnerProps) {
           )}
         </Fragment>
       )}
-      <ThreadGoalControl
-        threadID={thread.id}
-        repository={threadRepository}
-        goal={threadGoal}
-        csrf={session.csrf || ''}
-        changed={setThreadGoal}
-      />
-      <details className="technical-details">
-        <summary>More details</summary>
-        <p className="job-meta">
-          Request <code>{thread.id}</code>
-        </p>
-        {threadJobs.map((job, index) => (
-          <div key={job.id}>
-            <strong>{index === 0 ? 'First request' : 'Follow-up request ' + index}</strong>
-            <p className="job-meta">
-              Started {date(job.created_at)} · Updated {date(job.updated_at)}
-            </p>
-            <p className="job-meta">
-              <span className="job-id">ID {job.id}</span>
-            </p>
-          </div>
-        ))}
-      </details>
-  </>;
-  return (
-    <>
-      <article className="thread-job current-attempt" data-status={job?.status}>
-        <Decision review={review} job={job} />
-        {!review.answering && job && <Attempt key={job.id} job={job} review={review} index={threadJobs.length - 1} />}
-      </article>
-      {review.answering ? <details className="answer-options"><summary>Request details</summary>{options}</details> : options}
     </>
   );
 }

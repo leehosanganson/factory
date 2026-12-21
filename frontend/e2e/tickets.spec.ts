@@ -256,7 +256,9 @@ test.describe('the reviewer of an agent\'s work', () => {
     await page.locator('[data-thread-id="t-pinned"]').click();
     const context = page.locator('.thread-result .request-context');
     await expect(context.getByRole('button', { name: 'Assignee: Codex', exact: true })).toBeVisible();
-    const reviewer = context.getByRole('button', { name: 'Reviewer: Bob Lee', exact: true });
+    const details = page.locator('.request-details');
+    await details.locator('summary').press('Enter');
+    const reviewer = details.getByRole('button', { name: 'Reviewer: Bob Lee', exact: true });
     await expect(reviewer).toBeVisible();
     await reviewer.click();
     const menu = page.getByRole('menu', { name: 'Reviewer' });
@@ -264,7 +266,7 @@ test.describe('the reviewer of an agent\'s work', () => {
     await expect(menu.locator('.assignee-option-name')).toHaveText(['No one', 'Alice Ray', 'Bob Lee']);
     await menu.getByRole('menuitemradio', { name: 'Alice Ray' }).click();
     await expect(toast(page)).toContainText('Reviewer: Alice Ray.');
-    await expect(context.getByRole('button', { name: 'Reviewer: Alice Ray', exact: true })).toBeVisible();
+    await expect(details.getByRole('button', { name: 'Reviewer: Alice Ray', exact: true })).toBeVisible();
     await expect(context.getByRole('button', { name: 'Assignee: Codex', exact: true })).toBeVisible();
     expect(state.ownerPuts).toEqual([{ id: 't-pinned', owner: 'alice' }]);
     expect(state.agentPuts).toEqual([]);

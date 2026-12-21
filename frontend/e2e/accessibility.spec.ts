@@ -470,6 +470,7 @@ for (const scheme of schemes) {
   test(`disabled Save goal remains readable in ${scheme} mode`, async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
     await openRequestResult(page, await runtimeFixture(testInfo));
+    await page.locator('.request-details > summary').press('Enter');
     const save = page.getByRole('button', { name: 'Save goal', exact: true });
     await expect(save).toBeDisabled();
     const contrast = await save.evaluate(buttonContrast);

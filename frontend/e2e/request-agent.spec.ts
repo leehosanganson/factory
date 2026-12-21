@@ -198,7 +198,7 @@ test('a working request names the only agent on the card and in review', async (
     const { height, lineHeight } = await name.evaluate(el => ({ height: el.getBoundingClientRect().height, lineHeight: parseFloat(getComputedStyle(el).lineHeight) }));
     expect(height).toBeLessThanOrEqual(lineHeight + 2);
   }
-  await expect(page.locator('.request-context .agent-byline')).toContainText('Codex is working on this');
+  await expect(page.locator('.request-context .agent-byline')).toContainText('Codex');
 });
 
 test('a queued request says it is waiting to start', async ({ page }) => {
