@@ -1,10 +1,12 @@
 import { useChangeRequest } from './change-request';
 import { Icon } from './icons';
+import { factoryPromise } from './promise';
 
+// An empty board states Factory's promise once, in place of the cards, with the primary way to start.
 export function EmptyRequests({ onNewRequest }: { onNewRequest: () => void }) {
   return <div className="empty-requests">
-    <span>No requests yet.</span>
-    <button className="secondary" type="button" aria-haspopup="dialog" onClick={onNewRequest}>New request</button>
+    <p>{factoryPromise}</p>
+    <button type="button" aria-haspopup="dialog" onClick={onNewRequest}><Icon name="plus"/>New request</button>
   </div>;
 }
 

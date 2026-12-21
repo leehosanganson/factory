@@ -431,8 +431,8 @@ test('owner activity shows recorded stages without claiming live harness visibil
   await expect(jobs.nth(3)).toContainText('Factory is working on this now. The result appears here when it finishes.');
   await expect(jobs.nth(3)).not.toContainText('Last recorded step');
   const byline = jobs.nth(3).locator('.trust-line .agent-byline');
-  await expect(byline).toHaveText(/^Done by\s*C\s*Codex$/);
-  await expect(byline.getByRole('img', { name: 'Codex', exact: true }).locator('.agent-face')).toHaveText('C');
+  await expect(byline).toHaveText(/^Done by\s*CX\s*Codex$/);
+  await expect(byline.getByRole('img', { name: 'Codex', exact: true }).locator('.agent-face')).toHaveText('CX');
   await expect(jobs.nth(0)).not.toContainText('Worker');
   await expect(jobs.nth(0)).not.toContainText('writing up');
   await expect(page.getByText('No steps recorded yet.')).toHaveCount(0);
@@ -499,7 +499,7 @@ for (const projects of [['alpha', 'beta'], ['alpha', 'alpha']]) {
       { id: `project-${index}`, title: `Task ${index}`, mine: true, project, status: 'in_progress', created_at: now, updated_at: now })) } }));
     await page.goto(url);
     await signIn(page, submitterToken);
-    const labels = lane(page, 'Working').locator('.ticket-people');
+    const labels = lane(page, 'Working').locator('.ticket-project');
     await expect(lane(page, 'Working').locator('[data-thread-id]')).toHaveCount(2);
     if (projects[0] === projects[1]) await expect(labels).toHaveCount(0);
     else await expect(labels).toHaveText(projects);
@@ -545,7 +545,7 @@ test('submitted cards follow recorded Thread status without treating Finished as
   await expect(lane(page, 'Working').locator(`[data-thread-id="active-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Needs you').locator(`[data-thread-id="attention-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Ready to review').locator(`[data-thread-id="finished-ticket"]`)).toBeVisible();
-  await expect(lane(page, 'Working').locator('.ticket-agent .ticket-face')).toHaveText('P');
+  await expect(lane(page, 'Working').locator('.ticket-agent .ticket-face')).toHaveText('PI');
   // Each lane says its status once; its cards do not repeat it.
   await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveCount(0);
   await expect(lane(page, 'Run failed').locator('[data-thread-id="failed"]')).toBeVisible();

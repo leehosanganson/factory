@@ -22,10 +22,15 @@ type Options = { repositories: string[]; folders?: string[]; notebooks: Notebook
 async function signIn(page: Page, options: Options): Promise<() => number> {
   let answered = 0;
   const runtime = await fixture();
+  // A session request the page drops while it navigates is disposed before it is read; there is nothing to answer then.
   const withSession = async (route: Route) => {
-    const response = await route.fetch();
-    const body = await response.json();
-    await route.fulfill({ response, json: { ...body, role: 'operator', repositories: options.repositories, folder_projects: options.folders ?? [] } });
+    try {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, role: 'operator', repositories: options.repositories, folder_projects: options.folders ?? [] } });
+    } catch (error) {
+      if (!String(error).includes('disposed')) throw error;
+    }
   };
   await page.route('**/ui/session', withSession);
   await page.route('**/ui/login', withSession);

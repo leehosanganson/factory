@@ -168,13 +168,11 @@ test('sign-in and the empty Requests board explain the work before a new request
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   const board = page.getByRole('region', { name: 'Your requests' });
-  const intro = page.getByText(promise, { exact: true });
-  await expect(intro).toBeVisible();
+  // The empty board states the promise once, in place of the cards, and not again in the header.
+  await expect(page.getByText(promise, { exact: true })).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
-  await expect(page.locator('#board-filters')).toBeAttached();
-  expect(await intro.evaluate(el => el.compareDocumentPosition(document.querySelector('#board-filters')!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
   const empty = board.locator('.empty-requests');
-  await expect(empty.getByText('No requests yet.', { exact: true })).toBeVisible();
+  await expect(empty.getByText(promise, { exact: true })).toBeVisible();
   await expect(empty.getByRole('button')).toHaveCount(1);
   await expect(empty).toBeInViewport({ ratio: 1 });
   const start = empty.getByRole('button', { name: 'New request' });

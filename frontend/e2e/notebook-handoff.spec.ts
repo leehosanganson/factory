@@ -166,7 +166,7 @@ for (const multiple of [false, true]) {
       await expect(form.getByText('Assign to:', { exact: true })).toBeVisible();
       await expect(form.getByText('Codex')).toBeVisible();
     }
-    await expect(form.locator('.agent-face')).toHaveText('C');
+    await expect(form.locator('.agent-face')).toHaveText('CX');
     await form.getByLabel('What should the agent do?').fill(task);
     await form.getByRole('button', { name: 'Send to the agent' }).click();
     await expect.poll(() => posted[0]?.body).toEqual({ repository: 'house-plan', task, ...(multiple ? { agent: 'codex' } : {}) });

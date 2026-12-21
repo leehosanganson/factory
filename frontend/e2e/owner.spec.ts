@@ -213,6 +213,9 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await openBoardFilters(page);
       const filterHeight = (await page.getByLabel('Owner', { exact: true }).boundingBox())?.height ?? 0;
       expect(filterHeight).toBeGreaterThanOrEqual(44);
+      // The filters float over the board, so close them before picking a card under them.
+      await page.locator('.page-actions .filter-button').click();
+      await expect(page.locator('#board-filters')).toBeHidden();
       await card(page, noneRow.id).locator('.thread-select').click();
       // A desktop pointer is precise, so the compact picker there is smaller; a phone gets a full 44px target.
       expect(Math.round((await pagePicker(page).boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(name === 'phone' ? 44 : 30);
