@@ -1025,7 +1025,7 @@
       "get": {
         "operationId": "listNotifications",
         "summary": "List Thread notifications",
-        "description": "Read-only inbox for the authenticated recipient, with no read-ack state. Notices are atomic with the triggering Job transition or comment. Reads never create notifications. Submitters receive done and needs_answer transitions. A person comment notifies the submitter, assigned person and mentioned people except the author, once each. Comments less than five minutes apart per recipient and Thread replace the last comment notice with an increased count, new ID and latest timestamp. Notices contain no titles, tasks, questions or comment text. Newest first; use before with next_cursor for continuation.",
+        "description": "Read-only inbox for the authenticated recipient, with no read-ack state. Notices are atomic with the triggering Job transition or comment. Reads never create notifications. Submitters receive done and needs_answer transitions. A person comment notifies the submitter, assigned person and mentioned people except the author, once each. A finished or failed agent reply notifies the person who asked for it, in the same comment group. Comments less than five minutes apart per recipient and Thread replace the last comment notice with an increased count, new ID and latest timestamp. Notices contain no titles, tasks, questions or comment text. Newest first; use before with next_cursor for continuation.",
         "x-allowed-roles": [ "legacy-shared operator (own submitted Threads only)", "named operator (own submitted Threads only)", "submitter (own Threads only)" ],
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
@@ -1180,7 +1180,7 @@
       "post": {
         "operationId": "addThreadComment",
         "summary": "Comment on a ticket",
-        "description": "Requires Idempotency-Key per person and Thread. A retained identical replay returns the original entry. A submitter comment on an open idle Thread with Jobs starts a follow-up. During active work it is stored for the next run. Teammates never start project work. Anyone with ticket access can request a read-only reply by mentioning a supported agent in a comment that does not start work. Dashboard sessions also require CSRF and same origin.",
+        "description": "Requires Idempotency-Key per person and Thread. A retained identical replay returns the original entry. A submitter comment on an open idle Thread with Jobs starts a follow-up. During active work it is stored for the next run. Only the submitter may specify steer_job_id for a running Job. This saves a steer_note for the next eligible claim without starting work or requesting an agent reply. Teammates never start project work. Anyone with ticket access can request a read-only reply by mentioning a supported agent in a comment that does not start work. Dashboard sessions also require CSRF and same origin.",
         "x-allowed-roles": [
           "operator",
           "submitter (own, assigned or visible project)"
@@ -1225,12 +1225,13 @@
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
+          "403": { "description": "Only the submitter can steer." },
           "404": {
             "description": "Thread not found or not visible"
           },
           "405": { "description": "Method not allowed." },
           "409": {
-            "description": "Idempotency key conflict"
+            "description": "Idempotency key conflict or steer target not running on this ticket"
           },
           "413": {
             "description": "Body too large"
@@ -1965,6 +1966,7 @@
             "type": "string",
             "enum": [
               "comment",
+              "steer_note",
               "agent_reply",
               "request",
               "question",
@@ -1997,7 +1999,7 @@
           },
           "reply_state": {
             "type": "string", "enum": [ "pending", "done", "failed" ],
-            "description": "For agent_reply entries. The ID (reply:<jobID>) and creation time stay fixed. Body is empty while pending, reply text when done, or a generic message on failure."
+            "description": "For agent_reply entries. The ID (reply:<jobID>) stays fixed. created_at is the triggering comment time while pending and the time the reply finished afterwards, so a finished reply can move later in the timeline. Body is empty while pending, reply text when done, or a generic message on failure."
           },
           "reply_to": { "type": "string", "description": "ID of the comment that requested this reply." },
           "requested_by": { "type": "string", "description": "Person ID of the requester." },
@@ -2012,6 +2014,7 @@
               }
             }
           },
+          "steer_job_id": { "type": "string", "format": "uuid", "description": "Job running when the steer note was posted." },
           "delivered_job_id": {
             "type": "string",
             "format": "uuid",
@@ -2019,7 +2022,7 @@
           },
           "delivery": {
             "type": "string",
-            "description": "A person comment without job_id waits in none or next_run. Claiming a non-notebook Job marks included comments delivered and those outside the context limits omitted.",
+            "description": "A person comment without job_id waits in none or next_run. Claiming a non-notebook Job marks included comments delivered and ordinary comments outside the context limits omitted. Steer notes outside the limits remain next_run.",
             "enum": [
               "none",
               "pending",
@@ -2043,6 +2046,7 @@
           "next_cursor"
         ],
         "properties": {
+          "steerable_job_id": { "type": "string", "format": "uuid", "description": "Running Job the caller can steer. Omitted otherwise." },
           "mention_choices": {
             "type": "array",
             "description": "Available mentions on the first page, omitted when empty.",
@@ -2069,6 +2073,7 @@
           "body"
         ],
         "properties": {
+          "steer_job_id": { "type": "string", "format": "uuid", "description": "Target a running Job on this ticket. Limits the cleaned body to 8192 UTF-8 bytes." },
           "body": {
             "type": "string",
             "minLength": 1,

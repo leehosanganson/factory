@@ -1,6 +1,8 @@
 package restapi
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"sort"
@@ -52,6 +54,12 @@ func (h *Handler) mentionDirectory(repository string, policy *restjobs.ReplyPoli
 	var directory restjobs.MentionDirectory
 	shared := h.canReadProject(restserver.Principal{Role: "submitter"}, repository)
 	for _, p := range h.people() {
+		if policy != nil && p.Name != "" {
+			if policy.Names == nil {
+				policy.Names = make(map[string]string)
+			}
+			policy.Names[p.ID] = p.Name
+		}
 		if p.Enabled && (p.Role == "submitter" || p.Role == "operator") {
 			directory = append(directory, restjobs.MentionCandidate{Mention: restjobs.Mention{Kind: "person", ID: p.ID, Name: p.label()}, RequiresMembership: p.Role != "operator" && !shared})
 		}
@@ -123,7 +131,16 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		if r.URL.Query().Get("after") == "" {
 			choices = h.mentionDirectory(repository, nil).Visible(snapshot.Thread)
 		}
-		writeTimeline(w, r, entries, choices)
+		var steerable string
+		if mine && snapshot.Thread.CompletedAt == nil {
+			for _, job := range snapshot.Jobs {
+				if job.Status == restjobs.StatusRunning {
+					steerable = job.ID
+					break
+				}
+			}
+		}
+		writeTimeline(w, r, entries, choices, steerable)
 		return
 	}
 	keys := r.Header.Values("Idempotency-Key")
@@ -132,29 +149,44 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		return
 	}
 	var input struct {
-		Body string `json:"body"`
+		Body       string          `json:"body"`
+		SteerJobID json.RawMessage `json:"steer_job_id"`
 	}
-	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"body"}, &input) {
+	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"body", "steer_job_id"}, &input) {
 		return
+	}
+	comment := restjobs.Comment{ThreadID: id, Author: caller.ID, Key: keys[0], Body: input.Body}
+	if input.SteerJobID != nil {
+		if !mine {
+			writeError(w, 403, "forbidden", "Only the submitter can steer this request.")
+			return
+		}
+		if json.Unmarshal(input.SteerJobID, &comment.SteerJobID) != nil || comment.SteerJobID == "" {
+			writeError(w, 400, "invalid_request", "Specify a running Job to steer.")
+			return
+		}
 	}
 	if !h.commentRate.allow(caller.ID) {
 		w.Header().Set("Retry-After", "60")
 		writeError(w, 429, "rate_limited", "Try again in a minute.")
 		return
 	}
-	comment := restjobs.Comment{ThreadID: id, Author: caller.ID, Key: keys[0], Body: input.Body}
-	ready := h.executionReady() && h.repositoryAllowed(repository)
+	ready := comment.SteerJobID == "" && h.executionReady() && h.repositoryAllowed(repository)
 	if strings.Contains(input.Body, "@") {
 		if ready {
 			comment.Reply = &restjobs.ReplyPolicy{Repository: repository}
 		}
 		comment.Directory = h.mentionDirectory(repository, comment.Reply)
 	}
-	if mine {
+	if mine && comment.SteerJobID == "" {
 		comment.Agent = h.inheritedAgent(store, id, caller)
 		comment.CanStart = ready
 	}
 	entry, err := store.AddComment(r.Context(), comment)
+	if errors.Is(err, restjobs.ErrInvalidTransition) && comment.SteerJobID != "" {
+		writeError(w, 409, "not_running", "This run has ended. Refresh the request.")
+		return
+	}
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -173,10 +205,11 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 	for _, entry := range comments {
 		linked[entry.JobID] = true
 	}
-	// The ID and position survive state changes so pending cursors remain valid.
+	// The ID survives state changes so cursors remain valid. A finished reply
+	// moves to when it finished.
 	for _, reply := range replies {
 		entry := restjobs.ThreadEntry{
-			ID: "reply:" + reply.JobID, Kind: "agent_reply", CreatedAt: reply.CreatedAt,
+			ID: "reply:" + reply.JobID, Kind: "agent_reply", CreatedAt: reply.At,
 			AuthorKind: "agent", Author: reply.Agent, AuthorName: reply.AgentName,
 			ReplyState: reply.State, ReplyTo: reply.TriggerEntryID, RequestedBy: reply.RequestedBy,
 			Delivery: "none", Mentions: []restjobs.Mention{},
@@ -240,7 +273,7 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 	return entries
 }
 
-func writeTimeline(w http.ResponseWriter, r *http.Request, entries []restjobs.ThreadEntry, choices []restjobs.Mention) {
+func writeTimeline(w http.ResponseWriter, r *http.Request, entries []restjobs.ThreadEntry, choices []restjobs.Mention, steerable string) {
 	invalid := func() { writeError(w, 400, "invalid_request", "Invalid timeline cursor or limit.") }
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
@@ -285,5 +318,6 @@ func writeTimeline(w http.ResponseWriter, r *http.Request, entries []restjobs.Th
 		HasMore        bool                   `json:"has_more"`
 		NextCursor     string                 `json:"next_cursor"`
 		MentionChoices []restjobs.Mention     `json:"mention_choices,omitempty"`
-	}{entries, more, next, choices})
+		SteerableJobID string                 `json:"steerable_job_id,omitempty"`
+	}{entries, more, next, choices, steerable})
 }

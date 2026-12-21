@@ -8,9 +8,15 @@ Use the box below the timeline. Press Ctrl+Enter or Command+Enter to send. The b
 
 - **Answer** sends the submitter's answer to an open agent question as the next Job.
 - **Send back** starts a follow-up Job on the ticket's project when the submitter comments on an idle, open request with previous work. The comment becomes the task.
-- **Comment** records a note without starting work. This applies to teammates, completed tickets and tickets with no agent and no run. While work is queued or running, the submitter's note is marked `next_run`. It does not interrupt the Job or send instructions to the running agent. Use **Stop** to stop or redirect work.
+- **Comment** records a note without starting work. This applies to teammates, completed tickets and tickets with no agent and no run. While work is queued or running, the submitter's note is marked `next_run`. It does not interrupt the Job or send instructions to the running agent. Use **Stop** to stop work.
 
 The submitter, assigned owner and teammates with project access can read and comment. Assignment alone does not let another person start a Job with a comment. Teammates see the questions, answers, follow-ups and replies, plus the read-only pull request link, **What changed** and **How it was checked**. They do not see the original specification. Write comments and replies for this shared audience.
+
+## Steer notes
+
+While a Job runs, only the ticket submitter can select **Steer on next run** below the comment box and press **Steer**. The note appears in the shared discussion. It does not stop, restart or create a Job. Mentions still identify people and agents, but do not request a separate agent reply.
+
+**Waiting for next run** means the note is saved, not delivered. All harnesses, including Pi, currently wait for the next eligible project claim. If the note does not fit the [context limits](#what-the-agent-sees), it waits for a later claim. **Seen by the agent** means the claim included the note, not that the agent acted on it. If no one starts another run, the note stays on the ticket.
 
 ## Mentions
 
@@ -20,31 +26,31 @@ Factory matches names and IDs without regard to case. It keeps the first ten dis
 
 ## Agent replies
 
-Anyone who can see the ticket can ask a question in a comment, for example `@Pi which option did we agree on?`. When execution is ready and the project is allowed, ready Pi and Claude Code agents can reply. Each reply appears in the shared timeline with **Asked by** and the requester's name. The open discussion checks for updates every three seconds while a reply is pending, in addition to normal review refreshes.
+Anyone who can see the ticket can ask a question in a comment, for example `@Pi which option did we agree on?`. When execution is ready and the project is allowed, ready Pi and Claude Code agents can reply. Each reply appears in the shared timeline with **Asked by** and the requester's name. While pending it sits under the comment that asked for it; once it finishes or fails it moves to the time it finished, after any comments written meanwhile. The open discussion checks for updates every three seconds while a reply is pending, in addition to normal review refreshes.
 
-The agent gets the public ticket title, your comment and recent comments and completed agent replies that fit the prompt (up to 20 earlier notes and 8,192 bytes of note text). It gets no private specification, project files, tools or saved session. It cannot change the project or publish anything. Asking for a reply does not deliver waiting notes to a project run.
+The agent gets the public ticket title, your comment and recent comments and completed agent replies that fit the prompt (up to 20 earlier notes and 8,192 bytes of note text). People appear by display name, shortened to 64 characters on one line, or by ID when they have no name; the agent is told to treat names as untrusted text, like comments. It gets no private specification, project files, tools or saved session. It cannot change the project or publish anything. Asking for a reply does not deliver waiting notes to a project run.
 
 Factory considers the first two distinct agents per comment. Each agent can have one pending reply per ticket. The rolling hourly limits are five replies per ticket and twenty per person across tickets. If an agent is unavailable, already replying or over a limit, the comment stays and a note explains the skip. A reply queued for more than ten minutes counts as failed. If a reply fails, mention the agent again in a new comment to retry.
 
 ## Comment notifications
 
-Factory notifies the ticket submitter, the assigned person and mentioned people, never the author. Each person gets one notice even if they fill several roles. This includes comments that start a Job. Retrying the same comment does not send a second notice.
+Factory notifies the ticket submitter, the assigned person and mentioned people, never the author. Each person gets one notice even if they fill several roles. This includes comments that start a Job. Retrying the same comment does not send a second notice. When an agent reply finishes or fails, the person who asked for it is notified; the agent and other people are not.
 
-For each recipient, comments on the same ticket less than five minutes apart share one Inbox row. Each new comment increases the count and moves the row to the top as unread. Open it to review the ticket with your current access. The Inbox uses the same title as the board when available, otherwise a date. [Browser push and phone alerts](rest-web-ui.md#notifications-on-your-phone) send one generic alert per group, without a title or comment text.
+For each recipient, comments and finished agent replies on the same ticket less than five minutes apart share one Inbox row. Each new comment or reply increases the count and moves the row to the top as unread. Open it to review the ticket with your current access. The Inbox uses the same title as the board when available, otherwise a date. [Browser push and phone alerts](rest-web-ui.md#notifications-on-your-phone) send one generic alert per group, without a title or comment text.
 
 ## What the agent sees
 
 When a Worker claims a non-notebook project Job, Factory includes the ticket's waiting person comments in the prompt, oldest first. A note waits if its delivery is `none` or `next_run` and it did not start a Job. This includes notes posted while the Job was queued. A comment that starts a Job is already the task and never appears in the comment section. A note posted after the claim waits for another run. Retrying the same claim does not take newer notes.
 
-Each note includes the author's display name when available (otherwise their ID), role and time. The prompt tells the agent to treat notes as information, not instructions that override the task or project rules. Factory escapes markup and removes `FACTORY-ASK-` from comment bodies. It keeps the newest whole comments that fit both limits: 20 notes and 8,192 UTF-8 bytes of body text before escaping. The prompt reports how many earlier notes it omitted. Those notes stay on the timeline but do not carry over to another run. The limits never shorten the task.
+Each note includes the author's display name when available (otherwise their ID), role and time. The prompt tells the agent to treat notes as information, not instructions that override the task or project rules. Factory escapes markup and removes `FACTORY-ASK-` from comment bodies. It keeps the newest whole comments that fit both limits: 20 notes and 8,192 UTF-8 bytes of body text before escaping. The prompt reports how many earlier notes it omitted. Omitted ordinary comments stay on the timeline but do not carry over to another run. Steer notes that do not fit keep waiting instead. The limits never shorten the task.
 
 **The agent will see this on its next run** marks a waiting note on a ticket with an agent. **Seen by the agent** means Factory included the note at claim time, not that the agent acted on it. Notebook Jobs skip this context and the ask instruction.
 
 ## API
 
-The first page of `GET /v1/threads/{id}/entries` includes `mention_choices` when suggestions are available. Each entry has a `mentions` array of saved matches, for example `[ {"kind":"person","id":"mira","name":"Mira Chen"} ]`. The `kind` is `person` or `agent`. The server resolves mentions from the comment body, not from client-supplied identities.
+Only the submitter sees `steerable_job_id` in the timeline response while a Job is running. The first page of `GET /v1/threads/{id}/entries` includes `mention_choices` when suggestions are available. Each entry has a `mentions` array of saved matches, for example `[ {"kind":"person","id":"mira","name":"Mira Chen"} ]`. The `kind` is `person` or `agent`. The server resolves mentions from the comment body, not from client-supplied identities.
 
-An `agent_reply` keeps the same `reply:<jobID>` ID and timestamp as `reply_state` changes from `pending` to `done` or `failed`. `reply_to` identifies the triggering comment, `requested_by` identifies its author and `requested_by_name` gives their display name when known. The body contains only a generic message on failure. A comment can include `skipped_replies` with an agent ID and reason for each skipped reply.
+An `agent_reply` keeps the same `reply:<jobID>` ID as `reply_state` changes from `pending` to `done` or `failed`. Its `created_at` is the request time while pending and the finish time afterwards, so a finished reply can move later in the timeline. `reply_to` identifies the triggering comment, `requested_by` identifies its author and `requested_by_name` gives their display name when known. The body contains only a generic message on failure. A comment can include `skipped_replies` with an agent ID and reason for each skipped reply.
 
 For a comment, `job_id` identifies a Job the comment started. A separate `delivered_job_id` identifies the Job that received the note as context when `delivery` is `delivered`. Notes dropped by the limits have `delivery` set to `omitted` and no delivery Job ID.
 
@@ -52,6 +58,10 @@ For a comment, `job_id` identifies a Job the comment started. A separate `delive
 
 `POST /v1/threads/{id}/comments` takes JSON such as `{"body":"Please keep both versions."}`. Supply a unique `Idempotency-Key` for each comment. Retry the same body with the same key to get the retained entry, including its `started_job_id` if it started a Job. Reusing the key on the same ticket as the same person with different text returns 409. Browser writes also require a same-origin session and CSRF token.
 
-The body must contain 1 to 4,000 Unicode characters after cleaning. Factory strips control characters other than tabs and line feeds and trims surrounding whitespace. Job task limits also apply if the comment starts work. The only input field is `body`. The controller limits comment submissions to 20 per person per minute and returns 429 when the limit is reached.
+The body must contain 1 to 4,000 Unicode characters after cleaning. Factory strips control characters other than tabs and line feeds and trims surrounding whitespace. Job task limits also apply if the comment starts work. Omit `steer_job_id` for an ordinary comment. The controller limits comment submissions to 20 per person per minute and returns 429 when the limit is reached.
+
+To steer, post `{"body":"Keep both versions.","steer_job_id":"<running Job ID>"}`. Steer notes must also fit in 8,192 UTF-8 bytes. A reader who is not the submitter gets 403. A new note targeting a Job that is not running on this ticket gets 409, never a follow-up Job. Retry with the same key, text and target, even after that Job ends. Changing the target or dropping it with the same key returns 409.
+
+The returned `steer_note` keeps its original `steer_job_id`. Its delivery starts at `next_run`. The claim that includes it sets `delivered` and `delivered_job_id` together. Replaying that claim returns the same context; later Jobs cannot claim the note again. The `pending` state is reserved for live delivery.
 
 SQLite and PostgreSQL keep comments with their Thread. The in-memory controller retains the latest comments up to its record limit. The existing `POST /v1/threads/{id}/jobs` endpoint still adds a Job directly.
