@@ -6,6 +6,7 @@ import { DueLine } from './thread-due-date';
 import { requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip, useCardTakeBack } from './actions';
 import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
+import { faceInitials } from './face-initials';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
 // task is a ticket's own text; agent is the assigned agent's name, or '' when none is.
@@ -61,9 +62,9 @@ export function updatedAgo(date: Date) {
   return Math.floor(minutes / 1440) + 'd ago';
 }
 
+// Any agent is no one agent in particular, so its face is the assign icon rather than letters.
 export function Face({ name, agent = false }: { name: string; agent?: boolean }) {
-  const initials = name.trim().split(/\s+/).slice(0, agent ? 1 : 2).map(word => Array.from(word)[0]).join('').toUpperCase();
-  return <span className={agent ? 'ticket-face agent-face' : 'ticket-face'} aria-hidden="true">{initials}</span>;
+  return <span className={agent ? 'ticket-face agent-face' : 'ticket-face'} aria-hidden="true">{agent && name === 'Any agent' ? <Icon name="assign"/> : faceInitials(name)}</span>;
 }
 
 // note adds to the chip's name and tooltip, such as who reviews the agent's work.
@@ -171,15 +172,13 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
             : owner && <span className="ticket-owner" role="img" title={ownerLabel} aria-label={ownerLabel}><Face name={owner}/></span>}
         {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Saved in your projects folder' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}
       </span>
+      {showProject && thread.project && <span className="ticket-project"><Icon name="folder"/><span>{repositoryLabel(thread.project, folders)}</span></span>}
+      <DueLine due={thread.due_date} done={thread.status === 'done'} />
       {/* After its toast ends, the latest owner or due date change on this card can still be undone here. */}
       <UndoChip target={`thread:${thread.id}`}/>
       <time className="ticket-when" dateTime={thread.updated_at} title={updated.toLocaleString()}>{updatedAgo(updated)}</time>
     </div>
     {failureReason && <p className="ticket-reason" title={failureReason}>{failureReason}</p>}
-    {(showProject && thread.project || thread.due_date) && <div className="ticket-people">
-      {showProject && thread.project && <span><Icon name="folder"/>{repositoryLabel(thread.project, folders)}</span>}
-      <DueLine due={thread.due_date} done={thread.status === 'done'} />
-    </div>}
     {error && <p className="draft-error" data-message="error">{error}</p>}
   </article>;
 }

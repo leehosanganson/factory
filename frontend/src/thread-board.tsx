@@ -403,9 +403,9 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   </div>;
   const tools = <>
     {!phone && scopeSwitch}
-    {/* On a phone only the count shows; the words stay in the button's name. */}
+    {/* On a phone the short words Needs you and the count show; the whole sentence stays in the button's name. */}
     {firstAnswer && firstAnswer !== visibleAnswer && <button type="button" className="answer-jump" onClick={() => onSelect(firstAnswer, 'answer')}>
-      <Icon name="question"/>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} you</span>
+      <Icon name="question"/><span className="jump-short" aria-hidden="true">Needs you </span>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} you</span>
     </button>}
     <RequestComposer repositories={repositories} agents={agents} people={people} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create} onAddTicket={onAddTicket}/>
     <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />

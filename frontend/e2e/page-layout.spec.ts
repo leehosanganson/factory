@@ -242,7 +242,7 @@ test('a filter that hides a request needing you says so instead of All clear, an
   // With the question out of sight, the jump to it says, in words, that a request needs the person.
   const jump = tools.getByRole('button', { name: '1 request needs you', exact: true });
   await expect(jump).toBeVisible();
-  await expect(jump).toHaveText('1 request needs you');
+  await expect(jump).toHaveText('1 request needs you', { useInnerText: true });
 
   // No group heading stands alone: a group shows its requests, or, folded, how many it holds.
   const lonely = await page.locator('main .page-content').evaluate((content) => {

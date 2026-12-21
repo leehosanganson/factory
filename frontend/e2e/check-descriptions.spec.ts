@@ -52,8 +52,8 @@ for (const scheme of ['light', 'dark'] as const) {
     });
     const line = page.locator('.trust-line');
     const byline = line.locator('.agent-byline');
-    await expect(byline).toHaveText(/^Done by\s*C\s*Codex$/);
-    await expect(byline.getByRole('img', { name: 'Codex', exact: true }).locator('.agent-face')).toHaveText('C');
+    await expect(byline).toHaveText(/^Done by\s*CX\s*Codex$/);
+    await expect(byline.getByRole('img', { name: 'Codex', exact: true }).locator('.agent-face')).toHaveText('CX');
     await expect(line).toContainText('OpenAI');
     await expect(line).toContainText('Sandboxed on your server');
     await expect(line).toContainText('3 checks passed');

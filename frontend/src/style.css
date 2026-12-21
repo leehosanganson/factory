@@ -379,7 +379,6 @@ button.secondary:disabled { box-shadow: none; }
 .workbench .ticket-rows .ticket-stack { grid-template-columns: minmax(0, 1fr); gap: 0; margin-bottom: var(--space-2); }
 .workbench .ticket-rows .request-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; min-height: var(--row-height); padding-block: 3px; border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
 .workbench .ticket-rows .request-card .ticket-label { margin: 0; }
-.workbench .ticket-rows .request-card .ticket-people { grid-column: 1 / -1; margin: 0; }
 .workbench .ticket-lane { min-width: 0; padding-bottom: 12px; overflow-wrap: anywhere; }
 .workbench .lane-heading { display: flex; gap: 8px; align-items: center; padding-block: 4px; }
 .workbench .lane-heading h2 { font-size: .875rem; margin: 0; }
@@ -443,22 +442,28 @@ body:has(.request-composer[open]) { overflow: hidden; }
 
 .workbench .draft-ticket[draggable="true"] { cursor: grab; }
 .workbench .draft-ticket.is-dragging { opacity: .55; }
-.workbench .ticket-label { container-type: inline-size; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px; font-size: .875rem; color: var(--muted); }
+/* A card is two lines: the title, then one meta row with the avatar, project, due date and time. The project gives way first. */
+.workbench .ticket-label { container-type: inline-size; display: flex; flex-wrap: nowrap; justify-content: space-between; align-items: baseline; gap: 6px 8px; font-size: .875rem; color: var(--muted); }
 .workbench .ticket-state { padding: 3px 7px; border-radius: var(--radius); font-size: .875rem; background: var(--sunk); color: var(--ink-soft); font-weight: 500; }
-.workbench .ticket-context, .workbench .ticket-people { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: .875rem; color: var(--muted); }
+.workbench .ticket-context { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: .875rem; color: var(--muted); }
 .workbench .ticket-when { margin-left: auto; white-space: nowrap; font-size: .875rem; }
-.workbench .ticket-people { flex-wrap: wrap; margin-top: var(--space-2); }
+.workbench .ticket-project { display: inline-flex; align-items: center; gap: var(--space-1); flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+.workbench .ticket-project > span { overflow: hidden; text-overflow: ellipsis; }
+.workbench .ticket-project > svg { flex: none; }
+.workbench .ticket-label .ticket-due { flex: none; margin-left: auto; white-space: nowrap; }
+.workbench .ticket-label .ticket-due ~ .ticket-when { margin-left: 0; }
 .workbench .ticket-owner, .agent-byline, .ticket-agent { display: inline-flex; align-items: center; gap: 5px; }
 .agent-byline, .ticket-agent { min-width: 0; max-width: 100%; color: var(--accent); }
 .agent-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @container (width < 170px) {
   .ticket-progress .agent-name { display: none; }
 }
-.ticket-people .ticket-due { margin-left: auto; }
 .ticket-progress { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .ticket-progress .ticket-state { overflow-wrap: normal; }
-.ticket-face { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--hover); color: var(--ink-soft); font-size: .875rem; font-weight: 500; }
-.agent-face { width: 20px; height: 20px; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); }
+/* Faces carry two letters, so a circle is 26px and an agent's rounded square 24px: wide letters such as MW still fit at 14px. */
+.ticket-face { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--hover); color: var(--ink-soft); font-size: .875rem; font-weight: 500; letter-spacing: -.04em; white-space: nowrap; }
+.agent-face { width: 24px; height: 24px; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); }
+.ticket-face > svg { width: 16px; height: 16px; }
 /* The Assignee picker: one button with the assignee's face (and name, outside a card) that opens a list of No one, people
    and agents. It drops down on a desktop and opens as a bottom sheet on a phone. */
 .assignee-picker { position: relative; display: inline-flex; min-width: 0; }
@@ -922,7 +927,6 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
   .workbench .ticket-lane .ticket-stack { margin-top: 6px; gap: 8px; }
   .workbench .ticket-rows .request-card { grid-template-columns: minmax(0, 1fr); }
   .workbench .ticket-lane .ticket { position: relative; padding-block: 9px; }
-  .workbench .ticket-people { margin-top: 6px; }
   .workbench .ticket-open > span { display: block; overflow: visible; }
   .workbench .ticket-open::after { content: ''; position: absolute; inset: 0; }
   .workbench .ticket :is(a, .ticket-actions) { position: relative; }
@@ -955,7 +959,8 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 #login-title { font-size: .875rem; }
 .login-promise { margin: 8px 0 24px; color: var(--ink); font-size: .875rem; line-height: 1.5; }
 
-.empty-requests { grid-column: 1 / -1; display: grid; justify-items: center; gap: 12px; color: var(--muted); padding-block: 24px; }
+.empty-requests { grid-column: 1 / -1; display: grid; justify-items: center; gap: 12px; color: var(--ink-soft); padding-block: 32px; text-align: center; }
+.empty-requests p { margin: 0; }
 .first-request { margin: 0 0 20px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .first-request-project { margin: 0; font-size: .875rem; }
 .first-request h2 { margin: .1rem 0 .3rem; font-size: .875rem; }
@@ -1879,10 +1884,10 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
 .lane-heading svg { color: var(--muted); }
 .workbench .request-card { position: relative; touch-action: pan-y; background: var(--panel); }
 .workbench .request-card .ticket-label { align-items: center; container-type: normal; }
-.workbench .request-card .ticket-open { font-weight: 500; }
+.workbench .request-card .ticket-open { min-height: 0; margin-bottom: var(--space-1); padding: 0; font-weight: 500; }
+.workbench .ticket-rows .request-card .ticket-open { margin-bottom: 0; }
 .workbench .request-card .ticket-open::after { content: ''; position: absolute; inset: 0; }
 .ticket-when { font-variant-numeric: tabular-nums; }
-.ticket-people svg { vertical-align: text-bottom; margin-right: var(--space-1); }
 .ticket-progress .agent-name { display: none; }
 [data-live="true"] .agent-face, .request-context .agent-byline .agent-face { outline: 1px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
@@ -1892,6 +1897,9 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
 .workbench .answer-jump { display: flex; align-items: center; margin: 0; padding: 0 var(--space-3); gap: var(--space-1); min-height: 44px; border: 0; background: var(--warn-tint); color: var(--warn); white-space: nowrap; }
 .workbench .answer-jump:hover { background: var(--warn-tint); color: var(--ink); }
 @media (width < 941px) { .workbench .answer-jump { min-width: 44px; padding-inline: var(--space-2); justify-content: center; } }
+/* A phone shows the short words Needs you before the count; a computer says the whole sentence after it. */
+.workbench .answer-jump .jump-short { display: none; }
+@media (width < 941px) { .workbench .answer-jump .jump-short { display: inline; } }
 .card-tools { visibility: hidden; position: absolute; top: 0; right: 0; z-index: 2; display: flex; flex-wrap: wrap; max-width: 100%; background: var(--panel); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
 .workbench .card-tools .icon-action { background: transparent; color: var(--ink-soft); justify-content: center; }
 .workbench .card-tools .icon-action:is(:hover, :focus-visible) { background: var(--accent-tint); color: var(--accent); }
@@ -1902,7 +1910,8 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
   .request-card .card-tools { top: -12px; border: 1px solid var(--line); }
   /* While a card's Assignee list is open, the list is the only tool shown. */
   .request-card:has(.assignee-trigger[aria-expanded="true"]) .card-tools { visibility: hidden; }
-  .workbench .card-tools .icon-action { width: 32px; min-width: 32px; min-height: 28px; }
+  .workbench .card-tools .icon-action { width: 32px; min-width: 32px; min-height: 32px; }
+  .ticket .assignee-picker.is-compact .assignee-trigger { min-width: 32px; min-height: 32px; justify-content: center; }
 }
 .peek-handle { display: none; }
 .thread-review .task-reply > .markdown { grid-template-columns: minmax(0, 1fr); }
