@@ -2,12 +2,14 @@ import { useChangeRequest } from './change-request';
 import { Icon } from './icons';
 import { factoryPromise } from './promise';
 
-// An empty board states Factory's promise once, in place of the cards, with the primary way to start.
+// An empty board states Factory's promise once, in place of the cards, with the primary way to start and one hint
+// about who does the work.
 export function EmptyRequests({ onNewRequest }: { onNewRequest: () => void }) {
-  return <div className="empty-requests">
+  return <section className="empty-requests" aria-label="No requests yet">
     <p>{factoryPromise}</p>
     <button type="button" aria-haspopup="dialog" onClick={onNewRequest}><Icon name="plus"/>New request</button>
-  </div>;
+    <p className="empty-requests-hint">Assign it to an agent to start the work, or to a person to keep it as a ticket.</p>
+  </section>;
 }
 
 // Fallback when the notebook list could not load.
