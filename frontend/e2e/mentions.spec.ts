@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from './fixture.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-async function discussion(page: Page, replyState?: () => string) {
+async function discussion(page: Page, replyState?: () => string, teammate = false) {
   const runtime: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
   const now = new Date().toISOString();
   const thread = { id: 'mentions', status: 'in_progress', title: 'Review the release notes', created_at: now, updated_at: now };
@@ -15,7 +15,7 @@ async function discussion(page: Page, replyState?: () => string) {
   const entries = [{ id: 'comment', kind: 'comment', author_kind: 'person', author: 'Alex', created_at: now,
     body: 'Thanks @Mira Chen! @codex can review the examples. @unknown <img src=x>', mentions: [choices[0], choices[2]] }];
   await page.route('**/ui/api/v1/threads?limit=50', route => route.fulfill({ json: { threads: [thread], has_more: false } }));
-  await page.route('**/ui/api/v1/threads/mentions', route => route.fulfill({ json: { thread, jobs } }));
+  await page.route('**/ui/api/v1/threads/mentions', route => route.fulfill({ json: { thread, jobs, read_only: teammate } }));
   await page.route('**/ui/api/v1/threads/mentions/entries?*', route => {
     const state = replyState?.();
     if (state === 'error') return route.fulfill({ status: 500, json: { error: { code: 'unavailable', message: 'Unavailable.' } } });
@@ -25,7 +25,7 @@ async function discussion(page: Page, replyState?: () => string) {
         reply_state: state, reply_to: 'comment', requested_by: 'alex', requested_by_name: 'Alex Smith',
         body: state === 'done' ? '**Ready** <img src=x onerror=alert(1)>' : 'private detail' },
     ] : entries;
-    return route.fulfill({ json: { entries: rows, mention_choices: choices, has_more: false } });
+    return route.fulfill({ json: { entries: rows, steerable_job_id: teammate ? undefined : 'notes', mention_choices: choices, has_more: false } });
   });
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.submitterToken);
@@ -34,6 +34,31 @@ async function discussion(page: Page, replyState?: () => string) {
   await expect(page.getByRole('list', { name: 'Discussion' })).toContainText('Thanks');
   return page.getByRole('textbox', { name: 'Add a comment' });
 }
+
+test('submitter can steer the next run from the existing comment box', async ({ page }) => {
+  const input = await discussion(page);
+  const option = page.getByRole('checkbox', { name: 'Steer on next run' });
+  await option.check();
+  await input.fill('Keep both versions');
+  await page.route('**/threads/mentions/comments', async route => {
+    const request = route.request();
+    expect(request.headers()['idempotency-key']).toBeTruthy();
+    expect(request.postDataJSON()).toEqual({ body: 'Keep both versions', steer_job_id: 'notes' });
+    const entry = { id: 'note', kind: 'steer_note', author_kind: 'person', author: 'Alex', created_at: new Date().toISOString(), body: 'Keep both versions', delivery: 'next_run' };
+    await page.route('**/threads/mentions/entries?*', read => read.fulfill({ json: { entries: [entry], steerable_job_id: 'notes', has_more: false } }));
+    await route.fulfill({ json: { entry } });
+  });
+  await page.getByRole('button', { name: 'Steer', exact: true }).click();
+  await expect(page.locator('[data-kind=steer_note]')).toContainText('Waiting for next run');
+  await expect(input).toHaveValue('');
+  await expect(option).not.toBeChecked();
+});
+
+test('teammates can comment but cannot steer', async ({ page }) => {
+  const input = await discussion(page, undefined, true);
+  await expect(input).toBeEditable();
+  await expect(page.getByRole('checkbox', { name: 'Steer on next run' })).toHaveCount(0);
+});
 
 test('mention list supports keyboard selection and leaves unknown text escaped', async ({ page }) => {
   const input = await discussion(page);

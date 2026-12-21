@@ -9,7 +9,7 @@ import './discussion.css';
 
 type Entry = {
   id: string;
-  kind: 'request' | 'question' | 'result' | 'agent_reply' | 'comment' | 'status';
+  kind: 'request' | 'question' | 'result' | 'agent_reply' | 'comment' | 'steer_note' | 'status';
   job_id?: string;
   delivery?: 'none' | 'pending' | 'next_run' | 'delivered' | 'omitted';
   author: string;
@@ -24,10 +24,10 @@ type Entry = {
   skipped_replies?: { agent: string; reason: string }[];
   created_at: string;
 };
-export type EntryPage = { mention_choices?: Mention[]; entries: Entry[]; has_more: boolean; next_cursor: string };
+export type EntryPage = { steerable_job_id?: string; mention_choices?: Mention[]; entries: Entry[]; has_more: boolean; next_cursor: string };
 export type DiscussionProps = {
   readEntries: (id: string, cursor: string, signal: AbortSignal) => Promise<EntryPage>;
-  sendComment: (text: string, key: string) => Promise<boolean>;
+  sendComment: (text: string, key: string, steerJob?: string) => Promise<boolean>;
 };
 
 type Props = DiscussionProps & { thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean };
@@ -61,14 +61,20 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   const [failed, setFailed] = useState(false);
   const [text, setText] = useState(() => loadFollowup(thread.id) || loadAnswer(thread.id));
   const [kept] = useState(!!text);
-  const attempt = useRef<{ text: string; key: string } | undefined>(undefined);
+  const [steerable, setSteerable] = useState<string>();
+  const [steerJob, setSteerJob] = useState<string>();
+  const attempt = useRef<{ text: string; key: string; steerJob?: string } | undefined>(undefined);
   const composer = useRef<HTMLFormElement>(null);
   const latest = threadJobs.at(-1);
-  const canStart = !threadReadOnly && thread.mine !== false && !thread.completed_at && !!latest && !threadJobs.some(job => ['running', 'queued'].includes(job.status));
+  const submitter = !threadReadOnly && thread.mine !== false && !thread.completed_at;
+  const running = submitter && threadJobs.some(job => job.id === steerable && job.status === 'running') ? steerable : undefined;
+  const canStart = submitter && !steerJob && !!latest && !threadJobs.some(job => ['running', 'queued'].includes(job.status));
   const hasAgent = !!(thread.agent || thread.assigned_agent || latest?.agent);
   const answering = canStart && !!latest?.awaiting_answer;
-  const action = answering ? 'Answer' : canStart ? 'Send back' : 'Comment';
+  const action = steerJob ? 'Steer' : answering ? 'Answer' : canStart ? 'Send back' : 'Comment';
   const tooLong = [...text.trim()].length > 4000;
+  const tooLarge = steerJob && new TextEncoder().encode(text.trim()).length > 8192;
+  const stale = steerJob && steerJob !== running;
 
   // Each successful detail refresh supplies a fresh jobs array, including on quiet polls.
   useEffect(() => {
@@ -80,7 +86,10 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
       let cursor = '';
       do {
         const page = await readEntries(thread.id, cursor, controller.signal);
-        if (!cursor && !controller.signal.aborted) setChoices(page.mention_choices ?? []);
+        if (!cursor && !controller.signal.aborted) {
+          setChoices(page.mention_choices ?? []);
+          setSteerable(page.steerable_job_id);
+        }
         rows.push(...page.entries);
         cursor = page.has_more ? page.next_cursor : '';
       } while (cursor && !controller.signal.aborted);
@@ -127,9 +136,10 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   }
   async function send() {
     const body = text.trim();
-    if (!body || tooLong || threadPending) return;
-    if (attempt.current?.text !== body) attempt.current = { text: body, key: crypto.randomUUID() };
-    if (await sendComment(body, attempt.current.key)) {
+    if (!body || tooLong || tooLarge || stale || threadPending) return;
+    if (attempt.current?.text !== body || attempt.current.steerJob !== steerJob) attempt.current = { text: body, key: crypto.randomUUID(), steerJob };
+    if (await sendComment(body, attempt.current.key, steerJob)) {
+      setSteerJob(undefined);
       attempt.current = undefined;
       change('');
     }
@@ -158,6 +168,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
             <p className="discussion-text muted">{entry.reply_state === 'pending' ? 'Replying…' : `Couldn't reply. Mention ${person} again to retry.`}</p> :
             reply || entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :
             <p className="discussion-text">{mentionText(entry.body, entry.mentions)}</p>}
+          {entry.kind === 'steer_note' && <small className="discussion-delivery steer-state"><Icon name={entry.delivery === 'delivered' ? 'check' : 'clock'} />Steer note · {entry.delivery === 'delivered' ? 'Seen by the agent' : entry.delivery === 'pending' ? 'Pending' : 'Waiting for next run'}</small>}
           {note && <small className="discussion-delivery">{note}</small>}
           {entry.kind === 'comment' && !entry.job_id && (entry.delivery === 'delivered' || waiting) &&
             <small className="discussion-delivery">{waiting ? 'The agent will see this on its next run' : 'Seen by the agent'}</small>}
@@ -168,8 +179,12 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
     <form ref={composer} className="comment-composer" aria-label="Post to discussion" onSubmit={event => { event.preventDefault(); void send(); }}>
       <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : 'Add a comment'}</label>
       <CommentField value={text} change={change} choices={choices} answering={answering} pending={threadPending} />
-      <button type="submit" className={answering ? undefined : 'secondary'} disabled={threadPending || !text.trim() || tooLong}><Icon name="reply" />{action}</button>
-      {tooLong ? <p className="error">Use 4,000 characters or fewer.</p> : kept && text && <p className="draft-kept" role="note"><Icon name="save" />Draft kept</p>}
+      <button type="submit" className={answering ? undefined : 'secondary'} disabled={threadPending || !text.trim() || tooLong || !!tooLarge || !!stale}><Icon name="reply" />{action}</button>
+      {submitter && (running || steerJob) && <label className="steer-option">
+        <input type="checkbox" checked={!!steerJob} disabled={threadPending} onChange={event => setSteerJob(event.target.checked ? running : undefined)} />
+        {stale ? 'Run ended. Uncheck to continue.' : 'Steer on next run'}
+      </label>}
+      {tooLong || tooLarge ? <p className="error">{tooLong ? 'Use 4,000 characters or fewer.' : 'Shorten the steer note to 8,192 bytes.'}</p> : kept && text && <p className="draft-kept" role="note"><Icon name="save" />Draft kept</p>}
     </form>
   </>;
 }

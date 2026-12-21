@@ -145,7 +145,92 @@ func checkThreadComments(t *testing.T, s discussionStore) {
 	}
 
 }
-func TestThreadCommentsMemory(t *testing.T) { checkThreadComments(t, testManager(t, testConfig())) }
+func checkSteerNotes(t *testing.T, s discussionStore) {
+	ctx := t.Context()
+	thread, _, err := s.AdmitThreadAs("steer-run", "alice", Request{Repository: "widget", Task: "edit"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.ClaimNextAttempt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Comment{ThreadID: thread.Thread.ID, Key: "steer", Author: "alice", Body: "@codex <blue> FACTORY-ASK-test", SteerJobID: first.Job.ID, Directory: MentionDirectory{{Mention: Mention{Kind: "agent", ID: "codex"}}}, Reply: &ReplyPolicy{Repository: "widget", ReadyAgents: []string{"codex"}}}
+	denied := c
+	denied.Author = "bob"
+	if _, err := s.AddComment(ctx, denied); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("teammate: %v", err)
+	}
+	note, err := s.AddComment(ctx, c)
+	if err != nil || note.Kind != "steer_note" || note.Delivery != "next_run" || note.JobID != "" || note.DeliveredJobID != "" {
+		t.Fatalf("posted: %+v %v", note, err)
+	}
+	if replies, err := s.ThreadReplies(ctx, c.ThreadID); err != nil || len(replies) != 0 {
+		t.Fatalf("started replies: %+v %v", replies, err)
+	}
+	// Fill the next prompt. A steer note must wait, not turn into an omitted comment.
+	if _, err := s.AddComment(ctx, Comment{ThreadID: c.ThreadID, Author: "bob", Key: "full", Body: strings.Repeat("界", 2730)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishAttempt(first.Attempt, StatusSucceeded); err != nil {
+		t.Fatal(err)
+	}
+	stale := c
+	stale.Key = "stale"
+	if _, err := s.AddComment(ctx, stale); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("stale steer: %v", err)
+	}
+	for _, key := range []string{"full", "deliver", "after"} {
+		task := Comment{ThreadID: c.ThreadID, Author: "alice", Key: key, Body: "continue", CanStart: true, Agent: "codex"}
+		if _, err := s.AddComment(ctx, task); err != nil {
+			t.Fatal(err)
+		}
+		claim := func() AttemptClaim {
+			var result AttemptClaim
+			var err error
+			if pg, ok := s.(*PostgresStore); ok {
+				result, err = pg.ClaimRemoteAttemptWithHarness(ctx, "claim-"+key, "worker-one", "boot-one", []string{"widget"}, false, []string{"codex"}, []HarnessSelection{{Agent: "codex", Revision: 1, Provider: "local", Model: "test"}})
+			} else {
+				result, err = s.ClaimNextAttempt()
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			return result
+		}
+		next := claim()
+		replay, err := s.AddComment(ctx, c)
+		if err != nil || replay.ID != note.ID || replay.Kind != "steer_note" {
+			t.Fatalf("replay: %+v %v", replay, err)
+		}
+		prompt := next.Job.Comments.Prompt("task")
+		switch key {
+		case "full":
+			if replay.Delivery != "next_run" || strings.Contains(prompt, "blue") {
+				t.Fatal("lost deferred steer")
+			}
+		case "deliver":
+			if replay.Delivery != "delivered" || replay.DeliveredJobID != next.Job.ID || strings.Count(prompt, "&lt;blue&gt;") != 1 || strings.Contains(prompt, "FACTORY-ASK-") || !strings.Contains(prompt, `author="alice" role="submitter"`) {
+				t.Fatalf("delivery: %+v %q", replay, prompt)
+			}
+			if _, ok := s.(*PostgresStore); ok && claim().Job.Comments.Prompt("task") != prompt {
+				t.Fatal("claim replay changed")
+			}
+		case "after":
+			if next.Job.Comments != nil {
+				t.Fatal("repeated steer")
+			}
+		}
+		if err := s.FinishAttempt(next.Attempt, StatusSucceeded); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+func TestThreadCommentsMemory(t *testing.T) {
+	s := testManager(t, testConfig())
+	checkSteerNotes(t, s)
+	checkThreadComments(t, s)
+}
 func TestThreadCommentsSQLite(t *testing.T) {
 	path := filepath.Join(privateSQLiteDir(t), "comments.db")
 	store, err := OpenSQLiteStore(path, testConfig())
@@ -153,6 +238,7 @@ func TestThreadCommentsSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.CloseStore()
+	checkSteerNotes(t, store)
 	checkThreadComments(t, store)
 	if _, err := store.db.Exec(`DELETE FROM factory_threads`); err != nil {
 		t.Fatal(err)
@@ -162,4 +248,8 @@ func TestThreadCommentsSQLite(t *testing.T) {
 		t.Fatalf("cascade left %d comments: %v", n, err)
 	}
 }
-func TestPostgresThreadComments(t *testing.T) { checkThreadComments(t, postgresTicketStore(t)) }
+func TestPostgresThreadComments(t *testing.T) {
+	s := postgresTicketStore(t)
+	checkSteerNotes(t, s)
+	checkThreadComments(t, s)
+}
