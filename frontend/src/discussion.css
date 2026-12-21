@@ -4,6 +4,7 @@
 .discussion-byline, .ticket-discussion .discussion-event { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .discussion-byline { font-weight: 500; }
 .comment-avatar { display: grid; place-items: center; width: 24px; height: 24px; color: var(--accent); background: var(--accent-tint); border-radius: 50%; }
+.comment-avatar.agent { border-radius: 6px; }
 .ticket-discussion .discussion-event { padding: 5px 0; color: var(--muted); text-transform: capitalize; }
 .discussion-event time { text-transform: none; }
 .discussion-event::before { content: ''; width: 6px; height: 6px; margin-inline: 9px; border-radius: 50%; background: var(--control-line); }

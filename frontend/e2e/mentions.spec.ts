@@ -18,6 +18,7 @@ async function discussion(page: Page, replyState?: () => string) {
   await page.route('**/ui/api/v1/threads/mentions', route => route.fulfill({ json: { thread, jobs } }));
   await page.route('**/ui/api/v1/threads/mentions/entries?*', route => {
     const state = replyState?.();
+    if (state === 'error') return route.fulfill({ status: 500, json: { error: { code: 'unavailable', message: 'Unavailable.' } } });
     const rows = state ? [
       { ...entries[0], skipped_replies: [{ agent: 'codex', reason: 'not_ready' }] },
       { id: 'reply:job', kind: 'agent_reply', author_kind: 'agent', author: 'helper', author_name: 'Pi', created_at: now,
@@ -70,6 +71,17 @@ test('a pending agent reply refreshes in place with attribution and escaped Mark
   await expect(row).toContainText('<img src=x onerror=alert(1)>');
   await expect(row.locator('img')).toHaveCount(0);
   await expect(row).not.toContainText('Replying…');
+});
+
+test('a pending reply keeps polling after one failed read', async ({ page }) => {
+  let state = 'pending';
+  await discussion(page, () => state);
+  const row = page.locator('[data-kind=agent_reply]');
+  await expect(row).toContainText('Replying…');
+  state = 'error';
+  await page.waitForResponse(response => response.url().includes('/entries?') && response.status() === 500, { timeout: 10000 });
+  state = 'done';
+  await expect(row.locator('strong')).toHaveText('Ready', { timeout: 10000 });
 });
 
 test.describe('phone mentions', () => {

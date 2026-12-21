@@ -74,6 +74,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   useEffect(() => {
     const controller = new AbortController();
     let timer: number | undefined;
+    let pending = false;
     async function refresh() {
       const rows: Entry[] = [];
       let cursor = '';
@@ -86,10 +87,16 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
       if (controller.signal.aborted) return;
       setEntries(rows);
       setFailed(false);
-      if (rows.some(row => row.reply_state === 'pending')) timer = window.setTimeout(load, 3000);
+      pending = rows.some(row => row.reply_state === 'pending');
+      if (pending) timer = window.setTimeout(load, 3000);
     }
+    // A failed read keeps polling while a reply is pending, so a network blip does not strand "Replying…".
     function load() {
-      void refresh().catch(() => { if (!controller.signal.aborted) setFailed(true); });
+      void refresh().catch(() => {
+        if (controller.signal.aborted) return;
+        setFailed(true);
+        if (pending) timer = window.setTimeout(load, 3000);
+      });
     }
     load();
     return () => { controller.abort(); window.clearTimeout(timer); };
@@ -142,7 +149,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
         const waiting = entry.delivery === 'next_run' || (entry.delivery === 'none' && hasAgent);
         return <li key={entry.id} className={open ? 'discussion-question' : ''} data-kind={entry.kind}>
           <div className="discussion-byline">
-            {reply ? <><span className="comment-avatar"><Icon name="code" /></span>{person}</> : entry.author_kind === 'person' ? <><span className="comment-avatar" aria-hidden="true">{[...person][0]?.toUpperCase()}</span>{person}</> :
+            {reply ? <><span className="comment-avatar agent" aria-hidden="true"><Icon name="code" /></span>{person}</> : entry.author_kind === 'person' ? <><span className="comment-avatar" aria-hidden="true">{[...person][0]?.toUpperCase()}</span>{person}</> :
               <AgentChip name={job?.agent || entry.author || thread.agent || 'Agent'} />}
             {open && <strong>Needs your answer</strong>}{time}
           </div>
