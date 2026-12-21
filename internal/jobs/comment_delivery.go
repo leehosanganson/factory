@@ -11,6 +11,7 @@ import (
 )
 
 const maxPromptComments = 20
+const maxPromptCommentBytes = 8 << 10
 
 // TicketComments is private claim context, not part of the original task.
 type TicketComments struct {
@@ -27,7 +28,7 @@ type PromptComment struct {
 
 // Keep a contiguous suffix of whole comments in insertion order.
 func (c TicketComments) bounded() TicketComments {
-	remaining := 8 << 10
+	remaining := maxPromptCommentBytes
 	i := len(c.Notes)
 	for i > 0 && len(c.Notes)-i < maxPromptComments && len(c.Notes[i-1].Body) <= remaining {
 		i--
@@ -75,7 +76,7 @@ func (m *LocalManager) claimSnapshotLocked(job *job) Snapshot {
 	for i := range m.comments {
 		record := &m.comments[i]
 		e := &record.entry
-		if record.threadID != job.threadID || e.Kind != "comment" || e.AuthorKind != "person" || e.JobID != "" || (e.Delivery != "next_run" && e.Delivery != "none") {
+		if record.threadID != job.threadID || (e.Kind != "comment" && e.Kind != "steer_note") || e.AuthorKind != "person" || e.JobID != "" || (e.Delivery != "next_run" && e.Delivery != "none") {
 			continue
 		}
 		role := "teammate"
@@ -93,7 +94,11 @@ func (m *LocalManager) claimSnapshotLocked(job *job) Snapshot {
 	}
 	comments = comments.bounded()
 	for i, e := range pending {
-		if i < comments.Omitted {
+		if i < len(pending)-len(comments.Notes) {
+			if e.Kind == "steer_note" {
+				comments.Omitted--
+				continue
+			}
 			e.Delivery = "omitted"
 			continue
 		}
@@ -165,6 +170,18 @@ func claimComments(ctx context.Context, tx *sql.Tx, job *Snapshot, replay bool) 
 		if err != nil {
 			return err
 		}
+	}
+	// Unlike ordinary comments, overflow steering stays eligible for a later claim.
+	if !replay && comments.Omitted > 0 {
+		result, err := tx.ExecContext(ctx, `UPDATE factory_thread_entries SET omitted_job_id=NULL,delivery_role=NULL WHERE thread_id=$1 AND omitted_job_id=$2 AND steer_job_id IS NOT NULL`, thread, job.ID)
+		if err != nil {
+			return err
+		}
+		deferred, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		comments.Omitted -= int(deferred)
 	}
 	job.Comments = &comments
 	return nil
