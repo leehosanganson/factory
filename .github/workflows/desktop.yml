@@ -114,6 +114,7 @@ jobs:
           dmg=$(ls desktop/target/release/bundle/dmg/*.dmg)
           hdiutil verify "$dmg"
           mount=$(mktemp -d)
+          trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true' EXIT
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
           app="$mount/Factory Desktop.app"
           test -L "$mount/Applications"
@@ -128,7 +129,6 @@ jobs:
           kill -0 "$pid"
           kill "$pid"
           wait "$pid" || true
-          hdiutil detach "$mount"
       - name: Keep the unsigned disk image
         uses: actions/upload-artifact@v4
         with:

@@ -50,13 +50,13 @@ WebKit keeps cookies and site storage separate for each origin, even for two por
 
 ## Install
 
-Factory Desktop is pre-alpha. There are no published releases or package repositories yet. Build the packages yourself (see [Build and check](#build-and-check)) or download them from a run of the [desktop workflow](../../.github/workflows/desktop.yml): pull request runs keep the Linux packages as the `factory-desktop-linux` artifact, and a manual run also keeps the macOS disk image as `factory-desktop-macos`. Workflow artifacts expire after seven days.
+Factory Desktop is pre-alpha. There are no published releases or package repositories yet. Build the packages yourself (see [Build and check](#build-and-check)) or download them from a run of the [desktop workflow](../../.github/workflows/desktop.yml): pull request and `main` runs keep the Linux packages as the `factory-desktop-linux` artifact, and a manual run also keeps the macOS disk image as `factory-desktop-macos`. Workflow artifacts expire after seven days.
 
 On Debian or Ubuntu, install the deb with `sudo apt install "./Factory Desktop_0.1.0_amd64.deb"`. The package depends on Ayatana AppIndicator, WebKitGTK 4.1 and GTK 3, and adds `factory-desktop` to `/usr/bin`, a **Factory Desktop** menu entry and the `factory` link handler. Remove it with `sudo apt remove factory-desktop`. Removing the package keeps your saved servers and sign-ins in `~/.config/com.leehosanganson.factory.desktop`; delete that directory to clear them.
 
 On other Linux distributions, make the AppImage executable with `chmod +x "Factory Desktop_0.1.0_amd64.AppImage"` and run it. It needs FUSE 2; without it, set `APPIMAGE_EXTRACT_AND_RUN=1`. The AppImage does not register a menu entry or the `factory` link handler, so paste invitation links into the app instead.
 
-On macOS, open the disk image and drag **Factory Desktop** to **Applications**. The app is ad-hoc signed, not signed with an Apple Developer ID or notarized, so Gatekeeper blocks the first launch of a downloaded copy. On macOS 14 and earlier, Control-click (or right-click) the app in **Applications**, choose **Open**, then confirm **Open**. On macOS 15 and later, try to open it once, then go to **System Settings** > **Privacy & Security** and choose **Open Anyway**. Only do this for a disk image you built yourself or downloaded from this repository's workflow. Copies you build locally are not quarantined and open normally.
+Workflow artifacts download as a zip file, so unzip it first. On macOS, open the disk image and drag **Factory Desktop** to **Applications**. The app is ad-hoc signed, not signed with an Apple Developer ID or notarized, so Gatekeeper blocks the first launch of a downloaded copy. On macOS 14 and earlier, Control-click (or right-click) the app in **Applications**, choose **Open**, then confirm **Open**. On macOS 15 and later, try to open it once, then go to **System Settings** > **Privacy & Security** and choose **Open Anyway**. Only do this for a disk image you built yourself or downloaded from this repository's workflow. Copies you build locally are not quarantined and open normally.
 
 ## Updates
 
