@@ -76,6 +76,8 @@ type ThreadPage = { threads?: Thread[]; has_more?: boolean; next_cursor?: string
 type ThreadPagination = { page: Omit<ThreadPage, 'threads'>; extended?: boolean; expired?: boolean };
 type ThreadRead = { thread: Thread; order: number };
 type ThreadReadMode = 'reset' | 'older' | 'quiet';
+// BoardFollowup is a follow-up a board card sends without opening its request: a check, or Start again.
+type BoardFollowup = 'check' | 'restart';
 const threadListTimeoutMs = 10_000;
 type Notification = { id: number; thread_id: string; status: string; count?: number; created_at: string };
 type WorkerSession = { id: string; principal_id: string; status: string; created_at: string; retired_at: string | null; heartbeat_at: string | null };
@@ -429,7 +431,7 @@ function App() {
   const stream = useRef<EventSource | null>(null);
   const refreshTimer = useRef<number | undefined>(undefined);
   const appendAttempt = useRef<{ thread: string; fingerprint: string; key: string } | null>(null);
-  const boardCheckAttempt = useRef<{ thread: string; key: string } | null>(null);
+  const boardFollowupAttempt = useRef<{ thread: string; kind: BoardFollowup; key: string } | null>(null);
   const scheduleAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const admissionAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const scheduleGeneration = useRef(0);
@@ -923,20 +925,24 @@ function App() {
   }
   // postFollowup adds a follow-up Job to a request. body is the JSON follow-up; key keeps a retried send from adding a second Job.
   const postFollowup = (id: string, body: string, key: string) => api<{ job: Job; replayed: boolean }>(`/v1/threads/${encodeURIComponent(id)}/jobs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body }, session.csrf);
-  // askCheckFromBoard sends the request page's check follow-up from a finished board card. The card has no project, so the request is read first for it. A failed send keeps its key, so a retry cannot add a second Job.
-  async function askCheckFromBoard(id: string) {
+  // followupFromBoard sends a follow-up from a board card without opening the request: the request page's check
+  // follow-up for a finished card, or the latest task again (Start again) for a stopped one. The card has no project or
+  // task, so the request is read first for them. A failed send keeps its key, so a retry cannot add a second Job.
+  async function followupFromBoard(id: string, kind: BoardFollowup) {
     const detail = await api<{ jobs?: Job[] }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
-    const repository = [...(detail.jobs ?? [])].reverse().find((job) => job.specification)?.specification?.repository;
-    if (!repository) throw new Error('Open the request to ask Factory to check it.');
-    const body = JSON.stringify({ repository, task: checkRequestTask });
-    if (boardCheckAttempt.current?.thread !== id) boardCheckAttempt.current = { thread: id, key: idempotency() };
+    const specification = [...(detail.jobs ?? [])].reverse().find((job) => job.specification)?.specification;
+    const task = kind === 'check' ? checkRequestTask : specification?.task;
+    if (!specification?.repository || !task) throw new Error(kind === 'check' ? 'Open the request to ask Factory to check it.' : 'Open the request to start it again.');
+    const body = JSON.stringify({ repository: specification.repository, task });
+    const attempt = boardFollowupAttempt.current;
+    if (attempt?.thread !== id || attempt.kind !== kind) boardFollowupAttempt.current = { thread: id, kind, key: idempotency() };
     try {
-      await postFollowup(id, body, boardCheckAttempt.current.key);
+      await postFollowup(id, body, boardFollowupAttempt.current!.key);
     } catch (error) {
       if ((error as ApiError).code === 'thread_closed') { void refreshThreads('quiet'); throw new Error('This request is already completed.', { cause: error }); }
       throw error;
     }
-    boardCheckAttempt.current = null;
+    boardFollowupAttempt.current = null;
     if (!mounted.current) return;
     if (activeThreadID.current === id) { threadMutationGeneration.current++; void inspectThread(id); }
     void refreshThreads('quiet');
@@ -1290,7 +1296,8 @@ function App() {
       onQueue={async (request, key, goalID) => { await queueDraft(request, key, goalID); }}
       onAddTicket={addTicket}
       assign={assign}
-      onAskCheck={askCheckFromBoard}
+      onAskCheck={(id) => followupFromBoard(id, 'check')}
+      onRestart={(id) => followupFromBoard(id, 'restart')}
       queueBlocked={session.execution_ready === false}
       queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} />}
       repositories={session.repositories}
