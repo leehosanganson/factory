@@ -15,7 +15,7 @@ import { jobStatus, requestStatus, StatusChip } from './status';
 import { usePeople } from './thread-owner';
 import type { TicketRequest } from './request-composer';
 import type { DueFields } from './thread-due-date';
-import { focusCardAction, RequestReview, checkRequestTask, agentNotVerdictLimitation, checkSentence, plural, type Session, type Job } from './request-review';
+import { focusCardAction, RequestReview, checkRequestTask, agentNotVerdictLimitation, checkSentence, plural, type Session, type Job, type ApproveOutcome } from './request-review';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
 import { GitHubSettings, useIntakeStore } from './github-settings';
@@ -988,6 +988,32 @@ function App() {
       if (outcome.ok && activeThreadID.current === id && mounted.current) { threadMutationGeneration.current++; await inspectThread(id); }
     } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
   }
+  // approveThread merges the request's pull request on GitHub. A refusal comes back with the server's plain words for the sheet to show.
+  async function approveThread(): Promise<ApproveOutcome> {
+    if (!thread || thread.completed_at) return { ok: false, code: 'thread_closed', message: 'This request is already completed.' };
+    const id = thread.id; setThreadPending(true);
+    try {
+      const outcome = await runAction({
+        inlineFailure: true,
+        label: (result) => `Approved. Pull request #${result.number} merged.`,
+        run: async () => {
+          await api(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST' }, session.csrf);
+          return { number: threadJobs.at(-1)?.pull_request?.number ?? 0 };
+        },
+      });
+      if (!outcome.ok) {
+        const error = outcome.error as ApiError;
+        return { ok: false, code: error.code ?? '', message: error.code ? error.message : 'Factory could not reach GitHub. Try again in a minute.' };
+      }
+      if (activeThreadID.current === id && mounted.current) {
+        threadMutationGeneration.current++;
+        await inspectThread(id);
+        void refreshThreads('quiet');
+        if (boardScope === 'project') void loadProjectThreads(false);
+      }
+      return { ok: true };
+    } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
+  }
   // repeatOnSchedule opens Tasks and schedules with the schedule form filled in from a finished request.
   function repeatOnSchedule(repository: string, task: string) {
     setSchedulePrefill({ repository, task });
@@ -1203,7 +1229,7 @@ function App() {
         threadGoal={threadGoal} setThreadGoal={setThreadGoal} projectSource={projectSource}
         limitationWords={limitationWords} threadPending={threadPending} assign={assign} applyDueDate={applyDueDate}
         sendFollowup={sendFollowup} readEntries={readEntries} sendComment={sendComment}
-        completeThread={completeThread} inspectThread={inspectThread} repeatOnSchedule={repeatOnSchedule}
+        completeThread={completeThread} approveThread={approveThread} inspectThread={inspectThread} repeatOnSchedule={repeatOnSchedule}
         cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)}
         readStatus={(id) => api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf).then((latest) => latest.status)}
       /> : unavailable === requestID ? (

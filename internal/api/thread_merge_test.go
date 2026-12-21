@@ -431,6 +431,74 @@ func TestDashboardThreadCanMerge(t *testing.T) {
 	view(false)
 }
 
+// The owner and the dashboard operator may approve a Thread they did not submit, so
+// its detail view offers Approve to them too, without the submitter's private Job details.
+func TestDashboardThreadCanMergeForOwnerAndOperator(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	path := "/v1/threads/" + f.threadID
+	operatorGet := func() *httptest.ResponseRecorder {
+		res := httptest.NewRecorder()
+		f.handler.ServeAsDashboardOperator(res, httptest.NewRequest(http.MethodGet, path, nil))
+		return res
+	}
+	views := map[string]func() *httptest.ResponseRecorder{
+		"owner":    func() *httptest.ResponseRecorder { return teammateGet(t, f.handler, path, bob) },
+		"operator": operatorGet,
+	}
+	for name, view := range views {
+		res := view()
+		body := res.Body.String()
+		if res.Code != http.StatusOK || !strings.Contains(body, `"can_merge":true`) || !strings.Contains(body, `"number":21`) {
+			t.Fatalf("%s: want can_merge: %d %s", name, res.Code, body)
+		}
+		if strings.Contains(body, "ship it") || strings.Contains(body, mergeToken) {
+			t.Fatalf("%s sees a private Job detail: %s", name, body)
+		}
+	}
+	if res := teammateGet(t, f.handler, path, mallory); res.Code != http.StatusOK || strings.Contains(res.Body.String(), "can_merge") {
+		t.Fatalf("a teammate sees can_merge: %d %s", res.Code, res.Body.String())
+	}
+	if res := operatorListing(t, f.handler); strings.Contains(res.Body.String(), "can_merge") {
+		t.Fatalf("the board listing carries can_merge: %s", res.Body.String())
+	}
+
+	// While GitHub asks for changes, the owner gets no can_merge and the operator's redacted Job no pull request.
+	f.handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(f.server.URL, mergeToken, f.server.Client(), nil)
+	f.github.mu.Lock()
+	f.github.review = "CHANGES_REQUESTED"
+	f.github.mu.Unlock()
+	if body := views["owner"]().Body.String(); strings.Contains(body, "can_merge") {
+		t.Fatalf("owner: can_merge over a request for changes: %s", body)
+	}
+	if body := operatorGet().Body.String(); strings.Contains(body, "pull_request") {
+		t.Fatalf("operator: pull request shown while Approve is not offered: %s", body)
+	}
+
+	f = newGitHubMergeFixture(t)
+	path = "/v1/threads/" + f.threadID
+	if _, err := f.manager.CompleteThreadAs(f.threadID, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if body := teammateGet(t, f.handler, path, bob).Body.String(); strings.Contains(body, "can_merge") {
+		t.Fatalf("owner: can_merge on a completed Thread: %s", body)
+	}
+	res := httptest.NewRecorder()
+	f.handler.ServeAsDashboardOperator(res, httptest.NewRequest(http.MethodGet, path, nil))
+	if strings.Contains(res.Body.String(), "pull_request") {
+		t.Fatalf("operator: pull request on a completed Thread: %s", res.Body.String())
+	}
+}
+
+func operatorListing(t *testing.T, handler *Handler) *httptest.ResponseRecorder {
+	t.Helper()
+	res := httptest.NewRecorder()
+	handler.ServeAsDashboardOperator(res, httptest.NewRequest(http.MethodGet, "/v1/threads?limit=50", nil))
+	if res.Code != http.StatusOK {
+		t.Fatalf("listing: %d %s", res.Code, res.Body.String())
+	}
+	return res
+}
+
 func TestDashboardThreadCannotMergeWhenMergedOrCompleted(t *testing.T) {
 	f := newGitHubMergeFixture(t)
 	path := "/v1/threads/" + f.threadID

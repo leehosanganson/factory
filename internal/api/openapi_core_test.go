@@ -153,6 +153,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"POST /v1/threads/{id}/comments":          "addThreadComment",
 		"GET /v1/threads/{id}/entries":            "listThreadEntries",
 		"POST /v1/threads/{id}/complete":          "completeThread",
+		"POST /v1/threads/{id}/merge":             "mergeThread",
 		"GET /v1/jobs/{id}":                       "getJob",
 		"GET /v1/jobs/{id}/issue-provenance":      "getJobIssueProvenance",
 		"GET /v1/jobs/{id}/provider-recovery":     "getJobProviderRecovery",
