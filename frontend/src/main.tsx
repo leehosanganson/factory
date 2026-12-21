@@ -1143,7 +1143,9 @@ function App() {
   const submitterBlocked = route === 'operations' || (route === 'harness' && settingsSection(hash) !== 'notifications');
   const current: Route = session.role === 'submitter' && submitterBlocked ? 'workbench' : route;
   // A Goal page is listed under Goals in the navigation.
-  const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'notebooks' : current;
+  // A submitter opens Notifications from the Inbox and has no Settings link, so the Inbox stays marked as the current page.
+  const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'notebooks'
+    : current === 'harness' && session.role === 'submitter' ? 'inbox' : current;
   function refreshBoard() {
     void refreshThreads();
     if (thread) void inspectThread(thread.id);

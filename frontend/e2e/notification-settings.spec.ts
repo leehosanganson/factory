@@ -54,6 +54,15 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
         await expect(page).toHaveURL(/#settings\/notifications$/);
         await expectNotificationSettings(page, role);
         expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
+        // A submitter has no Settings link, so the Inbox they came from stays marked; an operator's Settings (More on a phone) is.
+        if (phone) {
+          const bar = page.getByRole('navigation', { name: 'Quick navigation' });
+          const [marked, unmarked] = [bar.getByRole('link', { name: 'Inbox' }), bar.getByRole('button', { name: 'More', exact: true })];
+          await expect(role === 'submitter' ? marked : unmarked).toHaveAttribute('aria-current', 'page');
+          await expect(role === 'submitter' ? unmarked : marked).not.toHaveAttribute('aria-current');
+        } else {
+          await expect(pages.locator('a[aria-current="page"]')).toHaveText(role === 'submitter' ? 'Inbox' : 'Settings');
+        }
 
         // The back arrow returns to where this role came from: Settings for an operator, the Inbox for a submitter.
         if (role === 'operator') {
@@ -106,3 +115,16 @@ test('the setup checklist links to Settings › Notifications', async ({ page })
   await expect(page).toHaveURL(/#settings\/notifications$/);
   await expectNotificationSettings(page, 'operator');
 });
+
+for (const role of ['operator', 'submitter'] as const) {
+  test(`the command menu has no Notifications page for a ${role}`, async ({ page }) => {
+    await signIn(page, role);
+    await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+    await page.keyboard.press('Control+k');
+    const menu = page.getByRole('dialog', { name: 'Command menu' });
+    await menu.getByRole('combobox').fill('notif');
+    await expect(menu.getByRole('option', { name: 'Notifications', exact: true })).toHaveCount(0);
+    await expect(menu.locator('[role="option"][data-navigation="true"]')).toHaveCount(0);
+    await expect(menu.getByText('No matching commands')).toBeVisible();
+  });
+}

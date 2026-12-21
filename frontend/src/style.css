@@ -1036,6 +1036,8 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 /* Notifications on the Requests board: "On this device" and "On your phone" side by side. */
 .notify { display: grid; gap: var(--space-4); }
 .notify-choices { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); gap: var(--space-4); }
+/* On Settings › Notifications each card is only as tall as its own content. */
+.notifications-page .notify-choices { align-items: start; }
 .notify-fallback { margin-top: 10px; }
 .notify-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; color: var(--ink-soft); font-size: .875rem; }
 .notify-status p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
