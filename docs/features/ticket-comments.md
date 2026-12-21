@@ -44,7 +44,7 @@ Each note includes the author's display name when available (otherwise their ID)
 
 The first page of `GET /v1/threads/{id}/entries` includes `mention_choices` when suggestions are available. Each entry has a `mentions` array of saved matches, for example `[ {"kind":"person","id":"mira","name":"Mira Chen"} ]`. The `kind` is `person` or `agent`. The server resolves mentions from the comment body, not from client-supplied identities.
 
-An `agent_reply` keeps the same `reply:<jobID>` ID and timestamp as `reply_state` changes from `pending` to `done` or `failed`. `reply_to` identifies the triggering comment, `requested_by` identifies its author and `requested_by_name` gives their display name when known. The body contains only a generic message on failure. A comment can include `skipped_replies` with an agent ID and reason for each skipped reply.
+An `agent_reply` keeps the same `reply:<jobID>` ID as `reply_state` changes from `pending` to `done` or `failed`. Its `created_at` is the request time while pending and the finish time afterwards, so a finished reply can move later in the timeline. `reply_to` identifies the triggering comment, `requested_by` identifies its author and `requested_by_name` gives their display name when known. The body contains only a generic message on failure. A comment can include `skipped_replies` with an agent ID and reason for each skipped reply.
 
 For a comment, `job_id` identifies a Job the comment started. A separate `delivered_job_id` identifies the Job that received the note as context when `delivery` is `delivered`. Notes dropped by the limits have `delivery` set to `omitted` and no delivery Job ID.
 
