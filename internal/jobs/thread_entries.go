@@ -14,18 +14,22 @@ import (
 
 // ThreadEntry describes a stored comment or a read-only projection of a Job.
 type ThreadEntry struct {
-	ID             string         `json:"id"`
-	Kind           string         `json:"kind"`
-	AuthorKind     string         `json:"author_kind"`
-	Author         string         `json:"author"`
-	AuthorName     string         `json:"author_name,omitempty"`
-	Body           string         `json:"body"`
-	Mentions       []Mention      `json:"mentions"`
-	SkippedReplies []SkippedReply `json:"skipped_replies,omitempty"`
-	JobID          string         `json:"job_id,omitempty"`
-	DeliveredJobID string         `json:"delivered_job_id,omitempty"`
-	Delivery       string         `json:"delivery"`
-	CreatedAt      time.Time      `json:"created_at"`
+	ID              string         `json:"id"`
+	Kind            string         `json:"kind"`
+	AuthorKind      string         `json:"author_kind"`
+	Author          string         `json:"author"`
+	AuthorName      string         `json:"author_name,omitempty"`
+	Body            string         `json:"body"`
+	Mentions        []Mention      `json:"mentions"`
+	ReplyState      string         `json:"reply_state,omitempty"`
+	ReplyTo         string         `json:"reply_to,omitempty"`
+	RequestedBy     string         `json:"requested_by,omitempty"`
+	RequestedByName string         `json:"requested_by_name,omitempty"`
+	SkippedReplies  []SkippedReply `json:"skipped_replies,omitempty"`
+	JobID           string         `json:"job_id,omitempty"`
+	DeliveredJobID  string         `json:"delivered_job_id,omitempty"`
+	Delivery        string         `json:"delivery"`
+	CreatedAt       time.Time      `json:"created_at"`
 }
 
 type Comment struct {
@@ -38,6 +42,7 @@ type Comment struct {
 }
 
 type EntryStore interface {
+	ThreadReplies(context.Context, string) ([]ThreadReply, error)
 	ThreadComments(context.Context, string) ([]ThreadEntry, error)
 	AddComment(context.Context, Comment) (ThreadEntry, error)
 }
