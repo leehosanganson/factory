@@ -1952,7 +1952,7 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
 .review-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .review-state > p { margin: 0; }
 /* The Undo chip left on a card or line after its toast ends: icon and word, with a 44px target in a compact row. */
-.undo-chip { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; margin-block: -10px; padding: 0 4px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-size: .875rem; font-weight: 500; }
+.undo-chip { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; margin-block: -10px; padding: 0 4px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-size: .875rem; font-weight: 500; scroll-margin-block: var(--space-3); }
 .undo-chip:hover { background: var(--accent-tint); }
 /* On a card the chip joins the status row; the time caption gives way so the card keeps its height. */
 .workbench .ticket-label:has(> .undo-chip) { flex-wrap: nowrap; }
@@ -2012,3 +2012,18 @@ textarea::-webkit-resizer { background: transparent; }
 @keyframes slide-in { from { translate: var(--slide-x, 100%) 0; } }
 @keyframes peek-in { from { top: 100%; } }
 @keyframes sheet-in { from { bottom: -100dvh; } }
+
+/* Sheet hierarchy */
+.thread-result > .request-context { margin: var(--space-2) 0; gap: var(--space-2); }
+.request-context .assignee-field { max-width: 100%; }
+.decision-block .stop-trigger { color: var(--muted); border-color: transparent; }
+.thread-result > .request-details { margin-top: 0; border-top: 1px solid var(--line); }
+.thread-result > .request-details > summary { width: 100%; color: var(--ink); }
+.request-details > :is(.thread-goal, .thread-due, .job-meta) { margin-block: var(--space-4); }
+.request-details[open] { padding-bottom: var(--space-3); }
+.thread-result > .ticket-discussion { margin-top: var(--space-3); }
+.workbench .thread-result > .current-attempt:has(> .decision-block:only-child > .decision-actions:empty:only-child) { display: none; }
+@media (max-width: 640px) {
+  .request-context .assignee-field-label { display: none; }
+  .request-context .assignee-field { margin-left: auto; }
+}
