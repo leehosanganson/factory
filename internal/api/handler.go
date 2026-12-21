@@ -365,7 +365,7 @@ func dashboardSubmitterRoute(path, method string) bool {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
 		return len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
 			DiscussionRoute(parts, method) || len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "merge") && method == http.MethodPost ||
-			len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent") && method == http.MethodPut
+			ThreadSettingRoute(parts, method)
 	}
 	if strings.HasPrefix(path, "/v1/jobs/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/jobs/"), "/")
@@ -432,7 +432,7 @@ func dashboardRoute(path, method string) bool {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
 		return (len(parts) == 1 && parts[0] != "" && method == http.MethodGet) ||
 			DiscussionRoute(parts, method) || (len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete" || parts[1] == "merge") && method == http.MethodPost) ||
-			(len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent") && method == http.MethodPut)
+			ThreadSettingRoute(parts, method)
 	}
 	if !strings.HasPrefix(path, "/v1/jobs/") {
 		return false
@@ -659,6 +659,10 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			h.setThreadDueDate(w, r, parts[0], caller)
 			return
 		}
+		if set, ok := threadBoardSettings[parts[len(parts)-1]]; ok && len(parts) == 2 && parts[0] != "" {
+			h.setThreadBoardField(w, r, parts[0], caller, set)
+			return
+		}
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "complete" {
 			if r.Method != http.MethodPost {
 				methodNotAllowed(w, http.MethodPost)
@@ -873,7 +877,7 @@ func submitterRoute(path, method string) bool {
 	if strings.HasPrefix(path, "/v1/threads/") {
 		tail := strings.TrimPrefix(path, "/v1/threads/")
 		parts := strings.Split(tail, "/")
-		return DiscussionRoute(parts, method) || method == http.MethodGet && len(parts) == 1 && parts[0] != "" || method == http.MethodPost && len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete" || parts[1] == "merge") || method == http.MethodPut && len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent")
+		return DiscussionRoute(parts, method) || method == http.MethodGet && len(parts) == 1 && parts[0] != "" || method == http.MethodPost && len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete" || parts[1] == "merge") || ThreadSettingRoute(parts, method)
 	}
 	if path == "/v1/jobs" {
 		return method == http.MethodGet || method == http.MethodPost
@@ -1328,24 +1332,7 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 		return
 	}
-	var snapshot restjobs.ThreadSnapshot
-	var err error
-	teammateView := false
-	if caller.Role == "submitter" {
-		snapshot, err = threadStore.GetThreadForPrincipal(id, caller.ID)
-		if errors.Is(err, restjobs.ErrNotFound) && isDashboardSubmitter(r) {
-			// A teammate reads a Thread from a project it may submit to, with no controls.
-			snapshot, err = threadStore.GetThreadForRepositories(id, h.readableProjects())
-			teammateView = err == nil
-			// The store already filtered by project; this repeats the rule at the handler so it stays the gate.
-			if teammateView && !h.canReadProject(caller, restjobs.ThreadRepository(snapshot)) {
-				err = restjobs.ErrNotFound
-				teammateView = false
-			}
-		}
-	} else {
-		snapshot, err = threadStore.GetThread(id)
-	}
+	snapshot, teammateView, err := h.readableThread(r, threadStore, id, caller)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return

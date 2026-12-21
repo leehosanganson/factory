@@ -147,7 +147,7 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	now := time.Now().UTC()
 	m.nextSequence++
 	input := ticket
-	thread := &threadRecord{id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, sequence: m.nextSequence, ticket: &input}
+	thread := &threadRecord{id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, sequence: m.nextSequence, ticket: &input, position: m.newThreadPositionLocked(now)}
 	if ticket.Owner != "" {
 		thread.owner, thread.ownerBy, thread.ownerAt = ticket.Owner, principalID, &now
 	}

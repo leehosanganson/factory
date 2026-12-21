@@ -173,6 +173,9 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"PUT /v1/threads/{id}/owner":              "setThreadOwner",
 		"PUT /v1/threads/{id}/agent":              "setThreadAgent",
 		"PUT /v1/threads/{id}/due-date":           "setThreadDueDate",
+		"PUT /v1/threads/{id}/priority":           "setThreadPriority",
+		"PUT /v1/threads/{id}/labels":             "setThreadLabels",
+		"PUT /v1/threads/{id}/position":           "moveThread",
 		"GET /v1/people":                          "listPeople",
 		"GET /v1/templates":                       "listRequestTemplates",
 		"POST /v1/templates":                      "createRequestTemplate",
@@ -351,8 +354,8 @@ func TestThreadOpenAPIContract(t *testing.T) {
 	if err := json.Unmarshal(document.Components.Schemas["RemoteWorkerJob"]["properties"], &worker); err != nil || worker.Comments.Properties.Notes.MaxItems != 20 {
 		t.Fatalf("worker comment schema: %+v %v", worker, err)
 	}
-	if document.Info.Version != "1.28.0" {
-		t.Fatalf("version=%q want 1.28.0", document.Info.Version)
+	if document.Info.Version != "1.29.0" {
+		t.Fatalf("version=%q want 1.29.0", document.Info.Version)
 	}
 	if document.Paths["/v1/threads"]["get"] == nil {
 		t.Error("OpenAPI missing GET /v1/threads operation")
@@ -370,7 +373,7 @@ func TestThreadOpenAPIContract(t *testing.T) {
 	if err := json.Unmarshal(document.Paths["/v1/threads"]["get"], &threadListOperation); err != nil {
 		t.Fatal(err)
 	}
-	for _, required := range []string{"immutable initial Job admission", "opaque cursor", "without task/request text"} {
+	for _, required := range []string{"board order", "opaque cursor", "without task/request text"} {
 		if !strings.Contains(threadListOperation.Description, required) {
 			t.Errorf("Thread list OpenAPI description must include %q", required)
 		}
@@ -549,8 +552,8 @@ func TestOpenAPIRoleDependentListingContract(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
 	}
-	if document.Info.Version != "1.28.0" {
-		t.Errorf("OpenAPI version = %q, want 1.28.0", document.Info.Version)
+	if document.Info.Version != "1.29.0" {
+		t.Errorf("OpenAPI version = %q, want 1.29.0", document.Info.Version)
 	}
 	workerSessions := document.Paths["/v1/worker-sessions"].Get
 	if !strings.Contains(workerSessions.Description, "Heartbeat is advisory") || !strings.Contains(workerSessions.Description, "boot ID") || !strings.Contains(workerSessions.Description, "active and retired") {

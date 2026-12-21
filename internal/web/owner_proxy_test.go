@@ -76,3 +76,19 @@ func testProxyWrite(t *testing.T, method, resource, body string) {
 		t.Errorf("proxy write from another origin status=%d, want 403", response.Code)
 	}
 }
+
+// The board fields are proxied like the owner label: as a PUT for both dashboard roles, and nothing else.
+func TestBoardFieldProxyAllowlist(t *testing.T) {
+	for _, field := range []string{"priority", "labels", "position"} {
+		path := "/ui/api/v1/threads/thr_1/" + field
+		if !dashboardProxyAllowed(path, http.MethodPut) || !submitterProxyAllowed(path, http.MethodPut) {
+			t.Errorf("PUT %s is not proxied for both roles", path)
+		}
+		for _, denied := range []struct{ path, method string }{{path, http.MethodGet}, {path, http.MethodPost}, {path + "/extra", http.MethodPut}, {"/ui/api/v1/threads//" + field, http.MethodPut}} {
+			if dashboardProxyAllowed(denied.path, denied.method) || submitterProxyAllowed(denied.path, denied.method) {
+				t.Errorf("%s %s is proxied, want 404", denied.method, denied.path)
+			}
+		}
+		t.Run(field, func(t *testing.T) { testProxyWrite(t, http.MethodPut, field, `{}`) })
+	}
+}
