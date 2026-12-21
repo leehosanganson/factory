@@ -712,7 +712,9 @@ func runRemoteWorkerLoop(ctx context.Context, config restserver.RemoteWorkerConf
 		go runFolderSync(controlCtx, config, client)
 		go runNotebookSync(controlCtx, config, client)
 	}
-	if config.RequireHarnessCredentials() {
+	// A Worker with named agents always reports them, so the Controller can
+	// offer them for @mentions and named Jobs; only credential checks are optional.
+	if config.RequireHarnessCredentials() || client.hasNativeRuns() {
 		go client.runHarnessControl(controlCtx)
 	}
 	if config.MaxConcurrentJobs <= 1 {

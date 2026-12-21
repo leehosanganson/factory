@@ -47,6 +47,7 @@ func TestRemoteWorkerA2APiThreadFollowup(t *testing.T) {
 			harness := filepath.Join(state, "pi")
 			script := `#!/bin/sh
 set -eu
+[ "${1:-}" = --list-models ] && exit 0
 printf 'invoked\n' >> "$PI_CODING_AGENT_DIR/invocations"
 session_dir= session= session_id=
 while [ "$#" -gt 0 ]; do
@@ -104,6 +105,10 @@ esac
 				if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer "+secret {
 					t.Errorf("unexpected worker request: %s %s", r.Method, r.URL.Path)
 					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				if r.URL.Path == "/v1/worker/harness" {
+					_, _ = w.Write([]byte(`{"agents":{}}`))
 					return
 				}
 				if r.URL.Path == "/v1/worker/claims" {
