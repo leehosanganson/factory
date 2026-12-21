@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 func TestHarnessControlValidatesOnceAndReportsNoDiagnostics(t *testing.T) {
@@ -52,4 +54,55 @@ func TestHarnessControlValidatesOnceAndReportsNoDiagnostics(t *testing.T) {
 	if err != nil || string(data) != "call\n" || reports != 2 {
 		t.Fatalf("probe repeated or missing: %q reports=%d %v", data, reports, err)
 	}
+}
+
+// A Worker with a named agent reports it even without credential checks, so
+// the Controller can offer the agent for @mentions, and it asks for no saved key.
+func TestWorkerReportsNamedAgentsWithoutCredentialChecks(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "pi")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\n[ \"$1\" = --list-models ] && { echo 'provider  model'; echo 'openai  safe'; }\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reported := make(chan map[string]any, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/worker/harness" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		var report map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&report)
+		select {
+		case reported <- report:
+		default:
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"agents": map[string]any{}})
+	}))
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "worker", harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {adapter: "pi", executable: exe}})}
+	config := restserver.RemoteWorkerConfig{WorkerID: "worker", Limits: restserver.RemoteWorkerLimits{JobTimeout: "1m", HarnessOutputBytes: 4096}}
+	done := make(chan error, 1)
+	go func() { done <- runRemoteWorkerLoop(ctx, config, client) }()
+	select {
+	case report := <-reported:
+		agents, _ := report["agents"].([]any)
+		if len(agents) != 1 {
+			t.Fatalf("report agents = %v, want pi", report["agents"])
+		}
+		agent, _ := agents[0].(map[string]any)
+		if agent["name"] != "pi" {
+			t.Fatalf("reported agent = %v, want pi", agent)
+		}
+		if keys, ok := agent["api_key_providers"]; ok {
+			t.Fatalf("a Worker without credential checks asked for saved keys: %v", keys)
+		}
+	case err := <-done:
+		t.Fatalf("Worker stopped before reporting its agents: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("Worker without credential checks never reported its named agent")
+	}
+	cancel()
+	<-done
 }
