@@ -402,13 +402,14 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   ].filter(Boolean);
   const filterWords = activeFilters.join(' · ');
   const filterToggle = { ref: filterButton, 'aria-expanded': filtersOpen, 'aria-controls': 'board-filters', onClick: () => setFiltersOpen(!filtersOpen) };
-  // On a phone the Mine and Everyone switch opens the page body, so the title row keeps room for the title.
+  // The Mine and Everyone switch leads the title row's tools at every width. On a phone it shows the short word
+  // Everyone, so it fits beside the title; the whole name stays in the button's accessible name.
   const scopeSwitch = onScope && <div className="board-scope" role="group" aria-label="Which requests to show">
     <button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button>
-    <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone on this project</button>
+    <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone<span className="scope-words"> on this project</span></button>
   </div>;
   const tools = <>
-    {!phone && scopeSwitch}
+    {scopeSwitch}
     {/* On a phone the short words Needs you and the count show; the whole sentence stays in the button's name. */}
     {firstAnswer && firstAnswer !== visibleAnswer && <button type="button" className="answer-jump" onClick={() => onSelect(firstAnswer, 'answer')}>
       <Icon name="question"/><span className="jump-short" aria-hidden="true">Needs you </span>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} you</span>
@@ -430,7 +431,6 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <p className="muted board-owner-note" data-message="note">Filters only the requests loaded so far.</p>}
     {noMatches && <p data-message="note">No matching requests in the loaded history. <IconButton icon="close" label="Clear search" onClick={() => setQuery('')} /></p>}
   </>}>
-    {phone && scopeSwitch}
     {intro}
     <section ref={filters} id="board-filters" className="board-filters" aria-label="Filter and sort" hidden={!filtersOpen}>
       <div className="board-filter-fields">

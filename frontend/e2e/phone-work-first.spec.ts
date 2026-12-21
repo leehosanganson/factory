@@ -194,7 +194,7 @@ test.describe('on a phone', () => {
   test('the page tools fit in one row at 320px even with filters open', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 844 });
     await signIn(page);
-    // The title and the tools share one row; the Mine and Everyone switch opens the page body below them.
+    // The title, Refresh and Filter share one row; at this width the Mine and Everyone switch takes the tools' second line.
     const scope = page.getByRole('group', { name: 'Which requests to show' });
     const filters = page.getByRole('button', { name: 'Filter', exact: true });
     const title = (await page.getByRole('heading', { level: 1, name: 'Requests' }).boundingBox())!;
