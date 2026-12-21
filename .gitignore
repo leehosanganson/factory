@@ -35,3 +35,7 @@ __pycache__/
 /e2e/node_modules/
 /e2e/report/
 /e2e/results/
+
+# Nix build output
+/result
+/result-*

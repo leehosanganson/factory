@@ -17,6 +17,8 @@ factory worker remote --config /etc/factory/remote-worker.json
 
 This process polls the Controller over HTTP, receives assigned work, runs it with local repository and harness settings, and reports cancellation checks and bounded terminal results through heartbeat and finish calls. It has no database configuration and does not connect to PostgreSQL. The Controller must use PostgreSQL and explicitly enable `remote_worker_api`. This is a separate path from the legacy Worker below; enabling it does not disable the legacy mode or the all-in-one server workers.
 
+To run it as a service on a NixOS server or a Mac with nix-darwin, see [Standalone Workers with Nix](nix-worker.md).
+
 ### Ticket replies
 
 A standalone HTTP Worker advertises `reply_jobs: true` in claims when at least one ready agent supports text-only replies (`pi` or `claude` only). A claim with `job.request.reply: true` runs just the supplied [ticket discussion prompt](ticket-comments.md#agent-replies) in a fresh temporary directory, without tools, project access, session reuse, checks or publication. An unsupported adapter cannot fall back to a project run. If the Worker lacks the capability or the reply has queued for more than ten minutes, the Controller fails the reply and returns HTTP 204.
