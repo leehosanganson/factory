@@ -11,9 +11,9 @@
 .discussion-delivery { display: block; color: var(--muted); font-size: .875rem; margin-top: 2px; }
 .ticket-discussion .discussion-question { padding: 12px; border-radius: var(--radius); background: var(--warn-tint); }
 .discussion-question strong { color: var(--warn); font-weight: 500; }
-.mention { padding: 1px 4px; border-radius: 5px; color: var(--accent-strong); background: var(--accent-tint); font-weight: 500; box-decoration-break: clone; }
+.mention { padding: 1px 3px 1px 2px; border-radius: 5px; color: var(--accent-strong); background: var(--accent-tint); font-weight: 500; box-decoration-break: clone; }
 .mention svg { vertical-align: -3px; margin-right: 3px; }
-.mention-list { position: absolute; bottom: 100%; left: 0; width: min(100%, 300px); max-height: min(240px, 32dvh); overflow: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow); font-size: .875rem; }
+.mention-list { position: absolute; bottom: calc(100% + 4px); left: 0; width: min(100%, 300px); max-height: min(240px, 32dvh); overflow: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow); font-size: .875rem; }
 .mention-list [role=option] { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border-radius: var(--radius); overflow-wrap: anywhere; cursor: pointer; }
 .mention-list svg { flex: none; color: var(--accent); }
 .mention-list .muted { margin-left: auto; }

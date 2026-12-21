@@ -23,7 +23,7 @@ export function mentionText(body: string, mentions?: Mention[]) {
     if (!match) continue;
     parts.push(body.slice(end, at.index));
     end = at.index + 1 + match.alias.length;
-    parts.push(<span className="mention" key={at.index} title={match.item.name}><MentionIcon {...match.item} />{body.slice(at.index, end)}</span>);
+    parts.push(<span className="mention" key={at.index} title={match.item.name}><MentionIcon {...match.item} />@{match.item.name}</span>);
   }
   return [...parts, body.slice(end)];
 }
@@ -86,7 +86,7 @@ export function CommentField({ value, change, choices, answering, pending }: Pro
     {open && <div className="mention-list" id={id} ref={list} role="listbox" aria-label="Mention">
       {matches.map((item, i) => <div key={`${item.kind}:${item.id}`} id={`${id}-${i}`} role="option" aria-selected={i === active}
         onMouseDown={event => event.preventDefault()} onClick={() => pick(item)}>
-        <MentionIcon {...item} />{item.name}{item.name.toLowerCase() !== item.id.toLowerCase() && <span className="muted">@{item.id}</span>}
+        <MentionIcon {...item} />{item.name}<span className="muted">@{item.id}</span>
       </div>)}
     </div>}
   </>;

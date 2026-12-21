@@ -28,7 +28,7 @@ async function discussion(page: Page) {
 test('mention list supports keyboard selection and leaves unknown text escaped', async ({ page }) => {
   const input = await discussion(page);
   const body = page.locator('.discussion-text');
-  await expect(body.locator('.mention')).toHaveText(['Person @Mira Chen', 'Agent @codex']);
+  await expect(body.locator('.mention')).toHaveText(['Person @Mira Chen', 'Agent @Codex']);
   await expect(body).toContainText('@unknown <img src=x>');
   await expect(body.locator('img')).toHaveCount(0);
   await input.fill('Thanks @');
