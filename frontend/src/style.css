@@ -1674,8 +1674,8 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 button:disabled { box-shadow: inset 0 0 0 1px var(--ink); }
 .teammates-settings [aria-disabled="true"], .choose-password-save[aria-disabled="true"] { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .workbench main button[aria-disabled="true"] { color: var(--muted); background: var(--hover); border-color: var(--line-strong); }
-/* A disabled button or select recedes: faded muted text, no fill and a faint edge, so it never looks like a live control. */
-.workbench button:disabled:not(.icon-action, .shell-icon, .assignee-option, .undo-chip), .workbench select:disabled { opacity: 1; color: color-mix(in srgb, var(--muted) 72%, transparent); background-color: transparent; border-color: var(--line); box-shadow: inset 0 0 0 1px var(--line); cursor: not-allowed; }
+/* A disabled button or select recedes: faded muted text and no fill, so it never looks like a live control, with an edge that keeps 3:1. */
+.workbench button:disabled:not(.icon-action, .shell-icon, .assignee-option, .undo-chip), .workbench select:disabled { opacity: 1; color: color-mix(in srgb, var(--muted) 72%, var(--panel)); background-color: transparent; border-color: var(--line-strong); box-shadow: inset 0 0 0 1px var(--line-strong); cursor: not-allowed; }
 .workbench button:disabled:not(.icon-action, .shell-icon, .assignee-option, .undo-chip) svg { opacity: .6; }
 /* What changed starts its own section under the result's pull request button. */
 .workbench .thread-job > .job-changes:not(:first-child) { margin-top: var(--space-3); }

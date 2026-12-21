@@ -188,14 +188,18 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const looks = await disabled.evaluateAll(elements => elements.map(element => {
       let surface: Element = element;
       while (getComputedStyle(surface).backgroundColor === 'rgba(0, 0, 0, 0)') surface = surface.parentElement!;
-      return [getComputedStyle(element).opacity, getComputedStyle(element).color, getComputedStyle(surface).backgroundColor];
+      const probe = element.parentElement!.appendChild(document.createElement('span'));
+      probe.style.color = 'var(--muted)';
+      const muted = getComputedStyle(probe).color;
+      probe.remove();
+      return [getComputedStyle(element).opacity, getComputedStyle(element).color, getComputedStyle(surface).backgroundColor, muted];
     }));
-    for (const [opacity, color, surface] of looks) {
+    for (const [opacity, color, surface, muted] of looks) {
       expect(opacity).toBe('1');
       // Disabled controls are exempt from the 4.5:1 text rule; they fade to recede but keep at least 3:1, so the label is still legible.
       const seen = contrast(color, surface);
       expect(seen).toBeGreaterThanOrEqual(3);
-      expect(seen).toBeLessThan(contrast(color.replace(/ \/ [\d.]+\)$/, ')').replace(/^rgba\((.*), [\d.]+\)$/, 'rgb($1)'), surface));
+      expect(seen).toBeLessThan(contrast(muted, surface));
     }
   });
 }
