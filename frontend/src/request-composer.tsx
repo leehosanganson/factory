@@ -143,7 +143,7 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
           <button type="button" className="secondary" onClick={() => setOpen(false)}>Cancel</button>
           <button type="submit" className="secondary"><Icon name="save" />Save as draft</button>
           <button type="submit" id="assign-request" aria-describedby={reason ? 'assign-reason' : undefined} disabled={!!reason}>
-            {starting ? <><Icon name="assign" />Start</> : <><Icon name="plus" />{adding ? 'Adding…' : 'Add ticket'}</>}
+            {starting ? <><Icon name="start" />Start</> : <><Icon name="plus" />{adding ? 'Adding…' : 'Add ticket'}</>}
           </button>
         </div>
       </form>

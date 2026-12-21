@@ -114,8 +114,8 @@ test('a link to Notebooks still opens Notebooks for an operator with a code proj
 
 const onlyNotebooks = { repositories: ['local', 'home-reno'], folders: ['home-reno'], notebooks: renovation };
 const pageLinks = (page: Page) => page.getByRole('navigation', { name: 'Pages' }).getByRole('link');
-const usualOrder = ['Requests', 'Notebooks', 'Goals', 'This week', 'Tasks and schedules', 'Settings', 'Notifications'];
-const notebookOrder = ['Notebooks', 'This week', 'Requests', 'Goals', 'Tasks and schedules', 'Settings', 'Notifications'];
+const usualOrder = ['Requests', 'Inbox', 'Notebooks', 'Goals', 'This week', 'Tasks and schedules', 'Settings', 'Notifications'];
+const notebookOrder = ['Notebooks', 'Inbox', 'This week', 'Requests', 'Goals', 'Tasks and schedules', 'Settings', 'Notifications'];
 
 test('a notebook-only operator sees Notebooks first in the page links, and every page is still there', async ({ page }) => {
   await signIn(page, onlyNotebooks);

@@ -70,7 +70,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       expect(state.created[1]).toEqual({ repository: 'fixture', task: 'Fix the footer', agent: 'codex' });
     });
 
-    test('picking an agent on a todo card starts it, moves it to Working, and the toast offers Stop', async ({ page }) => {
+    test('picking an agent on a todo card starts it, moves it to Working, and Stop is on the card', async ({ page }) => {
       const state = await mockTickets(page, [todoRow('t-agent', 'Update the onboarding copy')]);
       await signIn(page, test.info());
       const ticket = card(page, 't-agent');
@@ -83,8 +83,30 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await expect(lane(page, 'todo')).toHaveCount(0);
       await expect(card(page, 't-agent').getByRole('button', { name: 'Assignee: Codex' })).toBeVisible();
       expect(state.agentPuts).toEqual([{ id: 't-agent', agent: 'codex', key: expect.any(String) }]);
-      await toast(page).getByRole('button', { name: 'Stop', exact: true }).click();
+      // Stop has one place: the card, beside the work it stops. The toast only says what happened.
+      await expect(toast(page).getByRole('button')).toHaveCount(0);
+      const stop = card(page, 't-agent').getByRole('button', { name: 'Stop: Codex started on “Update the onboarding copy”' });
+      await expect(stop).toBeVisible();
+      await card(page, 't-agent').hover();
+      await expect(card(page, 't-agent').getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
+      await stop.click();
       await expect.poll(() => state.cancels).toEqual(['job-t-agent']);
+    });
+
+    test('Stop for work an assignment started stays in view, even when the card moves lanes', async ({ page }) => {
+      const tasks = ['Update the onboarding copy', 'Plan the offsite', 'Water the plants', 'Fix the footer', 'Tidy the backlog', 'Write the release notes', 'Check the invoices', 'Book the venue'];
+      await mockTickets(page, tasks.map((task, index) => todoRow(`t-${index}`, task)));
+      await signIn(page, test.info());
+      const target = card(page, 't-6');
+      await target.scrollIntoViewIfNeeded();
+      await target.getByRole('button', { name: 'Assignee: No one' }).click();
+      await page.getByRole('menuitemradio', { name: 'Codex' }).click();
+      await expect(lane(page, 'work').locator('[data-thread-id="t-6"]')).toBeVisible();
+      const stop = card(page, 't-6').getByRole('button', { name: 'Stop: Codex started on “Check the invoices”' });
+      await expect(stop).toBeInViewport({ ratio: 1 });
+      // On a phone it also clears the bottom bar.
+      const bar = page.getByRole('navigation', { name: 'Quick navigation' });
+      if (await bar.count()) expect((await stop.boundingBox())!.y + (await stop.boundingBox())!.height).toBeLessThanOrEqual((await bar.boundingBox())!.y);
     });
 
     test('the started banner ends when another request or the composer opens, and Stop stays on the card', async ({ page }) => {
@@ -106,6 +128,36 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await expect(page.locator('.thread-result').getByRole('heading', { name: 'Water the plants' })).toBeVisible();
       await expect(toast(page)).toHaveCount(0);
       await expect(card(page, 't-second').getByRole('button', { name: /^Stop: Codex started on/ })).toBeVisible();
+    });
+
+    test('the assignee sheet slides without changing its rows\' size, and not at all with reduced motion', async ({ page }) => {
+      test.skip(name !== 'phone', 'The picker is a sheet on a phone only.');
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await mockTickets(page, [todoRow('t-sheet', 'Plan the offsite')]);
+      await signIn(page, test.info());
+      const picker = card(page, 't-sheet').getByRole('button', { name: 'Assignee: No one' });
+      await picker.click();
+      const sheet = page.locator('.assignee-sheet[open]');
+      await expect(sheet).toBeVisible();
+      // Seek the slide to several points: each row keeps whole pixels and its 44px target throughout.
+      const sizes = await sheet.evaluate((element) => {
+        const [animation] = element.getAnimations();
+        animation.pause();
+        return [20, 60, 100, 140].flatMap((time) => {
+          animation.currentTime = time;
+          return [...element.querySelectorAll('.assignee-option')].map((option) => option.getBoundingClientRect().height);
+        });
+      });
+      expect(sizes.length).toBeGreaterThan(0);
+      for (const size of sizes) {
+        expect(size).toBe(Math.round(size));
+        expect(size).toBeGreaterThanOrEqual(44);
+      }
+      await page.keyboard.press('Escape');
+      await expect(sheet).toHaveCount(0);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await picker.click();
+      await expect(sheet).toHaveCSS('animation-name', 'none');
     });
 
     test('picking a person clears the agent first, then sets the owner', async ({ page }) => {
@@ -362,7 +414,8 @@ test.describe('the Assignee picker on a phone', () => {
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole('menuitemradio', { name: 'No one' })).toBeFocused();
     for (const item of await sheet.getByRole('menuitemradio').all()) expect(Math.round((await item.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(44);
-    await expect(sheet).toHaveCSS('translate', 'none');
+    // The sheet has finished its slide before it is measured against the bottom edge.
+    await expect.poll(() => sheet.evaluate((element) => element.getAnimations().length)).toBe(0);
     const sheetBox = (await sheet.boundingBox())!;
     expect(Math.round(sheetBox.y + sheetBox.height)).toBe(844);
     await page.keyboard.press('Escape');

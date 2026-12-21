@@ -551,6 +551,11 @@ test('submitted cards follow recorded Thread status without treating Finished as
   await expect(lane(page, 'Run failed').locator('[data-thread-id="failed"]')).toBeVisible();
   await expect(lane(page, 'Done').locator('[data-thread-id="closed"]')).toBeVisible();
   const card = (id: string) => page.locator('article.ticket', { has: page.locator(`[data-thread-id="${id}"]`) });
+  // The Run failed lane names the status, so its card says why in one short line, with the whole reason on hover.
+  const reason = card('failed').locator('.ticket-reason');
+  await expect(reason).toHaveText('Sandbox or AI service unavailable');
+  await expect(reason).toHaveAttribute('title', 'Sandbox or AI service unavailable');
+  await expect(card('closed-failed').locator('.ticket-reason')).toHaveCount(0);
   await expect(lane(page, 'Done').locator('article.ticket', { has: page.locator('[data-thread-id="closed-failed"]') })).toContainText('Run failed');
   await expect(card('question').locator('.ticket-progress .ticket-agent')).toContainText('Codex');
   await expect(card('finished-by-agent')).toBeVisible();

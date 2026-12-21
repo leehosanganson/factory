@@ -440,14 +440,19 @@ for (const scheme of schemes) {
 function buttonContrast(button: Element) {
   const style = getComputedStyle(button);
   const luminance = (color: string) => {
+    // color-mix() computes to color(srgb r g b) with channels from 0 to 1 rather than rgb() from 0 to 255.
+    const scale = color.startsWith('color(srgb') ? 1 : 255;
     const [r, g, b] = color.match(/[\d.]+/g)!.map((channel) => {
-      const v = Number(channel) / 255;
+      const v = Number(channel) / scale;
       return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
     });
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
+  // A transparent button shows whatever is behind it, so measure against the nearest painted ancestor.
+  let painted: Element | null = button;
+  while (painted && /rgba\(.*,\s*0\)$|transparent/.test(getComputedStyle(painted).backgroundColor)) painted = painted.parentElement;
   const foreground = luminance(style.color);
-  const background = luminance(style.backgroundColor);
+  const background = luminance(painted ? getComputedStyle(painted).backgroundColor : 'rgb(255, 255, 255)');
   return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
 }
 

@@ -16,7 +16,7 @@ for (const role of ['operator', 'submitter'] as const) {
     const sidebar = page.getByRole('complementary', { name: 'Workspace navigation' });
     const pages = sidebar.getByRole('navigation', { name: 'Pages' });
     await expect(pages.getByRole('link')).toHaveText(role === 'operator'
-      ? ['Requests', 'Notebooks', 'Goals', 'This week', 'Tasks and schedules', 'Settings', 'Notifications']
+      ? ['Requests', 'Inbox', 'Notebooks', 'Goals', 'This week', 'Tasks and schedules', 'Settings', 'Notifications']
       : ['Requests', 'Inbox', 'Notebooks', 'Goals', 'This week', 'Notifications']);
     await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
     await expect(pages.getByRole('link', { name: 'Requests' })).toHaveAttribute('aria-current', 'page');
