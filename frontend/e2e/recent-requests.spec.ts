@@ -96,3 +96,30 @@ test('a request someone else sent is named by who sent it and when, not by its p
   const shown = await page.evaluate((value) => new Date(value).toLocaleString(), at);
   await expect(titles(page).last()).toHaveText(`Request by Alice, ${shown}`);
 });
+
+test('a finished run reads as the board does: only the newest run of a request carries its state', async ({ page }) => {
+  const fixture = await runtime();
+  const row = (n: number, fields: object) => ({ ...jobs[n], ...fields });
+  const listed = [
+    row(0, {}),
+    row(1, { request_status: 'needs_answer' }),
+    row(2, { request_status: 'done' }),
+    row(3, { request_status: 'done', request_closed: true }),
+    row(4, { status: 'failed', request_status: 'done' }),
+    row(5, { status: 'canceled', request_status: 'done' }),
+    row(6, { status: 'running', request_status: 'need_attention' }),
+    row(7, { status: 'queued', request_status: 'in_progress' }),
+    row(8, { status: 'running', request_status: 'in_progress' }),
+  ];
+  await page.route('**/ui/api/v1/jobs?**', (route: Route) => route.request().method() === 'GET' ? route.fulfill({ json: { jobs: listed, has_more: false } }) : route.fallback());
+  // Opening a run names the same state as its row.
+  await page.route(`**/ui/api/v1/jobs/${jobs[1].id}`, (route: Route) => route.fulfill({ json: { ...jobs[1], submitted_by: 'operator', recovery_state: 'not_needed' } }));
+  await page.route(`**/ui/api/v1/jobs/${jobs[1].id}/history**`, (route: Route) => route.fulfill({ json: { job_id: jobs[1].id, events: [], truncated: false } }));
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await visitPage(page, 'Tasks and schedules');
+  await expect(panel(page).locator('.job-row .status-chip')).toHaveText(['Working', 'Queued', 'Needs you', 'Stopped', 'Run failed', 'Done', 'Ready to review', 'Needs you', 'Done']);
+  await panel(page).getByRole('link', { name: label(2), exact: true }).click();
+  await expect(page.locator('#detail .detail-grid > div').filter({ hasText: 'Status' }).locator('.detail-value')).toHaveText('Needs you');
+});

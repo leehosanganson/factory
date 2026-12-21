@@ -1472,7 +1472,7 @@ function App() {
       {detail && (
         <JobDetail
           key={detail.job.id}
-          job={detail.job}
+          job={{ ...jobs.find((row) => row.id === detail.job.id && row.status === detail.job.status), ...detail.job }}
           history={detail.history}
           csrf={session.csrf || ''}
           onRefresh={() => {

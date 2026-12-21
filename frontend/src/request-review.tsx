@@ -48,6 +48,9 @@ export type Job = RunDetails & {
   title?: string;
   submitter_name?: string;
   interrupted?: boolean;
+  // request_status and request_closed are the request's own state, sent only on its newest run in the operator's list.
+  request_status?: string;
+  request_closed?: boolean;
   agent_name?: string;
   requested_agent?: string;
   recorded_progress?: { stage: string; state: string };
