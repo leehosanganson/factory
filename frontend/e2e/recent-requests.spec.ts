@@ -82,6 +82,22 @@ test('a short history shows every request and no Show more requests button', asy
   await expect(panel(page).getByText(/^Showing/)).toHaveCount(0);
 });
 
+test('each row shows one short time, with both full dates in its tooltip', async ({ page }) => {
+  const updated_at = new Date(Date.now() - 12 * 60000).toISOString();
+  const created_at = new Date(Date.now() - 90 * 60000).toISOString();
+  const fixture = await runtime();
+  await page.route('**/ui/api/v1/jobs?**', (route: Route) => route.request().method() === 'GET' ? route.fulfill({ json: { jobs: [{ ...jobs[0], created_at, updated_at }], has_more: false } }) : route.fallback());
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await visitPage(page, 'Tasks and schedules');
+  const time = panel(page).locator('.job-row time');
+  await expect(time).toHaveText('12m ago');
+  await expect(time).toHaveAttribute('datetime', updated_at);
+  const [sent, updated] = await page.evaluate((dates) => dates.map((value) => new Date(value).toLocaleString()), [created_at, updated_at]);
+  await expect(time).toHaveAttribute('title', `Sent ${sent} · Updated ${updated}`);
+});
+
 test('a request someone else sent is named by who sent it and when, not by its private task', async ({ page }) => {
   const fixture = await runtime();
   const at = new Date(Date.UTC(2026, 11, 2, 9, 30)).toISOString();
