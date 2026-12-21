@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Factory REST Job API",
-    "version": "1.27.0",
+    "version": "1.28.0",
     "description": "Authenticated API for submitting and inspecting bounded Factory jobs and direct-request Threads, with an optional shared-secret HTTP Worker pull API on PostgreSQL-backed Controllers. A successful agent process or PR publication is not an independent correctness verdict. Named submitters can create schedules they own, and named operators can create schedules attributed to their own principal identity and manage schedules across owners. The legacy shared operator credential retains schedule list/get/mutate access but cannot create schedules. A bounded server dispatcher admits due occurrences as standalone Jobs and reports pending and skipped occurrences in schedule responses."
   },
   "paths": {
@@ -1180,7 +1180,7 @@
       "post": {
         "operationId": "addThreadComment",
         "summary": "Comment on a ticket",
-        "description": "Requires Idempotency-Key per person and Thread. A retained identical replay returns the original entry. A submitter comment on an open idle Thread with Jobs starts a follow-up. During active work it is stored for the next run. Teammates never start work. Dashboard sessions also require CSRF and same origin.",
+        "description": "Requires Idempotency-Key per person and Thread. A retained identical replay returns the original entry. A submitter comment on an open idle Thread with Jobs starts a follow-up. During active work it is stored for the next run. Teammates never start project work. Anyone with ticket access can request a read-only reply by mentioning a supported agent in a comment that does not start work. Dashboard sessions also require CSRF and same origin.",
         "x-allowed-roles": [
           "operator",
           "submitter (own, assigned or visible project)"
@@ -1965,6 +1965,7 @@
             "type": "string",
             "enum": [
               "comment",
+              "agent_reply",
               "request",
               "question",
               "result",
@@ -1987,12 +1988,29 @@
           },
           "mentions": {
             "type": "array",
-            "description": "First ten distinct visible people or ready agents matched by @name or @id, ignoring case. Mentions grant no access and do not trigger work.",
+            "description": "First ten distinct visible people or known agents matched by @name or @id, ignoring case. Mentions grant no access. A comment that starts no Job can request read-only agent replies.",
             "items": { "$ref": "#/components/schemas/Mention" },
             "maxItems": 10
           },
           "job_id": {
             "type": "string"
+          },
+          "reply_state": {
+            "type": "string", "enum": [ "pending", "done", "failed" ],
+            "description": "For agent_reply entries. The ID (reply:<jobID>) and creation time stay fixed. Body is empty while pending, reply text when done, or a generic message on failure."
+          },
+          "reply_to": { "type": "string", "description": "ID of the comment that requested this reply." },
+          "requested_by": { "type": "string", "description": "Person ID of the requester." },
+          "requested_by_name": { "type": "string", "description": "Requester display name when available." },
+          "skipped_replies": {
+            "type": "array", "description": "Agent mentions that did not queue a reply for this comment.",
+            "items": {
+              "type": "object", "required": [ "agent", "reason" ],
+              "properties": {
+                "agent": { "type": "string" },
+                "reason": { "type": "string", "enum": [ "pending", "ticket_limit", "person_limit", "comment_limit", "not_ready", "queue_full", "registry_full", "task_limit" ] }
+              }
+            }
           },
           "delivered_job_id": {
             "type": "string",

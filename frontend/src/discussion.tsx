@@ -9,7 +9,7 @@ import './discussion.css';
 
 type Entry = {
   id: string;
-  kind: 'request' | 'question' | 'result' | 'comment' | 'status';
+  kind: 'request' | 'question' | 'result' | 'agent_reply' | 'comment' | 'status';
   job_id?: string;
   delivery?: 'none' | 'pending' | 'next_run' | 'delivered' | 'omitted';
   author: string;
@@ -17,6 +17,11 @@ type Entry = {
   author_kind: 'agent' | 'person';
   body: string;
   mentions?: Mention[];
+  reply_state?: 'pending' | 'done' | 'failed';
+  reply_to?: string;
+  requested_by?: string;
+  requested_by_name?: string;
+  skipped_replies?: { agent: string; reason: string }[];
   created_at: string;
 };
 export type EntryPage = { mention_choices?: Mention[]; entries: Entry[]; has_more: boolean; next_cursor: string };
@@ -26,6 +31,18 @@ export type DiscussionProps = {
 };
 
 type Props = DiscussionProps & { thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean };
+
+function skippedNote(entry: Entry) {
+  const skip = entry.skipped_replies?.[0];
+  if (!skip) return null;
+  const name = entry.mentions?.find(item => item.kind === 'agent' && item.id === skip.agent)?.name || skip.agent;
+  switch (skip.reason) {
+    case 'pending': return name + ' is already replying.';
+    case 'ticket_limit': case 'person_limit': case 'comment_limit': return 'Reply limit reached; try later.';
+    case 'not_ready': return name + " can't reply right now.";
+    default: return name + " couldn't reply.";
+  }
+}
 
 // Keep the owner's current reply and question available if the discussion read fails.
 function jobMessages(jobs: Job[]): Entry[] {
@@ -56,6 +73,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   // Each successful detail refresh supplies a fresh jobs array, including on quiet polls.
   useEffect(() => {
     const controller = new AbortController();
+    let timer: number | undefined;
     async function refresh() {
       const rows: Entry[] = [];
       let cursor = '';
@@ -65,10 +83,16 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
         rows.push(...page.entries);
         cursor = page.has_more ? page.next_cursor : '';
       } while (cursor && !controller.signal.aborted);
-      if (!controller.signal.aborted) { setEntries(rows); setFailed(false); }
+      if (controller.signal.aborted) return;
+      setEntries(rows);
+      setFailed(false);
+      if (rows.some(row => row.reply_state === 'pending')) timer = window.setTimeout(load, 3000);
     }
-    void refresh().catch(() => { if (!controller.signal.aborted) setFailed(true); });
-    return () => controller.abort();
+    function load() {
+      void refresh().catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    }
+    load();
+    return () => { controller.abort(); window.clearTimeout(timer); };
   }, [thread.id, threadJobs, readEntries]);
 
   useEffect(() => {
@@ -111,17 +135,23 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
         const person = entry.author_name || entry.author;
         const time = <time dateTime={entry.created_at} title={date.toLocaleString()}>{updatedAgo(date)}</time>;
         if (entry.kind === 'status') return <li key={entry.id} className="discussion-event">{entry.body}{time}</li>;
+        const reply = entry.kind === 'agent_reply';
+        const note = skippedNote(entry);
         const job = threadJobs.find(item => item.id === entry.job_id);
         const open = entry.kind === 'question' && answering && latest?.id === entry.job_id;
         const waiting = entry.delivery === 'next_run' || (entry.delivery === 'none' && hasAgent);
         return <li key={entry.id} className={open ? 'discussion-question' : ''} data-kind={entry.kind}>
           <div className="discussion-byline">
-            {entry.author_kind === 'person' ? <><span className="comment-avatar" aria-hidden="true">{[...person][0]?.toUpperCase()}</span>{person}</> :
+            {reply ? <><span className="comment-avatar"><Icon name="code" /></span>{person}</> : entry.author_kind === 'person' ? <><span className="comment-avatar" aria-hidden="true">{[...person][0]?.toUpperCase()}</span>{person}</> :
               <AgentChip name={job?.agent || entry.author || thread.agent || 'Agent'} />}
             {open && <strong>Needs your answer</strong>}{time}
           </div>
-          {entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :
+          {reply && <small className="discussion-delivery">Asked by {entry.requested_by_name || entry.requested_by}</small>}
+          {reply && entry.reply_state !== 'done' ?
+            <p className="discussion-text muted">{entry.reply_state === 'pending' ? 'Replying…' : `Couldn't reply. Mention ${person} again to retry.`}</p> :
+            reply || entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :
             <p className="discussion-text">{mentionText(entry.body, entry.mentions)}</p>}
+          {note && <small className="discussion-delivery">{note}</small>}
           {entry.kind === 'comment' && !entry.job_id && (entry.delivery === 'delivered' || waiting) &&
             <small className="discussion-delivery">{waiting ? 'The agent will see this on its next run' : 'Seen by the agent'}</small>}
         </li>;

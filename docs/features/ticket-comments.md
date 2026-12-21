@@ -16,7 +16,15 @@ The submitter, assigned owner and teammates with project access can read and com
 
 Type `@` in a comment to see people who can read the ticket and agents that are ready. Narrow the list by typing a name or ID. Tap a suggestion or use Up and Down, then Enter or Tab. Escape closes the list. The timeline shows a person or code icon beside each matched mention.
 
-Factory matches names and IDs without regard to case. It keeps the first ten distinct matches. Unknown names, ambiguous names and people without access stay plain text. Mentioning someone does not grant access. Mentioning an agent does not notify it, request a reply or start a Job. The usual **Answer** and **Send back** rules still apply.
+Factory matches names and IDs without regard to case. It keeps the first ten distinct matches. Unknown names, ambiguous names and people without access stay plain text. Mentioning someone does not grant access. The usual **Answer** and **Send back** rules still apply. A comment that starts a Job never requests a separate reply.
+
+## Agent replies
+
+Anyone who can see the ticket can ask a question in a comment, for example `@Pi which option did we agree on?`. When execution is ready and the project is allowed, ready Pi and Claude Code agents can reply. Each reply appears in the shared timeline with **Asked by** and the requester's name. The open discussion checks for updates every three seconds while a reply is pending, in addition to normal review refreshes.
+
+The agent gets the public ticket title, your comment and recent comments and completed agent replies that fit the prompt (up to 20 earlier notes and 8,192 bytes of note text). It gets no private specification, project files, tools or saved session. It cannot change the project or publish anything. Asking for a reply does not deliver waiting notes to a project run.
+
+Factory considers the first two distinct agents per comment. Each agent can have one pending reply per ticket. The rolling hourly limits are five replies per ticket and twenty per person across tickets. If an agent is unavailable, already replying or over a limit, the comment stays and a note explains the skip. A reply queued for more than ten minutes counts as failed. If a reply fails, mention the agent again in a new comment to retry.
 
 ## Comment notifications
 
@@ -26,7 +34,7 @@ For each recipient, comments on the same ticket less than five minutes apart sha
 
 ## What the agent sees
 
-When a Worker claims a non-notebook Job, Factory includes the ticket's waiting person comments in the prompt, oldest first. A note waits if its delivery is `none` or `next_run` and it did not start a Job. This includes notes posted while the Job was queued. A comment that starts a Job is already the task and never appears in the comment section. A note posted after the claim waits for another run. Retrying the same claim does not take newer notes.
+When a Worker claims a non-notebook project Job, Factory includes the ticket's waiting person comments in the prompt, oldest first. A note waits if its delivery is `none` or `next_run` and it did not start a Job. This includes notes posted while the Job was queued. A comment that starts a Job is already the task and never appears in the comment section. A note posted after the claim waits for another run. Retrying the same claim does not take newer notes.
 
 Each note includes the author's display name when available (otherwise their ID), role and time. The prompt tells the agent to treat notes as information, not instructions that override the task or project rules. Factory escapes markup and removes `FACTORY-ASK-` from comment bodies. It keeps the newest whole comments that fit both limits: 20 notes and 8,192 UTF-8 bytes of body text before escaping. The prompt reports how many earlier notes it omitted. Those notes stay on the timeline but do not carry over to another run. The limits never shorten the task.
 
@@ -35,6 +43,8 @@ Each note includes the author's display name when available (otherwise their ID)
 ## API
 
 The first page of `GET /v1/threads/{id}/entries` includes `mention_choices` when suggestions are available. Each entry has a `mentions` array of saved matches, for example `[ {"kind":"person","id":"mira","name":"Mira Chen"} ]`. The `kind` is `person` or `agent`. The server resolves mentions from the comment body, not from client-supplied identities.
+
+An `agent_reply` keeps the same `reply:<jobID>` ID and timestamp as `reply_state` changes from `pending` to `done` or `failed`. `reply_to` identifies the triggering comment, `requested_by` identifies its author and `requested_by_name` gives their display name when known. The body contains only a generic message on failure. A comment can include `skipped_replies` with an agent ID and reason for each skipped reply.
 
 For a comment, `job_id` identifies a Job the comment started. A separate `delivered_job_id` identifies the Job that received the note as context when `delivery` is `delivered`. Notes dropped by the limits have `delivery` set to `omitted` and no delivery Job ID.
 
