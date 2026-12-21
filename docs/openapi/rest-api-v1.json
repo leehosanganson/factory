@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Factory REST Job API",
-    "version": "1.26.0",
+    "version": "1.27.0",
     "description": "Authenticated API for submitting and inspecting bounded Factory jobs and direct-request Threads, with an optional shared-secret HTTP Worker pull API on PostgreSQL-backed Controllers. A successful agent process or PR publication is not an independent correctness verdict. Named submitters can create schedules they own, and named operators can create schedules attributed to their own principal identity and manage schedules across owners. The legacy shared operator credential retains schedule list/get/mutate access but cannot create schedules. A bounded server dispatcher admits due occurrences as standalone Jobs and reports pending and skipped occurrences in schedule responses."
   },
   "paths": {
@@ -1025,7 +1025,7 @@
       "get": {
         "operationId": "listNotifications",
         "summary": "List Thread notifications",
-        "description": "Read-only inbox for the authenticated recipient, with no read-ack state. Notices are atomic with the triggering Job transition or comment. Reads never create notifications. Submitters receive done and needs_answer transitions. A person comment notifies the submitter and assigned person except the author, once each. Comments less than five minutes apart per recipient and Thread replace the last comment notice with an increased count, new ID and latest timestamp. Notices contain no titles, tasks, questions or comment text. Newest first; use before with next_cursor for continuation.",
+        "description": "Read-only inbox for the authenticated recipient, with no read-ack state. Notices are atomic with the triggering Job transition or comment. Reads never create notifications. Submitters receive done and needs_answer transitions. A person comment notifies the submitter, assigned person and mentioned people except the author, once each. Comments less than five minutes apart per recipient and Thread replace the last comment notice with an increased count, new ID and latest timestamp. Notices contain no titles, tasks, questions or comment text. Newest first; use before with next_cursor for continuation.",
         "x-allowed-roles": [ "legacy-shared operator (own submitted Threads only)", "named operator (own submitted Threads only)", "submitter (own Threads only)" ],
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
@@ -1933,6 +1933,16 @@
         "allOf": [ { "$ref": "#/components/schemas/AgentName" } ],
         "description": "Follow-ups only. Omit the field to keep the agent the Thread's latest explicit choice named. Send an empty string to allow any available agent for this follow-up and clear the choice. If the inherited agent is no longer known, the follow-up runs on any available agent. An explicit unknown name is refused with 400 invalid_request."
       },
+      "Mention": {
+        "type": "object",
+        "required": ["kind", "id", "name"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["person", "agent"] },
+          "id": { "type": "string" },
+          "name": { "type": "string", "description": "Display name." }
+        },
+        "additionalProperties": false
+      },
       "ThreadEntry": {
         "type": "object",
         "required": [
@@ -1975,10 +1985,9 @@
           },
           "mentions": {
             "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 0
+            "description": "First ten distinct visible people or ready agents matched by @name or @id, ignoring case. Mentions grant no access and do not trigger work.",
+            "items": { "$ref": "#/components/schemas/Mention" },
+            "maxItems": 10
           },
           "job_id": {
             "type": "string"
@@ -2014,6 +2023,11 @@
           "next_cursor"
         ],
         "properties": {
+          "mention_choices": {
+            "type": "array",
+            "description": "Available mentions on the first page, omitted when empty.",
+            "items": { "$ref": "#/components/schemas/Mention" }
+          },
           "entries": {
             "type": "array",
             "items": {
