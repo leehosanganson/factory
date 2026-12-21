@@ -123,6 +123,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   const [trayOpen, setTrayOpen] = useState(loadTrayOpen);
   useEffect(() => saveDrafts(drafts), [drafts]);
   const phone = useNarrowScreen(phoneLayout);
+  const tiny = useNarrowScreen('(width < 354px)');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filters = useRef<HTMLElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
@@ -402,27 +403,36 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   ].filter(Boolean);
   const filterWords = activeFilters.join(' · ');
   const filterToggle = { ref: filterButton, 'aria-expanded': filtersOpen, 'aria-controls': 'board-filters', onClick: () => setFiltersOpen(!filtersOpen) };
-  // On a phone the Mine and Everyone switch opens the page body, so the title row keeps room for the title.
+  // The Mine and Everyone switch leads the title row's tools at every width. On a phone it shows the short word
+  // Everyone, so it fits beside the title; the whole name stays in the button's accessible name.
   const scopeSwitch = onScope && <div className="board-scope" role="group" aria-label="Which requests to show">
     <button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button>
-    <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone on this project</button>
+    <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone<span className="scope-words"> on this project</span></button>
   </div>;
+  // On a phone the short words Needs you and the count show; the whole sentence stays in the button's name.
+  const jump = firstAnswer && firstAnswer !== visibleAnswer && <button type="button" className="answer-jump" onClick={() => onSelect(firstAnswer, 'answer')}>
+    <Icon name="question"/><span className="jump-short" aria-hidden="true">Needs you </span>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} you</span>
+  </button>;
+  // When the tools do not fit beside the title on a phone (the Needs you jump, an active filter, or a very narrow
+  // screen), the jump stays beside the title and the rest make one left-aligned line under it. The page source
+  // follows that reading order, so the tab order matches. The slots keep their places, so nothing remounts.
+  const line = phone && (Boolean(jump) || Boolean(filterWords) || tiny);
   const tools = <>
-    {!phone && scopeSwitch}
-    {/* On a phone the short words Needs you and the count show; the whole sentence stays in the button's name. */}
-    {firstAnswer && firstAnswer !== visibleAnswer && <button type="button" className="answer-jump" onClick={() => onSelect(firstAnswer, 'answer')}>
-      <Icon name="question"/><span className="jump-short" aria-hidden="true">Needs you </span>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} you</span>
-    </button>}
+    {line && jump}
+    <div className={line ? 'board-tools is-line' : 'board-tools'}>
+      {scopeSwitch}
+      {!line && jump}
+      <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
+      <span className={filterWords ? 'filter-on' : 'filter-off'}>
+        <button type="button" className="secondary filter-button" aria-label={filterWords ? `Filter: ${filterWords}` : 'Filter'} {...filterToggle}>
+          <Icon name="filter"/><span className="filter-label">{filterWords || 'Filter'}</span>
+          {filterWords && <span className="filter-count">{activeFilters.length}</span>}
+          {phone && !filterWords && <Tooltip label="Filter" />}
+        </button>
+        {filterWords && <IconButton icon="close" label="Clear filters" onClick={clearFilters}/>}
+      </span>
+    </div>
     <RequestComposer repositories={repositories} agents={agents} people={people} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create} onAddTicket={onAddTicket}/>
-    <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
-    <span className={filterWords ? 'filter-on' : 'filter-off'}>
-      <button type="button" className="secondary filter-button" aria-label={filterWords ? `Filter: ${filterWords}` : 'Filter'} {...filterToggle}>
-        <Icon name="filter"/><span className="filter-label">{filterWords || 'Filter'}</span>
-        {filterWords && <span className="filter-count">{activeFilters.length}</span>}
-        {phone && !filterWords && <Tooltip label="Filter" />}
-      </button>
-      {filterWords && <IconButton icon="close" label="Clear filters" onClick={clearFilters}/>}
-    </span>
   </>;
 
   return <Page id="requests" title="Requests" label={label} count={count} subtitle={subtitle} tools={tools} messages={<>
@@ -430,7 +440,6 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <p className="muted board-owner-note" data-message="note">Filters only the requests loaded so far.</p>}
     {noMatches && <p data-message="note">No matching requests in the loaded history. <IconButton icon="close" label="Clear search" onClick={() => setQuery('')} /></p>}
   </>}>
-    {phone && scopeSwitch}
     {intro}
     <section ref={filters} id="board-filters" className="board-filters" aria-label="Filter and sort" hidden={!filtersOpen}>
       <div className="board-filter-fields">

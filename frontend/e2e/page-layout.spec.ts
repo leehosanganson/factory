@@ -265,7 +265,7 @@ test('a filter that hides a request needing you says so instead of All clear, an
   await expect(page.getByRole('region', { name: 'Needs you', exact: true }).locator('[data-thread-id="question"]')).toBeVisible();
 });
 
-test('on a phone the board tools stay on the title row with a filter on, and the jump keeps its words in its name', async ({ page }) => {
+test('on a phone with a filter on the jump stays on the title row, the other tools make one line under it, and the jump keeps its words in its name', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page, boardThreads);
   const tools = page.locator('.page-head .page-actions');
@@ -278,8 +278,11 @@ test('on a phone the board tools stay on the title row with a filter on, and the
   await expect(jump).toBeVisible();
   // Only the count shows on a phone; the words are clipped away but stay in the name.
   expect((await jump.locator('.jump-words').boundingBox())!.width).toBeLessThanOrEqual(1);
-  const measured = await page.locator('main .page-frame').evaluate(geometry);
-  expect(measured.toolsOnTitleRow).toBe(true);
+  const heading = (await page.locator('.page-head h1').boundingBox())!;
+  const jumpBox = (await jump.boundingBox())!;
+  expect(jumpBox.y).toBeLessThan(heading.y + heading.height);
+  expect(jumpBox.y + jumpBox.height).toBeGreaterThan(heading.y);
+  expect((await page.locator('.page-head .board-tools').boundingBox())!.y).toBeGreaterThanOrEqual(heading.y + heading.height);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
@@ -297,6 +300,10 @@ test('on a phone the active filter names itself when the header has room, and sh
   await page.setViewportSize({ width: 320, height: 844 });
   await expect.poll(async () => (await label.boundingBox())!.width).toBeLessThanOrEqual(1);
   await expect(active).toHaveAccessibleName('Filter: \u201creview\u201d');
-  expect(await page.locator('main .page-frame').evaluate(geometry)).toMatchObject({ toolsOnTitleRow: true });
+  // With a filter on, the tools make one line under the title.
+  const heading = (await page.locator('.page-head h1').boundingBox())!;
+  const line = (await page.locator('.page-head .board-tools').boundingBox())!;
+  expect(line.y).toBeGreaterThanOrEqual(heading.y + heading.height);
+  expect(line.height).toBeLessThan(50);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
