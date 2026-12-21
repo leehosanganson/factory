@@ -39,6 +39,9 @@ var fixtureTypes = map[string]func() any{
 	"request-suggestion-decision.json":  func() any { return &SuggestionDecisionRequest{} },
 	"request-suggestions-batch.json":    func() any { return &SuggestionBatchRequest{} },
 	"response-suggestion-decision.json": func() any { return &SuggestionDecisionResponse{} },
+	"request-comment.json":              func() any { return &CommentRequest{} },
+	"request-comment-reply.json":        func() any { return &CommentReplyRequest{} },
+	"response-comment.json":             func() any { return &PageComment{} },
 	"request-save.json":                 func() any { return &SaveRequest{} },
 	"response-save.json":                func() any { return &SaveResponse{} },
 	"request-delegation-selection.json": func() any { return &DelegationRequest{} },
@@ -57,6 +60,8 @@ var eventTypes = map[string]func() any{
 	EventSuggestionCreate:  func() any { return &SuggestionEvent{} },
 	EventSuggestionUpdate:  func() any { return &SuggestionEvent{} },
 	EventSuggestionResolve: func() any { return &SuggestionEvent{} },
+	EventComment:           func() any { return &CommentEvent{} },
+	EventCommentRemoved:    func() any { return &CommentRemovedEvent{} },
 	EventSaved:             func() any { return &SavedEvent{} },
 	EventDelegationStatus:  func() any { return &DelegationEvent{} },
 	EventDelegationDone:    func() any { return &DelegationEvent{} },
@@ -66,14 +71,14 @@ var eventTypes = map[string]func() any{
 }
 
 // durableEvents carry an SSE id of {epoch}:{seq}; the others never do.
-var durableEvents = []string{EventSteps, EventSuggestionCreate, EventSuggestionUpdate, EventSuggestionResolve, EventSaved, EventDelegationStatus, EventDelegationDone}
+var durableEvents = []string{EventSteps, EventSuggestionCreate, EventSuggestionUpdate, EventSuggestionResolve, EventComment, EventCommentRemoved, EventSaved, EventDelegationStatus, EventDelegationDone}
 
 // errorCodes lists every error code in the contract's table that has a JSON body.
 var errorCodes = []string{
 	"invalid_request", "invalid_changes", "unauthorized", "read_only", "not_found", "stale_rev", "epoch_changed",
 	"resync_required", "idempotency_conflict", "suggestion_outdated", "suggestion_resolved", "target_changed",
 	"delegation_finished", "page_live", "step_too_large", "page_too_large", "rate_limited", "not_supported",
-	"stream_capacity", "notebook_unavailable", "notebook_timeout",
+	"stream_capacity", "notebook_unavailable", "notebook_timeout", "forbidden", "comment_limit",
 }
 
 func TestFixturesDecodeStrictly(t *testing.T) {
