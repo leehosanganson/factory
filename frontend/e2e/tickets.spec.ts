@@ -506,3 +506,58 @@ test.describe('the Needs you shortcut on a phone', () => {
     expect((await jump.locator('.jump-short').boundingBox())!.width).toBeGreaterThan(20);
   });
 });
+
+// On a computer the card's action tray shows on hover and on keyboard focus. It must not cover the card's title, nor
+// the time and project of the card above it in the lane.
+test.describe('card tools on desktop', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  const textBoxes = (target: import('@playwright/test').Locator) => target.evaluateAll((elements) => elements.flatMap((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return Array.from(range.getClientRects(), ({ x, y, width, height }) => ({ x, y, width, height }));
+  }));
+  type Box = { x: number; y: number; width: number; height: number };
+  const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+  test('leave the title and the card above readable on hover and on keyboard focus', async ({ page }) => {
+    const working = { status: 'in_progress', assigned_agent: 'codex', agent: 'Codex', project: 'web-app' };
+    // Four lanes make the cards as narrow as on a busy board, so a long title reaches the tray's corner.
+    await mockTickets(page, [
+      todoRow('w-todo', 'Write release notes for 2.4'),
+      todoRow('w-ask', 'Pick a colour', { ...working, status: 'needs_answer' }),
+      todoRow('w-review', 'Fix broken links', { ...working, status: 'done' }),
+      todoRow('w-upper', 'Add a dark theme to the settings page', working),
+      todoRow('w-lower', 'Migrate the login form to the new form library', working),
+    ]);
+    await signIn(page, test.info());
+    const upper = card(page, 'w-upper');
+    const lower = card(page, 'w-lower');
+    await expect(lower).toBeVisible();
+    // Both cards sit in one lane, one above the other.
+    expect((await lower.boundingBox())!.y).toBeGreaterThan((await upper.boundingBox())!.y);
+    expect((await lower.boundingBox())!.width).toBeLessThan(320);
+    const check = async (ticket: typeof lower, above?: typeof upper) => {
+      const tools = ticket.locator('.card-tools');
+      await expect(tools).toBeVisible();
+      const box = (await tools.boundingBox())!;
+      const title = await textBoxes(ticket.locator('.ticket-open > span'));
+      expect(title.length).toBeGreaterThan(0);
+      for (const line of title) expect(overlaps(box, line), `tools ${JSON.stringify(box)} cover title line ${JSON.stringify(line)}`).toBe(false);
+      if (above) for (const text of await textBoxes(above.locator('.ticket-project > span, .ticket-when'))) {
+        expect(overlaps(box, text), `tools ${JSON.stringify(box)} cover ${JSON.stringify(text)} on the card above`).toBe(false);
+      }
+    };
+    await upper.hover();
+    await check(upper);
+    await lower.hover();
+    await check(lower, upper);
+    await page.mouse.move(0, 0);
+    const open = lower.locator('.thread-select');
+    await open.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(open).toBeFocused();
+    await check(lower, upper);
+  });
+});
