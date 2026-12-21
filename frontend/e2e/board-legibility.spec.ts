@@ -57,6 +57,29 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.screenshot({ path: testInfo.outputPath(`phone-needs-you-${colorScheme}.png`) });
     });
 
+    test('the pill saying a filter hides a request that needs you has readable words and an amber edge', async ({ page }, testInfo) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await mockTickets(page, withQuestion());
+      await signIn(page, testInfo);
+      await head(page).getByRole('button', { name: 'Filter', exact: true }).click();
+      await page.getByLabel('Search requests').fill('Todo task');
+      await head(page).getByRole('button', { name: 'Filter: “Todo task”', exact: true }).click();
+      const pill = page.locator('.hidden-needs-you');
+      await expect(pill).toContainText('1 needs you · hidden by filter');
+      const seen = await colours(pill);
+      expect(contrast(seen.text, seen.fill)).toBeGreaterThanOrEqual(4.5);
+      // Show sits on the same fill, so its words must read too.
+      const show = await colours(pill.getByRole('button', { name: 'Show', exact: true }));
+      expect(contrast(show.text, seen.fill)).toBeGreaterThanOrEqual(4.5);
+      if (colorScheme === 'light') {
+        expect(seen.edge).not.toBeNull();
+        expect(seen.edge![3] ?? 1).toBe(1);
+        expect(contrast(seen.edge!, seen.page)).toBeGreaterThanOrEqual(3);
+        expect(contrast(seen.edge!, seen.fill)).toBeGreaterThanOrEqual(3);
+        await page.screenshot({ path: testInfo.outputPath('phone-hidden-needs-you-light.png') });
+      }
+    });
+
     test('at 1000px a Needs you card with an agent keeps its meta on one line', async ({ page }, testInfo) => {
       await page.setViewportSize({ width: 1000, height: 900 });
       await mockTickets(page, withQuestion());
