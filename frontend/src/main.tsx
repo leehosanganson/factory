@@ -1200,13 +1200,14 @@ function App() {
       {!notifications ? (!inboxError && <LoadingRows />) : notifications.length ? (
         notifications.map((item) => {
           const comment = item.status === 'comment';
+          const status = requestStatus(threads.find((row) => row.id === item.thread_id) ?? item);
           return (
             <article className="thread-row notice-row" key={item.id}>
-              <Icon name={comment ? 'bubble' : 'check'} />
+              <span className="notice-icon" data-tone={comment ? 'accent' : status.tone}><Icon name={comment ? 'bubble' : status.icon} /></span>
               <button className="thread-select" type="button" title={item.thread_id} onClick={() => selectThread(item.thread_id)}>
                 {comment ? `${item.count && item.count > 1 ? `${item.count} new comments` : 'New comment'} on ${notificationLabel(item)}` : notificationLabel(item)}
               </button>
-              {!comment && <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>}
+              {!comment && <span className="status-chip status" data-status={status.key} data-tone={status.tone}>{status.word}</span>}
               <time dateTime={item.created_at} title={(({ comment: 'Commented ', needs_answer: 'Asked ' } as Record<string, string>)[item.status] ?? 'Completed ') + date(item.created_at)}>{shortDate(item.created_at)}</time>
             </article>
           );
