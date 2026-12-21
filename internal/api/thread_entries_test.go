@@ -43,9 +43,18 @@ func TestCommentPermissionsAndTimeline(t *testing.T) {
 		t.Fatal("answer not admitted exactly once")
 	}
 	post("alice", "one", `{"body":"different"}`, 409)
+	steer := fmt.Sprintf(`{"body":"use blue","steer_job_id":%q}`, entry.JobID)
+	post("alice", "steer", steer, 409)
+	post("alice", "bad", `{"body":"not a task","steer_job_id":null}`, 400)
 	if _, err := manager.ClaimNext(); err != nil {
 		t.Fatal(err)
 	}
+	post("bob", "steer", steer, 403)
+	note := post("alice", "steer", steer, 200)
+	if note.Kind != "steer_note" || note.JobID != "" || note.Delivery != "next_run" || note.SteerJobID != entry.JobID || post("alice", "steer", steer, 200).ID != note.ID {
+		t.Fatalf("steer: %+v", note)
+	}
+	post("alice", "steer", `{"body":"use blue"}`, 409)
 	if note := post("alice", "two", `{"body":"later"}`, 200); note.JobID != "" || note.Delivery != "next_run" {
 		t.Fatalf("running: %+v", note)
 	}
@@ -58,6 +67,9 @@ func TestCommentPermissionsAndTimeline(t *testing.T) {
 		return res.Body.String()
 	}
 	shared := get("bob", "", 200)
+	if strings.Contains(shared, `"steerable_job_id"`) || !strings.Contains(get("alice", "", 200), `"steerable_job_id":"`+entry.JobID+`"`) {
+		t.Fatal("incorrect steering permission")
+	}
 	if !strings.Contains(shared, `"delivered_job_id":"`+entry.JobID+`"`) || !strings.Contains(shared, `"delivery":"delivered"`) {
 		t.Fatalf("missing delivery: %s", shared)
 	}
@@ -66,7 +78,7 @@ func TestCommentPermissionsAndTimeline(t *testing.T) {
 			t.Errorf("leaked %s: %s", forbidden, shared)
 		}
 	}
-	for _, want := range []string{"private reply", "private question", "please use blue", "looks good", "later", `"body":"running"`} {
+	for _, want := range []string{"private reply", "private question", "please use blue", "looks good", "later", `"kind":"steer_note"`, `"body":"running"`} {
 		if strings.Count(shared, want) != 1 {
 			t.Errorf("expected one %s: %s", want, shared)
 		}
