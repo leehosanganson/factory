@@ -84,9 +84,16 @@ test('a finished request leads with download, checks and changes, then discussio
   const asked = result.locator('.submitted-specification');
   await expect(asked.locator('summary')).toHaveText('What you asked');
   await expect(asked.locator('.specification-text')).toBeHidden();
-  const order = [download, ...['How it was checked', 'What changed'].map(name => result.getByRole('heading', { name, exact: true })), result.locator('[data-kind=result]'), result.locator('.request-details'), asked, result.getByRole('button', { name: 'Save for reuse' })];
+  const details = result.locator('.request-details');
+  const order = [download, ...['How it was checked', 'What changed'].map(name => result.getByRole('heading', { name, exact: true })), result.locator('.ticket-discussion'), asked, result.getByRole('button', { name: 'Save for reuse' }), details];
   for (const item of order) await expect(item).toBeVisible();
-  for (let i = 1; i < order.length; i++) expect(await top(order[i])).toBeGreaterThan(await top(order[i - 1]));
+  // Each part starts at or below the end of the one before it. The agent's result reply is the discussion's first entry.
+  for (let i = 1; i < order.length; i++) {
+    const above = (await order[i - 1].boundingBox())!;
+    expect(await top(order[i])).toBeGreaterThanOrEqual(above.y + above.height - 1);
+  }
+  await expect(result.locator('.ticket-discussion [data-kind=result]')).toBeVisible();
+  expect(await details.evaluate(el => el.nextElementSibling)).toBeNull();
   await asked.locator('summary').click();
   await expect(asked.locator('.specification-text')).toHaveText('Fix the footer');
 });

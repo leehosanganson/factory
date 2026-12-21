@@ -752,6 +752,7 @@ export function RequestReview(props: ReviewProps) {
         </article>
       )}
       <Discussion {...props} />
+      {!threadReadOnly && !todo && !answering && <OwnerOptions {...review} />}
       <details className="request-details technical-details">
         <summary>Details</summary>
         {!canAssign && <p>Owner: {ownerLabel(thread)}</p>}
@@ -795,7 +796,6 @@ export function RequestReview(props: ReviewProps) {
         </>}
         {answering && <OwnerOptions {...review} />}
       </details>
-      {!threadReadOnly && !todo && !answering && <OwnerOptions {...review} />}
     </div>
   );
 }

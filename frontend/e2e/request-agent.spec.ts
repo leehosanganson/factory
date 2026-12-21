@@ -199,6 +199,7 @@ test('a working request names the only agent on the card and in review', async (
     expect(height).toBeLessThanOrEqual(lineHeight + 2);
   }
   await expect(page.locator('.request-context .agent-byline')).toContainText('Codex');
+  await expect(page.getByText('is working on this')).toHaveCount(0);
 });
 
 test('a queued request says it is waiting to start', async ({ page }) => {

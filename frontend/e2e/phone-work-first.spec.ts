@@ -228,6 +228,9 @@ test.describe('on a phone', () => {
     await expect(review(page).getByText('Due date: Wed 16 Dec', { exact: true })).toBeVisible();
     const assignee = review(page).locator('.request-context').getByRole('button', { name: /^Assignee:/ });
     await expect(assignee).toHaveAccessibleName('Assignee: No one');
+    const chip = await review(page).locator('.request-context .status').first().boundingBox();
+    const pick = await assignee.boundingBox();
+    expect(Math.abs((chip!.y + chip!.height / 2) - (pick!.y + pick!.height / 2))).toBeLessThan(12);
     await expectNoSidewaysScroll(page);
 
     await assignee.click();
