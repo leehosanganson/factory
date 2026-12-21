@@ -16,6 +16,7 @@ import (
 type replyContractStore interface {
 	Store
 	discussionStore
+	NotificationStore
 	ThreadReplies(context.Context, string) ([]ThreadReply, error)
 }
 
@@ -43,8 +44,9 @@ func runReplyContract(t *testing.T, open func(Config) replyContractStore) {
 	cfg.QueueCapacity = 40
 	cfg.JobTimeout = 5 * time.Minute
 	s := open(cfg)
-	c := Comment{Author: "bob", Reply: &ReplyPolicy{Repository: "widget", ReadyAgents: []string{"codex", "pi", "other"}}, Directory: MentionDirectory{
+	c := Comment{Author: "bob", Reply: &ReplyPolicy{Repository: "widget", ReadyAgents: []string{"codex", "pi", "other"}, Names: map[string]string{"bob": "Bob\nBuilder"}}, Directory: MentionDirectory{
 		{Mention: Mention{Kind: "person", ID: "alice", Name: "Alice"}},
+		{Mention: Mention{Kind: "person", ID: "bob", Name: "Bob"}},
 		{Mention: Mention{Kind: "agent", ID: "codex", Name: "Alex"}},
 		{Mention: Mention{Kind: "agent", ID: "pi", Name: "Pat"}},
 		{Mention: Mention{Kind: "agent", ID: "other", Name: "Other"}},
@@ -74,6 +76,20 @@ func runReplyContract(t *testing.T, open func(Config) replyContractStore) {
 			t.Fatalf("want %d replies, got %+v: %v", n, r, err)
 		}
 		return r
+	}
+	inbox := func(owner string) []ThreadNotification {
+		t.Helper()
+		page, err := s.ListNotificationsForPrincipal(ctx, owner, 0, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page.Notifications
+	}
+	asked := func(count int) {
+		t.Helper()
+		if n := inbox("bob"); len(n) != 1 || n[0].Status != NotificationComment || n[0].ThreadID != c.ThreadID || n[0].Count != count {
+			t.Fatalf("asker inbox: want %d, got %+v", count, n)
+		}
 	}
 	skip := func(e ThreadEntry, agent, reason string) {
 		t.Helper()
@@ -134,7 +150,7 @@ func runReplyContract(t *testing.T, open func(Config) replyContractStore) {
 		t.Fatal("replayed comment changed")
 	}
 	r := rows(1)[0]
-	if r.TriggerEntryID != first.ID || r.Agent != "codex" || r.RequestedBy != "bob" || r.State != ReplyPending || r.Status != StatusQueued {
+	if r.TriggerEntryID != first.ID || r.Agent != "codex" || r.RequestedBy != "bob" || r.State != ReplyPending || r.Status != StatusQueued || !r.At.Equal(r.CreatedAt) {
 		t.Fatalf("queued %+v", r)
 	}
 	skip(add("pending", "@codex"), "codex", "pending")
@@ -152,7 +168,7 @@ func runReplyContract(t *testing.T, open func(Config) replyContractStore) {
 		t.Fatalf("forged reply: %v", err)
 	}
 	task := a.Job.Request.Task
-	if strings.Contains(task, "Secret") || strings.Count(task, "FACTORY-ASK-") != 1 || !strings.Contains(task, "Public title") || !strings.Contains(task, "You are Alex") || !strings.Contains(task, "&lt;note&gt;") || !strings.HasSuffix(task, "&lt;ask&gt;  question</comment>") {
+	if strings.Contains(task, "Secret") || strings.Count(task, "FACTORY-ASK-") != 1 || !strings.Contains(task, "Public title") || !strings.Contains(task, "You are Alex") || !strings.Contains(task, `author="Bob Builder" role="person"`) || strings.Contains(task, `author="bob"`) || !strings.Contains(task, "&lt;note&gt;") || !strings.HasSuffix(task, "&lt;ask&gt;  question</comment>") {
 		t.Fatalf("unsafe prompt %q", task)
 	}
 	entries, err := s.ThreadComments(ctx, c.ThreadID)
@@ -194,11 +210,25 @@ func runReplyContract(t *testing.T, open func(Config) replyContractStore) {
 			t.Fatalf("remote publication: %v", err)
 		}
 	}
+	// A comment that already notified the asker shares the group with the reply.
+	c.Author = "alice"
+	add("to-bob", "@bob see this")
+	c.Author = "bob"
+	asked(1)
+	submitterInbox := inbox("alice")
 	if err := finish(a, StatusSucceeded, VerificationEvidence{Reply: "Previous <answer>"}); err != nil {
 		t.Fatal(err)
 	}
-	if done := rows(1)[0]; done.State != ReplyDone || done.Text != "Previous <answer>" {
+	done := rows(1)[0]
+	if done.State != ReplyDone || done.Text != "Previous <answer>" {
 		t.Fatalf("done %+v", done)
+	}
+	if job, err := s.Get(done.JobID); err != nil || !done.At.Equal(job.UpdatedAt) || !done.At.After(first.CreatedAt) {
+		t.Fatalf("reply time %+v, job %+v: %v", done, job, err)
+	}
+	asked(2)
+	if len(inbox("codex")) != 0 || !reflect.DeepEqual(inbox("alice"), submitterInbox) {
+		t.Fatal("only the asker hears about a reply")
 	}
 	add("next", "@codex again")
 	a = claim("claim-next")
@@ -211,6 +241,7 @@ func runReplyContract(t *testing.T, open func(Config) replyContractStore) {
 	if rows(2)[1].State != ReplyFailed {
 		t.Fatal("empty success")
 	}
+	asked(3)
 	add("fail", "@codex")
 	a = claim("claim-fail")
 	if err := finish(a, StatusFailed, VerificationEvidence{}); err != nil {
@@ -219,6 +250,7 @@ func runReplyContract(t *testing.T, open func(Config) replyContractStore) {
 	if rows(3)[2].State != ReplyFailed {
 		t.Fatal("failure missing")
 	}
+	asked(4)
 	skip(add("many", "@codex @pi @other"), "other", "comment_limit")
 	rows(5)
 	skip(add("ticket-limit", "@other"), "other", "ticket_limit")
@@ -228,6 +260,7 @@ func runReplyContract(t *testing.T, open func(Config) replyContractStore) {
 	if rows(5)[3].State != ReplyFailed {
 		t.Fatal("cancellation missing")
 	}
+	asked(5)
 	age(r.JobID, 61*time.Minute)
 	add("after-hour", "@other")
 	rows(6)

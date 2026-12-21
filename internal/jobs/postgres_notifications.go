@@ -118,9 +118,13 @@ func postgresThreadDoneTransition(ctx context.Context, tx *sql.Tx, jobID string)
 }
 
 // recordPostgresDoneTransition notifies the owner when the Thread enters a
-// notifiable status it did not have before the Job changed.
-func recordPostgresDoneTransition(ctx context.Context, tx *sql.Tx, threadID string, before ThreadStatus) error {
+// notifiable status it did not have before the Job changed. A finished agent
+// reply, which is not a Thread member, notifies its asker instead.
+func recordPostgresDoneTransition(ctx context.Context, tx *sql.Tx, jobID, threadID string, before ThreadStatus) error {
 	if threadID == "" {
+		if err := notifyReplyTx(ctx, tx, jobID, true); err != nil {
+			return errors.New("persist PostgreSQL agent reply notification")
+		}
 		return nil
 	}
 	after, err := postgresThreadStatus(ctx, tx, threadID)

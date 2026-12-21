@@ -1025,7 +1025,7 @@
       "get": {
         "operationId": "listNotifications",
         "summary": "List Thread notifications",
-        "description": "Read-only inbox for the authenticated recipient, with no read-ack state. Notices are atomic with the triggering Job transition or comment. Reads never create notifications. Submitters receive done and needs_answer transitions. A person comment notifies the submitter, assigned person and mentioned people except the author, once each. Comments less than five minutes apart per recipient and Thread replace the last comment notice with an increased count, new ID and latest timestamp. Notices contain no titles, tasks, questions or comment text. Newest first; use before with next_cursor for continuation.",
+        "description": "Read-only inbox for the authenticated recipient, with no read-ack state. Notices are atomic with the triggering Job transition or comment. Reads never create notifications. Submitters receive done and needs_answer transitions. A person comment notifies the submitter, assigned person and mentioned people except the author, once each. A finished or failed agent reply notifies the person who asked for it, in the same comment group. Comments less than five minutes apart per recipient and Thread replace the last comment notice with an increased count, new ID and latest timestamp. Notices contain no titles, tasks, questions or comment text. Newest first; use before with next_cursor for continuation.",
         "x-allowed-roles": [ "legacy-shared operator (own submitted Threads only)", "named operator (own submitted Threads only)", "submitter (own Threads only)" ],
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
@@ -1997,7 +1997,7 @@
           },
           "reply_state": {
             "type": "string", "enum": [ "pending", "done", "failed" ],
-            "description": "For agent_reply entries. The ID (reply:<jobID>) and creation time stay fixed. Body is empty while pending, reply text when done, or a generic message on failure."
+            "description": "For agent_reply entries. The ID (reply:<jobID>) stays fixed. created_at is the triggering comment time while pending and the time the reply finished afterwards, so a finished reply can move later in the timeline. Body is empty while pending, reply text when done, or a generic message on failure."
           },
           "reply_to": { "type": "string", "description": "ID of the comment that requested this reply." },
           "requested_by": { "type": "string", "description": "Person ID of the requester." },

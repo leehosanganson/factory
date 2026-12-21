@@ -52,6 +52,12 @@ func (h *Handler) mentionDirectory(repository string, policy *restjobs.ReplyPoli
 	var directory restjobs.MentionDirectory
 	shared := h.canReadProject(restserver.Principal{Role: "submitter"}, repository)
 	for _, p := range h.people() {
+		if policy != nil && p.Name != "" {
+			if policy.Names == nil {
+				policy.Names = make(map[string]string)
+			}
+			policy.Names[p.ID] = p.Name
+		}
 		if p.Enabled && (p.Role == "submitter" || p.Role == "operator") {
 			directory = append(directory, restjobs.MentionCandidate{Mention: restjobs.Mention{Kind: "person", ID: p.ID, Name: p.label()}, RequiresMembership: p.Role != "operator" && !shared})
 		}
@@ -173,10 +179,11 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 	for _, entry := range comments {
 		linked[entry.JobID] = true
 	}
-	// The ID and position survive state changes so pending cursors remain valid.
+	// The ID survives state changes so cursors remain valid. A finished reply
+	// moves to when it finished.
 	for _, reply := range replies {
 		entry := restjobs.ThreadEntry{
-			ID: "reply:" + reply.JobID, Kind: "agent_reply", CreatedAt: reply.CreatedAt,
+			ID: "reply:" + reply.JobID, Kind: "agent_reply", CreatedAt: reply.At,
 			AuthorKind: "agent", Author: reply.Agent, AuthorName: reply.AgentName,
 			ReplyState: reply.State, ReplyTo: reply.TriggerEntryID, RequestedBy: reply.RequestedBy,
 			Delivery: "none", Mentions: []restjobs.Mention{},
