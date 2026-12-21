@@ -45,7 +45,7 @@ export function goalIDFromHash(hash: string): string {
 function GoalProgress({ progress }: { progress: Progress }) {
   if (progress.total === 0) return <div className="goal-progress"><span className="muted">No requests yet</span></div>;
   const summary = `${progress.done} of ${progress.total} done`;
-  const attention = progress.needs_attention > 0 ? ` · ${progress.needs_attention} need attention` : '';
+  const attention = progress.needs_attention > 0 ? ` · ${progress.needs_attention} ${progress.needs_attention === 1 ? 'needs' : 'need'} attention` : '';
   return (
     <div className="goal-progress">
       <span>{summary}</span>
