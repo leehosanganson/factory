@@ -15,7 +15,7 @@ Two capabilities come first. Other work waits unless it makes one of them strong
 
 ## Who it is for
 
-Factory is for two groups, set by the owner on 2026-12-21. **Self-hosting hobbyists** run the whole stack on their own machines with Docker Compose, Kubernetes or bare metal. **Average users** will use a managed service that Factory runs, and never see a server. For both, starting should be as easy as Discord: open a link, choose a name, and you are in a shared space with your team and its agents. The managed service does not exist yet (see [hosting and LLM model](hosting-and-llm-model.md)).
+On 2026-12-21 the owner named two groups, **self-hosting hobbyists** who run the whole stack with Docker Compose, Kubernetes or bare metal, and **average users**, and asked for starting to be as easy as Discord. The owner then put the self-hosted version first: the first release has no managed service, and there may never be one unless there is demand (see [hosting and LLM model](hosting-and-llm-model.md)). This brief reads that as follows: until a managed service exists, average users reach Factory through an invite to someone's self-hosted server. So the host should be able to install Factory without a long setup, and an invited friend should open a link, choose a name, and be working with the team and its agents.
 
 ## Why the others are not this
 
