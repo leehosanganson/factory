@@ -138,17 +138,17 @@ test('operator: a project where GitHub is not set up says no pull request was op
   await expect(note(job).getByRole('link')).toHaveCount(0);
 });
 
-test('operator: a projects-folder change points to Apply to project, not to GitHub', { tag: '@core' }, async ({ page }) => {
+test('operator: a projects-folder change offers Approve, not to GitHub', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await mockProjectSource(page, { github: 'not_connected' });
   await signInAs(page, fixture, fixture.token);
-  const folderResult = { project: 'site', branch: 'factory/folder1', applied: false, undone: false };
+  const folderResult = { project: 'site', branch: 'factory/folder1', can_approve: true, applied: false, undone: false };
   await openThread(page, [finished('folder', { folder_result: folderResult, download: true })]);
   const job = page.locator('.thread-job').first();
-  await expect(note(job)).toContainText('No pull request was opened, because this project is in your projects folder. Use Apply to project above to copy the change into the project.');
+  await expect(note(job)).toContainText('No pull request was opened, because this project is in your projects folder.');
   await expect(note(job).getByRole('link')).toHaveCount(0);
-  // The Apply control is shown above the note, so the note's "above" is true on the page.
-  const apply = job.getByRole('button', { name: 'Apply to project' });
+  // Approve stays above the note.
+  const apply = job.getByRole('button', { name: 'Approve' });
   await expect(apply).toBeVisible();
   const applyBox = await apply.boundingBox();
   const noteBox = await note(job).boundingBox();

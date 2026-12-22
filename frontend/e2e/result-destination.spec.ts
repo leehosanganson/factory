@@ -17,7 +17,7 @@ const jobID = 'result-path-job';
 const repositories = ['local', 'shop', 'site', 'blog', 'notes'];
 const projectLabel = (name: string) => name === 'local' ? 'Practice project (empty)' : ['site', 'notes'].includes(name) ? name + ' (projects folder)' : name;
 const pullRequestLine = 'Factory will open a pull request for you to review.';
-const folderLine = 'The result is saved in your projects folder. Use Apply to project on the result to copy it into the project.';
+const folderLine = 'The result is saved in your projects folder. Choose Approve to copy the change into the project.';
 const downloadLine = "No pull request: you'll download the changed files from the result.";
 
 async function fixture(): Promise<Runtime> {
