@@ -141,7 +141,7 @@ export function ThreadDueDateControl({ threadID, due, done, canChange, csrf, cha
       <label htmlFor="thread-due-input">Due date</label>
       <span className="date-field"><Icon name="digest" /><input id="thread-due-input" type="date" value={choice} disabled={pending} onChange={(event) => { setChoice(event.currentTarget.value); setSaved(false); }} /></span>
       <div className="thread-owner-actions">
-        <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={showReason ? 'thread-due-save-reason' : undefined}><Icon name="save" />{pending ? 'Saving…' : 'Save due date'}</button>
+        <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={showReason ? 'thread-due-save-reason' : undefined}>{pending ? 'Saving…' : 'Save due date'}</button>
         {current && <button type="button" className="secondary" disabled={pending} onClick={() => void send('')}>Clear due date</button>}
         {showReason && <span className="muted disabled-reason" id="thread-due-save-reason">Pick a different date to turn on Save.</span>}
       </div>

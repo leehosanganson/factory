@@ -15,8 +15,9 @@ export type Priority = 'urgent' | 'high' | 'medium' | 'low';
 
 // priority, labels and position come from servers with a movable board; position orders a lane, highest first.
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
+// question is the one-line preview of what the agent asked, sent only to the submitter while the request waits.
 // task is a ticket's own text; agent is the assigned agent's name, or '' when none is.
-export type Thread = { id: string; title?: string; task?: string; status: string; outcome?: 'failed' | 'stopped'; failure_reason?: string; agent?: string; assigned_agent?: string; stopping?: boolean; queued?: boolean; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
+export type Thread = { id: string; title?: string; task?: string; status: string; outcome?: 'failed' | 'stopped'; failure_reason?: string; question?: string; agent?: string; assigned_agent?: string; stopping?: boolean; queued?: boolean; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
 
 // threadLabel is the card text: the owner-visible title, a ticket's task, or the day the request was made when neither is visible.
 export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'>) {
@@ -61,14 +62,14 @@ export function threadLane(thread: Pick<Thread, 'status' | 'outcome' | 'complete
 }
 
 // cardReason is the one short line under a card that says why it is in its lane, from the list row alone: why a request
-// needs you, or why its run failed. The list carries no question text, so a question is named but not quoted. Only the
-// owner sees a failure reason, and only the owner can answer a question.
-export function cardReason(thread: Pick<Thread, 'status' | 'outcome' | 'completed_at' | 'mine' | 'failure_reason'>) {
+// needs you, or why its run failed. The list carries the question only for the person who can answer it; without it the
+// question is named but not quoted. Only the owner sees a failure reason.
+export function cardReason(thread: Pick<Thread, 'status' | 'outcome' | 'completed_at' | 'mine' | 'failure_reason' | 'question'>) {
   const teammate = thread.mine === false;
   switch (threadLane(thread)) {
     case 'failed': return teammate ? undefined : thread.failure_reason?.trim() || undefined;
     case 'attention':
-      if (thread.status === 'needs_answer') return teammate ? 'Waiting for an answer' : 'The agent asked you a question';
+      if (thread.status === 'needs_answer') return teammate ? 'Waiting for an answer' : thread.question?.trim() || 'The agent asked you a question';
       return 'Factory lost track of this run, so it did not finish';
     default: return undefined;
   }
@@ -136,6 +137,8 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
   const stopChip = !!useCardTakeBack(`thread:${thread.id}`);
   // The Failed and Needs you lanes already name the status, so the card says why in one short line; the request page has it all.
   const reason = cardReason(thread);
+  // A quoted question names itself to screen readers, because its words alone may not say it waits for an answer.
+  const quoted = answer && !teammate && !!thread.question?.trim();
   const sending = asking !== null || restarting !== null;
   // Start again is offered where the request page offers it: the owner's own stopped request that is still open.
   const canRestart = !!onRestart && lane === 'stopped' && open;
@@ -209,7 +212,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
             : owner && <span className="ticket-owner" role="img" title={ownerLabel} aria-label={ownerLabel}><Face name={owner}/></span>}
         {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Saved in your projects folder' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}
       </span>
-      {project && <span className="ticket-project"><Icon name="folder"/><span>{project}</span></span>}
+      {project && <span className="ticket-project">{project}</span>}
       <CardLabels labels={thread.labels}/>
       <DueLine due={thread.due_date} done={thread.status === 'done'} />
       {/* After its toast ends, the latest owner or due date change on this card can still be undone here. */}
@@ -217,7 +220,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
       {/* The row never wraps: card-fit.ts leaves out what does not fit, such as the word ago, then the whole time. */}
       <time className="ticket-when" dateTime={thread.updated_at} title={`${ago}, ${updated.toLocaleString()}`}>{ago.endsWith(' ago') ? <>{ago.slice(0, -4)}<span className="when-tail"> ago</span></> : ago}</time>
     </div>
-    {reason && <p className="ticket-reason" title={reason}>{reason}</p>}
+    {reason && <p className="ticket-reason" title={reason}>{quoted && <span className="visually-hidden">Question for you: </span>}{reason}</p>}
     {error && <p className="draft-error" data-message="error">{error}</p>}
   </article>;
 }

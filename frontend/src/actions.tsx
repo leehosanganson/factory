@@ -1,6 +1,5 @@
 import { useEffect, useId, useSyncExternalStore } from 'react';
 import { announce } from './announcer';
-import { Icon, type IconName } from './icons';
 import { useShortcut } from './layer';
 import { Kbd } from './shortcuts';
 
@@ -15,7 +14,7 @@ export const chipTime = 10 * 60_000;
 
 // button names the take-back when it is not a plain Undo, such as Stop for work an assignment just started. Such a
 // take-back lives on its card only (onCard).
-type UndoButton = { text: string; icon: IconName };
+type UndoButton = { text: string };
 type UndoRecord = { label: string; undo: () => Promise<unknown>; button?: UndoButton; target?: string; scope?: string; at: number; done: boolean };
 // fleeting marks a toast about one request that ends when the person opens another request or the composer.
 type Toast = { id: number; text: string; tone: 'note' | 'error'; record?: UndoRecord; scope?: string; fleeting?: boolean };
@@ -262,9 +261,8 @@ export function ToastSlot({ rank, scope }: { rank: number; scope?: string }) {
       onMouseLeave={(event) => pauseToast(held(event.currentTarget, document.activeElement, false))}
       onFocus={(event) => pauseToast(held(event.currentTarget, event.target))}
       onBlur={(event) => pauseToast(held(event.currentTarget, event.relatedTarget as Element | null))}>
-      <Icon name={shown.tone === 'error' ? 'failed' : 'checkCircle'} />
       <p data-message={shown.tone} data-outcome tabIndex={-1}>{sentence(shown.text)}</p>
-      {record && <button type="button" className="secondary toast-undo" aria-keyshortcuts="z" title={`${record.button?.text ?? 'Undo'} (Z)`} onClick={() => void undoRecord(record)}><Icon name={record.button?.icon ?? 'undo'} />{record.button?.text ?? 'Undo'}<span aria-hidden="true"><Kbd action="Undo last action" /></span></button>}
+      {record && <button type="button" className="secondary toast-undo" aria-keyshortcuts="z" title={`${record.button?.text ?? 'Undo'} (Z)`} onClick={() => void undoRecord(record)}>{record.button?.text ?? 'Undo'}<span aria-hidden="true"><Kbd action="Undo last action" /></span></button>}
     </div>
   );
 }
@@ -300,7 +298,7 @@ export function UndoChip({ target }: { target: string }) {
   return (
     <button type="button" className="undo-chip" ref={(element) => { if (onCard(record)) showChip(element, record); }} aria-label={`${record.button?.text ?? 'Undo'}: ${record.label.replace(/[.!?]$/, '')}`} title={`${record.button?.text ?? 'Undo'} (Z)`}
       aria-keyshortcuts={latest === record ? 'z' : undefined} onClick={() => void undoRecord(record)}>
-      <Icon name={record.button?.icon ?? 'undo'} />{record.button?.text ?? 'Undo'}
+      {record.button?.text ?? 'Undo'}
     </button>
   );
 }

@@ -109,7 +109,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       for (const [id, project] of [['m-picked', 'billing-api-service'], ['m-named', 'billing-api-service'], ['m-short', 'web']] as const) {
         const meta = card(page, id).locator('.ticket-label');
         await expect(meta.locator('.agent-face')).toBeVisible();
-        const name = meta.locator('.ticket-project > span');
+        const name = meta.locator('.ticket-project');
         if (await name.isVisible()) expect(await shown(name)).toBe(project.length);
         else await expect(card(page, id).locator('.ticket-open')).toHaveAttribute('title', new RegExp(`Project: ${project}`));
         // The time sits on the same line, inside the card; the whole 2d ago stays for screen readers and in its title.

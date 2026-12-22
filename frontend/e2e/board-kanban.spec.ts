@@ -317,7 +317,7 @@ for (const [name, size, sheet] of [['1440', laptop, false], ['1440 with the shee
         const inner = item.getBoundingClientRect();
         if (inner.width && (inner.right > box.right + 1 || Math.abs(inner.top + inner.height / 2 - box.top - box.height / 2) > 2)) wrong.push(`${item.className} out of line`);
       }
-      const project = row.querySelector<HTMLElement>('.ticket-project > span');
+      const project = row.querySelector<HTMLElement>('.ticket-project');
       if (project?.offsetWidth && project.scrollWidth > project.clientWidth + 1) wrong.push('project cut');
       const title = article.querySelector<HTMLElement>('.ticket-open')!.title;
       if (row.querySelector('.ticket-project') && !project?.offsetWidth && !title.includes('Project: ')) wrong.push('project not in tooltip');

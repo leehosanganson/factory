@@ -929,7 +929,7 @@ func (s *PostgresStore) listJobs(ctx context.Context, principal string, after, s
 	}
 	q += fmt.Sprintf(` ORDER BY queue_sequence LIMIT $%d`, len(args)+1)
 	args = append(args, limit+1)
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.db.QueryContext(ctx, jobPageRequestSQL(q, strings.ReplaceAll(postgresThreadStatusSQL, "$1", "request.id")), args...)
 	if err != nil {
 		return JobPage{}, errors.New("read PostgreSQL job listing")
 	}
@@ -940,7 +940,7 @@ func (s *PostgresStore) listJobs(ctx context.Context, principal string, after, s
 		var status string
 		var sequence uint64
 		var raw string
-		if err := rows.Scan(&summary.ID, &status, &summary.CreatedAt, &summary.UpdatedAt, &sequence, &summary.Submitter, &raw); err != nil {
+		if err := rows.Scan(&summary.ID, &status, &summary.CreatedAt, &summary.UpdatedAt, &sequence, &summary.Submitter, &raw, &summary.RequestStatus, &summary.RequestClosed); err != nil {
 			return JobPage{}, errors.New("decode PostgreSQL job listing")
 		}
 		if len(page.Jobs) == limit {

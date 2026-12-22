@@ -316,7 +316,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
           <label htmlFor={`edit-task-${draft.key}`}>Edit specification</label>
           <textarea ref={editField} id={`edit-task-${draft.key}`} value={editTask} rows={8} maxLength={262144} required onChange={(event) => setEditTask(event.target.value)}/>
           {draft.error && <p className="muted">A previous request may already have started work. Changing this specification creates a new request; it does not cancel earlier work.</p>}
-          <button type="submit"><Icon name="save" />Save changes</button><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel edit</button>
+          <button type="submit">Save changes</button><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel edit</button>
         </form> : <p className="draft-task">{draft.request.task}</p>}
         <span className="ticket-meta">Project: {repositoryLabel(draft.request.repository, folders)}</span>
         {draft.request.agent && <span className="ticket-meta">Assign to: {agents?.find((agent) => agent.name === draft.request.agent)?.label ?? draft.request.agent}</span>}
@@ -467,7 +467,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
           event.preventDefault();
           void queue(drafts.find((draft) => draft.key === draggedKey.current));
         }}>
-        <span aria-hidden="true">+</span> Drag a draft here, or press Send on its card, to send it
+        Drag a draft here, or press Send on its card, to send it
       </div>}
       <div className="ticket-stack">
         {cards(rows, group.id)}
@@ -503,9 +503,9 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
       {heading(failedGroup, failedRows.length)}
       <div className="ticket-stack">{cards(failedRows, 'failed')}</div>
     </section>}
-    {clear && !hiddenNeedsYou && <p className="all-clear"><Icon name="checkCircle"/>All clear<span className="visually-hidden">: nothing needs you</span></p>}
+    {clear && !hiddenNeedsYou && <p className="all-clear">All clear<span className="visually-hidden">: nothing needs you</span></p>}
     {clear && hiddenNeedsYou > 0 && <p className="all-clear hidden-needs-you">
-      <Icon name={statuses.needs_you.icon}/>{hiddenNeedsYou} {hiddenNeedsYou === 1 ? 'needs' : 'need'} you · hidden by filter
+      {hiddenNeedsYou} {hiddenNeedsYou === 1 ? 'needs' : 'need'} you · hidden by filter
       <button type="button" className="secondary" onClick={clearFilters}>Show</button>
     </p>}
     <div className="ticket-lanes" data-count={shownLanes.length}>{shownLanes.map(lane)}</div>
@@ -531,7 +531,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   </div>;
   // On a phone the short words Needs you and the count show; the whole sentence stays in the button's name.
   const jump = firstAnswer && firstAnswer !== visibleAnswer && <button type="button" className="answer-jump" onClick={() => onSelect(firstAnswer, 'answer')}>
-    <Icon name="question"/><span className="jump-short" aria-hidden="true">Needs you </span>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} you</span>
+    <span className="jump-short" aria-hidden="true">Needs you </span>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} you</span>
   </button>;
   // When the tools do not fit beside the title on a phone (the Needs you jump, an active filter, or a very narrow
   // screen), the jump stays beside the title and the rest make one left-aligned line under it. The page source
@@ -545,10 +545,10 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
       <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
       <span className={filterWords ? 'filter-on' : 'filter-off'}>
         <button type="button" className="secondary filter-button" aria-label={filterWords ? `Filter: ${filterWords}` : 'Filter'} title={filterWords ? `Filter: ${filterWords}` : undefined} {...filterToggle}>
-          <Icon name="filter"/><span className="filter-label">{filterWords || 'Filter'}</span>
+          <Icon name="filter"/>{filterWords && <span className="filter-label">{filterWords}</span>}
           {/* On a phone's tools line a single filter leaves out its count, so the words keep that room. */}
           {filterWords && (!line || activeFilters.length > 1) && <span className="filter-count">{activeFilters.length}</span>}
-          {phone && !filterWords && <Tooltip label="Filter" />}
+          {!filterWords && <Tooltip label="Filter" />}
         </button>
         {filterWords && <IconButton icon="close" label="Clear filters" onClick={clearFilters}/>}
       </span>

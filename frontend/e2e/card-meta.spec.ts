@@ -24,7 +24,7 @@ for (const width of [1440, 1100, 900]) {
     for (const [id, project] of [['due', 'docs-site'], ['queued', 'billing-api'], ['plain', 'web-app'], ['closed', 'web-app']]) {
       const article = page.locator(`[data-thread-id="${id}"]`).locator('xpath=ancestor::article[1]');
       const meta = article.locator('.ticket-label');
-      const name = meta.locator('.ticket-project > span');
+      const name = meta.locator('.ticket-project');
       const line = await middle(meta);
       for (const part of ['.ticket-progress', '.ticket-project', '.ticket-due', '.ticket-when']) {
         const item = meta.locator(part);
