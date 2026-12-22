@@ -179,6 +179,7 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 		}
 		m.comments = m.comments[1:]
 	}
+	m.touchThreadLocked(c.ThreadID)
 	m.comments = append(m.comments, memoryComment{c.ThreadID, c.Key, entry.clone()})
 	m.notifyCommentLocked(snapshot.Thread, entry)
 	return entry, nil

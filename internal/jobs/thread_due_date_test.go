@@ -118,6 +118,7 @@ func TestThreadDueDateSQLiteMigrationLeavesOldThreadsUndated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	rewindBoardMigration(t, store.db, false)
 	for _, statement := range []string{
 		`DROP TABLE factory_agent_replies`,
 		`DROP TABLE factory_thread_entries`,

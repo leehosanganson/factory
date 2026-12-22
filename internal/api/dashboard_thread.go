@@ -43,6 +43,8 @@ type dashboardThreadResponse struct {
 	threadOwnerFields
 	// threadDueDateFields is the calendar due date, omitted while none is set.
 	threadDueDateFields
+	// threadBoardFields are the priority, the labels and the place on the board.
+	threadBoardFields
 	// Task is the ticket text of a Thread created without a run. Submitter only.
 	Task string `json:"task,omitempty"`
 	// AssignedAgent is the agent assigned to the Thread, "automatic", or omitted when none is.
@@ -271,7 +273,7 @@ func (h *Handler) sharedAgentLabel(id string) string {
 func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSummary, ownerID string) []dashboardThreadResponse {
 	result := make([]dashboardThreadResponse, 0, len(threads))
 	for _, thread := range threads {
-		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, ownerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}}
+		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, ownerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}, threadBoardFields: summaryBoardFields(thread)}
 		mine := ownerID != "" && thread.Submitter == ownerID
 		h.setLatestJob(&row, thread, mine)
 		h.setTicketFields(&row, thread.Task, thread.Agent, mine)
@@ -330,6 +332,7 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, title
 		Completed: thread.CompletedAt, Title: title, threadCheckFields: threadCheck(snapshot.Jobs, thread.Status),
 		threadOwnerFields:   h.threadOwner(thread.Owner, callerID),
 		threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate},
+		threadBoardFields:   boardFields(thread),
 	}
 	// Keep the card fields the listing sends, so opening a request never moves its card to another lane.
 	summary := restjobs.SummarizeThread(snapshot)

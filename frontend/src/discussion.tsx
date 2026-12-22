@@ -169,7 +169,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
             <p className="discussion-text muted">{entry.reply_state === 'pending' ? 'Replying…' : `Couldn't reply. Mention ${person} again to retry.`}</p> :
             reply || entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :
             <p className="discussion-text">{mentionText(entry.body, entry.mentions)}</p>}
-          {entry.kind === 'steer_note' && <small className="discussion-delivery steer-state"><Icon name={entry.delivery === 'delivered' ? 'check' : 'clock'} />Steer note · {entry.delivery === 'delivered' ? 'Seen by the agent' : entry.delivery === 'pending' ? 'Pending' : 'Waiting for next run'}</small>}
+          {entry.kind === 'steer_note' && <small className="discussion-delivery steer-state">Steer note · {entry.delivery === 'delivered' ? 'Seen by the agent' : entry.delivery === 'pending' ? 'Pending' : 'Waiting for next run'}</small>}
           {note && <small className="discussion-delivery">{note}</small>}
           {entry.kind === 'comment' && !entry.job_id && (entry.delivery === 'delivered' || waiting) &&
             <small className="discussion-delivery">{waiting ? 'The agent will see this on its next run' : 'Seen by the agent'}</small>}
@@ -180,12 +180,12 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
     <form ref={composer} className="comment-composer" aria-label="Post to discussion" onSubmit={event => { event.preventDefault(); void send(); }}>
       <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : 'Add a comment'}</label>
       <CommentField value={text} change={change} choices={choices} answering={answering} pending={threadPending} />
-      <button type="submit" className={answering ? undefined : 'secondary'} disabled={threadPending || !text.trim() || tooLong || !!tooLarge || !!stale}><Icon name="reply" />{action}</button>
+      <button type="submit" className={answering ? undefined : 'secondary'} disabled={threadPending || !text.trim() || tooLong || !!tooLarge || !!stale}>{action}</button>
       {submitter && (running || steerJob) && <label className="steer-option">
         <input type="checkbox" checked={!!steerJob} disabled={threadPending} onChange={event => setSteerJob(event.target.checked ? running : undefined)} />
         {stale ? 'Run ended. Uncheck to continue.' : 'Steer on next run'}
       </label>}
-      {tooLong || tooLarge ? <p className="error">{tooLong ? 'Use 4,000 characters or fewer.' : 'Shorten the steer note to 8,192 bytes.'}</p> : kept && text && <p className="draft-kept" role="note"><Icon name="save" />Draft kept</p>}
+      {tooLong || tooLarge ? <p className="error">{tooLong ? 'Use 4,000 characters or fewer.' : 'Shorten the steer note to 8,192 bytes.'}</p> : kept && text && <p className="draft-kept" role="note">Draft kept</p>}
     </form>
   </>;
 }
