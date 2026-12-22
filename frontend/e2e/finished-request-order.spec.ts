@@ -54,6 +54,7 @@ for (const [failure, reason, next] of [
     await openThread(page, await runtime(), [attempt('links', { status: 'failed', changes: [], reply })], 'done', 'submitter', { outcome: 'failed', failure, failure_reason: reason });
     await expect(page.locator('.decision-block .outcome-sentence')).toHaveText(reason);
     await expect(page.locator('.thread-job .check-next')).toHaveText(next);
+    await expect(page.getByRole('button', { name: 'Start again', exact: true })).toHaveCount(failure === 'no_changes' ? 0 : 1);
     const result = page.locator('[data-kind=result]');
     await expect(result).toContainText('Reply from a failed run');
     await expect(result).toContainText(reply);
@@ -61,6 +62,23 @@ for (const [failure, reason, next] of [
     await expect(page.locator('article:has([data-thread-id="finished-order-thread"]) .ticket-reason')).toHaveText(reason);
   });
 }
+
+test('a failed run with a reason states each check once', async ({ page }) => {
+  const fixture = await runtime();
+  const limitations = ['Agent-reported completion is not an independent correctness verdict.'];
+  const reason = 'A check failed.';
+  await openThread(page, fixture, [attempt('checks', { status: 'failed', changes: [], failure_reason: reason, verification: { checks: [{ name: 'tests', outcome: 'failed' }], limitations } })], 'done', 'submitter', { outcome: 'failed', failure: 'checks', failure_reason: reason });
+  await expect(page.locator('.decision-block .outcome-sentence')).toHaveText(reason);
+  const job = page.locator('.thread-job');
+  await expect(job).toContainText('Project tests failed.');
+  await expect(job.locator('.check-headline, .checks-failed')).toHaveCount(0);
+  const empty = await page.context().newPage();
+  const none = 'The agent finished without changing any files, so there is no pull request.';
+  await openThread(empty, fixture, [attempt('none', { status: 'failed', changes: [], failure_reason: none, verification: { checks: [], limitations } })], 'done', 'submitter', { outcome: 'failed', failure: 'no_changes', failure_reason: none });
+  await expect(empty.locator('.decision-block .outcome-sentence')).toHaveText(none);
+  await expect(empty.locator('.thread-job')).not.toContainText('How it was checked');
+  await expect(empty.locator('.thread-job')).not.toContainText('Checks did not run');
+});
 
 const passedCheck = { checks: [{ name: 'check-01', outcome: 'passed' }] };
 

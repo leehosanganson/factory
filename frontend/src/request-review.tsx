@@ -126,7 +126,8 @@ function checkSummary(checks: CheckEvidence[]) {
 
 function RequestTrustLine({ job }: { job: Job }) {
   const outcomes = job.verification?.checks ?? [];
-  const checks = job.verification && checkSummary(outcomes);
+  // A failed run's reason is already on the page, and each check is listed below it.
+  const checks = job.failure_reason ? undefined : job.verification && checkSummary(outcomes);
   const failed = outcomes.some((check) => check.outcome === 'failed');
   return <TrustLine job={job} finished={job.status === 'succeeded' && !job.awaiting_answer} checks={checks} failed={failed} />;
 }
@@ -163,7 +164,7 @@ function checkVerdict(job: Job): { text: string; tone: string } {
 }
 function CheckHeadline({ job }: { job: Job }) {
   const { text, tone } = checkVerdict(job);
-  return text ? <p className={`check-headline ${tone}`}>{text}</p> : null;
+  return text && !job.failure_reason ? <p className={`check-headline ${tone}`}>{text}</p> : null;
 }
 // uncheckedNextStep turns "not checked" into one thing the owner can do now.
 function uncheckedNextStep(job: Job, canAskForCheck: boolean, noun: string) {
@@ -747,7 +748,7 @@ function TeammateJobs({ jobs, status }: { jobs: Job[]; status: Status }) {
           <span className="job-meta">
             Started {date(job.created_at)} · Updated {date(job.updated_at)}
           </span>
-          {job.verification && (
+          {job.verification && (!job.failure_reason || !!job.verification.checks?.length) && (
             <div className="safe-outcome">
               <h3>How it was checked</h3>
               <CheckHeadline job={job} />
@@ -931,7 +932,8 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const threadStopping = key === 'stopped' && threadJobs.some((row) => row.stopping);
   const pendingAnswer = answerPending(thread);
   const stoppedHere = job && (isUnfinishedJob(job) || job.interrupted);
-  const canStartAgain = !!stoppedHere && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
+  // The same task would most likely change nothing again, so a run without changes asks for details instead.
+  const canStartAgain = !!stoppedHere && thread.failure !== 'no_changes' && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const step = key === 'working' && job?.status === 'running' && !job.interrupted && job.recorded_progress;
   const firstQueued = thread.id === firstRequestID && key === 'queued' && job?.status === 'queued';
   const approvable = key === 'review' && !pendingAnswer && canApprove(job);
@@ -1043,7 +1045,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
 
       {!showNotebookReview && (earlier || job.status === 'succeeded' || isUnfinishedJob(job)) && <RequestTrustLine job={job} />}
 
-      {job.verification && !isNotebookJob(job) && (
+      {job.verification && !isNotebookJob(job) && (!job.failure_reason || !!job.verification.checks?.length || shownLimitations(job, requestStatus(thread).key === 'done').length > 0) && (
         <div className="safe-outcome">
           <h3>How it was checked</h3>
           <CheckHeadline job={job} />
