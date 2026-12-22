@@ -290,10 +290,10 @@ export function useCardTakeBack(target: string) {
 
 // UndoChip shows Undo on the card or line named by target once that change's toast has ended, and a named
 // take-back such as Stop at once.
-export function UndoChip({ target }: { target: string }) {
+export function UndoChip({ target, allowStop = true }: { target: string; allowStop?: boolean }) {
   const record = useSyncExternalStore(subscribe, () => shownChip(target));
   const undoneByKey = useSyncExternalStore(subscribe, () => !!record && latest === record);
-  if (!record) return null;
+  if (!record || (!allowStop && record.button?.text === 'Stop')) return null;
   return (
     <button type="button" className="undo-chip" ref={(element) => { if (onCard(record)) showChip(element, record); }} aria-label={`${record.button?.text ?? 'Undo'}: ${record.label.replace(/[.!?]$/, '')}`} title={`${record.button?.text ?? 'Undo'} (Z)`}
       aria-keyshortcuts={undoneByKey ? 'z' : undefined} onClick={() => void undoRecord(record)}>

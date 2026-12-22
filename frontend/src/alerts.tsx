@@ -4,14 +4,16 @@ import { isAppleDevice, isHandheld, phoneWay } from './phone-address';
 import { PhoneAlertsChoices, PhoneAlertsSaved, PhoneAlertsSetup, PhoneAlertsSetupCode, usePhoneAlerts } from './phone-alerts';
 import { QrCode } from './qr-code';
 import { threadLabel, type Thread } from './thread-card';
+import { answerPending, requestStatus } from './status';
 import { useAnnounce } from './announcer';
 
 const storageKey = 'factory.alerts';
 const baseTitle = document.title;
 // Statuses that mean the person should come back and look.
 const alertWords: Record<string, { title: string; body: string }> = {
-  done: { title: 'is finished', body: 'Check the result before you use it.' },
-  need_attention: { title: 'needs your attention', body: 'Open Factory to see what it needs.' },
+  review: { title: 'is ready to review', body: 'Check the result before you use it.' },
+  failed: { title: 'failed', body: 'Open Factory to see what went wrong.' },
+  needs_you: { title: 'needs your attention', body: 'Open Factory to see what it needs.' },
   // The question itself is never shown in an alert; the person reads it in Factory.
   needs_answer: { title: 'needs your answer', body: 'Open Factory to read the question and reply.' },
 };
@@ -117,7 +119,7 @@ async function currentSubscription() {
   return registration ? registration.pushManager.getSubscription() : null;
 }
 
-// useDoneAlerts tells the person when a request moves to Finished or Needs attention.
+// useDoneAlerts tells the person when a request needs attention or review.
 // The tab title counts unseen changes while the page is hidden, and a browser
 // notification is shown when the person turned alerts on and the browser allows them.
 export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, csrf: string) {
@@ -159,20 +161,21 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
 
   useEffect(() => {
     const previous = seen.current;
-    const next = new Map(threads.map((thread) => [thread.id, thread.status]));
+    const next = new Map(threads.map((thread) => [thread.id, requestStatus(thread).key]));
     seen.current = next;
     // The first list only records where things stand; nothing has changed yet.
     if (!previous) return;
     for (const thread of threads) {
       const before = previous.get(thread.id);
-      const words = alertWords[thread.status];
+      const key = next.get(thread.id)!;
+      const words = alertWords[answerPending(thread) ? 'needs_answer' : key];
       // Only the requests this person created or is assigned; others' requests are not theirs to follow.
-      if (!thread.mine || !before || before === thread.status || !words) continue;
+      if (!thread.mine || !before || before === key || !words) continue;
       if (document.hidden) {
         unseen.current += 1;
         document.title = `(${unseen.current}) ${baseTitle}`;
       }
-      // With push on, the Controller already sends these to this browser, so a local notification would duplicate them.
+      // Push follows run-based notices (jobs/notifications.go), including failed runs with status done.
       const sentByPush = thread.status === 'done' || thread.status === 'needs_answer';
       if (enabled && permission() === 'granted' && document.hidden && !(push === 'on' && sentByPush)) {
         // Some browsers allow notifications only from a service worker and throw here; the page must keep working.

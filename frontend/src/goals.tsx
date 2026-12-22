@@ -9,16 +9,16 @@ import { useNarrowScreen } from './phone-fold';
 import { phoneLayout } from './app-shell';
 import type { FormEvent } from 'react';
 import { RepositoryField } from './repository-field';
-import { requestStatus, StatusChip } from './status';
+import { requestStatus, statuses, StatusChip, type RequestFields } from './status';
 import { announce, useAnnounce } from './announcer';
 
 // GoalRef is the Goal a request belongs to, as a request detail shows it.
 export type GoalRef = { id: string; name: string };
 // todo counts the tickets no one has started; they are not in progress. An older server leaves it out.
-type Progress = { total: number; todo?: number; done: number; in_progress: number; needs_attention: number };
+type Progress = { total: number; todo?: number; review?: number; stopped?: number; done: number; in_progress: number; needs_attention: number };
 export type Goal = { id: string; project: string; name: string; description: string; closed: boolean; can_edit: boolean; created_by?: string; created_at: string; updated_at: string };
 export type GoalListItem = Goal & { progress: Progress };
-type GoalRequest = { id: string; title: string; status: string; outcome?: string; queued?: boolean; stopping?: boolean; completed_at?: string; mine: boolean; created_at: string; updated_at: string };
+type GoalRequest = RequestFields & { id: string; title: string; mine: boolean; created_at: string; updated_at: string };
 type GoalPullRequest = { thread_id: string; title: string; url: string; number: number };
 type GoalDetail = { goal: Goal; progress: Progress; requests: GoalRequest[]; pull_requests: GoalPullRequest[] };
 
@@ -45,12 +45,18 @@ export function goalIDFromHash(hash: string): string {
 function GoalProgress({ progress }: { progress: Progress }) {
   if (progress.total === 0) return <div className="goal-progress"><span className="muted">No requests yet</span></div>;
   const summary = `${progress.done} of ${progress.total} done`;
-  const attention = progress.needs_attention > 0 ? ` · ${progress.needs_attention} ${progress.needs_attention === 1 ? 'needs' : 'need'} attention` : '';
+  const counts = [
+    progress.todo && progress.todo + ' to do',
+    progress.in_progress + ' in progress',
+    progress.needs_attention && progress.needs_attention + (progress.needs_attention === 1 ? ' needs' : ' need') + ' attention',
+    progress.review && progress.review + ' ' + statuses.review.word.toLowerCase(),
+    progress.stopped && progress.stopped + ' ' + statuses.stopped.word.toLowerCase(),
+  ].filter(Boolean);
   return (
     <div className="goal-progress">
       <span>{summary}</span>
       <progress value={progress.done} max={progress.total} aria-label={summary}/>
-      <span className="muted">{`${progress.todo ? `${progress.todo} to do · ` : ''}${progress.in_progress} in progress${attention}`}</span>
+      <span className="muted">{counts.join(' · ')}</span>
     </div>
   );
 }

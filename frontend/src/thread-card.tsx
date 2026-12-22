@@ -3,7 +3,7 @@ import { useChangeRequest } from './change-request';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
 import { Icon, IconButton, IconLink, type IconName } from './icons';
 import { DueLine, dueWords } from './thread-due-date';
-import { requestStatus, StatusChip, type StatusKey } from './status';
+import { answerPending, requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip, useCardTakeBack } from './actions';
 import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
 import { faceInitials } from './face-initials';
@@ -18,7 +18,7 @@ export type Priority = 'urgent' | 'high' | 'medium' | 'low';
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
 // question is the one-line preview of what the agent asked, sent only to the submitter while the request waits.
 // task is a ticket's own text; agent is the assigned agent's name, or '' when none is.
-export type Thread = { id: string; title?: string; task?: string; status: string; outcome?: 'failed' | 'stopped'; failure_reason?: string; question?: string; agent?: string; assigned_agent?: string; stopping?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
+export type Thread = { id: string; title?: string; task?: string; state?: string; status: string; outcome?: 'failed' | 'stopped'; failure_reason?: string; question?: string; agent?: string; assigned_agent?: string; stopping?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
 
 // threadLabel is the card text: the owner-visible title, a ticket's task, or the day the request was made when neither is visible.
 export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'>) {
@@ -26,10 +26,8 @@ export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'
 }
 
 const passedCheck = 'passed';
-const checkWarned = (thread: Pick<Thread, 'status' | 'check'>) => thread.status === 'done' && !!thread.check && thread.check !== passedCheck;
-// checkMark is a finished request's check result as one small icon with its words as the accessible name. It is not a status.
-function checkMark(thread: Pick<Thread, 'status' | 'check' | 'check_count'>) {
-  if (thread.status !== 'done' || !thread.check) return null;
+function checkMark(thread: Thread, key: StatusKey) {
+  if ((key !== 'review' && key !== 'done') || !thread.check) return null;
   if (thread.check === passedCheck) {
     const count = thread.check_count;
     return { icon: 'checkCircle', tone: 'passed', words: !count ? 'Checks passed' : count === 1 ? '1 check passed' : `All ${count} checks passed` } as const;
@@ -38,8 +36,7 @@ function checkMark(thread: Pick<Thread, 'status' | 'check' | 'check_count'>) {
   if (thread.check === 'not_checked') return { icon: 'clock', tone: 'unchecked', words: 'Not checked' } as const;
   return null;
 }
-// canAskCheck matches the request page's check button: the owner's own open request whose finished work was not checked or did not pass.
-const canAskCheck = (thread: Thread) => checkWarned(thread) && thread.mine !== false && !thread.completed_at;
+const canAskCheck = (thread: Thread) => requestStatus(thread).key === 'review' && thread.mine !== false && !!thread.check && thread.check !== passedCheck;
 
 export type CardAction = 'answer' | 'followup' | 'stop' | 'due';
 export type SelectCard = (id: string, action?: CardAction) => void;
@@ -48,29 +45,24 @@ export type SelectCard = (id: string, action?: CardAction) => void;
 // Done and Stopped rows below them.
 export type BoardLane = 'failed' | 'todo' | 'attention' | 'finished' | 'work' | 'done' | 'stopped';
 
-// A failed request needs its owner until they close it; a teammate cannot act on it, so it sits in Done for them.
-// An unknown server code waits as Queued, so it sits with Working.
-export function threadLane(thread: Pick<Thread, 'status' | 'outcome' | 'completed_at' | 'mine'>): BoardLane {
-  if (thread.outcome === 'failed') return thread.completed_at || thread.mine === false ? 'done' : 'failed';
-  if (thread.outcome === 'stopped') return 'stopped';
-  switch (thread.status) {
-    case 'needs_answer':
-    case 'need_attention': return 'attention';
-    case 'done': return thread.completed_at ? 'done' : 'finished';
-    case 'todo': return thread.completed_at ? 'done' : 'todo';
-    default: return 'work';
-  }
+const lanes: Record<StatusKey, BoardLane> = {
+  todo: 'todo', needs_you: 'attention', review: 'finished', working: 'work', queued: 'work', failed: 'failed', stopped: 'stopped', done: 'done',
+};
+
+export function threadLane(thread: Thread): BoardLane {
+  const key = requestStatus(thread).key;
+  return key === 'failed' && thread.mine === false ? 'done' : lanes[key];
 }
 
 // cardReason is the one short line under a card that says why it is in its lane, from the list row alone: why a request
 // needs you, or why its run failed. The list carries the question only for the person who can answer it; without it the
 // question is named but not quoted. Only the owner sees a failure reason.
-export function cardReason(thread: Pick<Thread, 'status' | 'outcome' | 'completed_at' | 'mine' | 'failure_reason' | 'question' | 'waiting'>) {
+function cardReason(thread: Thread) {
   const teammate = thread.mine === false;
   switch (threadLane(thread)) {
     case 'failed': return teammate ? undefined : thread.failure_reason?.trim() || undefined;
     case 'attention':
-      if (thread.status === 'needs_answer') return teammate ? 'Waiting for an answer' : thread.question?.trim() || 'The agent asked you a question';
+      if (answerPending(thread)) return teammate ? 'Waiting for an answer' : thread.question?.trim() || 'The agent asked you a question';
       return 'Factory lost track of this run, so it did not finish';
     // The server says this only when no agent can take the queued work now.
     case 'work': return thread.waiting;
@@ -111,14 +103,15 @@ export function useCardTools(thread: Thread, { submitter, asking, sending, onSel
   const stopChip = !!useCardTakeBack(`thread:${thread.id}`);
   const teammate = thread.mine === false;
   if (teammate && !thread.owner_mine) return [];
-  const open = !teammate && !thread.completed_at && !thread.stopping;
-  const answer = thread.status === 'needs_answer';
-  const running = thread.status === 'in_progress' && !thread.outcome;
+  const { key } = requestStatus(thread);
+  const open = !teammate && key !== 'done' && !thread.stopping;
+  const answer = answerPending(thread);
+  const running = key === 'working' || key === 'queued';
   const pr = !teammate && thread.pull_request;
   const tools: (CardTool | false | undefined)[] = [
     pr && pr.url.startsWith('https://') && { icon: 'external', name: cr.label(pr.number), title: cr.open(pr.number), href: pr.url },
     open && answer && submitter && { icon: 'reply', name: 'Answer', run: () => onSelect(thread.id, 'answer') },
-    open && !answer && thread.status !== 'todo' && { icon: 'reply', name: 'Send back', run: () => onSelect(thread.id, 'followup') },
+    open && !answer && key !== 'todo' && { icon: 'reply', name: 'Send back', run: () => onSelect(thread.id, 'followup') },
     open && running && submitter && !stopChip && { icon: 'stop', name: 'Stop', run: () => onSelect(thread.id, 'stop') },
     onCheck && canAskCheck(thread) && { icon: 'checkCircle', name: asking === thread.id ? 'Asking…' : 'Ask Factory to check this', title: 'Ask Factory to check this', disabled: sending, run: () => { if (!sending) onCheck(thread.id); } },
     { icon: 'digest', name: 'Set due date', run: () => onSelect(thread.id, 'due') },
@@ -154,17 +147,16 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
   const updated = new Date(thread.updated_at);
   const ago = useClockWords(() => updatedAgo(updated));
   // The due line words itself from today's date, so the card draws again when those words change.
-  useClockWords(() => dueWords(thread.due_date, thread.status === 'done')?.text ?? '');
-  const lane = threadLane(thread);
-  // Only a running request is live or can be stopped; an unknown code shares the Working lane but waits as Queued.
-  const running = thread.status === 'in_progress' && !thread.outcome;
-  const live = running && !thread.queued && !thread.stopping;
-  const check = checkMark(thread);
   const status = requestStatus(thread);
-  const open = !teammate && !thread.completed_at && !thread.stopping;
-  const answer = thread.status === 'needs_answer';
+  useClockWords(() => dueWords(thread.due_date, status.key === 'done')?.text ?? '');
+  const lane = threadLane(thread);
+  const live = status.key === 'working';
+  const running = live || status.key === 'queued';
+  const check = checkMark(thread, status.key);
+  const open = !teammate && status.key !== 'done' && !thread.stopping;
+  const answer = answerPending(thread);
   // The submitter, the owner or an operator may pick the assignee of an open request; everyone else sees it.
-  const canAssign = !!assign && (!teammate || !!thread.owner_mine) && !thread.completed_at;
+  const canAssign = !!assign && (!teammate || !!thread.owner_mine) && status.key !== 'done';
   // A card shows the agent's tile when an agent is set, otherwise the person's initials. A run's agent shows while it
   // works or waits, even when the request names none.
   const runAgent = !thread.assigned_agent && agentLabel && (running || lane === 'finished' || answer) ? agentLabel : undefined;
@@ -247,9 +239,9 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       <CardPriority value={thread.priority}/>
       {project && <span className="ticket-project">{project}</span>}
       <CardLabels labels={thread.labels}/>
-      <DueLine due={thread.due_date} done={thread.status === 'done'} />
+      <DueLine due={thread.due_date} done={status.key === 'done'} />
       {/* After its toast ends, the latest owner or due date change on this card can still be undone here. */}
-      <UndoChip target={`thread:${thread.id}`}/>
+      <UndoChip target={`thread:${thread.id}`} allowStop={running}/>
       {/* The row never wraps: card-fit.ts leaves out whole items that do not fit. */}
       <time className="ticket-when" dateTime={thread.updated_at} title={`${ago}, ${updated.toLocaleString()}`}>{ago}</time>
     </div>

@@ -109,6 +109,9 @@ func (h *Handler) listThreads(w http.ResponseWriter, r *http.Request, caller res
 		writeJSON(w, http.StatusOK, dashboardThreadPage{Threads: h.projectDashboardThreadSummaries(page.Threads, caller.ID), SnapshotSequence: page.SnapshotSequence, NextSequence: page.NextSequence, HasMore: page.HasMore})
 		return
 	}
+	for i, summary := range page.Threads {
+		page.Threads[i].State = restjobs.DeriveThreadState(summary)
+	}
 	writeJSON(w, http.StatusOK, page)
 }
 

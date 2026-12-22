@@ -129,8 +129,11 @@ func TestDigestGroupsByStatusWithinWindow(t *testing.T) {
 	inWeek := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 	beforeWeek := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	completed := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	justBefore, nextMonday := window.start.Add(-time.Second), window.end
 	pullRequest := &restjobs.ProviderOutcome{URL: "https://github.com/acme/widget/pull/7", Number: 7, State: "open"}
 	summaries := []restjobs.ThreadSummary{
+		{ID: "completed-before", Status: restjobs.ThreadStatusDone, Submitter: "alice", Title: "Finished on Sunday", CreatedAt: beforeWeek, UpdatedAt: inWeek, CompletedAt: &justBefore},
+		{ID: "completed-after", Status: restjobs.ThreadStatusDone, Submitter: "alice", Title: "Finished next Monday", CreatedAt: inWeek, UpdatedAt: inWeek, CompletedAt: &nextMonday},
 		{ID: "done-by-completion", Status: restjobs.ThreadStatusDone, Submitter: "alice", Title: "Ship login", CreatedAt: beforeWeek, UpdatedAt: inWeek, CompletedAt: &completed},
 		{ID: "done-by-update", Status: restjobs.ThreadStatusDone, Submitter: "alice", Title: "Fix footer", CreatedAt: inWeek, UpdatedAt: inWeek},
 		{ID: "done-last-week", Status: restjobs.ThreadStatusDone, Submitter: "alice", Title: "Old", CreatedAt: beforeWeek, UpdatedAt: beforeWeek},
@@ -155,8 +158,11 @@ func TestDigestGroupsByStatusWithinWindow(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
-	if got := ids(digest.Finished); got != "done-by-completion,done-by-update" {
+	if got := ids(digest.Finished); got != "done-by-completion" {
 		t.Errorf("finished = %s", got)
+	}
+	if got := ids(digest.Review); got != "done-by-update,done-last-week" {
+		t.Errorf("review = %s", got)
 	}
 	if got := ids(digest.NeedsAttention); got != "attention,answer" {
 		t.Errorf("needs attention = %s", got)
@@ -167,7 +173,7 @@ func TestDigestGroupsByStatusWithinWindow(t *testing.T) {
 	if got := ids(digest.Waiting); got != "waiting" {
 		t.Errorf("waiting = %s", got)
 	}
-	if digest.Counts != (digestCounts{Finished: 2, NeedsAttention: 2, InProgress: 1, Waiting: 1}) {
+	if digest.Counts != (digestCounts{Finished: 1, Review: 2, NeedsAttention: 2, InProgress: 1, Waiting: 1}) {
 		t.Errorf("counts = %+v", digest.Counts)
 	}
 	first := digest.Finished[0]
@@ -186,7 +192,7 @@ func TestDigestExposesOwnerOnlyFieldsOnlyToOwner(t *testing.T) {
 	window := digestTestWindow(t)
 	inWeek := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 	summaries := []restjobs.ThreadSummary{
-		{ID: "alice-done", Status: restjobs.ThreadStatusDone, Submitter: "alice", Title: "Alice work", CreatedAt: inWeek, UpdatedAt: inWeek},
+		{ID: "alice-done", Status: restjobs.ThreadStatusDone, Submitter: "alice", Title: "Alice work", CompletedAt: &inWeek, CreatedAt: inWeek, UpdatedAt: inWeek},
 		{ID: "alice-queued", Status: restjobs.ThreadStatusInProgress, Submitter: "alice", Title: "Alice queued", CreatedAt: inWeek, UpdatedAt: inWeek, Queued: true},
 	}
 	jobs := map[string][]restjobs.Snapshot{
@@ -223,7 +229,7 @@ func TestDigestEmptyWeekHasEmptyLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{`"finished":[]`, `"needs_attention":[]`, `"in_progress":[]`, `"waiting":[]`} {
+	for _, key := range []string{`"finished":[]`, `"needs_attention":[]`, `"in_progress":[]`, `"waiting":[]`, `"review":[]`, `"stopped":[]`} {
 		if !strings.Contains(string(body), key) {
 			t.Errorf("empty week JSON lacks %s: %s", key, body)
 		}

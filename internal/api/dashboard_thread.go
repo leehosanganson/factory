@@ -14,6 +14,7 @@ import (
 // dashboardThreadResponse is the Thread projection for dashboard callers. Everyone who may open the Thread
 // sees its title. "Holders" below are its submitter and the person it is assigned to; see restjobs.HoldsThread.
 type dashboardThreadResponse struct {
+	State     restjobs.ThreadState  `json:"state"`
 	ID        string                `json:"id"`
 	Status    restjobs.ThreadStatus `json:"status"`
 	CreatedAt time.Time             `json:"created_at"`
@@ -231,6 +232,9 @@ type dashboardThreadAppendResponse struct {
 // Redacted cards show the outcome and known agent label. Holders also see the question; only the submitter sees
 // the agent ID and failure reason.
 func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.ThreadSummary, mine, holds bool) {
+	thread.Status = row.Status
+	thread.Queued = holds && thread.Queued
+	row.State = restjobs.DeriveThreadState(thread)
 	switch thread.LatestStatus {
 	case restjobs.StatusFailed:
 		row.Outcome = "failed"
@@ -246,6 +250,7 @@ func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.Thr
 		row.Agent = h.sharedAgentLabel(thread.LatestAgent)
 	}
 	if holds {
+		row.Stopping, row.Queued = thread.Stopping, thread.Queued
 		row.Question = thread.Question
 		if thread.Queued && !thread.Stopping {
 			statuses := h.agentStatuses()
@@ -283,7 +288,6 @@ func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSumma
 		if holds {
 			row.Mine = true
 			row.Project = thread.Repository
-			row.Stopping, row.Queued = thread.Stopping, thread.Queued
 			if thread.PullRequest != nil {
 				row.PullRequest = &ownerPullRequest{URL: thread.PullRequest.URL, Number: thread.PullRequest.Number}
 			}

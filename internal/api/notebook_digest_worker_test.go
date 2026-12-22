@@ -56,7 +56,7 @@ func TestDigestAsksTheNotebookWhichResultsWaitForReview(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &digest); err != nil {
 		t.Fatal(err)
 	}
-	for _, item := range digest.Finished {
+	for _, item := range digest.Review {
 		if item.ID != thread.Thread.ID {
 			continue
 		}
@@ -65,5 +65,5 @@ func TestDigestAsksTheNotebookWhichResultsWaitForReview(t *testing.T) {
 		}
 		return
 	}
-	t.Fatalf("digest finished = %+v, want the notebook hand-off", digest.Finished)
+	t.Fatalf("digest review = %+v, want the notebook hand-off", digest.Review)
 }

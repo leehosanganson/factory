@@ -4,7 +4,7 @@ import { IconButton, IconLink } from './icons';
 import { useChangeRequest, changeRequest, type PublishingProvider } from './change-request';
 import { TrustLine, type RunDetails } from './trust-line';
 import { AgentChip, updatedAgo, threadLabel, type CardAction, type Thread } from './thread-card';
-import { jobStatus, requestStatus, StatusChip, type Status } from './status';
+import { answerPending, jobStatus, requestStatus, StatusChip, type Status } from './status';
 import { ownerLabel } from './thread-owner';
 import { assignedAgentLabel, ThreadAssigneePicker, ThreadReviewerPicker, type ThreadAssign } from './assignee-picker';
 import { DueSummary, ThreadDueDateControl, type DueFields } from './thread-due-date';
@@ -195,12 +195,11 @@ function StartAgain({ busy, start }: { busy: boolean; start: () => Promise<boole
     </div>
   );
 }
-// A finished-by-agent note does not fit a request that did not finish, so it is left out there.
-const shownLimitations = (job: Job) =>
+const shownLimitations = (job: Job, done: boolean) =>
   (job.verification?.limitations ?? []).filter(
     (limitation) =>
       !(isNotebookJob(job) && limitation === notebookChecksSkippedLimitation) &&
-      !(job.status !== 'succeeded' && limitation === agentNotVerdictLimitation),
+      !(limitation === agentNotVerdictLimitation && (done || job.status !== 'succeeded' || job.pull_request?.review?.state === 'approved' || job.pull_request?.review?.state === 'merged')),
   );
 // The fixed follow-up sent by "Ask Factory to check this work". Plain words, so the owner can read what was asked.
 export const checkRequestTask =
@@ -674,25 +673,29 @@ function OwnerApprove({ approve }: { approve: () => Promise<ApproveOutcome> }) {
 }
 
 // The server supplies a safe, owner-only failure reason. Never derive one from a reply or diagnostics.
-export function outcomeSentence(thread: Thread, job: Job | undefined, provider?: PublishingProvider) {
-  if (job?.interrupted) return interruptedWords;
-  if (job?.status === 'failed' || thread.outcome === 'failed') {
+function outcomeSentence(thread: Thread, job: Job | undefined, provider?: PublishingProvider) {
+  const { key } = requestStatus(thread);
+  // Finishing a request does not hide how its last run ended.
+  const ended = key === 'done' && job?.status !== 'succeeded';
+  if (job?.interrupted && (key === 'needs_you' || ended)) return interruptedWords;
+  if (key === 'needs_you') {
+    return answerPending(thread) ? 'Waiting for your answer.' : 'This request needs attention.';
+  }
+  if (key === 'failed' || (ended && (job?.status === 'failed' || thread.outcome === 'failed'))) {
     const reason = thread.failure_reason?.trim();
     return reason ? reason + (/[.!?]$/.test(reason) ? '' : '.') : 'Factory could not finish this request.';
   }
-  if (job?.status === 'canceled' || thread.outcome === 'stopped') return null;
-  if (!thread.completed_at && (job?.awaiting_answer || thread.status === 'needs_answer')) return 'Waiting for your answer.';
-  if (job?.stopping) return 'Waiting for the agent to stop.';
-  if (job?.status === 'queued') return progressLine(job);
-  if (job?.status === 'running' || (!job && thread.status === 'in_progress')) return null;
+  if (key === 'stopped' && job?.stopping) return 'Waiting for the agent to stop.';
+  if (key === 'queued' && job) return progressLine(job);
+  if (key !== 'review' && key !== 'done') return null;
   if (job?.status === 'succeeded') {
     if (job.pull_request?.review) return <ReviewLine review={job.pull_request.review} />;
     if (job.pull_request) return changeRequest(provider).label(job.pull_request.number) + ' is open.';
     if (job.folder_result) return 'Changes saved in your projects folder.';
     if (job.download) return 'Ready to download as a zip.';
-    return 'Finished.';
+    if (key === 'done') return 'Finished.';
   }
-  return thread.status === 'done' ? 'Finished.' : 'This request needs attention.';
+  return null;
 }
 
 // Open only the form still offered after loading the request. Never activate a confirmation.
@@ -753,17 +756,14 @@ export function RequestReview(props: ReviewProps) {
   // The submitter, the owner or an operator may change the open request's owner and due date.
   const threadMetaEditable = !threadReadOnly || session.role === 'operator' || thread.owner_mine === true;
   // They pick the assignee of an open request in one place, beside its status; everyone else reads the owner below.
-  const canAssign = threadMetaEditable && !thread.completed_at;
+  const status = requestStatus(thread);
+  const canAssign = threadMetaEditable && status.key !== 'done';
   const latest = threadJobs.at(-1);
-  const failed = thread.outcome === 'failed' || latest?.status === 'failed';
-  const stopped = thread.outcome === 'stopped' || latest?.status === 'canceled';
-  // The latest run can be newer than the listed request, so its failure or stop wins.
-  const status = requestStatus({ ...thread, outcome: failed ? 'failed' : stopped ? 'stopped' : thread.outcome, stopping: thread.stopping || latest?.stopping });
   const agent = !threadReadOnly && (latest?.agent || threadAgentLabel(session.agents, thread, latest?.agent_name || thread.agent || latest?.requested_agent));
-  const working = latest?.status === 'running' && !latest.stopping && !latest.interrupted;
+  const working = status.key === 'working' && latest?.status === 'running' && !latest.stopping && !latest.interrupted;
   const showingAgent = canAssign && agent && agent === assignedAgentLabel(assign.agents, thread);
-  const answering = !threadReadOnly && !!latest?.awaiting_answer && !thread.completed_at && session.role === 'submitter';
-  const todo = thread.status === 'todo' && !threadJobs.length;
+  const answering = !threadReadOnly && answerPending(thread) && !!latest?.awaiting_answer && session.role === 'submitter';
+  const todo = !threadJobs.length && (status.key === 'todo' || status.key === 'done');
   const review = { ...props, threadRepository, answering };
   return (
     <div className="thread-result">
@@ -791,9 +791,9 @@ export function RequestReview(props: ReviewProps) {
           </span>
         )}
         {threadGoal && thread.due_date && ' · '}
-        {thread.due_date && <>Due date: <DueSummary due={thread.due_date} done={thread.status === 'done'} /></>}
+        {thread.due_date && <>Due date: <DueSummary due={thread.due_date} done={status.key === 'done'} /></>}
       </div>}
-      {threadReadOnly && thread.owner_mine === true && !thread.completed_at && latest?.status === 'succeeded' && latest.pull_request?.can_merge && (
+      {threadReadOnly && thread.owner_mine === true && status.key === 'review' && latest?.status === 'succeeded' && latest.pull_request?.can_merge && (
         <OwnerApprove key={latest.id} approve={props.approveThread} />
       )}
       {threadReadOnly ? <TeammateJobs jobs={threadJobs} status={status} /> : todo ? <TodoTicket review={props}/> : (
@@ -825,7 +825,7 @@ export function RequestReview(props: ReviewProps) {
         <ThreadDueDateControl
           threadID={thread.id}
           due={thread.due_date}
-          done={thread.status === 'done'}
+          done={status.key === 'done'}
           canChange={threadMetaEditable}
           csrf={session.csrf || ''}
           changed={(fields: DueFields) => applyDueDate(thread.id, fields)}
@@ -864,7 +864,7 @@ function TodoTicket({ review }: { review: ReviewProps }) {
     <article className="thread-job current-attempt todo-ticket">
       <section className="decision-block" aria-label="Ticket">
         {text ? <p className="specification-text ticket-task">{text}</p> : !thread.task && <p className="muted">No description.</p>}
-        {!thread.completed_at && <div className="decision-actions">
+        {requestStatus(thread).key === 'todo' && <div className="decision-actions">
           <button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>
         </div>}
       </section>
@@ -887,17 +887,19 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
     firstRequestID,
     completeThread,
   } = review;
-  const canClose = session.role === 'operator' && !thread.completed_at;
+  const { key } = requestStatus(thread);
+  const open = key !== 'done';
+  const canClose = session.role === 'operator' && open;
   const closeHelp = job?.pull_request
     ? 'Closes this request in Factory. It does not approve or merge the ' + (session.provider === 'gitlab' ? 'merge request.' : 'pull request.')
     : 'Closes this request in Factory.';
-  const threadStopping = threadJobs.some((row) => row.stopping);
-  const pendingAnswer = !!job?.awaiting_answer && !thread.completed_at;
+  const threadStopping = key === 'stopped' && threadJobs.some((row) => row.stopping);
+  const pendingAnswer = answerPending(thread);
   const stoppedHere = job && (isUnfinishedJob(job) || job.interrupted);
-  const canStartAgain = !!stoppedHere && !thread.completed_at && !pendingAnswer && !!threadRepository && !!job.specification?.task;
-  const step = job?.status === 'running' && !job.stopping && !job.interrupted && job.recorded_progress;
-  const firstQueued = thread.id === firstRequestID && job?.status === 'queued' && !job.stopping;
-  const approvable = job?.status === 'succeeded' && !thread.completed_at && !pendingAnswer && !!job.pull_request?.can_merge;
+  const canStartAgain = !!stoppedHere && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
+  const step = key === 'working' && job?.status === 'running' && !job.interrupted && job.recorded_progress;
+  const firstQueued = thread.id === firstRequestID && key === 'queued' && job?.status === 'queued';
+  const approvable = key === 'review' && job?.status === 'succeeded' && !!job.pull_request?.can_merge;
   const approval = useApprove(review.approveThread, job?.id);
   // Where Approve works here, "Waiting for your review on GitHub" is untrue, and a refusal says what to do instead.
   const approveHere = approvable && job?.pull_request?.review?.state === 'waiting';
@@ -917,7 +919,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       )}
       {job && (
         <>
-          {session.role === 'submitter' && (job.status === 'queued' || job.status === 'running') && !job.interrupted && (
+          {session.role === 'submitter' && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted && (
             <StopRequest
               key={job.id}
               job={job}
@@ -955,7 +957,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       </div>
       {approvable && approval.error}
       {outcome && <p className="outcome-sentence" data-message="note">{outcome}</p>}
-      {stoppedHere && <p className="check-next">{stoppedNextStep(!thread.completed_at, canStartAgain)}</p>}
+      {stoppedHere && <p className="check-next">{stoppedNextStep(open, canStartAgain)}</p>}
       {threadStopping && <p className="muted">You can send new instructions once the request has stopped.</p>}
     </section>
   );
@@ -986,7 +988,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
   const showNotebookReview = isNotebookJob(job) && job.status === 'succeeded' && !!job.changes?.length && !!job.specification;
   const askForCheck =
     !earlier &&
-    !thread.completed_at &&
+    requestStatus(thread).key === 'review' &&
     !!threadRepository &&
     job.status === 'succeeded' &&
     checkVerdict(job).tone === 'unchecked' &&
@@ -1015,7 +1017,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
             </Fragment>
           ))}
           <CheckCommands checks={job.verification.checks} />
-          {shownLimitations(job).map((limitation) => (
+          {shownLimitations(job, requestStatus(thread).key === 'done').map((limitation) => (
             <p className="muted" key={limitation}>
               {review.limitationWords[limitation] ?? limitation}
             </p>
@@ -1065,11 +1067,8 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
 function OwnerOptions(review: OwnerProps) {
   const { thread, threadJobs, session, repeatOnSchedule } = review;
   const job = threadJobs.at(-1);
-  const waiting =
-    !thread.completed_at &&
-    (thread.status === 'needs_answer' ||
-      !!job?.awaiting_answer ||
-      (job && !job.interrupted && (job.status === 'running' || job.status === 'queued')));
+  const { key } = requestStatus(thread);
+  const waiting = answerPending(thread) || key === 'working' || key === 'queued';
   const folderNames = session.folder_projects ?? [];
   return (
     <>

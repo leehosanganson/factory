@@ -88,13 +88,11 @@ func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, caller
 	holds := restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner)
 	row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}, threadBoardFields: summaryBoardFields(thread)}
 	row.Project = thread.Repository
-	h.setLatestJob(&row, thread, mine, holds)
 	h.setTicketFields(&row, thread.Task, thread.Agent, holds)
-	if holds {
-		row.Stopping, row.Queued = thread.Stopping, thread.Queued
-	} else {
+	if !holds {
 		row.Status = teammateStatus(thread.Status)
 	}
+	h.setLatestJob(&row, thread, mine, holds)
 	return teammateThreadRow{dashboardThreadResponse: row, Mine: holds}
 }
 
@@ -116,7 +114,7 @@ func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, 
 		},
 	}
 	row.Project = restjobs.ThreadRepository(snapshot)
-	row.Agent = h.sharedAgentLabel(summary.LatestAgent)
+	h.setLatestJob(&row.dashboardThreadResponse, summary, false, false)
 	h.setTicketFields(&row.dashboardThreadResponse, "", snapshot.Thread.Agent, false)
 	return teammateThreadDetailResponse{Thread: row, Jobs: jobs, ReadOnly: true}
 }

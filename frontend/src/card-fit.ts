@@ -1,3 +1,4 @@
+import { requestStatus } from './status';
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { updatedAgo, type Thread } from './thread-card';
 import { dueWords } from './thread-due-date';
@@ -12,7 +13,7 @@ const steps = (dueFirst: boolean) => [...(dueFirst ? ['time'] : []), 'weekday', 
 function droppedWords(dropped: string[], thread: Thread, project?: string) {
   const has = (step: string) => dropped.includes(step);
   const labels = thread.labels ?? [];
-  const due = dueWords(thread.due_date, thread.status === 'done');
+  const due = dueWords(thread.due_date, requestStatus(thread).key === 'done');
   return [
     has('project') && project && `Project: ${project}`,
     (has('labels') || has('label')) && labels.length > (has('labels') ? 0 : 1) && `Labels: ${labels.join(', ')}`,

@@ -19,7 +19,7 @@ export function dueDayWords(day: string) {
   return new Date(year, month - 1, date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
-// dueWords is the card text for a due date: "Overdue · Mon 15 Dec" on an open request past its day, "Due today" on the day, otherwise "Due Mon 15 Dec". A done request never reads as overdue.
+// dueWords is the card text for a due date: "Overdue · Mon 15 Dec" on a request past its day that no one has finished, "Due today" on the day, otherwise "Due Mon 15 Dec". A Done request never reads as overdue.
 export function dueWords(due: string | undefined, done: boolean, now: Date = new Date()): { text: string; overdue: boolean } | null {
   if (!due) return null;
   const today = localDay(now);
@@ -31,7 +31,7 @@ export function dueWords(due: string | undefined, done: boolean, now: Date = new
 // DueFilter is the board's due date filter: any request, overdue ones, ones due from today through the next 7 days, or ones with no due date.
 export type DueFilter = 'any' | 'overdue' | 'week' | 'none';
 
-// matchesDueFilter keeps a request for the board's due filter. Overdue uses the same rule as the card wording, so a finished request is never overdue.
+// matchesDueFilter keeps a request for the board's due filter. Overdue uses the same rule as the card wording, so a Done request is never overdue.
 export function matchesDueFilter(due: string | undefined, done: boolean, filter: DueFilter, now: Date = new Date()) {
   if (filter === 'any') return true;
   if (filter === 'none') return !due;
@@ -67,7 +67,7 @@ export function DueLine({ due, done }: { due?: string; done: boolean }) {
   return <span className={`ticket-meta ticket-due${words.overdue ? ' is-overdue' : ''}`}><DueParts text={words.text}/></span>;
 }
 
-// DueSummary is the request page's due line: the day, with an overdue warning on an open request past it.
+// DueSummary is the request page's due line: the day, with an overdue warning on a request past it that is not Done.
 export function DueSummary({ due, done }: { due?: string; done: boolean }) {
   if (!due) return <>None set</>;
   const words = dueWords(due, done);

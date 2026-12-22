@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"testing"
+	"time"
 )
 
 var threadIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -485,6 +486,46 @@ func TestConcurrentThreadAdmissionCreatesOneThreadAndJob(t *testing.T) {
 	}
 	if first.Thread.ID == "" || newCount != 1 || len(manager.jobs) != 1 {
 		t.Fatalf("first Thread=%q new admissions=%d retained Jobs=%d, want one pair and one new admission", first.Thread.ID, newCount, len(manager.jobs))
+	}
+}
+
+func TestDeriveThreadState(t *testing.T) {
+	completed := time.Now()
+	for _, tc := range []struct {
+		status       ThreadStatus
+		want, queued ThreadState
+	}{
+		{ThreadStatusNeedsAnswer, "needs_you", "needs_you"},
+		{ThreadStatusNeedAttention, "needs_you", "needs_you"},
+		{ThreadStatusTodo, "todo", "todo"},
+		{ThreadStatusDone, "review", "review"},
+		{ThreadStatusInProgress, "working", "queued"},
+		{"unknown", "queued", "queued"},
+	} {
+		t.Run(string(tc.status), func(t *testing.T) {
+			for _, queued := range []bool{false, true} {
+				want := tc.want
+				if queued {
+					want = tc.queued
+				}
+				for _, run := range []struct {
+					latest   Status
+					stopping bool
+					want     ThreadState
+				}{
+					{"", false, want}, {StatusCanceled, false, "stopped"}, {StatusRunning, true, "stopped"}, {StatusFailed, false, "failed"}, {StatusFailed, true, "failed"},
+				} {
+					s := ThreadSummary{Status: tc.status, Queued: queued, LatestStatus: run.latest, Stopping: run.stopping}
+					if got := DeriveThreadState(s); got != run.want {
+						t.Errorf("%+v: got %s, want %s", s, got, run.want)
+					}
+					s.CompletedAt = &completed
+					if got := DeriveThreadState(s); got != "done" {
+						t.Errorf("%+v: got %s, want done", s, got)
+					}
+				}
+			}
+		})
 	}
 }
 

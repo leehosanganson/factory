@@ -14,7 +14,7 @@ import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton, Tooltip, type IconName } from './icons';
 import { MenuButton, useLayer, useShortcut } from './layer';
 import { phoneLayout } from './app-shell';
-import { requestStatus, statuses, type StatusKey } from './status';
+import { answerPending, requestStatus, statuses, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
 import { boardLabels, comparePosition, comparePriority, movable, priorities, priorityName, sameLabel, savePlace, useTicketFields } from './ticket-fields';
 import { useBoardMove } from './board-move';
@@ -46,8 +46,8 @@ const matchesLabelFilter = (thread: Thread, filter: string) => filter === 'any'
   || (filter === 'none' ? !thread.labels?.length : !!thread.labels?.some((label) => sameLabel(label, filter.slice('is:'.length))));
 
 // A teammate never sees the owner's question, so skip those rows in the jump count.
-const answerPending = (thread: Thread) => thread.status === 'needs_answer' && thread.mine !== false;
-const attentionRank = (thread: Thread) => answerPending(thread) ? 0 : 1;
+const ownQuestion = (thread: Thread) => thread.mine !== false && answerPending(thread);
+const attentionRank = (thread: Thread) => ownQuestion(thread) ? 0 : 1;
 type Group = { id: BoardLane; word: string; icon: IconName; tone: string };
 // Todo comes first while it holds tickets no one has started. Then come Needs you, Ready to review and Working (with
 // drafts and queued requests). Failed requests sit above them as one full-width group; Done and Stopped are folding
@@ -282,7 +282,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
 
   const quickFocus = () => (document.querySelector<HTMLElement>('.quick-add input') ?? quickButton.current)?.focus();
 
-  const awaitingAnswer = threads.filter(answerPending);
+  const awaitingAnswer = threads.filter(ownQuestion);
   const noMatches = query.trim() !== '' && !threads.some((thread) => matchesThreadQuery(thread, query));
   useAnnounce(noMatches && 'No matching requests');
   useBoardNews(threads);
@@ -340,7 +340,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
       </div>
     </section>
   </details>;
-  const visible = threads.filter(thread => matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && matchesDueFilter(thread.due_date, thread.status === 'done', dueFilter)
+  const visible = threads.filter(thread => matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && matchesDueFilter(thread.due_date, requestStatus(thread).key === 'done', dueFilter)
     && matchesPriorityFilter(thread, priorityFilter) && matchesLabelFilter(thread, labelFilter));
   const showProject = new Set(threads.map(thread => thread.project).filter(Boolean)).size > 1;
   const firstAnswer = awaitingAnswer[0]?.id;

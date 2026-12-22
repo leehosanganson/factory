@@ -11,6 +11,7 @@ export type DueRow = {
   id: string;
   title: string;
   status: string;
+  completed_at?: string;
   mine: boolean;
   created_at: string;
   updated_at: string;
@@ -41,7 +42,7 @@ export function dayWords(day: string): string {
 export const overdueRow: DueRow = { ...stamp, id: 'due-overdue', title: 'Late work', status: 'need_attention', mine: true, due_date: dayFrom(-3) };
 export const todayRow: DueRow = { ...stamp, id: 'due-today', title: 'Today work', status: 'in_progress', mine: true, due_date: dayFrom(0) };
 export const futureRow: DueRow = { ...stamp, id: 'due-future', title: 'Planned work', status: 'in_progress', mine: true, due_date: dayFrom(7) };
-export const doneLateRow: DueRow = { ...stamp, id: 'due-done-late', title: 'Finished late work', status: 'done', mine: true, due_date: dayFrom(-3) };
+export const doneLateRow: DueRow = { ...stamp, id: 'due-done-late', title: 'Finished late work', status: 'done', completed_at: created, mine: true, due_date: dayFrom(-3) };
 export const undatedRow: DueRow = { ...stamp, id: 'due-none', title: 'Undated work', status: 'in_progress', mine: true };
 export const teammateDatedRow: DueRow = { ...stamp, id: 'due-teammate', title: 'Teammate work', status: 'in_progress', mine: false, owner: 'carol', owner_name: 'Carol Chen', owner_mine: false, due_date: dayFrom(2) };
 export const mineRows = [overdueRow, todayRow, futureRow, doneLateRow, undatedRow];

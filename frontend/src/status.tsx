@@ -17,20 +17,23 @@ export type Status = (typeof statuses)[StatusKey] & { key: StatusKey };
 export const statusEntry = (key: StatusKey): Status => ({ key, ...statuses[key] });
 
 // RequestFields are the request fields that decide its status. A goal row or a notification carries only some of them.
-export type RequestFields = { status: string; outcome?: string; queued?: boolean; stopping?: boolean; completed_at?: string };
+export type RequestFields = { state?: string; status: string; outcome?: string; queued?: boolean; stopping?: boolean; completed_at?: string };
 
-// requestStatus names a request's one status. A stop that is still being applied already reads as Stopped, a ticket no
-// one has started is Todo, and an unknown server code waits as Queued.
+// Older servers omit state. Keep this fallback in step with jobs.DeriveThreadState.
 export function requestStatus(request: RequestFields): Status {
+  if (request.state && Object.hasOwn(statuses, request.state)) return statusEntry(request.state as StatusKey);
+  if (request.completed_at) return statusEntry('done');
   if (request.outcome === 'failed') return statusEntry('failed');
   if (request.outcome === 'stopped' || request.stopping) return statusEntry('stopped');
   if (request.status === 'needs_answer' || request.status === 'need_attention') return statusEntry('needs_you');
-  if (request.completed_at) return statusEntry('done');
-  if (request.status === 'done') return statusEntry('review');
   if (request.status === 'todo') return statusEntry('todo');
+  if (request.status === 'done') return statusEntry('review');
   if (request.queued || request.status !== 'in_progress') return statusEntry('queued');
   return statusEntry('working');
 }
+
+// Only a question, not an interrupted run, can be answered.
+export const answerPending = (request: RequestFields) => requestStatus(request).key === 'needs_you' && request.status === 'needs_answer';
 
 // JobFields are the fields of one run (a Job) that decide its status.
 export type JobFields = { status: string; interrupted?: boolean; stopping?: boolean; awaiting_answer?: unknown; request_status?: string; request_closed?: boolean };

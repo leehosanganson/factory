@@ -72,6 +72,13 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
 
     test('picking an agent on a todo card starts it, moves it to Working, and Stop is on the card', async ({ page }) => {
       const state = await mockTickets(page, [todoRow('t-agent', 'Update the onboarding copy')]);
+      // Keep the list refresh pending so only the older assignment response (no state) can move the card.
+      let release = () => {};
+      const refresh = new Promise<void>(resolve => { release = resolve; });
+      await page.route('**/ui/api/v1/threads?limit=50', async route => {
+        if (state.agentPuts.length) await refresh;
+        await route.fulfill({ json: { threads: state.rows.map(row => ({ ...row, state: row.status === 'todo' ? 'todo' : 'working' })) } });
+      });
       await signIn(page, test.info());
       const ticket = card(page, 't-agent');
       await expect(lane(page, 'todo').locator('[data-thread-id="t-agent"]')).toBeVisible();
@@ -80,6 +87,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       // The banner names the ticket that started.
       await expect(toast(page).locator('[data-outcome]')).toHaveText('Codex started on “Update the onboarding copy”.');
       await expect(lane(page, 'work').locator('[data-thread-id="t-agent"]')).toBeVisible();
+      release();
       await expect(lane(page, 'todo').locator('.request-card')).toHaveCount(0);
       await expect(card(page, 't-agent').getByRole('button', { name: 'Assignee: Codex' })).toBeVisible();
       expect(state.agentPuts).toEqual([{ id: 't-agent', agent: 'codex', key: expect.any(String) }]);
@@ -95,7 +103,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
 
     test('Stop for work an assignment started stays in view, even when the card moves lanes', async ({ page }) => {
       const tasks = ['Update the onboarding copy', 'Plan the offsite', 'Water the plants', 'Fix the footer', 'Tidy the backlog', 'Write the release notes', 'Check the invoices', 'Book the venue'];
-      await mockTickets(page, tasks.map((task, index) => todoRow(`t-${index}`, task)));
+      const state = await mockTickets(page, tasks.map((task, index) => todoRow(`t-${index}`, task)));
       await signIn(page, test.info());
       const target = card(page, 't-6');
       await target.scrollIntoViewIfNeeded();
@@ -107,6 +115,9 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       // On a phone it also clears the bottom bar.
       const bar = page.getByRole('navigation', { name: 'Quick navigation' });
       if (await bar.count()) expect((await stop.boundingBox())!.y + (await stop.boundingBox())!.height).toBeLessThanOrEqual((await bar.boundingBox())!.y);
+      state.rows[6].status = 'done';
+      await expect(lane(page, 'finished').locator('[data-thread-id="t-6"]')).toBeVisible({ timeout: 12000 });
+      await expect(stop).toHaveCount(0);
     });
 
     test('the started banner ends when another request or the composer opens, and Stop stays on the card', async ({ page }) => {

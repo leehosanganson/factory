@@ -1,3 +1,4 @@
+import { requestStatus } from './status';
 import { useEffect, useRef, useState } from 'react';
 import { faceInitials } from './face-initials';
 import { AgentChip, updatedAgo, type Thread } from './thread-card';
@@ -67,7 +68,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   const attempt = useRef<{ text: string; key: string; steerJob?: string } | undefined>(undefined);
   const composer = useRef<HTMLFormElement>(null);
   const latest = threadJobs.at(-1);
-  const submitter = !threadReadOnly && thread.mine !== false && !thread.completed_at;
+  const submitter = !threadReadOnly && thread.mine !== false && requestStatus(thread).key !== 'done';
   const running = submitter && threadJobs.some(job => job.id === steerable && job.status === 'running') ? steerable : undefined;
   const canStart = submitter && !steerJob && !!latest && !threadJobs.some(job => ['running', 'queued'].includes(job.status));
   const hasAgent = !!(thread.agent || thread.assigned_agent || latest?.agent);

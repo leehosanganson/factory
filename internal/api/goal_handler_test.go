@@ -197,7 +197,7 @@ func TestGoalProgressAndPullRequestsAreTheSameForEveryViewer(t *testing.T) {
 			t.Fatalf("progress differs across viewers: %v", progress)
 		}
 	}
-	if want := `{"total":3,"todo":0,"done":1,"in_progress":2,"needs_attention":0}`; progress[0] != want {
+	if want := `{"total":3,"todo":0,"done":0,"in_progress":2,"needs_attention":0,"review":1,"stopped":0}`; progress[0] != want {
 		t.Fatalf("progress = %s, want %s", progress[0], want)
 	}
 
@@ -244,6 +244,8 @@ func TestGoalProgressCountsTodoTicketsSeparately(t *testing.T) {
 		Requests []struct {
 			ID     string `json:"id"`
 			Status string `json:"status"`
+			Title  string `json:"title"`
+			State  string `json:"state"`
 		} `json:"requests"`
 	}
 	read := func(token string) goalDetail {
@@ -260,24 +262,27 @@ func TestGoalProgressCountsTodoTicketsSeparately(t *testing.T) {
 	}
 	for _, token := range []string{namedPrincipalToken("alice"), namedPrincipalToken("bob")} {
 		detail := read(token)
-		if want := `{"total":2,"todo":1,"done":0,"in_progress":1,"needs_attention":0}`; string(detail.Progress) != want {
+		if want := `{"total":2,"todo":1,"done":0,"in_progress":1,"needs_attention":0,"review":0,"stopped":0}`; string(detail.Progress) != want {
 			t.Fatalf("progress = %s, want %s", detail.Progress, want)
 		}
 		statuses := map[string]string{}
 		for _, row := range detail.Requests {
 			statuses[row.ID] = row.Status
+			if row.ID == ticket.Thread.ID && (row.State != "todo" || (token == namedPrincipalToken("alice") && row.Title != "Plan the launch")) {
+				t.Errorf("todo row = %+v", row)
+			}
 		}
 		if statuses[ticket.Thread.ID] != "todo" || statuses[running.Thread.ID] != "in_progress" {
 			t.Fatalf("request statuses = %v, want the ticket todo and the running request in_progress", statuses)
 		}
 	}
 	list := principalRequest(handler, http.MethodGet, "/v1/goals", "", namedPrincipalToken("bob"))
-	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"progress":{"total":2,"todo":1,"done":0,"in_progress":1,"needs_attention":0}`) {
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"progress":{"total":2,"todo":1,"done":0,"in_progress":1,"needs_attention":0,"review":0,"stopped":0}`) {
 		t.Fatalf("goal list status=%d body=%s, want the todo count", list.Code, list.Body.String())
 	}
 
 	assignAgent(t, handler, ticket.Thread.ID, "automatic", namedPrincipalToken("alice"), "", http.StatusOK)
-	if want := `{"total":2,"todo":0,"done":0,"in_progress":2,"needs_attention":0}`; string(read(namedPrincipalToken("alice")).Progress) != want {
+	if want := `{"total":2,"todo":0,"done":0,"in_progress":2,"needs_attention":0,"review":0,"stopped":0}`; string(read(namedPrincipalToken("alice")).Progress) != want {
 		t.Fatalf("progress after assignment = %s, want %s", read(namedPrincipalToken("alice")).Progress, want)
 	}
 }

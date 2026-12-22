@@ -127,8 +127,11 @@ for (const [label, viewport] of viewports) {
       await expect(attention.locator('[data-thread-id="ask-thread"]').locator('xpath=..').locator('.ticket-state')).toHaveCount(0);
       await expect(attention.locator('.lane-heading')).toHaveAttribute('data-tone', 'warn');
       await expect(attention.getByRole('heading')).toHaveText('Needs you');
-      // In Working, only a card whose status differs from the lane's carries a chip.
-      await expect(page.locator('[data-lane="work"] .ticket-state', { hasText: 'Stopped' })).toHaveCSS('color', grey);
+      const stopped = page.locator('[data-lane="stopped"]');
+      await expect(stopped.locator('[data-thread-id="stopping-thread"]')).toBeVisible();
+      await expect(stopped.locator('.lane-heading')).toHaveAttribute('data-tone', 'neutral');
+      await expect(stopped.locator('.ticket-state')).toHaveCount(0);
+      await expect(page.locator('[data-lane="work"] .ticket-state')).toHaveText('Queued');
       await expect(page.locator('[data-lane="work"] .ticket-state', { hasText: 'Working' })).toHaveCount(0);
       await expect(page.locator('[data-lane="answer"]')).toHaveCount(0);
       const jump = page.getByRole('button', { name: '1 request needs you', exact: true });
