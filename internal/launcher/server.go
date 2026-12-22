@@ -79,11 +79,6 @@ func loadInstallation(home string) (installation, bool, error) {
 	if project := os.Getenv("FACTORY_PROJECT"); project != "" && project != s.Project {
 		return s, false, errors.New("FACTORY_PROJECT differs from this installation; unset it")
 	}
-	for key, saved := range map[string]string{"FACTORY_REGISTRY": s.Registry, "FACTORY_IMAGE_TAG": s.Tag} {
-		if value := os.Getenv(key); value != "" && value != saved {
-			return s, false, fmt.Errorf("%s differs from this installation, which uses %s; unset it", key, saved)
-		}
-	}
 	return s, true, nil
 }
 
@@ -124,6 +119,13 @@ func Server(ctx context.Context, action, version string, flags InstallFlags, out
 			return errors.New("no server here; run factory install first")
 		}
 		return s.manage(ctx, action, out)
+	}
+	if exists {
+		for key, saved := range map[string]string{"FACTORY_REGISTRY": s.Registry, "FACTORY_IMAGE_TAG": s.Tag} {
+			if value := os.Getenv(key); value != "" && value != saved {
+				return fmt.Errorf("%s differs from this installation, which uses %s; unset it", key, saved)
+			}
+		}
 	}
 	if flags.Public && (flags.Share == "" || flags.Share == "off") {
 		return errors.New("use --public with --share and a domain name")

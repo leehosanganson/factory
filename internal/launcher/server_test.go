@@ -341,6 +341,9 @@ func TestServerOwnerAndImages(t *testing.T) {
 		if err := Server(t.Context(), "install", "dev", InstallFlags{}, &s.out); err == nil || !strings.Contains(err.Error(), key+" differs") {
 			t.Fatalf("%s ignored: %v", key, err)
 		}
+		if err := Server(t.Context(), "stop", "dev", InstallFlags{}, &s.out); err != nil {
+			t.Fatalf("%s blocks stopping the server: %v", key, err)
+		}
 		t.Setenv(key, saved)
 	}
 	s.mark(t, "offline")
