@@ -1,4 +1,3 @@
-import { refuseBoardEvents } from './controls.js';
 import { visitPage } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Locator, Page } from '@playwright/test';
@@ -85,7 +84,6 @@ async function expectFieldsAtLeast16px(page: Page) {
 }
 
 test('form fields on a phone use text large enough that the browser does not zoom in', async ({ page }) => {
-  await refuseBoardEvents(page);
   const fixture = await runtime();
   await page.goto(fixture.url);
   await expectFieldsAtLeast16px(page);

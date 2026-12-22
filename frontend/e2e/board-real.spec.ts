@@ -3,6 +3,8 @@ import { expect, test } from './fixture.js';
 import { lane, signIn } from './tickets-mock.js';
 
 // The board against the real server and its SQLite store: no route is replaced, so the page and the API must agree.
+test.use({ liveBoard: true });
+
 const named = (page: Page, title: string) => page.locator('.request-card').filter({ has: page.locator('.ticket-open', { hasText: title }) });
 
 // elsewhere signs the same person in again in another browser and changes a ticket through the API alone.

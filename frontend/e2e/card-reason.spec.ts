@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixture.js';
 import { mockTickets, signIn, todoRow, card } from './tickets-mock.js';
 
 // A card in Needs you or Run failed says why in one short muted line under its meta row; no other card has that line.
