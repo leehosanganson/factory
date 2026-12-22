@@ -314,10 +314,10 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	status, err := c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, &claim)
 	if err != nil && liveSent && status == http.StatusBadRequest {
 		// An older Controller decodes claims strictly and rejects live_notes with a 400. Retry once
-		// without it; only a successful retry shows that this field was the one rejected.
+		// without it; only a successful retry shows that this field was the one rejected. liveSent stays
+		// set, so a reply_jobs retry below still carries it: that is how a Controller refusing both is told apart.
 		claim = remoteWorkerClaim{}
-		liveSent = false
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, false, &claim)
 		if err == nil {
 			c.liveNotesRejected.Store(true)
 		}

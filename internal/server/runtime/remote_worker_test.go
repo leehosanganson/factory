@@ -1365,3 +1365,53 @@ func TestRemoteWorkerOffersLiveNotesOnlyForResumableAgentsOutsideASandbox(t *tes
 		t.Fatal("a sandboxed Worker offers live notes")
 	}
 }
+
+// An older Controller that refuses both live_notes and reply_jobs is learned from the first claim, so
+// later claims send neither field and make no refused request.
+func TestRemoteWorkerClaimLearnsBothRefusalsFromOneClaim(t *testing.T) {
+	const secret = "0123456789abcdef0123456789abcdef"
+	const jobID = "00000000-0000-4000-8000-000000000001"
+	claimReply := `{"job":{"id":"` + jobID + `","request":{"repository":"widget","task":"test"}},"attempt":{"job_id":"` + jobID + `","generation":1,"owner_token":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","worker_id":"worker-a","boot_id":"boot-a"}}`
+	var sent []map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		sent = append(sent, payload)
+		w.Header().Set("Content-Type", "application/json")
+		// The older Controller knows neither field, so it rejects any claim that names one.
+		if _, ok := payload["live_notes"]; ok {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"code":"invalid_request","message":"Request body is invalid."}}`))
+			return
+		}
+		if _, ok := payload["reply_jobs"]; ok {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"code":"invalid_request","message":"Request body is invalid."}}`))
+			return
+		}
+		_, _ = w.Write([]byte(claimReply))
+	}))
+	defer server.Close()
+	config := restserver.RemoteWorkerConfig{ControllerBaseURL: server.URL, SharedSecretFile: "/run/worker-secret", WorkerID: "worker-a", Repositories: map[string]string{"widget": "/srv/widget"}, HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"profile": {Executable: "pi", Args: []string{"{system_prompt}", "{task}"}, Repositories: []string{"widget"}}}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "1m", HarnessOutputBytes: 1024}}
+	client, err := newRemoteWorkerClient(config, []byte(secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.bootID = "boot-a"
+	client.harnessRuns = map[string]*harnessAgentRun{"claude": {native: nativeHarness{adapter: "claude"}}}
+	if first, err := client.claim(context.Background(), "claim-first"); err != nil || first == nil || first.Job.ID != jobID {
+		t.Fatalf("claim against an older Controller = %+v, %v; want the job", first, err)
+	}
+	if client.liveNotesRejected.Load() != true || client.replyJobsRejected.Load() != true {
+		t.Fatalf("refusals learned = live %v, replies %v; want both from the first claim", client.liveNotesRejected.Load(), client.replyJobsRejected.Load())
+	}
+	sent = nil
+	if _, err := client.claim(context.Background(), "claim-second"); err != nil {
+		t.Fatalf("second claim: %v", err)
+	}
+	if len(sent) != 1 || sent[0]["live_notes"] != nil || sent[0]["reply_jobs"] != nil {
+		t.Fatalf("second claim requests = %#v, want one without live_notes or reply_jobs", sent)
+	}
+}
