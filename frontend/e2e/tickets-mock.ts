@@ -23,6 +23,8 @@ const at = '2026-12-19T09:00:00Z';
 export type Row = {
   id: string; title?: string; task?: string; status: string; agent?: string; assigned_agent?: string; owner?: string; owner_name?: string; owner_mine?: boolean;
   mine?: boolean; project?: string; job_ids?: string[]; created_at: string; updated_at: string; completed_at?: string;
+  outcome?: 'failed' | 'stopped'; failure_reason?: string; queued?: boolean; check?: string; check_count?: number; due_date?: string;
+  priority?: string; labels?: string[]; position?: number;
 };
 type Job = { id: string; status: string; created_at: string; updated_at: string; specification: { repository: string; task: string }; agent_name?: string; requested_agent?: string };
 
@@ -37,9 +39,11 @@ export type Ticketing = {
   ownerPuts: { id: string; owner: string }[];
   cancels: string[];
   completes: string[];
-  // refuse picks the answer to an agent or owner PUT: a status and error code to refuse it, 'abort' to fail it as a
+  // fieldPuts records each priority, labels and position PUT.
+  fieldPuts: { id: string; field: 'priority' | 'labels' | 'position'; body: Record<string, unknown> }[];
+  // refuse picks the answer to a PUT: a status and error code to refuse it, 'abort' to fail it as a
   // network error, or nothing to save it.
-  refuse?: (write: 'agent' | 'owner', value: string) => { status: number; code: string } | 'abort' | undefined;
+  refuse?: (write: 'agent' | 'owner' | 'priority' | 'labels' | 'position', value: string) => { status: number; code: string } | 'abort' | undefined;
 };
 
 async function refused(route: Route, answer: ReturnType<NonNullable<Ticketing['refuse']>>) {
@@ -55,7 +59,7 @@ const owned = (id: string) => {
 };
 
 export async function mockTickets(page: Page, rows: Row[]): Promise<Ticketing> {
-  const state: Ticketing = { rows, created: [], agentPuts: [], ownerPuts: [], cancels: [], completes: [] };
+  const state: Ticketing = { rows, created: [], agentPuts: [], ownerPuts: [], cancels: [], completes: [], fieldPuts: [] };
   const jobs = new Map<string, Job[]>();
   const find = (id: string) => state.rows.find((row) => row.id === id);
   const idOf = (route: Route) => decodeURIComponent(new URL(route.request().url()).pathname.split('/')[5]);
@@ -119,6 +123,23 @@ export async function mockTickets(page: Page, rows: Row[]): Promise<Ticketing> {
     Object.assign(find(id)!, owned(owner));
     return route.fulfill({ json: { id, ...owned(owner) } });
   });
+  for (const field of ['priority', 'labels', 'position'] as const) {
+    await page.route(`**/ui/api/v1/threads/*/${field}`, async (route) => {
+      const id = idOf(route);
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      state.fieldPuts.push({ id, field, body });
+      if (await refused(route, state.refuse?.(field, JSON.stringify(body)))) return;
+      const row = find(id)!;
+      if (field === 'priority') row.priority = (body.priority as string | null) ?? undefined;
+      if (field === 'labels') row.labels = (body.labels as string[]).length ? body.labels as string[] : undefined;
+      if (field === 'position') {
+        const high = find(body.above as string)?.position;
+        const low = find(body.below as string)?.position;
+        row.position = high === undefined ? low! + 1 : low === undefined ? high - 1 : (high + low) / 2;
+      }
+      return route.fulfill({ json: { id, [field]: row[field] } });
+    });
+  }
   await page.route('**/ui/api/v1/threads/*/complete', (route) => {
     const id = idOf(route);
     state.completes.push(id);
@@ -136,6 +157,27 @@ export async function mockTickets(page: Page, rows: Row[]): Promise<Ticketing> {
     return route.fulfill({ status: 202, json: { id: jobID, status: 'canceled' } });
   });
   return state;
+}
+
+// mockEvents serves GET /v1/threads/events. Each send answers the open connection with one ready and one threads event;
+// the browser then connects again, as it does after a dropped stream.
+export async function mockEvents(page: Page) {
+  let open: ((ids: string[]) => void) | undefined;
+  let connections = 0;
+  await page.route('**/ui/api/v1/threads/events', (route) => new Promise<void>((done) => {
+    connections++;
+    open = (ids) => {
+      open = undefined;
+      void route.fulfill({ contentType: 'text/event-stream', body: `retry: 50\n\nevent: ready\ndata: {}\n\nevent: threads\ndata: ${JSON.stringify({ ids })}\n\n` }).then(done, done);
+    };
+  }));
+  return {
+    connections: () => connections,
+    send: async (ids: string[]) => {
+      await expect.poll(() => !!open).toBe(true);
+      open!(ids);
+    },
+  };
 }
 
 async function runtime(info: TestInfo): Promise<Runtime> {

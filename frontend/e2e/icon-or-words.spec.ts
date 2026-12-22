@@ -18,9 +18,10 @@ const allowed = [
   { icon: '.rows-toggle > svg', reason: 'group heading: its status mark is the legend for the marks on cards, and its chevron says it opens' },
   { icon: '.settings-list a > svg:last-child', reason: 'chevron: says the row opens a section' },
   { icon: '[role="option"][aria-selected="true"] > svg:last-child', reason: 'tick: marks the chosen option' },
-  { icon: ':is(.ticket-face, .assignee-empty, .comment-avatar) > svg', reason: 'face: stands for a person or agent beside the name' },
+  { icon: ':is(.ticket-face, .comment-avatar) > svg', reason: 'face: stands for a person or agent beside the name' },
   { icon: '.mention-list [role="option"] > svg:first-child', reason: 'face: tells a person from an agent' },
-  { icon: '.status-chip > svg', reason: 'status mark: every request state has its own shape' },
+  { icon: '[role="menuitemradio"][aria-checked="true"] > svg:last-child', reason: 'tick: marks the chosen row' },
+  { icon: '[role="menu"][aria-label="Priority"] > .assignee-option > svg:first-child', reason: 'legend: the priority menu names the shapes that stand alone on cards' },
 ];
 
 // mixed lists the visible controls that show both an icon and words. Hidden tips, screen-reader words and bare numbers
@@ -64,7 +65,8 @@ const note = { file: 'plan.md', title: 'Menu planning', hash: createHash('sha256
 
 async function open(page: Page) {
   await mockTickets(page, [
-    todoRow('todo', 'Write the release notes', { owner: 'bob', owner_name: 'Bob Lee' }),
+    todoRow('todo', 'Write the release notes', { owner: 'bob', owner_name: 'Bob Lee', position: 9, priority: 'high', labels: ['Docs', 'Launch'] }),
+    todoRow('free', 'Plan the summer menu', { position: 8 }),
     todoRow('ask', 'Choose the retry limit', { status: 'needs_answer', agent: 'Codex', assigned_agent: 'codex' }),
     todoRow('work', 'Speed up the search index', { status: 'in_progress', project: 'billing-api', agent: 'Codex', assigned_agent: 'codex' }),
     { ...todoRow('ready', 'Fix the footer', { status: 'done', agent: 'Codex', assigned_agent: 'codex' }), pull_request: pullRequest } as ReturnType<typeof todoRow>,
@@ -111,6 +113,43 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
       await expect(page.locator('.request-peek')).toHaveCSS('translate', 'none');
       await expectIconOrWords(page, 'review sheet', 'Approve');
+    });
+
+    test('the card menu, the priority menu and the label picker', async ({ page }) => {
+      await open(page);
+      const button = page.locator('[data-thread-id="todo"]');
+      const more = page.locator('article', { has: button }).getByRole('button', { name: 'More', exact: true });
+      await button.focus();
+      await page.keyboard.press('Shift');
+      await more.press('Enter');
+      await expect(page.getByRole('menuitem', { name: 'Priority' })).toBeVisible();
+      await expectIconOrWords(page, 'card menu', 'Priority');
+      await page.getByRole('menuitem', { name: 'Priority' }).click();
+      const rows = page.getByRole('menu', { name: 'Priority' }).getByRole('menuitemradio');
+      // The one exception: each shape a card shows alone is named here.
+      await expect(rows).toHaveText(['No priority', 'Urgent', 'High', 'Medium', 'Low']);
+      for (const row of await rows.all()) await expect(row.locator('svg').first()).toBeVisible();
+      await expectIconOrWords(page, 'priority menu', 'High');
+      await page.keyboard.press('Escape');
+      await button.focus();
+      await page.keyboard.press('l');
+      await expect(page.getByRole('option', { name: 'Docs' })).toBeVisible();
+      await expectIconOrWords(page, 'label picker', 'Docs');
+    });
+
+    test('a ticket sheet and its assignee list', async ({ page }) => {
+      await open(page);
+      await page.locator('[data-thread-id="free"]').click();
+      const sheet = page.locator('.request-peek');
+      const assignee = sheet.getByRole('button', { name: 'Assignee: No one' });
+      await expect(assignee).toHaveText('No one');
+      await expect(sheet.locator('.request-context .status-chip')).toHaveText('Todo');
+      await expect(sheet.locator('.request-context .status-chip svg')).toHaveCount(0);
+      await expect(sheet).toHaveCSS('translate', 'none');
+      await expectIconOrWords(page, 'ticket sheet', 'Assignee: No one');
+      await assignee.click();
+      await expect(page.getByRole('menuitemradio', { name: 'No one' })).toBeVisible();
+      await expectIconOrWords(page, 'assignee list', 'No one');
     });
 
     test('a notebook with its page menu open', async ({ page }) => {

@@ -1,6 +1,7 @@
 import { Select } from './select';
-import { ThreadCard, threadLabel, threadLane, type BoardLane, type SelectCard, type Thread } from './thread-card';
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ThreadCard, threadLabel, threadLane, type BoardLane, type Priority, type SelectCard, type Thread } from './thread-card';
+import { flushSync } from 'react-dom';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FolderProjectsContext, RepositoryField, repositoryLabel } from './repository-field';
 import { AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
@@ -11,10 +12,16 @@ import type { Person } from './thread-owner';
 import { compareDue, matchesDueFilter, type DueFilter } from './thread-due-date';
 import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton, Tooltip, type IconName } from './icons';
-import { MenuButton, useLayer } from './layer';
+import { MenuButton, useLayer, useShortcut } from './layer';
 import { phoneLayout } from './app-shell';
 import { requestStatus, statuses, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
+import { boardLabels, comparePosition, comparePriority, movable, priorities, priorityName, sameLabel, savePlace, useTicketFields } from './ticket-fields';
+import { useBoardMove } from './board-move';
+import { CardMenu, type CardMenuView, type Move } from './card-menu';
+import { FailedTickets, QuickAdd } from './quick-add';
+import { discardQuickTicket, sendQuickTicket, setQuickTickets, useQuickTickets } from './quick-tickets';
+import { useLatestCallback } from './use-latest-callback';
 import { Page } from './page';
 
 export type ThreadRequest = { repository: string; task: string; agent?: string };
@@ -33,6 +40,10 @@ function matchesOwnerFilter(thread: Thread, filter: string) {
   if (filter === 'none') return !thread.owner;
   return thread.owner === filter.slice('id:'.length);
 }
+
+const matchesPriorityFilter = (thread: Thread, filter: string) => filter === 'any' || (filter === 'none' ? !thread.priority : thread.priority === filter);
+const matchesLabelFilter = (thread: Thread, filter: string) => filter === 'any'
+  || (filter === 'none' ? !thread.labels?.length : !!thread.labels?.some((label) => sameLabel(label, filter.slice('is:'.length))));
 
 // A teammate never sees the owner's question, so skip those rows in the jump count.
 const answerPending = (thread: Thread) => thread.status === 'needs_answer' && thread.mine !== false;
@@ -80,7 +91,7 @@ function useBoardNews(threads: Thread[]) {
   }, [threads]);
 }
 
-export function ThreadBoard({ count, subtitle, messages, intro, label, footer, children, threads, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onAskCheck, onRestart, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false, assign }: {
+export function ThreadBoard({ count, subtitle, messages, intro, label, footer, children, threads: loaded, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onQuickAdd, onAskCheck, onRestart, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false, assign }: {
   // count and subtitle sit beside and under the page title; messages are the page's own notices.
   count?: ReactNode;
   subtitle?: ReactNode;
@@ -100,6 +111,8 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   onQueue: (request: ThreadRequest, key: string, goalID?: string) => Promise<void>;
   // onAddTicket adds a ticket that no agent works on yet; it rejects with a message to show in the composer.
   onAddTicket: (ticket: TicketRequest, key: string, goalID?: string) => Promise<void>;
+  // onQuickAdd does the same for the title field in Todo, without a toast.
+  onQuickAdd: (ticket: TicketRequest, key: string) => Promise<void>;
   // onAskCheck sends the request page's check follow-up for a finished card; it rejects with a message to show on the card.
   onAskCheck?: (id: string) => Promise<void>;
   // onRestart sends a stopped card's latest task again (the request page's Start again); it rejects with a message to show on the card.
@@ -119,6 +132,13 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   assign?: ThreadAssign;
 }) {
   const folders = useContext(FolderProjectsContext);
+  // Changes still being saved show at once. While a card is dragged the board holds still: what others change waits
+  // until the drop.
+  const withFields = useTicketFields();
+  const [held, setHeld] = useState<Thread[] | null>(null);
+  const threads = useMemo(() => held ?? loaded.map(withFields), [held, loaded, withFields]);
+  // An older server keeps no order, priority or labels, so the board leaves those controls out.
+  const kanban = threads.some(movable);
   const [drafts, setDrafts] = useState<Draft[]>(loadDrafts);
   const [trayOpen, setTrayOpen] = useState(loadTrayOpen);
   useEffect(() => saveDrafts(drafts), [drafts]);
@@ -152,8 +172,15 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   }
   const [query, setQuery] = useState('');
   const [ownerFilter, setOwnerFilter] = useState('any');
-  // sortOrder 'newest' keeps the server's order, newest first; 'due' puts the soonest due date first.
-  const [sortOrder, setSortOrder] = useState<'newest' | 'due'>('newest');
+  // sortOrder 'newest' is the board's own order: by place, which starts newest first. An older server only has newest first.
+  const [sortOrder, setSortOrder] = useState<'newest' | 'due' | 'priority'>('newest');
+  const [priorityFilter, setPriorityFilter] = useState('any');
+  // labelFilter is any, none, or is:<label>.
+  const [labelFilter, setLabelFilter] = useState('any');
+  const [cardMenu, setCardMenu] = useState<{ id: string; view: CardMenuView } | null>(null);
+  const quick = useQuickTickets();
+  const quickButton = useRef<HTMLButtonElement>(null);
+  const wide = !useNarrowScreen('(width < 1200px)');
   const [dueFilter, setDueFilter] = useState<DueFilter>('any');
   const editReturn = useRef<string | null>(null);
   const moreButtons = useRef(new Map<string, HTMLElement>());
@@ -253,6 +280,8 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     }
   }
 
+  const quickFocus = () => (document.querySelector<HTMLElement>('.quick-add input') ?? quickButton.current)?.focus();
+
   const awaitingAnswer = threads.filter(answerPending);
   const noMatches = query.trim() !== '' && !threads.some((thread) => matchesThreadQuery(thread, query));
   useAnnounce(noMatches && 'No matching requests');
@@ -311,7 +340,8 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
       </div>
     </section>
   </details>;
-  const visible = threads.filter(thread => matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && matchesDueFilter(thread.due_date, thread.status === 'done', dueFilter));
+  const visible = threads.filter(thread => matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && matchesDueFilter(thread.due_date, thread.status === 'done', dueFilter)
+    && matchesPriorityFilter(thread, priorityFilter) && matchesLabelFilter(thread, labelFilter));
   const showProject = new Set(threads.map(thread => thread.project).filter(Boolean)).size > 1;
   const firstAnswer = awaitingAnswer[0]?.id;
   const [visibleAnswer, setVisibleAnswer] = useState<string>();
@@ -324,24 +354,124 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     const observer = new IntersectionObserver(([entry]) => setVisibleAnswer(entry.isIntersecting ? firstAnswer : undefined));
     observer.observe(button);
     return () => observer.disconnect();
-  }, [firstAnswer, threads, query, ownerFilter, dueFilter, sortOrder]);
+  }, [firstAnswer, threads, query, ownerFilter, dueFilter, priorityFilter, labelFilter, sortOrder]);
   const laneRows = (id: BoardLane) => visible.filter(thread => threadLane(thread) === id).sort((a, b) => {
-    const priority = id === 'attention' ? attentionRank(a) - attentionRank(b) : 0;
-    return priority || (sortOrder === 'due' ? compareDue(a.due_date, b.due_date) : 0);
+    const question = id === 'attention' ? attentionRank(a) - attentionRank(b) : 0;
+    const chosen = sortOrder === 'due' ? compareDue(a.due_date, b.due_date) : sortOrder === 'priority' ? comparePriority(a.priority, b.priority) : 0;
+    return question || chosen || (kanban ? comparePosition(a.position, b.position) : 0);
   });
+  const editable = (thread: Thread) => movable(thread) && !!assign && (thread.mine !== false || !!thread.owner_mine);
+  const rowOf = (id: string) => threads.find((thread) => thread.id === id);
+  const openButton = (id: string) => ticketButtons.current.get(id) ?? null;
+  // Questions stay at the top of Needs you, so a card there moves only among its own kind.
+  const spots = (id: string, group: BoardLane): [number, number] => {
+    const rows = laneRows(group);
+    const own = rows.find((row) => row.id === id);
+    if (!own || group !== 'attention') return [0, rows.length];
+    const kind = rows.filter((row) => attentionRank(row) === attentionRank(own));
+    return [rows.indexOf(kind[0]), rows.indexOf(kind[kind.length - 1]) + 1];
+  };
+  // place puts a card in the gap at index of its lane, where 0 is above the first card.
+  function place(id: string, group: BoardLane, index: number) {
+    const rows = laneRows(group);
+    const [first, last] = spots(id, group);
+    const at = rows.findIndex((row) => row.id === id);
+    if (at < 0 || !assign || index < first || index > last || index === at || index === at + 1) return false;
+    const rest = rows.filter((row) => row.id !== id);
+    const to = index > at ? index - 1 : index;
+    const from = { above: at > first ? rows[at - 1] : undefined, below: at < last - 1 ? rows[at + 1] : undefined };
+    void savePlace(rows[at], { above: to > first ? rest[to - 1] : undefined, below: to < last - 1 ? rest[to] : undefined }, from,
+      `Moved to ${to + 1} of ${rows.length} in ${statuses[laneStatus[group]].word}`, assign);
+    requestAnimationFrame(() => openButton(id)?.closest('article')?.scrollIntoView({ block: 'nearest' }));
+    return true;
+  }
+  function assignCard(id: string) {
+    const trigger = document.getElementById(`assignee-${id}`);
+    trigger?.focus();
+    trigger?.click();
+  }
+  function moveCard(id: string, move: Move) {
+    const thread = rowOf(id);
+    if (!thread) return;
+    if (move === 'working') return assignCard(id);
+    const group = threadLane(thread);
+    const [first, last] = spots(id, group);
+    const at = laneRows(group).findIndex((row) => row.id === id);
+    place(id, group, move === 'top' ? first : move === 'bottom' ? last : move === 'up' ? at - 1 : at + 2);
+  }
+  function movesFor(thread: Thread): Move[] {
+    const group = threadLane(thread);
+    const working: Move[] = group === 'todo' ? ['working'] : [];
+    if (sortOrder !== 'newest') return working;
+    const [first, last] = spots(thread.id, group);
+    const at = laneRows(group).findIndex((row) => row.id === thread.id);
+    return [...working, ...(at > first ? ['top', 'up'] as const : []), ...(at < last - 1 ? ['down', 'bottom'] as const : [])];
+  }
+  const { drag, handlers } = useBoardMove(kanban, {
+    blocked: (id) => {
+      const thread = rowOf(id);
+      if (!thread || !editable(thread)) return 'Only its owner can move this card.';
+      return sortOrder === 'newest' ? undefined : 'Sort by Manual to move cards.';
+    },
+    spots,
+    onStart: () => setHeld(threads),
+    onEnd: () => setHeld(null),
+    onReorder: place,
+    onAssign: assignCard,
+    onStep: (id, group, step) => {
+      const at = laneRows(group).findIndex((row) => row.id === id);
+      if (!place(id, group, step < 0 ? at - 1 : at + 2)) announce(step < 0 ? 'Already at the top' : 'Already at the bottom');
+    },
+    onMenu: (id) => { const thread = rowOf(id); if (thread && editable(thread)) setCardMenu({ id, view: 'menu' }); },
+  });
+  // P and L act on the card with focus, then the one under the pointer, then the open request.
+  function openMarks(view: 'priority' | 'labels') {
+    const card = document.activeElement?.closest('.request-card') ?? document.querySelector('.request-card:hover');
+    const id = card?.querySelector<HTMLElement>('.ticket-open')?.dataset.threadId;
+    const thread = id ? rowOf(id) : undefined;
+    if (thread && editable(thread)) setCardMenu({ id: thread.id, view });
+    else if (!card) document.querySelector<HTMLElement>(`.ticket-marks [data-mark="${view}"]`)?.click();
+  }
+  useShortcut('p', () => openMarks('priority'));
+  useShortcut('l', () => openMarks('labels'));
+  const menuThread = cardMenu ? rowOf(cardMenu.id) : undefined;
+  // A card draws again only when something it shows changed, so what it gets here stays the same between renders.
+  const selectCard = useLatestCallback(onSelect);
+  const checkCard = useLatestCallback((id: string) => { void cardFollowup(id, onAskCheck, setAsking); });
+  const restartCard = useLatestCallback((id: string) => { void cardFollowup(id, onRestart, setRestarting); });
+  const openMenu = useCallback((id: string) => setCardMenu({ id, view: 'menu' }), []);
+  const assigned = useLatestCallback((id: string, fields: Partial<Thread>) => assign?.changed(id, fields));
+  const canAssign = !!assign;
+  const assignPeople = assign?.people;
+  const assignAgents = assign?.agents;
+  const assignCSRF = assign?.csrf;
+  const cardAssign = useMemo<ThreadAssign | undefined>(() => canAssign ? { people: assignPeople ?? [], agents: assignAgents, csrf: assignCSRF ?? '', changed: assigned } : undefined, [canAssign, assignPeople, assignAgents, assignCSRF, assigned]);
   // Each lane or row group names its status, so its cards leave out that chip.
   const cards = (rows: Thread[], group: BoardLane) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
-    registerTicket={registerTicket} onSelect={onSelect} onCheck={onAskCheck && ((id) => void cardFollowup(id, onAskCheck, setAsking))} asking={asking}
-    onRestart={onRestart && ((id) => void cardFollowup(id, onRestart, setRestarting))} restarting={restarting} error={cardErrors[thread.id]}
-    showProject={showProject} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={assign} laneStatus={laneStatus[group]}/>);
+    registerTicket={registerTicket} onSelect={selectCard} onCheck={onAskCheck && checkCard} asking={asking}
+    onRestart={onRestart && restartCard} restarting={restarting} error={cardErrors[thread.id]}
+    showProject={showProject} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={cardAssign} laneStatus={laneStatus[group]}
+    onMenu={openMenu} menuTools={!phone && group !== 'done' && group !== 'stopped'} canMark={editable(thread)} menuOpen={menuThread?.id === thread.id}
+    moving={drag?.id === thread.id} shift={drag?.shifts?.[thread.id]}/>);
+  const canAdd = !!repositories?.length;
   const heading = ({ id, word, icon, tone }: Group, count: number) => <div className="lane-heading" data-tone={tone}>
     <Icon name={icon}/><h2 id={`lane-${id}`}>{word}</h2><span className="lane-count">{count}</span>
+    {id === 'todo' && canAdd && <IconButton ref={quickButton} icon="plus" label="Add to Todo" className="lane-add" aria-expanded={quick.open} onClick={() => {
+      // The field takes focus when the person opens it, not when they come back to a board where it was open.
+      flushSync(() => setQuickTickets({ open: !quick.open }));
+      if (!quick.open) quickFocus();
+    }}/>}
   </div>;
   const lane = (group: Group) => {
     const rows = laneRows(group.id);
     const work = group.id === 'work';
-    return <section className="ticket-lane" data-lane={group.id} key={group.id} aria-labelledby={`lane-${group.id}`}>
+    return <section className="ticket-lane" data-lane={group.id} data-drop={drag?.from === 'todo' && drag.over === 'work' && work ? 'assign' : undefined} key={group.id} aria-labelledby={`lane-${group.id}`}>
       {heading(group, rows.length)}
+      {group.id === 'todo' && quick.open && repositories && <QuickAdd repositories={repositories} repository={[quick.repository, rows.find((row) => row.project)?.project, repositories[0]].find((name) => name && repositories.includes(name))!}
+        onRepository={(repository) => setQuickTickets({ repository })} text={quick.text} onText={(text) => setQuickTickets({ text })} onAdd={(ticket) => void sendQuickTicket(ticket, onQuickAdd)}
+        onClose={() => { setQuickTickets({ open: false }); quickButton.current?.focus(); }}/>}
+      {group.id === 'todo' && <FailedTickets tickets={quick.failed} onRetry={(ticket) => { quickFocus(); void sendQuickTicket(ticket, onQuickAdd); }}
+        onDiscard={(key) => { quickFocus(); discardQuickTicket(key); }}/>}
       {work && draftsTray}
       {work && draftsTray && (!rows.length || dragging) && <div role="region" aria-label="Working drop zone" className={`work-drop${dragging ? ' is-ready' : ''}${overWork ? ' is-over' : ''}`}
         onDragOver={(event) => {
@@ -383,8 +513,10 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   const clear = !needsYou;
   // Work that waits for an unavailable agent is not all clear, although no lane needs the person.
   const waiting = threads.filter(thread => thread.waiting).length;
-  const shownLanes = [...(laneRows('todo').length ? [todoGroup] : []), ...boardLanes.filter(group => !clear || group.id !== 'attention')];
-  const clearFilters = () => { setOwnerFilter('any'); setDueFilter('any'); setQuery(''); };
+  // An empty Todo shows where a fourth lane fits, so its add button is there; elsewhere it would only take room.
+  const showTodo = laneRows('todo').length > 0 || quick.open || quick.failed.length > 0 || (canAdd && wide && !selectedID);
+  const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => !clear || group.id !== 'attention')];
+  const clearFilters = () => { setOwnerFilter('any'); setDueFilter('any'); setPriorityFilter('any'); setLabelFilter('any'); setQuery(''); };
   const board = <>
     {failedRows.length > 0 && <section className="ticket-lane ticket-failed" data-lane="failed" aria-labelledby="lane-failed">
       {heading(failedGroup, failedRows.length)}
@@ -399,9 +531,14 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     <div className="ticket-lanes" data-count={shownLanes.length}>{shownLanes.map(lane)}</div>
     {rowGroups.map(rowGroup)}
   </>;
+  // A label being filtered on stays in the list after its last ticket drops it.
+  const labelNames = boardLabels(threads);
+  if (labelFilter.startsWith('is:') && !labelNames.some((name) => sameLabel(name, labelFilter.slice('is:'.length)))) labelNames.push(labelFilter.slice('is:'.length));
   const activeFilters = [
     ownerFilter === 'me' ? 'Owner: Me' : ownerFilter === 'none' ? 'No owner' : ownerFilter !== 'any' && `Owner: ${people.find(person => `id:${person.id}` === ownerFilter)?.name || ownerFilter.slice('id:'.length)}`,
     dueFilter !== 'any' && dueWords[dueFilter],
+    priorityFilter === 'none' ? 'No priority' : priorityFilter !== 'any' && `${priorityName(priorityFilter as Priority)} priority`,
+    labelFilter === 'none' ? 'No labels' : labelFilter !== 'any' && `Label: ${labelFilter.slice('is:'.length)}`,
     query.trim() && `“${query.trim()}”`,
   ].filter(Boolean);
   const filterWords = activeFilters.join(' · ');
@@ -441,7 +578,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
 
   return <Page id="requests" title="Requests" label={label} count={count} subtitle={subtitle} tools={tools} messages={<>
     {messages}
-    {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <p className="muted board-owner-note" data-message="note">Filters only the requests loaded so far.</p>}
+    {(ownerFilter !== 'any' || dueFilter !== 'any' || priorityFilter !== 'any' || labelFilter !== 'any') && morePages && <p className="muted board-owner-note" data-message="note">Filters only the requests loaded so far.</p>}
     {noMatches && <p data-message="note">No matching requests in the loaded history. <IconButton icon="close" label="Clear search" onClick={() => setQuery('')} /></p>}
   </>}>
     {intro}
@@ -449,16 +586,23 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
       <div className="board-filter-fields">
         <span className="board-owner"><label htmlFor="board-owner-filter">Owner</label><Select listboxLabel="Owner" id="board-owner-filter" value={ownerFilter} onChange={(event) => setOwnerFilter(event.currentTarget.value)}><option value="any">Anyone</option><option value="me">Me</option><option value="none">No owner</option>{people.map((person) => <option key={person.id} value={`id:${person.id}`}>{person.name || person.id}</option>)}</Select></span>
         <span className="board-owner"><label htmlFor="board-due-filter">Due</label><Select listboxLabel="Due" id="board-due-filter" value={dueFilter} onChange={(event) => setDueFilter(event.currentTarget.value as DueFilter)}><option value="any">Any due date</option><option value="overdue">{dueWords.overdue}</option><option value="week">{dueWords.week}</option><option value="none">{dueWords.none}</option></Select></span>
-        <span className="board-owner"><label htmlFor="board-sort">Sort</label><Select listboxLabel="Sort" id="board-sort" value={sortOrder} onChange={(event) => setSortOrder(event.currentTarget.value as 'newest' | 'due')}><option value="newest">Newest first</option><option value="due">Due date, soonest first</option></Select></span>
+        {kanban && <>
+          <span className="board-owner"><label htmlFor="board-priority-filter">Priority</label><Select listboxLabel="Priority" id="board-priority-filter" value={priorityFilter} onChange={(event) => setPriorityFilter(event.currentTarget.value)}><option value="any">Any priority</option>{priorities.map(({ value, name }) => <option key={value} value={value}>{name}</option>)}<option value="none">No priority</option></Select></span>
+          {(labelNames.length > 0 || labelFilter !== 'any') && <span className="board-owner"><label htmlFor="board-label-filter">Label</label><Select listboxLabel="Label" id="board-label-filter" value={labelFilter} onChange={(event) => setLabelFilter(event.currentTarget.value)}><option value="any">Any label</option><option value="none">No labels</option>{labelNames.map((name) => <option key={name} value={`is:${name}`}>{name}</option>)}</Select></span>}
+        </>}
+        <span className="board-owner"><label htmlFor="board-sort">Sort</label><Select listboxLabel="Sort" id="board-sort" value={sortOrder} onChange={(event) => setSortOrder(event.currentTarget.value as 'newest' | 'due' | 'priority')}><option value="newest">{kanban ? 'Manual' : 'Newest first'}</option><option value="due">Due date, soonest first</option>{kanban && <option value="priority">Priority, highest first</option>}</Select></span>
         <label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label>
       </div>
     </section>
     {draftsTray && queueBlocked && queueSetup}
     <div id="threads-title" className="owner-board">
-      <div className="ticket-board">
+      <div className="ticket-board" {...handlers}>
         {listError}
-        {threads.length || draftsTray ? board : emptyState}
+        {threads.length || draftsTray || quick.failed.length ? board : emptyState}
       </div>
+      {cardMenu && menuThread && <CardMenu thread={menuThread} canMark={editable(menuThread)}
+        tools={{ submitter: !!onScope, asking, sending: asking !== null || restarting !== null, onSelect, onCheck: onAskCheck && checkCard }} view={cardMenu.view} onView={(view) => setCardMenu({ id: menuThread.id, view })} moves={editable(menuThread) ? movesFor(menuThread) : []}
+        onMove={(move) => moveCard(menuThread.id, move)} assign={assign} returnFocus={() => openButton(cardMenu.id)} onClose={() => setCardMenu(null)}/>}
       {footer}
     </div>
     {children}

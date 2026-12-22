@@ -41,6 +41,18 @@ async function mockBoard(page: Page, rows: () => object[]) {
 }
 
 const card = (page: Page, id: string) => page.locator('article.ticket').filter({ has: page.locator(`[data-thread-id="${id}"]`) });
+// openTools opens a card's More menu, which holds the check follow-up on a computer.
+async function openTools(page: Page, id: string) {
+  await card(page, id).hover();
+  await card(page, id).getByRole('button', { name: 'More', exact: true }).click();
+  await expect(page.getByRole('menu', { name: 'Card' })).toBeVisible();
+}
+const check = (page: Page) => page.getByRole('menuitem', { name: cardButton, exact: true });
+async function noCheck(page: Page, id: string) {
+  await openTools(page, id);
+  await expect(check(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+}
 const lane = (page: Page, id: string) => page.locator(`.ticket-lane[data-lane="${id}"]`);
 
 test('the card sends the check follow-up without opening the request, then moves to Work', async ({ page }, testInfo) => {
@@ -63,7 +75,7 @@ test('the card sends the check follow-up without opening the request, then moves
   await expect(lane(page, 'finished').locator(`[data-thread-id="${ownID}"]`)).toBeVisible();
   await expect(ownCard.locator('.ticket-state')).toHaveCount(0);
   await expect(ownCard.getByRole('img', { name: 'Not checked', exact: true })).toBeVisible();
-  await expect(card(page, passedID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
+  await noCheck(page, passedID);
 
   const peek = page.getByRole('dialog', { name: 'Request review' });
   await ownCard.locator('[data-thread-id]').click();
@@ -71,15 +83,15 @@ test('the card sends the check follow-up without opening the request, then moves
   await peek.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(peek).toHaveCount(0);
 
-  const button = ownCard.getByRole('button', { name: cardButton, exact: true });
-  await button.click();
+  await openTools(page, ownID);
+  await check(page).click();
   await expect(ownCard.getByRole('button', { name: 'Asking…', exact: true })).toBeDisabled();
   await expect(ownCard.locator(`[data-thread-id="${ownID}"]`)).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0);
   release();
 
   await expect(lane(page, 'work').locator(`[data-thread-id="${ownID}"]`)).toBeVisible();
-  await expect(card(page, ownID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
+  await noCheck(page, ownID);
   expect(posts).toBe(1);
   expect(postedBody).toEqual({ repository: 'fixture', task: checkRequestTask });
   await expect(page.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0);
@@ -93,11 +105,11 @@ test('a card whose check failed offers the same follow-up and shows a plain erro
   const failedCard = card(page, failedID);
   await expect(failedCard.locator('.ticket-state')).toHaveCount(0);
   await expect(failedCard.getByRole('img', { name: 'A check failed', exact: true })).toBeVisible();
-  await failedCard.hover();
-  const button = failedCard.getByRole('button', { name: cardButton, exact: true });
-  await button.click();
+  await openTools(page, failedID);
+  await check(page).click();
   await expect(failedCard.locator('[data-message="error"]')).toHaveText('Factory is starting up or busy. Nothing was sent. Try again.');
-  await expect(button).toBeEnabled();
+  await openTools(page, failedID);
+  await expect(check(page)).toBeEnabled();
   await expect(lane(page, 'finished').locator(`[data-thread-id="${failedID}"]`)).toBeVisible();
 });
 
@@ -115,9 +127,9 @@ test('a teammate card that was not checked has no check button', async ({ page }
   await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Requests on this project', exact: true })).toBeVisible();
   await expect(card(page, teammateID).getByRole('img', { name: 'Not checked', exact: true })).toBeVisible();
-  await expect(card(page, teammateID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
-  await card(page, ownID).hover();
-  await expect(card(page, ownID).getByRole('button', { name: cardButton, exact: true })).toBeVisible();
+  await expect(card(page, teammateID).locator('.card-tools')).toHaveCount(0);
+  await openTools(page, ownID);
+  await expect(check(page)).toBeVisible();
 });
 
 test('a finished card whose checks all passed says how many passed in the calm tone, with no check button', async ({ page }, testInfo) => {
@@ -128,14 +140,14 @@ test('a finished card whose checks all passed says how many passed in the calm t
   await expect(card(page, passedID).locator('.ticket-state')).toHaveCount(0);
   const passedCheck = card(page, passedID).getByRole('img', { name: 'All 2 checks passed', exact: true });
   await expect(passedCheck).toHaveAttribute('data-check', 'passed');
-  await expect(card(page, passedID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
+  await noCheck(page, passedID);
   await expect(card(page, passedOne.id).getByRole('img', { name: '1 check passed', exact: true })).toBeVisible();
-  await expect(card(page, passedOne.id).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
+  await noCheck(page, passedOne.id);
   await expect(card(page, plain.id).locator('.ticket-state')).toHaveCount(0);
   await expect(card(page, plain.id).locator('.ticket-check')).toHaveCount(0);
   await expect(card(page, ownID).getByRole('img', { name: 'Not checked', exact: true })).toHaveAttribute('data-check', 'unchecked');
-  await card(page, ownID).hover();
-  await expect(card(page, ownID).getByRole('button', { name: cardButton, exact: true })).toBeVisible();
+  await openTools(page, ownID);
+  await expect(check(page)).toBeVisible();
 
   await page.setViewportSize({ width: 360, height: 740 });
   await expect(passedCheck).toBeVisible();

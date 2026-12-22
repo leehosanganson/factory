@@ -94,7 +94,7 @@ test('phone menu restores focus, dismisses on backdrop taps and navigates withou
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   await menu.click();
   await expect(drawer.getByRole('link', { name: 'Factory home' })).toBeFocused();
-  await expect(page.getByRole('button', { name: 'More', exact: true, includeHidden: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('button[aria-controls="page-menu"]')).toHaveAttribute('aria-expanded', 'true');
   const account = drawer.getByRole('button', { name: 'Your account' });
   await account.click();
   await expect(drawer.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();

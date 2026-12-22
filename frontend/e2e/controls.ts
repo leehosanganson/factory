@@ -5,6 +5,12 @@ export async function openAccount(page: Page) {
   if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
 }
 
+// refuseBoardEvents closes the board's event stream, so the board keeps its 5-second timed refresh. The real stream
+// knows nothing about the lists a spec makes up, and an open stream never lets the network go idle.
+export async function refuseBoardEvents(page: Page) {
+  await page.route('**/ui/api/v1/threads/events', (route) => route.fulfill({ status: 404 }));
+}
+
 export async function chooseProject(page: Page, project: string) {
   await page.getByRole('button', { name: 'Project', exact: true }).click();
   await page.getByRole('option', { name: project, exact: true }).click();
