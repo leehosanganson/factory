@@ -158,7 +158,7 @@ func (h *Handler) assignThreadOwner(w http.ResponseWriter, r *http.Request, thre
 	}
 	owner := *input.Owner
 	if owner != "" && !h.assignableOwner(owner) {
-		writeError(w, http.StatusBadRequest, "invalid_owner", "Owner must be an enabled submitter or operator on this server, or empty to clear the owner.")
+		writeError(w, http.StatusBadRequest, "invalid_owner", "Owner must be an enabled teammate or admin on this server, or empty to clear the owner.")
 		return
 	}
 	snapshot, err := threadStore.AssignThreadOwnerAs(threadID, caller.ID, caller.Role == "operator", owner)

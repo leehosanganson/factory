@@ -54,14 +54,14 @@ test('an operator finishes AI model setup under the draft, then sends it with th
   await expect(page.locator('.draft-task', { hasText: 'Tidy the footer links' })).toHaveCount(0);
 });
 
-test('a submitter reads that the operator must finish setup, with no settings form', async ({ page }) => {
+test('a submitter reads that the admin must finish setup, with no settings form', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   await mockAISetup(page);
   await signIn(page, submitterToken, url);
   await addDraft(page, 'Check the contact page');
 
   await expect(draft(page, 'Check the contact page').getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
-  await expect(page.getByText('Your operator needs to finish AI model setup before requests can be sent. Your drafts stay as they are until then.')).toBeVisible();
+  await expect(page.getByText('The admin needs to finish AI model setup before requests can be sent. Your drafts stay as they are until then.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Finish AI model setup here', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('AI service name', { exact: true })).toHaveCount(0);
 });
@@ -77,7 +77,7 @@ test('a submitter whose draft was blocked can send it once the operator finishes
   setup.makeReady();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(send).toBeEnabled({ timeout: 15000 });
-  await expect(page.getByText('Your operator needs to finish AI model setup before requests can be sent.')).toHaveCount(0);
+  await expect(page.getByText('The admin needs to finish AI model setup before requests can be sent.')).toHaveCount(0);
   await expect(page.locator('.draft-task', { hasText: 'Confirm the opening hours' })).toBeVisible();
 });
 

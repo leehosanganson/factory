@@ -42,6 +42,13 @@ export function CommentField({ value, change, choices, answering, pending }: Pro
     input.current.setSelectionRange(placeCaret.current, placeCaret.current);
     placeCaret.current = undefined;
   }, [value]);
+  // The box is as tall as its text, up to its greatest height in the style sheet.
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    field.style.height = 'auto';
+    field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+  }, [value]);
   const [index, setIndex] = useState(0);
   const token = caret === undefined ? null : value.slice(0, caret).match(/(?<![^\s([{"'])@([^@\n]*)$/u);
   const query = token?.[1].toLowerCase();
@@ -67,7 +74,7 @@ export function CommentField({ value, change, choices, answering, pending }: Pro
 
   return <>
     <textarea id="thread-comment" ref={input} placeholder={answering ? 'Answer the question' : 'Add a comment'}
-      rows={2} data-kept required value={value} readOnly={pending} aria-autocomplete="list"
+      rows={1} data-kept required value={value} readOnly={pending} aria-autocomplete="list"
       aria-controls={open ? id : undefined} aria-activedescendant={open ? `${id}-${active}` : undefined}
       onBlur={close} onClick={close} onChange={event => {
         change(event.currentTarget.value);

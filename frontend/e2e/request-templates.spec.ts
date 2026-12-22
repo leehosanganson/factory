@@ -180,7 +180,7 @@ test('saved requests can be renamed, edited and deleted only by their creator', 
   await page.getByText('Saved requests', { exact: true }).click();
   await shot(page, 'saved-requests-panel-390', page.locator('.request-templates-panel'));
   const row = page.locator(`[data-template-id="${hours.id}"]`);
-  await expect(page.locator(`[data-template-id="${holidays.id}"]`).getByText('Saved by someone else. Ask them or an operator to change it.')).toBeVisible();
+  await expect(page.locator(`[data-template-id="${holidays.id}"]`).getByText('Saved by someone else. Ask them or an admin to change it.')).toBeVisible();
   await expect(page.locator(`[data-template-id="${holidays.id}"]`).getByRole('button', { name: 'Delete' })).toHaveCount(0);
   await row.getByRole('button', { name: 'Rename', exact: true }).click();
   await shot(page, 'saved-request-rename-390', row.locator('form'));

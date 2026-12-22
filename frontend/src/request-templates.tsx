@@ -257,7 +257,7 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
     {/* Like the Done and Stopped rows, the closed group shows how many it holds, so it never reads as an empty heading. */}
     <summary><span className="templates-summary-title">Saved requests</span>{!failed && <span className="lane-count">{count}</span>}<Icon name="next"/></summary>
     {!failed && <p className="muted" data-message="note">{count} saved</p>}
-    <p className="muted">Saved requests are wording you use again, such as “Update the opening hours on the contact page”. Start a new request from one in its project. Only the person who saved it, or an operator, can rename, edit or delete it.</p>
+    <p className="muted">Saved requests are wording you use again, such as “Update the opening hours on the contact page”. Start a new request from one in its project. Only the person who saved it, or an admin, can rename, edit or delete it.</p>
     {notice && <p className="muted" data-message="note">{notice}</p>}
     {error && <p className="error" data-message="error">{error}</p>}
     {projects.map((project) => {
@@ -287,7 +287,7 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
                 <button type="button" className="secondary" disabled={busy} onClick={() => startEditing(template, 'rename')}>Rename</button>
                 <IconButton icon="edit" label="Edit" disabled={busy} onClick={() => startEditing(template, 'edit')} />
                 <IconButton icon="trash" label="Delete" disabled={busy} onClick={() => void remove(template)} />
-              </div> : <p className="muted">Saved by someone else. Ask them or an operator to change it.</p>}
+              </div> : <p className="muted">Saved by someone else. Ask them or an admin to change it.</p>}
             </>}
           </li>)}
         </ul>

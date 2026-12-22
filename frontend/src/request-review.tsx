@@ -1024,8 +1024,12 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
   const cr = useChangeRequest();
   const earlier = index < threadJobs.length - 1;
   const showNotebookReview = isNotebookJob(job) && job.status === 'succeeded' && !!job.changes?.length && !!job.specification;
+  // A change in the projects folder is not checked again: a run that only tests it saves no new change, so the request
+  // would lose the one that Approve applies.
+  const inFolder = !!job.folder_result || (session.folder_projects ?? []).includes(threadRepository);
   const askForCheck =
     !earlier &&
+    !inFolder &&
     requestStatus(thread).key === 'review' &&
     !!threadRepository &&
     job.status === 'succeeded' &&

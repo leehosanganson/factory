@@ -1076,7 +1076,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   const detail = page.locator('#detail');
   await expect(detail.getByText('Not needed', { exact: true })).toBeVisible();
   const jobURL = `**/ui/api/v1/jobs/${jobID}`;
-  for (const [state, label] of [['needs_operator', 'Needs operator attention'], ['unavailable', 'Unavailable']]) {
+  for (const [state, label] of [['needs_operator', 'Needs an admin'], ['unavailable', 'Unavailable']]) {
     await page.route(jobURL, async (route) => {
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...(await response.json()), status: 'running', recovery_state: state } });
