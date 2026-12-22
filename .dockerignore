@@ -2,3 +2,6 @@
 bin
 factory.test
 **/*_test.go
+
+# Your own overlays hold secrets, and no image needs these files.
+deploy

@@ -42,3 +42,8 @@ __pycache__/
 # Nix build output
 /result
 /result-*
+
+# Your own Kubernetes overlay and any secrets in one
+/deploy/kubernetes/overlays/*
+!/deploy/kubernetes/overlays/example/
+/deploy/kubernetes/**/secrets/

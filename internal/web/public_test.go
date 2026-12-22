@@ -116,6 +116,48 @@ func TestPublicCaddyfileMatchesLocalAndAddsHSTS(t *testing.T) {
 	}
 }
 
+// The Caddyfile behind an Ingress serves the public routes and headers over plain
+// HTTP. It takes the visitor's address only from the configured Ingress and hands
+// the Controller that one address, which the sign-in limits count by.
+func TestIngressCaddyfileMatchesPublicAndTrustsOnlyTheIngress(t *testing.T) {
+	read := func(name string) (options, body string) {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join("..", "..", "scripts", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		options, body, found := strings.Cut(string(data), "\theader {\n")
+		if !found {
+			t.Fatalf("%s has no header block", name)
+		}
+		return options, body
+	}
+	_, public := read("web-service.public.Caddyfile")
+	options, ingress := read("web-service.ingress.Caddyfile")
+	const proxy = "reverse_proxy controller:8080"
+	const oneAddress = proxy + " {\n\t\t\t\t# One address, the visitor's. The Controller counts failed sign-ins by it.\n\t\t\t\theader_up X-Forwarded-For {client_ip}\n\t\t\t}"
+	if strings.Count(ingress, oneAddress) != 1 {
+		t.Fatalf("ingress Caddyfile must replace X-Forwarded-For once as %q", oneAddress)
+	}
+	if got := strings.Replace(ingress, oneAddress, proxy, 1); got != public {
+		t.Fatalf("ingress Caddyfile routes drifted from web-service.public.Caddyfile:\n%s\nwant:\n%s", got, public)
+	}
+	for _, line := range []string{
+		"\tadmin off\n",
+		"\tauto_https off\n",
+		"\t\ttrusted_proxies static {$FACTORY_INGRESS_ADDRESSES:127.0.0.1/32}\n",
+		"\t\ttrusted_proxies_strict\n",
+		"\nhttp://{$FACTORY_UI_HOSTNAME}:8080 {\n",
+	} {
+		if !strings.Contains(options, line) {
+			t.Errorf("ingress Caddyfile lacks %q", line)
+		}
+	}
+	if strings.Contains(options, "private_ranges") {
+		t.Error("ingress Caddyfile must not trust every private address: visitors on a home network have one")
+	}
+}
+
 // Caddy serves only the files its @asset matcher names and answers 404 for the
 // rest, so every file the dashboard ships under /ui/assets/ must be listed there.
 // The public Caddyfile is kept in step by the test above.
@@ -215,7 +257,7 @@ func TestCaddyfilesForwardEveryControllerRoute(t *testing.T) {
 			t.Fatalf("found no %s literal in the Go sources; the route scan is broken", required)
 		}
 	}
-	for _, name := range []string{"web-service.Caddyfile", "web-service.public.Caddyfile", "web-service.dev.Caddyfile"} {
+	for _, name := range []string{"web-service.Caddyfile", "web-service.public.Caddyfile", "web-service.ingress.Caddyfile", "web-service.dev.Caddyfile"} {
 		controller := matchers(name)["@controller"]
 		if controller == nil {
 			t.Fatalf("%s has no @controller path matcher", name)

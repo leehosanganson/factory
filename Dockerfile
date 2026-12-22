@@ -107,6 +107,7 @@ RUN FACTORY_ASSET_OUT_DIR=/out npm run build
 FROM caddy:2.11-alpine AS web
 COPY scripts/web-service.Caddyfile /etc/caddy/Caddyfile
 COPY scripts/web-service.public.Caddyfile /etc/caddy/public.Caddyfile
+COPY scripts/web-service.ingress.Caddyfile /etc/caddy/ingress.Caddyfile
 COPY --from=frontend-build /out/ /srv/factory/
 
 FROM frontend-build AS ui-dev

@@ -240,6 +240,10 @@ CHECK_COMPOSE_IMAGES = .[0] as $$source | $$source.services as $$s | \
   (.[1] == ($$source | .services.controller.image = "controller:check" | .services.worker.image = "worker:check" | \
     .services.ui.image = "ui:check" | if .services.gateway then .services.gateway.image = "controller:check" else . end))
 
+.PHONY: kubernetes-check
+kubernetes-check:
+	FACTORY_REQUIRE_KUBECTL=1 go test -count=1 -run TestKubernetes ./internal/localstack
+
 .PHONY: compose-check
 compose-check:
 	@! POSTGRES_PASSWORD= $(COMPOSE) --env-file /dev/null -f docker-compose.yaml config --quiet 2>/dev/null || { echo 'Compose accepts an empty POSTGRES_PASSWORD' >&2; exit 1; }
@@ -503,6 +507,7 @@ help:
 		e2e-spec 'Run dashboard browser specs in the Playwright Docker image: SPEC=e2e/theme.spec.ts GREP=title PLAYWRIGHT_ARGS=--repeat-each=20' \
 		container-build 'Build the Compose controller, Pi worker, and UI images' \
 		compose-check 'Check the Compose contract: required DB password, only the UI publishes a port, the sandbox overlay, and how make up picks sandbox mode' \
+		kubernetes-check 'Render the Kubernetes manifests with kubectl kustomize and check their security settings; needs no cluster' \
 		e2e 'Run the end-to-end suite against a disposable stack with a fake model; HARNESS=pi, codex, opencode or gemini tests that agent; SANDBOX=on tests the sandbox' \
 		e2e-up 'Start the end-to-end stack without running tests (for iterating on a spec)' \
 		e2e-down 'Remove the end-to-end stack and its runtime' \
