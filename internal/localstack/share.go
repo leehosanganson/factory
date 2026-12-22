@@ -15,9 +15,10 @@ import (
 const adminFile = "/var/lib/factory/setup/admin-password"
 
 type sharePlan struct {
-	name, bind, public string
-	createOwner        bool
-	notice             string
+	name, bind, public    string
+	createOwner           bool
+	notice                string
+	username, file, plain string
 }
 
 // CheckShare lets make validate the request before changing a running stack.
@@ -31,6 +32,17 @@ func loopback(bind string) bool {
 }
 
 func planShare(options Options) (sharePlan, error) {
+	return planAccess(options, false)
+}
+
+func shareValue(env map[string]string, key string) string {
+	if value, ok := os.LookupEnv(key); ok {
+		return value
+	}
+	return env[key]
+}
+
+func planAccess(options Options, forcePublic bool) (sharePlan, error) {
 	var p sharePlan
 	if options.Share == "" {
 		return p, nil
@@ -44,10 +56,10 @@ func planShare(options Options) (sharePlan, error) {
 		return p, nil
 	}
 	if options.Share == "localhost" || restweb.ValidateUIHostname(options.Share) != nil {
-		return p, errors.New("use a lowercase DNS name for SHARE, such as factory.home.arpa, without a scheme, port or path")
+		return p, errors.New("use a lowercase DNS name, such as factory.home.arpa, without a scheme, port or path")
 	}
 	if _, set := os.LookupEnv("FACTORY_UI_HOSTNAME"); set && name != options.Share {
-		return p, errors.New("unset FACTORY_UI_HOSTNAME in your shell because it differs from SHARE")
+		return p, errors.New("unset FACTORY_UI_HOSTNAME in your shell because it differs from the sharing name")
 	}
 	env, err := readEnvFile(options.EnvFile)
 	if err != nil {
@@ -58,6 +70,12 @@ func planShare(options Options) (sharePlan, error) {
 			env[strings.TrimSpace(strings.TrimPrefix(key, "export "))] = v
 		}
 	}
+	if forcePublic {
+		if public != "" && public != "1" {
+			return p, errors.New("unset FACTORY_PUBLIC before using --public")
+		}
+		public = "1"
+	}
 	// A server that is already public stays public until FACTORY_PUBLIC=0 or SHARE=off.
 	if public == "" {
 		public = env["FACTORY_PUBLIC"]
@@ -65,13 +83,7 @@ func planShare(options Options) (sharePlan, error) {
 	if public != "" && public != "0" && public != "1" {
 		return p, errors.New("set FACTORY_PUBLIC to 0 or 1")
 	}
-	value := func(key string) string {
-		if v, ok := os.LookupEnv(key); ok {
-			return v
-		}
-		return env[key]
-	}
-	if runtime := value("FACTORY_RUNTIME_DIR"); runtime != "" {
+	if runtime := shareValue(env, "FACTORY_RUNTIME_DIR"); runtime != "" {
 		if path, err := filepath.Abs(runtime); err != nil || path != options.RuntimeDir {
 			return p, errors.New("use the same runtime directory for compose init and FACTORY_RUNTIME_DIR before sharing")
 		}
@@ -87,7 +99,7 @@ func planShare(options Options) (sharePlan, error) {
 	if public == "1" {
 		p.public = "1"
 	} else {
-		port := value("FACTORY_UI_PORT")
+		port := shareValue(env, "FACTORY_UI_PORT")
 		if port == "" {
 			port = "8443"
 		}
@@ -96,13 +108,17 @@ func planShare(options Options) (sharePlan, error) {
 		}
 		address += ":" + port
 	}
+	return p.planOwner(options, env, address)
+}
+
+func (p sharePlan) planOwner(options Options, env map[string]string, address string) (sharePlan, error) {
 	setup := filepath.Join(options.RuntimeDir, "setup")
-	_, err = os.Lstat(filepath.Join(setup, "web-passwords.json"))
+	_, err := os.Lstat(filepath.Join(setup, "web-passwords.json"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return p, errors.New("cannot check for an existing Factory account")
 	}
 	existing := err == nil
-	user, file, plain := value("FACTORY_ADMIN_USERNAME"), value("FACTORY_ADMIN_PASSWORD_FILE"), value("FACTORY_ADMIN_PASSWORD")
+	user, file, plain := shareValue(env, "FACTORY_ADMIN_USERNAME"), shareValue(env, "FACTORY_ADMIN_PASSWORD_FILE"), shareValue(env, "FACTORY_ADMIN_PASSWORD")
 	p.createOwner = !existing && user == "" && file == "" && plain == ""
 	if p.createOwner {
 		for _, key := range []string{"FACTORY_ADMIN_USERNAME", "FACTORY_ADMIN_PASSWORD_FILE"} {
@@ -115,7 +131,8 @@ func planShare(options Options) (sharePlan, error) {
 		}
 		user, file = "admin", adminFile
 	}
-	if public == "1" && (user == "" || file == "" || plain != "") {
+	p.username, p.file, p.plain = user, file, plain
+	if p.public == "1" && (user == "" || file == "" || plain != "") {
 		return p, errors.New("public mode needs FACTORY_ADMIN_USERNAME and FACTORY_ADMIN_PASSWORD_FILE, not FACTORY_ADMIN_PASSWORD, even for an existing account")
 	}
 	if !existing && (user == "" || file == "" && plain == "" || file != "" && plain != "") {
@@ -133,21 +150,25 @@ func planShare(options Options) (sharePlan, error) {
 }
 
 func (p sharePlan) apply(options Options, report *Report) error {
-	values := map[string]string{
-		"FACTORY_UI_HOSTNAME": p.name,
-		"FACTORY_UI_BIND":     p.bind,
-		"FACTORY_PUBLIC":      p.public,
-	}
 	// The Controller creates the account before it becomes healthy. Compose
 	// waits for that health check before starting the UI.
+	return p.save(options, report, map[string]string{}, nil)
+}
+
+func (p sharePlan) save(options Options, report *Report, values map[string]string, password []byte) error {
+	values["FACTORY_UI_HOSTNAME"] = p.name
+	values["FACTORY_UI_BIND"] = p.bind
+	values["FACTORY_PUBLIC"] = p.public
 	if p.createOwner {
 		path := filepath.Join(options.RuntimeDir, "setup", "admin-password")
 		info, err := os.Lstat(path)
 		switch {
 		case errors.Is(err, os.ErrNotExist):
-			password, err := newToken()
-			if err != nil {
-				return err
+			if password == nil {
+				password, err = newToken()
+				if err != nil {
+					return err
+				}
 			}
 			if err := writeNew(path, password, report); err != nil {
 				return err
@@ -159,7 +180,7 @@ func (p sharePlan) apply(options Options, report *Report) error {
 				return err
 			}
 		}
-		values["FACTORY_ADMIN_USERNAME"] = "admin"
+		values["FACTORY_ADMIN_USERNAME"] = p.username
 		values["FACTORY_ADMIN_PASSWORD_FILE"] = adminFile
 	}
 	report.ShareNotice = p.notice

@@ -577,6 +577,9 @@ func TestPostgresStoreIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		check("terminal", StatusFailed, false)
+		if got, err := store.Get(job.ID); err != nil || got.Failure() != FailureWorker || got.Verification.Checks == nil || got.Verification.Limitations == nil {
+			t.Fatalf("interrupted evidence: %+v, %v", got.Verification, err)
+		}
 		if _, _, err := store.ReadRecoveryNeeded(ctx, "missing"); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("missing Job: %v, want not found", err)
 		}

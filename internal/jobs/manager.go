@@ -324,6 +324,7 @@ const (
 
 // VerificationEvidence carries check results and private run, reply and changed-file details.
 type VerificationEvidence struct {
+	Failure          Failure             `json:"failure,omitempty"`
 	Run              *RunSummary         `json:"run,omitempty"`
 	Checks           []VerificationCheck `json:"checks"`
 	Limitations      []string            `json:"limitations"`
@@ -396,6 +397,9 @@ func validChangedFilePath(path string) bool {
 }
 
 func validateVerificationEvidence(evidence VerificationEvidence) error {
+	if evidence.Failure != "" && evidence.Failure.Reason() == "" {
+		return ErrInvalidInput
+	}
 	if run := evidence.Run; run != nil && run.Isolation != IsolationSandbox && run.Isolation != IsolationProcess {
 		return ErrInvalidInput
 	}
@@ -558,10 +562,11 @@ func (s Snapshot) MarshalJSON() ([]byte, error) {
 		evidence := *s.Verification
 		evidence.Reply, evidence.ReplyTruncated = "", false
 		evidence.Changes, evidence.ChangesTruncated = nil, false
+		evidence.Failure = ""
 		evidence.Run = nil
 		evidence.AwaitingAnswer = nil
 		// Check descriptions are operator-only; the dashboard projects them from stored evidence itself.
-		evidence.Checks = append([]VerificationCheck(nil), evidence.Checks...)
+		evidence.Checks = slices.Clone(evidence.Checks)
 		for index := range evidence.Checks {
 			evidence.Checks[index].Description = ""
 		}
@@ -2297,9 +2302,9 @@ func cloneVerificationEvidence(evidence VerificationEvidence) VerificationEviden
 		run := *evidence.Run
 		evidence.Run = &run
 	}
-	evidence.Checks = append([]VerificationCheck(nil), evidence.Checks...)
-	evidence.Limitations = append([]string(nil), evidence.Limitations...)
-	evidence.Changes = append([]ChangedFile(nil), evidence.Changes...)
+	evidence.Checks = slices.Clone(evidence.Checks)
+	evidence.Limitations = slices.Clone(evidence.Limitations)
+	evidence.Changes = slices.Clone(evidence.Changes)
 	if evidence.AwaitingAnswer != nil {
 		answer := *evidence.AwaitingAnswer
 		evidence.AwaitingAnswer = &answer

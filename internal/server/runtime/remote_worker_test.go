@@ -295,6 +295,34 @@ func TestRemoteWorkerCanceledResultDoesNotRetryWhenCancellationIsNotRequested(t 
 	}
 }
 
+func TestFailedReplyFinishesOnOlderController(t *testing.T) {
+	attempt := remoteWorkerAttempt{JobID: sandboxTestJob, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"}
+	result := remoteWorkerFinish{Status: restjobs.StatusFailed, Evidence: remoteWorkerEvidence{Failure: restjobs.FailureNoChanges, Reply: "Already fixed", ReplyTruncated: true, Isolation: "process"}}
+	var sent []remoteWorkerFinish
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var value remoteWorkerFinish
+		if err := json.NewDecoder(r.Body).Decode(&value); err != nil {
+			t.Error(err)
+		}
+		sent = append(sent, value)
+		if len(sent) == 2 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if len(sent) == 1 {
+			w.WriteHeader(400)
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"finished"}`))
+	}))
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "secret"}
+	err := retryRemoteFinish(context.Background(), client, attempt, result)
+	server.Close()
+	if err != nil || len(sent) != 3 || !reflect.DeepEqual(sent[1], sent[2]) || sent[0].Evidence.Reply == "" || sent[1].Status != restjobs.StatusFailed || sent[1].Evidence.Isolation != "process" || sent[1].Evidence.Reply != "" || sent[1].Evidence.ReplyTruncated || sent[1].Evidence.Failure != "" {
+		t.Fatalf("fallback: %+v %v", sent, err)
+	}
+}
+
 func TestRemoteWorkerFinishRetrySendsIdenticalOutcome(t *testing.T) {
 	const secret = "0123456789abcdef0123456789abcdef"
 	var payloads []map[string]any
@@ -952,7 +980,8 @@ func TestRemoteWorkerFailsUnsupportedRepositoryWithoutRunningHarnessAndContinues
 		"boot_id":     client.bootID,
 		"status":      string(restjobs.StatusFailed),
 		"evidence": map[string]any{
-			"checks": []any{},
+			"failure": "start",
+			"checks":  []any{},
 			"limitations": []any{
 				restjobs.LimitationAgentNotVerdict,
 				restjobs.LimitationNoChecksConfigured,
@@ -1125,7 +1154,8 @@ func TestRemoteWorkerFailsInvalidAssignedTaskWithoutRunningHarnessAndContinuesPo
 				"boot_id":     client.bootID,
 				"status":      string(restjobs.StatusFailed),
 				"evidence": map[string]any{
-					"checks": []any{},
+					"failure": "unknown",
+					"checks":  []any{},
 					"limitations": []any{
 						restjobs.LimitationAgentNotVerdict,
 						restjobs.LimitationNoChecksConfigured,

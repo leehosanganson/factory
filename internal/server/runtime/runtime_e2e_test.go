@@ -2907,6 +2907,7 @@ func withheldCheckDescriptions(evidence *restjobs.VerificationEvidence) *restjob
 	}
 	copy := *evidence
 	copy.Run = nil
+	copy.Failure = ""
 	copy.Checks = append([]restjobs.VerificationCheck(nil), evidence.Checks...)
 	for index := range copy.Checks {
 		copy.Checks[index].Description = ""

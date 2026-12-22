@@ -79,6 +79,8 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 		case "version":
 			fmt.Fprintln(out, version)
 			return nil
+		case "install":
+			return runInstalledServer("install", args[1:], out)
 		case "start", "stop", "status":
 			return runLauncher(args[0], args[1:], out)
 		case "probe":
@@ -149,6 +151,9 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 			defer stop()
 			return poller.Run(ctx, config)
 		case "server":
+			if len(args) > 1 && installedAction(args[1]) {
+				return runInstalledServer(args[1], args[2:], out)
+			}
 			if len(args) > 1 && args[1] == "doctor" {
 				configPath, err := parseServerDoctorOptions(args[2:])
 				if err != nil {
@@ -352,7 +357,7 @@ func validateNestedCommand(args []string) error {
 			return nil
 		}
 		switch args[1] {
-		case "doctor", "backup", "bundle", "help":
+		case "doctor", "backup", "bundle", "help", "status", "stop", "logs", "uninstall":
 			return nil
 		default:
 			return fmt.Errorf("unknown server subcommand %q (try factory server help)", args[1])
@@ -404,13 +409,13 @@ func commandHelpRequested(args []string) bool {
 		if len(args) == 2 && (args[1] == "-h" || args[1] == "--help" || args[1] == "help") {
 			return true
 		}
-		if len(args) == 3 && (args[1] == "doctor" || args[1] == "backup" || args[1] == "bundle") && (args[2] == "-h" || args[2] == "--help" || args[2] == "help") {
+		if len(args) == 3 && (installedAction(args[1]) || args[1] == "doctor" || args[1] == "backup" || args[1] == "bundle") && (args[2] == "-h" || args[2] == "--help" || args[2] == "help") {
 			return true
 		}
 		return len(args) == 4 && args[1] == "bundle" && (args[2] == "create" || args[2] == "verify" || args[2] == "inspect" || args[2] == "restore") && (args[3] == "-h" || args[3] == "--help" || args[3] == "help")
 	}
 	switch args[0] {
-	case "implement", "tidy", "job", "run", "monitor", "work", "rest", "doctor", "worker", "gateway", "issue-poller", "intake-owner", "probe", "compose", "start", "stop", "status":
+	case "implement", "tidy", "job", "run", "monitor", "work", "rest", "doctor", "worker", "gateway", "issue-poller", "intake-owner", "probe", "compose", "install", "start", "stop", "status":
 		for _, arg := range args[1:] {
 			if arg == "-h" || arg == "--help" || arg == "help" && len(args) == 2 {
 				return true
@@ -434,6 +439,10 @@ func printCommandHelp(out io.Writer, args []string) {
 	var commands []helpCommand
 	var paragraphs []string
 	switch canonical {
+	case "install":
+		fmt.Fprintln(out, installUsage)
+		fmt.Fprintln(out, "Start a Docker server on this computer with sign-in and the sandbox on.\nUse --share off to stop sharing. Use --public with a domain name for public HTTPS.\nRun factory install again to start it with saved settings.")
+		return
 	case "rest":
 		title = "REST job client"
 		commands = restClientHelp()
@@ -528,6 +537,7 @@ func printCommandHelp(out io.Writer, args []string) {
 		}
 		title = "REST API server"
 		commands = []helpCommand{
+			{"factory server status|stop|logs|uninstall", "Manage a Docker server created by factory install. Uninstall keeps data."},
 			{"factory server --config <absolute-path>", "Start the local REST job service using a server-only JSON config."},
 			{"factory server doctor --config <absolute-path>", "Check local config and prerequisites without starting the server."},
 			{"factory server backup --config <absolute-path> --destination <absolute-path>", "Create a consistent SQLite online backup."},
@@ -1047,6 +1057,7 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 		{"factory work <command>", "Queue and inspect issue work requests; does not start engineering."},
 		{"factory job <command>", "Manage detached jobs."},
 		{"factory run <command>", "Manage gated runs."},
+		{"factory install", "Install or start a Docker server with sign-in and sandboxed agents."},
 		{"factory server --config <absolute-path>", "Start the REST API server."},
 		{"factory worker --config <absolute-path>", "Start a PostgreSQL-backed worker without an HTTP listener."},
 		{"factory worker remote --config <absolute-path>", "Start a standalone HTTP-polling worker without PostgreSQL access."},

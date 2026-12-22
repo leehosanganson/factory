@@ -13,6 +13,30 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
+func TestFailedReplyVisibleOnlyWithWholeJob(t *testing.T) {
+	h, m := ticketHandler(t)
+	id := finishedTeammateThread(t, m, "alice", "widget", "Check links", restjobs.StatusFailed)
+	snapshot, err := m.GetThread(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := snapshot.Jobs[0]
+	full := projectSubmitterDashboardJob(job, nil)
+	if full.Reply != "private reply" || full.AwaitingAnswer != nil {
+		t.Fatalf("failed job: %+v", full)
+	}
+	for _, who := range []string{"alice", "bob"} {
+		res := keyedRequest(h, "GET", "/v1/threads/"+id+"/entries", "", namedPrincipalToken(who), "")
+		if res.Code != 200 || strings.Contains(res.Body.String(), "private reply") != (who == "alice") {
+			t.Fatalf("%s: %d %s", who, res.Code, res.Body)
+		}
+	}
+	data, err := json.Marshal(h.projectTeammateThreadDetail(snapshot, "bob"))
+	if err != nil || strings.Contains(string(data), "private reply") || !strings.Contains(string(data), string(job.Failure().Reason())) {
+		t.Fatalf("teammate detail: %s %v", data, err)
+	}
+}
+
 func TestProjectDiscussionAfterReassignment(t *testing.T) {
 	h, m := ticketHandler(t)
 	id := finishedTeammateThread(t, m, "alice", "widget", "Title\nPrivate first task", restjobs.StatusSucceeded)
