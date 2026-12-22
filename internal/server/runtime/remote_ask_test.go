@@ -214,6 +214,15 @@ func TestRemoteHarnessKeepsQuestionWhenCheckFails(t *testing.T) {
 	}
 }
 
+// A check that cannot run is a broken setup, not half-done work, so a question
+// does not hide it.
+func TestRemoteHarnessReportsBrokenCheckDespiteQuestion(t *testing.T) {
+	thread := newAskThread(t, []string{})
+	if finished := thread.run(&askRunner{reply: askDateReply, writes: "draft"}); finished.Status != restjobs.StatusFailed || thread.publisher.calls != 0 {
+		t.Fatalf("broken check hidden: status=%s calls=%d", finished.Status, thread.publisher.calls)
+	}
+}
+
 // Without a question, a run that changed nothing still fails: a connected
 // project needs its pull request.
 func TestRemoteHarnessWithoutQuestionStillNeedsPublication(t *testing.T) {

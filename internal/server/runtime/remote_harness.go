@@ -198,7 +198,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// failed check is recorded and nothing is published; the changes stay in the
 	// Thread's workspace for the run that follows the answer.
 	unpublished := false
-	if err != nil && awaitingAnswer != nil && ctx.Err() == nil {
+	if errors.Is(err, errCheckNotPassed) && awaitingAnswer != nil && ctx.Err() == nil {
 		unpublished, err = true, nil
 	}
 	evidence.Run = &restjobs.RunSummary{Isolation: restjobs.IsolationProcess}
@@ -323,7 +323,7 @@ func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (
 			evidence.Checks[i].Detail = sandboxMissingToolDetail
 		}
 		if result.Outcome != sandbox.CheckPassed && !plan.checks[i].Advisory && err == nil {
-			err = errors.New("configured Worker check did not pass")
+			err = errCheckNotPassed
 		}
 	}
 	return evidence, err
