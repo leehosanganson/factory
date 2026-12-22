@@ -30,7 +30,8 @@ export function mergeThreadReads(previous: ThreadRead[], incoming: ThreadRead[],
 // edits, but never carry the old state over a changed input to requestStatus.
 export function patchThread(thread: Thread, fields: Partial<Thread>): Thread {
   const changed = ['status', 'outcome', 'completed_at', 'queued', 'stopping'].some(key => key in fields);
-  return { ...thread, state: changed ? undefined : thread.state, ...fields };
+  // can_stop is left out when false, so a write that reports the status also settles it.
+  return { ...thread, state: changed ? undefined : thread.state, can_stop: 'status' in fields ? undefined : thread.can_stop, ...fields };
 }
 
 // A saved priority, label list or place holds over every read that started before it was saved, so a slow refresh never

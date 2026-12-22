@@ -57,7 +57,7 @@ test('an interrupted request says Factory restarted, shows no work in progress, 
 });
 
 test('an interrupted attempt before a newer one keeps its restart words but offers no Start again', async ({ page }) => {
-  await openThread(page, [interrupted, { ...interrupted, id: 'next-job', interrupted: undefined, recorded_progress: undefined }]);
+  await openThread(page, [interrupted, { ...interrupted, id: 'next-job', interrupted: undefined, can_stop: true, recorded_progress: undefined }]);
   const jobs = page.locator('.thread-job');
   await page.getByText('Earlier attempts', { exact: true }).click();
   await expect(jobs.last().getByText(restartWords, { exact: true })).toBeVisible();

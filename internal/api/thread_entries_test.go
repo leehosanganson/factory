@@ -109,8 +109,8 @@ func TestStopComment(t *testing.T) {
 	}
 }
 
-// The ticket's submitter may steer the assignee's run, but stops only their own, as with the Stop action.
-func TestStopCommentRefusesAnotherPersonsRun(t *testing.T) {
+// Stop and send follows the Stop action: the ticket's submitter may stop any run on it, the assignee only their own.
+func TestStopCommentFollowsTheStopAction(t *testing.T) {
 	h, m := ticketHandler(t)
 	id := finishedTeammateThread(t, m, "alice", "widget", "first", restjobs.StatusSucceeded)
 	if _, err := m.AssignThreadOwnerAs(id, "alice", false, "bob"); err != nil {
@@ -123,19 +123,31 @@ func TestStopCommentRefusesAnotherPersonsRun(t *testing.T) {
 	if _, err := m.ClaimNext(); err != nil {
 		t.Fatal(err)
 	}
+	target := job.ID
 	post := func(who, key string, stop bool, want int) {
 		t.Helper()
-		body := fmt.Sprintf(`{"body":"instead","stop":%t,"steer_job_id":%q}`, stop, job.ID)
+		body := fmt.Sprintf(`{"body":"instead","stop":%t,"steer_job_id":%q}`, stop, target)
 		if r := keyedRequest(h, "POST", "/v1/threads/"+id+"/comments", body, namedPrincipalToken(who), key); r.Code != want {
 			t.Fatalf("%s stop=%t: got %d want %d: %s", who, stop, r.Code, want, r.Body)
 		}
 	}
-	post("alice", "stop", true, 403)
-	if kept, err := m.Get(job.ID); err != nil || kept.Status != restjobs.StatusRunning || kept.CancellationRequested {
+	post("alice", "steer", false, 200)
+	post("alice", "stop", true, 200)
+	if stopping, err := m.Get(job.ID); err != nil || !stopping.CancellationRequested {
+		t.Fatalf("the submitter's stop did not reach the run: %+v %v", stopping, err)
+	}
+	if err := m.Finish(job.ID, restjobs.StatusCanceled); err != nil {
+		t.Fatal(err)
+	}
+	next, err := m.ClaimNext()
+	if err != nil || next.Submitter != "alice" {
+		t.Fatalf("next run %+v %v, want alice's", next, err)
+	}
+	target = next.ID
+	post("bob", "not-bobs", true, 403)
+	if kept, err := m.Get(next.ID); err != nil || kept.Status != restjobs.StatusRunning || kept.CancellationRequested {
 		t.Fatalf("refused stop changed the run: %+v %v", kept, err)
 	}
-	post("alice", "steer", false, 200)
-	post("bob", "own", true, 200)
 }
 
 func TestCommentPermissionsAndTimeline(t *testing.T) {

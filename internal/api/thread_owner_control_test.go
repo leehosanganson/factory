@@ -79,6 +79,92 @@ func TestAssignedOwnerWorksTheRequestButNotAnothersRun(t *testing.T) {
 	}
 }
 
+// The page and the card offer Stop to exactly the people whose stop the server accepts.
+func TestStopIsOfferedToThoseWhoMayStop(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { testStopOffer(t, newTestManager(t, managerConfig(4, 64, 8))) })
+	t.Run("sqlite", func(t *testing.T) { testStopOffer(t, openRunNowStore(t)) })
+}
+
+func TestPostgresStopIsOfferedToThoseWhoMayStop(t *testing.T) {
+	store, _ := newPostgresRemoteWorkerHTTPFixture(t)
+	testStopOffer(t, store)
+}
+
+func testStopOffer(t *testing.T, store approvalStore) {
+	h := newTestHandler(t, store, nil)
+	created, _, err := store.AdmitThreadAs("stop-offer", "alice", restjobs.Request{Repository: "local", Task: "Tidy the notes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, jobID := created.Thread.ID, created.Jobs[0].ID
+	if _, err := store.AssignThreadOwnerAs(id, "alice", false, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	runs := 1
+	offered := func(who string) (page, card, listed bool) {
+		t.Helper()
+		caller := restserver.Principal{ID: who, Role: "submitter"}
+		var detail struct {
+			Thread struct {
+				CanStop bool `json:"can_stop"`
+			} `json:"thread"`
+			Jobs []struct {
+				CanStop bool `json:"can_stop"`
+			} `json:"jobs"`
+		}
+		res := teammateGet(t, h, "/v1/threads/"+id, caller)
+		if err := json.Unmarshal(res.Body.Bytes(), &detail); err != nil || res.Code != http.StatusOK || len(detail.Jobs) != runs {
+			t.Fatalf("%s reads the request = %d %s (%v)", who, res.Code, res.Body.String(), err)
+		}
+		list := teammateGet(t, h, "/v1/threads", caller)
+		return detail.Jobs[runs-1].CanStop, detail.Thread.CanStop, strings.Contains(list.Body.String(), `"can_stop":true`)
+	}
+	if page, card, listed := offered("alice"); !page || !card || !listed {
+		t.Errorf("alice started the run: page %v, card %v, list %v, want all true", page, card, listed)
+	}
+	if page, card, listed := offered("bob"); page || card || listed {
+		t.Errorf("bob did not start the run: page %v, card %v, list %v, want all false", page, card, listed)
+	}
+	stop := func(who, job string) int {
+		t.Helper()
+		res := httptest.NewRecorder()
+		h.ServeAsDashboardSubmitter(res, httptest.NewRequest(http.MethodPost, "/v1/jobs/"+job+"/cancel", nil), restserver.Principal{ID: who, Role: "submitter"})
+		return res.Code
+	}
+	if code := stop("bob", jobID); code != http.StatusNotFound {
+		t.Errorf("bob stops alice's run = %d, want 404", code)
+	}
+	if code := stop("alice", jobID); code != http.StatusOK {
+		t.Fatalf("alice stops the queued run = %d, want 200", code)
+	}
+	if page, card, listed := offered("alice"); page || card || listed {
+		t.Errorf("the run ended: page %v, card %v, list %v, want all false", page, card, listed)
+	}
+	_, next, _, err := store.AdmitThreadJobAs(id, "stop-offer-next", "bob", restjobs.Request{Repository: "local", Task: "Tidy the links"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs = 2
+	for _, who := range []string{"alice", "bob"} {
+		if page, card, listed := offered(who); !page || !card || !listed {
+			t.Errorf("%s may stop bob's run: page %v, card %v, list %v, want all true", who, page, card, listed)
+		}
+	}
+	// An operator holds no ticket by role, so the ticket offers no Stop, but cancels any Job.
+	h.config.DashboardOperatorID = "admin"
+	operator := func(method, path string) *httptest.ResponseRecorder {
+		res := httptest.NewRecorder()
+		h.ServeAsDashboardOperator(res, httptest.NewRequest(method, path, nil))
+		return res
+	}
+	if res := operator(http.MethodGet, "/v1/threads/"+id); res.Code != http.StatusOK || strings.Contains(res.Body.String(), `"can_stop"`) {
+		t.Errorf("operator reads the ticket = %d %s, want no can_stop", res.Code, res.Body.String())
+	}
+	if res := operator(http.MethodPost, "/v1/jobs/"+next.ID+"/cancel"); res.Code != http.StatusOK {
+		t.Errorf("operator stops bob's run = %d %s, want 200", res.Code, res.Body.String())
+	}
+}
+
 func TestOwnerAssignmentRejectsOversizedBody(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	created, _, err := manager.AdmitThreadAs("owner-size", "alice", restjobs.Request{Repository: "widget", Task: "owned work"})
