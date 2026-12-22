@@ -217,16 +217,23 @@ func (h *Handler) startTwoStep(w http.ResponseWriter, r *http.Request, current s
 		writeAccountFailure(w, err)
 		return
 	}
-	now := h.now()
+	h.keepEnrollment(current.hash, enrollment{secret: started.Secret, expires: h.now().Add(enrollmentTTL)})
+	writeJSON(w, http.StatusOK, map[string]any{"secret": started.Text, "uri": started.URI})
+}
+
+// keepEnrollment holds a session's new secret, and drops it once it expires even if nobody asks again.
+func (h *Handler) keepEnrollment(hash string, waiting enrollment) {
 	h.mu.Lock()
-	for hash, waiting := range h.enrollments {
-		if !now.Before(waiting.expires) {
+	defer h.mu.Unlock()
+	h.enrollments[hash] = waiting
+	time.AfterFunc(enrollmentTTL, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		// The session may have started again since; that setup has its own timer.
+		if h.enrollments[hash].expires.Equal(waiting.expires) {
 			delete(h.enrollments, hash)
 		}
-	}
-	h.enrollments[current.hash] = enrollment{secret: started.Secret, expires: now.Add(enrollmentTTL)}
-	h.mu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]any{"secret": started.Text, "uri": started.URI})
+	})
 }
 
 func (h *Handler) enableTwoStep(w http.ResponseWriter, r *http.Request, current session) {
