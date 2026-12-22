@@ -61,6 +61,7 @@ export interface Snapshot {
   participants: Participant[];
   suggestions: Suggestion[];
   delegations: Delegation[];
+  comments: PageComment[];
   you: You;
   limits: Limits;
 }
@@ -130,6 +131,43 @@ export interface SuggestionDecisionResponse {
   rev: number;
   seq: number;
   suggestions: Suggestion[];
+}
+
+/** A comment thread on a passage. from and to are at the rev of the snapshot or event that carried them; a detached comment has none. */
+export interface PageComment {
+  id: string;
+  from?: Offset;
+  to?: Offset;
+  quote: string;
+  detached: boolean;
+  resolved: boolean;
+  resolved_by_name?: string;
+  created_at: string;
+  messages: CommentMessage[];
+}
+
+export interface CommentMessage {
+  id: string;
+  author: string;
+  author_name: string;
+  body: string;
+  created_at: string;
+  edited_at?: string;
+  mine: boolean;
+}
+
+/** POST P/comments */
+export interface CommentRequest {
+  epoch: string;
+  rev: number;
+  from: Offset;
+  to: Offset;
+  body: string;
+}
+
+/** POST P/comments/{id}/replies */
+export interface CommentReplyRequest {
+  body: string;
 }
 
 /** POST P/save */
@@ -207,7 +245,9 @@ export type ErrorCode =
   | 'not_supported'
   | 'stream_capacity'
   | 'notebook_unavailable'
-  | 'notebook_timeout';
+  | 'notebook_timeout'
+  | 'forbidden'
+  | 'comment_limit';
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -242,6 +282,15 @@ export interface SuggestionEvent {
   seq: number;
   rev: number;
   suggestion: Suggestion;
+}
+
+export interface CommentEvent {
+  rev: number;
+  comment: PageComment;
+}
+
+export interface CommentRemovedEvent {
+  id: string;
 }
 
 export interface SavedEvent {
@@ -283,6 +332,8 @@ export type LiveEvent =
   | Passing<'participant.join', ParticipantJoinEvent>
   | Passing<'participant.leave', ParticipantLeaveEvent>
   | Durable<'suggestion.create' | 'suggestion.update' | 'suggestion.resolve', SuggestionEvent>
+  | Durable<'comment', CommentEvent>
+  | Durable<'comment_removed', CommentRemovedEvent>
   | Durable<'saved', SavedEvent>
   | Durable<'delegation.status' | 'delegation.done', DelegationEvent>
   | Passing<'resync', ResyncEvent>
