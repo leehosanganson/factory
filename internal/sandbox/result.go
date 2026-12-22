@@ -52,12 +52,15 @@ const (
 	// ReasonTokenInChanges: a changed file, its name, or a skipped path held
 	// the run's gateway token, so no changes came back.
 	ReasonTokenInChanges Reason = "token_in_changes"
+	// ReasonStopped: the run was asked to stop, so the agent did not finish.
+	// The result holds the changes and the state as the agent left them.
+	ReasonStopped Reason = "stopped"
 )
 
 // failureReasons also holds the harness validation reasons: a validation job
 // fails with the reason the agent's validation reports.
 var failureReasons = map[Reason]bool{
-	ReasonAgentFailed: true, ReasonResultTooLarge: true, ReasonTokenInChanges: true,
+	ReasonAgentFailed: true, ReasonResultTooLarge: true, ReasonTokenInChanges: true, ReasonStopped: true,
 	harness.ReasonUnknownProvider: true, harness.ReasonCredentialsUnavailable: true, harness.ReasonAuthenticationRejected: true,
 	harness.ReasonModelUnavailable: true, harness.ReasonProviderUnreachable: true, harness.ReasonTimeout: true, harness.ReasonUnknown: true,
 }

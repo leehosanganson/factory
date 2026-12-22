@@ -494,11 +494,11 @@ func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAtt
 		outcome.Evidence.Isolation = ""
 		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
 	}
-	if err != nil && status == http.StatusBadRequest && slices.Contains(outcome.Evidence.Limitations, restjobs.LimitationSandboxUnavailable) {
-		// A Controller from before the sandbox limitation rejects it. Retry once
-		// without it: the job still ends failed, only the reason is lost.
+	if newer := []string{restjobs.LimitationSandboxUnavailable, restjobs.LimitationStoppedWorkNotKept}; err != nil && status == http.StatusBadRequest && slices.ContainsFunc(outcome.Evidence.Limitations, func(limitation string) bool { return slices.Contains(newer, limitation) }) {
+		// A Controller from before these limitations rejects them. Retry once
+		// without them: the job still ends the same, only the reason is lost.
 		outcome.Evidence.Limitations = slices.DeleteFunc(slices.Clone(outcome.Evidence.Limitations), func(limitation string) bool {
-			return limitation == restjobs.LimitationSandboxUnavailable
+			return slices.Contains(newer, limitation)
 		})
 		_, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
 	}
@@ -880,7 +880,17 @@ type remoteHeartbeatResult struct {
 	err                   error
 }
 
-func monitorRemoteAttempt(ctx context.Context, cancel context.CancelFunc, client *remoteWorkerClient, attempt remoteWorkerAttempt, interval time.Duration) <-chan remoteHeartbeatResult {
+// errStopRequested is why an attempt's context ends when the Controller asks
+// for a stop. Every other end, such as a lost lease or a timeout, has another
+// cause.
+var errStopRequested = errors.New("stop requested")
+
+// stopRequested reports whether ctx ended because the Controller asked for it.
+func stopRequested(ctx context.Context) bool {
+	return errors.Is(context.Cause(ctx), errStopRequested)
+}
+
+func monitorRemoteAttempt(ctx context.Context, cancel context.CancelCauseFunc, client *remoteWorkerClient, attempt remoteWorkerAttempt, interval time.Duration) <-chan remoteHeartbeatResult {
 	done := make(chan remoteHeartbeatResult, 1)
 	go func() {
 		ticker := time.NewTicker(interval)
@@ -894,12 +904,12 @@ func monitorRemoteAttempt(ctx context.Context, cancel context.CancelFunc, client
 					done <- remoteHeartbeatResult{}
 					return
 				}
-				cancel()
+				cancel(err)
 				done <- remoteHeartbeatResult{err: err}
 				return
 			}
 			if requested {
-				cancel()
+				cancel(errStopRequested)
 				done <- remoteHeartbeatResult{cancellationRequested: true}
 				return
 			}
@@ -924,9 +934,10 @@ func (c *remoteWorkerClient) claimRunner(profile restserver.RemoteHarnessConfig,
 }
 
 func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim) error {
-	jobCtx, cancel := context.WithCancel(parent)
+	jobCtx, cancelCause := context.WithCancelCause(parent)
+	cancel := func() { cancelCause(nil) }
 	defer cancel()
-	heartbeatDone := monitorRemoteAttempt(jobCtx, cancel, client, claim.Attempt, remoteWorkerHeartbeatInterval)
+	heartbeatDone := monitorRemoteAttempt(jobCtx, cancelCause, client, claim.Attempt, remoteWorkerHeartbeatInterval)
 	if claim.Job.Request.Reply {
 		// A reply has no project DTO or local repository requirement.
 		_, profile, err := selectClaimedHarness(config, claim, true)

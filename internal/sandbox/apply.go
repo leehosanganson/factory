@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -45,6 +46,110 @@ func ApplyPatch(bundle Bundle, target string) error {
 		}
 	}
 	return nil
+}
+
+// KeepWork applies the patch in a result bundle to the project at target and
+// replaces stateDir with its state, or, if any of it fails, leaves both as they
+// were. ApplyPatch's and ReplaceState's rules hold, and the caller first runs
+// CheckPatchSent. scratch is a private folder on target's file system.
+func KeepWork(bundle Bundle, target, stateDir, scratch string) error {
+	writes, deletes, err := readPatch(bundle)
+	if err != nil {
+		return err
+	}
+	undo, err := newPatchUndo(target, slices.Concat(writes, deletes), scratch)
+	if err != nil {
+		return err
+	}
+	err = ApplyPatch(bundle, target)
+	if err == nil {
+		// Last, because it needs no undoing: it swaps the whole state or none.
+		err = ReplaceState(bundle, stateDir)
+	}
+	if err != nil {
+		return errors.Join(err, undo.restore())
+	}
+	return nil
+}
+
+// patchUndo remembers what a patch's paths held before it was applied. A file
+// is kept as a hard link: ApplyPatch replaces and removes names and never
+// writes to a file in place, so the link still holds the old one.
+type patchUndo struct {
+	target  string
+	kept    map[string]string // project path to link
+	absent  []string          // project paths with no file
+	folders []string          // folders with nothing there, outermost first
+}
+
+func newPatchUndo(target string, names []string, scratch string) (patchUndo, error) {
+	undo := patchUndo{target: target, kept: map[string]string{}}
+	dir, err := os.MkdirTemp(scratch, "undo-")
+	if err != nil {
+		return undo, err
+	}
+	missing := map[string]bool{}
+	for i, name := range names {
+		for at, char := range name {
+			if char != '/' || missing[name[:at]] {
+				continue
+			}
+			info, err := os.Lstat(filepath.Join(target, filepath.FromSlash(name[:at])))
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				missing[name[:at]] = true
+				undo.folders = append(undo.folders, name[:at])
+			case err != nil:
+				return undo, err
+			case !info.IsDir():
+				return undo, fmt.Errorf("%w: %q is under a link or a file", ErrUnsafe, name)
+			}
+		}
+		path := filepath.Join(target, filepath.FromSlash(name))
+		info, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			undo.absent = append(undo.absent, name)
+			continue
+		}
+		if err != nil {
+			return undo, err
+		}
+		if !info.Mode().IsRegular() {
+			return undo, fmt.Errorf("%w: patch path %q is not a regular file", ErrUnsafe, name)
+		}
+		link := filepath.Join(dir, strconv.Itoa(i))
+		if err := os.Link(path, link); err != nil {
+			return undo, err
+		}
+		undo.kept[name] = link
+	}
+	return undo, nil
+}
+
+func (u patchUndo) restore() error {
+	var errs []error
+	for _, name := range u.absent {
+		if err := os.Remove(filepath.Join(u.target, filepath.FromSlash(name))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	for _, name := range slices.Backward(u.folders) {
+		if err := os.Remove(filepath.Join(u.target, filepath.FromSlash(name))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	for name, link := range u.kept {
+		path := filepath.Join(u.target, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		// Rename does nothing when both names are still the same file.
+		if err := os.Rename(link, path); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // CheckPatchSent refuses a patch that writes or deletes a project path that

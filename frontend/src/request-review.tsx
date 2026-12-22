@@ -987,6 +987,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
             <StopRequest
               key={job.id}
               job={job}
+              notebook={isNotebookRepository(threadRepository) || isNotebookJob(job)}
               busy={threadPending}
               cancel={cancel}
               readStatus={readStatus}

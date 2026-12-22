@@ -6,17 +6,19 @@ import (
 	"testing"
 )
 
-// The dashboard shows plain words for this limitation by its exact text, so its copy must match.
-func TestSandboxUnavailableMatchesDashboard(t *testing.T) {
-	if !ValidVerificationLimitations([]string{LimitationAgentNotVerdict, LimitationNoProjectChecksFound, LimitationSandboxUnavailable}) {
-		t.Fatal("the sandbox limitation should be known")
+// The dashboard shows plain words for these limitations by their exact text, so its copies must match.
+func TestSandboxLimitationsMatchDashboard(t *testing.T) {
+	if !ValidVerificationLimitations([]string{LimitationAgentNotVerdict, LimitationNoProjectChecksFound, LimitationSandboxUnavailable, LimitationStoppedWorkNotKept}) {
+		t.Fatal("the sandbox limitations should be known")
 	}
 	source, err := os.ReadFile("../../frontend/src/limitation-words.ts")
 	if err != nil {
 		t.Fatalf("read dashboard source: %v", err)
 	}
-	want := "const sandboxUnavailableLimitation = '" + LimitationSandboxUnavailable + "';"
-	if !strings.Contains(string(source), want) {
-		t.Fatalf("frontend/src/limitation-words.ts must declare %s", want)
+	for name, text := range map[string]string{"sandboxUnavailableLimitation": LimitationSandboxUnavailable, "stoppedWorkNotKeptLimitation": LimitationStoppedWorkNotKept} {
+		want := "const " + name + " = '" + text + "';"
+		if !strings.Contains(string(source), want) {
+			t.Errorf("frontend/src/limitation-words.ts must declare %s", want)
+		}
 	}
 }
