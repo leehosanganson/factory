@@ -93,9 +93,9 @@ type ThreadSummary struct {
 	Stopping bool `json:"-"`
 	Queued   bool `json:"-"`
 	// Latest Job inputs for dashboard cards only. Never copy diagnostic text into listings.
-	LatestStatus       Status `json:"-"`
-	LatestAgent        string `json:"-"`
-	SandboxUnavailable bool   `json:"-"`
+	LatestStatus Status  `json:"-"`
+	LatestAgent  string  `json:"-"`
+	Failure      Failure `json:"-"`
 	// Question is a one-line preview of the question the latest Job asked, set only while the open
 	// Thread waits for the answer. Owner-scoped projection input; see threadQuestion.
 	Question string `json:"-"`
@@ -435,7 +435,7 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 		if summary.LatestAgent == "" {
 			summary.LatestAgent = latest.Request.Agent
 		}
-		summary.SandboxUnavailable = latest.Verification != nil && slices.Contains(latest.Verification.Limitations, LimitationSandboxUnavailable)
+		summary.Failure = latest.Failure()
 	}
 	summary.Question = threadQuestion(snapshot)
 	summary.Check, summary.CheckCount = ThreadCheck(snapshot.Jobs, snapshot.Thread.Status)

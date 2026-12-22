@@ -1544,6 +1544,9 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if err != nil {
 		return errors.New("lock PostgreSQL remote result ownership")
 	}
+	if evidence.Failure != "" && status != StatusFailed || evidence.AwaitingAnswer != nil && status != StatusSucceeded {
+		return ErrInvalidInput
+	}
 	if replyJob && (publication != nil || invalidReplyEvidence(evidence)) {
 		return ErrInvalidInput
 	}
@@ -1618,7 +1621,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 			}
 		}
 	}
-	if evidence.Reply != "" && (threadID == "" && !replyJob || status != StatusSucceeded) {
+	if evidence.Reply != "" && (threadID == "" && !replyJob || status == StatusCanceled) {
 		return ErrInvalidInput
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_results(job_id,generation,worker_id,boot_id,owner_token,status,evidence_json) VALUES($1,$2,$3,$4,$5,$6,$7)`, a.JobID, a.Generation, a.WorkerID, a.BootID, a.OwnerToken, status, string(encoded)); err != nil {
@@ -1915,6 +1918,11 @@ func (s *PostgresStore) ResolveInterrupted(id string, d InterruptedDisposition) 
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE factory_jobs SET status=$2,updated_at=clock_timestamp() WHERE id=$1`, id, d); err != nil {
 		return errors.New("record PostgreSQL disposition")
+	}
+	if d == InterruptedDispositionFailed {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_verification_evidence(job_id,evidence_json,updated_at) VALUES($1,jsonb_build_object('checks','[]'::jsonb,'limitations','[]'::jsonb,'failure',$2::text)::text,clock_timestamp()) ON CONFLICT(job_id) DO UPDATE SET evidence_json=(factory_job_verification_evidence.evidence_json::jsonb || jsonb_build_object('failure',$2::text))::text,updated_at=excluded.updated_at`, id, FailureWorker); err != nil {
+			return errors.New("record PostgreSQL interrupted reason")
+		}
 	}
 	if err = insertPostgresEvent(ctx, tx, id, "operator_disposition", string(d), s.config.MaxEventsPerJob); err != nil {
 		return errors.New("record PostgreSQL disposition history")
