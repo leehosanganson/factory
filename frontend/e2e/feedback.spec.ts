@@ -78,14 +78,21 @@ test('Inbox counts grouped comments once and opens the request discussion', asyn
   await page.route('**/threads/article', route => route.fulfill({ json: { thread: row, jobs: [] } }));
   await page.route('**/threads/article/entries?*', route => route.fulfill({ json: { entries: [
     { id: 'note', author: 'Alice', author_kind: 'person', kind: 'comment', body: 'Check the introduction', created_at: created, delivery: 'none' },
+    { id: 'reply', author: 'mira', author_name: 'Mira Chen', author_kind: 'person', kind: 'comment', body: 'Done, thanks', created_at: created, delivery: 'none' },
   ], has_more: false } }));
   await signIn(page);
   const inbox = page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Inbox' });
   await expect(inbox).toHaveAccessibleDescription('1 unread');
   await inbox.click();
   await expect(inbox).toHaveAccessibleDescription('');
+  // The ticket's name leads, as on every notice, and the comment count sits where the others show their status.
+  await expect(page.locator('.notice-row .notice-comments')).toHaveText('2 new comments');
   await page.getByRole('button', { name: '2 new comments on Review the article' }).click();
   await expect(page.getByText('Check the introduction')).toBeVisible();
+  // Comment faces show the same two letters as the faces on cards, and the letters fit the circle.
+  const faces = page.locator('.comment-avatar');
+  await expect(faces).toHaveText(['AE', 'MC']);
+  for (const face of await faces.all()) expect(await face.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
 test('Inbox remembers the highest seen notice after reload until a newer one arrives', async ({ page }) => {
@@ -163,9 +170,9 @@ test('on a phone in light mode the loading rows show, Refresh has an edge and Ne
   const box = (await refresh.boundingBox())!;
   expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   // New is the bar's one filled accent tile, so it reads as an action rather than a place.
-  const tile = page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('button', { name: 'New request' }).locator('svg');
-  const [fill, glyph] = await tile.evaluate(element => [getComputedStyle(element).backgroundColor, getComputedStyle(element).color]);
-  expect(contrast(fill, glyph)).toBeGreaterThanOrEqual(4.5);
+  const tile = page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('button', { name: 'New request' });
+  const [fill, word] = await tile.evaluate(element => [getComputedStyle(element).backgroundColor, getComputedStyle(element).color]);
+  expect(contrast(fill, word)).toBeGreaterThanOrEqual(4.5);
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {

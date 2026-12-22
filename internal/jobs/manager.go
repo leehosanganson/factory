@@ -596,6 +596,10 @@ type JobSummary struct {
 	Submitter string    `json:"-"`
 	// Title is the task's first line; see TaskTitle.
 	Title string `json:"-"`
+	// RequestStatus is the Thread's status, set only on the newest Job of a Thread. It is empty on an
+	// older Job and on a Job outside a Thread. RequestClosed is true when that Thread is completed.
+	RequestStatus ThreadStatus `json:"-"`
+	RequestClosed bool         `json:"-"`
 }
 
 // JobPage is an admission-ordered page bounded by SnapshotSequence. NextSequence
@@ -788,6 +792,7 @@ type LocalManager struct {
 	nextSequence        uint64
 	registryBytes       uint64
 	notify              chan struct{}
+	threadWatchers      map[*threadWatcher]struct{}
 	closed              bool
 }
 
@@ -1080,6 +1085,7 @@ func (m *LocalManager) claimLegacyLocked() (Snapshot, error) {
 	m.queue[0] = ""
 	m.queue = m.queue[1:]
 	entry.snapshot.Status = StatusRunning
+	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	m.running++
 	return m.claimSnapshotLocked(entry), nil
@@ -1113,6 +1119,7 @@ func (m *LocalManager) claimLocked() (AttemptClaim, error) {
 	m.queue[0] = ""
 	m.queue = m.queue[1:]
 	entry.snapshot.Status = StatusRunning
+	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	m.running++
 	return AttemptClaim{
@@ -1303,13 +1310,29 @@ func (m *LocalManager) listJobs(ctx context.Context, principalID string, afterSe
 		ordered = ordered[:limit]
 	}
 	for _, entry := range ordered {
-		page.Jobs = append(page.Jobs, summarize(entry.snapshot))
+		summary := summarize(entry.snapshot)
+		if thread := m.threads[entry.threadID]; thread != nil && thread.jobIDs[len(thread.jobIDs)-1] == entry.snapshot.ID {
+			request := m.threadSnapshotLocked(thread).Thread
+			summary.RequestStatus, summary.RequestClosed = request.Status, request.CompletedAt != nil
+		}
+		page.Jobs = append(page.Jobs, summary)
 		page.NextSequence = entry.sequence
 	}
 	if !page.HasMore {
 		page.NextSequence = 0
 	}
 	return page, nil
+}
+
+// jobPageRequestSQL adds RequestStatus and RequestClosed to a page of Jobs in one statement. status is the store's
+// Thread status SQL for the Thread request.id, so the Job listing and the Thread listing cannot disagree. The page
+// is already limited, so the status is derived only for the Jobs it returns.
+func jobPageRequestSQL(page, status string) string {
+	return `SELECT page.*,CASE WHEN request.id IS NULL THEN '' ELSE (` + status + `) END,request.completed_at IS NOT NULL
+		FROM (` + page + `) page
+		LEFT JOIN factory_thread_jobs latest ON latest.job_id=page.id AND latest.position=(SELECT MAX(position) FROM factory_thread_jobs newest WHERE newest.thread_id=latest.thread_id)
+		LEFT JOIN factory_threads request ON request.id=latest.thread_id
+		ORDER BY page.queue_sequence`
 }
 
 func validateJobPageRequest(ctx context.Context, afterSequence, snapshotSequence uint64, limit int) error {
@@ -1479,6 +1502,7 @@ func (m *LocalManager) RecordProgressForAttempt(attempt AttemptHandle, progress 
 		return err
 	}
 	entry.snapshot.Progress = cloneProgress(&progress)
+	m.touchJobLocked(entry)
 	entry.snapshot.Worker = &WorkerSummary{WorkerID: defaultWorkerLabel(attempt.WorkerID), BootID: defaultWorkerLabel(attempt.BootID)}
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	return nil
@@ -1561,6 +1585,7 @@ func (m *LocalManager) RecordProviderOutcomeForAttempt(attempt AttemptHandle, ou
 	}
 	copy := outcome
 	entry.snapshot.Provider = &copy
+	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	entry.leaseUntil = time.Now().UTC().Add(attemptLeaseDuration)
 	return nil
@@ -1595,6 +1620,7 @@ func (m *LocalManager) RecordVerificationEvidenceForAttempt(attempt AttemptHandl
 	}
 	copy := cloneVerificationEvidence(evidence)
 	entry.snapshot.Verification = &copy
+	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	entry.leaseUntil = time.Now().UTC().Add(attemptLeaseDuration)
 	return nil
@@ -1621,6 +1647,7 @@ func (m *LocalManager) RecordProviderOutcome(id string, outcome ProviderOutcome)
 	}
 	copy := outcome
 	entry.snapshot.Provider = &copy
+	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	return nil
 }
@@ -1660,6 +1687,7 @@ func (m *LocalManager) RecordVerificationEvidence(id string, evidence Verificati
 	}
 	copy := cloneVerificationEvidence(evidence)
 	entry.snapshot.Verification = &copy
+	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	return nil
 }
@@ -1702,6 +1730,7 @@ func (m *LocalManager) Cancel(id string) (Snapshot, error) {
 			return cloneSnapshot(entry.snapshot), nil
 		}
 		entry.snapshot.CancellationRequested = true
+		m.touchJobLocked(entry)
 		entry.snapshot.UpdatedAt = time.Now().UTC()
 		if !m.appendEventLocked(entry, "cancel_requested", "Cancellation requested") {
 			entry.truncated = true
