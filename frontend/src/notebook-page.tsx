@@ -168,6 +168,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const [editorGeneration, setEditorGeneration] = useState(0);
   const liveStatus = useLiveStatus(liveSession);
   const livePeople = useLivePeople(liveSession);
+  const reviewOne = useRef<HTMLButtonElement>(null);
   const editorBox = useRef<HTMLDivElement>(null);
   // instructAt names the selection the field for an agent's instruction is under, once the selection has settled;
   // dismissedAt is a selection whose field was dismissed. instructText is the instruction, kept across selections
@@ -735,7 +736,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       {notice && <p data-message="note" className="notebook-status">{notice}</p>}
       {liveSession && liveStatus && <LiveGate session={liveSession} status={liveStatus} />}
       {liveSession && livePeople && <LiveAgents session={liveSession} people={livePeople} reply={replyTo} />}
-      {liveSession && livePeople && <SuggestionBar session={liveSession} people={livePeople} reply={replyTo} />}
+      {liveSession && livePeople && <SuggestionBar reviewOne={reviewOne} session={liveSession} people={livePeople} reply={replyTo} />}
       {offer !== null && (
         <section className="draft-offer" aria-label="Unsaved text from earlier">
           <p>You have unsaved text from earlier. Restore it to edit it, or discard it.</p>
@@ -766,6 +767,14 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
               if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && links.openAtCursor(view)) {
                 event.preventDefault();
                 return true;
+              }
+              if (event.key === 'Tab' && !event.shiftKey && livePeople?.active) {
+                const decision = editorBox.current?.querySelector<HTMLButtonElement>('.live-suggest-pop button:enabled');
+                if (decision) {
+                  event.preventDefault();
+                  decision.focus();
+                  return true;
+                }
               }
               if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey && !view.state.readOnly) {
                 event.preventDefault();
@@ -806,7 +815,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           {liveSession && instructShown && <InstructField session={liveSession} file={file} agents={setup.agents ?? []} at={instructAt!} text={instructText} onText={setInstructText} agent={instructAgent}
             onDismiss={dismissInstruct} onSent={dismissInstruct} container={editorBox} onNotReady={setup.refresh} />}
           <EditorMenuList menu={menu} container={editorBox} />
-          {liveSession && livePeople && <SuggestionPopover session={liveSession} people={livePeople} container={editorBox} />}
+          {liveSession && livePeople && <SuggestionPopover reviewOne={reviewOne} session={liveSession} people={livePeople} container={editorBox} />}
           {!handing && !offer && (selection || formatting) && (
             <div className="page-format" role="group" aria-label="Formatting" aria-controls="page-text">
               <IconButton icon="heading" label="Heading" disabled={saving} onClick={() => applyFormat('heading')} />
