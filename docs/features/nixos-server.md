@@ -2,14 +2,14 @@
 
 One NixOS machine runs the Controller, Caddy with the dashboard, PostgreSQL and one Pi Worker. You need no Docker, image or separate frontend build. The flake builds Factory and serves the checked-in dashboard from the same revision.
 
-**Agents run as `factory-worker`, without a sandbox.** They can read all that user's projects, agent logins and Worker secret, use the model key they receive and reach your network. They can also read files that everyone on the machine may read and reach services that listen only on this machine. Trust everyone who can submit work and the repositories they use. The Controller, database and web server have separate users. If you need a sandbox, configure `services.factory-worker.instances.local.settings.sandbox` as in the [NixOS Worker example](nix-worker.md#nixos-server). That requires a Docker host, agent image and model gateway. Giving the Worker access to this machine's Docker socket gives it root access here and defeats the separation.
+**Agents run as `factory-worker`, without a sandbox.** They can read all that user's projects, agent logins and Worker secret, use the model key they receive and reach your network. They can also read files that everyone on the machine may read and reach services that listen only on this machine. They can also try passwords on the sign-in page. Factory slows wrong attempts, which can keep a new browser from signing in as `admin` for up to 15 minutes. Trust everyone who can submit work and the repositories they use. The Controller, database and web server have separate users. If you need a sandbox, configure `services.factory-worker.instances.local.settings.sandbox` as in the [NixOS Worker example](nix-worker.md#nixos-server). That requires a Docker host, agent image and model gateway. Giving the Worker access to this machine's Docker socket gives it root access here and defeats the separation.
 
 ## Install
 
-Use a current NixOS flake with `pkgs.pi-coding-agent`. Add `inputs.factory.url = "github:leehosanganson/factory";` to the flake, or point it at a checkout that contains this module. With `inputs` in scope, add this module to the machine's `modules` list:
+Use a current NixOS flake with `pkgs.pi-coding-agent`. Add `inputs.factory.url = "github:leehosanganson/factory";` to the flake, or point it at a checkout that contains this module. Pass `specialArgs = { inherit inputs; };` to `nixpkgs.lib.nixosSystem`, then add this module to the machine's `modules` list:
 
 ```nix
-{
+{ inputs, ... }: {
   imports = [ inputs.factory.nixosModules.factory-server ];
   services.factory-server = {
     enable = true;
@@ -21,7 +21,7 @@ Use a current NixOS flake with `pkgs.pi-coding-agent`. Add `inputs.factory.url =
 }
 ```
 
-Use a lowercase DNS name, not `localhost` or an IP address. Make the name resolve to the machine's address on your home network. Put a strong password (16 to 1024 bytes, one line) in `/etc/factory-admin`, owned by root with mode `0400`. It must not be readable by others. The Controller refuses to start unless the file belongs to root and has mode `0400` or `0600`. Use a file outside the Nix store, not `environment.etc.*.text`. Keep the file available on every start. Rebuild with your usual `sudo nixos-rebuild switch --flake .#your-machine`.
+Use a lowercase DNS name, not `localhost` or an IP address. Make the name resolve to the machine's address on your home network. Put a strong password (16 to 1024 bytes, one line) in `/etc/factory-admin`, owned by root with mode `0400`. In a root shell, `(umask 077; cat > /etc/factory-admin)` creates it: type the password, press Enter, then Ctrl+D. It must not be readable by others. The Controller refuses to start unless the file belongs to root and has mode `0400` or `0600`. Use a file outside the Nix store, not `environment.etc.*.text`. Keep the file available on every start. Rebuild with your usual `sudo nixos-rebuild switch --flake .#your-machine`.
 
 For this home example, copy **only** `/var/lib/factory-ui/caddy/pki/authorities/local/root.crt` over a trusted connection as root and install it as a trusted authority on each client. Keep its private key safe: the authority can sign certificates for other sites too. For a public domain, set `hostName` to that name and omit `internalTLS`. Point public DNS at the machine and forward TCP ports 80 and 443 to it. Caddy gets and renews a public certificate automatically. These ports must be free. Only `openFirewall = true` opens these two TCP ports on all interfaces.
 
@@ -31,7 +31,7 @@ Open `https://factory.home.arpa/ui/` using your name. Sign in as `admin`. Factor
 
 Jobs have a 30-minute limit. To change it, set `services.factory-worker.instances.local.settings.limits.job_timeout = "45m";`. To add a second Git checkout, make it writable by `factory-worker` and set `services.factory-server.repositories.widget = "/srv/widget";`. This adds `widget` alongside `local` on the Controller, Worker and Pi profile.
 
-To replace Pi with Claude Code, add this module to the same list. It allows the unfree Claude Code package. After rebuilding, open **AI model settings**, choose Anthropic and a model, paste your Anthropic API key, then test and confirm the choice.
+The Worker runs the Pi agent by default. To replace Pi with Claude Code, add this module to the same list. It allows the Claude Code package, which NixOS blocks by default because its licence is not free, and `lib.mkForce` removes the Pi profile. After rebuilding, open **AI model settings**, choose Anthropic and a model, paste your Anthropic API key, then test and confirm the choice.
 
 ```nix
 { config, lib, pkgs, ... }: {

@@ -72,6 +72,9 @@ pkgs.testers.runNixOSTest {
         return session
 
     def check_proxy():
+        # Wrong passwords from an earlier call still count until the Controller restarts.
+        machine.succeed('systemctl restart factory-controller')
+        machine.wait_until_succeeds(f'{curl} -f {url}/ui/session', timeout=40)
         direct = 'curl -sS --max-time 2 -H Host:factory.home.arpa http://127.0.0.1:997/ui/login'
         worker = 'su -s /bin/sh factory-worker -c'
         machine.fail(f"{worker} '{direct} --interface 127.0.0.2'")
