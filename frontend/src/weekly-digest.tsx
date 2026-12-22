@@ -87,8 +87,12 @@ function countedLanes(counts: Digest['counts']) {
   return lanes.filter(([key]) => counts[key] !== undefined);
 }
 
+function laneCount(key: string, label: string, count: number) {
+  return `${count} ${key === 'needs_attention' && count === 1 ? 'needs you' : label}`;
+}
+
 export function countSentence(counts: Digest['counts']) {
-  return countedLanes(counts).map(([key, label]) => counts[key] + ' ' + label).join(', ');
+  return countedLanes(counts).map(([key, label]) => laneCount(key, label, counts[key] ?? 0)).join(', ');
 }
 
 const truncatedNote = 'Only the most recent requests were checked, so older ones may be missing from this week.';
@@ -236,7 +240,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   const nextIsFuture = !!digest && digest.next_week_start > digest.current_week_start;
   return <Page id="digest" className="digest-panel" label="Weekly summary" title={<span className="digest-week">{digest ? weekLabel(digest, true) : 'This week'}</span>}
     count={digest && <span className="digest-counts">
-      {countedLanes(digest.counts).map(([key, label]) => <span key={key} data-lane={key}>{digest.counts[key]} {label}</span>)}
+      {countedLanes(digest.counts).map(([key, label]) => <span key={key} data-lane={key}>{laneCount(key, label, digest.counts[key] ?? 0)}</span>)}
     </span>}
     tools={<>
       <IconButton icon="previous" label="Previous week" title="Previous week" disabled={!digest} onClick={() => digest && setWeekStart(digest.previous_week_start)} />

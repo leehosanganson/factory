@@ -199,6 +199,14 @@ for (const viewport of [wide, phone]) {
       await expect(face).toBeVisible();
       expect((await box(face)).width).toBe(24);
       await expectRoom(face);
+      // The title has little room beside the faces. An ordinary word still stays on one line.
+      const lines = await page.getByRole('heading', { level: 1, name: 'Renovation plan' }).evaluate((heading) => {
+        const range = document.createRange();
+        range.setStart(heading.firstChild!, 0);
+        range.setEnd(heading.firstChild!, 'Renovation'.length);
+        return range.getClientRects().length;
+      });
+      expect(lines).toBe(1);
     });
 
     test('a long notebook page title takes two lines before it is cut', async ({ page }) => {
