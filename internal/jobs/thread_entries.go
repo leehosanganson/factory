@@ -34,8 +34,14 @@ type ThreadEntry struct {
 	SteerJobID      string         `json:"steer_job_id,omitempty"`
 	DeliveredJobID  string         `json:"delivered_job_id,omitempty"`
 	Delivery        string         `json:"delivery"`
-	CreatedAt       time.Time      `json:"created_at"`
-	stopAgent       string
+	// LiveState says whether a steer note is waiting for, or has reached, the running agent.
+	LiveState string    `json:"live_state,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	stopAgent string
+	// Stored live state of a steer note. The public LiveState is derived from it.
+	liveState      string
+	liveGeneration int64
+	liveBatch      int64
 }
 
 type Comment struct {
@@ -43,8 +49,10 @@ type Comment struct {
 	SteerJobID                  string
 	Stop                        bool
 	// The controller supplies a validated inherited agent and checks project access.
-	Agent         string
-	CanStart      bool
+	Agent    string
+	CanStart bool
+	// liveAnnounced is set by the store when the running attempt can take live notes.
+	liveAnnounced bool
 	RecordOnly    bool // Approval receipts never instruct the agent.
 	RequireHolder bool // No independent project or operator access.
 	Directory     MentionDirectory
@@ -55,6 +63,7 @@ type EntryStore interface {
 	ThreadReplies(context.Context, string) ([]ThreadReply, error)
 	ThreadComments(context.Context, string) ([]ThreadEntry, error)
 	AddComment(context.Context, Comment) (ThreadEntry, error)
+	LiveSteerReady(context.Context, string) (bool, error)
 }
 
 func (c *Comment) normalize() error {
@@ -120,6 +129,10 @@ func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request,
 			}
 			if job.Status == StatusRunning && s.Thread.CompletedAt == nil {
 				entry.Kind, entry.SteerJobID, entry.Delivery = "steer_note", job.ID, "next_run"
+				if c.liveAnnounced {
+					entry.liveState = liveWaiting
+				}
+				entry.LiveState = publicLiveState(entry.liveState, true)
 				return entry, nil, nil
 			}
 		}
@@ -165,7 +178,7 @@ func (m *LocalManager) ThreadComments(ctx context.Context, id string) ([]ThreadE
 	var out []ThreadEntry
 	for _, record := range m.comments {
 		if record.threadID == id {
-			out = append(out, record.entry.clone())
+			out = append(out, m.memoryPublic(record.entry.clone()))
 		}
 	}
 	return out, ctx.Err()
@@ -188,9 +201,11 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 	}
 	for _, record := range m.comments {
 		if record.threadID == c.ThreadID && record.entry.Author == c.Author && record.key == c.Key {
-			return c.replay(record.entry.clone())
+			replayed, err := c.replay(record.entry.clone())
+			return m.memoryPublic(replayed), err
 		}
 	}
+	c.liveAnnounced = c.SteerJobID != "" && m.liveAnnouncedLocked(c.SteerJobID)
 	snapshot := m.threadSnapshotLocked(thread)
 	entry, request, err := c.prepare(snapshot, m.config.MaxTaskBytes)
 	if err != nil {
@@ -232,21 +247,26 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 		entry = m.comments[len(m.comments)-1].entry.clone()
 	}
 	m.notifyCommentLocked(snapshot.Thread, entry)
-	return entry, nil
+	return m.memoryPublic(entry), nil
 }
 
-const commentSelect = `SELECT id,author,body,COALESCE(job_id,''),COALESCE(delivered_job_id,''),CASE WHEN omitted_job_id IS NULL THEN delivery ELSE 'omitted' END,created_at,mentions,skipped_replies,COALESCE(steer_job_id,''),idempotency_key,stop_agent FROM factory_thread_entries WHERE thread_id=$1`
+// commentSelectSQL reads a thread's entries. The live state is derived in the query, so a read
+// writes nothing: see liveReadStateSQL.
+func commentSelectSQL(postgres bool) string {
+	return `SELECT id,author,body,COALESCE(job_id,''),COALESCE(delivered_job_id,''),CASE WHEN omitted_job_id IS NULL THEN delivery ELSE 'omitted' END,created_at,mentions,skipped_replies,COALESCE(steer_job_id,''),idempotency_key,stop_agent,` + liveReadStateSQL(postgres) + `,COALESCE((SELECT j.status FROM factory_jobs j WHERE j.id=factory_thread_entries.steer_job_id),'') FROM factory_thread_entries WHERE thread_id=$1`
+}
 
 func scanComment(row interface{ Scan(...any) error }) (ThreadEntry, error) {
 	entry := ThreadEntry{Kind: "comment", AuthorKind: "person", Mentions: []Mention{}}
-	var stamp, mentions, skipped string
+	var stamp, mentions, skipped, liveState, jobStatus string
 	var agent sql.NullString
-	if err := row.Scan(&entry.ID, &entry.Author, &entry.Body, &entry.JobID, &entry.DeliveredJobID, &entry.Delivery, &stamp, &mentions, &skipped, &entry.SteerJobID, &entry.Key, &agent); err != nil {
+	if err := row.Scan(&entry.ID, &entry.Author, &entry.Body, &entry.JobID, &entry.DeliveredJobID, &entry.Delivery, &stamp, &mentions, &skipped, &entry.SteerJobID, &entry.Key, &agent, &liveState, &jobStatus); err != nil {
 		return ThreadEntry{}, err
 	}
 	entry.Stop, entry.stopAgent = agent.Valid, agent.String
 	if entry.SteerJobID != "" {
 		entry.Kind = "steer_note"
+		entry.LiveState = publicLiveState(liveState, jobStatus == string(StatusRunning))
 	}
 	if skipped != "[]" {
 		if err := json.Unmarshal([]byte(skipped), &entry.SkippedReplies); err != nil {
@@ -260,8 +280,8 @@ func scanComment(row interface{ Scan(...any) error }) (ThreadEntry, error) {
 	entry.CreatedAt, err = time.Parse(time.RFC3339Nano, stamp)
 	return entry, err
 }
-func readComments(ctx context.Context, db *sql.DB, id string) ([]ThreadEntry, error) {
-	return queryComments(ctx, db, commentSelect+` ORDER BY seq`, id)
+func readComments(ctx context.Context, db replyReader, id string, postgres bool) ([]ThreadEntry, error) {
+	return queryComments(ctx, db, commentSelectSQL(postgres)+` ORDER BY seq`, id)
 }
 func queryComments(ctx context.Context, db replyReader, query string, args ...any) ([]ThreadEntry, error) {
 	rows, err := db.QueryContext(ctx, query, args...)
@@ -280,10 +300,10 @@ func queryComments(ctx context.Context, db replyReader, query string, args ...an
 	return entries, rows.Err()
 }
 func (s *SQLiteStore) ThreadComments(ctx context.Context, id string) ([]ThreadEntry, error) {
-	return readComments(ctx, s.db, id)
+	return readComments(ctx, s.db, id, false)
 }
 func (s *PostgresStore) ThreadComments(ctx context.Context, id string) ([]ThreadEntry, error) {
-	return readComments(ctx, s.db, id)
+	return readComments(ctx, s.db, id, true)
 }
 
 func (entry ThreadEntry) mentionsAgent() bool {
@@ -321,7 +341,9 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	defer tx.Rollback()
 	if postgres {
 		// Finish locks the Job before its Thread. Take locks in the same order.
-		if c.Stop {
+		// A steer note reads the announcement under the Job lock, which close and take also hold, so a
+		// note cannot become waiting just after its attempt closed.
+		if c.Stop || c.SteerJobID != "" {
 			if _, err = tx.ExecContext(ctx, `SELECT id FROM factory_jobs WHERE id=$1 FOR UPDATE`, c.SteerJobID); err != nil {
 				return ThreadEntry{}, err
 			}
@@ -340,12 +362,21 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if c.RequireHolder && !HoldsThread(c.Author, snapshot.Thread.Submitter, snapshot.Thread.Owner) {
 		return ThreadEntry{}, ErrNotFound
 	}
-	prior, err := scanComment(tx.QueryRowContext(ctx, commentSelect+` AND author=$2 AND idempotency_key=$3`, c.ThreadID, c.Author, c.Key))
+	prior, err := scanComment(tx.QueryRowContext(ctx, commentSelectSQL(postgres)+` AND author=$2 AND idempotency_key=$3`, c.ThreadID, c.Author, c.Key))
 	if err == nil {
 		return c.replay(prior)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return ThreadEntry{}, err
+	}
+	if c.SteerJobID != "" {
+		ownership := "factory_worker_ownership"
+		if postgres {
+			ownership = "factory_rest_worker_ownership"
+		}
+		if c.liveAnnounced, err = liveAnnouncedTx(ctx, tx, ownership, c.SteerJobID); err != nil {
+			return ThreadEntry{}, err
+		}
 	}
 	entry, request, err := c.prepare(snapshot, config.MaxTaskBytes)
 	if err != nil {
@@ -365,7 +396,7 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if c.Stop {
 		agent = &c.Agent
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO factory_thread_entries(id,thread_id,kind,author_kind,author,body,job_id,delivery,created_at,idempotency_key,mentions,steer_job_id,stop_agent) VALUES($1,$2,'comment','person',$3,$4,$5,$6,$7,$8,$9,$10,$11)`, entry.ID, c.ThreadID, c.Author, c.Body, nullableText(entry.JobID), entry.Delivery, entry.CreatedAt.Format(time.RFC3339Nano), c.Key, string(mentions), nullableText(entry.SteerJobID), agent)
+	_, err = tx.ExecContext(ctx, `INSERT INTO factory_thread_entries(id,thread_id,kind,author_kind,author,body,job_id,delivery,created_at,idempotency_key,mentions,steer_job_id,stop_agent,live_state) VALUES($1,$2,'comment','person',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, entry.ID, c.ThreadID, c.Author, c.Body, nullableText(entry.JobID), entry.Delivery, entry.CreatedAt.Format(time.RFC3339Nano), c.Key, string(mentions), nullableText(entry.SteerJobID), agent, nullableText(entry.liveState))
 	if err != nil {
 		return ThreadEntry{}, err
 	}
@@ -387,7 +418,7 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 		if err := store.cancelTx(ctx, tx, c.SteerJobID); err != nil {
 			return ThreadEntry{}, err
 		}
-		entry, err = scanComment(tx.QueryRowContext(ctx, commentSelect+` AND id=$2`, c.ThreadID, entry.ID))
+		entry, err = scanComment(tx.QueryRowContext(ctx, commentSelectSQL(postgres)+` AND id=$2`, c.ThreadID, entry.ID))
 		if err != nil {
 			return ThreadEntry{}, err
 		}

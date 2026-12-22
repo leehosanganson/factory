@@ -337,6 +337,25 @@ func TestDockerIntegrationAgentStopHandsBackItsWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bundle := stopWaitingAgent(t, d, job, snapshot.Files)
+	result, err := sandbox.ReadResult(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status.Reason != sandbox.ReasonStopped || result.Reply != "" {
+		t.Fatalf("result = %+v, want stopped", result)
+	}
+	for name, want := range map[string]string{"patch/files/README.md": "changed\n", "state/claude-config/projects/session.jsonl": "turn\n"} {
+		if data, err := os.ReadFile(filepath.Join(bundle.Dir, filepath.FromSlash(name))); err != nil || string(data) != want {
+			t.Errorf("%s = %q, %v; want %q", name, data, err, want)
+		}
+	}
+}
+
+// stopWaitingAgent runs job until its fake agent waits, stops it the way a
+// person's stop or a steer note does, and returns the work it hands back.
+func stopWaitingAgent(t *testing.T, d *sandbox.Docker, job sandbox.Job, files []sandbox.SourceFile) sandbox.Bundle {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	stop := make(chan struct{})
@@ -347,7 +366,7 @@ func TestDockerIntegrationAgentStopHandsBackItsWork(t *testing.T) {
 	done := make(chan ending, 1)
 	staging := t.TempDir()
 	go func() {
-		bundle, err := sandbox.RunStoppable(ctx, stop, sandbox.StopGrace, d, job, snapshot.Files, staging)
+		bundle, err := sandbox.RunStoppable(ctx, stop, sandbox.StopGrace, d, job, files, staging)
 		done <- ending{bundle, err}
 	}()
 	waitForAgent(t, job, cancel)
@@ -358,17 +377,59 @@ func TestDockerIntegrationAgentStopHandsBackItsWork(t *testing.T) {
 		t.Fatalf("RunStoppable: %v", end.err)
 	}
 	t.Logf("the stopped run handed back its work in %s", time.Since(stopped))
-	result, err := sandbox.ReadResult(end.bundle)
+	return end.bundle
+}
+
+// A steer note stops one container and continues in another. The second agent
+// sees the file and the session the first one left, and the note.
+func TestDockerIntegrationAgentResumesAfterAGentleStop(t *testing.T) {
+	image := agentTestImage(t)
+	d, err := sandbox.NewDocker(sandbox.DockerConfig{Image: image, MemoryBytes: 1 << 30, ScratchBytes: 256 << 20, PIDs: 128, RunTimeout: 2 * time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Status.Reason != sandbox.ReasonStopped || result.Reply != "" {
-		t.Fatalf("result = %+v, want stopped", result)
-	}
-	for name, want := range map[string]string{"patch/files/README.md": "changed\n", "state/claude-config/projects/session.jsonl": "turn\n"} {
-		if data, err := os.ReadFile(filepath.Join(end.bundle.Dir, filepath.FromSlash(name))); err != nil || string(data) != want {
-			t.Errorf("%s = %q, %v; want %q", name, data, err, want)
+	project, state := agentProject(t), t.TempDir()
+	// Each turn has its own network and token, as on the Worker.
+	turn := func(prompt string, resume bool) (sandbox.Job, []sandbox.SourceFile) {
+		t.Helper()
+		job := sandbox.Job{ID: "agent-steer-" + randomHex(t), Generation: 1}
+		gw := startGateway(t, job.ID)
+		job.Gateway = sandbox.GatewayAccess{Network: gw.network, URL: "http://model-gateway:8080", Token: gw.token}
+		t.Cleanup(func() { assertNoJobContainers(t, job) })
+		spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: "claude", Provider: "anthropic", Model: "test-model", Prompt: prompt, Resume: resume, ReplyLimit: 8 << 10}
+		snapshot, err := sandbox.BuildSnapshot(context.Background(), project, spec, state, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
 		}
+		return job, snapshot.Files
+	}
+
+	job, files := turn("edit, then wait", false)
+	bundle := stopWaitingAgent(t, d, job, files)
+	if result, err := sandbox.ReadResult(bundle); err != nil || result.Status.Reason != sandbox.ReasonStopped {
+		t.Fatalf("result = %+v, %v; want stopped", result, err)
+	}
+	assertNoJobContainers(t, job)
+	if err := sandbox.CheckPatchSent(bundle, project, files); err != nil {
+		t.Fatal(err)
+	}
+	if err := sandbox.KeepWork(bundle, project, state, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+
+	job, files = turn("edit, then wait\n\nnote: use the new schema\n\nYou were paused so that the notes above could reach you.", true)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	bundle, err = sandbox.Run(ctx, d, job, files, t.TempDir())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	result, err := sandbox.ReadResult(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "resume=yes file=changed session=turn note=use the new schema"; result.Status.Outcome != sandbox.OutcomeSucceeded || strings.TrimSpace(result.Reply) != want {
+		t.Fatalf("resumed agent: status %+v, reply %q; want %q", result.Status, result.Reply, want)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os/exec"
 	"regexp"
 	"sync"
 )
@@ -21,6 +22,12 @@ var ErrTextOnlyUnsupported = errors.New("agent cannot run without tools")
 
 func SupportsTextOnly(adapter string) bool { return adapter == "pi" || adapter == "claude" }
 
+// SupportsLiveNotes reports whether an adapter can resume its session after a stop, so steer notes
+// can interrupt a running turn and continue it. Gemini cannot resume, so its runs take no live notes.
+func SupportsLiveNotes(adapter string) bool {
+	return adapter == "pi" || adapter == "claude" || adapter == "codex" || adapter == "opencode"
+}
+
 type Task struct {
 	// TextOnly requires a fresh, unsaved session without tools.
 	TextOnly   bool
@@ -29,6 +36,9 @@ type Task struct {
 	Prompt     string
 	ReplyLimit int
 	Resume     bool
+	// Started, when set, is called once the agent process has started with this task's prompt.
+	// A live steer note is acknowledged only after it.
+	Started func()
 	// Log receives the agent's diagnostic output (its standard error). Nil
 	// discards it.
 	Log io.Writer
@@ -82,4 +92,15 @@ func (c *BoundedCapture) String() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return string(c.buf)
+}
+
+// RunStarted runs cmd like cmd.Run and calls started once the process has started.
+func RunStarted(cmd *exec.Cmd, started func()) error {
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	if started != nil {
+		started()
+	}
+	return cmd.Wait()
 }

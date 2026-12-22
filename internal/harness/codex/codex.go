@@ -110,7 +110,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	events := &harness.BoundedCapture{Max: maxEventBytes}
 	cmd.Stdout = events
 	cmd.Stderr = task.Log
-	runErr := cmd.Run()
+	runErr := harness.RunStarted(cmd, task.Started)
 
 	// The thread ID arrives first in the event stream, so it is kept even when
 	// the turn fails; a later Resume can then continue that session.

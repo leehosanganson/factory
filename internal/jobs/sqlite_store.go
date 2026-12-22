@@ -1142,6 +1142,9 @@ func (s *SQLiteStore) FinishAttempt(handle AttemptHandle, status Status) error {
 	if changed, _ := result.RowsAffected(); changed != 1 {
 		return ErrStaleAttempt
 	}
+	if err := settleSendingTx(ctx, tx, handle.JobID); err != nil {
+		return err
+	}
 	if err := insertEvent(ctx, tx, handle.JobID, string(status), "Job finished", now, s.config.MaxEventsPerJob); err != nil {
 		return errors.New("record SQLite job completion")
 	}

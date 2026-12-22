@@ -126,7 +126,10 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 	}
 
 	want := map[string]string{
-		"POST /v1/worker/attempts/{id}/provider-intent": "recordRemoteProviderIntent",
+		"POST /v1/worker/attempts/{id}/provider-intent":  "recordRemoteProviderIntent",
+		"POST /v1/worker/attempts/{id}/live-notes/take":  "takeLiveNotes",
+		"POST /v1/worker/attempts/{id}/live-notes/ack":   "acknowledgeLiveNotes",
+		"POST /v1/worker/attempts/{id}/live-notes/close": "closeLiveNotes",
 		"GET /healthz":                            "healthCheck",
 		"GET /readyz":                             "readinessCheck",
 		"GET /v1/jobs":                            "listJobs",

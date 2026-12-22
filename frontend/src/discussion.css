@@ -30,7 +30,15 @@
 .comment-composer:has(> button:not(.secondary)) { --button-height: 44px; }
 /* While the box is empty the button is off, with the same light edge as when it is on. */
 .workbench .comment-composer button.secondary:disabled:not(.icon-action) { border-color: var(--control-line); box-shadow: none; }
-.comment-composer .steer-option { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); min-height: 44px; font-size: .875rem; color: var(--ink-soft); cursor: pointer; }
+.comment-composer .read-choice { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 44px; font-size: .875rem; }
+.read-choice-label { color: var(--ink-soft); }
+.read-choice-options { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.read-choice-options label { position: relative; display: grid; place-items: center; min-width: 44px; height: 36px; padding-inline: 12px; border-radius: var(--radius); color: var(--ink-soft); font-weight: 500; cursor: pointer; }
+.read-choice-options label:hover { background: var(--hover); }
+.read-choice-options input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.read-choice-options label:has(:checked) { color: var(--on-action); background: var(--action); }
+.read-choice-options label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+.comment-composer .read-choice-note { flex-basis: 100%; }
 .comment-composer p { margin: 0; grid-column: 1 / -1; }
 .request-peek:has(.comment-composer) { scroll-padding-bottom: 100px; }
 @media (max-width: 640px) {
@@ -38,5 +46,4 @@
   .mention-list [role=option] { min-height: 44px; }
   .comment-composer textarea { font-size: 16px; }
 }
-.comment-composer .steer-option input { width: 18px; height: 18px; margin: 0; }
-.discussion-delivery.steer-state { color: var(--accent-strong); }
+.discussion-delivery.steer-state[data-unsure] { color: var(--warn); font-weight: 600; }

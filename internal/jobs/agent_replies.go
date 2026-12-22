@@ -292,7 +292,7 @@ func admitReplyTx(ctx context.Context, store commentStore, tx *sql.Tx, config Co
 	if err != nil {
 		return err
 	}
-	history, err := queryComments(ctx, tx, commentSelect+` AND id<>$2 ORDER BY seq DESC LIMIT $3`, s.Thread.ID, entry.ID, maxPromptComments)
+	history, err := queryComments(ctx, tx, commentSelectSQL(postgres)+` AND id<>$2 ORDER BY seq DESC LIMIT $3`, s.Thread.ID, entry.ID, maxPromptComments)
 	if err != nil {
 		return err
 	}

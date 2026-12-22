@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"maps"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/leehosanganson/factory/internal/gateway"
 	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/harness/claude"
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/sandbox"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
@@ -82,7 +84,46 @@ func (d dockerSandboxBackend) attemptNetwork(ctx context.Context, jobID string, 
 // *gateway.AdminClient is one.
 type gatewayGrants interface {
 	Issue(ctx context.Context, request gateway.GrantRequest) (gateway.IssuedGrant, error)
-	Revoke(ctx context.Context, token string) error
+	// Revoke returns what was left of the grant's budget, or nil when the
+	// gateway did not say.
+	Revoke(ctx context.Context, token string) (*gateway.Budget, error)
+}
+
+// attemptGrants shares one attempt's budget among its turns: a turn's grant
+// asks for what the turns before it left. It is used by one turn at a time.
+type attemptGrants struct {
+	gatewayGrants
+	// left is the last budget the gateway reported. It is nil before that, and
+	// a grant then asks for the configured budget.
+	left *gateway.Budget
+	// untold is set when a turn's grant ended and the gateway did not say what
+	// it left; logged, once that was logged.
+	untold, logged bool
+}
+
+func (g *attemptGrants) Issue(ctx context.Context, request gateway.GrantRequest) (gateway.IssuedGrant, error) {
+	if g.untold && !g.logged {
+		g.logged = true
+		log.Printf("the model gateway did not say what was left of job %s's budget, so its next turn does not count what the last one used", request.JobID)
+	}
+	if g.left != nil {
+		request.MaxRequests, request.MaxRequestBytes = g.left.Requests, g.left.Bytes
+		if g.left.Requests <= 0 || g.left.Bytes <= 0 {
+			// Zero would ask for the gateway's default. With one of the two used
+			// up, the other must not carry the attempt on, so both are the least.
+			request.MaxRequests, request.MaxRequestBytes = 1, 1
+		}
+	}
+	return g.gatewayGrants.Issue(ctx, request)
+}
+
+func (g *attemptGrants) Revoke(ctx context.Context, token string) (*gateway.Budget, error) {
+	left, err := g.gatewayGrants.Revoke(ctx, token)
+	g.untold = left == nil
+	if left != nil {
+		g.left = left
+	}
+	return left, err
 }
 
 // sandboxExecutor runs a sandboxed Worker's agents. It is the only way such a
@@ -249,7 +290,7 @@ func (e *sandboxExecutor) run(ctx context.Context, jobID string, generation int6
 	defer func() {
 		revokeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sandboxRevokeTimeout)
 		defer cancel()
-		if err := e.grants.Revoke(revokeCtx, grant.Token); err != nil {
+		if _, err := e.grants.Revoke(revokeCtx, grant.Token); err != nil {
 			log.Printf("gateway grant for job %s not revoked; it expires on its own", jobID)
 		}
 	}()
@@ -262,9 +303,9 @@ func (e *sandboxExecutor) run(ctx context.Context, jobID string, generation int6
 	job := sandbox.Job{ID: jobID, Generation: generation, Gateway: sandbox.GatewayAccess{Network: network, URL: e.gatewayURL, Token: grant.Token}, LoginEnv: spec.LoginEnv}
 	bundle, err := sandbox.RunStoppable(runCtx, asked, e.stopGrace, e.backend, job, files, staging)
 	if err != nil {
-		if keep != nil && ctx.Err() != nil && !stopRequested(ctx) {
+		if keep != nil && ctx.Err() != nil && !stopRequested(ctx) && !interrupted(ctx) {
 			// runCtx was canceled for ctx's end; only ctx's own error, such as a
-			// timeout, says why.
+			// timeout, says why. A stop's and an interrupt's lost work is kept.
 			err = errors.New(err.Error())
 		}
 		return sandbox.Bundle{}, sandbox.Result{}, stoppedOr(ctx, fmt.Errorf("sandbox run: %w", err))
@@ -280,33 +321,50 @@ func (e *sandboxExecutor) run(ctx context.Context, jobID string, generation int6
 	return bundle, result, nil
 }
 
-// keepOnStop makes a person's stop keep what the agent did in the sandbox so
-// far. Without it, a stop kills the container like any other end of the run.
+// keepOnStop makes a person's stop, and a steer note's interrupt, keep what the agent did in the sandbox
+// so far. Without it, a stop kills the container like any other end of the run.
 type keepOnStop struct {
 	// parent is the Worker's own context: its end kills a run that is still
 	// handing back its work.
 	parent context.Context
+	// attempt is the attempt's context. A person's stop of it hands the work back; its time limit or any other
+	// end kills the run, even one that is already handing its work back after an interrupt. Nil means the
+	// context passed to split.
+	attempt context.Context
 	// confirmLease asks the Controller whether the attempt is still this
 	// Worker's. Heartbeats end with the stop, so it is asked once more before
 	// anything is written.
 	confirmLease func() error
 }
 
-// split separates a person's stop from every other end of ctx, which is the
-// attempt's: asked is closed by the stop, and the returned context ends with
-// everything else.
+// split separates a person's stop or an interrupt from every other end of ctx, which is the turn's: asked is
+// closed by the stop, and the returned context ends with everything else.
 func (k keepOnStop) split(ctx context.Context) (runCtx context.Context, asked <-chan struct{}, release func()) {
 	runCtx, kill := context.WithCancel(context.WithoutCancel(ctx))
 	stop := make(chan struct{})
-	attemptEnded := context.AfterFunc(ctx, func() {
-		if stopRequested(ctx) {
-			close(stop)
+	var once sync.Once
+	askStop := func() { once.Do(func() { close(stop) }) }
+	attempt := k.attempt
+	if attempt == nil {
+		attempt = ctx
+	}
+	turnEnded := context.AfterFunc(ctx, func() {
+		if stopRequested(ctx) || interrupted(ctx) {
+			askStop()
+		} else {
+			kill()
+		}
+	})
+	attemptEnded := context.AfterFunc(attempt, func() {
+		if stopRequested(attempt) {
+			askStop()
 		} else {
 			kill()
 		}
 	})
 	workerEnded := context.AfterFunc(k.parent, kill)
 	return runCtx, stop, func() {
+		turnEnded()
 		attemptEnded()
 		workerEnded()
 		kill()
@@ -386,77 +444,146 @@ func (sandboxAgent) Run(context.Context, harness.Task) (harness.Reply, error) {
 	return harness.Reply{}, errors.New("a sandboxed agent runs only in its sandbox")
 }
 
-// runAttempt runs the agent on task and then checks in a new sandbox. It keeps
-// the run's logs in a new folder under outputDir and the agent's returned
-// state for the next job on the thread. Only a succeeded run's changes are
-// applied to task.WorkDir, and only once its checks match the plan. If applying
-// fails, the worktree may be partly changed and the job fails.
-//
-// When a person stops the run and a.keep is set, the changes and the state the
-// agent left are kept for the ticket's next run; see keepStopped. The error is
-// then still the stop's. No other end of ctx changes the worktree or the state.
-//
-// A resume that finds no session retries once without memory inside the
-// sandbox, as the native harness does on the host.
+// runAttempt runs the agent once on task and then checks in a new sandbox, as one turn of sandboxTurns.
+// The checks are the attempt's plan. See sandboxTurns.Run for what is kept and applied.
 func (a sandboxAgent) runAttempt(ctx context.Context, jobID string, generation int64, task harness.Task, checks []sandbox.CheckSpec, outputDir string) (harness.Reply, []sandbox.CheckResult, error) {
-	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: task.Prompt, TextOnly: task.TextOnly, Resume: task.Resume, ReplyLimit: task.ReplyLimit, Checks: checks, LoginEnv: a.executor.login(a.adapter)}
+	turns := &sandboxTurns{agent: a, jobID: jobID, generation: generation, checks: checks, outputDir: outputDir, attempt: ctx}
+	reply, err := turns.Run(ctx, task)
+	return reply, turns.checkResults, err
+}
+
+// sandboxPausedSentence tells a resumed agent why its prompt repeats the task and carries notes.
+const sandboxPausedSentence = "You were paused so that the notes above could reach you. Your work so far is in the working folder, so continue from there."
+
+// sandboxTurns runs the turns of one sandboxed attempt. Each turn is a new container with its own
+// network and gateway grant, on the attempt's worktree and state. Every turn runs the attempt's planned
+// checks.
+//
+// A turn that a steer note interrupts is stopped the way a person's stop is: its work and state are kept
+// and the attempt goes on in a new turn. A person's stop and the attempt's end win over an interrupt.
+type sandboxTurns struct {
+	agent      sandboxAgent
+	jobID      string
+	generation int64
+	checks     []sandbox.CheckSpec
+	outputDir  string
+	// attempt is the attempt's context. A turn's context ends with it, and also when a steer note
+	// interrupts the turn.
+	attempt context.Context
+	// grants holds the attempt's budget from one turn to the next. The first
+	// turn sets it.
+	grants *attemptGrants
+	// checkResults are the checks of the last turn that finished.
+	checkResults []sandbox.CheckResult
+}
+
+// pausedPrompt is the prompt of a turn that resumes after steer notes: the original task, every note of
+// the attempt, and why the agent was paused. It implements pausedRunner.
+func (t *sandboxTurns) pausedPrompt(original string, notes []restjobs.PromptComment) string {
+	return liveNotesPromptFallback(original, notes) + "\n\n" + sandboxPausedSentence
+}
+
+// Run runs one turn in a new container. An interrupted turn returns no error once its work is kept. A
+// person's stop, the attempt's time limit, or a container that does not start returns an error; so does
+// a stop whose work could not be kept, which wraps sandbox.ErrWorkLost.
+//
+// Only a turn that finished is applied: its changes go to the worktree and its checks are kept.
+func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Reply, error) {
+	a := t.agent
+	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
 	if err := spec.Validate(); err != nil {
-		return harness.Reply{}, nil, err
+		return harness.Reply{}, err
 	}
 	if err := loginProblem(spec.LoginEnv); err != nil {
-		return harness.Reply{}, nil, err
+		return harness.Reply{}, err
 	}
-	scratch, err := os.MkdirTemp(outputDir, ".sandbox-")
+	scratch, err := os.MkdirTemp(t.outputDir, ".sandbox-")
 	if err != nil {
-		return harness.Reply{}, nil, err
+		return harness.Reply{}, err
 	}
 	defer os.RemoveAll(scratch)
-	stateDir := filepath.Join(task.StateDir, sandboxStateDir)
-	snapshot, err := sandbox.BuildSnapshot(ctx, task.WorkDir, spec, stateDir, scratch)
+	stateDir := filepath.Join(turn.StateDir, sandboxStateDir)
+	snapshot, err := sandbox.BuildSnapshot(ctx, turn.WorkDir, spec, stateDir, scratch)
 	if err != nil {
-		return harness.Reply{}, nil, stoppedOr(ctx, err)
+		return harness.Reply{}, stoppedOr(ctx, err)
 	}
-	bundle, result, err := a.executor.run(ctx, jobID, generation, spec, a.apiKey, snapshot.Files, scratch, a.keep)
+	// A copy of the executor reports the container's start, which is when the turn's notes are delivered.
+	executor := *a.executor
+	executor.backend = startNotifier{sandboxBackend: a.executor.backend, started: turn.Started}
+	if t.grants == nil {
+		t.grants = &attemptGrants{gatewayGrants: a.executor.grants}
+	}
+	executor.grants = t.grants
+	bundle, result, err := executor.run(ctx, t.jobID, t.generation, spec, a.apiKey, snapshot.Files, scratch, a.keep)
 	if err != nil {
-		return harness.Reply{}, nil, err
+		return harness.Reply{}, err
 	}
 	if ctx.Err() != nil {
-		if a.keep == nil || !stopRequested(ctx) {
-			return harness.Reply{}, nil, stoppedOr(ctx, errors.New("the run's result came too late"))
-		}
-		if err := a.keepStopped(bundle, result, task, checks, snapshot.Files, stateDir, outputDir, scratch); err != nil {
-			return harness.Reply{}, nil, stoppedOr(ctx, fmt.Errorf("%w: %w", sandbox.ErrWorkLost, err))
-		}
-		return harness.Reply{}, nil, stoppedOr(ctx, nil)
+		return t.keepEndedTurn(ctx, bundle, result, turn, snapshot.Files, stateDir, scratch)
 	}
 	if result.Status.Reason == sandbox.ReasonStopped {
 		// Nobody asked for this stop: something ended the container.
-		return harness.Reply{}, nil, errors.New("the sandbox was stopped from outside")
+		return harness.Reply{}, errors.New("the sandbox was stopped from outside")
 	}
-	if !task.TextOnly {
-		keepSandboxLogs(bundle, outputDir)
+	if !turn.TextOnly {
+		keepSandboxLogs(bundle, t.outputDir)
 		if err := sandbox.ReplaceState(bundle, stateDir); err != nil {
-			return harness.Reply{}, nil, fmt.Errorf("keep sandboxed agent state: %w", err)
+			return harness.Reply{}, fmt.Errorf("keep sandboxed agent state: %w", err)
 		}
 	}
 	if result.Status.Outcome != sandbox.OutcomeSucceeded {
-		return harness.Reply{}, nil, fmt.Errorf("%w: %w", errSandboxAgentFailed, harness.ValidationError{Reason: validationReason(result.Status.Reason)})
+		return harness.Reply{}, fmt.Errorf("%w: %w", errSandboxAgentFailed, harness.ValidationError{Reason: validationReason(result.Status.Reason)})
 	}
-	if err := checkFinished(result, task, checks); err != nil {
-		return harness.Reply{}, nil, err
+	if err := checkFinished(result, turn, t.checks); err != nil {
+		return harness.Reply{}, err
 	}
-	if task.TextOnly {
-		return harness.Reply{Text: result.Reply, Truncated: result.Status.ReplyTruncated}, nil, nil
+	if turn.TextOnly {
+		return harness.Reply{Text: result.Reply, Truncated: result.Status.ReplyTruncated}, nil
 	}
 	// A thread's later jobs reuse its worktree, which may hold ignored files
 	// and leftovers the snapshot did not send; the patch must not replace them.
-	if err := sandbox.CheckPatchSent(bundle, task.WorkDir, snapshot.Files); err != nil {
-		return harness.Reply{}, nil, fmt.Errorf("apply sandbox changes: %w", err)
+	if err := sandbox.CheckPatchSent(bundle, turn.WorkDir, snapshot.Files); err != nil {
+		return harness.Reply{}, fmt.Errorf("apply sandbox changes: %w", err)
 	}
-	if err := sandbox.ApplyPatch(bundle, task.WorkDir); err != nil {
-		return harness.Reply{}, nil, fmt.Errorf("apply sandbox changes: %w", err)
+	if err := sandbox.ApplyPatch(bundle, turn.WorkDir); err != nil {
+		return harness.Reply{}, fmt.Errorf("apply sandbox changes: %w", err)
 	}
-	return harness.Reply{Text: result.Reply, Truncated: result.Status.ReplyTruncated}, result.Checks, nil
+	t.checkResults = result.Checks
+	return harness.Reply{Text: result.Reply, Truncated: result.Status.ReplyTruncated}, nil
+}
+
+// keepEndedTurn handles a turn whose run returned a result after its context ended. A person's stop keeps
+// the work and ends the attempt. An interrupt keeps the work and returns no error, so the attempt goes on
+// in a new turn, unless the attempt itself has ended. Anything else ends the turn with an error and keeps
+// nothing.
+func (t *sandboxTurns) keepEndedTurn(ctx context.Context, bundle sandbox.Bundle, result sandbox.Result, turn harness.Task, sent []sandbox.SourceFile, stateDir, scratch string) (harness.Reply, error) {
+	stopped := stopRequested(t.attempt)
+	paused := interrupted(ctx) && t.attempt.Err() == nil
+	if t.agent.keep == nil || !(stopped || paused) {
+		return harness.Reply{}, stoppedOr(ctx, errors.New("the run's result came too late"))
+	}
+	if err := t.agent.keepStopped(bundle, result, turn, t.checks, sent, stateDir, t.outputDir, scratch); err != nil {
+		return harness.Reply{}, stoppedOr(ctx, fmt.Errorf("%w: %w", sandbox.ErrWorkLost, err))
+	}
+	if paused && !stopped && t.attempt.Err() == nil {
+		return harness.Reply{}, nil
+	}
+	return harness.Reply{}, stoppedOr(t.attempt, nil)
+}
+
+// startNotifier reports when a run's container has started.
+type startNotifier struct {
+	sandboxBackend
+	started func()
+}
+
+// Start starts the container and then calls started, if it is set and the start succeeded.
+func (s startNotifier) Start(ctx context.Context, job sandbox.Job, snapshot io.Reader) (sandbox.Handle, error) {
+	handle, err := s.sandboxBackend.Start(ctx, job, snapshot)
+	if err == nil && s.started != nil {
+		s.started()
+	}
+	return handle, err
 }
 
 // checkFinished refuses a succeeded result that does not fit the job.

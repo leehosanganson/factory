@@ -12,10 +12,19 @@
 # appends a turn to its own session state, and speaks just enough of the
 # agent's output protocol for Factory's runner. A prompt containing "wait"
 # makes it wait to be stopped instead, and "edit, then wait" makes it change a
-# file and save its session, as claude does, before it waits.
+# file and save its session, as claude does, before it waits. A prompt that says
+# "You were paused" makes it reply with what it finds of the run before it: the
+# resume flag, the changed file, the saved session and the note.
 set -eu
 name=$(basename "$0")
 prompt=$(cat)
+case "$prompt" in *"You were paused"*)
+  resume=no
+  for arg in "$@"; do [ "$arg" = "--resume" ] && resume=yes; done
+  printf 'resume=%s file=%s session=%s note=%s\n' "$resume" "$(cat README.md)" \
+    "$(cat "$CLAUDE_CONFIG_DIR/projects/session.jsonl")" "$(printf '%s\n' "$prompt" | sed -n 's/^note: //p')"
+  exit 0 ;;
+esac
 case "$prompt" in *"edit, then wait"*)
   printf 'changed\n' > README.md
   mkdir -p "$CLAUDE_CONFIG_DIR/projects"

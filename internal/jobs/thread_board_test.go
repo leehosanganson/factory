@@ -53,6 +53,11 @@ func rewindBoardMigration(t *testing.T, db *sql.DB, postgres bool) {
 		collect(`SELECT name,'' FROM sqlite_master WHERE type='trigger' AND name LIKE 'factory_board_%'`, `DROP TRIGGER %s%s`)
 		statements = append(statements, `DROP TABLE factory_thread_changes`)
 	}
+	ownership := "factory_worker_ownership"
+	if postgres {
+		ownership = "factory_rest_worker_ownership"
+	}
+	statements = append(statements, `ALTER TABLE factory_thread_entries DROP COLUMN live_batch`, `ALTER TABLE factory_thread_entries DROP COLUMN live_generation`, `ALTER TABLE factory_thread_entries DROP COLUMN live_state`, fmt.Sprintf(`ALTER TABLE %s DROP COLUMN live_notes_generation`, ownership))
 	statements = append(statements, `ALTER TABLE factory_thread_entries DROP COLUMN stop_agent`, `DROP INDEX factory_threads_position_idx`,
 		`ALTER TABLE factory_threads DROP COLUMN priority`, `ALTER TABLE factory_threads DROP COLUMN labels`, `ALTER TABLE factory_threads DROP COLUMN position`,
 		fmt.Sprintf(`DELETE FROM %s WHERE version>=%d`, ledger, version))

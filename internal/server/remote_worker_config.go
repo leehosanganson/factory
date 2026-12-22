@@ -103,7 +103,8 @@ type RemoteSandboxGateway struct {
 	// Container, which Docker's DNS resolves there.
 	URL       string `json:"url"`
 	Container string `json:"container"`
-	// MaxRequests and MaxBytes are each attempt's budget. Zero takes the
+	// MaxRequests and MaxBytes are each attempt's budget, which all its
+	// containers share when steer notes interrupt the agent. Zero takes the
 	// gateway's defaults.
 	MaxRequests int   `json:"max_requests,omitempty"`
 	MaxBytes    int64 `json:"max_bytes,omitempty"`

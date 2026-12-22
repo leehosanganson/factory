@@ -104,7 +104,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	output := workflow.NewBoundedOutputWriter(ctx, nil, task.ReplyLimit)
 	cmd.Stdout = output
 	cmd.Stderr = task.Log
-	if err := cmd.Run(); err != nil {
+	if err := harness.RunStarted(cmd, task.Started); err != nil {
 		if ctx.Err() != nil {
 			return harness.Reply{}, ctx.Err()
 		}

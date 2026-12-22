@@ -104,7 +104,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	events := &eventReader{}
 	cmd.Stdout = events
 	cmd.Stderr = task.Log
-	runErr := cmd.Run()
+	runErr := harness.RunStarted(cmd, task.Started)
 	events.flush()
 
 	// The session ID arrives on the first event, so it is kept even when the

@@ -166,6 +166,11 @@ printf 'reply for %s\n' "$task"
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
+		case "live-notes/take":
+			// No steer notes are waiting in these fakes.
+			_, _ = fmt.Fprint(w, `{"batch":0,"notes":[]}`)
+		case "live-notes/close":
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected attempt action %s", action)
 			w.WriteHeader(http.StatusNotFound)

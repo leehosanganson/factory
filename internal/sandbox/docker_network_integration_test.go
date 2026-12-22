@@ -149,7 +149,7 @@ func TestDockerIntegrationAttemptNetworks(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Run on network %s: %v", network.Name, err)
 			}
-			if err := s.admin.Revoke(ctx, issued.Token); err != nil {
+			if _, err := s.admin.Revoke(ctx, issued.Token); err != nil {
 				t.Fatalf("Revoke: %v", err)
 			}
 			for _, file := range []string{"gateway-anthropic.txt", "gateway-openai.txt"} {

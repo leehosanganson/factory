@@ -20,7 +20,7 @@ func TestRunnerPreservesTaskAndBoundedReply(t *testing.T) {
 	calls := 0
 	native := runnerFunc(func(ctx context.Context, got harness.Task) (harness.Reply, error) {
 		calls++
-		if got != task {
+		if got.Prompt != task.Prompt || got.WorkDir != task.WorkDir || got.StateDir != task.StateDir || got.Resume != task.Resume || got.ReplyLimit != task.ReplyLimit {
 			t.Errorf("task=%+v", got)
 		}
 		return harness.Reply{Text: "safe reply", Truncated: true}, nil

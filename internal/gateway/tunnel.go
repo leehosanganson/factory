@@ -145,6 +145,7 @@ func (gw *Gateway) admitTunnel(token, host string) (*grant, int, string, string)
 		return entry, http.StatusTooManyRequests, msgTunnelBudget, "budget"
 	}
 	entry.requestsLeft--
+	entry.inFlight++
 	return entry, 0, "", ""
 }
 
@@ -223,6 +224,11 @@ func (gw *Gateway) serveTunnel(w http.ResponseWriter, r *http.Request) {
 		entry.status, entry.result = writeTunnelError(w, status, message), result
 		return
 	}
+	defer func() {
+		gw.mu.Lock()
+		defer gw.mu.Unlock()
+		admitted.settledLocked()
+	}()
 
 	ctx, cancel := context.WithTimeout(r.Context(), tunnelSetupTimeout)
 	defer cancel()

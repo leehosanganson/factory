@@ -34,6 +34,40 @@ type fakeSandboxBackend struct {
 	mu            sync.Mutex
 	created, gone []string
 	networkErr    error
+	// cleanupErr, when set, is what removing a container reports.
+	cleanupErr error
+	// record, when set, is told of each network and container that starts and goes.
+	record func(event string)
+}
+
+func (b *fakeSandboxBackend) note(event string) {
+	if b.record != nil {
+		b.record(event)
+	}
+}
+
+func (b *fakeSandboxBackend) Start(ctx context.Context, job sandbox.Job, snapshot io.Reader) (sandbox.Handle, error) {
+	b.note("container start")
+	handle, err := b.Fake.Start(ctx, job, snapshot)
+	if err != nil {
+		return handle, err
+	}
+	return recordedHandle{Handle: handle, backend: b}, nil
+}
+
+// recordedHandle records when its container has gone.
+type recordedHandle struct {
+	sandbox.Handle
+	backend *fakeSandboxBackend
+}
+
+func (h recordedHandle) Cleanup() error {
+	err := h.Handle.Cleanup()
+	if h.backend.cleanupErr != nil {
+		return h.backend.cleanupErr
+	}
+	h.backend.note("container gone")
+	return err
 }
 
 func (b *fakeSandboxBackend) attemptNetwork(_ context.Context, jobID string, generation int64) (string, func() error, error) {
@@ -44,10 +78,12 @@ func (b *fakeSandboxBackend) attemptNetwork(_ context.Context, jobID string, gen
 	defer b.mu.Unlock()
 	name := fmt.Sprintf("factory-sbx-%d", len(b.created))
 	b.created = append(b.created, name)
+	b.note("network created")
 	return name, func() error {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		b.gone = append(b.gone, name)
+		b.note("network gone")
 		return nil
 	}, nil
 }
@@ -58,6 +94,11 @@ type fakeGrants struct {
 	issued   []gateway.GrantRequest
 	revoked  []string
 	issueErr error
+	// left is what each revoke answers was left, in order. A revoke past its
+	// end answers nothing, as an older gateway does.
+	left []gateway.Budget
+	// record, when set, is told of each issue and revoke.
+	record func(event string)
 }
 
 func (g *fakeGrants) Issue(_ context.Context, request gateway.GrantRequest) (gateway.IssuedGrant, error) {
@@ -67,14 +108,23 @@ func (g *fakeGrants) Issue(_ context.Context, request gateway.GrantRequest) (gat
 		return gateway.IssuedGrant{}, g.issueErr
 	}
 	g.issued = append(g.issued, request)
+	if g.record != nil {
+		g.record("grant issued")
+	}
 	return gateway.IssuedGrant{Token: fmt.Sprintf("fgw_token_%d", len(g.issued)), ExpiresAt: time.Now().Add(time.Hour)}, nil
 }
 
-func (g *fakeGrants) Revoke(_ context.Context, token string) error {
+func (g *fakeGrants) Revoke(_ context.Context, token string) (*gateway.Budget, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.revoked = append(g.revoked, token)
-	return nil
+	if g.record != nil {
+		g.record("grant revoked")
+	}
+	if n := len(g.revoked); n <= len(g.left) {
+		return &g.left[n-1], nil
+	}
+	return nil, nil
 }
 
 func (g *fakeGrants) allRevoked(t *testing.T) {

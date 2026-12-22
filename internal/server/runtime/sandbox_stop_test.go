@@ -38,6 +38,8 @@ type stopTicket struct {
 	// lease; goneAfterStop refuses it from the first heartbeat after the stop.
 	asked, gone, goneAfterStop atomic.Bool
 	finishes                   []remoteWorkerFinish
+	// live, when set, hands steer notes to the running agent.
+	live *liveFake
 }
 
 func newStopTicket(t *testing.T) *stopTicket {
@@ -66,6 +68,8 @@ func newStopTicket(t *testing.T) *stopTicket {
 			}
 			ticket.finishes = append(ticket.finishes, finished)
 			_, _ = w.Write([]byte(`{"status":"finished"}`))
+		case "take", "ack", "close":
+			ticket.live.ServeHTTP(w, r)
 		default:
 			_, _ = w.Write([]byte(`{}`))
 		}
@@ -87,6 +91,10 @@ func (s *stopTicket) run(parent context.Context, agent sandbox.HarnessFunc) (*re
 	id := strings.Replace(stopTestThread, "bb", "b"+string(rune('0'+s.position)), 1)
 	claim := remoteWorkerClaim{Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}, Job: remoteWorkerJob{ID: id, ThreadID: stopTestThread, ThreadPosition: s.position}, Attempt: remoteWorkerAttempt{JobID: id, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"}}
 	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "add a result file"
+	if s.live != nil {
+		claim.liveNotesAdapter = true
+		s.client.harnessRuns = map[string]*harnessAgentRun{"claude": {native: nativeHarness{adapter: "claude"}, key: sandboxTestKey}}
+	}
 	config := configRemoteWithChecks(nil, nil)
 	config.CommitName, config.CommitEmail = "Human Operator", "human@example.test"
 	if s.timeout != "" {

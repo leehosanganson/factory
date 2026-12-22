@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -60,6 +61,24 @@ type remoteClaimRequest struct {
 	// ReadyAgents lists the named agents this Worker can run now. Only a
 	// Worker that sends it may claim with an agent selection.
 	ReadyAgents []string `json:"ready_agents,omitempty"`
+	// LiveNotes is set by a Worker that can take steer notes into a running attempt. Only then does
+	// the store wait for live delivery. Other Workers keep notes for the next claim.
+	LiveNotes bool `json:"live_notes,omitempty"`
+}
+
+// liveNotesStore is optional: a store without it keeps every steer note for the next claim.
+type liveNotesStore interface {
+	AnnounceLiveNotes(restjobs.AttemptHandle) error
+	TakeLiveNotes(restjobs.AttemptHandle, bool) (restjobs.LiveNoteBatch, error)
+	AckLiveNotes(restjobs.AttemptHandle, int64, bool) error
+	CloseLiveNotes(restjobs.AttemptHandle) error
+}
+
+// liveNotesEligible excludes notebook and read-only reply jobs, which never take live notes.
+// A notebook is recognised by its sources, its combine or reply shape, or the server's own folder classification.
+func (h *Handler) liveNotesEligible(job restjobs.Snapshot) bool {
+	request := job.Request
+	return request.Reply == nil && request.Combine == nil && len(request.Sources) == 0 && !h.notebookResult(job)
 }
 
 type remoteAttemptRequest struct {
@@ -266,6 +285,14 @@ func (h *Handler) serveRemoteWorkerHTTP(w http.ResponseWriter, r *http.Request) 
 	case strings.HasPrefix(r.URL.Path, "/v1/worker/attempts/"):
 		tail := strings.TrimPrefix(r.URL.Path, "/v1/worker/attempts/")
 		parts := strings.Split(tail, "/")
+		if len(parts) == 3 && parts[1] == "live-notes" && remoteJobIDPattern.MatchString(parts[0]) {
+			if r.Method != http.MethodPost {
+				methodNotAllowed(w, http.MethodPost)
+				return
+			}
+			h.remoteLiveNotes(w, r, config.Store, parts[0], parts[2])
+			return
+		}
 		if len(parts) != 2 || !remoteJobIDPattern.MatchString(parts[0]) {
 			writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 			return
@@ -437,6 +464,18 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		claim, err = store.ClaimRemoteAttempt(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, request.ThreadSessions)
 	} else {
 		err = restjobs.ErrNoQueuedJobs
+	}
+	// A Worker without live notes cannot decode the uncertain marker, so it is left out for that Worker.
+	if err == nil && !request.LiveNotes && claim.Job.Comments != nil {
+		for i := range claim.Job.Comments.Notes {
+			claim.Job.Comments.Notes[i].Uncertain = false
+		}
+	}
+	if err == nil && request.LiveNotes && h.liveNotesEligible(claim.Job) {
+		if live, ok := store.(liveNotesStore); ok {
+			// Best effort: when the announcement fails, the notes wait for the next claim.
+			_ = live.AnnounceLiveNotes(claim.Attempt)
+		}
 	}
 	reply := claim.Job.Request.Reply != nil
 	var project *GitHubProject
@@ -675,6 +714,82 @@ func (h *Handler) remoteHeartbeat(w http.ResponseWriter, r *http.Request, store 
 		h.recordWorkerReadiness(*request.ExecutionReady)
 	}
 	writeJSON(w, http.StatusOK, remoteHeartbeatResponse{CancellationRequested: cancellationRequested})
+}
+
+type remoteLiveNoteDTO struct {
+	Author string    `json:"author"`
+	Role   string    `json:"role"`
+	At     time.Time `json:"at"`
+	Body   string    `json:"body"`
+}
+
+type remoteLiveBatchResponse struct {
+	Batch int64               `json:"batch"`
+	Notes []remoteLiveNoteDTO `json:"notes"`
+}
+
+// remoteLiveNotes serves take, ack and close for steer notes. Each call is fenced by the attempt handle.
+func (h *Handler) remoteLiveNotes(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, jobID, action string) {
+	live, ok := store.(liveNotesStore)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "not_supported", "Live steer notes are not supported by this server.")
+		return
+	}
+	switch action {
+	case "take", "close":
+		var request struct {
+			remoteAttemptRequest
+			// Final is set when the agent's turn has ended, so waiting notes are taken without the settle time.
+			Final bool `json:"final,omitempty"`
+		}
+		if !decodeRemoteWorkerJSON(w, r, &request, maxRemoteWorkerRequestBytes) {
+			return
+		}
+		attempt, ok := remoteAttemptHandle(jobID, request.remoteAttemptRequest)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+			return
+		}
+		if action == "close" {
+			if err := live.CloseLiveNotes(attempt); err != nil {
+				writeRemoteWorkerStoreError(w, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		batch, err := live.TakeLiveNotes(attempt, request.Final)
+		if err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+		response := remoteLiveBatchResponse{Batch: batch.Batch, Notes: make([]remoteLiveNoteDTO, 0, len(batch.Notes))}
+		for _, note := range batch.Notes {
+			response.Notes = append(response.Notes, remoteLiveNoteDTO{Author: note.Author, Role: note.Role, At: note.At, Body: note.Body})
+		}
+		writeJSON(w, http.StatusOK, response)
+	case "ack":
+		var request struct {
+			remoteAttemptRequest
+			Batch     int64 `json:"batch"`
+			Delivered bool  `json:"delivered"`
+		}
+		if !decodeRemoteWorkerJSON(w, r, &request, maxRemoteWorkerRequestBytes) {
+			return
+		}
+		attempt, ok := remoteAttemptHandle(jobID, request.remoteAttemptRequest)
+		if !ok || request.Batch < 1 {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+			return
+		}
+		if err := live.AckLiveNotes(attempt, request.Batch, request.Delivered); err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+	}
 }
 
 func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, jobID string) {
