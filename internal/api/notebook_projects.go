@@ -267,9 +267,14 @@ type notebookRoute struct {
 	// sources is set for the list of files in the notebook's sources folder.
 	sources bool
 	// live names a live page route: open, events, steps, presence, save, or a suggestion decision
-	// (keep, drop, keep-all, drop-all). suggestion is the suggestion ID of a single keep or drop.
+	// (keep, drop, keep-all, drop-all), or a comment route. suggestion is the suggestion ID of a single
+	// keep or drop.
 	live       string
 	suggestion string
+	// comment and message name a page comment and one of its messages, for the comment routes: comment,
+	// reply, resolve, reopen and delete-message.
+	comment string
+	message string
 	// delegations is set for the delegation routes. delegation is a delegation's ID, empty to create
 	// one; cancel is set for its cancel.
 	delegations bool
@@ -285,8 +290,8 @@ func isNotebookPath(path string) bool {
 }
 
 // notebookRouteSpec is one notebook route: its path after /v1/folder/notebooks, the methods it takes,
-// and the notebookRoute it parses to. In a pattern, {name}, {file}, {version} and {result} match one
-// non-empty segment, {docx} a segment ending in .docx, {action} one of notebookResultActions, and
+// and the notebookRoute it parses to. In a pattern, {name}, {file}, {version}, {result}, {comment} and
+// {message} match one non-empty segment, {docx} a segment ending in .docx, {action} one of notebookResultActions, and
 // {decision} keep or drop.
 type notebookRouteSpec struct {
 	pattern string
@@ -325,6 +330,11 @@ var notebookRoutes = []notebookRouteSpec{
 	{"{name}/pages/{file}/live/suggestions/{suggestion}/{decision}", []string{http.MethodPost}, func(p map[string]string) notebookRoute {
 		return notebookRoute{name: p["name"], file: p["file"], live: p["decision"], suggestion: p["suggestion"]}
 	}},
+	{"{name}/pages/{file}/live/comments", []string{http.MethodPost}, liveRoute("comment")},
+	{"{name}/pages/{file}/live/comments/{comment}/replies", []string{http.MethodPost}, liveRoute("reply")},
+	{"{name}/pages/{file}/live/comments/{comment}/resolve", []string{http.MethodPost}, liveRoute("resolve")},
+	{"{name}/pages/{file}/live/comments/{comment}/reopen", []string{http.MethodPost}, liveRoute("reopen")},
+	{"{name}/pages/{file}/live/comments/{comment}/messages/{message}", []string{http.MethodDelete}, liveRoute("delete-message")},
 	{"{name}/delegations", []string{http.MethodPost}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], delegations: true} }},
 	{"{name}/delegations/{delegation}", []string{http.MethodGet}, func(p map[string]string) notebookRoute {
 		return notebookRoute{name: p["name"], delegations: true, delegation: p["delegation"]}
@@ -340,7 +350,7 @@ var notebookRoutes = []notebookRouteSpec{
 
 func liveRoute(live string) func(map[string]string) notebookRoute {
 	return func(p map[string]string) notebookRoute {
-		return notebookRoute{name: p["name"], file: p["file"], live: live}
+		return notebookRoute{name: p["name"], file: p["file"], live: live, comment: p["comment"], message: p["message"]}
 	}
 }
 

@@ -28,6 +28,8 @@ func TestNotebookProxyMatchesAPI(t *testing.T) {
 		live, live + "/events", live + "/steps", live + "/presence", live + "/save",
 		live + "/suggestions/keep-all", live + "/suggestions/drop-all", live + "/suggestions/s-1/keep",
 		live + "/suggestions/s-1/drop", live + "/suggestions/s-1/other", live + "/suggestions//keep", live + "/other",
+		live + "/comments", live + "/comments/pc-1/replies", live + "/comments/pc-1/resolve", live + "/comments/pc-1/reopen",
+		live + "/comments/pc-1/messages/cm-1", live + "/comments/pc-1", live + "/comments//resolve", live + "/comments/pc-1/messages/",
 		"/house/delegations", "/house/delegations/d-1", "/house/delegations/d-1/cancel", "/house/delegations/d-1/other",
 		"/house/delegations//cancel",
 	}
@@ -112,6 +114,14 @@ func TestNotebookProxyAllowsOnlyNotebookRouteShapes(t *testing.T) {
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/suggestions/s-1/keep", http.MethodPost, true},
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/suggestions/s-1/drop", http.MethodPost, true},
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/suggestions/s-1/other", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/comments", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/comments", http.MethodGet, false},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/comments/pc-1", http.MethodDelete, false},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/comments/pc-1/replies", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/comments/pc-1/resolve", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/comments/pc-1/reopen", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/comments/pc-1/messages/cm-1", http.MethodDelete, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/comments/pc-1/messages/cm-1", http.MethodPost, false},
 		{"/ui/api/v1/folder/notebooks/house/delegations", http.MethodPost, true},
 		{"/ui/api/v1/folder/notebooks/house/delegations", http.MethodGet, false},
 		{"/ui/api/v1/folder/notebooks/house/delegations/d-1", http.MethodGet, true},
@@ -201,7 +211,7 @@ func testNotebookProxyWrites(t *testing.T, handler http.Handler, token string) {
 	// Live writes need CSRF and the same origin; with them they reach the API, which answers in JSON.
 	live := "/ui/api/v1/folder/notebooks/house/pages/plan.md/live"
 	delegations := "/ui/api/v1/folder/notebooks/house/delegations"
-	for _, path := range []string{live + "/steps", live + "/presence", live + "/save", live + "/suggestions/s-1/keep", live + "/suggestions/drop-all", delegations, delegations + "/d-1/cancel"} {
+	for _, path := range []string{live + "/steps", live + "/presence", live + "/save", live + "/suggestions/s-1/keep", live + "/suggestions/drop-all", live + "/comments", live + "/comments/pc-1/replies", live + "/comments/pc-1/resolve", live + "/comments/pc-1/reopen", delegations, delegations + "/d-1/cancel"} {
 		if rejected := send(http.MethodPost, path, `{"epoch":"e1"}`, "", "https://factory.example"); rejected.Code != http.StatusForbidden {
 			t.Fatalf("%s without CSRF status=%d; want 403", path, rejected.Code)
 		}
@@ -212,6 +222,14 @@ func testNotebookProxyWrites(t *testing.T, handler http.Handler, token string) {
 		if accepted.Code == http.StatusForbidden || accepted.Header().Get("Content-Type") != "application/json" || !strings.Contains(accepted.Body.String(), `"error"`) {
 			t.Fatalf("%s with CSRF was not passed to the API: status=%d body=%s", path, accepted.Code, accepted.Body.String())
 		}
+	}
+
+	message := live + "/comments/pc-1/messages/cm-1"
+	if rejected := send(http.MethodDelete, message, "", "", "https://factory.example"); rejected.Code != http.StatusForbidden {
+		t.Fatalf("delete without CSRF status=%d; want 403", rejected.Code)
+	}
+	if accepted := send(http.MethodDelete, message, "", sessionData.CSRF, "https://factory.example"); accepted.Code != http.StatusNotFound || !strings.Contains(accepted.Body.String(), `"not_found"`) {
+		t.Fatalf("delete was not passed to the API: status=%d body=%s", accepted.Code, accepted.Body.String())
 	}
 
 	writes := []struct{ method, path, body string }{

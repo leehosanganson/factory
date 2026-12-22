@@ -52,6 +52,8 @@ const (
 	EventSuggestionCreate  = "suggestion.create"
 	EventSuggestionUpdate  = "suggestion.update"
 	EventSuggestionResolve = "suggestion.resolve"
+	EventComment           = "comment"
+	EventCommentRemoved    = "comment_removed"
 	EventSaved             = "saved"
 	EventDelegationStatus  = "delegation.status"
 	EventDelegationDone    = "delegation.done"
@@ -110,6 +112,7 @@ type Snapshot struct {
 	Participants []Participant `json:"participants"`
 	Suggestions  []Suggestion  `json:"suggestions"`
 	Delegations  []Delegation  `json:"delegations"`
+	Comments     []PageComment `json:"comments"`
 	You          You           `json:"you"`
 	Limits       Limits        `json:"limits"`
 }
@@ -179,6 +182,46 @@ type SuggestionDecisionResponse struct {
 	Rev         int          `json:"rev"`
 	Seq         int          `json:"seq"`
 	Suggestions []Suggestion `json:"suggestions"`
+}
+
+// PageComment is a comment thread on a passage of the page. From and To are positions at the rev of the
+// snapshot or event that carries them; a detached comment has none.
+type PageComment struct {
+	ID             string           `json:"id"`
+	From           *int             `json:"from,omitempty"`
+	To             *int             `json:"to,omitempty"`
+	Quote          string           `json:"quote"`
+	Detached       bool             `json:"detached"`
+	Resolved       bool             `json:"resolved"`
+	ResolvedByName string           `json:"resolved_by_name,omitempty"`
+	CreatedAt      string           `json:"created_at"`
+	Messages       []CommentMessage `json:"messages"`
+}
+
+// CommentMessage is one message of a comment thread. Mine is true for the person who receives it when
+// they wrote it.
+type CommentMessage struct {
+	ID         string `json:"id"`
+	Author     string `json:"author"`
+	AuthorName string `json:"author_name"`
+	Body       string `json:"body"`
+	CreatedAt  string `json:"created_at"`
+	EditedAt   string `json:"edited_at,omitempty"`
+	Mine       bool   `json:"mine"`
+}
+
+// CommentRequest is the body of POST P/comments.
+type CommentRequest struct {
+	Epoch string `json:"epoch"`
+	Rev   int    `json:"rev"`
+	From  int    `json:"from"`
+	To    int    `json:"to"`
+	Body  string `json:"body"`
+}
+
+// CommentReplyRequest is the body of POST P/comments/{id}/replies.
+type CommentReplyRequest struct {
+	Body string `json:"body"`
 }
 
 // SaveRequest is the body of POST P/save.
@@ -300,6 +343,18 @@ type SavedEvent struct {
 type DelegationEvent struct {
 	Seq        int        `json:"seq"`
 	Delegation Delegation `json:"delegation"`
+}
+
+// CommentEvent is the data of a comment event, sent when a comment is written, resolved or reopened,
+// when it detaches, and when a step moves it somewhere the step's changes alone do not say.
+type CommentEvent struct {
+	Rev     int         `json:"rev"`
+	Comment PageComment `json:"comment"`
+}
+
+// CommentRemovedEvent is the data of a comment_removed event.
+type CommentRemovedEvent struct {
+	ID string `json:"id"`
 }
 
 // ResyncEvent is the data of a resync event; the server closes the stream after it.

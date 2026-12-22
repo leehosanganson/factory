@@ -165,6 +165,7 @@ export class LiveMock {
       hash: sha(this.text),
       saved_rev: this.rev,
       participants: [...this.participants.values()].map((participant) => ({ ...participant })),
+      comments: [],
       suggestions: this.suggestions.filter((suggestion) => suggestion.status === 'open' || suggestion.status === 'outdated').map((suggestion) => ({ ...suggestion })),
       delegations: [...this.delegations.values()],
       you: { client_id: `client-${this.clients}`, user, can_edit: this.canEdit },

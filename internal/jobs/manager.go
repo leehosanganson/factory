@@ -782,6 +782,7 @@ type LocalManager struct {
 	goals               map[string]Goal
 	goalThreads         map[string]string
 	livePages           map[livePageKey]*memoryLivePage
+	livePageComments    map[livePageKey]map[string]json.RawMessage
 	liveDelegations     map[string]LiveDelegation
 	notifications       []memoryNotification
 	comments            []memoryComment
@@ -840,6 +841,7 @@ func NewManager(config Config) (*LocalManager, error) {
 		goals:               make(map[string]Goal),
 		goalThreads:         make(map[string]string),
 		livePages:           make(map[livePageKey]*memoryLivePage),
+		livePageComments:    make(map[livePageKey]map[string]json.RawMessage),
 		liveDelegations:     make(map[string]LiveDelegation),
 		notify:              make(chan struct{}),
 	}, nil

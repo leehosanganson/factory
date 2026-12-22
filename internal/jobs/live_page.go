@@ -2,6 +2,7 @@ package restjobs
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -25,6 +26,12 @@ type LivePageStore interface {
 	AppendLivePageStep(notebook, page string, rev int, step json.RawMessage) error
 	// DeleteLivePage forgets a page's state and steps.
 	DeleteLivePage(notebook, page string) error
+	// ListLivePageComments returns a page's comments, by id. They are kept apart from the page's
+	// state: DeleteLivePage leaves them.
+	ListLivePageComments(notebook, page string) ([]json.RawMessage, error)
+	// SaveLivePageComment keeps a comment, replacing the page's comment with its id.
+	SaveLivePageComment(notebook, page, id string, comment json.RawMessage) error
+	DeleteLivePageComment(notebook, page, id string) error
 	// SaveLiveDelegation keeps a delegation, replacing the one with its id.
 	SaveLiveDelegation(delegation LiveDelegation) error
 	DeleteLiveDelegation(id string) error
@@ -54,6 +61,10 @@ var _ LivePageStore = (*LocalManager)(nil)
 
 func validLivePageKey(notebook, page string) bool {
 	return strings.TrimSpace(notebook) != "" && strings.TrimSpace(page) != ""
+}
+
+func validLivePageComment(notebook, page, id string, comment json.RawMessage) bool {
+	return validLivePageKey(notebook, page) && id != "" && json.Valid(comment)
 }
 
 func validLiveDelegation(delegation LiveDelegation) bool {
@@ -132,6 +143,42 @@ func (m *LocalManager) DeleteLivePage(notebook, page string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.livePages, livePageKey{notebook, page})
+	return nil
+}
+
+func (m *LocalManager) ListLivePageComments(notebook, page string) ([]json.RawMessage, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	kept := m.livePageComments[livePageKey{notebook, page}]
+	out := make([]json.RawMessage, 0, len(kept))
+	for _, id := range slices.Sorted(maps.Keys(kept)) {
+		out = append(out, slices.Clone(kept[id]))
+	}
+	return out, nil
+}
+
+func (m *LocalManager) SaveLivePageComment(notebook, page, id string, comment json.RawMessage) error {
+	if !validLivePageComment(notebook, page, id, comment) {
+		return ErrInvalidInput
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := livePageKey{notebook, page}
+	if m.livePageComments[key] == nil {
+		m.livePageComments[key] = map[string]json.RawMessage{}
+	}
+	m.livePageComments[key][id] = slices.Clone(comment)
+	return nil
+}
+
+func (m *LocalManager) DeleteLivePageComment(notebook, page, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := livePageKey{notebook, page}
+	delete(m.livePageComments[key], id)
+	if len(m.livePageComments[key]) == 0 {
+		delete(m.livePageComments, key)
+	}
 	return nil
 }
 

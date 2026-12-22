@@ -25,6 +25,10 @@ const (
 	CodeTargetChanged       = "target_changed"
 	CodeDelegationFinished  = "delegation_finished"
 	CodeNotSupported        = "not_supported"
+	// CodeForbidden refuses deleting another person's comment message.
+	CodeForbidden = "forbidden"
+	// CodeCommentLimit refuses a comment or reply past MaxOpenComments or MaxCommentMessages.
+	CodeCommentLimit = "comment_limit"
 	// CodeNotebookUnavailable also refuses a step the API store cannot keep.
 	CodeNotebookUnavailable = "notebook_unavailable"
 )

@@ -13,11 +13,11 @@ import (
 	"testing"
 )
 
-// rewindBoardMigration removes everything the board migration added, so a test can write rows as an
-// older version did and migrate them again.
+// rewindBoardMigration removes everything the board migration and the later ones added, so a test can write
+// rows as an older version did and migrate them again.
 func rewindBoardMigration(t *testing.T, db *sql.DB, postgres bool) {
 	t.Helper()
-	statements := []string{}
+	statements := []string{`DROP TABLE factory_live_page_comments`}
 	collect := func(query, format string) {
 		rows, err := db.Query(query)
 		if err != nil {
@@ -45,7 +45,7 @@ func rewindBoardMigration(t *testing.T, db *sql.DB, postgres bool) {
 	}
 	statements = append(statements, `DROP INDEX factory_threads_position_idx`,
 		`ALTER TABLE factory_threads DROP COLUMN priority`, `ALTER TABLE factory_threads DROP COLUMN labels`, `ALTER TABLE factory_threads DROP COLUMN position`,
-		fmt.Sprintf(`DELETE FROM %s WHERE version=%d`, ledger, version))
+		fmt.Sprintf(`DELETE FROM %s WHERE version>=%d`, ledger, version))
 	for _, statement := range statements {
 		if _, err := db.Exec(statement); err != nil {
 			t.Fatalf("rewind %q: %v", statement, err)

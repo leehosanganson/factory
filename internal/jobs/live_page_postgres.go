@@ -118,6 +118,58 @@ func (s *PostgresStore) DeleteLivePage(notebook, page string) error {
 	return nil
 }
 
+func (s *PostgresStore) ListLivePageComments(notebook, page string) ([]json.RawMessage, error) {
+	if err := s.checkLiveOpen(); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), postgresLivePageTimeout)
+	defer cancel()
+	rows, err := s.db.QueryContext(ctx, `SELECT comment FROM factory_live_page_comments WHERE notebook=$1 AND page=$2 ORDER BY id`, notebook, page)
+	if err != nil {
+		return nil, errors.New("list PostgreSQL live page comments")
+	}
+	defer rows.Close()
+	out := []json.RawMessage{}
+	for rows.Next() {
+		var comment string
+		if err := rows.Scan(&comment); err != nil {
+			return nil, errors.New("read PostgreSQL live page comments")
+		}
+		out = append(out, json.RawMessage(comment))
+	}
+	if err := rows.Err(); err != nil {
+		return nil, errors.New("read PostgreSQL live page comments")
+	}
+	return out, nil
+}
+
+func (s *PostgresStore) SaveLivePageComment(notebook, page, id string, comment json.RawMessage) error {
+	if !validLivePageComment(notebook, page, id, comment) {
+		return ErrInvalidInput
+	}
+	if err := s.checkLiveOpen(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), postgresLivePageTimeout)
+	defer cancel()
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO factory_live_page_comments(notebook,page,id,comment) VALUES($1,$2,$3,$4) ON CONFLICT(notebook,page,id) DO UPDATE SET comment=excluded.comment,updated_at=clock_timestamp()`, notebook, page, id, string(comment)); err != nil {
+		return errors.New("save PostgreSQL live page comment")
+	}
+	return nil
+}
+
+func (s *PostgresStore) DeleteLivePageComment(notebook, page, id string) error {
+	if err := s.checkLiveOpen(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), postgresLivePageTimeout)
+	defer cancel()
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM factory_live_page_comments WHERE notebook=$1 AND page=$2 AND id=$3`, notebook, page, id); err != nil {
+		return errors.New("delete PostgreSQL live page comment")
+	}
+	return nil
+}
+
 func (s *PostgresStore) SaveLiveDelegation(delegation LiveDelegation) error {
 	if !validLiveDelegation(delegation) {
 		return ErrInvalidInput
