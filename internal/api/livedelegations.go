@@ -355,6 +355,9 @@ func (h *Handler) checkDelegation(notebook string, request livepage.DelegationRe
 			return invalid(message)
 		}
 	}
+	if request.Agent == "" {
+		request.Agent = automaticAgentID
+	}
 	checked.agent = livepage.User{ID: request.Agent, Name: agentLabel(request.Agent, h.agentStatuses()), Kind: livepage.KindAgent}
 	if request.ParentID != "" {
 		delegations := h.live.delegations

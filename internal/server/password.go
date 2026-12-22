@@ -102,6 +102,9 @@ func (a *PasswordAccounts) AdminName() string {
 	return a.adminName
 }
 
+// A password file is often a read-only mount, where the configured display_name is the way to set the name.
+var errAdminNameNotSaved = &AccountError{Code: "unavailable", Message: "Factory can't change its password file. The file is read-only, or it changed after Factory started. Set display_name for the admin in the server configuration, or restart Factory and try again."}
+
 // Keep the strict version 1 format. Never overwrite credentials rotated outside Factory.
 func (a *PasswordAccounts) SetAdminName(name string) error {
 	a.mu.Lock()
@@ -109,7 +112,7 @@ func (a *PasswordAccounts) SetAdminName(name string) error {
 	data, err := readPasswordFile(a.path)
 	var doc passwordFile
 	if err != nil || sha256.Sum256(data) != a.digest || json.Unmarshal(data, &doc) != nil {
-		return errAccountsUnavailable
+		return errAdminNameNotSaved
 	}
 	found := false
 	for i, record := range doc.Accounts {
@@ -120,7 +123,7 @@ func (a *PasswordAccounts) SetAdminName(name string) error {
 	}
 	data, err = json.Marshal(doc)
 	if !found || err != nil || len(data) > 1<<20 || writeFileAtomic(a.path, data) != nil {
-		return errAccountsUnavailable
+		return errAdminNameNotSaved
 	}
 	a.digest = sha256.Sum256(data)
 	a.adminName = name

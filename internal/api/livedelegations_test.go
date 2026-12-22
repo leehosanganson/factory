@@ -243,6 +243,15 @@ func TestAutomaticDelegationNamesClaimOnWorkAndSuggestion(t *testing.T) {
 	}
 }
 
+func TestDelegationWithoutAnAgentIsForAnyAgent(t *testing.T) {
+	x := newDelegationHarness(t, syncPage)
+	x.open("admin")
+	body := strings.Replace(selectionBody(8, 33, 0, "Weekly sync is on Monday.", "Change to Tuesday."), `"agent":"automatic",`, "", 1)
+	if got := x.delegate("d1", body); got.Agent.ID != automaticAgentID || got.Agent.Name != "Any agent" {
+		t.Fatalf("agent %+v", got.Agent)
+	}
+}
+
 func TestDelegationCreateWorkDoneOverTheStream(t *testing.T) {
 	x := newDelegationHarness(t, syncPage)
 	admin := x.open("admin")
