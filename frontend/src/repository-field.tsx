@@ -1,15 +1,36 @@
 import { Select } from './select';
 import { createContext, useContext, type ChangeEvent } from 'react';
 
-// FolderProjectsContext lists the project names that come from the projects folder,
-// so the picker can label them. It is empty when the Controller lists none.
+// Folder projects still use a different result destination.
 export const FolderProjectsContext = createContext<string[]>([]);
 
 // repositoryLabel shows the empty practice project in plain words; its alias stays "local".
-// A project from the projects folder says so, and shows only its name.
 export function repositoryLabel(name: string, folders: string[] = []): string {
-  if (name === 'local') return 'Practice project (empty)';
-  return folders.includes(name) ? `${name} (projects folder)` : name;
+  if (name === 'local' && !folders.includes(name)) return 'Practice project (empty)';
+  return name;
+}
+
+export const ProjectUser = createContext<string | undefined>(undefined);
+
+export function useProjectOptions(repositories: string[]) {
+  const user = useContext(ProjectUser);
+  const key = user && 'factory.projects.recent.' + user;
+  let recent: string[] = [];
+  try { if (key) recent = localStorage.getItem(key)?.split(',') ?? []; } catch { /* Storage is optional. */ }
+  function remember(name: string) {
+    try {
+      if (key) localStorage.setItem(key, [name, ...recent.filter(item => item !== name)].slice(0, 5).join(','));
+    } catch { /* Keep the server order. */ }
+  }
+  const rank = (name: string) => recent.includes(name) ? recent.indexOf(name) : recent.length;
+  const names = [...repositories].sort((a, b) => rank(a) - rank(b));
+  const labels = names.map(name => repositoryLabel(name).replace(/[-_]+/g, ' '));
+  const options = names.map((name, index) => {
+    const label = labels[index];
+    const duplicate = labels.some((other, i) => i !== index && other.toLowerCase() === label.toLowerCase());
+    return <option key={name} value={name}>{duplicate ? label + ' · ' + name : label}</option>;
+  });
+  return { options, remember };
 }
 
 // RepositoryField lets people pick a repository by name. When the server lists
@@ -23,15 +44,19 @@ export function RepositoryField({ id, label, repositories, value, defaultValue, 
   onChange?: (value: string) => void;
   disabled?: boolean;
 }) {
-  const folders = useContext(FolderProjectsContext);
-  const change = (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => onChange?.(event.target.value);
+  const extra = value || defaultValue;
+  const names = repositories ?? [];
+  const { options, remember } = useProjectOptions(extra && !names.includes(extra) ? [extra, ...names] : names);
+  const change = (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    if (names.length) remember(event.target.value);
+    onChange?.(event.target.value);
+  };
   const only = repositories?.length === 1 ? repositories[0] : undefined;
   if (!repositories?.length) {
     return <><label htmlFor={id}>{label}</label><input id={id} name="repository" disabled={disabled} maxLength={64} required autoComplete="off" value={value} defaultValue={defaultValue} onChange={change} aria-describedby={`${id}-help`}/><p id={`${id}-help`} className="muted">The folder of code Factory works on.</p></>;
   }
-  const options = value && !repositories.includes(value) ? [value, ...repositories] : defaultValue && !repositories.includes(defaultValue) ? [defaultValue, ...repositories] : repositories;
-  return <><label htmlFor={id}>{label}</label><Select listboxLabel={label} id={id} name="repository" disabled={disabled} required value={value} defaultValue={value === undefined ? defaultValue || only || '' : undefined} onChange={change}>
+  return <><label htmlFor={id}>{label}</label><Select searchable listboxLabel={label} id={id} name="repository" disabled={disabled} required value={value} defaultValue={value === undefined ? defaultValue || only || '' : undefined} onChange={change}>
     {!only && <option value="" disabled>Choose a project</option>}
-    {options.map((name) => <option key={name} value={name}>{repositoryLabel(name, folders)}</option>)}
+    {options}
   </Select></>;
 }

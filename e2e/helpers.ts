@@ -36,7 +36,7 @@ export async function addDraft(page: Page, task: string, project = "local") {
   const dialog = page.getByRole("dialog", { name: "New request" });
   await dialog.getByRole("button", { name: "Project", exact: true }).click();
   const label = project === "local" ? "Practice project (empty)" : project;
-  await page.getByRole("option", { name: new RegExp(`^${label.replace(/[()]/g, "\\$&")}( \\(projects folder\\))?$`) }).click();
+  await page.getByRole("option", { name: label.replace(/[-_]+/g, " "), exact: true }).click();
   await dialog.getByLabel("Task").fill(task);
   await dialog.getByRole("button", { name: "Save as draft" }).click();
   if (await page.locator(".drafts-tray:not([open])").count()) await page.locator(".drafts-tray summary").click();

@@ -44,7 +44,7 @@ import { WeeklyDigest } from './weekly-digest';
 import { NotebookScreen, NotebooksPage } from './notebooks';
 import { confirmLeave, hasUnsavedText } from './notebook-page';
 import { readNotebooksOnce, refreshNotebookRepositories } from './notebook-api';
-import { RepositoryField } from './repository-field';
+import { ProjectUser, RepositoryField } from './repository-field';
 import { AgentField } from './agent-field';
 import { AgentsPage } from './agents-page';
 import { NotificationChoices, useDoneAlerts } from './alerts';
@@ -1098,6 +1098,7 @@ function App() {
   const setupMessage = setupNotice && <p className="notice success" data-message="note">{setupNotice}</p>;
   const frame = (content: ReactNode, pageLayout = true) => (
     <ChangeRequestContext.Provider value={cr}>
+    <ProjectUser.Provider value={session.principal_id}>
     <FolderProjectsContext.Provider value={folderNames}>
     <ProjectSourceContext.Provider value={projectSource}>
       <div className="workbench">
@@ -1124,6 +1125,7 @@ function App() {
       </div>
     </ProjectSourceContext.Provider>
     </FolderProjectsContext.Provider>
+    </ProjectUser.Provider>
     </ChangeRequestContext.Provider>
   );
   const inbox = (

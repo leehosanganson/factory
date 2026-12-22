@@ -15,7 +15,7 @@ const created = '2026-01-01T12:00:00Z';
 const threadID = 'result-path-thread';
 const jobID = 'result-path-job';
 const repositories = ['local', 'shop', 'site', 'blog', 'notes'];
-const projectLabel = (name: string) => name === 'local' ? 'Practice project (empty)' : ['site', 'notes'].includes(name) ? name + ' (projects folder)' : name;
+const projectLabel = (name: string) => name === 'local' ? 'Practice project (empty)' : name;
 const pullRequestLine = 'Factory will open a pull request for you to review.';
 const folderLine = 'The result is saved in your projects folder. Choose Approve to copy the change into the project.';
 const downloadLine = "No pull request: you'll download the changed files from the result.";
@@ -27,11 +27,11 @@ async function fixture(): Promise<Runtime> {
 
 // mockProjects gives the session five projects: the practice project, a GitHub repository (shop), a projects-folder
 // project (site), a public link (blog) and a notebook (notes), which also sits in the projects folder.
-async function mockProjects(page: Page, github: 'connected' | 'not_connected' = 'connected') {
+async function mockProjects(page: Page, github: 'connected' | 'not_connected' = 'connected', projects = repositories) {
   const withProjects = async (route: Route) => {
     const response = await route.fetch();
     const body = await response.json();
-    await route.fulfill({ response, json: { ...body, repositories, folder_projects: ['site', 'notes'] } });
+    await route.fulfill({ response, json: { ...body, repositories: projects, folder_projects: ['site', 'notes'] } });
   };
   await page.route('**/ui/session', withProjects);
   await page.route('**/ui/login', withProjects);
@@ -52,6 +52,25 @@ async function signIn(page: Page, token: string) {
 const draftForm = (page: Page) => page.getByRole('dialog', { name: 'New request' });
 const destination = (form: Locator) => form.locator('.result-destination');
 
+test('search distinguishes matching project names and remembers the last choice', async ({ page }) => {
+  await mockProjects(page, 'connected', [...repositories, 'team-site', 'team_site', 'office']);
+  await signIn(page, (await fixture()).token);
+  await page.getByRole('button', { name: 'New request' }).click();
+  const form = draftForm(page);
+  const project = form.getByLabel('Project', { exact: true });
+  await project.click();
+  const search = page.getByRole('searchbox', { name: 'Find a project' });
+  await expect(search).toBeFocused();
+  await search.fill('team');
+  await expect(page.getByRole('option')).toHaveText(['team site · team-site', 'team site · team_site']);
+  await search.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(form.locator('select[name="repository"]')).toHaveValue('team_site');
+  await project.click();
+  await expect(page.getByRole('option').first()).toHaveText('team site · team_site');
+});
+
 test('Project supports keyboard selection and submits the chosen alias', async ({ page }) => {
   await mockProjects(page);
   await signIn(page, (await fixture()).token);
@@ -71,7 +90,7 @@ test('Project supports keyboard selection and submits the chosen alias', async (
   await page.keyboard.type('si');
   await expect(page.getByRole('option', { name: /site/ })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(project).toHaveText('site (projects folder)');
+  await expect(project).toHaveText('site');
   await form.getByLabel('Task', { exact: true }).fill('Review contact details');
   await form.getByRole('button', { name: 'Save as draft' }).click();
   await page.locator('.drafts-tray summary').click();
@@ -150,7 +169,7 @@ test('screenshots of the form line for a GitHub and a projects-folder project', 
   await chooseProject(page, 'shop');
   await checkScreen(page, 'form-github', { dir: shotDir, dark: true, tap: false, scope: '.page-frame' });
   await cropScreen(page, form, 'form-github', { dir: shotDir, dark: true });
-  await chooseProject(page, 'site (projects folder)');
+  await chooseProject(page, 'site');
   await checkScreen(page, 'form-folder', { dir: shotDir, dark: true, tap: false, scope: '.page-frame' });
   await cropScreen(page, form, 'form-folder', { dir: shotDir, dark: true });
 });
