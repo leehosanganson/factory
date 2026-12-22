@@ -63,6 +63,52 @@ func TestProjectDiscussionAfterReassignment(t *testing.T) {
 	}
 }
 
+func TestStopComment(t *testing.T) {
+	h, m := ticketHandler(t)
+	th, _, err := m.AdmitThreadAs("initial", "alice", restjobs.Request{Repository: "widget", Task: "original", Agent: "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := th.Jobs[0].ID
+	path := "/v1/threads/" + th.Thread.ID + "/comments"
+	post := func(who, key, body string, want int) string {
+		t.Helper()
+		r := keyedRequest(h, "POST", path, body, namedPrincipalToken(who), key)
+		if r.Code != want {
+			t.Fatalf("%s: got %d want %d: %s", body, r.Code, want, r.Body)
+		}
+		return r.Body.String()
+	}
+	for _, body := range []string{`{"body":"test","stop":true}`, `{"body":"test","stop":false}`, `{"body":"test","stop":"true","steer_job_id":"x"}`, `{"body":"test","stop":null,"steer_job_id":"x"}`} {
+		post("alice", "bad", body, 400)
+	}
+	body := fmt.Sprintf(`{"body":"instead","stop":true,"steer_job_id":%q}`, id)
+	post("bob", "stop", body, 403)
+	if _, err := m.ClaimNext(); err != nil {
+		t.Fatal(err)
+	}
+	if got := post("alice", "stop", body, 200); !strings.Contains(got, `"delivery":"pending"`) || !strings.Contains(got, `"stop":true`) {
+		t.Fatal(got)
+	}
+	post("alice", "stop", strings.Replace(body, "true", "false", 1), 409)
+	if err := m.Finish(id, restjobs.StatusCanceled); err != nil {
+		t.Fatal(err)
+	}
+	if got := post("alice", "stop", body, 200); !strings.Contains(got, "started_job_id") {
+		t.Fatal(got)
+	}
+	next, err := m.ClaimNext()
+	if err != nil || next.Request.Agent != "codex" {
+		t.Fatalf("next %+v %v", next, err)
+	}
+	if err := m.Finish(next.ID, restjobs.StatusSucceeded); err != nil {
+		t.Fatal(err)
+	}
+	if got := post("alice", "late", body, 200); !strings.Contains(got, `"already_finished":true`) || !strings.Contains(got, "started_job_id") {
+		t.Fatal(got)
+	}
+}
+
 func TestCommentPermissionsAndTimeline(t *testing.T) {
 	h, manager := ticketHandler(t)
 	id := finishedTeammateThread(t, manager, "alice", "widget", "secret request", restjobs.StatusSucceeded)

@@ -138,7 +138,11 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 			return err
 		}},
 		{"cancellation request", func() error { _, err := writer.Cancel(jobID); return err }},
-		{"finished run", func() error { return writer.Finish(jobID, StatusCanceled) }},
+		{"stop instruction", func() error {
+			_, err := writer.(EntryStore).AddComment(t.Context(), Comment{ThreadID: before, Author: "alice", Key: "redirect", Body: "instead", SteerJobID: jobID, Stop: true, CanStart: true})
+			return err
+		}},
+		{"finished run and queued follow-up", func() error { return writer.Finish(jobID, StatusCanceled) }},
 		{"completion", func() error { _, err := writer.CompleteThreadAs(before, "alice", false); return err }},
 	} {
 		check(step.run())

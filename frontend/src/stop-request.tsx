@@ -15,8 +15,7 @@ type StopRequestProps = {
   cancel: (id: string) => Promise<void>;
   // readStatus returns the job's current status.
   readStatus: (id: string) => Promise<string>;
-  // sendFollowup resolves true once the text was sent as a follow-up.
-  sendFollowup: (text: string, notice?: string) => Promise<boolean>;
+  sendInstruction: (text: string, key: string) => Promise<boolean>;
   // refresh reloads the request so the job card reflects the server.
   refresh: () => Promise<void>;
 };
@@ -28,15 +27,14 @@ const pollInterval = 2000;
 const longWait = 60_000;
 // Polling stops after this long; the page then keeps the "taking longer" message.
 const maxWait = 10 * 60_000;
-const alreadyEndedNotice = 'It had already finished, so your message was sent as a follow-up.';
 
-export function StopRequest({ job, notebook, busy, cancel, readStatus, sendFollowup, refresh }: StopRequestProps) {
+export function StopRequest({ job, notebook, busy, cancel, readStatus, sendInstruction, refresh }: StopRequestProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
   const [instructions, setInstructions] = useState('');
   const [starting, setStarting] = useState(false);
-  const [sending, setSending] = useState(false);
+  const attempt = useRef<{ text: string; key: string } | undefined>(undefined);
   const [error, setError] = useState('');
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -49,7 +47,7 @@ export function StopRequest({ job, notebook, busy, cancel, readStatus, sendFollo
   const keptWords = notebook
     ? 'Changes it made in this run are not kept.'
     : 'Factory keeps the changes it already made, or says on this request if it could not.';
-  const stopping = starting || sending || !!job.stopping;
+  const stopping = starting || !!job.stopping;
   useEffect(() => {
     if (job.stopping && startedAt === null) setStartedAt(Date.now());
   }, [job.stopping, startedAt]);
@@ -116,38 +114,15 @@ export function StopRequest({ job, notebook, busy, cancel, readStatus, sendFollo
   async function stopAndSend(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = instructions.trim();
-    if (!text || busy || starting || sending) return;
-    setError('');
+    if (!text || busy || starting) return;
+    if (attempt.current?.text !== text) attempt.current = { text, key: crypto.randomUUID() };
     beginStop();
-    let alreadyEnded = false;
-    try {
-      await cancel(job.id);
-    } catch (caught) {
-      if ((caught as CodedError).code !== 'job_not_cancelable') {
-        if (mounted.current) { setStarting(false); setStartedAt(null); setError((caught as Error).message); }
-        return;
-      }
-      alreadyEnded = true;
-    }
-    if (!alreadyEnded) {
-      const ended = await waitUntilEnded(job.id);
-      if (!ended) {
-        if (mounted.current) {
-          setStarting(false);
-          setStartedAt(null);
-          setError('Factory has not confirmed the stop yet. Your message was not sent; try again in a moment.');
-        }
-        return;
-      }
-    }
+    const sent = await sendInstruction(text, attempt.current.key);
     if (!mounted.current) return;
     setStarting(false);
-    setSending(true);
-    const sent = await sendFollowup(text, alreadyEnded ? alreadyEndedNotice : undefined);
-    if (!mounted.current) return;
-    setSending(false);
     setStartedAt(null);
     if (sent) {
+      attempt.current = undefined;
       setInstructions('');
       setRedirecting(false);
     } else {
@@ -156,7 +131,7 @@ export function StopRequest({ job, notebook, busy, cancel, readStatus, sendFollo
   }
 
   const elapsed = startedAt === null ? 0 : now - startedAt;
-  const working = starting || sending || !!job.stopping;
+  const working = stopping;
   const takingLong = working && elapsed > longWait;
   useAnnounce(working && 'Stopping');
   useAnnounce(takingLong && 'This is taking longer than usual.');
@@ -191,8 +166,8 @@ export function StopRequest({ job, notebook, busy, cancel, readStatus, sendFollo
       {redirecting && (
         <form className="stop-redirect" onSubmit={(event) => void stopAndSend(event)}>
           <label htmlFor={`stop-instructions-${job.id}`}>New instructions</label>
-          <textarea id={`stop-instructions-${job.id}`} name="instructions" rows={3} maxLength={262144} required value={instructions} onChange={(event) => setInstructions(event.target.value)}/>
-          <p className="muted">The agent stops first. Then your new instructions are sent. {keptWords}</p>
+          <textarea id={`stop-instructions-${job.id}`} name="instructions" rows={3} maxLength={4000} required value={instructions} onChange={(event) => setInstructions(event.target.value)}/>
+          <p className="muted">Factory saves your instructions now and starts work when the agent stops. {keptWords}</p>
           <div className="actions">
             <button type="submit" disabled={busy || !instructions.trim()} aria-describedby={!busy && !instructions.trim() ? `stop-instructions-reason-${job.id}` : undefined}>Stop and send</button>
             {!busy && !instructions.trim() && <p className="muted disabled-reason" id={`stop-instructions-reason-${job.id}`}>Write new instructions to send them.</p>}

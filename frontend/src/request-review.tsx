@@ -991,7 +991,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
               busy={threadPending}
               cancel={cancel}
               readStatus={readStatus}
-              sendFollowup={(text, notice) => sendFollowup({ repository: threadRepository, task: text }, notice)}
+              sendInstruction={(text, key) => review.sendComment(text, key, job.id, true)}
               refresh={() => inspectThread(thread.id)}
             />
           )}

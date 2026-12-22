@@ -151,11 +151,16 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 	var input struct {
 		Body       string          `json:"body"`
 		SteerJobID json.RawMessage `json:"steer_job_id"`
+		Stop       json.RawMessage `json:"stop"`
 	}
-	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"body", "steer_job_id"}, &input) {
+	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"body", "steer_job_id", "stop"}, &input) {
 		return
 	}
 	comment := restjobs.Comment{ThreadID: id, Author: caller.ID, Key: keys[0], Body: input.Body, RequireHolder: requireHolder}
+	if input.Stop != nil && (input.SteerJobID == nil || string(input.Stop) == "null" || json.Unmarshal(input.Stop, &comment.Stop) != nil) {
+		writeError(w, 400, "invalid_request", "Specify a Job and a boolean stop value.")
+		return
+	}
 	if input.SteerJobID != nil {
 		if json.Unmarshal(input.SteerJobID, &comment.SteerJobID) != nil || comment.SteerJobID == "" {
 			writeError(w, 400, "invalid_request", "Specify a running Job to steer.")
@@ -185,14 +190,14 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		return
 	}
 	accepts := h.AcceptsWork()
-	ready := comment.SteerJobID == "" && accepts && h.repositoryAllowed(repository)
+	ready := (comment.SteerJobID == "" || comment.Stop) && accepts && h.repositoryAllowed(repository)
 	if strings.Contains(input.Body, "@") {
-		if ready {
+		if ready && !comment.Stop {
 			comment.Reply = &restjobs.ReplyPolicy{Repository: repository}
 		}
 		comment.Directory = h.mentionDirectory(repository, comment.Reply)
 	}
-	if holds && comment.SteerJobID == "" {
+	if holds && (comment.SteerJobID == "" || comment.Stop) {
 		comment.Agent = h.inheritedAgent(store, id, caller)
 		comment.CanStart = ready
 	}
@@ -211,9 +216,10 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 	}
 	entry.AuthorName = h.PersonName(entry.Author)
 	writeJSON(w, 200, struct {
-		Entry        restjobs.ThreadEntry `json:"entry"`
-		StartedJobID string               `json:"started_job_id,omitempty"`
-	}{entry, entry.JobID})
+		Entry           restjobs.ThreadEntry `json:"entry"`
+		StartedJobID    string               `json:"started_job_id,omitempty"`
+		AlreadyFinished bool                 `json:"already_finished,omitempty"`
+	}{entry, entry.JobID, entry.AlreadyFinished})
 }
 
 // timeline is the Thread's discussion for callerID. Only holders see the first request's text, and only whoever sees
