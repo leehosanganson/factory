@@ -48,7 +48,6 @@ const thread = {
   status: 'done',
   created_at: baseTime,
   updated_at: baseTime,
-  completed_at: baseTime,
   mine: true,
   project: 'site',
 };
@@ -60,12 +59,13 @@ function job(mock: Mock) {
     created_at: baseTime,
     updated_at: baseTime,
     specification: { repository: 'site', task: 'Add a contact page.' },
+    verification: { checks: [], limitations: [] },
     changes: [{ path: 'contact.html', added: 3, deleted: 0 }],
-    folder_result: { project: 'site', branch, applied: mock.applied, undone: !mock.applied },
+    folder_result: { project: 'site', branch, applied: mock.applied, undone: mock.pending === 'undo', can_approve: !mock.applied, applying: mock.pending === 'approve', approval_error: mock.pending === 'failed' ? mock.refusal : '' },
   };
 }
 
-async function open(page: Page, options: { repositories: string[]; folderProjects: string[]; mock: Mock; withThread?: boolean }) {
+async function open(page: Page, options: { repositories: string[]; folderProjects: string[]; mock: Mock; withThread?: boolean; teammate?: boolean }) {
   const runtime = await fixture();
   // Sign-in takes its session from the login response, and later reads from /ui/session.
   const withProjects = async (route: Route) => {
@@ -103,11 +103,20 @@ async function open(page: Page, options: { repositories: string[]; folderProject
     await page.route('**/ui/api/v1/threads**', (route: Route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/ui/api/v1/threads') return route.fulfill({ json: { threads: [thread], has_more: false } });
-      return route.fulfill({ json: { thread, jobs: [job(options.mock)], read_only: false, goal: null } });
+      const { mock } = options;
+      if (path.endsWith('/merge')) {
+        expect(route.request().headers()['if-match']).toBe('"' + jobID + '"');
+        expect(route.request().postData()).toBeNull();
+        mock.actions.push('approve');
+        mock.pending = 'approve';
+        return route.fulfill({ status: 202, json: { applying: true } });
+      }
+      const completed_at = mock.applied || mock.pending === 'undo' ? baseTime : undefined;
+      return route.fulfill({ json: { thread: { ...thread, completed_at }, jobs: [job(mock)], read_only: false, goal: null } });
     });
   }
   await page.goto(runtime.url);
-  await page.getByLabel('Access token').fill(runtime.token);
+  await page.getByLabel('Access token').fill(options.teammate ? runtime.submitterToken : runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
 }
@@ -188,55 +197,60 @@ test('the projects folder card shows every state Factory reports', async ({ page
   }
 });
 
-test('the request page applies and undoes a folder result for an operator', async ({ page }) => {
-  const mock = freshMock();
-  await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock, withThread: true });
+test('a reader sees who can approve, not the controls', async ({ page }) => {
+  await open(page, { repositories: ['site'], folderProjects: ['site'], mock: freshMock(), withThread: true, teammate: true });
+  await page.route('**/ui/api/v1/threads/thread-1', (route) => route.fulfill({ json: {
+    thread: { ...thread, mine: false }, read_only: true,
+    jobs: [{ id: jobID, status: 'succeeded', created_at: baseTime, updated_at: baseTime, folder_review: true }],
+  } }));
   await page.locator('[data-thread-id="thread-1"]').click();
-  await expect(page.getByText(`Your changes are saved in site as a separate saved copy named ${branch} (a branch).`)).toBeVisible();
-  const apply = page.locator('.decision-block').getByRole('button', { name: 'Apply to project', exact: true });
-  const undo = page.getByRole('button', { name: 'Undo', exact: true });
-  // At phone width the two buttons stack full width, are at least 44px tall, and keep an 8 to 12px gap.
-  await page.setViewportSize({ width: 390, height: 844 });
-  const height = await apply.evaluate((el) => parseFloat(getComputedStyle(el).height));
-  const undoHeight = await undo.evaluate((el) => parseFloat(getComputedStyle(el).height));
-  expect(height).toBeGreaterThanOrEqual(44);
-  expect(undoHeight).toBeGreaterThanOrEqual(44);
-  // Measure both buttons in one frame so a reflow between two calls cannot skew the gap.
-  const undoHandle = await undo.elementHandle();
-  const boxes = await apply.evaluate((el, other) => {
-    const a = el.getBoundingClientRect();
-    const u = (other as HTMLElement).getBoundingClientRect();
-    return { applyBox: { y: a.y, height: a.height, width: a.width }, undoBox: { y: u.y, width: u.width }, container: (el.parentElement as HTMLElement).getBoundingClientRect().width };
-  }, undoHandle);
-  const { applyBox, undoBox, container } = boxes;
-  expect(applyBox.width).toBeGreaterThanOrEqual(container - 1);
-  expect(undoBox.width).toBeGreaterThanOrEqual(container - 1);
-  const gap = undoBox.y - (applyBox.y + applyBox.height);
-  expect(gap).toBeGreaterThanOrEqual(8);
-  expect(gap).toBeLessThanOrEqual(12);
-  for (const size of widths) {
-    await page.setViewportSize({ width: size.width, height: size.height });
-    await expectNoHorizontalScroll(page);
-    await shot(page, `request-page-${size.name}`);
-  }
-  await page.getByRole('button', { name: 'Apply to project', exact: true }).click();
-  await expect(page.locator('[data-message="note"]', { hasText: 'Applied to your project.' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Apply to project', exact: true })).toBeDisabled();
-  // The visible Undo beside the result stays; the toast offers the same Undo for 10 seconds.
-  const resultUndo = page.getByLabel('Outcome and next action').getByRole('button', { name: 'Undo', exact: true });
-  await expect(resultUndo).toBeEnabled();
-  await expect(page.locator('.action-toast').getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
-  await resultUndo.click();
-  await expect(page.locator('[data-message="note"]', { hasText: 'Undone.' })).toBeVisible();
-  expect(mock.actions).toEqual(['apply:site', 'undo:site']);
+  await expect(page.getByText('The submitter, owner or an operator can approve.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(Approve|Undo)$/ })).toHaveCount(0);
 });
 
-test('a refused apply says why in plain words', async ({ page }) => {
+for (const teammate of [true, false]) {
+  test((teammate ? 'submitter' : 'operator') + ' approves a folder result once and waits for the Worker', async ({ page }) => {
+    const mock = freshMock();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock, withThread: true, teammate });
+    await page.locator('[data-thread-id="thread-1"]').click();
+    const sheet = page.locator('.thread-result');
+    const approve = sheet.getByRole('button', { name: 'Approve', exact: true });
+    await expect(approve).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'Apply to project' })).toHaveCount(0);
+    await expect(sheet.getByText(/Finished, but not checked/).first()).toBeVisible();
+    for (const size of widths) {
+      await page.setViewportSize({ width: size.width, height: size.height });
+      await expectNoHorizontalScroll(page);
+      await shot(page, 'request-page-' + size.name);
+    }
+    await approve.click();
+    await expect(sheet.getByText('Applying…')).toBeVisible();
+    await expect(sheet.locator('.request-context')).toContainText('Ready to review');
+    mock.pending = '';
+    mock.applied = true;
+    await expect(sheet.locator('.request-context')).toContainText('Done', { timeout: 10000 });
+    const undo = sheet.getByRole('button', { name: 'Undo', exact: true });
+    if (teammate) await expect(undo).toHaveCount(0);
+    else {
+      await undo.click();
+      await expect(page.locator('[data-message="note"]', { hasText: 'Undone.' })).toBeVisible();
+      await expect(sheet.locator('.request-context')).toContainText('Done');
+    }
+    expect(mock.actions).toEqual(teammate ? ['approve'] : ['approve', 'undo:site']);
+  });
+}
+
+test('a Worker refusal keeps the result in review and explains how to retry', async ({ page }) => {
   const mock = freshMock();
-  mock.refusal = 'Factory cannot apply this yet: the project has uncommitted changes. Commit or discard them, then try again.';
-  await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock, withThread: true });
+  mock.refusal = 'The project has uncommitted changes. Commit or discard them, then try again.';
+  await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock, withThread: true, teammate: true });
   await page.locator('[data-thread-id="thread-1"]').click();
-  await page.getByRole('button', { name: 'Apply to project', exact: true }).click();
-  await expect(page.locator('[data-message="error"]')).toHaveText(mock.refusal);
-  await expect(page.getByRole('button', { name: 'Apply to project', exact: true })).toBeEnabled();
+  const approve = page.getByRole('button', { name: 'Approve', exact: true });
+  await approve.click();
+  await expect(page.getByText('Applying…')).toBeVisible();
+  mock.pending = 'failed';
+  await expect(page.locator('.approve-error')).toHaveText(mock.refusal, { timeout: 10000 });
+  await expect(page.locator('.request-context')).toContainText('Ready to review');
+  await expect(approve).toBeEnabled();
 });

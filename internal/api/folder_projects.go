@@ -52,6 +52,7 @@ type FolderProject struct {
 
 // folderAction is a file operation the Worker runs against the projects folder.
 type folderAction struct {
+	approval  *folderApproval
 	ID        string    `json:"id"`
 	Kind      string    `json:"kind"`
 	Alias     string    `json:"alias"`
@@ -134,10 +135,13 @@ func validProjectsDisplay(value string) string {
 // and whether Factory has applied or undone it since. It is kept in memory: after a
 // Controller restart the branch still exists, but this record is not shown.
 type FolderResult struct {
-	Project string `json:"project"`
-	Branch  string `json:"branch"`
-	Applied bool   `json:"applied"`
-	Undone  bool   `json:"undone"`
+	CanApprove    bool   `json:"can_approve,omitempty"`
+	Applying      bool   `json:"applying,omitempty"`
+	ApprovalError string `json:"approval_error,omitempty"`
+	Project       string `json:"project"`
+	Branch        string `json:"branch"`
+	Applied       bool   `json:"applied"`
+	Undone        bool   `json:"undone"`
 }
 
 const maxFolderResults = 200
@@ -323,6 +327,24 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 					f.recordActionLocked(action)
 				}
 				action.Message = clipMessage(result.Message)
+				if a := action.approval; a != nil {
+					if result.OK {
+						action.Status = "finishing"
+						f.mu.Unlock()
+						_, err := a.store.CompleteLatestThreadAs(a.threadID, a.caller.ID, a.caller.Role == "operator", a.jobID)
+						f.mu.Lock()
+						action.Status = "done"
+						if err != nil {
+							action.Status = "failed"
+							action.Message = "The change was applied, but the request could not close. Ask an operator to check the latest run."
+						}
+					} else {
+						if action.Message == "" {
+							action.Message = "Factory could not apply this change"
+						}
+						action.Message = strings.TrimRight(action.Message, ". ") + ". Check the project or send the work back."
+					}
+				}
 				action.UpdatedAt = now
 			}
 		}
@@ -332,6 +354,19 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 	f.refresh = false
 	for _, action := range f.actions {
 		if action.Status == "queued" {
+			if a := action.approval; a != nil {
+				action.Status = "checking"
+				f.mu.Unlock()
+				current := a.current()
+				f.mu.Lock()
+				if !current || !slices.ContainsFunc(req.Projects, func(p FolderProject) bool {
+					return p.Name == action.Alias && p.State == string(projectsfolder.StateReady) && p.Kind != projectsfolder.NotebookKind
+				}) {
+					action.Status = "failed"
+					action.Message = "The request or project changed. Check the latest work before approving."
+					continue
+				}
+			}
 			action.Status = "running"
 			action.UpdatedAt = now
 			response.Actions = append(response.Actions, folderActionDeliver{ID: action.ID, Kind: action.Kind, Name: action.Alias, ShortID: action.ShortID, QueuedMS: now.Sub(action.CreatedAt).Milliseconds()})
@@ -342,9 +377,13 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 
 // recordActionLocked updates a job's folder result after its apply or undo succeeded.
 func (f *folderRegistry) recordActionLocked(action *folderAction) {
+	if action.ShortID == "" {
+		return
+	}
 	result, ok := f.results[action.ShortID]
 	if !ok {
-		return
+		f.recordResultLocked(action.ShortID, FolderResult{Project: action.Alias, Branch: "factory/" + action.ShortID})
+		result = f.results[action.ShortID]
 	}
 	switch action.Kind {
 	case "apply":
@@ -365,10 +404,14 @@ func clipMessage(message string) string {
 func (f *folderRegistry) queue(kind, name, shortID string) (*folderAction, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	return f.queueLocked(kind, name, shortID)
+}
+
+func (f *folderRegistry) queueLocked(kind, name, shortID string) (*folderAction, bool) {
 	now := f.now()
 	f.expireLocked(now)
 	for _, action := range f.actions {
-		if action.Status == "queued" || action.Status == "running" {
+		if action.Status != "done" && action.Status != "failed" {
 			return nil, false
 		}
 	}

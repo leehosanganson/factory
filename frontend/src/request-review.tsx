@@ -67,6 +67,7 @@ export type Job = RunDetails & {
   pull_request?: { url: string; number: number; review?: PullRequestReview; can_merge?: boolean };
   download?: boolean;
   folder_result?: FolderResult;
+  folder_review?: boolean;
   stopping?: boolean;
   awaiting_answer?: { question: string };
   id: string;
@@ -366,9 +367,6 @@ function NoPullRequestNote({
     return (
       <p className="delivery-note">
         No {cr.noun} was opened, because this project is in your projects folder.
-        {operator
-          ? ' Use Apply to project above to copy the change into the project.'
-          : ' The operator can apply the change to the project.'}
         {followUp}
       </p>
     );
@@ -635,16 +633,14 @@ export type ApproveOutcome = { ok: true } | { ok: false; code: string; message: 
 // After these refusals, trying again cannot work: the reviewer wants changes, the pull request is closed, or Approve is not available here.
 const approveGone = ['changes_requested', 'pr_closed', 'not_available'];
 
-// useApprove runs Approve, which merges the pull request in one tap. One press sends one request; while it runs the
-// button says Merging… and ignores presses. A refusal keeps the server's plain words, which the sheet shows below its buttons.
-function useApprove(approve: () => Promise<ApproveOutcome>, jobID = '') {
+function useApprove(approve: () => Promise<ApproveOutcome>, jobID = '', folder?: FolderResult) {
   const [busy, setBusy] = useState(false);
   // A refusal belongs to the run it was given for, so a newer run starts without it.
   const [answer, setRefusal] = useState<{ jobID: string; code: string; message: string } | null>(null);
   const refusal = answer?.jobID === jobID ? answer : null;
   const sending = useRef(false);
   async function press() {
-    if (sending.current) return;
+    if (sending.current || folder?.applying) return;
     sending.current = true; setBusy(true); setRefusal(null);
     try {
       const outcome = await approve();
@@ -653,17 +649,19 @@ function useApprove(approve: () => Promise<ApproveOutcome>, jobID = '') {
   }
   const shown = !refusal || !approveGone.includes(refusal.code);
   const button = shown && (
-    <button type="button" className="approve-button" aria-disabled={busy || undefined} onClick={() => void press()}>
-      {busy ? 'Merging…' : 'Approve'}
+    <button type="button" className="approve-button" aria-disabled={busy || folder?.applying || undefined} onClick={() => void press()}>
+      {folder?.applying || (busy && folder) ? 'Applying…' : busy ? 'Merging…' : 'Approve'}
     </button>
   );
-  const error = refusal && <p className="approve-error" data-message="error">{refusal.message}</p>;
+  const message = refusal?.message || folder?.approval_error;
+  useAnnounce(folder?.approval_error, 'assertive');
+  const error = message && <p className="approve-error" data-message="error">{message}</p>;
   return { button, error };
 }
 
 // OwnerApprove offers Approve to the owner of a request someone else submitted, who otherwise reads it as a teammate does.
-function OwnerApprove({ approve }: { approve: () => Promise<ApproveOutcome> }) {
-  const { button, error } = useApprove(approve);
+function OwnerApprove({ approve, job }: { approve: () => Promise<ApproveOutcome>; job: Job }) {
+  const { button, error } = useApprove(approve, job.id, job.folder_result);
   return (
     <section className="decision-block" aria-label="Outcome and next action">
       {button && <div className="decision-actions">{button}</div>}
@@ -793,9 +791,10 @@ export function RequestReview(props: ReviewProps) {
         {threadGoal && thread.due_date && ' · '}
         {thread.due_date && <>Due date: <DueSummary due={thread.due_date} done={status.key === 'done'} /></>}
       </div>}
-      {threadReadOnly && thread.owner_mine === true && status.key === 'review' && latest?.status === 'succeeded' && latest.pull_request?.can_merge && (
-        <OwnerApprove key={latest.id} approve={props.approveThread} />
+      {threadReadOnly && thread.owner_mine === true && status.key === 'review' && latest?.status === 'succeeded' && (latest.pull_request?.can_merge || latest.folder_result?.can_approve) && (
+        <OwnerApprove job={latest} key={latest.id} approve={props.approveThread} />
       )}
+      {status.key === 'review' && latest?.folder_review && <p className="muted">The submitter, owner or an operator can approve.</p>}
       {threadReadOnly ? <TeammateJobs jobs={threadJobs} status={status} /> : todo ? <TodoTicket review={props}/> : (
         <article className="thread-job current-attempt" data-status={latest?.status}>
           <Decision review={review} job={latest} />
@@ -889,7 +888,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   } = review;
   const { key } = requestStatus(thread);
   const open = key !== 'done';
-  const canClose = session.role === 'operator' && open;
+  const canClose = session.role === 'operator' && open && !job?.folder_result?.applying;
   const closeHelp = job?.pull_request
     ? 'Closes this request in Factory. It does not approve or merge the ' + (session.provider === 'gitlab' ? 'merge request.' : 'pull request.')
     : 'Closes this request in Factory.';
@@ -899,8 +898,8 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const canStartAgain = !!stoppedHere && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const step = key === 'working' && job?.status === 'running' && !job.interrupted && job.recorded_progress;
   const firstQueued = thread.id === firstRequestID && key === 'queued' && job?.status === 'queued';
-  const approvable = key === 'review' && job?.status === 'succeeded' && !!job.pull_request?.can_merge;
-  const approval = useApprove(review.approveThread, job?.id);
+  const approvable = key === 'review' && job?.status === 'succeeded' && (!!job.pull_request?.can_merge || (!!job.folder_result?.can_approve && !isNotebookJob(job)));
+  const approval = useApprove(review.approveThread, job?.id, job?.folder_result);
   // Where Approve works here, "Waiting for your review on GitHub" is untrue, and a refusal says what to do instead.
   const approveHere = approvable && job?.pull_request?.review?.state === 'waiting';
   const outcome = !review.answering && !firstQueued && !approveHere && outcomeSentence(thread, job, session.provider);
@@ -955,7 +954,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
           </MenuButton>
         )}
       </div>
-      {approvable && approval.error}
+      {(approvable || job?.folder_result?.approval_error) && approval.error}
       {outcome && <p className="outcome-sentence" data-message="note">{outcome}</p>}
       {stoppedHere && <p className="check-next">{stoppedNextStep(open, canStartAgain)}</p>}
       {threadStopping && <p className="muted">You can send new instructions once the request has stopped.</p>}
@@ -973,7 +972,6 @@ function FolderAction({ review, job }: { review: OwnerProps; job: Job }) {
             jobID={job.id}
             result={job.folder_result}
             operator={session.role === 'operator'}
-            unfinished={isUnfinishedJob(job)}
             csrf={session.csrf || ''}
             refresh={() => void inspectThread(thread.id)}
           />

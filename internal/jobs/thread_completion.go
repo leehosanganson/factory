@@ -8,6 +8,10 @@ import (
 )
 
 func (s *SQLiteStore) CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error) {
+	return s.CompleteLatestThreadAs(id, principalID, operator, "")
+}
+
+func (s *SQLiteStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -44,6 +48,9 @@ func (s *SQLiteStore) CompleteThreadAs(id, principalID string, operator bool) (T
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
+	if jobID != "" && (len(snapshot.Jobs) == 0 || snapshot.Jobs[len(snapshot.Jobs)-1].ID != jobID) {
+		return ThreadSnapshot{}, ErrNotFound
+	}
 	if err := tx.Commit(); err != nil {
 		return ThreadSnapshot{}, errors.New("commit SQLite Thread completion")
 	}
@@ -51,6 +58,10 @@ func (s *SQLiteStore) CompleteThreadAs(id, principalID string, operator bool) (T
 }
 
 func (s *PostgresStore) CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error) {
+	return s.CompleteLatestThreadAs(id, principalID, operator, "")
+}
+
+func (s *PostgresStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -80,6 +91,9 @@ func (s *PostgresStore) CompleteThreadAs(id, principalID string, operator bool) 
 	snapshot, err := s.threadSnapshotTx(ctx, tx, id, "")
 	if err != nil {
 		return ThreadSnapshot{}, err
+	}
+	if jobID != "" && (len(snapshot.Jobs) == 0 || snapshot.Jobs[len(snapshot.Jobs)-1].ID != jobID) {
+		return ThreadSnapshot{}, ErrNotFound
 	}
 	if err := tx.Commit(); err != nil {
 		return ThreadSnapshot{}, errors.New("commit PostgreSQL Thread completion")

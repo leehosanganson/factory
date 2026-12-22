@@ -52,6 +52,8 @@ type teammateThreadPage struct {
 // agent fields, controls, progress and worker details stay with the submitter.
 // AwaitingAnswer is only for the person the Thread is assigned to, who may answer it.
 type teammateThreadJobResponse struct {
+	FolderResult     *FolderResult                  `json:"folder_result,omitempty"`
+	FolderReview     bool                           `json:"folder_review,omitempty"`
 	ID               string                         `json:"id"`
 	Status           restjobs.Status                `json:"status"`
 	CreatedAt        time.Time                      `json:"created_at"`
@@ -101,6 +103,13 @@ func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, 
 	for index, job := range snapshot.Jobs {
 		projected := projectTeammateThreadJob(job, index == len(snapshot.Jobs)-1)
 		projected.Interrupted = h.interrupted(job)
+		if result := h.threadFolderResult(job, index == len(snapshot.Jobs)-1); result != nil {
+			if restjobs.HoldsThread(callerID, snapshot.Thread.Submitter, snapshot.Thread.Owner) {
+				projected.FolderResult = result
+			} else {
+				projected.FolderReview = result.CanApprove
+			}
+		}
 		jobs = append(jobs, projected)
 	}
 	summary := restjobs.SummarizeThread(snapshot)

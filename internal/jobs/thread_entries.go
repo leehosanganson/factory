@@ -40,6 +40,7 @@ type Comment struct {
 	// The controller supplies a validated inherited agent and checks project access.
 	Agent         string
 	CanStart      bool
+	RecordOnly    bool // Approval receipts never instruct the agent.
 	RequireHolder bool // No independent project or operator access.
 	Directory     MentionDirectory
 	Reply         *ReplyPolicy
@@ -104,7 +105,7 @@ func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request,
 		}
 		return ThreadEntry{}, nil, ErrInvalidTransition
 	}
-	if !HoldsThread(c.Author, s.Thread.Submitter, s.Thread.Owner) || s.Thread.CompletedAt != nil || len(s.Jobs) == 0 && s.Thread.Agent == "" {
+	if c.RecordOnly || !HoldsThread(c.Author, s.Thread.Submitter, s.Thread.Owner) || s.Thread.CompletedAt != nil || len(s.Jobs) == 0 && s.Thread.Agent == "" {
 		return entry, nil, nil
 	}
 	for _, job := range s.Jobs {

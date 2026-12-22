@@ -258,6 +258,8 @@ type ThreadStore interface {
 	ListThreadsForPrincipal(ctx context.Context, principalID string, before, snapshotSequence uint64, limit int) (ThreadPage, error)
 	ListThreadsForRepositories(ctx context.Context, repositories []string, before, snapshotSequence uint64, limit int) (ThreadPage, error)
 	CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error)
+	// A nonempty jobID requires that run to still be the latest at commit.
+	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error)
 	AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (ThreadSnapshot, error)
 	SetThreadPriorityAs(id, actorID string, operator bool, priority string) (ThreadSnapshot, error)
@@ -485,6 +487,10 @@ func validateThreadPageRequest(ctx context.Context, before, snapshotSequence uin
 // operator; anyone else, or a missing Thread, gets ErrNotFound. A repeated call is
 // an idempotent read.
 func (m *LocalManager) CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error) {
+	return m.CompleteLatestThreadAs(id, principalID, operator, "")
+}
+
+func (m *LocalManager) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
 		return ThreadSnapshot{}, err
@@ -496,6 +502,9 @@ func (m *LocalManager) CompleteThreadAs(id, principalID string, operator bool) (
 	}
 	thread := m.threads[id]
 	if thread == nil || !threadOwnerMayChange(principalID, operator, thread.submitter, thread.owner) {
+		return ThreadSnapshot{}, ErrNotFound
+	}
+	if jobID != "" && (len(thread.jobIDs) == 0 || thread.jobIDs[len(thread.jobIDs)-1] != jobID) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	if thread.completedAt == nil {

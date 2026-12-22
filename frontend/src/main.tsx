@@ -898,22 +898,24 @@ function App() {
       if (outcome.ok && activeThreadID.current === id && mounted.current) { threadMutationGeneration.current++; await inspectThread(id); }
     } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
   }
-  // approveThread merges the request's pull request on GitHub. A refusal comes back with the server's plain words for the sheet to show.
+  // A folder approval is queued. The normal ticket refresh reads the Worker's outcome.
   async function approveThread(): Promise<ApproveOutcome> {
     if (!thread || requestStatus(thread).key === 'done') return { ok: false, code: 'thread_closed', message: 'This request is already completed.' };
     const id = thread.id; setThreadPending(true);
     try {
       const outcome = await runAction({
         inlineFailure: true,
-        label: (result) => `Approved. Pull request #${result.number} merged.`,
+        label: (result) => result.applying ? 'Applying to the project…' : `Approved. Pull request #${result.number} merged.`,
         run: async () => {
-          await api(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST' }, session.csrf);
-          return { number: threadJobs.at(-1)?.pull_request?.number ?? 0 };
+          const job = threadJobs.at(-1);
+          const headers = job?.folder_result ? { 'If-Match': '"' + job.id + '"' } : undefined;
+          const result = await api<{ applying?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);
+          return { applying: result.applying, number: job?.pull_request?.number ?? 0 };
         },
       });
       if (!outcome.ok) {
         const error = outcome.error as ApiError;
-        return { ok: false, code: error.code ?? '', message: error.code ? error.message : 'Factory could not reach GitHub. Try again in a minute.' };
+        return { ok: false, code: error.code ?? '', message: error.code ? error.message : threadJobs.at(-1)?.folder_result ? 'Check the project before retrying. Factory did not respond.' : 'Factory could not reach GitHub. Try again in a minute.' };
       }
       if (activeThreadID.current === id && mounted.current) {
         threadMutationGeneration.current++;
