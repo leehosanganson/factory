@@ -83,6 +83,39 @@ func TestApplyRefusedWhenMergeWouldOverwriteIgnoredFile(t *testing.T) {
 	}
 }
 
+// After an undo the result's file is gone, so a person can have an ignored file of the same name there.
+func TestApplyAgainRefusedWhenItWouldOverwriteIgnoredFile(t *testing.T) {
+	for _, later := range []bool{false, true} {
+		root := t.TempDir()
+		dir := newProject(t, root, "site")
+		writeFile(t, filepath.Join(dir, ".gitignore"), "out.txt\n")
+		testGit(t, dir, "add", "--all")
+		testGit(t, dir, "commit", "--quiet", "-m", "Ignore out")
+		folder := openFolder(t, root, plentyLimits())
+		ctx := context.Background()
+		job, commit := jobRepo(t, dir, "out.txt")
+		if err := folder.Publish(ctx, "site", job, commit, "ab12cd34"); err != nil {
+			t.Fatal(err)
+		}
+		if err := folder.Apply(ctx, "site", "ab12cd34"); err != nil {
+			t.Fatal(err)
+		}
+		if err := folder.Undo(ctx, "site", "ab12cd34"); err != nil {
+			t.Fatal(err)
+		}
+		if later {
+			testGit(t, dir, "commit", "--quiet", "--allow-empty", "-m", "Later")
+		}
+		writeFile(t, filepath.Join(dir, "out.txt"), "my ignored notes\n")
+		if err := folder.Apply(ctx, "site", "ab12cd34"); err != ErrWouldOverwrite {
+			t.Fatalf("later commit %v: apply over an ignored file: got %v", later, err)
+		}
+		if got, err := os.ReadFile(filepath.Join(dir, "out.txt")); err != nil || string(got) != "my ignored notes\n" {
+			t.Fatalf("later commit %v: the ignored file now holds %q, %v", later, got, err)
+		}
+	}
+}
+
 func TestTrackedSecretsBlockProjectWithoutChangingIt(t *testing.T) {
 	root := t.TempDir()
 	dir := newProject(t, root, "site")

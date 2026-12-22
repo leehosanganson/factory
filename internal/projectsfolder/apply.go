@@ -303,9 +303,14 @@ func runStep(ctx context.Context, dir, command string, extra []string, args ...s
 
 // refuseOverwrites refuses a step that would write a file the project does not
 // track but that exists on disk, such as an ignored file. git merge refuses
-// untracked files, but it silently replaces ignored ones.
+// untracked files, but it silently replaces ignored ones. It covers applying
+// again after an undo, too.
 func refuseOverwrites(ctx context.Context, dir, tip string) error {
-	out, err := git(ctx, dir, "diff", "-z", "--name-only", "--no-renames", "HEAD..."+tip, "--")
+	base, err := applyBase(ctx, dir, tip)
+	if err != nil {
+		return err
+	}
+	out, err := gitRaw(ctx, dir, "diff", "-z", "--name-only", "--no-renames", base, tip, "--")
 	if err != nil {
 		return ErrUnsupportedLayout
 	}

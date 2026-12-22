@@ -14,6 +14,7 @@ import (
 	"time"
 
 	restapi "github.com/leehosanganson/factory/internal/api"
+	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
@@ -51,6 +52,7 @@ type folderTicket struct {
 	worker                 *remoteWorkerClient
 	id                     string
 	runs                   []string
+	checks                 [][]string
 }
 
 func newFolderTicket(t *testing.T, open func() folderTicketStore) *folderTicket {
@@ -88,6 +90,12 @@ func (f *folderTicket) start() {
 // run lets the agent edit the ticket's workspace and returns the files the run lists. A nil edit only answers.
 func (f *folderTicket) run(edit func(dir string) error) string {
 	f.t.Helper()
+	return f.runAgent(folderEditRunner{edit})
+}
+
+// begin admits the ticket's next run and claims it.
+func (f *folderTicket) begin() restjobs.AttemptClaim {
+	f.t.Helper()
 	request := restjobs.Request{Repository: "site", Task: "change the site"}
 	if f.id == "" {
 		created, _, err := f.store.AdmitThreadAs("folder-ticket", "alice", request)
@@ -106,20 +114,26 @@ func (f *folderTicket) run(edit func(dir string) error) string {
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	return attempt
+}
+
+func (f *folderTicket) runAgent(agent harness.Runner) string {
+	f.t.Helper()
+	attempt := f.begin()
 	ctx, id, position := context.Background(), f.runs[len(f.runs)-1], len(f.runs)
 	controller := &folderTestController{}
 	claim := remoteWorkerClaim{FolderProject: &remoteWorkerFolderProject{Alias: "site"}, Job: remoteWorkerJob{ID: id, ThreadID: f.id, ThreadPosition: position}, Attempt: remoteWorkerAttempt{JobID: id, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "folder-worker", BootID: "folder-boot"}}
-	claim.Job.Request.Repository, claim.Job.Request.Task = request.Repository, request.Task
+	claim.Job.Request.Repository, claim.Job.Request.Task = "site", "change the site"
 	heartbeat := make(chan remoteHeartbeatResult, 1)
 	heartbeat <- remoteHeartbeatResult{}
-	config := restserver.RemoteWorkerConfig{ProjectsFolder: f.root, CommitName: folderCommitName, CommitEmail: folderCommitEmail, Limits: restserver.RemoteWorkerLimits{JobTimeout: "10s", HarnessOutputBytes: 1024}}
-	if err := runRemoteHarnessAttempt(ctx, ctx, func() {}, heartbeat, config, folderTestClient(controller), claim, folderEditRunner{edit}, f.project, f.results, nil, ""); err != nil {
+	config := restserver.RemoteWorkerConfig{ProjectsFolder: f.root, CommitName: folderCommitName, CommitEmail: folderCommitEmail, VerificationChecks: f.checks, Limits: restserver.RemoteWorkerLimits{JobTimeout: "10s", HarnessOutputBytes: 1024}}
+	if err := runRemoteHarnessAttempt(ctx, ctx, func() {}, heartbeat, config, folderTestClient(controller), claim, agent, f.project, f.results, nil, ""); err != nil {
 		f.t.Fatalf("run %d: %v", position, err)
 	}
 	if controller.finished.Status != restjobs.StatusSucceeded {
 		f.t.Fatalf("run %d finished %+v", position, controller.finished)
 	}
-	if err := f.store.RecordVerificationEvidenceForAttempt(attempt.Attempt, restjobs.VerificationEvidence{Reply: controller.finished.Evidence.Reply, Changes: controller.finished.Evidence.Changes}); err != nil {
+	if err := f.store.RecordVerificationEvidenceForAttempt(attempt.Attempt, restjobs.VerificationEvidence{Reply: controller.finished.Evidence.Reply, Changes: controller.finished.Evidence.Changes, AwaitingAnswer: controller.finished.Evidence.AwaitingAnswer}); err != nil {
 		f.t.Fatal(err)
 	}
 	if err := f.store.FinishAttempt(attempt.Attempt, restjobs.StatusSucceeded); err != nil {
@@ -325,6 +339,40 @@ func TestApproveAgainAfterALostWorkerReplyClosesTheTicket(t *testing.T) {
 			t.Fatal("the second approval added a commit")
 		}
 	})
+}
+
+// A run that asks a question while a check fails saves no branch. When the next run fails, Approve must not offer that
+// work: it offers the change saved before it, or nothing.
+func TestApproveNeverOffersWorkThatWasNotSaved(t *testing.T) {
+	for _, saved := range []bool{false, true} {
+		f := newFolderTicket(t, folderTicketMemory(t))
+		want := ""
+		if saved {
+			f.run(writeEdit("one.txt", "1\n"))
+			want = f.runs[0]
+		}
+		f.checks = [][]string{{"false"}}
+		if got := f.runAgent(&askRunner{writes: "half.txt", reply: "FACTORY-ASK-NONCE: Which colour?"}); got != "" {
+			t.Fatalf("a run that saved nothing lists %q", got)
+		}
+		if err := f.store.FinishAttempt(f.begin().Attempt, restjobs.StatusFailed); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.offered(); got != want {
+			t.Fatalf("saved %v: Approve offers run %q, want %q", saved, got, want)
+		}
+		if saved {
+			f.approveAndClose()
+			if !f.has("one.txt") || f.has("half.txt") {
+				t.Fatalf("project has one.txt %v and half.txt %v", f.has("one.txt"), f.has("half.txt"))
+			}
+			continue
+		}
+		f.checks = nil
+		if got := f.run(nil); got != "half.txt" || f.offered() != f.runs[2] {
+			t.Fatalf("the run after it lists %q and Approve offers %q", got, f.offered())
+		}
+	}
 }
 
 func TestApproveClosesATicketWhoseChangesWereAllTakenBack(t *testing.T) {
