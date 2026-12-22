@@ -548,7 +548,7 @@ function ChangedFiles({
   const list = (
     <>
       <h3>What changed</h3>
-      {!promoted && <ResultLinks job={job} secondary={!teammate} teammate={teammate} />}
+      {!promoted && <ResultLinks job={job} secondary={!teammate || !!job.pull_request?.can_merge} teammate={teammate} />}
       {/* With GitHub connected, a Job succeeds only once its pull request is published, so a succeeded Job with changes and no pull request ran without GitHub. */}
       {job.status === 'succeeded' && !job.pull_request && !!job.changes?.length && !isNotebookJob(job) && (
         <NoPullRequestNote job={job} teammate={teammate} operator={operator} source={source} />
@@ -997,6 +997,8 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
         </>
       )}
       <div className="decision-actions" data-finished={job?.status === 'succeeded'}>
+        {approvable && approval.button}
+        {earlierChange?.pull_request && <ResultLinks job={earlierChange} secondary />}
         {canStartAgain && (
           <StartAgain
             key={job.id}
@@ -1005,8 +1007,6 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
             start={() => sendFollowup({ repository: threadRepository, task: job.specification!.task })}
           />
         )}
-        {approvable && approval.button}
-        {earlierChange?.pull_request && <ResultLinks job={earlierChange} secondary />}
         {job?.status === 'succeeded' && !isNotebookJob(job) && <ResultLinks job={job} secondary={pendingAnswer || approvable || !open} />}
 
         {canClose && (

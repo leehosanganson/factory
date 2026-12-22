@@ -156,7 +156,11 @@ test.describe('Approve on the review sheet', () => {
       const result = readOnly ? sheet(page) : decision;
       await expect(result.getByRole('link', { name: 'Open pull request #3' })).toHaveAttribute('href', prLink);
       await expect(result).toContainText('footer.html');
-      if (!readOnly) await expect(decision.getByRole('button', { name: 'Start again' })).toHaveClass(/secondary/);
+      await expect(result.getByRole('link', { name: 'Open pull request #3' })).toHaveClass(/secondary/);
+      if (!readOnly) {
+        await expect(decision.getByRole('button', { name: 'Start again' })).toHaveClass(/secondary/);
+        await expect(decision.locator('.decision-actions').locator('button, a').first()).toHaveText('Approve');
+      }
       const request = page.waitForRequest(`**/threads/${id}/merge`);
       await approveButton(page).click();
       expect((await request).headers()['if-match']).toBe('"later"');
