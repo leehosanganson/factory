@@ -60,7 +60,7 @@ func checkLiveSteerReady(t *testing.T, newStore func(*testing.T) liveSteerStore)
 				t.Fatalf("not ready before batch %d", batch)
 			}
 			addLiveSteer(t, s, threadID, jobID, "note "+string(rune('0'+batch)))
-			taken, err := s.TakeLiveNotes(claim.Attempt)
+			taken, err := s.TakeLiveNotes(claim.Attempt, true)
 			if err != nil || len(taken.Notes) != 1 {
 				t.Fatalf("take %d: %+v %v", batch, taken, err)
 			}
