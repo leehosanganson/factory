@@ -6,7 +6,7 @@ import type { Locator, Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
-import { expectPageValue, placePageCursor, selectedPageText, selectPageText } from './page-editor.js';
+import { expectPageValue, pageValue, placePageCursor, selectedPageText, selectPageText } from './page-editor.js';
 import { LiveMock } from './live-mock.js';
 
 // Live page editing against a mock live server (live-mock.ts): changes go out as steps, two tabs converge, held
@@ -108,6 +108,31 @@ test('grid row addition and concurrent cell typing converge', async ({ page }) =
   await expectPageValue(second, grid + '|  |  |\n');
   mock.release('client-1');
   const expected = grid.replace('Tiles', 'Blue Tiles') + '|  |  |\n';
+  await expectPageValue(first, expected);
+  await expectPageValue(second, expected);
+  await expect.poll(() => mock.text).toBe(title + expected);
+  await other.close();
+});
+
+test('a pipe being composed survives an edit in another cell', async ({ page }) => {
+  const grid = '| Item | Price |\n| --- | ---: |\n| Tiles | 40 |\n';
+  const mock = new LiveMock(title + grid);
+  await routeNotebook(page, mock);
+  const first = await openNotebookPage(page, true, grid);
+  const other = await page.context().newPage();
+  await routeNotebook(other, mock);
+  const second = await openNotebookPage(other, false, grid);
+  await placePageCursor(first, grid.indexOf(' | 40'));
+  const session = await page.context().newCDPSession(page);
+  const step = (text: string) => session.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+  await step('x');
+  await step('x|');
+  await placePageCursor(second, grid.indexOf('Item'));
+  await other.keyboard.type('Blue ');
+  await expect.poll(() => pageValue(first)).toContain('Blue Item');
+  await step('x|y');
+  await session.send('Input.insertText', { text: 'x|y' });
+  const expected = grid.replace('Item', 'Blue Item').replace('Tiles', 'Tilesx\\|y');
   await expectPageValue(first, expected);
   await expectPageValue(second, expected);
   await expect.poll(() => mock.text).toBe(title + expected);

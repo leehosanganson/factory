@@ -128,20 +128,20 @@ export function enterAt(state: EditorState, pos: number, wait = false): Transact
 
 const lineAbove = (from: number): TransactionSpec => ({ changes: { from, insert: '\n' }, selection: { anchor: from }, scrollIntoView: true, userEvent: 'input.table' });
 
-// besideTable handles Backspace at the start of the line after a table and Delete at the end of the line before one. An
-// empty line goes away. A line with words stays, so its words never join a cell. Either way the cursor steps into the
-// nearest cell.
+// besideTable handles Backspace at the start of the line after a table and Delete at the end of the line before one, also
+// with one empty line between them. An empty line goes away, unless it keeps words on its other side from being read as a
+// row. Either way the cursor steps into the nearest cell.
 function besideTable(view: EditorView, back: boolean): boolean {
   const { state } = view;
   const { doc } = state;
   const line = doc.lineAt(state.selection.main.head);
   if (state.selection.main.head !== (back ? line.from : line.to)) return false;
-  const beside = line.number + (back ? -1 : 1);
+  const step = back ? -1 : 1;
+  const blank = (number: number) => number < 1 || number > doc.lines || !doc.line(number).text.trim();
+  const beside = line.number + (blank(line.number + step) && !blank(line.number) ? 2 * step : step);
   if (!tableAt(state, beside, true)) return false;
   const row = doc.line(beside);
-  const other = line.number + (back ? 1 : -1);
-  // Without the empty line, two tables would become one.
-  const remove = !line.text.trim() && !isRow(doc, other);
+  const remove = blank(line.number) && blank(line.number - step);
   const cell = cellAt(state, back ? row.to : row.from);
   const anchor = !cell ? row.to : back ? cell.end : cell.start - (remove ? line.length + 1 : 0);
   view.dispatch({
@@ -157,7 +157,10 @@ function besideTable(view: EditorView, back: boolean): boolean {
 export function tableKey(event: KeyboardEvent, view: EditorView): boolean {
   const key = event.key;
   if (!['Tab', 'Enter', 'Home', 'End', 'ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft', 'Backspace', 'Delete', 'Escape', 'F10'].includes(key)
-    || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;
+    || event.isComposing) return false;
+  const erase = key === 'Backspace' || key === 'Delete';
+  const modified = event.ctrlKey || event.metaKey || event.altKey;
+  if (modified && !erase) return false;
   if (event.shiftKey && key !== 'Tab' && key !== 'F10' && key !== 'Home' && key !== 'End') return false;
   const { state } = view;
   const { doc } = state;
@@ -166,7 +169,7 @@ export function tableKey(event: KeyboardEvent, view: EditorView): boolean {
   const line = doc.lineAt(main.head);
   const table = tableAt(state, line.number, true);
   if (!table) {
-    if (key === 'Backspace' || key === 'Delete') return besideTable(view, key === 'Backspace');
+    if (erase) return besideTable(view, key === 'Backspace');
     const up = key === 'ArrowUp' || key === 'ArrowLeft' && main.head === line.from;
     const down = key === 'ArrowDown' || key === 'ArrowRight' && main.head === line.to;
     if (!up && !down) return false;
@@ -179,6 +182,7 @@ export function tableKey(event: KeyboardEvent, view: EditorView): boolean {
     view.dispatch({ selection: { anchor: row.from + place(row.text, cell) }, scrollIntoView: true });
     return true;
   }
+  if (modified) return false;
   if (key === 'F10') {
     if (!event.shiftKey) return false;
     const node = view.domAtPos(main.head).node;

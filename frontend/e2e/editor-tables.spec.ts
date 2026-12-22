@@ -1,7 +1,7 @@
 import { expect, test } from './fixture.js';
 import type { Annotation, ChangeDesc, StateEffect } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-import type { Locator } from '@playwright/test';
+import { devices, type Locator, type Page } from '@playwright/test';
 import { at, insertStep, openEditor, shoot, title } from './editor-page.js';
 import { LiveMock } from './live-mock.js';
 import { expectPageValue, placePageCursor, selectPageText } from './page-editor.js';
@@ -495,26 +495,26 @@ test('several pasted lines at the page edges stay outside the table', async ({ p
   await expectPageValue(editor, 'One\ntwo\n' + short + '\nThree\nfour');
 });
 
-test('empty lines beside a table go, and words beside it stay out of the cells', async ({ page }) => {
-  const body = 'Start\n\n' + short + '\n\nEnd';
-  const { editor } = await openEditor(page, body);
-  await placePageCursor(editor, 6);
+test('empty lines beside a table go, unless words or a table are beyond them', async ({ page }) => {
+  const { editor } = await openEditor(page, 'Start\n\n\n' + short + '\n\n\nEnd');
+  await placePageCursor(editor, 7);
   await page.keyboard.press('Delete');
-  await page.keyboard.type('A');
-  await expectPageValue(editor, body.replace('\n\n| a', '\n| Aa'));
-  await placePageCursor(editor, body.length - 'End'.length);
+  await expectPageValue(editor, 'Start\n\n' + short + '\n\n\nEnd');
+  await placePageCursor(editor, 'Start\n\n'.length + short.length + 1);
   await page.keyboard.press('Backspace');
-  await expectPageValue(editor, 'Start\n' + short.replace('a', 'Aa') + '\nEnd');
-  await page.keyboard.press('Backspace');
-  await page.keyboard.type('!');
-  await expectPageValue(editor, 'Start\n' + short.replace('a', 'Aa').replace('2', '2!') + '\nEnd');
-  // A deleted word break beside the table does not join the lines either.
-  await placePageCursor(editor, 'Start\n'.length + short.length + 3);
-  await page.keyboard.press('Control+Backspace');
-  await expectPageValue(editor, 'Start\n' + short.replace('a', 'Aa').replace('2', '2!') + '\nEnd');
-  await editor.press('ControlOrMeta+a');
-  await page.keyboard.type('x');
-  await expectPageValue(editor, 'x');
+  const body = 'Start\n\n' + short + '\n\nEnd';
+  await expectPageValue(editor, body);
+  const after = body.length - 'End'.length;
+  for (const [key, blank, words] of [['Delete', 6, 5], ['Backspace', after - 1, after]] as const) {
+    for (const pos of [blank, words]) for (const press of [key, 'Control+' + key]) {
+      await placePageCursor(editor, pos);
+      await page.keyboard.press(press);
+      await page.keyboard.type('!');
+      await expectPageValue(editor, key === 'Delete' ? body.replace('| a', '| !a') : body.replace('2 |', '2! |'));
+      await page.keyboard.press('ControlOrMeta+z');
+      await expectPageValue(editor, body);
+    }
+  }
 });
 
 test('an empty line between two tables keeps them apart', async ({ page }) => {
@@ -525,6 +525,81 @@ test('an empty line between two tables keeps them apart', async ({ page }) => {
   await expectPageValue(editor, body);
   await page.keyboard.type('!');
   await expectPageValue(editor, short.replace('2', '2!') + '\n\n' + short);
+});
+
+test('an empty line at the page edge beside a table goes', async ({ page }) => {
+  const { editor } = await openEditor(page, '\n' + short + '\n');
+  await placePageCursor(editor, 0);
+  await page.keyboard.press('Delete');
+  await expectPageValue(editor, short + '\n');
+  await placePageCursor(editor);
+  await page.keyboard.press('Backspace');
+  await expectPageValue(editor, short);
+});
+
+// compose types through an input method: each step replaces the text before it, and the last one is accepted, or taken
+// back when it is empty.
+async function compose(page: Page, ...steps: string[]) {
+  const session = await page.context().newCDPSession(page);
+  for (const text of steps) {
+    await session.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+    // Steps closer together than any keyboard sends them lose text on emulated Android, also outside a table.
+    await page.waitForTimeout(60);
+  }
+  const last = steps.at(-1)!;
+  if (last) await session.send('Input.insertText', { text: last });
+}
+
+for (const [device, use] of [['desktop', {}], ['Android', { userAgent: devices['Pixel 5'].userAgent }]] as const) {
+  test.describe('input method on ' + device, () => {
+    test.use(use);
+    for (const [name, over, steps, cell] of [
+      ['pipe at the end', '', ['h', 'he', 'he|'], 'beehe\\|'],
+      ['pipe in the middle', '', ['h', 'h|', 'h|e'], 'beeh\\|e'],
+      ['only a pipe', '', ['|'], 'bee\\|'],
+      ['a backslash and a pipe', '', ['h\\', 'h\\|'], 'beeh\\\\|'],
+      ['changed several times', '', ['h|', 'h|i|', 'ho', 'ho|x|y', 'ho|z'], 'beeho\\|z'],
+      ['taken back', '', ['h', 'h|', ''], 'bee'],
+      ['over a selection', 'ee', ['h', 'h|', 'h|e'], 'bh\\|e'],
+      ['over a selection, taken back', 'ee', ['h|', 'h|e', ''], 'b'],
+    ] as const) test(name, async ({ page }) => {
+      const body = short.replace('b', 'bee');
+      const { editor } = await openEditor(page, body);
+      if (over) await selectPageText(editor, over);
+      else await put(editor, body, 'bee');
+      await compose(page, ...steps);
+      await expectPageValue(editor, body.replace('bee', cell));
+      await expect(editor.locator('.cm-table-cell')).toHaveCount(4);
+      await page.keyboard.type('!');
+      await expectPageValue(editor, body.replace('bee', cell + '!'));
+      await page.keyboard.press('ControlOrMeta+z');
+      await expectPageValue(editor, body);
+    });
+  });
+}
+
+test('an input method at the hidden edges and over several cells keeps the row', async ({ page }) => {
+  const { editor } = await openEditor(page, short);
+  await placePageCursor(editor, 0);
+  await compose(page, 'h', 'he');
+  await expectPageValue(editor, short.replace('a', 'hea'));
+  await page.keyboard.press('ControlOrMeta+z');
+  await placePageCursor(editor);
+  await compose(page, 'h', 'h|');
+  await expectPageValue(editor, short.replace('2', '2h\\|'));
+  await page.keyboard.press('ControlOrMeta+z');
+  await selectPageText(editor, 'a | b');
+  await compose(page, 'h', 'h|');
+  await expectPageValue(editor, short.replace('| a | b |', '| h\\| |  |'));
+});
+
+test('the cursor steps over an escaped pipe as one character', async ({ page }) => {
+  const body = short.replace('b', 'b\\|c');
+  const { editor } = await openEditor(page, body);
+  await put(editor, body, 'b');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.type('!');
+  await expectPageValue(editor, short.replace('b', 'b\\|!c'));
 });
 
 test('deleting on the hidden edges takes the text shown at the cursor', async ({ page }) => {

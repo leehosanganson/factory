@@ -1,6 +1,6 @@
 import { isolateHistory } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
-import { type ChangeSpec, EditorSelection, EditorState, type Range, StateEffect, Transaction } from '@codemirror/state';
+import { type ChangeSpec, EditorSelection, EditorState, MapMode, type Range, StateEffect, Transaction } from '@codemirror/state';
 import { BlockWrapper, Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
 import { createRoot, type Root } from 'react-dom/client';
 import { IconButton } from '../icons';
@@ -104,6 +104,7 @@ function grid(view: EditorView) {
   const frames: Range<BlockWrapper>[] = [];
   const rows: Range<Decoration>[] = [];
   const cells: Range<Decoration>[] = [];
+  const escapes: Range<Decoration>[] = [];
   for (let n = top; n <= bottom; n++) {
     const table = tableAt(state, n);
     if (!table) continue;
@@ -126,10 +127,11 @@ function grid(view: EditorView) {
         const active = cursor >= from + cell.from && cursor <= from + cell.to;
         const cls = `cm-table-cell cm-table-${align[column] ?? 'left'}${active ? ' cm-table-active' : ''}`;
         if (cell.from < cell.to) {
-          cells.push(Decoration.mark({ class: cls }).range(from + cell.from, from + cell.to));
+          cells.push(Decoration.mark({ class: cls, inclusive: true }).range(from + cell.from, from + cell.to));
           for (const pipe of text.slice(cell.from, cell.to).matchAll(/\\\|/g)) {
             const at = from + cell.from + pipe.index;
             rows.push(hidden.range(at, at + 1));
+            escapes.push(hidden.range(at, at + 2));
           }
         } else rows.push(Decoration.widget({ widget: new EmptyCell(cls) }).range(from + cell.from));
         start = cell.to;
@@ -138,7 +140,7 @@ function grid(view: EditorView) {
     }
     n = last;
   }
-  return { frames: BlockWrapper.set(frames), rows: Decoration.set(rows, true), cells: Decoration.set(cells, true) };
+  return { frames: BlockWrapper.set(frames), rows: Decoration.set(rows, true), cells: Decoration.set(cells, true), escapes: Decoration.set(escapes) };
 }
 
 class EmptyCell extends WidgetType {
@@ -151,19 +153,59 @@ class EmptyCell extends WidgetType {
   ignoreEvent() { return false; }
 }
 
+// An input method owns the text it is composing: a change to that text makes the browser put it in again. So composed
+// pipes and backslashes go in as typed, typed holds where they are, and settle escapes them once the composition ends.
 const tables = ViewPlugin.define(view => ({
   grid: grid(view),
+  typed: [] as number[],
+  timer: 0,
   update(update) {
-    if (update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged || syntaxTree(update.startState) !== syntaxTree(update.state)
+    for (const tr of update.transactions) {
+      if (!tr.docChanged) continue;
+      const more = this.typed.length > 0;
+      this.typed = this.typed.map(pos => tr.changes.mapPos(pos, 1, MapMode.TrackAfter)).filter(pos => pos !== null);
+      const { from } = tr.startState.selection.main;
+      const cell = more ? null : cellAt(tr.startState, from);
+      if (!tr.isUserEvent(more ? 'input.type' : 'input.type.compose') || !more && !(cell && from >= cell.from && from <= cell.to)) continue;
+      tr.changes.iterChanges((_fromA, _toA, fromB, _toB, text) => {
+        for (const { index } of text.toString().matchAll(/[|\\]/g)) this.typed.push(fromB + index);
+      });
+    }
+    if (this.typed.length) this.timer ||= window.setInterval(() => this.settle(), 20);
+    // Until then the row may have a cell too many, and the grid stays as it was.
+    if (this.typed.length && !tableAt(update.state, update.state.doc.lineAt(this.typed[0]).number)) {
+      const { frames, rows, cells, escapes } = this.grid;
+      this.grid = { frames: frames.map(update.changes), rows: rows.map(update.changes), cells: cells.map(update.changes), escapes: escapes.map(update.changes) };
+    } else if (update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged || syntaxTree(update.startState) !== syntaxTree(update.state)
       || update.state.readOnly !== update.startState.readOnly) this.grid = grid(update.view);
   },
+  // Not every browser tells the page that a composition ended, so this is asked again until it has.
+  settle() {
+    if (view.compositionStarted) return;
+    clearInterval(this.timer);
+    this.timer = 0;
+    const { doc } = view.state;
+    const typed = this.typed;
+    this.typed = [];
+    if (!typed.length) return;
+    const line = doc.lineAt(typed[0]);
+    const whole = !!tableAt(view.state, line.number, true);
+    const char = (pos: number) => doc.sliceString(pos, pos + 1);
+    const changes = typed.flatMap(pos => char(pos) === '|'
+      // A pipe that closed an open row stays.
+      ? whole && pos + 1 === line.to && char(pos - 1) !== '\\' ? [] : { from: pos, insert: '\\' }
+      : char(pos + 1) === '|' && !typed.includes(pos + 1) ? { from: pos + 1, insert: ' ' } : []);
+    // As part of the composition, it is one undo step with it.
+    if (changes.length) view.dispatch({ changes, userEvent: 'input.type.compose' });
+  },
+  destroy() { clearInterval(this.timer); },
 }), { decorations: plugin => plugin.grid.rows });
 
 type Rewrite = { pieces: { from: number; to: number; insert: string }[]; lead: number; clean: (text: string) => string };
 
 // keepRows gives the pieces of one edit that leave every row its cells, or null when the edit does that already. lead is
 // how much is put before the typed text, and clean is what becomes of that text.
-function keepRows(state: EditorState, from: number, to: number, text: string, paste: boolean): Rewrite | null {
+function keepRows(state: EditorState, from: number, to: number, text: string, paste: boolean, composing: boolean): Rewrite | null {
   const { doc } = state;
   const first = doc.lineAt(from), last = doc.lineAt(to);
   const oneLine = first.number === last.number;
@@ -194,6 +236,7 @@ function keepRows(state: EditorState, from: number, to: number, text: string, pa
   const splits = (pos: number) => doc.sliceString(pos - 1, pos + 1) === '\\|';
   const cell = oneLine && cellAt(state, from);
   if (cell && from >= cell.from && to <= cell.to && !splits(from) && !splits(to)) {
+    if (composing && text) return null;
     const next = first.text.slice(0, from - first.from) + text + first.text.slice(to - first.from);
     const cells = cellsOf(next);
     // A pipe typed at the end of an open row closes it.
@@ -258,7 +301,7 @@ function protectRows(tr: Transaction) {
     const text = inserted.toString();
     // An on-screen keyboard can send Enter as a line break.
     if (!paste && /^\n[ \t]*$/.test(text)) enter ??= enterAt(state, main.from);
-    const kept = keepRows(state, from, to, text, paste);
+    const kept = keepRows(state, from, to, text, paste, tr.isUserEvent('input.type.compose'));
     if (kept || from !== fromA || to !== toA) changed = true;
     edits.push({ ...(kept ?? { pieces: [{ from, to, insert: text }], lead: 0, clean: String }), fromB, toB, text });
   });
@@ -286,6 +329,17 @@ export const tableGrid = [
   // before CodeMirror reads the change. Use the document selection instead.
   EditorView.domEventHandlers({
     paste: (event, view) => pasteCells(view, event.clipboardData?.getData('text/plain') ?? ''),
+    // The browser takes over the text at the cursor, so before that a selection across cells is cleared and the cursor
+    // is in a cell. CodeMirror has cleared a selection over several lines by now.
+    compositionstart(_event, view) {
+      const { state } = view;
+      const { from, to } = state.selection.main;
+      const cell = cellAt(state, from);
+      if (state.readOnly || !cell || from >= cell.from && to <= cell.to) return false;
+      view.dispatch(from === to ? { selection: { anchor: from < cell.from ? cell.start : cell.end } }
+        : { ...state.replaceSelection(''), userEvent: 'delete.selection' });
+      return false;
+    },
     beforeinput(event, view) {
       const { state } = view;
       const { from, to } = state.selection.main;
@@ -320,5 +374,7 @@ export const tableGrid = [
     });
   }),
   EditorView.blockWrappers.of(view => view.plugin(tables)!.grid.frames),
+  // An escaped pipe is one character, so the cursor never stops inside it.
+  EditorView.atomicRanges.of(view => view.plugin(tables)!.grid.escapes),
   EditorView.outerDecorations.of(view => view.plugin(tables)!.grid.cells),
 ];
