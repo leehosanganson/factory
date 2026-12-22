@@ -12,6 +12,11 @@
 .notebook-page button, .notebook-page .back-link { min-height: var(--button-height); }
 .notebook-page .back-link { display: inline-flex; align-items: center; padding: 8px 0; color: var(--accent); font-weight: 500; }
 .notebook-list, .page-list, .skipped-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.linked-from { border-top: 1px solid var(--line); padding: var(--space-4) 8px 0; overflow-wrap: anywhere; }
+.linked-from h2 { font-size: .875rem; color: var(--muted); margin: 0; }
+.linked-from a { display: block; padding-block: var(--space-2); color: var(--accent); text-decoration: none; line-height: 1.5; }
+.linked-from a:hover { text-decoration: underline; }
+.linked-from span { display: block; }
 .working-on { display: grid; gap: var(--space-3); }
 .working-on h2 { margin: 0; font-size: .875rem; }
 .working-count { font-weight: 400; color: var(--muted); }
