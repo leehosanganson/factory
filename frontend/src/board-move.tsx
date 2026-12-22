@@ -1,0 +1,243 @@
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { notify } from './actions';
+import { modalOpen } from './layer';
+import type { BoardLane } from './thread-card';
+
+const startDistance = 6;
+const longPressMs = 500;
+const edge = 72;
+const inCard = '.card-tools, .undo-chip, .assignee-picker, .card-popover, a, input, textarea';
+
+// The reason a card cannot be dropped on a lane. Only an agent, a person's review or an existing button moves work
+// between lanes, so a drag never approves, merges, stops or completes anything.
+const refusals: Record<BoardLane, string> = {
+  todo: 'Started work cannot go back to Todo.',
+  attention: 'A card moves to Needs you when the work needs you.',
+  finished: 'A card moves to Ready to review when its work is finished.',
+  work: 'Send the card back to start more work.',
+  failed: 'Only a failed run moves here.',
+  done: 'Open the card to approve or complete it.',
+  stopped: 'Open the card to stop its work.',
+};
+const refuseLane = (lane: BoardLane) => notify(refusals[lane]);
+
+export type Drag = { id: string; from: BoardLane; over?: BoardLane; index?: number; sideways?: boolean };
+type Options = {
+  // blocked says why a card cannot be moved at all, such as a sort other than Manual or a teammate's card.
+  blocked: (id: string) => string | undefined;
+  // spots are the places in the card's own lane it may go to, as the first and last index; index n is under card n-1.
+  spots: (id: string, lane: BoardLane) => [number, number];
+  onStart: () => void;
+  onEnd: () => void;
+  onReorder: (id: string, lane: BoardLane, index: number) => void;
+  onAssign: (id: string) => void;
+  onStep: (id: string, lane: BoardLane, step: -1 | 1) => void;
+  onMenu: (id: string) => void;
+};
+
+const laneOf = (element: Element | null | undefined) => element?.closest<HTMLElement>('[data-lane]')?.dataset.lane as BoardLane | undefined;
+const cardsIn = (lane: BoardLane) => Array.from(document.querySelectorAll<HTMLElement>(`.ticket-board [data-lane="${lane}"] .request-card`));
+const idOf = (card: Element) => card.querySelector<HTMLElement>('.ticket-open')?.dataset.threadId;
+
+// slotAt is the gap between cards nearest the pointer: 0 is above the first card. The Run failed group sets cards side
+// by side, so there the pointer's side of a card counts.
+function slotAt(cards: HTMLElement[], x: number, y: number) {
+  const boxes = cards.map((card) => card.getBoundingClientRect());
+  const sideways = isSideways(cards);
+  const next = boxes.findIndex((box) => sideways ? y < box.top || (y <= box.bottom && x < box.left + box.width / 2) : y < box.top + box.height / 2);
+  return next < 0 ? cards.length : next;
+}
+const isSideways = (cards: HTMLElement[]) => cards.length > 1 && cards[0].offsetTop === cards[1].offsetTop;
+
+// useBoardMove moves cards with the mouse (drag), the keyboard (Shift with the arrow keys on a card) and touch (a long
+// press opens the card's menu, which has the same moves, so swipes and scrolling keep working).
+export function useBoardMove(enabled: boolean, options: Options) {
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const latest = useRef(options);
+  useLayoutEffect(() => {
+    latest.current = options;
+  });
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
+  const touched = useRef(false);
+
+  function mouseDown(event: ReactPointerEvent, card: HTMLElement, id: string) {
+    const from = laneOf(card);
+    if (!from) return;
+    const start = { x: event.clientX, y: event.clientY };
+    const box = card.getBoundingClientRect();
+    let now: Drag | null = null;
+    let ghost: HTMLElement | undefined;
+    let point = start;
+    let frame = 0;
+    const show = (next: Drag | null) => {
+      if (next?.over === now?.over && next?.index === now?.index && !!next === !!now) return;
+      now = next;
+      setDrag(next);
+    };
+    const locate = () => {
+      const over = laneOf(document.elementFromPoint(point.x, point.y));
+      let index: number | undefined;
+      if (over === from) {
+        const cards = cardsIn(from);
+        const at = cards.indexOf(card);
+        const [first, last] = latest.current.spots(id, from);
+        const slot = Math.max(first, Math.min(last, slotAt(cards, point.x, point.y)));
+        // The gaps right above and below the card are where it already is.
+        if (slot !== at && slot !== at + 1) index = slot;
+      }
+      show({ id, from, over, index, sideways: over === from && isSideways(cardsIn(from)) });
+    };
+    const follow = () => {
+      if (!ghost) return;
+      const up = point.y < edge ? -1 : point.y > window.innerHeight - edge ? 1 : 0;
+      if (up) {
+        window.scrollBy(0, up * 10);
+        locate();
+      }
+      frame = requestAnimationFrame(follow);
+    };
+    const begin = () => {
+      const reason = latest.current.blocked(id);
+      if (reason) {
+        end();
+        swallowClick(true);
+        notify(reason);
+        return false;
+      }
+      latest.current.onStart();
+      // The pressed title would keep the card's tools open over the lane.
+      (document.activeElement as HTMLElement | null)?.blur();
+      ghost = card.cloneNode(true) as HTMLElement;
+      ghost.classList.add('card-ghost');
+      ghost.inert = true;
+      ghost.setAttribute('aria-hidden', 'true');
+      for (const element of [ghost, ...ghost.querySelectorAll('[id], [data-thread-id]')]) {
+        element.removeAttribute('id');
+        element.removeAttribute('data-thread-id');
+      }
+      ghost.style.width = `${box.width}px`;
+      card.closest('.workbench')?.append(ghost);
+      document.documentElement.classList.add('is-moving-card');
+      frame = requestAnimationFrame(follow);
+      return true;
+    };
+    const move = (next: PointerEvent) => {
+      if (next.pointerId !== event.pointerId) return;
+      point = { x: next.clientX, y: next.clientY };
+      if (!ghost && (Math.hypot(point.x - start.x, point.y - start.y) < startDistance || !begin())) return;
+      ghost!.style.transform = `translate(${box.left + point.x - start.x}px, ${box.top + point.y - start.y}px)`;
+      locate();
+    };
+    const end = () => {
+      const moved = !!ghost;
+      stop.current = null;
+      cancelAnimationFrame(frame);
+      ghost?.remove();
+      ghost = undefined;
+      document.documentElement.classList.remove('is-moving-card');
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', end);
+      window.removeEventListener('blur', end);
+      window.removeEventListener('keydown', key, true);
+      show(null);
+      if (moved) latest.current.onEnd();
+    };
+    const up = () => {
+      const dropped = now;
+      const moved = !!ghost;
+      end();
+      if (!moved) return;
+      swallowClick(false);
+      if (!dropped?.over) return;
+      if (dropped.over === from) {
+        if (dropped.index !== undefined) latest.current.onReorder(id, from, dropped.index);
+      } else if (from === 'todo' && dropped.over === 'work') latest.current.onAssign(id);
+      else refuseLane(dropped.over);
+    };
+    const key = (next: KeyboardEvent) => {
+      if (next.key !== 'Escape' || !ghost) return;
+      next.preventDefault();
+      next.stopPropagation();
+      end();
+      swallowClick(true);
+    };
+    stop.current?.();
+    stop.current = end;
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', end);
+    window.addEventListener('blur', end);
+    window.addEventListener('keydown', key, true);
+  }
+
+  function touchDown(event: ReactPointerEvent, id: string) {
+    const start = { x: event.clientX, y: event.clientY };
+    const timer = window.setTimeout(() => {
+      end();
+      swallowClick(true);
+      latest.current.onMenu(id);
+    }, longPressMs);
+    const move = (next: PointerEvent) => { if (Math.hypot(next.clientX - start.x, next.clientY - start.y) > 10) end(); };
+    const end = () => {
+      stop.current = null;
+      window.clearTimeout(timer);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      window.removeEventListener('scroll', end, true);
+    };
+    stop.current?.();
+    stop.current = end;
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    window.addEventListener('scroll', end, true);
+  }
+
+  const handlers = enabled ? {
+    onPointerDown: (event: ReactPointerEvent) => {
+      const target = event.target as Element;
+      const card = target.closest<HTMLElement>('.request-card');
+      const id = card && idOf(card);
+      touched.current = event.pointerType !== 'mouse';
+      if (!id || event.button !== 0 || !event.isPrimary || target.closest(inCard)) return;
+      if (event.pointerType === 'mouse') mouseDown(event, card, id);
+      else touchDown(event, id);
+    },
+    // A long press opens the card's own menu, not the browser's.
+    onContextMenu: (event: ReactMouseEvent) => { if (touched.current && (event.target as Element).closest('.request-card')) event.preventDefault(); },
+    onKeyDown: (event: ReactKeyboardEvent) => {
+      const button = event.target as HTMLElement;
+      const id = button.dataset.threadId;
+      if (!id || !button.matches('.ticket-open') || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || !event.key.startsWith('Arrow') || modalOpen()) return;
+      const lane = laneOf(button)!;
+      event.preventDefault();
+      const reason = latest.current.blocked(id);
+      if (reason) return notify(reason);
+      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') return latest.current.onStep(id, lane, event.key === 'ArrowUp' ? -1 : 1);
+      if (event.key === 'ArrowRight' && lane === 'todo') return latest.current.onAssign(id);
+      const lanes = Array.from(document.querySelectorAll<HTMLElement>('.ticket-board [data-lane]'), laneOf);
+      const next = lanes[lanes.indexOf(lane) + (event.key === 'ArrowRight' ? 1 : -1)];
+      if (next) refuseLane(next);
+    },
+  } : {};
+  return { drag, handlers };
+}
+
+// swallowClick drops the click a drag or long press ends with, so it does not open the card. down says the button or
+// finger is still pressed, so that click comes only after it lifts.
+function swallowClick(down: boolean) {
+  const drop = (event: Event) => {
+    // Opening the Assignee list after a drop clicks its button from code.
+    if (!event.isTrusted) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  window.addEventListener('click', drop, true);
+  const done = () => { window.setTimeout(() => window.removeEventListener('click', drop, true), 50); };
+  if (!down) return done();
+  window.addEventListener('pointerup', done, { capture: true, once: true });
+  window.addEventListener('pointercancel', done, { capture: true, once: true });
+}

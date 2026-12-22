@@ -1,0 +1,73 @@
+/* The board's movable cards, their priority and label marks, the card menu and quick add. */
+
+/* One details row at every width. Items never shrink or wrap; card-fit.ts names in data-drop the ones that do not fit. */
+.workbench .request-card .ticket-label { min-width: 0; white-space: nowrap; }
+.workbench .ticket-label > * { flex: none; }
+.workbench .ticket-label[data-drop~="ago"] .when-tail,
+.ticket-label[data-drop~="day"] .due-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.workbench .ticket-label[data-drop~="time"] > .ticket-when,
+.workbench .ticket-label[data-drop~="project"] > .ticket-project,
+.workbench .ticket-label[data-drop~="labels"] > .ticket-labels,
+.ticket-label[data-drop~="weekday"] .due-weekday,
+.ticket-label[data-drop~="day"] .due-day { display: none; }
+.ticket-label[data-drop~="label"] .ticket-labels > .label-chip:nth-child(2),
+.ticket-label[data-drop~="label"] .label-more[data-shown="2"],
+.ticket-label:not([data-drop~="label"]) .label-more[data-shown="1"] { display: none; }
+.workbench .ticket-progress > .ticket-check { margin: 0; }
+/* The status chip keeps its icon; its word is still read out. */
+.ticket-label[data-drop~="status"] .ticket-state { font-size: 0; gap: 0; }
+@media (width >= 941px) {
+  .workbench .request-card .ticket-label { column-gap: 6px; }
+}
+
+.ticket-priority { display: inline-grid; place-items: center; color: var(--ink-soft); }
+.ticket-priority svg { width: 14px; height: 14px; }
+.ticket-priority[data-priority="low"] { color: var(--muted); }
+.ticket-labels { display: inline-flex; align-items: center; gap: 4px; }
+.label-chip { display: inline-block; max-width: 24ch; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink-soft); font-size: .875rem; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* The card-wide open target hangs from this button, so the press effect must not shrink it: it would leave a click on the
+   details row without a target. */
+.workbench .request-card > .ticket-open:enabled:active { scale: none; }
+
+/* Moving a card: the copy under the pointer, the dimmed card it came from and the line where it would land. */
+.is-moving-card, .is-moving-card * { cursor: grabbing !important; user-select: none; }
+.is-moving-card .ticket-lanes { align-items: stretch !important; }
+.is-moving-card .request-card:not(.card-ghost) .card-tools { visibility: hidden !important; }
+.workbench .request-card.card-ghost { position: fixed; z-index: 60; top: 0; left: 0; margin: 0; pointer-events: none; border-color: var(--accent); box-shadow: var(--shadow); opacity: .94; }
+.request-card.is-moving { opacity: .45; }
+.request-card[data-insert]::before { content: ''; position: absolute; z-index: 3; pointer-events: none; background: var(--accent); border-radius: 2px; }
+.request-card:is([data-insert="above"], [data-insert="below"])::before { inset-inline: 0; height: 3px; }
+.request-card[data-insert="above"]::before { top: -7px; }
+.request-card[data-insert="below"]::before { bottom: -7px; }
+.request-card:is([data-insert="before"], [data-insert="after"])::before { inset-block: 0; width: 3px; }
+.request-card[data-insert="before"]::before { left: -7px; }
+.request-card[data-insert="after"]::before { right: -7px; }
+.ticket-rows .request-card[data-insert="above"]::before { top: -2px; }
+.ticket-rows .request-card[data-insert="below"]::before { bottom: -2px; }
+.ticket-lane[data-drop="assign"] { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--radius); }
+
+/* The card menu, the priority menu and the label picker share one popover, or a bottom sheet on a phone. */
+.card-popover { position: fixed; inset: auto; margin: 0; padding: 0; width: max-content; min-width: 200px; max-width: min(300px, 92vw); max-height: min(400px, 70vh); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+.assignee-menu > hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--line); }
+.label-picker > input { width: 100%; margin: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; }
+.card-popover .label-picker > input:focus { outline-offset: -2px; box-shadow: none; }
+.label-picker .assignee-option { cursor: pointer; }
+.label-picker .assignee-option[data-active="true"] { background: var(--hover); }
+.label-picker .assignee-option[aria-disabled="true"] { color: var(--muted); cursor: not-allowed; }
+.label-full { margin: 8px 12px 0; font-size: .875rem; }
+.card-sheet .label-picker > input { min-height: 44px; font-size: 16px; }
+
+.ticket-marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block: var(--space-2); font-size: .875rem; color: var(--ink-soft); }
+.workbench .ticket-marks > button { margin: 0; }
+.ticket-marks .label-chip { line-height: 26px; }
+
+.workbench .lane-heading .lane-add { margin: -6px 0 -6px auto; min-width: 32px; width: 32px; min-height: 32px; }
+.quick-add { display: grid; gap: var(--space-2); margin-block: 8px; }
+.workbench .quick-add input { width: 100%; margin: 0; }
+.quick-add .draft-error { margin: 0; }
+@media (width < 941px) {
+  .workbench .lane-heading .lane-add { min-width: 44px; width: 44px; min-height: 44px; }
+  .workbench .ticket-marks > button { min-height: 44px; }
+  .workbench .quick-add input { min-height: 44px; font-size: 16px; }
+}
