@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // The projects folder: the Settings card and its states, the first-run option, the
-// project picker label, and the request page's Apply and Undo flow. The session,
+// project picker label, and the request page's Approve and Undo flow. The session,
 // folder, thread, and action calls are mocked so each state is deterministic.
 // FOLDER_SHOT_DIR set to a folder saves screenshots at 1280 and 390 wide.
 const shotDir = process.env.FOLDER_SHOT_DIR;
@@ -218,6 +218,7 @@ for (const teammate of [true, false]) {
     const approve = sheet.getByRole('button', { name: 'Approve', exact: true });
     await expect(approve).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Apply to project' })).toHaveCount(0);
+    await expect(sheet.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
     await expect(sheet.getByText(/Finished, but not checked/).first()).toBeVisible();
     for (const size of widths) {
       await page.setViewportSize({ width: size.width, height: size.height });
@@ -230,6 +231,7 @@ for (const teammate of [true, false]) {
     mock.pending = '';
     mock.applied = true;
     await expect(sheet.locator('.request-context')).toContainText('Done', { timeout: 10000 });
+    await expect(sheet.getByText('The changes are now in site.')).toBeVisible();
     const undo = sheet.getByRole('button', { name: 'Undo', exact: true });
     if (teammate) await expect(undo).toHaveCount(0);
     else {

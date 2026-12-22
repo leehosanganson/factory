@@ -905,7 +905,7 @@ function App() {
     try {
       const outcome = await runAction({
         inlineFailure: true,
-        label: (result) => result.applying ? 'Applying to the project…' : `Approved. Pull request #${result.number} merged.`,
+        label: (result) => result.applying ? 'Approval sent' : `Approved. Pull request #${result.number} merged.`,
         run: async () => {
           const job = threadJobs.at(-1);
           const headers = job?.folder_result ? { 'If-Match': '"' + job.id + '"' } : undefined;

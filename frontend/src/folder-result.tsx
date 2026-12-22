@@ -29,9 +29,11 @@ export function FolderResultLine({ jobID, result, operator, csrf, refresh }: { j
   };
 
   return <div className="folder-result">
-    <p className="folder-result-line">Your changes are saved in {result.project} as a separate saved copy named {result.branch} (a branch).</p>
-    {operator && <p className="folder-result-actions">
-      <button type="button" className="secondary" disabled={busy || result.undone || result.applying} onClick={() => void undo()}>Undo</button>
+    <p className="folder-result-line">{result.applied
+      ? `The changes are now in ${result.project}.`
+      : `Your changes are saved in ${result.project} as a separate saved copy named ${result.branch} (a branch).`}</p>
+    {operator && result.applied && <p className="folder-result-actions">
+      <button type="button" className="secondary" disabled={busy} onClick={() => void undo()}>Undo</button>
     </p>}
   </div>;
 }

@@ -382,24 +382,24 @@ for (const [status, label] of [['failed', 'failed'], ['canceled', 'stopped']] as
   });
 }
 
-test('an unfinished request in the projects folder offers no save line or Apply to project', async ({ page }) => {
+test('an unfinished request in the projects folder offers no save line or Approve', async ({ page }) => {
   const fixture = await runtime();
   await openThread(page, fixture, [attempt('folder-failed', { status: 'failed', download: true, reply: 'Partway through.', verification: failedEvidence, folder_result: { project: 'site', branch: 'factory/folder-f', applied: false, undone: false } })], 'need_attention', 'operator');
   const job = page.locator('.thread-job');
   await expect(job.locator('.unfinished-caution')).toHaveText(unfinishedCaution);
   await expect(job.getByText('Your changes are saved in', { exact: false })).toHaveCount(0);
-  await expect(job.getByRole('button', { name: 'Apply to project', exact: true })).toHaveCount(0);
+  await expect(job.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
   await expect(job.locator('.folder-result')).toHaveCount(0);
 });
 
-test('an unfinished request whose folder result was applied offers Undo but not Apply', async ({ page }) => {
+test('an unfinished request whose folder result was applied offers Undo but not Approve', async ({ page }) => {
   const fixture = await runtime();
   await page.route('**/ui/api/v1/folder/projects/site/undo', (route) => route.fulfill({ status: 202, json: { id: 'act-undo', status: 'queued', message: '' } }));
   await page.route('**/ui/api/v1/folder/actions/act-undo', (route) => route.fulfill({ json: { id: 'act-undo', status: 'done', message: 'Undone.' } }));
   await openThread(page, fixture, [attempt('folder-applied', { status: 'failed', reply: 'Partway through.', verification: failedEvidence, folder_result: { project: 'site', branch: 'factory/folder-a', applied: true, undone: false } })], 'need_attention', 'operator');
   const job = page.locator('.thread-job');
-  await expect(job.getByText('Your changes are saved in site as a separate saved copy named factory/folder-a (a branch).', { exact: true })).toBeVisible();
-  await expect(job.getByRole('button', { name: 'Apply to project', exact: true })).toHaveCount(0);
+  await expect(job.getByText('The changes are now in site.', { exact: true })).toBeVisible();
+  await expect(job.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
   const undo = job.getByRole('button', { name: 'Undo', exact: true });
   await expect(undo).toBeEnabled();
   const undoRequest = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/ui/api/v1/folder/projects/site/undo'));
