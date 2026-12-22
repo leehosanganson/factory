@@ -627,6 +627,39 @@ test('highlighting text and telling an agent what to do sends suggestions work a
   await expectPageValue(editor, planBody);
 });
 
+// Words typed straight after the shortcut, or a change that arrived in between, used to land on the selected text.
+test('Ctrl+Shift+Enter is in the field before the next key, so quick typing never replaces the selected text', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  const editor = await openPlan(page, mock);
+  await selectPageText(editor, 'Paint the hall.');
+  const focused = await editor.evaluate((node) => {
+    node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    return document.activeElement?.id;
+  });
+  expect(focused).toBe('live-instruct');
+  await page.keyboard.type('Say which colour.');
+  await expect(field(page)).toHaveValue('Say which colour.');
+  await expectPageValue(editor, planBody);
+});
+
+for (const [size, viewport] of [['a laptop', { width: 1280, height: 720 }], ['a phone', { width: 390, height: 844 }]] as const) test(`a selection that ends far below the screen still takes the instruction, on ${size}`, async ({ page }) => {
+  await page.setViewportSize(viewport);
+  const long = Array.from({ length: 400 }, (_, i) => `Line ${i + 1} of the plan.`).join('\n\n');
+  const mock = new LiveMock(title + long);
+  await routeNotebook(page, mock);
+  const editor = await openNotebookPage(page, true, long);
+  await selectPageText(editor, [0, long.length]);
+  await page.keyboard.press('Control+Shift+Enter');
+  await page.keyboard.type('Make it shorter.');
+  await expect(field(page)).toBeFocused();
+  await expect(field(page)).toHaveValue('Make it shorter.');
+  await expect(field(page)).toBeInViewport();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => mock.delegated.length).toBe(1);
+  expect(mock.delegated[0].body.target).toMatchObject({ kind: 'selection', to: (title + long).length });
+  await expectPageValue(editor, long);
+});
+
 test('without @ the automatic agent takes the instruction; Ctrl+Shift+Enter moves into the field and Escape leaves the selection', async ({ page }) => {
   const mock = new LiveMock(planText);
   const editor = await openPlan(page, mock);
