@@ -43,7 +43,7 @@ async function openThread(page: Page, fixture: Runtime, jobs: Job[], status = 'd
 }
 
 for (const [failure, reason, next] of [
-  ['no_changes', 'The agent finished without changing any files, so there is no pull request.', 'Add details in a comment and send it back, or close the request.'],
+  ['no_changes', 'The agent finished without changing any files, so there is no pull request.', 'Add details in a comment and send it back.'],
   ['timeout', 'The run reached its time limit.', 'Start again to retry, or send back with new instructions.'],
   ['unknown', 'Factory does not know why this run failed.', 'The admin can find more in the log of Factory’s helper on the server.'],
 ]) {
@@ -76,6 +76,10 @@ test('a failed run with a reason states each check once', async ({ page }) => {
   const none = 'The agent finished without changing any files, so there is no pull request.';
   await openThread(empty, fixture, [attempt('none', { status: 'failed', changes: [], failure_reason: none, verification: { checks: [], limitations } })], 'done', 'submitter', { outcome: 'failed', failure: 'no_changes', failure_reason: none });
   await expect(empty.locator('.decision-block .outcome-sentence')).toHaveText(none);
+  const admin = await page.context().newPage();
+  await admin.context().clearCookies();
+  await openThread(admin, fixture, [attempt('none', { status: 'failed', changes: [], failure_reason: none })], 'done', 'operator', { outcome: 'failed', failure: 'no_changes', failure_reason: none });
+  await expect(admin.locator('.thread-job .check-next')).toHaveText('Add details in a comment and send it back, or close the request.');
   await expect(empty.locator('.thread-job')).not.toContainText('How it was checked');
   await expect(empty.locator('.thread-job')).not.toContainText('Checks did not run');
 });

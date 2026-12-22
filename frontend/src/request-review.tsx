@@ -176,9 +176,9 @@ function uncheckedNextStep(job: Job, canAskForCheck: boolean, noun: string) {
   return `${look} ${canAskForCheck ? 'If you are unsure, ask Factory to check this work.' : 'If something looks wrong, send a follow-up.'}`;
 }
 // stoppedNextStep gives a failed, stopped or interrupted request one thing the owner can do now. It only points at Send back when that box is on the page, and at Start again when that button is.
-function stoppedNextStep(canContinue: boolean, canStartAgain: boolean, failure?: string) {
+function stoppedNextStep(canContinue: boolean, canStartAgain: boolean, canClose: boolean, failure?: string) {
   if (!canContinue) return 'This request is closed, so start a new request to try again.';
-  if (failure === 'no_changes') return 'Add details in a comment and send it back, or close the request.';
+  if (failure === 'no_changes') return `Add details in a comment and send it back${canClose ? ', or close the request' : ''}.`;
   if (failure === 'unknown') return 'The admin can find more in the log of Factory’s helper on the server.';
   if (failure === 'publish') return 'Check whether the changes were published before you try again.';
   if (failure === 'service' || failure === 'sandbox' || failure === 'start') return 'The admin should check the AI service settings before you try again.';
@@ -996,7 +996,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       {(approvable || job?.folder_result?.approval_error) && approval.error}
       {job?.status === 'succeeded' && !isNotebookJob(job) && <FolderAction key={'folder-' + job.id} job={job} review={review} />}
       {outcome && <p className={`outcome-sentence${approvable && job?.can_accept ? ' approve-note' : ''}`} data-message="note">{outcome}</p>}
-      {stoppedHere && <p className="check-next">{stoppedNextStep(open, canStartAgain, thread.failure)}</p>}
+      {stoppedHere && <p className="check-next">{stoppedNextStep(open, canStartAgain, canClose, thread.failure)}</p>}
       {threadStopping && <p className="muted">You can send new instructions once the request has stopped.</p>}
     </section>
   );
