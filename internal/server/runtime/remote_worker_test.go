@@ -700,6 +700,9 @@ func TestRemoteWorkerCompletesControllerClaimWithLocalHarnessAndChecks(t *testin
 		VerificationChecks: [][]string{{check}},
 		Limits:             restserver.RemoteWorkerLimits{JobTimeout: "1m", HarnessOutputBytes: 4096},
 	}
+	if err := CheckRemoteWorker(t.Context(), config); err != nil {
+		t.Fatal(err)
+	}
 	go func() { done <- RunRemoteWorker(ctx, config) }()
 	select {
 	case <-finishReceived:
