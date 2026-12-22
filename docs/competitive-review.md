@@ -58,7 +58,7 @@ Keep the criteria and weights fixed between runs. Do not change them to reach a 
 
 On 2026-12-19 the owner restated the product as "an opinionated Obsidian with a heavy accent of Linear, plus multi-player with agents as teammates" for note taking, project management and building together, and made live editing and delegating to agents the real focus of development (see the [product brief](roadmap/product-brief.md)). From run 22 the council uses the panel, rivals and criteria below. Runs 1 to 21 used the earlier panel and the 12 criteria above, so their scores are not comparable with run 22 onward.
 
-On 2026-12-21 the owner named two audiences: hobbyists who host the whole stack themselves, and average users of a managed service that Factory will run, with starting as easy as Discord. The owner approved two new seats (1 and 7, which were a startup team lead and a security-minded IT lead) and a higher weight for getting started (3, was 2). The managed service does not exist yet.
+On 2026-12-21 the owner named two audiences, hobbyists who host the whole stack themselves and average users, with starting as easy as Discord. The owner approved two new seats (1 and 7, which were a startup team lead and a security-minded IT lead) and a higher weight for getting started (3, was 2). Later that day the owner put the self-hosted version first, with no managed service in the first release. The panel, criteria and weights stay the same; until a managed service exists, this review reads the average user as someone invited to a self-hosted Factory.
 
 ### Panel
 

@@ -544,7 +544,7 @@ test.describe('card tools on desktop', () => {
       const title = await textBoxes(ticket.locator('.ticket-open > span'));
       expect(title.length).toBeGreaterThan(0);
       for (const line of title) expect(overlaps(box, line), `tools ${JSON.stringify(box)} cover title line ${JSON.stringify(line)}`).toBe(false);
-      if (above) for (const text of await textBoxes(above.locator('.ticket-project > span, .ticket-when'))) {
+      if (above) for (const text of await textBoxes(above.locator('.ticket-project, .ticket-when'))) {
         expect(overlaps(box, text), `tools ${JSON.stringify(box)} cover ${JSON.stringify(text)} on the card above`).toBe(false);
       }
     };

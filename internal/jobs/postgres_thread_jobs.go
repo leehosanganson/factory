@@ -9,21 +9,21 @@ import (
 	"time"
 )
 
-func (s *PostgresStore) ListThreads(ctx context.Context, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	return s.listThreads(ctx, threadFilter{}, beforeSequence, snapshotSequence, limit)
+func (s *PostgresStore) ListThreads(ctx context.Context, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	return s.listThreads(ctx, threadFilter{}, before, snapshotSequence, limit)
 }
 
-func (s *PostgresStore) ListThreadsForPrincipal(ctx context.Context, principalID string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
+func (s *PostgresStore) ListThreadsForPrincipal(ctx context.Context, principalID string, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
 		return ThreadPage{}, err
 	}
-	return s.listThreads(ctx, threadFilter{submitter: principalID}, beforeSequence, snapshotSequence, limit)
+	return s.listThreads(ctx, threadFilter{submitter: principalID}, before, snapshotSequence, limit)
 }
 
 // ListThreadsForRepositories filters Threads to the given project aliases before paging.
-func (s *PostgresStore) ListThreadsForRepositories(ctx context.Context, repositories []string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	return s.listThreads(ctx, threadFilter{projects: projectSet(repositories)}, beforeSequence, snapshotSequence, limit)
+func (s *PostgresStore) ListThreadsForRepositories(ctx context.Context, repositories []string, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	return s.listThreads(ctx, threadFilter{projects: projectSet(repositories)}, before, snapshotSequence, limit)
 }
 
 // GetThreadForRepositories returns a Thread only when its first Job names one of
@@ -59,8 +59,8 @@ func (s *PostgresStore) GetThreadForRepositories(id string, repositories []strin
 	return snapshot, nil
 }
 
-func (s *PostgresStore) listThreads(ctx context.Context, filter threadFilter, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	if err := validateThreadPageRequest(ctx, beforeSequence, snapshotSequence, limit); err != nil {
+func (s *PostgresStore) listThreads(ctx context.Context, filter threadFilter, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	if err := validateThreadPageRequest(ctx, before, snapshotSequence, limit); err != nil {
 		return ThreadPage{}, err
 	}
 	if err := s.checkOpen(); err != nil {
@@ -76,12 +76,13 @@ func (s *PostgresStore) listThreads(ctx context.Context, filter threadFilter, be
 			return ThreadPage{}, errors.New("read PostgreSQL Thread listing snapshot")
 		}
 	}
-	// A Thread created without a run keeps its own listing position; any other Thread takes its first Job's.
-	query := `SELECT t.id,COALESCE(t.list_sequence,j.queue_sequence) AS list_position FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=$1`
+	// Rows are ordered by board position. The admission position, which a Thread created without a run keeps
+	// itself and any other Thread takes from its first Job, only decides what the snapshot includes.
+	query := `SELECT t.id,t.position FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=$1`
 	args := []any{snapshotSequence}
-	if beforeSequence != 0 {
-		args = append(args, beforeSequence)
-		query += ` AND COALESCE(t.list_sequence,j.queue_sequence)<$` + fmt.Sprint(len(args))
+	if before != 0 {
+		args = append(args, before)
+		query += ` AND t.position<$` + fmt.Sprint(len(args))
 	}
 	if filter.submitter != "" {
 		args = append(args, filter.submitter)
@@ -100,19 +101,19 @@ func (s *PostgresStore) listThreads(ctx context.Context, filter threadFilter, be
 		}
 	}
 	args = append(args, limit+1)
-	query += ` ORDER BY list_position DESC LIMIT $` + fmt.Sprint(len(args))
+	query += ` ORDER BY t.position DESC LIMIT $` + fmt.Sprint(len(args))
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return ThreadPage{}, errors.New("read PostgreSQL Thread listing")
 	}
 	type item struct {
 		id       string
-		sequence uint64
+		position uint64
 	}
 	items := make([]item, 0, limit+1)
 	for rows.Next() {
 		var value item
-		if err := rows.Scan(&value.id, &value.sequence); err != nil {
+		if err := rows.Scan(&value.id, &value.position); err != nil {
 			rows.Close()
 			return ThreadPage{}, errors.New("decode PostgreSQL Thread listing")
 		}
@@ -135,7 +136,7 @@ func (s *PostgresStore) listThreads(ctx context.Context, filter threadFilter, be
 			return ThreadPage{}, err
 		}
 		page.Threads = append(page.Threads, threadSummary(snapshot))
-		page.NextSequence = item.sequence
+		page.NextSequence = item.position
 	}
 	if !page.HasMore {
 		page.NextSequence = 0
@@ -154,7 +155,7 @@ func (s *PostgresStore) AdmitThreadJobAs(threadID, key, principalID string, requ
 }
 
 func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
-	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent FROM factory_threads WHERE id=$1`
+	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent,priority,labels,position FROM factory_threads WHERE id=$1`
 	args := []any{id}
 	if principalID != "" {
 		query += ` AND submitter=$2`
@@ -163,7 +164,7 @@ func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, pr
 	var thread Thread
 	var completedAt, ownerAt sql.NullTime
 	var completedBy, ownerBy sql.NullString
-	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate, &thread.Task, &thread.Repository, &thread.Agent); errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate, &thread.Task, &thread.Repository, &thread.Agent, &thread.Priority, (*threadLabelsColumn)(&thread.Labels), &thread.Position); errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("read PostgreSQL Thread record")

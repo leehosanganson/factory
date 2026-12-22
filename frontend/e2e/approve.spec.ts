@@ -86,6 +86,9 @@ test.describe('Approve on the review sheet', () => {
     const link = sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review on GitHub (#3)' });
     await expect(link).toHaveAttribute('href', prLink);
     await expect(link).toHaveClass(/secondary/);
+    // The review happens here, so nothing says it waits on GitHub.
+    await expect(sheet(page)).not.toContainText('Waiting for your review');
+    await expect(sheet(page).locator('.outcome-sentence')).toHaveCount(0);
     // Approve is the indigo primary action; Send back below is plain secondary while it shows.
     const colours = await approve.evaluate((button) => {
       const probe = document.createElement('span');
@@ -110,6 +113,7 @@ test.describe('Approve on the review sheet', () => {
       await openRequest(page);
       await expect(sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review on GitHub (#3)' })).toBeVisible();
       await expect(approveButton(page)).toHaveCount(0);
+      await expect(sheet(page).locator('.outcome-sentence')).toHaveText('Waiting for your review on GitHub.');
     });
   }
 
@@ -242,6 +246,7 @@ test.describe('Approve on the review sheet', () => {
         expect(mock.merges).toBe(2);
       } else {
         await expect(approveButton(page)).toHaveCount(0);
+        await expect(sheet(page)).not.toContainText('Waiting for your review');
         expect(mock.merges).toBe(1);
       }
     });

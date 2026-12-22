@@ -49,6 +49,13 @@ type Thread struct {
 	Repository string `json:"repository,omitempty"`
 	// Agent is the assigned agent: a configured agent name, AgentAutomatic, or empty when none is assigned.
 	Agent string `json:"agent,omitempty"`
+	// Priority is one of the ThreadPriority values. Empty when none is set.
+	Priority string `json:"priority,omitempty"`
+	// Labels are short words in the order they were given. Empty when none are set.
+	Labels []string `json:"labels,omitempty"`
+	// Position orders the board, highest first. Everyone shares one order. A Thread nobody moved has its
+	// creation time in microseconds, so new Threads come first.
+	Position int64 `json:"position"`
 }
 
 // ThreadSnapshot is a defensive, ordered view of a Thread and its Jobs.
@@ -66,7 +73,11 @@ type ThreadSummary struct {
 	CreatedAt   time.Time    `json:"created_at"`
 	UpdatedAt   time.Time    `json:"updated_at"`
 	CompletedAt *time.Time   `json:"completed_at,omitempty"`
-	Submitter   string       `json:"-"`
+	// Priority, Labels and Position are the board fields; see Thread.
+	Priority  string   `json:"priority,omitempty"`
+	Labels    []string `json:"labels,omitempty"`
+	Position  int64    `json:"position"`
+	Submitter string   `json:"-"`
 	// Owner is the assigned owner label; empty while the Thread is unassigned.
 	Owner string `json:"-"`
 	// DueDate is the calendar due date, YYYY-MM-DD; empty when none is set.
@@ -86,6 +97,9 @@ type ThreadSummary struct {
 	LatestStatus       Status `json:"-"`
 	LatestAgent        string `json:"-"`
 	SandboxUnavailable bool   `json:"-"`
+	// Question is a one-line preview of the question the latest Job asked, set only while the open
+	// Thread waits for the answer. Owner-scoped projection input; see threadQuestion.
+	Question string `json:"-"`
 	// PullRequest is the pull request the Result Job published, if any. Owner-scoped projection input.
 	PullRequest *ThreadPullRequest `json:"-"`
 	// Result is the newest succeeded Job that published a pull request or changed files: the result
@@ -218,7 +232,8 @@ func TaskTitle(task string) string {
 	return ""
 }
 
-// ThreadPage is a bounded page ordered by immutable initial Job admission.
+// ThreadPage is a bounded page in board order, highest Position first. SnapshotSequence is the admission
+// boundary the pages share. NextSequence is the Position of the last row, to pass as before for the next page.
 type ThreadPage struct {
 	Threads          []ThreadSummary `json:"threads"`
 	SnapshotSequence uint64          `json:"snapshot_sequence"`
@@ -240,13 +255,16 @@ type ThreadStore interface {
 	GetThread(id string) (ThreadSnapshot, error)
 	GetThreadForPrincipal(id, principalID string) (ThreadSnapshot, error)
 	GetThreadForRepositories(id string, repositories []string) (ThreadSnapshot, error)
-	ListThreads(ctx context.Context, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error)
-	ListThreadsForPrincipal(ctx context.Context, principalID string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error)
-	ListThreadsForRepositories(ctx context.Context, repositories []string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error)
+	ListThreads(ctx context.Context, before, snapshotSequence uint64, limit int) (ThreadPage, error)
+	ListThreadsForPrincipal(ctx context.Context, principalID string, before, snapshotSequence uint64, limit int) (ThreadPage, error)
+	ListThreadsForRepositories(ctx context.Context, repositories []string, before, snapshotSequence uint64, limit int) (ThreadPage, error)
 	CompleteThreadAs(id, principalID string) (ThreadSnapshot, error)
 	CompleteMergedThreadAs(id, actorID string, operator bool) (ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error)
 	AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (ThreadSnapshot, error)
+	SetThreadPriorityAs(id, actorID string, operator bool, priority string) (ThreadSnapshot, error)
+	SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (ThreadSnapshot, error)
+	MoveThreadAs(id, actorID string, operator bool, above, below string) (ThreadSnapshot, error)
 	CreateTicketAs(idempotencyKey, principalID string, ticket Ticket) (ThreadSnapshot, bool, error)
 	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (AgentAssignment, error)
 }
@@ -288,12 +306,15 @@ type threadRecord struct {
 	ownerBy      string
 	ownerAt      *time.Time
 	dueDate      string
+	priority     string
+	labels       []string
+	position     int64
 	doneCycle    int64
 	// task, repository and agent are the ticket fields; see Thread.
 	task       string
 	repository string
 	agent      string
-	// sequence orders a Thread created without a run in listings; zero for a Thread created with one.
+	// sequence is the admission sequence of a Thread created without a run; zero for a Thread created with one.
 	sequence uint64
 	// ticket is the input that created a Thread without a run, kept for idempotent replays.
 	ticket *Ticket
@@ -309,28 +330,28 @@ const threadRecordOverheadBytes = 128
 
 var _ ThreadStore = (*LocalManager)(nil)
 
-// ListThreads returns bounded Thread summaries newest-first by immutable initial
-// Job admission sequence. snapshotSequence fixes the upper admission boundary.
-func (m *LocalManager) ListThreads(ctx context.Context, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	return m.listThreads(ctx, threadFilter{}, beforeSequence, snapshotSequence, limit)
+// ListThreads returns bounded Thread summaries in board order, highest Position first. before is the
+// Position the page starts under. snapshotSequence keeps Threads admitted later out of the later pages.
+func (m *LocalManager) ListThreads(ctx context.Context, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	return m.listThreads(ctx, threadFilter{}, before, snapshotSequence, limit)
 }
 
 // ListThreadsForPrincipal filters Threads to their submitter before paging.
-func (m *LocalManager) ListThreadsForPrincipal(ctx context.Context, principalID string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
+func (m *LocalManager) ListThreadsForPrincipal(ctx context.Context, principalID string, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
 		return ThreadPage{}, err
 	}
-	return m.listThreads(ctx, threadFilter{submitter: principalID}, beforeSequence, snapshotSequence, limit)
+	return m.listThreads(ctx, threadFilter{submitter: principalID}, before, snapshotSequence, limit)
 }
 
 // ListThreadsForRepositories filters Threads to the given project aliases before paging.
-func (m *LocalManager) ListThreadsForRepositories(ctx context.Context, repositories []string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	return m.listThreads(ctx, threadFilter{projects: projectSet(repositories)}, beforeSequence, snapshotSequence, limit)
+func (m *LocalManager) ListThreadsForRepositories(ctx context.Context, repositories []string, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	return m.listThreads(ctx, threadFilter{projects: projectSet(repositories)}, before, snapshotSequence, limit)
 }
 
-func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	if err := validateThreadPageRequest(ctx, beforeSequence, snapshotSequence, limit); err != nil {
+func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	if err := validateThreadPageRequest(ctx, before, snapshotSequence, limit); err != nil {
 		return ThreadPage{}, err
 	}
 	m.mu.Lock()
@@ -342,32 +363,20 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 		snapshotSequence = m.nextSequence
 	}
 	page := ThreadPage{Threads: make([]ThreadSummary, 0, limit), SnapshotSequence: snapshotSequence}
-	entries := make([]struct {
-		sequence uint64
-		thread   *threadRecord
-	}, 0, limit+1)
+	entries := make([]*threadRecord, 0, limit+1)
 	for _, thread := range m.threads {
 		if filter.submitter != "" && thread.submitter != filter.submitter {
 			continue
 		}
 		sequence, repository, ok := m.threadOrderLocked(thread)
-		if !ok || sequence > snapshotSequence || beforeSequence != 0 && sequence >= beforeSequence || !filter.matchesProject(repository) {
+		if !ok || sequence > snapshotSequence || before != 0 && uint64(thread.position) >= before || !filter.matchesProject(repository) {
 			continue
 		}
-		entry := struct {
-			sequence uint64
-			thread   *threadRecord
-		}{sequence, thread}
-		index := sort.Search(len(entries), func(i int) bool { return entries[i].sequence <= sequence })
+		index := sort.Search(len(entries), func(i int) bool { return entries[i].position <= thread.position })
 		if index >= limit+1 {
 			continue
 		}
-		entries = append(entries, struct {
-			sequence uint64
-			thread   *threadRecord
-		}{})
-		copy(entries[index+1:], entries[index:])
-		entries[index] = entry
+		entries = slices.Insert(entries, index, thread)
 		if len(entries) > limit+1 {
 			entries = entries[:limit+1]
 		}
@@ -377,8 +386,8 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 		entries = entries[:limit]
 	}
 	for _, entry := range entries {
-		page.Threads = append(page.Threads, threadSummary(m.threadSnapshotLocked(entry.thread)))
-		page.NextSequence = entry.sequence
+		page.Threads = append(page.Threads, threadSummary(m.threadSnapshotLocked(entry)))
+		page.NextSequence = uint64(entry.position)
 	}
 	if !page.HasMore {
 		page.NextSequence = 0
@@ -386,8 +395,8 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 	return page, nil
 }
 
-// threadOrderLocked returns the listing position and project of a Thread. A Thread created
-// without a run keeps the position it was created at; any other Thread takes its first Job's.
+// threadOrderLocked returns the admission sequence and project of a Thread. A Thread created
+// without a run keeps the sequence it was created at; any other Thread takes its first Job's.
 func (m *LocalManager) threadOrderLocked(thread *threadRecord) (uint64, string, bool) {
 	if thread.sequence != 0 {
 		return thread.sequence, thread.repository, true
@@ -415,7 +424,8 @@ func SummarizeThread(snapshot ThreadSnapshot) ThreadSummary { return threadSumma
 func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	summary := ThreadSummary{
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
-		Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
+		Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate,
+		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
 		PublicTitle: SnapshotPublicTitle(snapshot), Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
 	if len(snapshot.Jobs) > 0 {
@@ -427,6 +437,7 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 		}
 		summary.SandboxUnavailable = latest.Verification != nil && slices.Contains(latest.Verification.Limitations, LimitationSandboxUnavailable)
 	}
+	summary.Question = threadQuestion(snapshot)
 	summary.Check, summary.CheckCount = ThreadCheck(snapshot.Jobs, snapshot.Thread.Status)
 	for index := len(snapshot.Jobs) - 1; index >= 0; index-- {
 		job := snapshot.Jobs[index]
@@ -447,9 +458,25 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	return summary
 }
 
-func validateThreadPageRequest(ctx context.Context, beforeSequence, snapshotSequence uint64, limit int) error {
+// ThreadQuestionMaxRunes caps a question preview, including its ellipsis.
+const ThreadQuestionMaxRunes = 200
+
+// threadQuestion is the pending question as one bounded line. It is empty once a follow-up
+// replaces the Job that asked, or the Thread is closed.
+func threadQuestion(snapshot ThreadSnapshot) string {
+	if snapshot.Thread.Status != ThreadStatusNeedsAnswer || snapshot.Thread.CompletedAt != nil {
+		return ""
+	}
+	line := strings.Join(strings.Fields(snapshot.Jobs[len(snapshot.Jobs)-1].Verification.AwaitingAnswer.Question), " ")
+	if runes := []rune(line); len(runes) > ThreadQuestionMaxRunes {
+		return strings.TrimRight(string(runes[:ThreadQuestionMaxRunes-1]), " ") + "…"
+	}
+	return line
+}
+
+func validateThreadPageRequest(ctx context.Context, before, snapshotSequence uint64, limit int) error {
 	maxSequence := uint64(^uint64(0) >> 1)
-	if ctx == nil || limit < 1 || limit > MaxThreadListLimit || beforeSequence > maxSequence || snapshotSequence > maxSequence || (snapshotSequence == 0 && beforeSequence != 0) || (snapshotSequence != 0 && beforeSequence > snapshotSequence) {
+	if ctx == nil || limit < 1 || limit > MaxThreadListLimit || before > maxSequence || snapshotSequence > maxSequence || (snapshotSequence == 0 && before != 0) {
 		return ErrInvalidInput
 	}
 	return ctx.Err()
@@ -485,6 +512,7 @@ func (m *LocalManager) completeThread(id, principalID string, allowed completion
 	if thread.completedAt == nil {
 		now := time.Now().UTC()
 		thread.completedAt = &now
+		m.touchThreadLocked(id)
 		thread.completedBy = principalID
 	}
 	return m.threadSnapshotLocked(thread), nil
@@ -517,6 +545,7 @@ func (m *LocalManager) AssignThreadOwnerAs(id, actorID string, operator bool, ne
 	if thread.owner != newOwner {
 		now := time.Now().UTC()
 		thread.owner = newOwner
+		m.touchThreadLocked(id)
 		thread.ownerBy = actorID
 		thread.ownerAt = &now
 	}
@@ -544,7 +573,10 @@ func (m *LocalManager) AssignThreadDueDateAs(id, actorID string, operator bool, 
 	if thread == nil || !threadOwnerMayChange(actorID, operator, thread.submitter, thread.owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
-	thread.dueDate = dueDate
+	if thread.dueDate != dueDate {
+		thread.dueDate = dueDate
+		m.touchThreadLocked(id)
+	}
 	return m.threadSnapshotLocked(thread), nil
 }
 
@@ -607,7 +639,7 @@ func (m *LocalManager) AdmitThreadAs(idempotencyKey, principalID string, request
 	now := time.Now().UTC()
 	created := Snapshot{ID: jobID, Submitter: principalID, Request: normalized, Status: StatusQueued, CreatedAt: now, UpdatedAt: now}
 	entry := &job{snapshot: created, sequence: m.nextSequence + 1, threadID: threadID}
-	thread := &threadRecord{id: threadID, submitter: principalID, createdAt: now, initialJobID: jobID, jobIDs: []string{jobID}}
+	thread := &threadRecord{id: threadID, submitter: principalID, createdAt: now, initialJobID: jobID, jobIDs: []string{jobID}, position: m.newThreadPositionLocked(now)}
 	initialEvent := Event{Type: "queued", Message: "Job admitted"}
 	recordCharge := recordBytes(normalized, key, principalID) + threadRecordOverheadBytes
 	initialCharge := eventBytes(initialEvent)
@@ -620,6 +652,7 @@ func (m *LocalManager) AdmitThreadAs(idempotencyKey, principalID string, request
 	m.nextSequence++
 	m.jobs[jobID] = entry
 	m.threads[threadID] = thread
+	m.touchThreadLocked(threadID)
 	m.threadIdempotency[identity] = threadID
 	if !m.appendEventLocked(entry, initialEvent.Type, initialEvent.Message) {
 		delete(m.jobs, jobID)
@@ -714,6 +747,7 @@ func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot
 			UpdatedAt: thread.createdAt, JobIDs: append([]string{}, thread.jobIDs...), CompletedBy: thread.completedBy,
 			Owner: thread.owner, OwnerChangedBy: thread.ownerBy, DueDate: thread.dueDate,
 			Task: thread.task, Repository: thread.repository, Agent: thread.agent,
+			Priority: thread.priority, Labels: append([]string(nil), thread.labels...), Position: thread.position,
 		},
 		Jobs: make([]Snapshot, 0, len(thread.jobIDs)),
 	}
