@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -88,5 +89,12 @@ func TestCopiedEvidenceKeepsEmptyLists(t *testing.T) {
 		if err != nil || string(got) != string(want) {
 			t.Fatalf("copy = %s, %v; want %s", got, err, want)
 		}
+	}
+}
+
+func TestPublicJobKeepsEmptyCheckList(t *testing.T) {
+	data, err := json.Marshal(Snapshot{Verification: &VerificationEvidence{Checks: []VerificationCheck{}, Limitations: []string{}}})
+	if err != nil || !strings.Contains(string(data), `"checks":[]`) {
+		t.Fatalf("public job = %s, %v", data, err)
 	}
 }

@@ -566,7 +566,7 @@ func (s Snapshot) MarshalJSON() ([]byte, error) {
 		evidence.Run = nil
 		evidence.AwaitingAnswer = nil
 		// Check descriptions are operator-only; the dashboard projects them from stored evidence itself.
-		evidence.Checks = append([]VerificationCheck(nil), evidence.Checks...)
+		evidence.Checks = slices.Clone(evidence.Checks)
 		for index := range evidence.Checks {
 			evidence.Checks[index].Description = ""
 		}
