@@ -665,3 +665,16 @@ func TestStartRejectsAHomePathThatCannotBeMounted(t *testing.T) {
 		t.Fatalf("Start error = %v, want a FACTORY_HOME error", err)
 	}
 }
+
+func TestReleasePublishesEveryInstalledImage(t *testing.T) {
+	workflow, err := os.ReadFile("../../.github/workflows/images.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range append(imageRefs("r", "t"), imageRef("r", "sandbox-agent", "t")) {
+		name := strings.TrimSuffix(strings.TrimPrefix(ref, "r/"), ":t")
+		if !strings.Contains(string(workflow), "- image: "+name+"\n") {
+			t.Errorf("images.yml does not publish %s", name)
+		}
+	}
+}

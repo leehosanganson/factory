@@ -1,6 +1,6 @@
 name: Images
 
-# Builds the three Compose images for the desktop launcher. release.yml calls this
+# Builds the images that factory start and factory install use. release.yml calls this
 # workflow with push: true after the release tests pass. A workflow_dispatch run is a
 # dry run: it builds both platforms and pushes nothing.
 
@@ -81,6 +81,8 @@ jobs:
             target: agent-worker
           - image: factory-ui
             target: web
+          - image: factory-sandbox-agent
+            target: sandbox-agent
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

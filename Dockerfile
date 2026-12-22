@@ -43,13 +43,14 @@ ENTRYPOINT ["/factory", "worker", "--config", "/etc/factory/worker.json"]
 # settings are root-owned here, outside /etc/factory (which Compose mounts over), so the CLI loads
 # them and a repository cannot override them. The Docker CLI starts per-job sandboxes
 # when the sandbox overlay mounts the host's Docker socket.
+# Claude Code runs commands only with bash; Alpine has none.
 FROM node:24-alpine AS agent-worker
 ARG PI_VERSION
 ARG CLAUDE_CODE_VERSION
 ARG CODEX_VERSION
 ARG OPENCODE_VERSION
 ARG GEMINI_CLI_VERSION
-RUN apk add --no-cache git docker-cli && addgroup -S -g 65532 factory && adduser -S -D -H -u 65532 -G factory factory \
+RUN apk add --no-cache bash git docker-cli && addgroup -S -g 65532 factory && adduser -S -D -H -u 65532 -G factory factory \
     && npm install --global @earendil-works/pi-coding-agent@${PI_VERSION} @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} @openai/codex@${CODEX_VERSION} opencode-ai@${OPENCODE_VERSION} @google/gemini-cli@${GEMINI_CLI_VERSION} \
     && npm cache clean --force
 COPY internal/harness/gemini/system-settings.json /opt/factory/gemini-system-settings.json
@@ -86,7 +87,7 @@ ARG CLAUDE_CODE_VERSION
 ARG CODEX_VERSION
 ARG OPENCODE_VERSION
 ARG GEMINI_CLI_VERSION
-RUN apk add --no-cache git ripgrep fd tini && addgroup -S -g 65532 factory && adduser -S -D -H -h /work/home -u 65532 -G factory factory \
+RUN apk add --no-cache bash git ripgrep fd tini && addgroup -S -g 65532 factory && adduser -S -D -H -h /work/home -u 65532 -G factory factory \
     && npm install --global @earendil-works/pi-coding-agent@${PI_VERSION} @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} @openai/codex@${CODEX_VERSION} opencode-ai@${OPENCODE_VERSION} @google/gemini-cli@${GEMINI_CLI_VERSION} \
     && npm cache clean --force \
     && mv /tmp /var/tmp/build && ln -s /work/tmp /tmp

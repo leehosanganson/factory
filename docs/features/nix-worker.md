@@ -42,7 +42,7 @@ Both modules share these options under `services.factory-worker`:
 | `instances.<name>.stateDir` | Private state, default `/var/lib/factory-worker/<name>`. It is the Worker's `HOME`, and holds `XDG_STATE_HOME` (job worktrees, agent sessions), `XDG_CONFIG_HOME` and `XDG_CACHE_HOME`. |
 | `instances.<name>.environment` | Extra variables, such as `DOCKER_HOST`. They are stored in the Nix store, so never put a secret here. |
 | `instances.<name>.environmentFiles` | Files with `NAME=value` lines, such as `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, loaded at start. |
-| `instances.<name>.extraPackages` | Packages on the Worker's `PATH`. `git` is always there, and the docker CLI is added when `settings.sandbox.enabled` is true. |
+| `instances.<name>.extraPackages` | Packages on the Worker's `PATH`. `bash` and `git` are always there, and the docker CLI is added when `settings.sandbox.enabled` is true. |
 
 NixOS adds `instances.<name>.supplementaryGroups` (for example `[ "docker" ]`) and `instances.<name>.readWritePaths`. nix-darwin adds `uid` and `gid` for the created account, default 461; pick free ones with `dscl . -list /Users UniqueID`.
 
