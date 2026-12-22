@@ -400,7 +400,7 @@ test.describe('on a desktop', () => {
     await expect(refresh).toHaveAccessibleName('Refresh');
     await expect(page.getByLabel('Owner', { exact: true })).toBeVisible();
     await expect(page.locator('#new-request')).toBeVisible();
-    expect(await laneOrder(page)).toEqual(['attention', 'finished', 'work']);
+    expect(await laneOrder(page)).toEqual(['todo', 'attention', 'finished', 'work']);
 
     await card(page, 'ask-thread').locator('.thread-select').click();
     await expect(review(page).locator('.request-context').getByRole('button', { name: /^Assignee:/ })).toBeVisible();

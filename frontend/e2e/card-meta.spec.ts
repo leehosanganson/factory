@@ -1,9 +1,8 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { mockTickets, signIn, todoRow, card } from './tickets-mock.js';
 
-// A card's meta row keeps the project name whole: when a due date or the Queued chip leaves no room, the date and
-// time wrap to a second line instead of cutting the project to a letter or stranding the face on a line of its own.
-// Plain cards and Done rows keep their meta on one line.
+// A card's details stay on one line at every width. When a due date or the Queued chip leaves no room, whole items are
+// left out and named in the card's tooltip: a project name shows whole or not at all, never cut.
 const rows = [
   { ...todoRow('due', 'Write release notes for 2.4', { project: 'docs-site', owner: 'bob', owner_name: 'Bob Lee' }), due_date: '2026-12-24' },
   { ...todoRow('queued', 'Speed up the search index rebuild', { status: 'in_progress', project: 'billing-api', agent: 'pi', assigned_agent: 'pi' }), queued: true },
@@ -18,24 +17,26 @@ const middle = async (item: Locator) => {
 };
 
 for (const width of [1440, 1100, 900]) {
-  test(`card meta keeps the project name whole and plain meta on one line at ${width}px`, async ({ page }, info) => {
+  test(`card details stay on one line and never cut the project at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await mockTickets(page, rows);
     await signIn(page, info);
-    for (const [id, project] of [['due', 'docs-site'], ['queued', 'billing-api'], ['plain', 'web-app']]) {
-      const meta = card(page, id).locator('.ticket-label');
+    for (const [id, project] of [['due', 'docs-site'], ['queued', 'billing-api'], ['plain', 'web-app'], ['closed', 'web-app']]) {
+      const article = page.locator(`[data-thread-id="${id}"]`).locator('xpath=ancestor::article[1]');
+      const meta = article.locator('.ticket-label');
       const name = meta.locator('.ticket-project > span');
-      await expect(name).toHaveText(project);
-      expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-      expect(Math.abs(await middle(meta.locator(':scope > *').first()) - await middle(meta.locator('.ticket-project')))).toBeLessThan(4);
+      const line = await middle(meta);
+      for (const part of ['.ticket-progress', '.ticket-project', '.ticket-due', '.ticket-when']) {
+        const item = meta.locator(part);
+        if (await item.count() && await item.isVisible()) expect(Math.abs(await middle(item) - line)).toBeLessThan(4);
+      }
+      if (await name.isVisible()) {
+        await expect(name).toHaveText(project);
+        expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      } else await expect(article.locator('.ticket-open')).toHaveAttribute('title', new RegExp(`Project: ${project}`));
     }
-    const plain = card(page, 'plain').locator('.ticket-label');
-    expect(Math.abs(await middle(plain.locator('.ticket-when')) - await middle(plain.locator('.ticket-project')))).toBeLessThan(4);
-    const due = card(page, 'due').locator('.ticket-label');
-    const dueWhen = await middle(due.locator('.ticket-when'));
-    expect(Math.abs(await middle(due.locator('.ticket-due')) - dueWhen)).toBeLessThan(4);
-    const done = page.locator('.ticket-rows').locator('[data-thread-id="closed"]').locator('xpath=ancestor::article[1]').locator('.ticket-label');
-    await expect(done).toBeVisible();
-    expect(Math.abs(await middle(done.locator('.ticket-when')) - await middle(done.locator('.ticket-project')))).toBeLessThan(4);
+    // A plain card and a dated card always keep what matters most: the project, and the due date.
+    await expect(card(page, 'plain').locator('.ticket-project')).toBeVisible();
+    await expect(card(page, 'due').locator('.ticket-due')).toBeVisible();
   });
 }

@@ -110,7 +110,7 @@ test('every request state is said once on the board, with the same word and icon
 test('lane titles use the status words', async ({ page }) => {
   await mockStates(page);
   await signIn(page);
-  await expect(page.locator('.ticket-lanes .lane-heading h2')).toHaveText(['Needs you', 'Ready to review', 'Working']);
+  await expect(page.locator('.ticket-lanes .lane-heading h2')).toHaveText(['Todo', 'Needs you', 'Ready to review', 'Working']);
   await expect(page.locator('.ticket-rows h2')).toHaveText([/^Done/, /^Stopped/]);
 });
 

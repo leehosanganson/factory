@@ -1,0 +1,389 @@
+import type { Locator, Page, TestInfo } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from './fixture.js';
+import { card, lane, lanes, mockEvents, mockTickets, signIn, todoRow, type Row } from './tickets-mock.js';
+
+// The movable board against mocked routes: the server's own rules (who may write, respacing) have their Go tests.
+const laptop = { width: 1440, height: 900 };
+const phone = { width: 390, height: 844 };
+const boardRows = (): Row[] => [
+  todoRow('a', 'Alpha', { position: 50 }),
+  todoRow('b', 'Bravo', { position: 40, priority: 'high', labels: ['Design', 'Q1', 'Launch'], due_date: '2027-03-01' }),
+  todoRow('c', 'Charlie', { position: 30, labels: ['Ops'] }),
+  todoRow('w', 'Whiskey', { position: 20, status: 'in_progress', assigned_agent: 'codex', agent: 'Codex' }),
+  todoRow('r', 'Romeo', { position: 10, status: 'done', priority: 'low' }),
+];
+const order = (page: Page, id = 'todo') => lane(page, id).locator('.ticket-open').allTextContents();
+const said = (page: Page, words: string) => expect(page.locator('[aria-live]').filter({ hasText: words }).first()).toBeAttached();
+
+async function open(page: Page, info: TestInfo, rows = boardRows(), size = laptop, routes?: () => Promise<void>) {
+  await page.setViewportSize(size);
+  const state = await mockTickets(page, rows);
+  await routes?.();
+  await signIn(page, info);
+  await expect(card(page, rows[0].id)).toBeVisible();
+  return state;
+}
+async function middle(target: Locator) {
+  const box = (await target.boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2, top: box.y + 4, bottom: box.y + box.height - 4 };
+}
+async function lift(page: Page, id: string) {
+  const from = await middle(card(page, id));
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 4, from.y + 10, { steps: 3 });
+}
+
+test('drags a card inside its lane with an insertion line, and Z puts it back', async ({ page }, info) => {
+  const state = await open(page, info);
+  expect(await order(page)).toEqual(['Alpha', 'Bravo', 'Charlie']);
+  await lift(page, 'c');
+  const top = await middle(card(page, 'a'));
+  await page.mouse.move(top.x, top.top, { steps: 5 });
+  await expect(card(page, 'a')).toHaveAttribute('data-insert', 'above');
+  await page.mouse.up();
+  await expect.poll(() => order(page)).toEqual(['Charlie', 'Alpha', 'Bravo']);
+  await expect(page.locator('.request-peek')).toHaveCount(0);
+  expect(state.fieldPuts).toEqual([{ id: 'c', field: 'position', body: { above: null, below: 'a' } }]);
+  await said(page, 'Moved to 1 of 3 in Todo');
+  await page.keyboard.press('z');
+  await expect.poll(() => order(page)).toEqual(['Alpha', 'Bravo', 'Charlie']);
+  // A plain click after a drag still opens the card.
+  await card(page, 'a').click();
+  await expect(page.locator('.request-peek')).toBeVisible();
+});
+
+test('shows a move at once and takes it back with a message when the server refuses', async ({ page }, info) => {
+  const state = await open(page, info);
+  let answer = () => {};
+  await page.route('**/ui/api/v1/threads/*/position', async (route) => {
+    await new Promise<void>((done) => { answer = done; });
+    await route.fallback();
+  });
+  state.refuse = (write) => write === 'position' ? { status: 409, code: 'conflict' } : undefined;
+  await lift(page, 'a');
+  const low = await middle(card(page, 'c'));
+  await page.mouse.move(low.x, low.bottom, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => order(page)).toEqual(['Bravo', 'Charlie', 'Alpha']);
+  answer();
+  await expect(page.locator('.action-toast')).toContainText('The card was not moved. Try again.');
+  await expect.poll(() => order(page)).toEqual(['Alpha', 'Bravo', 'Charlie']);
+});
+
+test('dropping on Working opens the assignee list and other lanes are refused', async ({ page }, info) => {
+  const state = await open(page, info);
+  await lift(page, 'a');
+  const work = await middle(card(page, 'w'));
+  await page.mouse.move(work.x, work.y, { steps: 5 });
+  await expect(lane(page, 'work')).toHaveAttribute('data-drop', 'assign');
+  await page.mouse.up();
+  await expect(page.locator('#assignee-a')).toHaveAttribute('aria-expanded', 'true');
+  expect(state.agentPuts).toEqual([]);
+  await page.keyboard.press('Escape');
+  await lift(page, 'a');
+  const review = await middle(card(page, 'r'));
+  await page.mouse.move(review.x, review.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator('.action-toast')).toContainText('A card moves to Ready to review when its work is finished.');
+  expect(await order(page)).toEqual(['Alpha', 'Bravo', 'Charlie']);
+  // Escape gives up a drag.
+  await lift(page, 'a');
+  const low = await middle(card(page, 'c'));
+  await page.mouse.move(low.x, low.bottom, { steps: 5 });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.card-ghost')).toHaveCount(0);
+  await page.mouse.up();
+  expect(state.fieldPuts).toEqual([]);
+  await expect(page.locator('.request-peek')).toHaveCount(0);
+});
+
+test('moves cards from the keyboard and keeps focus on the card', async ({ page }, info) => {
+  const state = await open(page, info);
+  const button = page.locator('[data-thread-id="a"]');
+  await button.focus();
+  await page.keyboard.press('Shift+ArrowUp');
+  await said(page, 'Already at the top');
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect.poll(() => order(page)).toEqual(['Bravo', 'Charlie', 'Alpha']);
+  await said(page, 'Moved to 3 of 3 in Todo');
+  await expect(button).toBeFocused();
+  expect(state.fieldPuts.map((put) => put.body)).toEqual([{ above: 'b', below: 'c' }, { above: 'c', below: null }]);
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(page.locator('#assignee-a')).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-thread-id="r"]').focus();
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect(page.locator('.action-toast')).toContainText('Started work cannot go back to Todo.');
+});
+
+test('sets priority and labels from the card menu, the shortcuts and the sheet', async ({ page }, info) => {
+  const state = await open(page, info);
+  await expect(card(page, 'b').getByRole('img', { name: 'High priority' })).toBeVisible();
+  await expect(card(page, 'b').locator('.label-chip:visible')).toHaveText(['Design', 'Q1']);
+  await expect(card(page, 'b').locator('.label-more:visible')).toContainText('+1');
+  await card(page, 'a').hover();
+  await card(page, 'a').getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Priority' }).click();
+  await page.getByRole('menuitemradio', { name: 'Urgent' }).click();
+  await expect(card(page, 'a').getByRole('img', { name: 'Urgent priority' })).toBeVisible();
+  await expect(page.locator('[data-thread-id="a"]')).toBeFocused();
+  await page.keyboard.press('l');
+  const field = page.getByRole('combobox', { name: 'Find or create a label' });
+  await expect(field).toBeFocused();
+  await field.fill('ops');
+  await page.keyboard.press('Enter');
+  await field.fill('Brand new');
+  await expect(page.getByRole('option', { name: 'Create “Brand new”' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(card(page, 'a').locator('.label-chip:visible')).toHaveText(['Ops', 'Brand new']);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-thread-id="a"]')).toBeFocused();
+  expect(state.fieldPuts.map((put) => put.body)).toEqual([{ priority: 'urgent' }, { labels: ['Ops'] }, { labels: ['Ops', 'Brand new'] }]);
+  await card(page, 'a').click();
+  const sheet = page.locator('.request-peek');
+  await sheet.getByRole('button', { name: 'Urgent priority' }).click();
+  await page.getByRole('menuitemradio', { name: 'No priority' }).click();
+  await expect(sheet.getByRole('button', { name: 'Set priority' })).toBeFocused();
+  await sheet.getByRole('button', { name: 'Edit labels' }).click();
+  await page.getByRole('option', { name: 'Ops' }).click();
+  await expect(sheet.locator('.label-chip')).toHaveText(['Brand new']);
+  // A refused change goes back and says so.
+  state.refuse = (write) => write === 'labels' ? { status: 403, code: 'forbidden' } : undefined;
+  await page.getByRole('option', { name: 'Brand new' }).click();
+  await expect(page.locator('.action-toast')).toContainText('The labels were not saved. Try again.');
+  await expect(sheet.locator('.label-chip')).toHaveText(['Brand new']);
+});
+
+test('sets a priority inside the modal sheet with the keyboard', async ({ page }, info) => {
+  await open(page, info, boardRows(), { width: 1000, height: 800 });
+  await card(page, 'b').click();
+  const sheet = page.locator('.request-peek');
+  await sheet.getByRole('button', { name: 'High priority' }).press('Enter');
+  await expect(page.getByRole('menuitemradio', { name: 'High' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(sheet.getByRole('button', { name: 'Medium priority' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitemradio')).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+});
+
+test('filters by priority and label, and sorts; dragging says why it is off', async ({ page }, info) => {
+  const state = await open(page, info);
+  const choose = async (field: string, name: string) => {
+    await page.getByRole('combobox', { name: field, exact: true }).or(page.locator('.board-owner', { hasText: field }).getByRole('button')).first().click();
+    await page.getByRole('option', { name, exact: true }).click();
+  };
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await choose('Priority', 'High');
+  await expect(page.locator('.request-card')).toHaveCount(1);
+  await choose('Priority', 'Any priority');
+  await choose('Label', 'Ops');
+  await expect(page.locator('.request-card .ticket-open')).toHaveText(['Charlie']);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  if (!await page.locator('#board-filters').isVisible()) await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await choose('Sort', 'Priority, highest first');
+  await expect.poll(() => order(page)).toEqual(['Bravo', 'Alpha', 'Charlie']);
+  await page.keyboard.press('Escape');
+  await lift(page, 'a');
+  await page.mouse.up();
+  await expect(page.locator('.action-toast')).toContainText('Sort by Manual to move cards.');
+  await expect(page.locator('.request-peek')).toHaveCount(0);
+  expect(state.fieldPuts).toEqual([]);
+});
+
+test('adds tickets one after another from the head of Todo', async ({ page }, info) => {
+  const state = await open(page, info, boardRows().filter((row) => row.status !== 'todo'));
+  await expect(lanes(page).first()).toHaveText('Todo');
+  await page.getByRole('button', { name: 'Add to Todo' }).click();
+  const field = page.getByRole('textbox', { name: 'Title' });
+  await expect(field).toBeFocused();
+  await page.keyboard.type('First');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Second');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => order(page)).toEqual(['Second', 'First']);
+  await expect(field).toBeFocused();
+  expect(state.created).toMatchObject([{ task: 'First', start: false }, { task: 'Second', start: false }]);
+  await page.route('**/ui/api/v1/threads', (route) => route.request().method() === 'POST' ? route.abort() : route.fallback(), { times: 1 });
+  await page.keyboard.type('Third');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Half typed');
+  const failed = page.locator('.quick-add .draft-error');
+  await expect(failed).toContainText('Third');
+  await failed.getByRole('button', { name: 'Retry' }).click();
+  await expect.poll(() => order(page)).toContain('Third');
+  await expect(field).toHaveValue('Half typed');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Add to Todo' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(field).toHaveValue('Half typed');
+});
+
+test('follows ticket events without moving a dragged card or losing typed text', async ({ page }, info) => {
+  let events!: Awaited<ReturnType<typeof mockEvents>>;
+  const state = await open(page, info, boardRows(), laptop, async () => { events = await mockEvents(page); });
+  await page.getByRole('button', { name: 'Add to Todo' }).click();
+  await page.keyboard.type('Half typed');
+  state.rows = [todoRow('d', 'Delta', { position: 60 }), ...state.rows];
+  await events.send(['d']);
+  await expect(card(page, 'd')).toBeVisible({ timeout: 3000 });
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Half typed');
+  await lift(page, 'c');
+  state.rows = [todoRow('e', 'Echo', { position: 70 }), ...state.rows];
+  const read = page.waitForResponse('**/ui/api/v1/threads?limit=50');
+  await events.send(['e']);
+  await read;
+  expect(await order(page)).toEqual(['Delta', 'Alpha', 'Bravo', 'Charlie']);
+  await expect(page.locator('.card-ghost')).toBeVisible();
+  const top = await middle(card(page, 'd'));
+  await page.mouse.move(top.x, top.top, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => order(page)).toEqual(['Echo', 'Charlie', 'Delta', 'Alpha', 'Bravo']);
+});
+
+test('an older server keeps today\'s board', async ({ page }, info) => {
+  const rows = boardRows().map((row) => ({ ...row, position: undefined, priority: undefined, labels: undefined }));
+  const state = await open(page, info, rows);
+  await expect(page.getByRole('button', { name: 'More', exact: true })).toHaveCount(0);
+  await lift(page, 'c');
+  await expect(page.locator('.card-ghost')).toHaveCount(0);
+  await page.mouse.up();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await expect(page.locator('#board-sort')).toContainText('Newest first');
+  await expect(page.locator('#board-priority-filter')).toHaveCount(0);
+  expect(state.fieldPuts).toEqual([]);
+  // Without the event stream the timed refresh still brings changes.
+  state.rows = [todoRow('d', 'Delta'), ...state.rows];
+  await expect(card(page, 'd')).toBeVisible({ timeout: 9000 });
+});
+
+test.describe('phone', () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test('a long press opens the card menu with every move', async ({ page }, info) => {
+    const state = await open(page, info, boardRows(), phone);
+    const at = await middle(card(page, 'c'));
+    const client = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchEnd' | 'touchMove', y = at.y) => client.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: at.x, y }] });
+    // A scroll that starts on a card is not a long press.
+    await touch('touchStart');
+    await touch('touchMove', at.y - 30);
+    await page.waitForTimeout(600);
+    await touch('touchEnd');
+    await expect(page.locator('.card-sheet')).toHaveCount(0);
+    const again = await middle(card(page, 'c'));
+    at.y = again.y;
+    await touch('touchStart');
+    const sheet = page.locator('.card-sheet');
+    await expect(sheet).toBeVisible();
+    await touch('touchEnd');
+    await expect(page.locator('.request-peek')).toHaveCount(0);
+    for (const item of await sheet.getByRole('menuitem').all()) expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await expect(sheet.getByRole('menuitem')).toHaveText(['Priority', 'Labels', 'Move to Working', 'Move to top', 'Move up']);
+    await sheet.getByRole('menuitem', { name: 'Move to top' }).tap();
+    await expect.poll(() => order(page)).toEqual(['Charlie', 'Alpha', 'Bravo']);
+    expect(state.fieldPuts).toHaveLength(1);
+  });
+});
+
+// Every card's details keep to one line; what is left out is in the card's tooltip.
+const crowded = (): Row[] => [
+  ...boardRows(),
+  todoRow('due', 'Write release notes', { position: 45, due_date: '2026-12-01', priority: 'urgent', labels: ['Documentation', 'Release train'], project: 'marketing-site' }),
+  todoRow('q', 'Queued work', { position: 5, status: 'in_progress', queued: true, assigned_agent: 'codex', project: 'marketing-site', due_date: '2027-01-14' }),
+  todoRow('done', 'Finished and checked', { position: 4, status: 'done', check: 'passed', check_count: 3, completed_at: '2026-12-20T09:00:00Z', project: 'marketing-site', labels: ['Documentation', 'Ops'], due_date: '2027-01-14' }),
+  todoRow('ask', 'Which plan should the page name?', { position: 3, status: 'needs_answer', assigned_agent: 'codex', project: 'marketing-site', due_date: '2027-01-14' }),
+];
+for (const [name, size, sheet] of [['1440', laptop, false], ['1440 with the sheet', laptop, true], ['1000', { width: 1000, height: 800 }, false], ['1200 with the sheet', { width: 1200, height: 800 }, true], ['390', phone, false]] as const) {
+  test(`details stay on one line at ${name}`, async ({ page }, info) => {
+    await open(page, info, crowded(), size);
+    if (sheet) {
+      await card(page, 'a').click();
+      await expect(page.locator('.request-peek')).toBeVisible();
+    }
+    const problems = await page.locator('.request-card').evaluateAll((cards) => cards.flatMap((article) => {
+      const row = article.querySelector<HTMLElement>('.ticket-label')!;
+      const box = row.getBoundingClientRect();
+      const wrong: string[] = [];
+      if (box.height > (innerWidth < 941 ? 46 : 34)) wrong.push(`tall ${box.height}`);
+      if (article.querySelector<HTMLElement>('.ticket-open')!.offsetWidth < 100) wrong.push('title squeezed');
+      for (const item of [...row.children, ...row.querySelectorAll('.ticket-check')]) {
+        const inner = item.getBoundingClientRect();
+        if (inner.width && (inner.right > box.right + 1 || Math.abs(inner.top + inner.height / 2 - box.top - box.height / 2) > 2)) wrong.push(`${item.className} out of line`);
+      }
+      const project = row.querySelector<HTMLElement>('.ticket-project > span');
+      if (project?.offsetWidth && project.scrollWidth > project.clientWidth + 1) wrong.push('project cut');
+      const title = article.querySelector<HTMLElement>('.ticket-open')!.title;
+      if (row.querySelector('.ticket-project') && !project?.offsetWidth && !title.includes('Project: ')) wrong.push('project not in tooltip');
+      if (!row.querySelector<HTMLElement>('.ticket-when')!.offsetWidth && !title.includes('Updated ')) wrong.push('time not in tooltip');
+      return wrong.map((words) => `${article.querySelector('.ticket-open')!.textContent}: ${words} [${row.dataset.drop}]`);
+    }));
+    expect(problems).toEqual([]);
+  });
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`has no accessibility violations in ${scheme}`, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+    await open(page, info, crowded());
+    const clean = async () => expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations.map((violation) => `${violation.id}: ${violation.nodes[0].html}`)).toEqual([]);
+    await page.getByRole('button', { name: 'Add to Todo' }).click();
+    await clean();
+    await page.keyboard.press('Escape');
+    await page.locator('[data-thread-id="a"]').focus();
+    await page.keyboard.press('p');
+    await clean();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('l');
+    await clean();
+    await page.keyboard.press('Escape');
+    await card(page, 'b').click();
+    await expect(page.locator('.request-peek')).toBeVisible();
+    await clean();
+  });
+}
+
+test('kanban screenshots', async ({ page }, info) => {
+  test.skip(!process.env.E2E_TOUR, 'Screenshots only, on request.');
+  test.setTimeout(180_000);
+  await open(page, info, crowded());
+  const { mkdirSync } = await import('node:fs');
+  const folder = process.env.E2E_TOUR!;
+  mkdirSync(folder, { recursive: true });
+  for (const scheme of ['light', 'dark'] as const) for (const width of [1440, 1000, 390]) {
+    const shot = (name: string) => page.screenshot({ path: `${folder}/${name}-${width}-${scheme}.png` });
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.mouse.move(0, 0);
+    await shot('board');
+    if (width !== 390) {
+      await lift(page, 'c');
+      const top = await middle(card(page, 'due'));
+      await page.mouse.move(top.x + 20, top.top, { steps: 5 });
+      await shot('drag');
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+    }
+    for (const view of ['p', 'l']) {
+      await page.locator('[data-thread-id="b"]').focus();
+      await page.keyboard.press(view);
+      await shot(view === 'p' ? 'priority' : 'labels');
+      await page.keyboard.press('Escape');
+    }
+    await page.getByRole('button', { name: 'Add to Todo' }).click();
+    await shot('quick-add');
+    await page.keyboard.press('Escape');
+    await page.locator('[data-thread-id="b"]').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.request-peek')).toBeVisible();
+    await shot('sheet');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.request-peek')).toHaveCount(0);
+  }
+});
