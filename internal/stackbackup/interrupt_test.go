@@ -485,8 +485,13 @@ func TestADamagedRecordIsNeverActedOn(t *testing.T) {
 			j["staging"] = filepath.Dir(j["staging"].(string))
 			return encode(j)
 		},
-		"other data":     func(j map[string]any) []byte { j["runtime_dir"] = "/home"; return encode(j) },
-		"other aside":    func(j map[string]any) []byte { j["aside"] = "/home"; return encode(j) },
+		"other data":  func(j map[string]any) []byte { j["runtime_dir"] = "/home"; return encode(j) },
+		"other aside": func(j map[string]any) []byte { j["aside"] = "/home"; return encode(j) },
+		"other time": func(j map[string]any) []byte {
+			j["aside"] = j["runtime_dir"].(string) + ".before-restore-../x"
+			return encode(j)
+		},
+		"no volume":      func(j map[string]any) []byte { delete(j, "database_volume"); return encode(j) },
 		"other database": func(j map[string]any) []byte { j["restored_database"] = `x"; DROP DATABASE "factory`; return encode(j) },
 	} {
 		for step, want := range map[string]string{"journal": "delete the record and run make up", "data aside": "If the record of a restore is damaged"} {
@@ -528,4 +533,42 @@ func TestADamagedRecordIsNeverActedOn(t *testing.T) {
 func encode(j map[string]any) []byte {
 	data, _ := json.Marshal(j)
 	return data
+}
+
+// The guide for a damaged record relies on this: while .env is away, the
+// restored database keeps its own name exactly until it is the live one, and
+// the unpacked files are in staging exactly until they are the data in place.
+func TestWhatIsLeftTellsHowFarARestoreGot(t *testing.T) {
+	file, _, _ := backUp(t)
+	for step, want := range map[string]struct{ staged, live bool }{
+		"settings aside": {true, false}, "data aside": {true, false}, "data in": {false, false}, "database in": {false, true}, "certificates in": {false, true},
+	} {
+		for name, lost := range map[string]string{"all": "", "no data folder": ".local/factory-runtime"} {
+			t.Run(step+" "+name, func(t *testing.T) {
+				x := newTarget(t, true)
+				if lost != "" {
+					if err := os.RemoveAll(filepath.Join(x.dir, lost)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if !(killedRestore{Dir: x.dir, State: x.state, File: file, Replace: true, KillStep: step}).run(t) {
+					t.Fatal("the restore was not killed")
+				}
+				if err := x.docker.load(x.state); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(filepath.Join(x.dir, envFile)); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf(".env: %v", err)
+				}
+				staged, _ := filepath.Glob(filepath.Join(x.dir, ".local/.factory-restore-*.partial/runtime"))
+				waiting := false
+				for name := range x.docker.databases {
+					waiting = waiting || strings.HasPrefix(name, "factory_restore_")
+				}
+				if (len(staged) == 1) != want.staged || waiting == want.live || (x.docker.databases["factory"] == fakeDump) != want.live {
+					t.Fatalf("staged %v, databases %v", staged, x.docker.databases)
+				}
+			})
+		}
+	}
 }

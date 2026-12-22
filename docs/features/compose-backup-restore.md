@@ -91,8 +91,13 @@ docker compose --env-file $OLD.env exec postgres psql -U factory -d postgres -lq
 docker compose --env-file $OLD.env down
 ```
 
-- **If the list has a database named `factory_before_restore_<time>`,** the restored database is in use. Finish the restore: `cp .local/.factory-restore-*.partial/env .env`.
-- **If it does not,** the earlier database is in use. Go back: if the folder `$OLD` exists, move `.local/factory-runtime` out of the way and then run `mv $OLD .local/factory-runtime`. In both cases, run `cp $OLD.env .env`.
+Look in the list for `factory_restore_<time>`, with the same time as in `$OLD`:
+
+- **If it is not there,** the restored database is already in use. Finish the restore: run `cp .local/.factory-restore-*.partial/env .env`.
+- **If it is there,** the earlier database is still in use. Go back, in this order:
+  1. If there is no `runtime` folder in `.local/.factory-restore-*.partial`, then `.local/factory-runtime` holds the restored files. Move it out of the way.
+  2. If the folder `$OLD` exists, run `mv $OLD .local/factory-runtime`.
+  3. Run `cp $OLD.env .env`.
 
 Then run `chmod 600 .env`, delete `.factory-restore.json` and run `make up`. After a finished restore, your browser may ask you to trust Factory again.
 
