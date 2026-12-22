@@ -23,6 +23,7 @@ import { GitHubSettings, useIntakeStore } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
 import { EmptyRequests, FirstRunCard } from './first-run-card';
+import { TeamWork } from './team-work';
 import { factoryPromise } from './promise';
 import { FirstRequestOffer, practiceProject } from './first-request';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
@@ -1222,7 +1223,10 @@ function App() {
       onRefresh={refreshBoard}
       key={session.csrf}
       threads={boardThreads}
-      emptyState={initialLoad ? <LoadingRows /> : !boardError && !firstRun && <EmptyRequests onNewRequest={openNewRequest} />}
+      emptyState={initialLoad ? <LoadingRows /> : !boardError && !firstRun && <>
+        <EmptyRequests onNewRequest={openNewRequest} />
+        {boardScope === 'mine' && session.role === 'submitter' && <TeamWork />}
+      </>}
       people={people}
       morePages={boardScope === 'project' ? projectHasMore : threadPagination.page.has_more}
       scope={boardScope}
