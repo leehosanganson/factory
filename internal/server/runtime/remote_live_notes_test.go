@@ -25,6 +25,8 @@ type liveFake struct {
 	acks      []string
 	closes    int
 	ackStatus int
+	// ackFailures refuses that many acknowledgements, then accepts them.
+	ackFailures int
 	// ackDelay slows every acknowledgement, as a slow Controller would.
 	ackDelay time.Duration
 	// closeFailures refuses that many closes before accepting one.
@@ -59,6 +61,10 @@ func (f *liveFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.acks = append(f.acks, fmt.Sprintf("%d:%t", body.Batch, body.Delivered))
 		status := f.ackStatus
+		if f.ackFailures > 0 {
+			f.ackFailures--
+			status = http.StatusInternalServerError
+		}
 		f.mu.Unlock()
 		if status != 0 {
 			w.WriteHeader(status)
@@ -129,9 +135,9 @@ func liveTestLive(t *testing.T, f *liveFake) *liveNotes {
 
 func withFastLiveNotes(t *testing.T) {
 	t.Helper()
-	poll, grace := liveNotePollInterval, liveNoteStopGrace
-	liveNotePollInterval = time.Millisecond
-	t.Cleanup(func() { liveNotePollInterval, liveNoteStopGrace = poll, grace })
+	poll, grace, retry := liveNotePollInterval, liveNoteStopGrace, liveRetryDelay
+	liveNotePollInterval, liveRetryDelay = time.Millisecond, time.Millisecond
+	t.Cleanup(func() { liveNotePollInterval, liveNoteStopGrace, liveRetryDelay = poll, grace, retry })
 }
 
 var noteTime = time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
@@ -316,8 +322,8 @@ func TestLiveTurnsKeepsTheTurnWhenAnAckIsLost(t *testing.T) {
 	if err != nil || reply.Text != "done" {
 		t.Fatalf("reply=%+v err=%v, want the agent's turn to finish despite the lost ack", reply, err)
 	}
-	if acks, _ := f.recorded(); strings.Join(acks, ",") != "1:true" {
-		t.Fatalf("acks=%v, want one acknowledgement attempt and no resend", acks)
+	if acks, _ := f.recorded(); strings.Join(acks, ",") != strings.Join([]string{"1:true", "1:true", "1:true"}, ",") {
+		t.Fatalf("acks=%v, want every try of the one acknowledgement and no interruption", acks)
 	}
 }
 
@@ -460,5 +466,109 @@ func TestLiveTurnsInterruptionLimitEndsInOneFinalTurn(t *testing.T) {
 	}
 	if acks, _ := f.recorded(); len(acks) != restjobs.MaxLiveSteerBatches {
 		t.Fatalf("acks=%v, want one acknowledgement per interruption", acks)
+	}
+}
+
+// A lost acknowledgement must not deliver the batch twice. The Controller still holds the batch as
+// sending, so a later take returns it again: the Worker acknowledges it again and does not interrupt.
+func TestLiveTurnsLostAckDoesNotInterruptTheAgentWithTheSameBatchTwice(t *testing.T) {
+	withFastLiveNotes(t)
+	f := newLiveFake()
+	f.ackFailures = liveAckAttempts
+	live := liveTestLive(t, f)
+	batch := restjobs.LiveNoteBatch{Batch: 1, Notes: []restjobs.PromptComment{{Author: "alice", Role: "owner", At: noteTime, Body: "once only"}}}
+	f.queue <- batch
+	f.queue <- batch
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		if n == 0 {
+			<-ctx.Done()
+			return harness.Reply{}, context.Cause(ctx)
+		}
+		started(task)
+		// Wait until the Controller has served the duplicate take, while this turn runs.
+		for served := 0; served < 3; served++ {
+			<-f.taken
+		}
+		return harness.Reply{Text: "second"}, nil
+	}}
+	reply, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task"}, live)
+	if err != nil || reply.Text != "second" {
+		t.Fatalf("reply=%+v err=%v", reply, err)
+	}
+	if n := len(runner.turns()); n != 2 {
+		t.Fatalf("agent turns=%d, want the duplicate batch to leave the agent alone", n)
+	}
+	acks, _ := f.recorded()
+	for _, ack := range acks {
+		if ack != "1:true" {
+			t.Fatalf("acks=%v, want only acknowledgements of the delivered batch", acks)
+		}
+	}
+	if len(acks) < 2 {
+		t.Fatalf("acks=%v, want the lost acknowledgement sent again after the duplicate take", acks)
+	}
+}
+
+// The final take at the end of a turn returns a batch the agent already has: it is only acknowledged.
+func TestLiveFinishAcknowledgesADeliveredBatchWithoutAnotherTurn(t *testing.T) {
+	withFastLiveNotes(t)
+	f := newLiveFake()
+	f.ackFailures = liveAckAttempts
+	live := liveTestLive(t, f)
+	batch := restjobs.LiveNoteBatch{Batch: 1, Notes: []restjobs.PromptComment{{Author: "alice", Role: "owner", At: noteTime, Body: "already here"}}}
+	f.queue <- batch
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		if n == 0 {
+			<-ctx.Done()
+			return harness.Reply{}, context.Cause(ctx)
+		}
+		started(task)
+		// Queue the same batch again: the Controller still holds it as sending.
+		f.queue <- batch
+		return harness.Reply{Text: "second"}, nil
+	}}
+	reply, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task"}, live)
+	if err != nil || reply.Text != "second" {
+		t.Fatalf("reply=%+v err=%v", reply, err)
+	}
+	if n := len(runner.turns()); n != 2 {
+		t.Fatalf("agent turns=%d, want no third turn for a batch the agent has", n)
+	}
+	if acks, _ := f.recorded(); acks[len(acks)-1] != "1:true" {
+		t.Fatalf("acks=%v, want the batch acknowledged after the turn", acks)
+	}
+}
+
+// A fallback run after the session is gone carries every note the attempt delivered, not only the newest batch.
+func TestLiveTurnsFallbackCarriesEveryNoteOfTheAttempt(t *testing.T) {
+	withFastLiveNotes(t)
+	f := newLiveFake()
+	live := liveTestLive(t, f)
+	f.queue <- restjobs.LiveNoteBatch{Batch: 1, Notes: []restjobs.PromptComment{{Author: "alice", Role: "owner", At: noteTime, Body: "first note"}}}
+	f.queue <- restjobs.LiveNoteBatch{Batch: 2, Notes: []restjobs.PromptComment{{Author: "bob", Role: "teammate", At: noteTime, Body: "second note"}}}
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		switch n {
+		case 0, 1:
+			started(task)
+			<-ctx.Done()
+			return harness.Reply{}, context.Cause(ctx)
+		case 2:
+			return harness.Reply{}, harness.ErrSessionUnavailable
+		}
+		started(task)
+		return harness.Reply{Text: "fresh"}, nil
+	}}
+	reply, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task"}, live)
+	if err != nil || reply.Text != "fresh" {
+		t.Fatalf("reply=%+v err=%v", reply, err)
+	}
+	last := runner.turns()[3]
+	for _, want := range []string{"original task\n\n", "first note", "second note"} {
+		if !strings.Contains(last.Prompt, want) {
+			t.Fatalf("fallback prompt = %q, want %q", last.Prompt, want)
+		}
+	}
+	if strings.Index(last.Prompt, "first note") > strings.Index(last.Prompt, "second note") {
+		t.Fatalf("fallback prompt = %q, want the notes in order", last.Prompt)
 	}
 }
