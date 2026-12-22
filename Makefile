@@ -62,9 +62,10 @@ e2e-spec:
 COMPOSE ?= docker compose
 
 # Source builds must use the local image defaults, even with image names in the shell or .env.
-up watch container-build e2e-up e2e-run compose-check: override export FACTORY_CONTROLLER_IMAGE :=
-up watch container-build e2e-up e2e-run compose-check: override export FACTORY_WORKER_IMAGE :=
-up watch container-build e2e-up e2e-run compose-check: override export FACTORY_UI_IMAGE :=
+override FACTORY_CONTROLLER_IMAGE :=
+override FACTORY_WORKER_IMAGE :=
+override FACTORY_UI_IMAGE :=
+export FACTORY_CONTROLLER_IMAGE FACTORY_WORKER_IMAGE FACTORY_UI_IMAGE
 PI_DIR ?=
 PI_SOURCE := $(if $(PI_DIR),$(shell cd "$(patsubst ~%,$(HOME)%,$(PI_DIR))" 2>/dev/null && pwd))
 HARNESS ?= claude
