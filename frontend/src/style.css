@@ -387,6 +387,7 @@ button.secondary:disabled { box-shadow: none; }
 .workbench .all-clear { display: inline-flex; align-items: center; justify-self: start; margin: 0; padding: var(--space-1) var(--space-3); border-radius: 999px; background: var(--ok-tint); color: var(--ok); font-size: .875rem; font-weight: 500; }
 /* Like the Needs you jump: in light mode the stronger amber fill and an amber edge; dark mode keeps its soft fill. */
 .workbench .hidden-needs-you { padding-block: 0; padding-right: 0; background: var(--warn-tint); box-shadow: inset 0 0 0 1px light-dark(var(--waiting-line), transparent); color: var(--warn); }
+.workbench .agent-waiting { background: var(--warn-tint); color: var(--warn); }
 .workbench .hidden-needs-you button { min-height: 44px; margin-left: var(--space-1); padding: 0 var(--space-3); border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-size: .875rem; }
 .workbench .hidden-needs-you button:hover { background: var(--hover); }
 .workbench .ticket-rows { min-width: 0; border-top: 1px solid var(--line); }
@@ -1143,7 +1144,7 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .notebook-page select { min-height: 44px; }
 .page-textarea { min-height: 360px; font-family: var(--font-ui); font-size: 16px; line-height: 1.6; }
 .page-format { display: flex; flex-wrap: wrap; gap: 8px; }
-.page-format .page-format-button { min-height: 44px; padding: 8px 12px; }
+.page-format .icon-action { width: 44px; min-width: 44px; max-width: none; min-height: 44px; }
 .page-editor-panes { display: grid; gap: var(--space-4); min-width: 0; }
 .page-editor-panes > .page-preview { min-width: 0; overflow-wrap: anywhere; }
 @media screen {
@@ -1459,6 +1460,26 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .markdown-editor .cm-md-em { font-style: italic; }
 .markdown-editor .cm-md-strike { text-decoration: line-through; }
 .markdown-editor .cm-md-link { color: var(--accent); text-decoration: underline; text-underline-offset: .2em; }
+/* The grip beside the block under the mouse, the outline that fades a dragged block, and the line where it will go. A phone has no hover: there the
+   Formatting toolbar moves a block. */
+.block-grip { position: absolute; left: -18px; z-index: 2; display: none; width: 22px; height: 26px; cursor: grab; touch-action: none; }
+.block-grip::before { content: ''; position: absolute; inset: 5px 6px; background: radial-gradient(circle, var(--muted) 1.5px, transparent 2px) 0 0 / 5px 5.4px; }
+.block-grip:hover::before { background-image: radial-gradient(circle, var(--accent) 1.5px, transparent 2px); }
+.block-drop { position: absolute; left: -3px; right: var(--space-2); z-index: 2; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+/* The round end sits in the margin with the grips, so the line does not read as a heading's underline or a divider. */
+.block-drop::before { content: ''; position: absolute; top: -4px; left: -9px; box-sizing: border-box; width: 10px; height: 10px; border: 2px solid var(--accent); border-radius: 50%; background: var(--paper); }
+/* The held block's own words ride on the line. */
+.block-drop::after { content: attr(data-words); position: absolute; right: 0; top: 50%; transform: translateY(-50%); box-sizing: border-box; max-width: 45%; padding: 1px var(--space-2); overflow: hidden; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel); color: var(--ink); font-size: .875rem; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.block-veil { position: absolute; left: 0; right: 0; z-index: 1; border: 1px dashed var(--control-line); border-radius: var(--radius); background: color-mix(in srgb, var(--paper) 55%, transparent); pointer-events: none; }
+.block-grip[hidden], .block-drop[hidden], .block-veil[hidden] { display: none; }
+.is-moving-block .block-grip { cursor: grabbing; }
+@media (hover: hover) and (width >= 941px) {
+  .block-grip:not([hidden]) { display: block; }
+  .page-format :is(.page-move-up, .page-move-down) { display: none; }
+}
+/* A click opens a link off the cursor line. A link to a page the notebook does not have is dashed and red. */
+.markdown-editor .cm-md-open-link.is-idle { cursor: pointer; }
+.markdown-editor .cm-md-open-link.is-missing-page .cm-md-link, .markdown a.is-missing-page { color: var(--bad); text-decoration: underline dashed; }
 .markdown-editor .cm-md-mark { color: var(--muted); text-decoration: none; }
 .markdown-editor .cm-md-mono { font-family: var(--font-mono); font-size: 14px; }
 .markdown-editor .cm-md-h1, .markdown-editor .cm-md-h2, .markdown-editor .cm-md-h3, .markdown-editor .cm-md-h4, .markdown-editor .cm-md-h5, .markdown-editor .cm-md-h6 { font-weight: 600; line-height: 1.4; padding-top: var(--space-2); padding-bottom: 2px; }
@@ -1469,6 +1490,9 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .markdown-editor .cm-md-fence { background: var(--sunk); font-family: var(--font-mono); font-size: 14px; line-height: 1.6; }
 /* One gap between blocks: a blank line, and a fence line whose marks are hidden, shrink instead of taking a full line. */
 .markdown-editor .cm-md-gap { height: .75em; overflow: hidden; }
+/* A divider is a thin line off the cursor line. */
+.markdown-editor .cm-md-rule { background: linear-gradient(var(--line-strong), var(--line-strong)) center / calc(100% - 2 * var(--space-2)) 1px no-repeat; }
+.markdown hr { width: 100%; height: 1px; margin: var(--space-2) 0; border: 0; background: var(--line-strong); }
 .markdown-editor .cm-md-fence-edge { height: var(--space-2); overflow: hidden; }
 .markdown-editor .cm-md-code { padding: 1px 4px; border-radius: var(--radius); background: var(--sunk); }
 .markdown-editor .cm-md-list-mark, .markdown-editor .cm-md-task-mark { color: var(--muted); }
@@ -1504,11 +1528,20 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .markdown-editor .cm-editor.cm-focused > .cm-scroller > .cm-cursorLayer .cm-cursor { display: block; }
 .markdown-editor .cm-selectionBackground { background: var(--hover); }
 .markdown-editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: var(--focus-soft); }
-.writing-page .page-format { position: sticky; bottom: calc(var(--space-2) + env(safe-area-inset-bottom)); display: flex; flex-wrap: nowrap; overflow: auto; padding: var(--space-1); background: var(--panel); border-radius: var(--radius-lg); box-shadow: var(--shadow); z-index: 3; }
+.writing-page .page-format { position: sticky; bottom: calc(var(--space-2) + env(safe-area-inset-bottom)); display: flex; flex-wrap: nowrap; gap: var(--space-1); padding: var(--space-1); background: var(--panel); border-radius: var(--radius-lg); box-shadow: var(--shadow); z-index: 3; }
 .page-format button { flex: none; white-space: nowrap; }
-.page-format button:last-child:not(.secondary) { order: -1; }
-.page-format button.secondary { border: 0; background: transparent; }
-.page-format .page-format-button:hover { background: var(--hover); }
+.page-format-hand { order: -1; }
+.page-format-hand > svg { display: none; }
+/* A phone shows every tool at once in two rows, with Move up over Move down in the last column. */
+@media (max-width: 640px) {
+  .writing-page .page-format { display: grid; grid-template-columns: repeat(5, minmax(44px, 1fr)); }
+  .page-format .icon-action { width: 100%; }
+  .page-format .page-move-up { grid-area: 1 / 5; }
+  .page-format .page-move-down { grid-area: 2 / 5; }
+  .page-format .page-format-hand { grid-area: 2 / 4; min-height: 44px; padding: 0; }
+  .page-format-hand > span { display: none; }
+  .page-format .page-format-hand > svg[aria-hidden] { display: inline; margin: 0; }
+}
 .page-tools .download-options, .review-actions .download-options { right: 0; left: auto; transform: none; max-height: 65dvh; overflow-y: auto; }
 .download-options :is(a, button) { display: flex; align-items: center; color: var(--ink); padding: var(--space-2) var(--space-3); min-height: 44px; text-decoration: none; font-size: .875rem; font-weight: 500; }
 .download-options a:hover { background: var(--hover); }
@@ -1588,6 +1621,19 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .live-agents li[data-status="failed"] .live-agent-activity { color: var(--bad); }
 .live-agent-tools { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
 .live-agents .live-agent-dismiss, .live-suggest-bar .live-agent-dismiss { width: 30px; min-height: 30px; justify-content: center; padding: 0; }
+/* The menu at the cursor for "/" and "[[": what to insert, or which page to link to. */
+.editor-menu { position: absolute; z-index: 20; box-sizing: border-box; width: max-content; min-width: 200px; max-width: min(320px, 100%); padding: var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow); font-size: .875rem; }
+/* The list always rests on whole rows, and the chevron under them points to where there are more. */
+.editor-menu ul { position: relative; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; list-style: none; }
+.editor-menu-more { display: grid; place-items: center; height: 20px; color: var(--muted); }
+.editor-menu-more[data-end] > svg { transform: rotate(180deg); }
+.editor-menu li { scroll-snap-align: start; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 32px; padding: 0 var(--space-2); border-radius: var(--radius); cursor: pointer; }
+.editor-menu li > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor-menu li > .muted { flex: none; }
+.editor-menu li[aria-selected="true"] { background: var(--accent-tint); color: var(--ink); }
+@media (width < 941px) {
+  .editor-menu li { min-height: 44px; }
+}
 /* An instruction for an agent: a slim field under the selected text, like a note in the margin, with room made for it
    in the text's flow; and the same field as a reply note on finished work. */
 .live-instruct { position: absolute; z-index: 6; width: min(440px, 100%); font-size: .875rem; }
