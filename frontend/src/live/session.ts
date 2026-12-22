@@ -8,6 +8,7 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, typ
 import type { ChangeSetJSON, Cursor, Delegation, DelegationRequest, LiveEvent, Participant, Snapshot, Step, Suggestion, SuggestionDecisionResponse, Target, User, WriteState } from './contract';
 import { cancelDelegation, delegationsPath, getDelegation, LiveError, openLive, openStream, postDecision, postDelegation, postPresence, postSteps, retryDelay, type LiveStream } from './transport';
 import { sectionAt } from './sections';
+import { pageMarks, type PageMarks } from '../editor/marks';
 import { fitCaretNames, mapRange, suggestionLabel, suggestionSpot, touchesInside, trackedDecorations, whoClass, type ShownCursor, type ShownSuggestion, type SuggestionSpot } from './tracked';
 
 // liveRemote marks an editor change that came from the session, so the editor never sends it back.
@@ -387,7 +388,7 @@ export class LiveSession {
         },
       };
       return plugin;
-    }, { decorations: (plugin) => plugin.decorations }), instructGapHeight, instructGap];
+    }, { decorations: (plugin) => plugin.decorations }), pageMarks.of(() => this.placesToKeep(offset)), instructGapHeight, instructGap];
   }
 
   // held is true while changes wait for the person or for the connection, when the page marks the waiting text.
@@ -446,6 +447,15 @@ export class LiveSession {
       shown.push({ name: participant.user.name, colorClass: whoClass(participant.color, participant.user.id), moves: this.moves.get(participant.client_id) ?? 0, anchor: Math.min(length, Math.max(0, anchor)), head });
     }
     return shown;
+  }
+
+  // placesToKeep are the open suggestions and the other people's cursors, for an edit that moves text around them.
+  private placesToKeep(offset: number): PageMarks {
+    const length = this.binding?.view.state.doc.length ?? 0;
+    return {
+      ranges: this.shownSuggestions(offset, length).filter((shown) => !shown.outdated).map(({ suggestion, from, to }) => ({ id: suggestion.id, from, to })),
+      places: this.shownCursors(offset, length).flatMap(({ anchor, head }) => [anchor, head]),
+    };
   }
 
   // activateAtCaret offers the suggestion under the caret, or none when the caret left them.
@@ -1047,8 +1057,11 @@ export class LiveSession {
   // replaceEditor has the page make the editor again. Only an editor made during the call takes the old one's caret.
   private replaceEditor(binding: Binding, caret: Caret) {
     this.caret = caret;
-    binding.onTitleChange(this.text());
-    this.caret = null;
+    try {
+      binding.onTitleChange(this.text());
+    } finally {
+      this.caret = null;
+    }
   }
 
   private connect() {

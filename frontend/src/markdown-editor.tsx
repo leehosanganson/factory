@@ -5,6 +5,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { Language, defineLanguageFacet, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { parser as markdownParser, Strikethrough, TaskList } from '@lezer/markdown';
 import { tagHighlighter, tags } from '@lezer/highlight';
+import { activeLines } from './editor/syntax';
 
 // The page stays plain Markdown. Tables and other syntax are parsed as plain text, so they are not styled.
 const markdownLanguage = new Language(defineLanguageFacet(), markdownParser.configure([Strikethrough, TaskList]), [], 'markdown');
@@ -30,18 +31,6 @@ const headingLines: Record<string, string> = {
   ATXHeading4: 'cm-md-h4', ATXHeading5: 'cm-md-h5', ATXHeading6: 'cm-md-h6',
 };
 const hide = Decoration.replace({});
-
-// activeLines are the lines holding the cursor or the selection while the editor has focus. Their marks stay visible.
-function activeLines(view: EditorView) {
-  const lines = new Set<number>();
-  if (!view.hasFocus) return lines;
-  for (const range of view.state.selection.ranges) {
-    const first = view.state.doc.lineAt(range.from).number;
-    const last = view.state.doc.lineAt(range.to).number;
-    for (let line = first; line <= last; line++) lines.add(line);
-  }
-  return lines;
-}
 
 // ListBullet shows a list item's mark off the cursor line: a bullet for "-", "*" and "+", the number for a numbered list.
 class ListBullet extends WidgetType {
@@ -152,6 +141,9 @@ function preview(view: EditorView): DecorationSet {
               : new ListBullet(/^[-*+]$/.test(mark) ? '\u2022' : mark);
             ranges.push(Decoration.replace({ widget }).range(prefix.from, prefix.to));
           }
+        } else if (name === 'HorizontalRule' && !isActive(node.from)) {
+          lineClass(node.from, node.from, 'cm-md-rule');
+          ranges.push(hide.range(node.from, node.to));
         } else if (name === 'TaskMarker') {
           ranges.push(Decoration.mark({ class: 'cm-md-task-mark' }).range(node.from, node.to));
           const text = afterSpace(node.to);
@@ -220,6 +212,8 @@ export type MarkdownEditorProps = {
   // in the editor themselves, so the editor never takes value: value follows the editor a moment late, and applying it
   // would undo letters typed, or received from someone else, since it was read.
   live?: () => EditorStart;
+  // extensions are added when the editor is made. Later changes are not applied.
+  extensions?: Extension;
 };
 
 // EditorStart is what a live page's editor starts from. An editor that replaces another has its selection, and focus
@@ -228,7 +222,7 @@ export type EditorStart = { text: string; extensions: Extension; selection?: { a
 
 // MarkdownEditor edits Markdown as plain text with live styling. External value changes are applied as the smallest
 // edit, so the cursor stays where it was.
-export function MarkdownEditor({ value, onChange, readOnly = false, label, id, describedBy, autoFocus, onKeyDown, onSelectionChange, onView, live }: MarkdownEditorProps) {
+export function MarkdownEditor({ value, onChange, readOnly = false, label, id, describedBy, autoFocus, onKeyDown, onSelectionChange, onView, live, extensions = [] }: MarkdownEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const callbacks = useRef({ onChange, onKeyDown, onSelectionChange });
@@ -269,6 +263,7 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
           // The sticky page tools above and the formatting bar below stay clear of the cursor line.
           EditorView.scrollMargins.of(() => ({ top: 72, bottom: 96 })),
           settings.current.of(attributes(readOnly)),
+          extensions,
           start?.extensions ?? [],
           EditorView.updateListener.of((update) => {
             if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(external))) {

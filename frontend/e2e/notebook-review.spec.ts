@@ -225,6 +225,22 @@ async function openThread(page: Page, token: string, mock: Mock, job: object = n
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
+test('a page link in a result opens that page of the notebook', async ({ page }) => {
+  const mock = keepableMock();
+  mock.pages[1].regions[0].after = 'The kitchen costs are in [the budget](budget.md).';
+  const budget = { file: 'budget.md', title: 'Budget', hash: 'a'.repeat(64), size: 9, updated_at: created };
+  await openResult(page, mock);
+  await page.route('**/ui/api/v1/folder/notebooks/house-plan/pages**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/pages')) return route.fulfill({ json: { pages: [budget], truncated: false, skipped: [] } });
+    if (path.endsWith('/pages/budget.md')) return route.fulfill({ json: { page: budget, content: '# Budget\n' } });
+    return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'This page is not in this notebook.' } } });
+  });
+  await page.getByRole('list', { name: 'Changed pages', exact: true }).getByRole('link', { name: 'the budget' }).click();
+  await expect(page).toHaveURL(/#notebook\/house-plan\/budget\.md$/);
+  await expect(page.getByRole('heading', { name: 'Budget', exact: true, level: 1 })).toBeVisible();
+});
+
 test('the review shows new, changed and removed pages as readable Before and After text, with a page it cannot keep', async ({ page }) => {
   const mock = freshMock();
   await openResult(page, mock);

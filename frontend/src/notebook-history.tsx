@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { IconLink } from './icons';
 import { Markdown } from './markdown';
+import { LoadedPageLinks } from './page-links';
 import { useAnnounce } from './announcer';
 import { Page } from './page';
 import { messageOf, notebookCall, NotebookError, type PageRead, type VersionList, type VersionRead } from './notebook-api';
@@ -146,7 +147,7 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
       )}
       <article className="page-body old-version-text" aria-label="Old version text">
         <PageBoundary>
-          <Markdown source={old.content} shift={1} skipTitle={page.page.title} />
+          <LoadedPageLinks name={name} text={old.content}><Markdown source={old.content} shift={1} skipTitle={page.page.title} /></LoadedPageLinks>
         </PageBoundary>
       </article>
     </section>
