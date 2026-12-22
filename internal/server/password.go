@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"strings"
 )
 
 const PasswordIterations = 600000
@@ -219,6 +220,25 @@ func validatePasswordJSON(data []byte, extended bool) error {
 		return errors.New("trailing JSON")
 	}
 	return nil
+}
+
+// Credential fingerprints the account's password and principal. It is empty for an unknown account.
+func (a *PasswordAccounts) Credential(username string) string {
+	if a == nil {
+		return ""
+	}
+	record, found := a.accounts[username]
+	if !found {
+		return ""
+	}
+	principal := a.principals[record.PrincipalID]
+	sum := sha256.Sum256([]byte(strings.Join([]string{username, principal.ID, principal.Role, record.Salt, record.PasswordHash}, "\x00")))
+	return hex.EncodeToString(sum[:])
+}
+
+// CredentialCurrent reports whether username is still an account with this credential.
+func (a *PasswordAccounts) CredentialCurrent(username, credential string) bool {
+	return credential != "" && a.Credential(username) == credential
 }
 
 func (a *PasswordAccounts) Authenticate(username, password string) (Principal, bool) {

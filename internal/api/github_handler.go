@@ -255,9 +255,6 @@ func githubDashboardRoute(path, method string) bool {
 	return false
 }
 
-// maxProjectCancelPages bounds how far cancelQueuedProjectJobs walks the job list.
-const maxProjectCancelPages = 1000
-
 // cancelQueuedProjectJobs cancels queued jobs for projects whose GitHub
 // connection is gone, because no Worker can serve them now. Running jobs are
 // left alone. The manager records its own fixed "Job canceled before start"
@@ -270,32 +267,17 @@ func (h *Handler) cancelQueuedProjectJobs(aliases []string) {
 	for _, alias := range aliases {
 		names[alias] = struct{}{}
 	}
-	var after, snapshot uint64
-	for page := 0; page < maxProjectCancelPages; page++ {
-		jobs, err := h.manager.ListJobs(context.Background(), after, snapshot, 100)
-		if err != nil {
-			log.Print("GitHub project jobs could not be listed for cancellation")
-			return
+	jobs, err := h.manager.UnfinishedJobs(context.Background())
+	if err != nil {
+		log.Print("GitHub project jobs could not be listed for cancellation")
+		return
+	}
+	for _, job := range jobs {
+		if _, ok := names[job.Request.Repository]; !ok || job.Status != restjobs.StatusQueued {
+			continue
 		}
-		snapshot = jobs.SnapshotSequence
-		for _, summary := range jobs.Jobs {
-			if summary.Status != restjobs.StatusQueued {
-				continue
-			}
-			job, err := h.manager.Get(summary.ID)
-			if err != nil || job.Status != restjobs.StatusQueued {
-				continue
-			}
-			if _, ok := names[job.Request.Repository]; !ok {
-				continue
-			}
-			if _, err := h.manager.Cancel(summary.ID); err != nil {
-				log.Print("a queued GitHub project job could not be canceled")
-			}
+		if _, err := h.manager.Cancel(job.ID); err != nil {
+			log.Print("a queued GitHub project job could not be canceled")
 		}
-		if !jobs.HasMore {
-			return
-		}
-		after = jobs.NextSequence
 	}
 }

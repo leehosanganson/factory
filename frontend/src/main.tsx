@@ -441,14 +441,9 @@ function App() {
     const generation = ++jobRefreshGeneration.current;
     setLoading('Refreshing…');
     try {
-      let page = await api<{ jobs?: Job[]; has_more?: boolean; next_sequence?: number; snapshot_sequence?: number }>('/v1/jobs?limit=100', {}, session.csrf);
-      let rows = page.jobs || [];
-      for (let pages = 1; page.has_more && pages < 10; pages++) {
-        page = await api(`/v1/jobs?limit=100&after=${page.next_sequence}&snapshot=${page.snapshot_sequence}`, {}, session.csrf);
-        rows = rows.concat(page.jobs || []);
-      }
+      const page = await api<{ jobs?: Job[] }>('/v1/jobs?newest=true&limit=50', {}, session.csrf);
       if (generation !== jobRefreshGeneration.current || !mounted.current) return;
-      setJobs(rows.slice(-50));
+      setJobs(page.jobs || []);
       setLoading('');
       if (activeSelection.current) await inspect(activeSelection.current, false);
     } catch (error) { if (generation === jobRefreshGeneration.current && mounted.current) { setLoading(''); setNotice((error as Error).message); } }

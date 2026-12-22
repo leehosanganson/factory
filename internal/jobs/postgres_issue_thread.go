@@ -170,15 +170,8 @@ func (s *PostgresStore) AdmitIssuePollerThread(ctx context.Context, key, princip
 	}
 
 	if !existingJob {
-		var retained, active int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(*) FILTER (WHERE status IN ('queued','running')) FROM factory_jobs`).Scan(&retained, &active); err != nil {
-			return ThreadSnapshot{}, false, errors.New("check PostgreSQL job capacity")
-		}
-		if retained >= s.config.MaxRecords {
-			return ThreadSnapshot{}, false, ErrRegistryFull
-		}
-		if active >= s.config.QueueCapacity+s.config.MaxConcurrentJobs {
-			return ThreadSnapshot{}, false, ErrQueueFull
+		if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
+			return ThreadSnapshot{}, false, err
 		}
 		jobID, err = newJobID()
 		if err != nil {

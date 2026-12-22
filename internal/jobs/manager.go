@@ -182,6 +182,8 @@ var (
 
 // Config contains the process-local harness selection, capacity and payload bounds.
 // Zero MaxRecords, MaxEventsPerJob, MaxTaskBytes, and RegistryBytes use bounded defaults.
+// MaxRecords bounds only the memory store. SQLite and PostgreSQL keep every
+// finished record and limit new work by QueueCapacity and MaxConcurrentJobs.
 type Config struct {
 	JobTimeout        time.Duration
 	LocalHarness      HarnessSelection
@@ -618,7 +620,8 @@ const (
 
 // OperationalSummary reports bounded aggregate job state without job payloads.
 type OperationalSummary struct {
-	RetainedRecords           int        `json:"retained_records"`
+	RetainedRecords int `json:"retained_records"`
+	// RecordLimit is zero when finished records have no limit, as on SQLite and PostgreSQL.
 	RecordLimit               int        `json:"record_limit"`
 	QueueCapacity             int        `json:"queue_capacity"`
 	Queued                    int        `json:"queued"`
@@ -674,6 +677,9 @@ type Store interface {
 	GetForPrincipal(id, principalID string) (Snapshot, error)
 	ListJobs(ctx context.Context, afterSequence, snapshotSequence uint64, limit int) (JobPage, error)
 	ListForPrincipal(ctx context.Context, principalID string, afterSequence, snapshotSequence uint64, limit int) (JobPage, error)
+	RecentJobs(ctx context.Context, limit int) (JobPage, error)
+	UnfinishedJobs(ctx context.Context) ([]Snapshot, error)
+	CombineRuns(ctx context.Context, repository, original string) (int, error)
 	History(id string) (History, error)
 	EventStreamState(ctx context.Context, id string) (Snapshot, History, error)
 	AddEvent(id, eventType, message string) error
@@ -799,9 +805,10 @@ type LocalManager struct {
 
 var _ Manager = (*LocalManager)(nil)
 
-// NewManager creates a process-local manager with validated positive capacity
-// bounds. Queue capacity may not exceed the record cap.
-func NewManager(config Config) (*LocalManager, error) {
+var errCapacityBounds = fmt.Errorf("%w: capacity bounds are outside supported limits", ErrInvalidInput)
+
+// validateStoreConfig fills in the defaults and checks the bounds every store shares.
+func validateStoreConfig(config Config) (Config, error) {
 	if config.MaxRecords == 0 {
 		config.MaxRecords = maxRecordsLimit
 	}
@@ -822,9 +829,21 @@ func NewManager(config Config) (*LocalManager, error) {
 		config.MaxRecords < 1 || config.MaxRecords > maxRecordsLimit ||
 		config.MaxEventsPerJob < 1 || config.MaxEventsPerJob > maxEventsLimit ||
 		config.MaxTaskBytes < 1 || config.MaxTaskBytes > maxTaskBytes ||
-		config.RegistryBytes < 1 || config.RegistryBytes > defaultRegistryBytes ||
-		config.QueueCapacity > config.MaxRecords || config.MaxConcurrentJobs > config.MaxRecords {
-		return nil, fmt.Errorf("%w: capacity bounds are outside supported limits", ErrInvalidInput)
+		config.RegistryBytes < 1 || config.RegistryBytes > defaultRegistryBytes {
+		return Config{}, errCapacityBounds
+	}
+	return config, nil
+}
+
+// NewManager creates a process-local manager with validated positive capacity
+// bounds. Queue capacity and concurrency may not exceed the record cap.
+func NewManager(config Config) (*LocalManager, error) {
+	config, err := validateStoreConfig(config)
+	if err != nil {
+		return nil, err
+	}
+	if config.QueueCapacity > config.MaxRecords || config.MaxConcurrentJobs > config.MaxRecords {
+		return nil, errCapacityBounds
 	}
 	return &LocalManager{
 		config:              config,

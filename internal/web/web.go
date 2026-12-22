@@ -16,39 +16,23 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/api"
+	"github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/server"
 )
 
 //go:embed assets/*
 var embedded embed.FS
 
-const (
-	cookieName      = "factory_operator_session"
-	sessionTTL      = 8 * time.Hour
-	maxLiveSessions = 1000
-)
-
-type session struct {
-	principal restserver.Principal
-	// username names the password account the session belongs to, if any.
-	username string
-	// credential fingerprints the account's password and state when the session began.
-	credential string
-	csrf       string
-	expires    time.Time
-	// enrollment is a two-step secret waiting for its first code.
-	enrollment *enrollment
-}
-
-// errSignInRefused means the account changed while the sign-in was checked, so the sign-in must be repeated.
-var errSignInRefused = errors.New("sign-in refused")
-
 // Handler provides the UI and a narrow authenticated same-origin REST proxy.
 type Handler struct {
-	api           *restapi.Handler
-	operatorID    string
-	mu            sync.Mutex
-	sessions      map[string]session
+	api        *restapi.Handler
+	operatorID string
+	mu         sync.Mutex
+	// sessions holds the sign-ins; localSessions holds the ones opened without sign-in, which are never stored.
+	sessions      restjobs.DashboardSessionStore
+	localSessions *memorySessions
+	// enrollments are new two-step secrets waiting for their first code, by session.
+	enrollments   map[string]enrollment
 	now           func() time.Time
 	passwords     *restserver.PasswordAccounts
 	accounts      *restserver.AccountStore
@@ -66,8 +50,9 @@ type Handler struct {
 	flows map[string]*signInFlow
 }
 
-func New(api *restapi.Handler, operatorID string, passwords ...*restserver.PasswordAccounts) http.Handler {
-	h := &Handler{api: api, operatorID: operatorID, sessions: make(map[string]session), tickets: make(map[string]*secondStepTicket), flows: make(map[string]*signInFlow), now: time.Now, loginSlots: make(chan struct{}, 2), limits: newSignInLimits(), logf: log.Printf}
+func New(api *restapi.Handler, operatorID string, passwords ...*restserver.PasswordAccounts) *Handler {
+	memory := newMemorySessions()
+	h := &Handler{api: api, operatorID: operatorID, sessions: memory, localSessions: memory, enrollments: make(map[string]enrollment), tickets: make(map[string]*secondStepTicket), flows: make(map[string]*signInFlow), now: time.Now, loginSlots: make(chan struct{}, 2), limits: newSignInLimits(), logf: log.Printf}
 	if len(passwords) > 0 {
 		h.passwords = passwords[0]
 	}
@@ -77,8 +62,8 @@ func New(api *restapi.Handler, operatorID string, passwords ...*restserver.Passw
 // NewWithSetup serves the UI for an installation that creates its account at
 // first run. front, when not nil, is the trusted local web proxy. providers
 // are the sign-in providers accounts may link.
-func NewWithSetup(api *restapi.Handler, operatorID string, accounts *restserver.AccountStore, front *LocalFront, providers ...*SignInProvider) http.Handler {
-	h := New(api, operatorID).(*Handler)
+func NewWithSetup(api *restapi.Handler, operatorID string, accounts *restserver.AccountStore, front *LocalFront, providers ...*SignInProvider) *Handler {
+	h := New(api, operatorID)
 	h.accounts, h.front, h.providers = accounts, front, providers
 	return h
 }
@@ -121,13 +106,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	open := h.front.opensWithoutSignIn(r)
 	if open && r.URL.Path == "/ui/session" && r.Method == http.MethodGet && r.URL.RawQuery == "" {
 		secureHeaders(w)
-		current, ok := h.getSession(r)
-		if !ok {
-			var err error
-			if current, err = h.startSession(w, restserver.Principal{ID: h.operatorID, Role: "operator"}, "", "", nil); err != nil {
-				http.Error(w, err.Error(), http.StatusServiceUnavailable)
-				return
-			}
+		current, err := h.getSession(r)
+		if errors.Is(err, errNoSession) {
+			current, err = h.startSession(w, r, completedSignIn{kind: signInOff, principal: restserver.Principal{ID: h.operatorID, Role: "operator"}}, nil)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "sign_in_off": true, "principal_id": current.principal.ID, "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.AcceptsWork(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()})
 		return
@@ -220,7 +205,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			methodNotAllowed(w, http.MethodGet)
 			return
 		}
-		if current, ok := h.getSession(r); ok {
+		current, err := h.getSession(r)
+		if errors.Is(err, errSessionsUnavailable) {
+			// Never "signed out": an open page would drop its unsent text.
+			writeSessionError(w, err)
+			return
+		}
+		if err == nil {
 			writeJSON(w, http.StatusOK, h.sessionReply(current))
 		} else {
 			reply := map[string]any{"authenticated": false, "password_login": h.passwordLoginEnabled(), "execution_ready": h.api.AcceptsWork()}
@@ -277,8 +268,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid credentials", http.StatusUnauthorized)
 		return
 	}
-	var principal restserver.Principal
-	var username, credential string
+	signedIn := completedSignIn{kind: signInToken}
 	var stillValid func() bool
 	var ok bool
 	// Accounts apply to the sign-in form only when the dashboard is not open without sign-in.
@@ -300,10 +290,12 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		var account restserver.Account
 		if accountsActive {
 			account, ok = h.accounts.Authenticate(r.Form.Get("username"), r.Form.Get("password"))
-			principal, username, credential = account.Principal, account.Username, account.Credential()
+			signedIn = accountSignIn(account)
 			stillValid = func() bool { return h.accounts.Current(account) }
 		} else {
-			principal, ok = passwords.Authenticate(r.Form.Get("username"), r.Form.Get("password"))
+			signedIn.kind, signedIn.username = signInPassword, r.Form.Get("username")
+			signedIn.principal, ok = passwords.Authenticate(signedIn.username, r.Form.Get("password"))
+			signedIn.credential = passwords.Credential(signedIn.username)
 		}
 		if !ok {
 			h.signInFailed(client, user)
@@ -321,17 +313,20 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
 			return
 		}
-		principal, ok = h.api.ResolveDashboardSubmitter(r.Form.Get("token"))
+		signedIn.principal, ok = h.api.ResolveDashboardSubmitter(r.Form.Get("token"))
 	}
 	if !ok {
 		if h.api.AuthenticateDashboardOperator(r.Form.Get("token")) && h.operatorID != "" {
-			principal = restserver.Principal{ID: h.operatorID, Role: "operator"}
+			signedIn.principal = restserver.Principal{ID: h.operatorID, Role: "operator"}
 		} else {
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
 			return
 		}
 	}
-	current, err := h.startSession(w, principal, username, credential, stillValid)
+	if signedIn.kind == signInToken {
+		signedIn.credential, _ = h.api.DashboardTokenFingerprint(signedIn.principal)
+	}
+	current, err := h.startSession(w, r, signedIn, stillValid)
 	if errors.Is(err, errSignInRefused) {
 		http.Error(w, "invalid credentials", http.StatusUnauthorized)
 		return
@@ -370,45 +365,20 @@ func (h *Handler) passwordCheckSlot(w http.ResponseWriter) (func(), bool) {
 	}
 }
 
-// startSession records a new session for principal and sets its cookie. username and credential
-// name the password account the session belongs to. stillValid, when set, is checked under the
-// session lock, so a sign-in that raced with a change to its account is refused.
-func (h *Handler) startSession(w http.ResponseWriter, principal restserver.Principal, username, credential string, stillValid func() bool) (session, error) {
-	id, err := randomValue()
-	if err != nil {
-		return session{}, errors.New("session unavailable")
-	}
-	csrf, err := randomValue()
-	if err != nil {
-		return session{}, errors.New("session unavailable")
-	}
-	current := session{principal: principal, username: username, credential: credential, csrf: csrf, expires: h.now().Add(sessionTTL)}
-	h.mu.Lock()
-	h.purgeExpiredLocked()
-	if len(h.sessions) >= maxLiveSessions {
-		h.mu.Unlock()
-		return session{}, errors.New("session capacity full")
-	}
-	if stillValid != nil && !stillValid() {
-		h.mu.Unlock()
-		return session{}, errSignInRefused
-	}
-	h.sessions[id] = current
-	h.mu.Unlock()
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: id, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, Expires: h.now().Add(sessionTTL), MaxAge: int(sessionTTL.Seconds())})
-	return current, nil
-}
-
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
-	current, ok := h.getSession(r)
-	if !ok || !validCSRF(r, current) || !sameOrigin(r) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	current, err := h.getSession(r)
+	if err == nil && (!validCSRF(r, current) || !sameOrigin(r)) {
+		err = errNoSession
+	}
+	if err != nil {
+		writeSessionError(w, err)
 		return
 	}
-	cookie, _ := r.Cookie(cookieName)
-	h.mu.Lock()
-	delete(h.sessions, cookie.Value)
-	h.mu.Unlock()
+	// The cookie stays when the session could not be ended, so signing out can be tried again.
+	if h.endSession(r.Context(), current.hash, "") != nil {
+		writeSessionError(w, errSessionsUnavailable)
+		return
+	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	writeJSON(w, http.StatusOK, map[string]bool{"authenticated": false})
 }
@@ -448,9 +418,9 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	current, ok := h.getSession(r)
-	if !ok {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	current, err := h.getSession(r)
+	if err != nil {
+		writeSessionError(w, err)
 		return
 	}
 	if h.mustChangePassword(current) {
@@ -489,10 +459,11 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	r.URL.Path = path
 	r.URL.RawPath = ""
 	// A long stream ends when its session is signed out, expires, loses its account or must choose a new password.
-	r = r.WithContext(restapi.WithSessionCheck(r.Context(), func() bool {
-		current, ok := h.getSession(r)
-		return ok && !h.mustChangePassword(current)
-	}))
+	token := "" // Without a cookie the check finds no session and ends the stream.
+	if cookie, err := r.Cookie(cookieName); err == nil {
+		token = cookie.Value
+	}
+	r = r.WithContext(restapi.WithSessionCheck(r.Context(), h.streamCheck(r.Context(), token, current)))
 	if current.principal.Role == "operator" {
 		h.api.ServeAsDashboardOperator(w, r)
 	} else {
@@ -731,45 +702,6 @@ func dashboardOperatorThreadListQueryAllowed(query map[string][]string) bool {
 		}
 	}
 	return true
-}
-
-func (h *Handler) getSession(r *http.Request) (session, bool) {
-	cookie, err := r.Cookie(cookieName)
-	if err != nil || cookie.Value == "" {
-		return session{}, false
-	}
-	h.mu.Lock()
-	h.purgeExpiredLocked()
-	current, ok := h.sessions[cookie.Value]
-	h.mu.Unlock()
-	if ok && current.username != "" && h.accounts != nil && !h.accounts.CredentialCurrent(current.username, current.credential) {
-		h.endStaleSession(cookie.Value, current.credential)
-		return session{}, false
-	}
-	return current, ok
-}
-
-// endStaleSession removes a session whose account was reset, removed or re-signed,
-// unless it already moved to a newer credential.
-func (h *Handler) endStaleSession(id, credential string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if current, ok := h.sessions[id]; ok && current.credential == credential {
-		delete(h.sessions, id)
-	}
-}
-
-func (h *Handler) purgeExpiredLocked() {
-	now := h.now()
-	for id, current := range h.sessions {
-		if !now.Before(current.expires) {
-			delete(h.sessions, id)
-		}
-	}
-}
-
-func validCSRF(r *http.Request, current session) bool {
-	return r.Header.Get("X-CSRF-Token") != "" && r.Header.Get("X-CSRF-Token") == current.csrf
 }
 
 func sameOrigin(r *http.Request) bool {
