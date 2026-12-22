@@ -130,7 +130,7 @@ func (h *Handler) receiveGitHubIssueWebhook(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusServiceUnavailable, "webhook_unavailable", "GitHub webhook admission is unavailable.")
 		return
 	}
-	if !h.executionReady() {
+	if !h.AcceptsWork() {
 		writeError(w, http.StatusServiceUnavailable, "execution_not_ready", "Configure and validate Worker credentials before submitting work.")
 		return
 	}

@@ -81,3 +81,38 @@ func TestNewAskNonceIsUniqueAndHex(t *testing.T) {
 		t.Fatalf("nonces %q and %q; want distinct 32-character values", first, second)
 	}
 }
+
+func TestParseAskAcceptsMarkdownAroundMarker(t *testing.T) {
+	nonce := strings.Repeat("ab", 16)
+	marker := "FACTORY-ASK-" + nonce + ":"
+	for line, want := range map[string]string{
+		"`" + marker + " Which date?`":    "Which date?",
+		"**" + marker + "** Which date?":  "Which date?",
+		"> " + marker + " Which date?":    "Which date?",
+		"- " + marker + " Use `a` or `b`": "Use `a` or `b`",
+		marker + " Use `a` or `b`":        "Use `a` or `b`",
+	} {
+		if got, asked := ParseAsk("Done so far.\n"+line, nonce); !asked || got != want {
+			t.Errorf("ParseAsk(%q) = %q, %t; want %q", line, got, asked, want)
+		}
+	}
+	if got, asked := ParseAsk("`FACTORY-ASK-"+strings.Repeat("cd", 16)+": Delete it?`", nonce); asked {
+		t.Errorf("a marker with another nonce asked %q", got)
+	}
+}
+
+func TestHideAskMarkers(t *testing.T) {
+	marker := "FACTORY-ASK-" + strings.Repeat("ab", 16) + ":"
+	for name, tc := range map[string]struct{ text, question, want string }{
+		"question line":   {"Half done.\n\n" + marker + " Which date?", "Which date?", "Half done."},
+		"only a question": {marker + " Which date?", "Which date?", ""},
+		"decorated":       {"Half done.\n**" + marker + "** Which date?", "Which date?", "Half done."},
+		"another marker":  {marker + " Delete it?\n" + marker + " Which date?", "Which date?", "Delete it?"},
+		"no question":     {"See " + marker + " Delete it?", "", "See Delete it?"},
+		"plain":           {"  Which date?\n", "Which date?", "  Which date?\n"},
+	} {
+		if got := HideAskMarkers(tc.text, tc.question); got != tc.want {
+			t.Errorf("%s: HideAskMarkers = %q; want %q", name, got, tc.want)
+		}
+	}
+}
