@@ -178,9 +178,10 @@ function uncheckedNextStep(job: Job, canAskForCheck: boolean, noun: string) {
 function stoppedNextStep(canContinue: boolean, canStartAgain: boolean, failure?: string) {
   if (!canContinue) return 'This request is closed, so start a new request to try again.';
   if (failure === 'no_changes') return 'Add details in a comment and send it back, or close the request.';
-  if (failure === 'unknown') return 'Ask an admin to check the Worker log.';
+  if (failure === 'unknown') return 'The admin can find more in the log of Factory’s helper on the server.';
   if (failure === 'publish') return 'Check whether the changes were published before you try again.';
-  if (failure === 'service' || failure === 'sandbox' || failure === 'workspace' || failure === 'start') return 'Ask an admin to check the Worker setup before you try again.';
+  if (failure === 'service' || failure === 'sandbox' || failure === 'start') return 'The admin should check the AI service settings before you try again.';
+  if (failure === 'workspace') return 'The admin should check this project in Settings before you try again.';
   return canStartAgain ? 'Start again to retry, or send back with new instructions.' : 'Send back with new instructions.';
 }
 // StartAgain sends a failed, stopped or interrupted request's own task again as a follow-up, so the owner does not retype it.

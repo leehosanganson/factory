@@ -45,7 +45,7 @@ async function openThread(page: Page, fixture: Runtime, jobs: Job[], status = 'd
 for (const [failure, reason, next] of [
   ['no_changes', 'The agent finished without changing any files, so there is no pull request.', 'Add details in a comment and send it back, or close the request.'],
   ['timeout', 'The run reached its time limit.', 'Start again to retry, or send back with new instructions.'],
-  ['unknown', 'Factory does not know why this run failed.', 'Ask an admin to check the Worker log.'],
+  ['unknown', 'Factory does not know why this run failed.', 'The admin can find more in the log of Factory’s helper on the server.'],
 ]) {
   test(`failed run: owner sees ${failure} on the card and in the ticket`, async ({ page }) => {
     const reply = 'The links already work.';
