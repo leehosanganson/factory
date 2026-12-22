@@ -247,18 +247,22 @@ func remoteChangesEvidence(ctx context.Context, worktree string) ([]restjobs.Cha
 	return changes, truncated
 }
 
-// folderChangesEvidence is the change list of a run on a projects-folder ticket. The saved branch builds on the
-// ticket's earlier changes, so Approve applies them all, and the list names them all. A run that changes nothing
-// itself still lists nothing.
-func folderChangesEvidence(ctx context.Context, worktree, source string) ([]restjobs.ChangedFile, bool) {
-	changes, truncated := remoteChangesEvidence(ctx, worktree)
-	if len(changes) == 0 || source == "" {
-		return changes, truncated
+// folderChangesEvidence is the change list of a follow-up whose result was just published to its project. The saved
+// branch builds on the ticket's earlier changes, so the list names what Approve would bring in now: the earlier
+// changes that are not in the project's history yet, and the run's own.
+func folderChangesEvidence(ctx context.Context, root, alias, worktree, jobID string, own []restjobs.ChangedFile, ownTruncated bool) ([]restjobs.ChangedFile, bool) {
+	folder, err := openProjectsFolder(root)
+	if err != nil {
+		return own, ownTruncated
 	}
-	all, allTruncated, err := remoteChangedFilesSince(ctx, worktree, source)
+	base, err := folder.ApplyBase(ctx, alias, jobID[:8])
+	if err != nil {
+		return own, ownTruncated
+	}
+	all, truncated, err := remoteChangedFilesSince(ctx, worktree, base)
 	if err != nil || len(all) == 0 {
 		// The run took back every earlier change, so its own list is the one that says so.
-		return changes, truncated
+		return own, ownTruncated
 	}
-	return all, allTruncated
+	return all, truncated
 }

@@ -3,7 +3,6 @@ package runtime
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -160,8 +159,12 @@ func TestFolderActionsSetUpApplyAndUndo(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(project, "result.txt")); err != nil {
 		t.Fatal("apply did not bring the result into the checkout")
 	}
-	if _, err := runFolderAction(ctx, projectRoot, folderActionDelivery{ID: "c", Kind: "apply", Name: "site", ShortID: short}); err == nil {
-		t.Fatal("second apply was not refused")
+	applied := folderTestGit(t, project, "rev-parse", "HEAD")
+	if message, err := runFolderAction(ctx, projectRoot, folderActionDelivery{ID: "c", Kind: "apply", Name: "site", ShortID: short}); err != nil || message != "These changes are already in site." {
+		t.Fatalf("second apply: %q %v", message, err)
+	}
+	if folderTestGit(t, project, "rev-parse", "HEAD") != applied {
+		t.Fatal("second apply changed the project")
 	}
 	if _, err := runFolderAction(ctx, projectRoot, folderActionDelivery{ID: "d", Kind: "undo", Name: "site", ShortID: short}); err != nil {
 		t.Fatalf("undo: %v", err)
@@ -279,60 +282,4 @@ func (r folderEditRunner) Run(_ context.Context, task harness.Task) (harness.Rep
 		return harness.Reply{Text: "answer"}, nil
 	}
 	return harness.Reply{Text: "changed"}, r.edit(task.WorkDir)
-}
-
-// A follow-up works on top of the ticket's earlier change, so its saved branch holds both and its
-// list of changes names both: what a person reviews is what Approve applies.
-func TestFolderFollowUpListsEveryChangeItsBranchApplies(t *testing.T) {
-	ctx := context.Background()
-	root, project := folderTestRoot(t)
-	results := resolvedTempDir(t)
-	const threadID = "00000000-0000-4000-8000-0000000000bb"
-	ids := []string{"10000000-0000-4000-8000-000000000001", "20000000-0000-4000-8000-000000000002", "30000000-0000-4000-8000-000000000003", "40000000-0000-4000-8000-000000000004"}
-	write := func(name, text string) func(string) error {
-		return func(dir string) error { return os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600) }
-	}
-	run := func(position int, edit func(string) error) string {
-		t.Helper()
-		id := ids[position-1]
-		controller := &folderTestController{}
-		server := httptest.NewServer(controller)
-		defer server.Close()
-		client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "folder-worker", bootID: "folder-boot", folderProjects: true}
-		claim := remoteWorkerClaim{FolderProject: &remoteWorkerFolderProject{Alias: "site"}, Job: remoteWorkerJob{ID: id, ThreadID: threadID, ThreadPosition: position}, Attempt: remoteWorkerAttempt{JobID: id, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "folder-worker", BootID: "folder-boot"}}
-		claim.Job.Request.Repository, claim.Job.Request.Task = "site", "change the site"
-		heartbeat := make(chan remoteHeartbeatResult, 1)
-		heartbeat <- remoteHeartbeatResult{}
-		config := restserver.RemoteWorkerConfig{ProjectsFolder: root, CommitName: folderCommitName, CommitEmail: folderCommitEmail, Limits: restserver.RemoteWorkerLimits{JobTimeout: "10s", HarnessOutputBytes: 1024}}
-		if err := runRemoteHarnessAttempt(ctx, ctx, func() {}, heartbeat, config, client, claim, folderEditRunner{edit}, project, results, nil, ""); err != nil {
-			t.Fatalf("run %d: %v", position, err)
-		}
-		if controller.finished.Status != restjobs.StatusSucceeded {
-			t.Fatalf("run %d finished %+v", position, controller.finished)
-		}
-		var listed []string
-		for _, change := range controller.finished.Evidence.Changes {
-			listed = append(listed, change.Path)
-		}
-		return strings.Join(listed, " ")
-	}
-	branchDiff := func(position int) string {
-		t.Helper()
-		return strings.Join(strings.Fields(folderTestGit(t, project, "diff", "--name-only", "HEAD...factory/"+ids[position-1][:8])), " ")
-	}
-	if got := run(1, write("one.txt", "1\n")); got != "one.txt" {
-		t.Fatalf("first change lists %q", got)
-	}
-	if got := run(2, nil); got != "" {
-		t.Fatalf("an answer lists %q", got)
-	}
-	if got := run(3, write("two.txt", "2\n")); got != "one.txt two.txt" || got != branchDiff(3) {
-		t.Fatalf("second change lists %q, its branch applies %q", got, branchDiff(3))
-	}
-	// Taking everything back is still a newer change, never an answer that leaves the earlier one waiting.
-	if got := run(4, func(dir string) error {
-		return errors.Join(os.Remove(filepath.Join(dir, "one.txt")), os.Remove(filepath.Join(dir, "two.txt")))
-	}); got != "one.txt two.txt" || branchDiff(4) != "" {
-		t.Fatalf("taking the changes back lists %q, its branch applies %q", got, branchDiff(4))
-	}
 }

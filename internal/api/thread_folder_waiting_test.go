@@ -130,7 +130,9 @@ func (f *waitingFixture) wantOffer(want string) {
 func (f *waitingFixture) approve(p restserver.Principal, seen string) *httptest.ResponseRecorder {
 	res := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/threads/"+f.id+"/merge", nil)
-	req.Header.Set("If-Match", `"`+seen+`"`)
+	if seen != "" {
+		req.Header.Set("If-Match", `"`+seen+`"`)
+	}
 	if p.Role == "operator" {
 		f.h.ServeAsDashboardOperator(res, req)
 	} else {
@@ -230,6 +232,20 @@ func TestWaitingFolderChangeIsHeldWhileALaterRunWorks(t *testing.T) {
 	}
 }
 
+// Without If-Match the caller approves whatever change is newest when the request arrives.
+func TestApproveWithoutIfMatchTakesTheNewestFolderChange(t *testing.T) {
+	f := newWaitingFixture(t, newTestManager(t, managerConfig(4, 16, 8)))
+	f.finish(restjobs.StatusSucceeded, changed("title"))
+	f.followUp()
+	f.finish(restjobs.StatusSucceeded, changed("footer"))
+	if res := f.approve(alice, ""); res.Code != http.StatusAccepted {
+		t.Fatalf("approve: %d %s", res.Code, res.Body)
+	}
+	if actions := f.h.folders.sync(f.report).Actions; len(actions) != 1 || actions[0].ShortID != f.runs[1][:8] {
+		t.Fatalf("Worker was sent %+v, want the change of run %s", actions, f.runs[1])
+	}
+}
+
 func TestWaitingFolderChangeNeedsTheAgentsQuestionAnswered(t *testing.T) {
 	f := newWaitingFixture(t, newTestManager(t, managerConfig(4, 16, 8)))
 	f.finish(restjobs.StatusSucceeded, changed("title"))
@@ -294,7 +310,7 @@ func TestWaitingFolderChangeSurvivesControllerRestart(t *testing.T) {
 	f.h.folders.sync(f.report)
 	f.wantOffer(f.runs[0])
 
-	// A restart cuts the next run off for good. The run after it decides again.
+	// A restart cuts the next run off for good. That needs a person first, so nothing is offered until the run after it.
 	f.followUp()
 	f.claim()
 	if err := f.store.(*restjobs.SQLiteStore).CloseStore(); err != nil {
@@ -303,6 +319,9 @@ func TestWaitingFolderChangeSurvivesControllerRestart(t *testing.T) {
 	f.store = open()
 	f.start()
 	f.wantOffer("")
+	if res := f.approve(alice, f.runs[2]); res.Code != http.StatusConflict && res.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("approve after a run was cut off: %d %s", res.Code, res.Body)
+	}
 	f.followUp()
 	f.wantOffer("")
 	f.finish(restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Still blue."})
