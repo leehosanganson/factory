@@ -129,8 +129,11 @@ func TestDigestGroupsByStatusWithinWindow(t *testing.T) {
 	inWeek := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 	beforeWeek := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	completed := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	justBefore, nextMonday := window.start.Add(-time.Second), window.end
 	pullRequest := &restjobs.ProviderOutcome{URL: "https://github.com/acme/widget/pull/7", Number: 7, State: "open"}
 	summaries := []restjobs.ThreadSummary{
+		{ID: "completed-before", Status: restjobs.ThreadStatusDone, Submitter: "alice", Title: "Finished on Sunday", CreatedAt: beforeWeek, UpdatedAt: inWeek, CompletedAt: &justBefore},
+		{ID: "completed-after", Status: restjobs.ThreadStatusDone, Submitter: "alice", Title: "Finished next Monday", CreatedAt: inWeek, UpdatedAt: inWeek, CompletedAt: &nextMonday},
 		{ID: "done-by-completion", Status: restjobs.ThreadStatusDone, Submitter: "alice", Title: "Ship login", CreatedAt: beforeWeek, UpdatedAt: inWeek, CompletedAt: &completed},
 		{ID: "done-by-update", Status: restjobs.ThreadStatusDone, Submitter: "alice", Title: "Fix footer", CreatedAt: inWeek, UpdatedAt: inWeek},
 		{ID: "done-last-week", Status: restjobs.ThreadStatusDone, Submitter: "alice", Title: "Old", CreatedAt: beforeWeek, UpdatedAt: beforeWeek},
