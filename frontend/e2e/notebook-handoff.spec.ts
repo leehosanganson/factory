@@ -127,7 +127,7 @@ test('a keyboard selection in the editor sends its original line and quote', asy
   await openPage(page);
   const area = page.getByLabel('Page text');
   await area.press('Control+a');
-  await page.getByRole('button', { name: 'Hand this to an agent' }).click();
+  await page.getByRole('button', { name: 'Assign this to an agent' }).click();
   await page.getByLabel('What should the agent do with this part?').fill('Explain');
   await page.getByRole('button', { name: 'Send to the agent' }).click();
   await expect.poll(() => posted[0]?.body.task).toContain('Source lines: 3-3');
@@ -365,7 +365,7 @@ async function expectNoCodeWording(review: Locator) {
   await expect(review.getByRole('button', { name: 'Ask Factory to check this work', exact: true })).toHaveCount(0);
   await expect(review.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
   await expect(review.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
-  await expect(review.getByText(/as a separate saved copy named factory\//)).toHaveCount(0);
+  await expect(review.locator('.folder-result')).toHaveCount(0);
 }
 
 test('a notebook job shows the review wording and hides the code-check and pull request notes', async ({ page }) => {

@@ -34,7 +34,7 @@ var (
 	ErrBadInput          = errors.New("the request is not valid")
 	ErrWouldOverwrite    = errors.New("the result would replace files that version control does not hold, such as ignored files; move or delete those files, then try again")
 	ErrSecretsTracked    = errors.New("this project has secret-looking files in version control; stop tracking them, then try again")
-	ErrNotReady          = errors.New("this project is not ready for a job; check its state in your projects folder")
+	ErrNotReady          = errors.New("this project is not ready for a job; ask an admin to check it in Settings")
 )
 
 // Limits caps what Factory reads from one project and how many projects it lists.

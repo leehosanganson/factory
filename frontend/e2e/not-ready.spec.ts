@@ -39,7 +39,7 @@ test('a refused assignment opens the draft and reuses its key on Send', async ({
   });
   await signInAsOperator(page, await runtime(testInfo));
   await page.getByRole('button', { name: 'New request' }).click();
-  await page.getByRole('dialog').getByLabel('Task').fill('Check the opening hours.');
+  await page.getByRole('dialog').getByLabel('Request', { exact: true }).fill('Check the opening hours.');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   const ticket = page.locator('.draft-ticket');
   await expect(ticket.locator('[data-message="error"]')).toContainText(writeMessage);
@@ -91,7 +91,7 @@ test('a write that gets not_ready is not retried', async ({ page }, testInfo) =>
   await signInAsOperator(page, fixture);
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Send a request' })).toBeVisible();
-  await page.getByLabel('Task', { exact: true }).first().fill('Tidy the notes.');
+  await page.getByLabel('Request', { exact: true }).first().fill('Tidy the notes.');
   await page.getByRole('button', { name: 'Send request' }).click();
 
   await expect(page.locator('#root').getByText(writeMessage)).toBeVisible();

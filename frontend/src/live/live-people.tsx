@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { Icon } from '../icons';
-import { useAnnounce } from '../announcer';
+import { announce, useAnnounce } from '../announcer';
 import type { User } from './contract';
 import type { Decision, FinishedDelegation, LivePeople, LiveSession } from './session';
 import { Face } from '../face';
+import { plainInline } from '../markdown';
 import { outdatedWords, whoLabel, type SuggestionSpot } from './tracked';
 
 // Who is on a live page and what they suggest: the faces in the page header, the line for an agent at work, the bar
@@ -20,7 +21,8 @@ export function useLivePeople(session: LiveSession | null): LivePeople | null {
 const facesShown = 3;
 const facesShownPhone = 1;
 
-type ShownFace = { key: string; user: User; colorClass?: string; words: string };
+// id is the person's tab or the agent's work, and place the heading it is under; see LivePeople.
+type ShownFace = { key: string; id: string; user: User; colorClass?: string; words: string; activity?: string; place: string | null };
 
 // MoreFaces counts the faces not shown, with their names for screen readers and in a tooltip.
 function MoreFaces({ faces, className }: { faces: ShownFace[]; className: string }) {
@@ -32,29 +34,58 @@ function MoreFaces({ faces, className }: { faces: ShownFace[]; className: string
   );
 }
 
-// LivePeopleStack shows the others on the page: each person once, however many tabs they have, and each agent at work.
-// A phone shows one face and counts the rest, so the title keeps its room.
-export function LivePeopleStack({ people }: { people: LivePeople }) {
-  const seen = new Set<string>();
-  const faces: ShownFace[] = [];
-  for (const agent of people.agents) {
-    if (seen.has(agent.agent.id)) continue;
-    seen.add(agent.agent.id);
-    faces.push({ key: `a-${agent.id}`, user: agent.agent, words: `${whoLabel(agent.agent)}: ${agent.activity}` });
+// shownFaces lists each person once, however many tabs they have, and then each agent at work. A tab with a place comes
+// before their other ones. People come first, so a phone's one face is a person's when a person is here.
+function shownFaces(people: LivePeople): ShownFace[] {
+  const agents = new Map<string, ShownFace>();
+  for (const { id, agent, activity, place } of people.agents) {
+    if (!agents.has(agent.id)) agents.set(agent.id, { key: `a-${id}`, id, user: agent, words: `${whoLabel(agent)}: ${activity}`, activity, place: place && plainInline(place) });
   }
-  for (const person of people.people) {
-    if (seen.has(person.user.id)) continue;
-    seen.add(person.user.id);
-    faces.push({ key: person.clientID, user: person.user, colorClass: person.colorClass, words: whoLabel(person.user) });
+  const others = new Map<string, ShownFace>();
+  for (const { clientID, user, colorClass, place } of people.people) {
+    const known = others.get(user.id);
+    if (agents.has(user.id) || (known && (known.place !== null || place === null))) continue;
+    others.set(user.id, { key: clientID, id: clientID, user, colorClass, words: whoLabel(user), place: place && plainInline(place) });
   }
-  if (!faces.length) return null;
+  return [...others.values(), ...agents.values()];
+}
+
+const whereWords = ({ activity, place }: ShownFace) => [activity, place ? `in ${place}` : !activity && 'On this page'].filter(Boolean).join(' · ');
+
+// LivePeopleStack shows the others on the page in its header, and opens a list that says where each one is. Choosing a
+// name scrolls there. A phone shows one face and counts the rest, so the title keeps its room.
+export function LivePeopleStack({ session, people }: { session: LiveSession; people: LivePeople }) {
+  const [open, setOpen] = useState(false);
+  const roster = useRef<HTMLDetailsElement>(null);
+  useEffect(() => (open ? session.watchPlaces() : undefined), [session, open]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => { if (!roster.current?.contains(event.target as Node)) setOpen(false); };
+    document.addEventListener('pointerdown', away, true);
+    return () => document.removeEventListener('pointerdown', away, true);
+  }, [open]);
+  const faces = shownFaces(people);
+  if (!faces.length) {
+    // The list closes when the last one leaves, so it does not open by itself when someone comes back.
+    if (open) setOpen(false);
+    return null;
+  }
   const wide = faces.length > facesShown ? facesShown - 1 : faces.length;
   const narrow = faces.length > facesShownPhone + 1 ? facesShownPhone : faces.length;
   // A face is shown at both widths, at the wide width only (and counted on a phone), or only counted.
   const shown = faces.slice(0, wide);
+  function close() {
+    setOpen(false);
+    roster.current?.querySelector('summary')?.focus({ preventScroll: true });
+  }
+  function show(face: ShownFace) {
+    close();
+    if (session.showPlace(face.id)) announce(`Showing where ${face.user.name} is${face.place ? `: ${face.place}` : ''}.`);
+  }
   return (
-    <details className="live-roster" onKeyDown={event => { if (event.key === 'Escape') event.currentTarget.open = false; }}
-      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}>
+    <details ref={roster} className="live-roster" open={open} onToggle={event => setOpen(event.currentTarget.open)}
+      onKeyDown={event => { if (event.key === 'Escape' && open) { event.stopPropagation(); close(); } }}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
       <summary aria-label="Who is here?">
       <ul className="live-people" aria-label="Also on this page">
       {shown.map((face, index) => (
@@ -66,7 +97,17 @@ export function LivePeopleStack({ people }: { people: LivePeople }) {
       {narrow < wide && <MoreFaces className="live-people-narrow" faces={faces.slice(narrow)} />}
       </ul>
       </summary>
-      <div className="live-roster-names">{faces.map(face => <div key={face.key}>{face.words}</div>)}</div>
+      {/* Pressing a row keeps the focus in place, so the list is still open when the press ends. */}
+      <ul className="live-roster-names" aria-label="Who is here" onPointerDown={event => { if (event.pointerType === 'mouse') event.preventDefault(); }}>
+        {faces.map(face => {
+          const row = <>
+            <Face name={face.user.name} agent={face.user.kind === 'agent'} className={`live-face ${face.colorClass ?? ''}`} captioned/>
+            <span className="live-roster-who"><span className="live-roster-name">{whoLabel(face.user)}</span> <span className="live-roster-place">{whereWords(face)}</span></span>
+          </>;
+          return <li key={face.key}>{face.place === null ? <span className="live-roster-row">{row}</span>
+            : <button type="button" className="live-roster-row" onClick={() => show(face)}>{row}</button>}</li>;
+        })}
+      </ul>
     </details>
   );
 }

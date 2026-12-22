@@ -14,7 +14,7 @@ const highlighted = 'The kitchen needs new cabinets.';
 const instruction = 'Turn this into a shopping list.';
 const created = '2026-12-10T09:00:00Z';
 const sha = (content: string) => createHash('sha256').update(content).digest('hex');
-const actionName = 'Hand this to an agent';
+const actionName = 'Assign this to an agent';
 const sendName = 'Send to the agent';
 const cappedNote = 'Shortened here. Only the first 4,000 characters of your highlight are sent.';
 const longNote = '(The highlight was too long, so only the first 4,000 characters are quoted here.)';
@@ -86,7 +86,7 @@ function action(page: Page) {
 }
 
 function selectionForm(page: Page) {
-  return page.getByRole('form', { name: 'Hand this to an agent', exact: true });
+  return page.getByRole('form', { name: 'Assign this to an agent', exact: true });
 }
 
 // expectedRequest is the whole request the dashboard builds for one highlight, so every part is checked at once.
@@ -130,7 +130,7 @@ test('the request names the instruction, page, path, exact quote, source lines a
   await selectText(page, highlighted);
   await action(page).click();
   const form = selectionForm(page);
-  await expect(form.getByRole('heading', { name: 'Hand this to an agent', exact: true, level: 2 })).toBeVisible();
+  await expect(form.getByRole('heading', { name: 'Assign this to an agent', exact: true, level: 2 })).toBeVisible();
   await expect(form.getByText('Highlighted words', { exact: true })).toBeVisible();
   await expect(form.locator('blockquote')).toHaveText(highlighted);
   await expect(form.getByLabel('What should the agent do with this part?')).toBeVisible();
@@ -323,9 +323,9 @@ test('a new selection is announced politely once, and the announcement stays aft
   // The polite announcer region reads it; the same words selected again do not clear it.
   const announcement = page.locator('[data-announcer="polite"]');
   await selectText(page, highlighted);
-  await expect(announcement).toContainText('Hand this to an agent is available below.');
+  await expect(announcement).toContainText('Assign this to an agent is available below.');
   await selectText(page, highlighted);
-  await expect(announcement).toContainText('Hand this to an agent is available below.');
+  await expect(announcement).toContainText('Assign this to an agent is available below.');
 });
 
 test('editing a page hides the selection action, so the editor is unchanged', async ({ page }) => {

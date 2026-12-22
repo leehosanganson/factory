@@ -78,7 +78,7 @@ test('setup blocks Start but allows saving a draft', async ({ page }) => {
   await signIn(page, url, token);
   await page.getByRole('button', { name: 'New request' }).click();
   const dialog = page.getByRole('dialog', { name: 'New request' });
-  await dialog.getByLabel('Task').fill(requestTask);
+  await dialog.getByLabel('Request', { exact: true }).fill(requestTask);
   const assign = dialog.getByRole('button', { name: 'Start', exact: true });
   await expect(assign).toBeDisabled();
   await expect(assign).toHaveAccessibleDescription(reason);

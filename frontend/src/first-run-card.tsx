@@ -7,7 +7,7 @@ export function EmptyRequests({ onNewRequest }: { onNewRequest: () => void }) {
   return <section className="empty-requests" aria-label="No requests yet">
     <p>{factoryPromise}</p>
     <button type="button" aria-haspopup="dialog" onClick={onNewRequest}>New request</button>
-    <p className="empty-requests-hint">Assign it to an agent to start the work, or to a person to keep it as a ticket.</p>
+    <p className="empty-requests-hint">Assign it to an agent to start the work, or to the person who will do it.</p>
   </section>;
 }
 

@@ -140,7 +140,7 @@ func projectRun(run *restjobs.RunSummary) *ownerRun {
 	}
 	label := serviceLabel(run.Service)
 	if label == "" {
-		label = "the AI service set in Settings"
+		label = "Other AI service"
 	}
 	return &ownerRun{ServiceLabel: label, Isolation: run.Isolation, Model: run.Model}
 }

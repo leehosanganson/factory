@@ -46,7 +46,6 @@ export function threadAssignee(thread: Pick<Thread, 'assigned_agent' | 'owner'>)
 }
 
 function AssigneeFace({ option }: { option: AssigneeOption }) {
-  if (!option.value) return <span className="assignee-empty" aria-hidden="true"><Icon name="person"/></span>;
   return <Face name={option.name.replace(/ \(not ready\)$/, '')} agent={option.agent} captioned/>;
 }
 
@@ -59,7 +58,7 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
   options: AssigneeOption[];
   onPick: (value: string) => void;
   disabled?: boolean;
-  // compact shows the face only, as on a board card; the name stays in the button's accessible name.
+  // compact shows the face only, or Assign for no one, as on a board card; the name stays in the button's accessible name.
   compact?: boolean;
   // quiet draws the trigger without its chip border, for a second field such as Reviewer.
   quiet?: boolean;
@@ -124,7 +123,7 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
   // The menu checks the saved pin. The trigger can show who ran the last job without pinning them.
   const shown = !value && runAgent ? { value: 'run', name: runAgent, agent: true } : selected;
   const named = `${label}: ${shown.name}${note ? `, ${note}` : ''}`;
-  return <span ref={wrapper} className={`assignee-picker${compact ? ' is-compact' : ''}${quiet ? ' is-quiet' : ''}`}
+  return <span ref={wrapper} className={`assignee-picker${compact ? ' is-compact' : ''}${compact && !shown.value ? ' is-empty' : ''}${quiet ? ' is-quiet' : ''}`}
     // A board card swipes and opens on its own pointer events; the picker keeps them to itself.
     onPointerDown={(event) => event.stopPropagation()}>
     <button ref={trigger} id={id} type="button" className="assignee-trigger" aria-haspopup={phone ? 'dialog' : 'menu'} aria-expanded={open}
@@ -135,7 +134,7 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
         event.preventDefault();
         setOpen(true);
       }}>
-      {(compact || shown.value) && <AssigneeFace option={shown}/>}
+      {shown.value ? <AssigneeFace option={shown}/> : compact && (disabled ? 'No one' : 'Assign')}
       {!compact && <><span className="assignee-name">{shown.name}</span><span className="assignee-chevron" aria-hidden="true"><Icon name="chevronDown"/></span></>}
     </button>
     {open && !phone && list}

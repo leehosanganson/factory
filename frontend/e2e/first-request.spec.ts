@@ -12,7 +12,7 @@ import { checkScreen, cropScreen } from './notebook-screens.js';
 // project local. The session's projects, readiness, notebooks, goals and requests are mocked; no model is called.
 const stepsText = ['Assign work to an agent.', 'It runs on your own servers.', 'Nothing changes until you approve it.'];
 const promise = stepsText.join(' ');
-const offerName = 'Try Factory with a practice task';
+const offerName = 'Try Factory with a practice request';
 const offerText = 'Changes nothing of yours. Never include passwords or API keys.';
 const projectLine = 'Project: Practice project (empty)';
 const readyTask = 'Add a short welcome note to a new file called README.md.';
@@ -58,7 +58,7 @@ async function signIn(page: Page, token: string) {
 }
 
 const offer = (page: Page) => page.getByRole('region', { name: offerName, exact: true });
-const taskField = (page: Page) => offer(page).getByLabel('Task', { exact: true });
+const taskField = (page: Page) => offer(page).getByLabel('Request', { exact: true });
 const review = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true });
 
 test('the offer appears after the first passing model test, and the edited task is sent and opened', async ({ page }) => {
@@ -129,7 +129,7 @@ test('a draft card for the practice project names it in plain words', async ({ p
   await page.getByRole('button', { name: 'New request' }).click();
   const form = page.getByRole('dialog', { name: 'New request' });
   await chooseProject(page, 'Practice project (empty)');
-  await form.getByLabel('Task', { exact: true }).fill('Draft for the practice project');
+  await form.getByLabel('Request', { exact: true }).fill('Draft for the practice project');
   await form.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
   const card = page.locator('.draft-ticket').filter({ hasText: 'Draft for the practice project' });
@@ -178,7 +178,7 @@ test('sign-in and the empty Requests board explain the work before a new request
   const start = empty.getByRole('button', { name: 'New request' });
   await expect(start).toBeEnabled();
   await start.click();
-  await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Task', { exact: true })).toBeFocused();
+  await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Request', { exact: true })).toBeFocused();
 });
 
 test('with a ready model and no requests, the Requests page offers the ready-made task and sends it as it is', async ({ page }) => {

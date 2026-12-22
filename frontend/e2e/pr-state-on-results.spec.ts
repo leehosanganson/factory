@@ -203,7 +203,7 @@ test.describe('pull request state on results', () => {
     await expect(link).toHaveAttribute('rel', 'noreferrer noopener');
     await expect(card('card-zip').getByRole('img', { name: 'Ready to download' })).toBeVisible();
     await expect(card('card-zip').getByRole('link')).toHaveCount(0);
-    await expect(card('card-folder').getByRole('img', { name: 'Saved in your projects folder' })).toBeVisible();
+    await expect(card('card-folder').getByRole('img', { name: 'Changes saved on your Factory server' })).toBeVisible();
     await expect(card('card-unsafe').getByRole('link')).toHaveCount(0);
     await expect(card('card-none')).toBeVisible();
     await expect(card('card-none').getByRole('link')).toHaveCount(0);

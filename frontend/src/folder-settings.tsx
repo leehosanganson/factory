@@ -132,7 +132,7 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
 
   return <section className="panel narrow github-settings" aria-labelledby="folder-title">
     <h2 id="folder-title">Your projects folder</h2>
-    <p>Each folder is a project. Each result has its own branch to apply or undo.</p>
+    <p>The projects folder is a folder on your Factory server. Each folder inside it is one project or notebook. An agent&apos;s changes to a project are kept apart until someone approves them.</p>
     {view?.path && <p className="folder-path"><span>Projects folder: <code>{view.path}</code></span> <IconButton icon="copy" label="Copy" onClick={() => void navigator.clipboard.writeText(view.path).then(() => setNote('Copied the folder path.'), () => setError('Could not copy the path. Select it and copy it by hand.'))} /></p>}
     {!view && !loadError && <p data-message="note">Loading your projects folder...</p>}
     {loadError && <p className="error" data-message="error">{loadError}</p>}

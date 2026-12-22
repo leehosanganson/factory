@@ -61,12 +61,12 @@ test('a new teammate sees the latest notebooks and requests of the team, and eac
   await expect(emptyBoard(page).getByRole('button', { name: 'New request' })).toBeVisible();
   // Newest change first, by the newest page in each notebook.
   await expect(group(page, 'Notebooks').getByRole('link')).toHaveText([/^Launch plan5m ago$/, /^Hiring notes3h ago$/, /^Team offsite2d ago$/]);
-  await expect(group(page, 'Tickets').getByRole('link')).toHaveText([/^Write the welcome emailWorking/, /^Fix the menu on phonesReady to review/, /^Choose a colour for the bannerTodo/]);
-  await expect(group(page, 'Tickets').getByRole('img')).toHaveCount(2);
-  await expect(group(page, 'Tickets').getByRole('link').first().getByRole('img', { name: 'Bob Lee' })).toBeVisible();
+  await expect(group(page, 'Latest requests').getByRole('link')).toHaveText([/^Write the welcome emailWorking/, /^Fix the menu on phonesReady to review/, /^Choose a colour for the bannerTodo/]);
+  await expect(group(page, 'Latest requests').getByRole('img')).toHaveCount(2);
+  await expect(group(page, 'Latest requests').getByRole('link').first().getByRole('img', { name: 'Bob Lee' })).toBeVisible();
   await expect(section(page).getByRole('button')).toHaveCount(0);
 
-  await group(page, 'Tickets').getByRole('link').first().press('Enter');
+  await group(page, 'Latest requests').getByRole('link').first().press('Enter');
   await expect(page).toHaveURL(/#request\/t-1$/);
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'Write the welcome email' })).toBeVisible();
   await page.goBack();

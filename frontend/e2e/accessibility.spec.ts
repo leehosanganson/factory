@@ -251,7 +251,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
         window.getSelection()?.removeAllRanges();
         window.getSelection()?.addRange(range);
       });
-      await page.getByRole('button', { name: 'Hand this to an agent', exact: true }).click();
+      await page.getByRole('button', { name: 'Assign this to an agent', exact: true }).click();
       await expect(page.getByLabel('What should the agent do with this part?')).toBeVisible();
     },
   },

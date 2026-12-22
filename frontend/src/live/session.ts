@@ -7,7 +7,7 @@ import { Annotation, ChangeSet, EditorState, StateEffect, StateField, Text, Tran
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { ChangeSetJSON, Cursor, Delegation, DelegationRequest, LiveEvent, Participant, Snapshot, Step, Suggestion, SuggestionDecisionResponse, Target, User, WriteState } from './contract';
 import { cancelDelegation, delegationsPath, getDelegation, LiveError, openLive, openStream, postDecision, postDelegation, postPresence, postSteps, retryDelay, type LiveStream } from './transport';
-import { sectionAt } from './sections';
+import { headingAbove, headings, sectionAt, sectionStart, type Heading } from './sections';
 import { pageMarks, type PageMarks } from '../editor/marks';
 import { fitCaretNames, mapRange, suggestionLabel, suggestionSpot, touchesInside, trackedDecorations, whoClass, type ShownCursor, type ShownSuggestion, type SuggestionSpot } from './tracked';
 
@@ -94,9 +94,11 @@ export type WaitingChange = { before: string; deleted: string; inserted: string;
 // the suggestions waiting for a decision, in page order.
 export type LivePeople = {
   canEdit: boolean;
-  people: { clientID: string; user: User; colorClass: string }[];
+  // place is the nearest heading above a person's cursor or an agent's text, '' before the first heading, or null when
+  // it is not known. It is worked out only while watchPlaces asks for it.
+  people: { clientID: string; user: User; colorClass: string; place: string | null }[];
   // about is the text an agent at work was asked about: the selected words, or the section's heading.
-  agents: { id: string; agent: User; activity: string; about: string }[];
+  agents: { id: string; agent: User; activity: string; about: string; place: string | null }[];
   // finished lists the delegations that ended while this tab was open, until the person dismisses them.
   finished: FinishedDelegation[];
   suggestions: { id: string; author: User; outdated: boolean; label: string }[];
@@ -198,8 +200,8 @@ function sameList<T>(a: T[], b: T[], same: (x: T, y: T) => boolean): boolean {
 // every keystroke.
 function samePeople(a: LivePeople, b: LivePeople): boolean {
   return a.canEdit === b.canEdit && a.active === b.active && a.activeAt === b.activeAt && a.busy === b.busy && a.error === b.error
-    && sameList(a.people, b.people, (x, y) => x.clientID === y.clientID && x.colorClass === y.colorClass && sameUser(x.user, y.user))
-    && sameList(a.agents, b.agents, (x, y) => x.id === y.id && x.activity === y.activity && x.about === y.about && sameUser(x.agent, y.agent))
+    && sameList(a.people, b.people, (x, y) => x.clientID === y.clientID && x.place === y.place && x.colorClass === y.colorClass && sameUser(x.user, y.user))
+    && sameList(a.agents, b.agents, (x, y) => x.id === y.id && x.activity === y.activity && x.about === y.about && x.place === y.place && sameUser(x.agent, y.agent))
     && sameList(a.finished, b.finished, (x, y) => x.id === y.id && x.status === y.status && x.activity === y.activity && x.message === y.message
       && sameUser(x.agent, y.agent) && x.suggestionIDs.join() === y.suggestionIDs.join())
     && sameList(a.suggestions, b.suggestions, (x, y) => x.id === y.id && x.outdated === y.outdated && x.label === y.label && sameUser(x.author, y.author));
@@ -281,6 +283,7 @@ export class LiveSession {
   private busy = false;
   private decisionError = '';
   private peopleListeners = new Set<() => void>();
+  private placeWatchers = 0;
   private people: LivePeople;
 
   constructor(path: string, csrf: () => string, snapshot: Snapshot) {
@@ -1343,14 +1346,63 @@ export class LiveSession {
     };
   }
 
+  // cursorAt is where a participant's cursor is in this tab's text, or null when it is not in the text.
+  private cursorAt(clientID: string): number | null {
+    const cursor = this.participants.get(clientID)?.cursor;
+    return cursor ? this.composedLocal()?.mapPos(cursor.head) ?? cursor.head : null;
+  }
+
+  // agentAt is where the text an agent works on starts in this tab's text, or null when that is not known.
+  private agentAt(id: string, all = headings(this.text())): number | null {
+    const target = this.delegations.get(id)?.target;
+    if (target?.kind === 'section') {
+      const start = sectionStart(all, target.heading_path);
+      return start < 0 ? null : start;
+    }
+    if (target?.kind !== 'selection') return null;
+    const since = target.rev === getSyncedVersion(this.state) ? [] : this.since(target.rev);
+    if (!since.length && target.rev !== getSyncedVersion(this.state)) return null;
+    const at = since.reduce((position, changes) => changes.mapPos(position, 1), target.from);
+    return this.composedLocal()?.mapPos(at, 1) ?? at;
+  }
+
+  // watchPlaces keeps the places in LivePeople up to date until the returned function is called. Reading the page's
+  // headings costs too much to do on every key press while nobody looks at them.
+  watchPlaces = () => {
+    this.placeWatchers++;
+    this.notifyPeople();
+    return () => {
+      this.placeWatchers--;
+      this.notifyPeople();
+    };
+  };
+
+  // showPlace scrolls to a person's cursor, or to the text an agent works on. The caret here stays where it is, and
+  // the person's name shows at their cursor again. It returns false when there is nowhere to scroll to.
+  showPlace(id: string): boolean {
+    const binding = this.binding;
+    const at = this.cursorAt(id) ?? this.agentAt(id);
+    if (!binding || at === null) return false;
+    if (this.participants.has(id)) this.moves.set(id, (this.moves.get(id) ?? 0) + 1);
+    const shown = Math.max(0, Math.min(at - binding.offset, binding.view.state.doc.length));
+    binding.view.dispatch({ effects: EditorView.scrollIntoView(shown, { y: 'center' }) });
+    this.refreshMarks();
+    return true;
+  }
+
   private computePeople(): LivePeople {
+    const all = this.placeWatchers ? headings(this.text()) : null;
+    const placeOf = (at: (all: Heading[]) => number | null) => {
+      const position = all && at(all);
+      return position === null ? null : headingAbove(all!, position);
+    };
     const shown = [...this.suggestions.values()].sort((a, b) => a.from - b.from);
     const local = this.composedLocal();
     return {
       canEdit: this.canEdit,
-      people: [...this.participants.values()].map((p) => ({ clientID: p.client_id, user: p.user, colorClass: whoClass(p.color, p.user.id) })),
+      people: [...this.participants.values()].map((p) => ({ clientID: p.client_id, user: p.user, colorClass: whoClass(p.color, p.user.id), place: placeOf(() => this.cursorAt(p.client_id)) })),
       agents: [...this.delegations.values()].filter((d) => !ended(d))
-        .map((d) => ({ id: d.id, agent: d.agent, activity: d.activity || (d.status === 'queued' ? 'Waiting to start' : 'Working'), about: aboutWords(d.target) })),
+        .map((d) => ({ id: d.id, agent: d.agent, activity: d.activity || (d.status === 'queued' ? 'Waiting to start' : 'Working'), about: aboutWords(d.target), place: placeOf((all) => this.agentAt(d.id, all)) })),
       finished: this.shownFinished.map((id) => this.delegations.get(id)!).map((d) => ({
         id: d.id, agent: d.agent, status: d.status as FinishedDelegation['status'], activity: d.activity ?? '', message: d.outcome?.message ?? '', suggestionIDs: d.outcome?.suggestion_ids ?? [],
       })),

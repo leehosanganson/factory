@@ -13,7 +13,7 @@ const widths = [
   { name: '1280', width: 1280, height: 900 },
   { name: '390', width: 390, height: 844 },
 ];
-const privacyLine = "Pages are saved as files in Factory's projects folder. When you hand a request to an agent, the request and the notebook text go to the AI service shown on the Agents page.";
+const privacyLine = "Pages are saved as plain files on your Factory server. When you hand a request to an agent, the request and the notebook text go to the AI service shown on the Agents page.";
 const setupTitle = { name: 'Work on your own website', exact: true };
 const choiceTitle = { name: 'Start here' };
 

@@ -132,7 +132,7 @@ export function StartFromTemplate({ id }: { id: string }) {
         <option value="">Choose a saved request</option>
         {choices.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
       </Select>
-      <span className="muted" id={`${id}-hint`}>Fills in the task. You can still change it before you send it.</span>
+      <span className="muted" id={`${id}-hint`}>Fills in the request. You can still change it before you send it.</span>
     </>}
   </div>;
 }
@@ -273,12 +273,12 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
               <input id={`template-name-${template.id}`} maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)}/>
               {editing.mode === 'edit' && <>
                 <AgentField id={`template-agent-${template.id}`} agents={agents} value={agent} onChange={setAgent}/>
-                <label htmlFor={`template-task-${template.id}`}>Task</label>
+                <label htmlFor={`template-task-${template.id}`}>Request</label>
                 <textarea id={`template-task-${template.id}`} rows={4} maxLength={262144} required value={task} onChange={(event) => setTask(event.target.value)}/>
               </>}
               <div className="actions">
                 <button type="submit" disabled={busy || !name.trim() || (editing.mode === 'edit' && !task.trim())} aria-describedby={!busy && (!name.trim() || (editing.mode === 'edit' && !task.trim())) ? `template-save-reason-${template.id}` : undefined}>{busy ? 'Saving…' : 'Save changes'}</button>
-                {!busy && (!name.trim() || (editing.mode === 'edit' && !task.trim())) && <p className="muted disabled-reason" id={`template-save-reason-${template.id}`}>{!name.trim() ? 'Enter a name to save it.' : 'Enter a task to save it.'}</p>}
+                {!busy && (!name.trim() || (editing.mode === 'edit' && !task.trim())) && <p className="muted disabled-reason" id={`template-save-reason-${template.id}`}>{!name.trim() ? 'Enter a name to save it.' : 'Enter a request to save it.'}</p>}
                 <button type="button" className="secondary" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
               </div>
             </form> : <>

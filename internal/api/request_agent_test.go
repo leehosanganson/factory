@@ -137,7 +137,7 @@ func TestOwnerSeesWhichAgentRanTheJob(t *testing.T) {
 		t.Fatalf("done-by projection = agent %q name %q", got.Agent, got.AgentName)
 	}
 	ran.Verification.Run.Service = "private-provider"
-	if run := projectSubmitterDashboardJob(ran, statuses).Run; run == nil || run.ServiceLabel != "the AI service set in Settings" {
+	if run := projectSubmitterDashboardJob(ran, statuses).Run; run == nil || run.ServiceLabel != "Other AI service" {
 		t.Fatalf("unknown service: %+v", run)
 	}
 	redacted := (&Handler{}).projectThreadJobs(context.Background(), restjobs.ThreadSnapshot{Thread: restjobs.Thread{Submitter: "alice"}, Jobs: []restjobs.Snapshot{ran}}, restserver.Principal{ID: "someone-else", Role: "operator"})

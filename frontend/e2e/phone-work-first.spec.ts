@@ -187,8 +187,8 @@ test.describe('on a phone', () => {
     await expect(card(page, 'run-thread')).toBeVisible();
 
     await page.getByRole('button', { name: 'New request' }).click();
-    await expect(page.getByLabel('Task', { exact: true })).toBeFocused();
-    await expect(page.getByLabel('Task', { exact: true })).toBeInViewport();
+    await expect(page.getByLabel('Request', { exact: true })).toBeFocused();
+    await expect(page.getByLabel('Request', { exact: true })).toBeInViewport();
   });
 
   test('the page tools make one line under the title at 320px, even with filters open', async ({ page }) => {

@@ -140,6 +140,8 @@ textarea::-webkit-resizer { background: transparent; }
 /* Two wide letters, such as MW, keep clear of the edge of the 24px faces too. */
 .workbench .live-face { font-size: 10px; }
 .assignee-picker.is-compact .assignee-trigger { border-radius: 50%; background: transparent; }
+/* With no one assigned a card says Assign in words, which start under the title as a face does. */
+.assignee-picker.is-compact.is-empty .assignee-trigger { border-radius: var(--radius); }
 .assignee-picker.is-compact .assignee-trigger:hover { background: var(--hover); }
 @media (width < 941px) {
   .workbench .ticket-lane .request-card:not(.is-selected, :focus-within) { border-color: var(--control-line); }
