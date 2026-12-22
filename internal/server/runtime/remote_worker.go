@@ -310,28 +310,39 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	sendResearch := c.offersWebResearch()
 	sendReplies := c.offersReplies()
 	sendLive := c.offersLiveNotes()
-	status, err := c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, sendLive, &claim)
-	if err != nil && sendLive && status == http.StatusBadRequest {
+	liveSent := sendLive
+	status, err := c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, &claim)
+	if err != nil && liveSent && status == http.StatusBadRequest {
 		// An older Controller decodes claims strictly and rejects live_notes with a 400. Retry once
 		// without it; only a successful retry shows that this field was the one rejected.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, false, &claim)
+		liveSent = false
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, &claim)
 		if err == nil {
 			c.liveNotesRejected.Store(true)
 		}
 	}
 	if err != nil && sendReplies && status == http.StatusBadRequest {
-		// Older Controllers reject unknown capability fields before claiming.
+		// Older Controllers reject unknown capability fields before claiming. Keep live notes in the
+		// retry; if that is refused too, the Controller rejected live_notes and reply_jobs together, so
+		// the retry without either field decides it and both refusals are remembered.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, false, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, false, liveSent, &claim)
 		if err == nil {
 			c.replyJobsRejected.Store(true)
+		} else if liveSent && status == http.StatusBadRequest {
+			claim = remoteWorkerClaim{}
+			status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, false, false, &claim)
+			if err == nil {
+				c.replyJobsRejected.Store(true)
+				c.liveNotesRejected.Store(true)
+			}
 		}
 	}
 	if err != nil && sendResearch && status == http.StatusBadRequest {
 		// Keep sources available on Controllers that predate web research.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, false, false, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, false, false, liveSent, &claim)
 		if err == nil {
 			c.webResearchRejected.Store(true)
 		}
@@ -340,7 +351,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		// A Controller from before notebook sources rejects notebook_sources the same way. Retry once
 		// without it; such a Controller never admits a hand-off with sources.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, false, false, false, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, false, false, false, liveSent, &claim)
 		if err == nil {
 			c.notebookSourcesRejected.Store(true)
 		}

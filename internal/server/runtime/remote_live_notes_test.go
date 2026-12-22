@@ -25,6 +25,10 @@ type liveFake struct {
 	acks      []string
 	closes    int
 	ackStatus int
+	// ackDelay slows every acknowledgement, as a slow Controller would.
+	ackDelay time.Duration
+	// closeFailures refuses that many closes before accepting one.
+	closeFailures int
 }
 
 func newLiveFake() *liveFake {
@@ -51,6 +55,7 @@ func (f *liveFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		time.Sleep(f.ackDelay)
 		f.mu.Lock()
 		f.acks = append(f.acks, fmt.Sprintf("%d:%t", body.Batch, body.Delivered))
 		status := f.ackStatus
@@ -62,8 +67,17 @@ func (f *liveFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case "close":
 		f.mu.Lock()
-		f.closes++
+		refused := f.closeFailures > 0
+		if refused {
+			f.closeFailures--
+		} else {
+			f.closes++
+		}
 		f.mu.Unlock()
+		if refused {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.WriteHeader(http.StatusNotFound)
@@ -314,5 +328,137 @@ func TestLiveTurnsWithoutLiveNotesIsOneRunAsBefore(t *testing.T) {
 	reply, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task"}, nil)
 	if err != nil || reply.Text != "only" || len(runner.turns()) != 1 {
 		t.Fatalf("reply=%+v err=%v turns=%d", reply, err, len(runner.turns()))
+	}
+}
+
+// A resumed process that starts and produces no reply, with no session to resume, is run once more
+// with the original task and the notes. Its own failure is the turn's failure.
+func TestLiveTurnsRetriesAResumeThatStartedAndSaidNothing(t *testing.T) {
+	withFastLiveNotes(t)
+	f := newLiveFake()
+	live := liveTestLive(t, f)
+	f.queue <- restjobs.LiveNoteBatch{Batch: 1, Notes: []restjobs.PromptComment{{Author: "alice", Role: "owner", At: noteTime, Body: "keep going"}}}
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		switch n {
+		case 0:
+			<-ctx.Done()
+			return harness.Reply{}, context.Cause(ctx)
+		case 1:
+			// The resumed process started, then failed before the agent did anything.
+			started(task)
+			return harness.Reply{}, errors.New("Claude Code did not complete successfully")
+		}
+		started(task)
+		return harness.Reply{Text: "fresh"}, nil
+	}}
+	reply, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task"}, live)
+	if err != nil || reply.Text != "fresh" {
+		t.Fatalf("reply=%+v err=%v, want the fallback run to finish the job", reply, err)
+	}
+	turns := runner.turns()
+	if len(turns) != 3 || turns[2].Resume || !strings.HasPrefix(turns[2].Prompt, "original task\n\n") || !strings.Contains(turns[2].Prompt, "keep going") {
+		t.Fatalf("turns=%+v, want a third run with the original task and the note", turns)
+	}
+}
+
+func TestLiveTurnsFailsWhenTheFallbackAlsoFails(t *testing.T) {
+	withFastLiveNotes(t)
+	f := newLiveFake()
+	live := liveTestLive(t, f)
+	f.queue <- restjobs.LiveNoteBatch{Batch: 1, Notes: []restjobs.PromptComment{{Author: "alice", Role: "owner", At: noteTime, Body: "keep going"}}}
+	failure := errors.New("agent failed")
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		if n == 0 {
+			<-ctx.Done()
+			return harness.Reply{}, context.Cause(ctx)
+		}
+		started(task)
+		return harness.Reply{}, failure
+	}}
+	if _, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task"}, live); !errors.Is(err, failure) {
+		t.Fatalf("err=%v, want the fallback's failure", err)
+	}
+	if n := len(runner.turns()); n != 3 {
+		t.Fatalf("turns=%d, want the first turn, the resume and one fallback only", n)
+	}
+}
+
+// A slow Controller must not hold the agent's start: the acknowledgement finishes before the channel closes.
+func TestLiveAckDoesNotBlockTheAgentStart(t *testing.T) {
+	withFastLiveNotes(t)
+	f := newLiveFake()
+	f.ackDelay = 300 * time.Millisecond
+	live := liveTestLive(t, f)
+	f.queue <- restjobs.LiveNoteBatch{Batch: 1, Notes: []restjobs.PromptComment{{Author: "alice", Role: "owner", At: noteTime, Body: "slow"}}}
+	var startCost time.Duration
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		if n == 0 {
+			<-ctx.Done()
+			return harness.Reply{}, context.Cause(ctx)
+		}
+		began := time.Now()
+		started(task)
+		startCost = time.Since(began)
+		return harness.Reply{Text: "done"}, nil
+	}}
+	if _, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task"}, live); err != nil {
+		t.Fatal(err)
+	}
+	if startCost > 100*time.Millisecond {
+		t.Fatalf("the agent's start waited %v for the Controller", startCost)
+	}
+	if acks, _ := f.recorded(); strings.Join(acks, ",") != "1:true" {
+		t.Fatalf("acks=%v, want the acknowledgement complete before the channel closed", acks)
+	}
+}
+
+func TestLiveCloseIsRetriedAndGivesUpHonestly(t *testing.T) {
+	withFastLiveNotes(t)
+	retry := liveRetryDelay
+	liveRetryDelay = time.Millisecond
+	t.Cleanup(func() { liveRetryDelay = retry })
+
+	f := newLiveFake()
+	f.closeFailures = 2
+	liveTestLive(t, f).closeAttempt()
+	if _, closes := f.recorded(); closes != 1 {
+		t.Fatalf("closes=%d, want the third try to succeed", closes)
+	}
+
+	g := newLiveFake()
+	g.closeFailures = 10
+	liveTestLive(t, g).closeAttempt()
+	if _, closes := g.recorded(); closes != 0 {
+		t.Fatalf("closes=%d, want no success after every try failed", closes)
+	}
+}
+
+// The Controller stops handing out batches after the limit, so the Worker interrupts exactly that many times.
+func TestLiveTurnsInterruptionLimitEndsInOneFinalTurn(t *testing.T) {
+	withFastLiveNotes(t)
+	f := newLiveFake()
+	live := liveTestLive(t, f)
+	for batch := int64(1); batch <= restjobs.MaxLiveSteerBatches; batch++ {
+		f.queue <- restjobs.LiveNoteBatch{Batch: batch, Notes: []restjobs.PromptComment{{Author: "alice", Role: "owner", At: noteTime, Body: fmt.Sprintf("note %d", batch)}}}
+	}
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		if n < restjobs.MaxLiveSteerBatches {
+			// Each interrupted turn started its process with the batch, as an adapter reports.
+			started(task)
+			<-ctx.Done()
+			return harness.Reply{}, context.Cause(ctx)
+		}
+		started(task)
+		return harness.Reply{Text: "last"}, nil
+	}}
+	reply, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task"}, live)
+	if err != nil || reply.Text != "last" {
+		t.Fatalf("reply=%+v err=%v", reply, err)
+	}
+	if n := len(runner.turns()); n != restjobs.MaxLiveSteerBatches+1 {
+		t.Fatalf("turns=%d, want one turn per batch and one final turn", n)
+	}
+	if acks, _ := f.recorded(); len(acks) != restjobs.MaxLiveSteerBatches {
+		t.Fatalf("acks=%v, want one acknowledgement per interruption", acks)
 	}
 }

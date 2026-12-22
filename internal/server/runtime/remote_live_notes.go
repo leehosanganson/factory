@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
@@ -43,9 +44,16 @@ func liveNotesPath(attempt remoteWorkerAttempt, action string) string {
 	return "/v1/worker/attempts/" + attempt.JobID + "/live-notes/" + action
 }
 
-func (c *remoteWorkerClient) takeLiveNotes(ctx context.Context, attempt remoteWorkerAttempt) (restjobs.LiveNoteBatch, int, error) {
+// remoteWorkerLiveTake asks for waiting notes. Final is set once the agent's turn has ended, so
+// the notes are taken without the settle time.
+type remoteWorkerLiveTake struct {
+	remoteWorkerAttemptRequest
+	Final bool `json:"final,omitempty"`
+}
+
+func (c *remoteWorkerClient) takeLiveNotes(ctx context.Context, attempt remoteWorkerAttempt, final bool) (restjobs.LiveNoteBatch, int, error) {
 	var batch restjobs.LiveNoteBatch
-	status, err := c.do(ctx, http.MethodPost, liveNotesPath(attempt, "take"), liveAttemptRequest(attempt), &batch)
+	status, err := c.do(ctx, http.MethodPost, liveNotesPath(attempt, "take"), remoteWorkerLiveTake{remoteWorkerAttemptRequest: liveAttemptRequest(attempt), Final: final}, &batch)
 	return batch, status, err
 }
 
@@ -60,8 +68,8 @@ func (c *remoteWorkerClient) closeLiveNotes(ctx context.Context, attempt remoteW
 }
 
 // liveNotes is one attempt's steer note channel. Takes run one at a time, and only while no batch is
-// waiting to reach the agent. A batch stays pending until an agent process has started with it, and
-// the pending batch and the running turn's cancel move together under mu.
+// pending. A batch stays pending until an agent process has started with it and its acknowledgement
+// has been sent. mu guards pending, stopTurn, inFlight, closing and acking; idle wakes waiters on those.
 type liveNotes struct {
 	client   *remoteWorkerClient
 	attempt  remoteWorkerAttempt
@@ -70,9 +78,17 @@ type liveNotes struct {
 	inFlight bool
 	closing  bool
 	disabled bool
+	// acking is set while the acknowledgement of a batch sent from Started is in flight.
+	acking   bool
 	pending  *restjobs.LiveNoteBatch
 	stopTurn context.CancelCauseFunc
 }
+
+// liveCloseAttempts is how many times a close is sent before the Worker gives up and says so.
+var liveCloseAttempts = 3
+
+// liveRetryDelay is the wait before a retry, multiplied by the attempt number.
+var liveRetryDelay = time.Second
 
 func newLiveNotes(client *remoteWorkerClient, attempt remoteWorkerAttempt) *liveNotes {
 	l := &liveNotes{client: client, attempt: attempt}
@@ -115,7 +131,7 @@ func (l *liveNotes) poll(ctx context.Context) {
 		// A take outlives the attempt's cancellation: once the Controller has marked a batch taken, the
 		// Worker must receive it, so abandon waits for this request rather than dropping its answer.
 		takeCtx, cancel := context.WithTimeout(context.Background(), liveNoteRequestTimeout)
-		batch, status, err := l.client.takeLiveNotes(takeCtx, l.attempt)
+		batch, status, err := l.client.takeLiveNotes(takeCtx, l.attempt, false)
 		cancel()
 		l.mu.Lock()
 		l.inFlight = false
@@ -138,10 +154,12 @@ func (l *liveNotes) poll(ctx context.Context) {
 	}
 }
 
-// peek returns a copy of the pending batch, or nil.
-func (l *liveNotes) peek() *restjobs.LiveNoteBatch {
+// startTurn arms the turn's stop and returns the pending batch, if any, in one step. A batch that
+// arrives later finds the stop and interrupts the turn, so no batch can fall between the two.
+func (l *liveNotes) startTurn(stop context.CancelCauseFunc) *restjobs.LiveNoteBatch {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.stopTurn = stop
 	if l.pending == nil {
 		return nil
 	}
@@ -149,14 +167,30 @@ func (l *liveNotes) peek() *restjobs.LiveNoteBatch {
 	return &batch
 }
 
-// delivered acknowledges a batch once an agent process has started with its prompt.
-func (l *liveNotes) delivered(batch restjobs.LiveNoteBatch) {
-	l.ack(batch, true)
+// endTurn disarms the turn's stop.
+func (l *liveNotes) endTurn() {
 	l.mu.Lock()
-	if l.pending != nil && l.pending.Batch == batch.Batch {
-		l.pending = nil
-	}
+	defer l.mu.Unlock()
+	l.stopTurn = nil
+}
+
+// delivered acknowledges a batch once an agent process has started with its prompt. The
+// acknowledgement runs in the background so the adapter's start path never waits on the Controller;
+// quiesce waits for it, so it is complete or known to have failed before the channel closes.
+func (l *liveNotes) delivered(batch restjobs.LiveNoteBatch) {
+	l.mu.Lock()
+	l.acking = true
 	l.mu.Unlock()
+	go func() {
+		l.ack(batch, true)
+		l.mu.Lock()
+		if l.pending != nil && l.pending.Batch == batch.Batch {
+			l.pending = nil
+		}
+		l.acking = false
+		l.idle.Broadcast()
+		l.mu.Unlock()
+	}()
 }
 
 func (l *liveNotes) ack(batch restjobs.LiveNoteBatch, delivered bool) {
@@ -167,25 +201,37 @@ func (l *liveNotes) ack(batch restjobs.LiveNoteBatch, delivered bool) {
 	}
 }
 
-// quiesce stops new takes and waits for a take in flight, so its batch, if any, is pending.
-// Callers hold mu.
+// quiesce stops new takes and waits for a take in flight and for any acknowledgement, so the
+// pending batch, if any, is settled. Callers hold mu, which is held again on return.
 func (l *liveNotes) quiesce() {
 	l.closing = true
-	for l.inFlight {
+	for l.inFlight || l.acking {
 		l.idle.Wait()
 	}
 }
 
+// closeAttempt withdraws the announcement and ends waiting notes. A close the Controller refuses is
+// retried; when every try fails, the notes keep their waiting state until the Job ends, which reads
+// them as ordinary next-run notes.
 func (l *liveNotes) closeAttempt() {
-	ctx, cancel := context.WithTimeout(context.Background(), liveNoteRequestTimeout)
-	defer cancel()
-	if err := l.client.closeLiveNotes(ctx, l.attempt); err != nil {
-		log.Printf("live steer notes were not closed for job %s: %v", l.attempt.JobID, err)
+	for try := 1; ; try++ {
+		ctx, cancel := context.WithTimeout(context.Background(), liveNoteRequestTimeout)
+		err := l.client.closeLiveNotes(ctx, l.attempt)
+		cancel()
+		if err == nil {
+			return
+		}
+		if try >= liveCloseAttempts {
+			log.Printf("live steer notes were not closed for job %s after %d tries: %v", l.attempt.JobID, try, err)
+			return
+		}
+		time.Sleep(liveRetryDelay * time.Duration(try))
 	}
 }
 
-// finish closes live notes before checks start. It reports false when a batch arrived meanwhile,
-// so the caller runs one more turn for it.
+// finish ends the agent's turn. A batch that is already pending, or one the Controller takes now
+// without the settle time, is returned to the caller, which runs one more turn for it. Otherwise
+// live notes close before checks start.
 func (l *liveNotes) finish() bool {
 	l.mu.Lock()
 	l.quiesce()
@@ -195,6 +241,19 @@ func (l *liveNotes) finish() bool {
 		return true
 	}
 	l.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), liveNoteRequestTimeout)
+	batch, status, err := l.client.takeLiveNotes(ctx, l.attempt, true)
+	cancel()
+	if err == nil && len(batch.Notes) > 0 {
+		l.mu.Lock()
+		l.pending = &batch
+		l.closing = false
+		l.mu.Unlock()
+		return true
+	}
+	if err != nil && status != http.StatusNotFound && status != http.StatusConflict && status != http.StatusNotImplemented {
+		log.Printf("final live steer take for job %s failed: %v", l.attempt.JobID, err)
+	}
 	l.closeAttempt()
 	return false
 }
@@ -210,12 +269,6 @@ func (l *liveNotes) abandon() {
 		l.ack(*batch, false)
 	}
 	l.closeAttempt()
-}
-
-func (l *liveNotes) setStop(stop context.CancelCauseFunc) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.stopTurn = stop
 }
 
 // liveNotesPromptFallback is the prompt for a run without the session: the original task with the notes.
@@ -239,7 +292,7 @@ func runLiveTurns(ctx context.Context, runner harness.Runner, task harness.Task,
 			live.abandon()
 			return harness.Reply{}, contextCause(ctx)
 		}
-		reply, interrupted, err := runLiveTurn(ctx, runner, task, original, live.peek(), live)
+		reply, interrupted, err := runLiveTurn(ctx, runner, task, original, live)
 		if interrupted && ctx.Err() == nil && !stopRequested(ctx) {
 			continue
 		}
@@ -256,17 +309,25 @@ func runLiveTurns(ctx context.Context, runner harness.Runner, task harness.Task,
 	}
 }
 
-// runLiveTurn runs one turn. A turn that carries a batch is resumed with the notes, and falls back to the
-// original task with the notes when the session is gone. It reports whether a batch interrupted the turn.
-func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, original string, batch *restjobs.LiveNoteBatch, live *liveNotes) (harness.Reply, bool, error) {
+// runLiveTurn runs one turn. A turn that carries a batch is resumed with the notes. It falls back to the
+// original task with the notes when the session is gone (ErrSessionUnavailable), or when the resumed
+// process started and produced no reply. The second case is decided by evidence, not by the error text:
+// adapters print a failed resume's cause on stderr, so only the missing reply and the started process
+// count. The fallback runs once, and its own failure is the turn's failure. It reports whether a batch
+// interrupted the turn.
+func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, original string, live *liveNotes) (harness.Reply, bool, error) {
 	turnCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	live.setStop(stop)
-	defer live.setStop(nil)
+	batch := live.startTurn(stop)
+	defer live.endTurn()
+	var processStarted atomic.Bool
 	if batch != nil {
 		turn.Resume = true
 		turn.Prompt = restjobs.LiveNotesPrompt(batch.Notes)
-		turn.Started = func() { live.delivered(*batch) }
+		turn.Started = func() {
+			processStarted.Store(true)
+			live.delivered(*batch)
+		}
 	}
 	type result struct {
 		reply harness.Reply
@@ -275,8 +336,7 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 	done := make(chan result, 1)
 	go func() {
 		reply, err := runner.Run(turnCtx, turn)
-		if turn.Resume && errors.Is(err, harness.ErrSessionUnavailable) && turnCtx.Err() == nil {
-			// The session is gone before the agent started, so the run starts again with the task and any notes.
+		if turn.Resume && turnCtx.Err() == nil && err != nil && (errors.Is(err, harness.ErrSessionUnavailable) || (processStarted.Load() && reply.Text == "")) {
 			turn.Resume = false
 			if batch != nil {
 				turn.Prompt = liveNotesPromptFallback(original, batch.Notes)
