@@ -286,7 +286,7 @@ An operator with no projects and no notebooks sees a start choice on Requests th
 
 The counts, lists and **Copy as text** follow the same order: **Finished**, **Needs attention** (including **Run failed**), **Ready to review**, **In progress**, **Waiting to start** and **Stopped**. Each count says what it is in words. Empty groups have a zero count and no list on the page. Only requests completed or approved during the week count as finished, using `completed_at`. The server omits **Todo**. The open lists show requests still open now that were created before the week ended, not a snapshot of their state at that time.
 
-For the operator, a **Coming up** list follows the counts when a notebook page has a dated line in the week, or an overdue one on the current week, as described in [notebooks](notebooks.md#dated-notes).
+For everyone signed in, a **Coming up** list follows the counts when a notebook page has a dated line in the week, or an overdue one on the current week, as described in [notebooks](notebooks.md#dated-notes).
 
 Each item carries its owner label, shown as **Owner: <name>** in **Copy as text**, and an unassigned request has none. **Group by owner** is off by default; when it is on, the same lists are regrouped into a section per owner name, with **No owner** last.
 

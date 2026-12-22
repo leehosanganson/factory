@@ -1127,8 +1127,8 @@
             "needs_attention": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
             "in_progress": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
             "waiting": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
-            "reminders": { "type": "array", "description": "Dated lines from the operator's notebooks that fall in the viewed week, or are overdue when it is the current week. Only for the operator. Omitted when there are none.", "items": { "$ref": "#/components/schemas/DigestReminder" } },
-            "reminders_truncated": { "type": "boolean", "description": "Only for the operator. True when more dated lines exist than the list shows, or when more than 20 notebooks exist and some were not asked." }
+            "reminders": { "type": "array", "description": "Dated lines from notebook pages that fall in the viewed week, or are overdue when it is the current week. For the operator and for submitters signed in to the dashboard; a submitter's API token does not get them. Omitted when there are none.", "items": { "$ref": "#/components/schemas/DigestReminder" } },
+            "reminders_truncated": { "type": "boolean", "description": "Present with the same access as reminders. True when more dated lines exist than the list shows, or when more than 20 notebooks exist and some were not asked." }
           } } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
