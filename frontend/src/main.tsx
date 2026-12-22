@@ -237,6 +237,7 @@ function App() {
   const [notifications, setNotifications] = useState<Notification[]>();
   const [inboxError, setInboxError] = useState('');
   const [lastSeen, setLastSeen] = useState(0);
+  const [opened, setOpened] = useState<number[]>([]);
   const inboxRead = useRef<AbortController | null>(null);
   const refreshInbox = useCallback(async () => {
     if (inboxRead.current) return;
@@ -263,6 +264,11 @@ function App() {
     if (seenKey) {
       try {
         const value = Number(localStorage.getItem(seenKey));
+        if (newest) localStorage.removeItem(seenKey + '.opened');
+        else {
+          const saved = localStorage.getItem(seenKey + '.opened');
+          if (saved) setOpened(saved.split(',').map(Number));
+        }
         const stored = Number.isSafeInteger(value) ? value : 0;
         seen = Math.max(stored, newest);
         if (newest > stored) localStorage.setItem(seenKey, String(newest));
@@ -270,7 +276,17 @@ function App() {
     }
     setLastSeen(previous => Math.max(previous, seen));
   }, [route, notifications, seenKey]);
-  const unread = notifications?.filter(item => item.id > lastSeen).length ?? 0;
+  // Newest first. A comment or assignment doesn't settle an earlier question.
+  const notices = new Map<string, Notification>();
+  const transitions = new Map<string, string>();
+  for (const item of notifications ?? []) {
+    if (!notices.has(item.thread_id)) notices.set(item.thread_id, item);
+    if (!transitions.has(item.thread_id) && (item.status === 'needs_answer' || item.status === 'done')) {
+      transitions.set(item.thread_id, item.status);
+    }
+  }
+  const inboxRows = [...notices.values()];
+  const unread = inboxRows.filter(item => item.id > lastSeen && !opened.includes(item.id)).length;
   const [threadPending, setThreadPending] = useState(false);
   const threadMutationGeneration = useRef(0);
   const mounted = useRef(true);
@@ -562,7 +578,7 @@ function App() {
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++; scheduleGeneration.current++;
-      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setNotebookFirst(false); setDetail(null); setNotifications(undefined); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice(''); setFirstRequestID('');
+      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setNotebookFirst(false); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice(''); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null; scheduleAttempt.current = null; scheduleKey.current = ''; admissionAttempt.current = null; setAdmissionPending(false);
     }
@@ -734,6 +750,12 @@ function App() {
   }
 
   function selectThread(id: string, action?: CardAction) {
+    const notice = notices.get(id);
+    if (notice && notice.id > lastSeen && !opened.includes(notice.id)) {
+      const ids = inboxRows.filter(item => item === notice || opened.includes(item.id)).map(item => item.id);
+      setOpened(ids);
+      try { if (seenKey) localStorage.setItem(seenKey + '.opened', ids.join(',')); } catch { /* This tab only. */ }
+    }
     cardAction.current = action ? { id, action } : null;
     const target = '#request/' + encodeURIComponent(id);
     if (window.location.hash === target) {
@@ -1108,16 +1130,18 @@ function App() {
     <div className="notification-list">
       {inboxError && <ListError message={inboxError} retry={refreshInbox} />}
       {!notifications ? (!inboxError && <LoadingRows />) : notifications.length ? (
-        notifications.map((item) => {
-          const comment = item.status === 'comment';
+        inboxRows.map((item) => {
+          const thread = threads.find(row => row.id === item.thread_id);
+          const question = thread ? answerPending(thread) : transitions.get(item.thread_id) === 'needs_answer';
+          const comment = !question && item.status === 'comment';
           const comments = item.count && item.count > 1 ? `${item.count} new comments` : 'New comment';
-          const event = comment ? comments : item.status === 'assigned' ? 'Assigned to you' : '';
+          const event = comment ? comments : !question && item.status === 'assigned' ? 'Assigned to you' : '';
           return (
             <article className="thread-row notice-row" key={item.id}>
               <button className="thread-select" type="button" title={item.thread_id} aria-label={event ? `${event}${comment ? ' on' : ':'} ${notificationLabel(item)}` : undefined} onClick={() => selectThread(item.thread_id)}>
                 {notificationLabel(item)}
               </button>
-              {event ? <span className="notice-comments" aria-hidden="true">{event}</span> : <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>}
+              {event ? <span className="notice-comments" aria-hidden="true">{event}</span> : <StatusChip status={requestStatus(thread ?? (question ? { status: 'needs_answer' } : item))} className="status"/>}
               <time dateTime={item.created_at} title={(({ comment: 'Commented ', assigned: 'Assigned ', needs_answer: 'Asked ' } as Record<string, string>)[item.status] ?? 'Run ended ') + date(item.created_at)}>{shortDate(item.created_at)}</time>
             </article>
           );
