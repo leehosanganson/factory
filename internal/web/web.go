@@ -90,8 +90,8 @@ func (h *Handler) sessionReply(current session) map[string]any {
 	if !h.mustChangePassword(current) {
 		reply = map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordLoginEnabled(), "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.AcceptsWork(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()}
 		reply["principal_id"] = current.principal.ID
-		if current.principal.Role == "operator" && current.username != "" && (h.accounts != nil || h.passwordAccounts() != nil) {
-			reply["admin_name"] = h.api.PersonName(current.principal.ID)
+		if name := h.ownName(current); name != "" {
+			reply["account_name"] = name
 		}
 	}
 	if h.accounts != nil {
@@ -160,7 +160,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveInviteRedeem(w, r)
 		return
 	}
-	if !open && (h.accounts != nil && isAccountPath(r.URL.Path) || r.URL.Path == adminNamePath && h.passwordAccounts() != nil) {
+	if !open && (h.accounts != nil && isAccountPath(r.URL.Path) || r.URL.Path == accountNamePath && h.passwordAccounts() != nil) {
 		h.serveAccounts(w, r)
 		return
 	}

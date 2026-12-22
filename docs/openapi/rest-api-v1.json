@@ -193,7 +193,7 @@
         "operationId": "listPeople",
         "summary": "List the people who can own a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "named submitter" ],
-        "description": "Lists the enabled submitter and operator principals configured on this server, sorted by name, as the choices for a request owner. Operators use their saved account name, configured display name, or Admin, in that order. Submitters without a name use their ID. Lists no tokens, roles, or disabled principals.",
+        "description": "Lists the enabled submitter and operator principals configured on this server, sorted by name, as the choices for a request owner. Operators use their saved account name, configured display name, or Admin, in that order. Teammates use their saved account name, which they can change in the dashboard. Submitters without a name use their ID. Lists no tokens, roles, or disabled principals.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
           "200": { "description": "Enabled people.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PeopleResponse" } } } },
@@ -1716,6 +1716,7 @@
         "description": "Browser dashboard only: GET /ui/session and successful sign-in. Unlinking an identity or removing a provider ends only sessions started through it. Each principal can have 10 live sessions; the next sign-in replaces its oldest. The overall limit is 1,000. Not a bearer-token REST route.",
         "properties": {
           "authenticated": { "type": "boolean" },
+          "account_name": { "type": "string", "description": "The signed-in person's own shown name. Only sent when they can change it with POST /ui/api/v1/account/name, whose body is {\"name\"} and which always changes the signed-in account." },
           "provider": { "type": "string", "enum": ["github", "gitlab", ""], "description": "Configured publishing backend, or empty when none is configured. Only sent with full signed-in sessions." }
         }
       },

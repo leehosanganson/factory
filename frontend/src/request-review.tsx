@@ -32,7 +32,8 @@ export type Session = {
   agents?: AgentChoice[];
   execution_ready?: boolean;
   password_login?: boolean;
-  admin_name?: string;
+  // account_name is the signed-in person's own shown name, sent only when they can change it.
+  account_name?: string;
   must_change_password?: boolean;
   sign_in_off?: boolean;
   sign_in_providers?: string[];

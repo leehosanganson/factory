@@ -693,6 +693,23 @@ func (s *AccountStore) SetAdminName(name string) error {
 	return s.commitLocked(next, s.invites)
 }
 
+// SetTeammateName changes the shown name of an enabled teammate. The caller trims
+// and validates name.
+func (s *AccountStore) SetTeammateName(username, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	index, err := s.teammateLocked(username)
+	if err != nil {
+		return err
+	}
+	if !s.accounts[index].Enabled {
+		return errTeammateRemoved
+	}
+	next := slices.Clone(s.accounts)
+	next[index].DisplayName = name
+	return s.commitLocked(next, s.invites)
+}
+
 func ValidTeammateName(name string) bool {
 	if name == "" || utf8.RuneCountInString(name) > maxTeammateNameRunes {
 		return false
