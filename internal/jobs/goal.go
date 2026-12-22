@@ -222,6 +222,7 @@ func (m *LocalManager) DeleteGoal(id, actor string, operator bool) error {
 	for threadID, goalID := range m.goalThreads {
 		if goalID == id {
 			delete(m.goalThreads, threadID)
+			m.touchThreadLocked(threadID)
 		}
 	}
 	delete(m.goals, id)
@@ -268,6 +269,9 @@ func (m *LocalManager) SetThreadGoal(actor, threadID, goalID, repository string)
 		return ErrNotFound
 	}
 	if goalID == "" {
+		if _, ok := m.goalThreads[threadID]; ok {
+			m.touchThreadLocked(threadID)
+		}
 		delete(m.goalThreads, threadID)
 		return nil
 	}
@@ -291,5 +295,6 @@ func (m *LocalManager) SetThreadGoal(actor, threadID, goalID, repository string)
 		return ErrGoalLimit
 	}
 	m.goalThreads[threadID] = goalID
+	m.touchThreadLocked(threadID)
 	return nil
 }
