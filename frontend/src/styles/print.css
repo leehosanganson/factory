@@ -1,0 +1,23 @@
+/* Printing a notebook page */
+@media print {
+  body:has(.writing-page) { --paper: #fff; --panel: var(--paper); --sunk: #f2f2f2; --hover: var(--paper); --ink: #000; --ink-soft: var(--ink); --muted: #333; --line: #999; --line-strong: #666; --accent: var(--ink); --accent-strong: var(--ink); --action: var(--ink); --action-strong: var(--ink); --on-action: var(--paper); --focus: var(--ink); }
+  body:has(.writing-page), body:has(.writing-page) .workbench, body:has(.writing-page) .workbench main { background: var(--paper) !important; color: var(--ink) !important; }
+  .workbench:has(.writing-page) { padding-left: 0 !important; box-shadow: none !important; }
+  .workbench:has(.writing-page)::before, .workbench:has(.writing-page) .sidebar, .workbench:has(.writing-page) .phone-bar { display: none !important; }
+  .workbench:has(.writing-page) main { margin: 0; padding: 18mm 16mm; max-width: none; }
+  .writing-page { max-width: none; padding: 0; gap: 0; }
+  .writing-page > :not(h1):not(.page-editor-panes), .writing-page .page-editor { display: none !important; }
+  .writing-page > h1 { font-size: 22pt; margin: 0 0 14pt; break-after: avoid; }
+  .writing-page .page-body { overflow: visible; }
+  .writing-page .markdown { max-width: none; font-size: 11pt; line-height: 1.5; }
+  .writing-page .markdown h2, .writing-page .markdown h3, .writing-page .markdown h4, .writing-page .markdown h5, .writing-page .markdown h6 { break-after: avoid; }
+  .writing-page .markdown pre, .writing-page .markdown blockquote, .writing-page .markdown tr, .writing-page .markdown img { break-inside: avoid; }
+  .writing-page .markdown-table { overflow: visible; border: 0; border-radius: 0; }
+  .markdown-table-cue, .markdown-table-tools { display: none !important; }
+  .writing-page .markdown table { width: 100%; table-layout: auto; font-size: 11pt; }
+  .writing-page .markdown thead { display: table-header-group; }
+  .writing-page .markdown th, .writing-page .markdown td { overflow-wrap: anywhere; word-break: normal; min-width: 0; padding: 4pt 6pt; border-bottom: 1px solid var(--line); }
+  .writing-page .markdown th { background: var(--sunk); }
+  .writing-page .markdown a { color: var(--ink); text-decoration: underline; }
+  .writing-page .markdown pre { white-space: pre-wrap; overflow: visible; border: 1px solid var(--line); background: var(--paper); }
+}
