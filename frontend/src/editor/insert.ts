@@ -2,6 +2,7 @@ import { isolateHistory } from '@codemirror/commands';
 import type { ChangeSpec, Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import type { AgentChoice } from '../agent-field';
+import { pageLink } from '../page-links';
 import { openMenu, type MenuOption } from './menu';
 
 // What the "/" menu inserts. Each choice replaces the typed "/words" and changes as little text as it can, as one
@@ -92,4 +93,17 @@ export function insertOptions(agents: AgentChoice[], assign: (view: EditorView, 
       run: (view, from, to) => { remove(view, from, to); assign(view, agent); },
     })),
   ];
+}
+
+// pageOptions are the rows of the "[[" menu: the notebook's other pages. A pick writes an ordinary Markdown link.
+export function pageOptions(pages: { file: string; title: string }[]): MenuOption[] {
+  return pages.map((page) => ({
+    id: page.file, label: page.title || page.file, words: page.file,
+    run: (view, from, to) => {
+      const link = pageLink(page);
+      // Closing brackets that are already there belong to the typed "[[".
+      const end = view.state.sliceDoc(to, to + 2) === ']]' ? to + 2 : to;
+      view.dispatch({ changes: { from, to: end, insert: link }, selection: { anchor: from + link.length }, userEvent: 'input.insert', annotations: isolateHistory.of('full'), scrollIntoView: true });
+    },
+  }));
 }

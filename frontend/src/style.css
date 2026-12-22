@@ -1462,6 +1462,9 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .markdown-editor .cm-md-em { font-style: italic; }
 .markdown-editor .cm-md-strike { text-decoration: line-through; }
 .markdown-editor .cm-md-link { color: var(--accent); text-decoration: underline; text-underline-offset: .2em; }
+/* A click opens a link off the cursor line. A link to a page the notebook does not have is dashed and red. */
+.markdown-editor .cm-md-open-link.is-idle { cursor: pointer; }
+.markdown-editor .cm-md-open-link.is-missing-page .cm-md-link, .markdown a.is-missing-page { color: var(--bad); text-decoration: underline dashed; }
 .markdown-editor .cm-md-mark { color: var(--muted); text-decoration: none; }
 .markdown-editor .cm-md-mono { font-family: var(--font-mono); font-size: 14px; }
 .markdown-editor .cm-md-h1, .markdown-editor .cm-md-h2, .markdown-editor .cm-md-h3, .markdown-editor .cm-md-h4, .markdown-editor .cm-md-h5, .markdown-editor .cm-md-h6 { font-weight: 600; line-height: 1.4; padding-top: var(--space-2); padding-bottom: 2px; }

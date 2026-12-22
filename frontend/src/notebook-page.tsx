@@ -5,6 +5,8 @@ import { Component, useDeferredValue, useEffect, useMemo, useRef, useState } fro
 import type { ReactNode } from 'react';
 import { AgentChip } from './thread-card';
 import { Markdown } from './markdown';
+import { PageLinks, usePages } from './page-links';
+import { EditorLinks } from './editor/links';
 import { formatPage } from './page-format';
 import type { FormatAction } from './page-format';
 import { tableCsv } from './table-csv';
@@ -24,7 +26,7 @@ import { sectionSpan } from './live/sections';
 import type { AgentChoice } from './agent-field';
 import { EditorMenu } from './editor/menu';
 import { EditorMenuList } from './editor/menu-list';
-import { insertOptions } from './editor/insert';
+import { insertOptions, pageOptions } from './editor/insert';
 
 // One notebook page, rendered from Markdown and edited in a Markdown editor, with its unsaved-text guard.
 
@@ -178,6 +180,12 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const [instructAgent, setInstructAgent] = useState<AgentChoice | null>(null);
   // menu is the list that opens at the cursor for "/" and "[[". Its rows follow the agents and pages as they load.
   const [menu] = useState(() => new EditorMenu());
+  const [links] = useState(() => new EditorLinks(name));
+  const { list: pageList, pages, load: loadPages } = usePages(name, draft);
+  useEffect(() => {
+    links.setPages(pages);
+    menu.refresh();
+  }, [links, menu, pages, editorGeneration, liveSession]);
   const settle = useRef<{ timer?: number; pointer: boolean }>({ pointer: false });
   const csrfRef = useRef(csrf);
   csrfRef.current = csrf;
@@ -383,7 +391,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     setMention({ agent: agent?.name ?? '', remaining: prefix + text });
     setHanding(true);
   }
-  menu.options = (kind) => (kind === 'insert' ? insertOptions(setup.agents ?? [], assignSection) : []);
+  menu.options = (kind) => (kind === 'insert' ? insertOptions(setup.agents ?? [], assignSection) : pageOptions((pageList ?? []).filter((page) => page.file !== file)));
+  menu.onOpen = (kind) => { if (kind === 'page') loadPages(); };
 
   // A selection made with the pointer settles when the pointer is let go, wherever that is. A pointerup the page never
   // hears, as when the window loses focus mid-drag, is forgotten on blur or Escape, so keyboard selections still settle.
@@ -555,6 +564,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       // The sideways-scroll cue under a wide table is screen help, not page text.
       // The Download as CSV button under each table is screen help too.
       wrapper.querySelectorAll('.markdown-table-cue, .markdown-table-tools').forEach((cue) => cue.remove());
+      // A link to a page of the notebook works outside Factory's own tab only with its whole address.
+      wrapper.querySelectorAll<HTMLAnchorElement>('a[href^="#"]').forEach((link) => link.setAttribute('href', link.href));
       const cues = new Set(Array.from(body.querySelectorAll('.markdown-table-cue, .markdown-table-tools'), (cue) => cue.textContent ?? ''));
       const text = body.innerText.split('\n').filter((line) => !cues.has(line)).join('\n');
       const html = new Blob([wrapper.innerHTML], { type: 'text/html' });
@@ -713,15 +724,19 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
       <div className="page-editor-panes" data-view={preview && !handing ? 'preview' : 'write'}>
         <div className="page-editor" ref={editorBox} data-instructing={instructShown || undefined} onPointerDownCapture={() => { settle.current.pointer = true; }}>
-          <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type / to insert a heading, list or table.</p>
+          <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type / to insert a heading, list or table, and [[ to link to a page. Control+Enter opens the link at the cursor.</p>
           <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus={!matchMedia(phoneLayout).matches}
-            key={liveSession ? `live-${editorGeneration}-${prefix.length}` : undefined} extensions={[menu.extension, liveBinding ?? []]}
+            key={liveSession ? `live-${editorGeneration}-${prefix.length}` : undefined} extensions={[menu.extension, links.extension, liveBinding ?? []]}
             value={body} readOnly={saving || handing || offer !== null || (!!liveStatus && !liveStatus.canEdit)}
             onView={(view) => { pageEditor.current = view; }}
             onSelectionChange={readSelection}
             onChange={(text) => { setDraft(prefix + text); setSelection(null); setNotice(''); }}
             onKeyDown={(event, view) => {
               if (menu.key(event, view)) return true;
+              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && links.openAtCursor(view)) {
+                event.preventDefault();
+                return true;
+              }
               // While the text is read-only, Ctrl/Cmd+S still must not open the browser's own Save page dialog.
               if (view.state.readOnly && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
                 event.preventDefault();
@@ -773,7 +788,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         <section className="page-preview" aria-label="Preview">
           <article className="page-body" aria-label="Page" ref={bodyRef}>
             <PageBoundary>
-              <Markdown source={previewSource} shift={1} skipTitle={loaded.page.title} tableDownload={downloadTable} />
+              <PageLinks name={name} pages={pages}><Markdown source={previewSource} shift={1} skipTitle={loaded.page.title} tableDownload={downloadTable} /></PageLinks>
             </PageBoundary>
           </article>
         </section>
@@ -783,7 +798,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           <h2>Latest version</h2>
           <div className="page-body">
             <PageBoundary>
-              <Markdown source={latest.content} shift={1} />
+              <PageLinks name={name} pages={pages}><Markdown source={latest.content} shift={1} /></PageLinks>
             </PageBoundary>
           </div>
         </section>

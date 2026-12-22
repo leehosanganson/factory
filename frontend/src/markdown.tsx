@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { IconButton } from './icons';
+import { linkedPage, PageAnchor } from './page-links';
 import type { ReactNode } from 'react';
 
 // Markdown renders the small subset notebook pages use: headings, paragraphs, bullet and numbered
@@ -192,8 +193,10 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
       nodes.push(<code key={key}>{match[1]}</code>);
     } else if (match[2] !== undefined) {
       const label = renderInline(match[2], key);
-      // A link whose scheme is not http or https is shown as its text and address, never as a link.
-      nodes.push(safeHref(match[3]) ? (
+      // A page's file name links to that page of the notebook the text is in. Any other address that is not http or https is shown as its text and address,
+      // never as a link.
+      const page = linkedPage(match[3]);
+      nodes.push(page ? <PageAnchor key={key} file={page} address={match[3]}>{label}</PageAnchor> : safeHref(match[3]) ? (
         <a key={key} href={match[3]} target="_blank" rel="noopener noreferrer">{label}</a>
       ) : (
         <Fragment key={key}>{label} ({match[3]})</Fragment>
