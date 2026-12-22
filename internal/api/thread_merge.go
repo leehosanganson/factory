@@ -209,13 +209,20 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	writeJSON(w, http.StatusOK, mergeThreadResponse{Thread: h.completedThreadView(r, completed, caller), Merged: true, AlreadyMerged: result.AlreadyMerged})
 }
 
+// Older merge-pr-N keys also recorded merges already made on GitHub.
+func approvalKey(number int) string { return fmt.Sprintf("merge-pr-approved-%d", number) }
+
 // recordMerge adds the Thread entry naming the merged pull request and its method.
 func (h *Handler) recordMerge(ctx context.Context, store restjobs.EntryStore, threadID, actorID string, number int, result restprovider.MergeResult) error {
 	body := fmt.Sprintf("Merged pull request #%d.", number)
 	if result.Method != "" {
 		body = fmt.Sprintf("Merged pull request #%d (%s).", number, result.Method)
 	}
-	_, err := store.AddComment(ctx, restjobs.Comment{ThreadID: threadID, Author: actorID, Key: fmt.Sprintf("merge-pr-%d", number), Body: body})
+	key := approvalKey(number)
+	if result.AlreadyMerged {
+		key = fmt.Sprintf("merge-pr-%d", number)
+	}
+	_, err := store.AddComment(ctx, restjobs.Comment{ThreadID: threadID, Author: actorID, Key: key, Body: body})
 	return err
 }
 

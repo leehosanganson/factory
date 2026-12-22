@@ -79,7 +79,7 @@ test('the agent choice appears with two agents and sends the picked agent', asyn
   const select = page.getByLabel('Assign to', { exact: true }).first();
   await expect(select).toBeVisible();
   await expect(nativeField(select)).toHaveValue('');
-  await expect(nativeField(select).locator('option').nth(0)).toHaveText('Any available agent');
+  await expect(nativeField(select).locator('option').nth(0)).toHaveText('Any agent');
   await expect(nativeField(select).locator('option', { hasText: 'Claude Code (not ready)' })).toHaveCount(1);
   await expect(nativeField(select).locator('option', { hasText: 'Codex (not ready)' })).toHaveCount(0);
   await shot(page, 'agent-select-desktop');
@@ -145,7 +145,7 @@ async function openAgentThread(page: Page, jobs: ThreadJob[], submitted: Submitt
       await route.fulfill({ response, json: { ...body, agents: sessionAgents } });
     });
   }
-  const thread = { id: agentThreadID, status: 'in_progress', created_at: baseTime, updated_at: baseTime, title: 'Agent fixture request', mine: true };
+  const thread = { id: agentThreadID, agent: jobs.at(-1)?.agent_name, status: 'in_progress', created_at: baseTime, updated_at: baseTime, title: 'Agent fixture request', mine: true };
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [thread], has_more: false } }));
   await page.route(`**/ui/api/v1/threads/${agentThreadID}`, (route) => route.fulfill({ json: { thread, jobs } }));
   await page.route(`**/ui/api/v1/threads/${agentThreadID}/comments`, (route: Route) => {
@@ -193,21 +193,16 @@ test('one configured agent is not attributed to redacted or teammate requests', 
   await expect(page.locator('.agent-byline')).toHaveCount(0);
 });
 
-test('a working request names the only agent on the card and in review', async ({ page }) => {
+test('the agent on a run is the assignee without being pinned', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await openAgentThread(page, [finishedJob({ status: 'running' })], { body: null }, [agents[1]]);
-  await expect(page.getByRole('link', { name: 'Open full page' })).toBeVisible();
-  const chip = page.locator('.ticket-progress .ticket-agent');
-  await expect(chip).toHaveAccessibleName('Codex');
-  await expect(chip.locator('.agent-face')).toBeVisible();
-  const name = chip.locator('.agent-name');
-  if (await name.isVisible()) {
-    await expect(name).toHaveText('Codex');
-    const { height, lineHeight } = await name.evaluate(el => ({ height: el.getBoundingClientRect().height, lineHeight: parseFloat(getComputedStyle(el).lineHeight) }));
-    expect(height).toBeLessThanOrEqual(lineHeight + 2);
-  }
-  await expect(page.locator('.request-context .agent-byline')).toContainText('Codex');
-  await expect(page.getByText('is working on this')).toHaveCount(0);
+  await openAgentThread(page, [finishedJob({ status: 'running', agent_name: 'codex', requested_agent: 'claude' })], { body: null });
+  await expect(page.locator('.ticket-progress .assignee-trigger')).toHaveAccessibleName('Assignee: Codex');
+  const picker = page.locator('#thread-assignee');
+  await expect(picker).toHaveAccessibleName('Assignee: Codex');
+  await picker.click();
+  await expect(page.getByRole('menuitemradio', { name: 'No one' })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.request-context .agent-byline')).toHaveCount(0);
 });
 
 test('a queued request says it is waiting to start', async ({ page }) => {

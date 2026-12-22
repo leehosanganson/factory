@@ -79,7 +79,7 @@ func (i storedInvite) view() Invite {
 // its token once. Only the token's hash is stored.
 func (s *AccountStore) CreateInvite(name, createdBy string, days int) (Invite, string, error) {
 	name = strings.TrimSpace(name)
-	if name != "" && !validTeammateName(name) {
+	if name != "" && !ValidTeammateName(name) {
 		return Invite{}, "", &AccountError{Code: "invalid_name", Message: "Use a name of up to 80 characters, or leave it empty."}
 	}
 	if days < 1 || days > MaxInviteDays {
@@ -286,7 +286,7 @@ func parseInvites(version int, raw []inviteJSON) ([]storedInvite, error) {
 		ids[item.ID], hashes[item.TokenHash] = true, true
 		invite := storedInvite{ID: item.ID, TokenHash: hash, CreatedBy: item.CreatedBy, CreatedAt: createdAt, ExpiresAt: expiresAt}
 		if item.Name != nil {
-			if !validTeammateName(*item.Name) {
+			if !ValidTeammateName(*item.Name) {
 				return nil, invalid
 			}
 			invite.Name = *item.Name

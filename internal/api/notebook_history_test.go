@@ -112,3 +112,15 @@ func TestNotebookHistoryRefusesBadVersionsAndBasesBeforeAnyCall(t *testing.T) {
 		t.Fatalf("a refused history request queued %d calls", len(handler.notebooks.ops))
 	}
 }
+
+func TestHistoryNamesTheAdminPublicly(t *testing.T) {
+	credits := projectsfolder.EncodeContributors([]projectsfolder.Contribution{{Person: "local-operator"}})
+	h := &Handler{config: Config{People: []Person{{ID: "local-operator", Role: "operator", Enabled: true}}}}
+	if v := h.pageVersion(projectsfolder.Version{Credits: credits}, "alice", false); v.Who != "Admin" {
+		t.Fatalf("no name set: %q", v.Who)
+	}
+	h.config.People[0].AccountName = "Jo Lee"
+	if v := h.pageVersion(projectsfolder.Version{Credits: credits}, "alice", false); v.Who != "Jo Lee" {
+		t.Fatalf("name set: %q", v.Who)
+	}
+}

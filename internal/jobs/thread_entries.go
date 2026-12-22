@@ -15,6 +15,7 @@ import (
 
 // ThreadEntry describes a stored comment or a read-only projection of a Job.
 type ThreadEntry struct {
+	Key             string         `json:"-"`
 	ID              string         `json:"id"`
 	Kind            string         `json:"kind"`
 	AuthorKind      string         `json:"author_kind"`
@@ -85,7 +86,7 @@ func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request,
 	if err != nil {
 		return ThreadEntry{}, nil, err
 	}
-	entry := ThreadEntry{ID: id, Kind: "comment", AuthorKind: "person", Author: c.Author, Body: c.Body, Mentions: resolveMentions(c.Body, c.Directory.Visible(s.Thread)), Delivery: "none", CreatedAt: time.Now().UTC()}
+	entry := ThreadEntry{Key: c.Key, ID: id, Kind: "comment", AuthorKind: "person", Author: c.Author, Body: c.Body, Mentions: resolveMentions(c.Body, c.Directory.Visible(s.Thread)), Delivery: "none", CreatedAt: time.Now().UTC()}
 	if c.SteerJobID != "" {
 		if !HoldsThread(c.Author, s.Thread.Submitter, s.Thread.Owner) || len(c.Body) > maxPromptCommentBytes {
 			return ThreadEntry{}, nil, ErrInvalidInput
@@ -194,12 +195,12 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 	return entry, nil
 }
 
-const commentSelect = `SELECT id,author,body,COALESCE(job_id,''),COALESCE(delivered_job_id,''),CASE WHEN omitted_job_id IS NULL THEN delivery ELSE 'omitted' END,created_at,mentions,skipped_replies,COALESCE(steer_job_id,'') FROM factory_thread_entries WHERE thread_id=$1`
+const commentSelect = `SELECT id,author,body,COALESCE(job_id,''),COALESCE(delivered_job_id,''),CASE WHEN omitted_job_id IS NULL THEN delivery ELSE 'omitted' END,created_at,mentions,skipped_replies,COALESCE(steer_job_id,''),idempotency_key FROM factory_thread_entries WHERE thread_id=$1`
 
 func scanComment(row interface{ Scan(...any) error }) (ThreadEntry, error) {
 	entry := ThreadEntry{Kind: "comment", AuthorKind: "person", Mentions: []Mention{}}
 	var stamp, mentions, skipped string
-	if err := row.Scan(&entry.ID, &entry.Author, &entry.Body, &entry.JobID, &entry.DeliveredJobID, &entry.Delivery, &stamp, &mentions, &skipped, &entry.SteerJobID); err != nil {
+	if err := row.Scan(&entry.ID, &entry.Author, &entry.Body, &entry.JobID, &entry.DeliveredJobID, &entry.Delivery, &stamp, &mentions, &skipped, &entry.SteerJobID, &entry.Key); err != nil {
 		return ThreadEntry{}, err
 	}
 	if entry.SteerJobID != "" {

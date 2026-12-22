@@ -48,6 +48,17 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await expect(ticket.getByRole('button', { name: 'Stop' })).toHaveCount(0);
     });
 
+    test('No one removes the pin but keeps the name on the latest run', async ({ page }, info) => {
+      const state = await mockTickets(page, [todoRow('recent', 'Edit the plan', { status: 'done', assigned_agent: 'claude', agent: 'codex' })]);
+      await signIn(page, info);
+      const picker = card(page, 'recent').locator('.assignee-trigger');
+      await expect(picker).toHaveAccessibleName(/Assignee: Claude Code/);
+      await picker.click();
+      await page.getByRole('menuitemradio', { name: 'No one' }).click();
+      await expect(picker).toHaveAccessibleName('Assignee: Codex');
+      expect(state.agentPuts.map(write => write.agent)).toEqual(['']);
+    });
+
     test('No one adds an unassigned ticket; an agent still starts the work', async ({ page }) => {
       const state = await mockTickets(page, []);
       await signIn(page, test.info());

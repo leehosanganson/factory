@@ -229,10 +229,10 @@ func TestTeammateViewNamesOwnerButNeverSubmitter(t *testing.T) {
 
 func TestPersonNameFallsBackToIDWhenUnnamed(t *testing.T) {
 	handler := newOwnerTestHandler(t, newTestManager(t, managerConfig(4, 8, 8)), ownerTestPeople...)
-	if got := handler.personName("legacy"); got != "legacy" {
+	if got := handler.PersonName("legacy"); got != "legacy" {
 		t.Errorf("unnamed principal shows %q, want its ID", got)
 	}
-	if got := handler.personName("removed-principal"); got != "removed-principal" {
+	if got := handler.PersonName("removed-principal"); got != "removed-principal" {
 		t.Errorf("unconfigured owner shows %q, want its ID", got)
 	}
 }

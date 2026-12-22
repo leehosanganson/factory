@@ -7,7 +7,7 @@ export type Person = { id: string; name: string };
 export type OwnerFields = { owner?: string; owner_name?: string; owner_mine?: boolean };
 
 // usePeople loads the people a request can be assigned to, once the session is signed in. A failed load leaves the list empty.
-export function usePeople(enabled: boolean, csrf: string): Person[] {
+export function usePeople(enabled: boolean, csrf: string, adminName?: string): Person[] {
   const [people, setPeople] = useState<Person[]>([]);
   useEffect(() => {
     if (!enabled) return;
@@ -20,7 +20,7 @@ export function usePeople(enabled: boolean, csrf: string): Person[] {
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [enabled, csrf]);
+  }, [enabled, csrf, adminName]);
   return people;
 }
 

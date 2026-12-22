@@ -31,6 +31,7 @@ export type Session = {
   agents?: AgentChoice[];
   execution_ready?: boolean;
   password_login?: boolean;
+  admin_name?: string;
   must_change_password?: boolean;
   sign_in_off?: boolean;
   sign_in_providers?: string[];
@@ -42,6 +43,7 @@ export type Session = {
 type PullRequestReview = {
   state: 'waiting' | 'approved' | 'changes_requested' | 'merged' | 'closed';
   by?: string;
+  factory_by?: string;
   at?: string;
 };
 
@@ -485,7 +487,7 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
 }
 function ReviewLine({ review }: { review: PullRequestReview }) {
   const { state, by, at } = review;
-  const actor = by ? ' by @' + by : '';
+  const actor = review.factory_by ? ' by ' + review.factory_by : by ? ' by @' + by : '';
   const when = at && new Date(at);
   const time = when && <>, <time dateTime={at} title={when.toLocaleString()}>{updatedAgo(when).toLowerCase()}</time></>;
   switch (state) {
@@ -757,9 +759,10 @@ export function RequestReview(props: ReviewProps) {
   const status = requestStatus(thread);
   const canAssign = threadMetaEditable && status.key !== 'done';
   const latest = threadJobs.at(-1);
-  const agent = !threadReadOnly && (latest?.agent || threadAgentLabel(session.agents, thread, latest?.agent_name || thread.agent || latest?.requested_agent));
+  const agent = threadReadOnly ? thread.run_agent : latest?.agent || threadAgentLabel(session.agents, thread, latest?.agent_name || thread.agent || latest?.requested_agent);
+  const assignee = assignedAgentLabel(assign.agents, thread) || (!thread.owner ? agent : undefined);
   const working = status.key === 'working' && latest?.status === 'running' && !latest.stopping && !latest.interrupted;
-  const showingAgent = canAssign && agent && agent === assignedAgentLabel(assign.agents, thread);
+  const showingAgent = agent && agent === assignee;
   const answering = !threadReadOnly && answerPending(thread) && !!latest?.awaiting_answer && session.role === 'submitter';
   const todo = !threadJobs.length && (status.key === 'todo' || status.key === 'done');
   const review = { ...props, threadRepository, answering };
@@ -772,8 +775,9 @@ export function RequestReview(props: ReviewProps) {
         <StatusChip as="p" status={status} className="status"/>
         {canAssign && <span className="assignee-field" data-live={working && showingAgent ? 'true' : undefined}>
           <span className="assignee-field-label" aria-hidden="true">Assignee</span>
-          <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign}/>
+          <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign} runAgent={agent}/>
         </span>}
+        {!canAssign && assignee && <AgentChip name={assignee}/>}
         {working && agent && !showingAgent && (
           <span className="agent-byline"><AgentChip name={agent}/></span>
         )}

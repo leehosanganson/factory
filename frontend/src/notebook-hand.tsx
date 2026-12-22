@@ -3,7 +3,7 @@ import { useLayer } from './layer';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { jobStatus, statusEntry, StatusChip } from './status';
-import { AgentField, type AgentChoice } from './agent-field';
+import { agentLabel as labelForAgent, AgentField, type AgentChoice } from './agent-field';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
 import { announce, useAnnounce, useAnnounceChange } from './announcer';
 import { jobCall, messageOf, notebookCall, NotebookError, type JobStatus } from './notebook-api';
@@ -429,7 +429,7 @@ export function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSen
   const [web, setWeb] = useState(false);
   const [selectedAgent, setSelectedAgent] = useState(initialAgent);
   const [options, setOptions] = useState(false);
-  const agentLabel = setup.agents?.find(agent => agent.name === selectedAgent)?.label || (setup.agents?.length === 1 ? setup.agents[0].label : 'the agent');
+  const agentLabel = labelForAgent(setup.agents, selectedAgent || (setup.agents?.length === 1 ? setup.agents[0].name : undefined));
   const serviceLabel = handService(setup.agents, selectedAgent);
   // The key stays the same while the same request is retried, so a send whose reply was lost does not
   // queue a second job. A changed request gets a new key.

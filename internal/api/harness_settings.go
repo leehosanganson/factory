@@ -369,10 +369,7 @@ func (h *Handler) agentStatuses() map[string]agentStatus {
 		if name == "" {
 			continue
 		}
-		label := name
-		if agent.adapter != "" {
-			label = HarnessAgentLabel(agent.adapter)
-		}
+		label := HarnessAgentLabel(agent.adapter)
 		statuses[name] = agentStatus{
 			Label: label, ServiceLabel: serviceLabel(agent.settings.Provider), Ready: h.agentReadyLocked(agent), Returning: agent.standsConfirmed(),
 			supportsReply: agent.present && harness.SupportsTextOnly(agent.adapter),
@@ -390,7 +387,7 @@ func (h *Handler) agentChoiceError(name string) string {
 	}
 	statuses := h.agentStatuses()
 	if len(statuses) == 0 {
-		return "This server can't choose an agent; leave it as Automatic."
+		return "This server can't choose an agent; leave it as Any agent."
 	}
 	if _, ok := statuses[name]; ok {
 		return ""

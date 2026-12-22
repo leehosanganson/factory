@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FolderProjectsContext, RepositoryField, repositoryLabel } from './repository-field';
-import { AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
+import { agentLabel, AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
 import { loadDrafts, loadFolded, loadTrayOpen, saveDrafts, saveFolded, saveTrayOpen, type StoredDraft } from './draft-storage';
 import { assignmentBlock, RequestComposer, type TicketRequest } from './request-composer';
 import type { ThreadAssign } from './assignee-picker';
@@ -323,7 +323,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
           <button type="submit">Save changes</button><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel edit</button>
         </form> : <p className="draft-task">{draft.request.task}</p>}
         <span className="ticket-meta">Project: {repositoryLabel(draft.request.repository, folders)}</span>
-        {draft.request.agent && <span className="ticket-meta">Assign to: {agents?.find((agent) => agent.name === draft.request.agent)?.label ?? draft.request.agent}</span>}
+        {draft.request.agent && <span className="ticket-meta">Assign to: {agentLabel(agents, draft.request.agent)}</span>}
         {draft.error && <p className="draft-error" data-message="error">{draft.error} You can retry with Send.</p>}
         {editing !== draft.key && <div className="ticket-actions">
           <button type="button" aria-disabled={pending !== null || !!reason} disabled={!!reason} aria-describedby={reason ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft)}>{pending === draft.key ? 'Sending…' : 'Send'}</button>

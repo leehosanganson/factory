@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -64,5 +66,77 @@ func TestPasswordAccounts(t *testing.T) {
 	}
 	if _, err := LoadPasswordAccounts(path, principals, "operator"); err == nil {
 		t.Fatal("public password verifier accepted")
+	}
+}
+
+func TestAdminNameKeepsThePasswordFileSafe(t *testing.T) {
+	account := func(username, principal, name string) map[string]string {
+		entry := map[string]string{"username": username, "principal_id": principal, "salt": strings.Repeat("ab", 16), "password_hash": strings.Repeat("cd", 32)}
+		if name != "" {
+			entry["display_name"] = name
+		}
+		return entry
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "passwords.json")
+	write := func(accounts ...map[string]string) []byte {
+		data, _ := json.Marshal(map[string]any{"version": 1, "accounts": accounts})
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	principals := []PrincipalConfig{{ID: "admin", Role: "operator", Enabled: true}, {ID: "alice", Role: "submitter", Enabled: true}}
+	load := func() (*PasswordAccounts, error) { return LoadPasswordAccounts(path, principals, "admin") }
+
+	for name, accounts := range map[string][]map[string]string{
+		"teammate with a name": {account("owner", "admin", ""), account("alice", "alice", "Alice")},
+		"two admin names":      {account("owner", "admin", "Jo"), account("owner2", "admin", "Mira")},
+		"control character":    {account("owner", "admin", "Jo\nLee")},
+	} {
+		write(accounts...)
+		if _, err := load(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+
+	write(account("owner", "admin", ""), account("alice", "alice", ""))
+	accounts, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := func(why string, want []byte) {
+		t.Helper()
+		var accountErr *AccountError
+		if err := accounts.SetAdminName("Jo Lee"); !errors.As(err, &accountErr) || accounts.AdminName() != "" {
+			t.Fatalf("%s: err %v, name %q", why, err, accounts.AdminName())
+		}
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("%s: the file changed: %s %v", why, got, err)
+		}
+	}
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() != 0 {
+		if err := os.Chmod(dir, 0500); err != nil {
+			t.Fatal(err)
+		}
+		refused("read-only folder", original)
+		if err := os.Chmod(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused("rotated outside Factory", write(account("owner", "admin", "")))
+
+	if accounts, err = load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.SetAdminName("Jo Lee"); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := load(); err != nil || again.AdminName() != "Jo Lee" {
+		t.Fatalf("saved name: %v", err)
 	}
 }

@@ -17,10 +17,11 @@ import (
 // Person is a configured principal the server can name. It carries no
 // credential: only the ID, the name shown for it, its role and whether it is enabled.
 type Person struct {
-	ID      string
-	Name    string
-	Role    string
-	Enabled bool
+	AccountName string
+	ID          string
+	Name        string
+	Role        string
+	Enabled     bool
 }
 
 // threadOwnerFields is the owner label a Thread projection carries. The owner is
@@ -39,23 +40,26 @@ func (h *Handler) people() []Person {
 	return h.config.People
 }
 
-// personName is the name shown for a principal: its display name, or its ID when
-// it has none or is no longer configured.
-func (h *Handler) personName(id string) string {
-	for _, person := range h.people() {
-		if person.ID == id {
-			return person.label()
+// PersonName resolves public names only. Sign-in and provider names are not part of Person.
+func (h *Handler) PersonName(id string) string {
+	for _, p := range h.people() {
+		if p.ID == id {
+			if p.Role == "operator" && p.AccountName != "" {
+				return p.AccountName
+			}
+			if p.Name != "" {
+				return p.Name
+			}
+			if p.Role == "operator" {
+				return "Admin"
+			}
+			break
 		}
 	}
-	return id
-}
-
-// label is the name shown for the person: its name, or its ID when it has none.
-func (p Person) label() string {
-	if p.Name == "" {
-		return p.ID
+	if id != "" && id == h.config.DashboardOperatorID {
+		return "Admin"
 	}
-	return p.Name
+	return id
 }
 
 // threadOwner projects a Thread's owner label for callerID; an unassigned Thread projects no owner.
@@ -63,7 +67,7 @@ func (h *Handler) threadOwner(owner, callerID string) threadOwnerFields {
 	if owner == "" {
 		return threadOwnerFields{}
 	}
-	return threadOwnerFields{Owner: owner, OwnerName: h.personName(owner), OwnerMine: owner == callerID}
+	return threadOwnerFields{Owner: owner, OwnerName: h.PersonName(owner), OwnerMine: owner == callerID}
 }
 
 // assignableOwner reports whether id names an enabled submitter or operator.
@@ -91,7 +95,7 @@ func (h *Handler) listPeople(w http.ResponseWriter) {
 	people := []personView{}
 	for _, person := range h.people() {
 		if person.Enabled && (person.Role == "submitter" || person.Role == "operator") {
-			people = append(people, personView{ID: person.ID, Name: person.label()})
+			people = append(people, personView{ID: person.ID, Name: h.PersonName(person.ID)})
 		}
 	}
 	sort.Slice(people, func(i, j int) bool {

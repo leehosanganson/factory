@@ -11,8 +11,8 @@ const otherThreadID = 'teammate-other-thread';
 const waitingThreadID = 'teammate-waiting-thread';
 const created = '2026-01-01T12:00:00Z';
 const ownThread = { id: ownThreadID, title: 'Add a greeting to hello.txt', status: 'done', created_at: created, updated_at: created, mine: true, project: 'fixture' };
-const otherThread = { id: otherThreadID, title: 'Rename the sample heading', agent: 'Claude Code', status: 'done', created_at: created, updated_at: created, mine: false, project: 'fixture' };
-const waitingThread = { id: waitingThreadID, title: 'Tighten the README wording', agent: 'Claude Code', owner: 'carol', owner_name: 'Carol Chen', status: 'in_progress', created_at: created, updated_at: created, mine: false, project: 'fixture' };
+const otherThread = { id: otherThreadID, title: 'Rename the sample heading', agent: 'Claude Code', run_agent: 'Claude Code', status: 'done', created_at: created, updated_at: created, mine: false, project: 'fixture' };
+const waitingThread = { id: waitingThreadID, title: 'Tighten the README wording', agent: 'Claude Code', run_agent: 'Claude Code', owner: 'carol', owner_name: 'Carol Chen', status: 'in_progress', created_at: created, updated_at: created, mine: false, project: 'fixture' };
 const changes = [{ path: 'hello.txt', added: 3, deleted: 0, preview: '@@ -0,0 +1,3 @@\n+hello\n+from\n+Factory\n' }];
 const otherDetail = {
   thread: otherThread,
@@ -126,6 +126,8 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(review.getByText('Read only. You can comment', { exact: false })).toBeVisible();
       await expect(review.locator('.trust-line')).toHaveCount(0);
       await expect(review.locator('.outcome-sentence')).toHaveCount(0);
+      await expect(review.locator('.request-context .ticket-agent')).toHaveAccessibleName('Claude Code');
+      await expect(review.getByRole('img', { name: 'Any agent' }).locator('svg')).toBeVisible();
       await expect(review).not.toContainText(/Waiting for your review|Approved by|Changes requested by|Merged by|closed without merging/);
       const link = review.getByRole('link', { name: 'Open pull request #12', exact: true });
       await expect(link).toHaveAttribute('href', 'https://github.com/example/fixture/pull/12');

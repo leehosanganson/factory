@@ -6,7 +6,7 @@ import { DueLine, dueWords } from './thread-due-date';
 import { answerPending, requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip, useCardTakeBack } from './actions';
 import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
-import { faceInitials } from './face-initials';
+import { Face } from './face';
 import { CardLabels, CardPriority } from './ticket-marks';
 import { useCardFit } from './card-fit';
 import { useClockWords } from './card-clock';
@@ -17,8 +17,8 @@ export type Priority = 'urgent' | 'high' | 'medium' | 'low';
 // priority, labels and position come from servers with a movable board; position orders a lane, highest first.
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
 // question is the one-line preview of what the agent asked, sent only to the submitter while the request waits.
-// task is a ticket's own text; agent is the assigned agent's name, or '' when none is.
-export type Thread = { id: string; title?: string; task?: string; state?: string; status: string; outcome?: 'failed' | 'stopped'; failure_reason?: string; question?: string; agent?: string; assigned_agent?: string; stopping?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
+// run_agent is the latest run's public label; assigned_agent is a saved choice.
+export type Thread = { id: string; title?: string; task?: string; state?: string; status: string; outcome?: 'failed' | 'stopped'; failure_reason?: string; question?: string; agent?: string; run_agent?: string; assigned_agent?: string; stopping?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
 
 // threadLabel is the card text: the owner-visible title, a ticket's task, or the day the request was made when neither is visible.
 export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'>) {
@@ -78,16 +78,11 @@ export function updatedAgo(date: Date) {
   return Math.floor(minutes / 1440) + 'd ago';
 }
 
-// Any agent is no one agent in particular, so its face is the assign icon rather than letters.
-export function Face({ name, agent = false }: { name: string; agent?: boolean }) {
-  return <span className={agent ? 'ticket-face agent-face' : 'ticket-face'} aria-hidden="true">{agent && name === 'Any agent' ? <Icon name="assign"/> : faceInitials(name)}</span>;
-}
-
 // note adds to the chip's name and tooltip, such as who reviews the agent's work.
 export function AgentChip({ name, avatarOnly = false, note }: { name: string; avatarOnly?: boolean; note?: string }) {
   const named = note ? `${name}, ${note}` : name;
-  return <span className="ticket-agent" role="img" aria-label={named} title={note ? named : undefined}>
-    <Face name={name} agent/>
+  return <span className="ticket-agent" role="img" aria-label={named} title={named}>
+    <Face name={name} agent captioned/>
     {!avatarOnly && <span className="agent-name">{name}</span>}
   </span>;
 }
@@ -157,9 +152,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
   const answer = answerPending(thread);
   // The submitter, the owner or an operator may pick the assignee of an open request; everyone else sees it.
   const canAssign = !!assign && (!teammate || !!thread.owner_mine) && status.key !== 'done';
-  // A card shows the agent's tile when an agent is set, otherwise the person's initials. A run's agent shows while it
-  // works or waits, even when the request names none.
-  const runAgent = !thread.assigned_agent && agentLabel && (running || lane === 'finished' || answer) ? agentLabel : undefined;
+  const runAgent = !thread.assigned_agent && (!thread.owner || running) ? agentLabel : undefined;
   // The Failed and Needs you lanes already name the status, so the card says why in one short line; the request page has it all.
   const reason = cardReason(thread);
   // A quoted question names itself to screen readers, because its words alone may not say it waits for an answer.
@@ -229,10 +222,10 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       <span className="ticket-progress" data-live={live}>
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}
         {check && <span className="ticket-check" data-check={check.tone} role="img" aria-label={check.words} title={check.words}><Icon name={check.icon}/></span>}
-        {runAgent && <AgentChip name={runAgent}/>}
-        {canAssign ? <ThreadAssigneePicker id={`assignee-${thread.id}`} compact thread={thread} assign={assign}/>
+        {!canAssign && runAgent && <AgentChip name={runAgent}/>}
+        {canAssign ? <ThreadAssigneePicker id={`assignee-${thread.id}`} compact thread={thread} assign={assign} runAgent={runAgent}/>
           : thread.assigned_agent ? <AgentChip name={assignedAgentLabel(assign?.agents, thread) ?? thread.assigned_agent} avatarOnly note={reviewerNote(thread)}/>
-            : owner && <span className="ticket-owner" role="img" title={ownerLabel} aria-label={ownerLabel}><Face name={owner}/></span>}
+            : owner && <span className="ticket-owner" role="img" title={ownerLabel} aria-label={ownerLabel}><Face name={owner} captioned/></span>}
         {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Saved in your projects folder' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}
       </span>
       {/* The mark follows the face, so faces line up whether or not a card has a priority. */}

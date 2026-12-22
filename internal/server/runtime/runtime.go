@@ -463,6 +463,15 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		GitHubReviewer:      githubReviewer,
 		LivePeople: func() []restapi.Person {
 			people := principalPeople(config.Principals)
+			for i, p := range people {
+				if p.ID == dashboardOperatorID {
+					if accounts != nil {
+						people[i].AccountName = accounts.AdminName()
+					} else if passwords != nil {
+						people[i].AccountName = passwords.AdminName()
+					}
+				}
+			}
 			if accounts != nil {
 				for _, teammate := range accounts.Teammates() {
 					people = append(people, restapi.Person{ID: teammate.PrincipalID, Name: teammate.Name, Role: "submitter", Enabled: teammate.Enabled})
@@ -787,15 +796,11 @@ func processBootIDWithReader(reader io.Reader) (string, error) {
 }
 
 // principalPeople names each configured principal for the API. It carries no
-// token file: a principal without a display name is shown by its ID.
+// token file.
 func principalPeople(principals []restserver.PrincipalConfig) []restapi.Person {
 	people := make([]restapi.Person, 0, len(principals))
 	for _, principal := range principals {
-		name := principal.DisplayName
-		if name == "" {
-			name = principal.ID
-		}
-		people = append(people, restapi.Person{ID: principal.ID, Name: name, Role: principal.Role, Enabled: principal.Enabled})
+		people = append(people, restapi.Person{ID: principal.ID, Name: principal.DisplayName, Role: principal.Role, Enabled: principal.Enabled})
 	}
 	return people
 }

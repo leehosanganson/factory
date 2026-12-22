@@ -686,7 +686,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   }
 
   const live = handJob?.status === 'running' || handJob?.status === 'queued';
-  const agent = live && handAgent ? handAgent : setup.agents?.length === 1 ? setup.agents[0].label : 'Agent';
+  const agent = live && handAgent ? handAgent : setup.agents?.length === 1 ? setup.agents[0].label : 'Any agent';
   return (
     <section className={`notebook-page page-view writing-page${preview ? ' with-preview' : ''}`} aria-labelledby="notebook-page-title">
       <div className="page-tools">
@@ -706,14 +706,14 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           {(prefix || raw) && <button type="button" onClick={() => { setRaw(!raw); setSelection(null); }}>{raw ? 'Hide repeated title' : 'Edit Markdown title'}</button>}
           {dirty && <button type="button" disabled={saving || handing} onClick={() => void cancelEditing()}>Discard edits</button>}
         </PageMenu>
-        <IconButton icon="assign" label="Assign" title={`Assign to ${agent}`} className={live ? 'page-agent live' : 'page-agent'} ref={toolRef} disabled={saving || handing} aria-expanded={handing} onClick={() => setHanding(true)}>
+        <IconButton icon="assign" label="Assign" aria-description={agent} title={`Assign to ${agent}`} className={live ? 'page-agent live' : 'page-agent'} ref={toolRef} disabled={saving || handing} aria-expanded={handing} onClick={() => setHanding(true)}>
           <AgentChip name={agent} avatarOnly />
         </IconButton>
         {handing && <HandToAgent csrf={csrf} name={name} text={handText} onText={setHandText} onCancel={() => void cancelHanding()}
           onClear={clearHighlight} highlight={handHighlight} setup={setup} initialAgent={mention?.agent || ''}
           unsaved={liveStatus ? !liveStatus.saved : (mention?.remaining ?? draft) !== loaded.content}
           onSent={(threadID, job, agentLabel, quote) => {
-            setHandAgent(agentLabel === 'the agent' ? 'Agent' : agentLabel);
+            setHandAgent(agentLabel);
             if (mention) setDraft(mention.remaining);
             setMention(undefined);
             setHandThread(threadID);

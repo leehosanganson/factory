@@ -270,7 +270,7 @@ func (h *Handler) createDelegation(w http.ResponseWriter, r *http.Request, noteb
 			Status:      livepage.DelegationQueued,
 			Activity:    activityQueued,
 			ParentID:    request.ParentID,
-			RequestedBy: livepage.User{ID: principal, Name: h.personName(principal), Kind: livepage.KindPerson},
+			RequestedBy: livepage.User{ID: principal, Name: h.PersonName(principal), Kind: livepage.KindPerson},
 			CreatedAt:   stamp,
 			UpdatedAt:   stamp,
 		},
@@ -355,7 +355,10 @@ func (h *Handler) checkDelegation(notebook string, request livepage.DelegationRe
 			return invalid(message)
 		}
 	}
-	checked.agent = h.delegationAgent(request.Agent)
+	if request.Agent == "" {
+		request.Agent = automaticAgentID
+	}
+	checked.agent = livepage.User{ID: request.Agent, Name: agentLabel(request.Agent, h.agentStatuses()), Kind: livepage.KindAgent}
 	if request.ParentID != "" {
 		delegations := h.live.delegations
 		delegations.mu.Lock()
@@ -377,19 +380,6 @@ func (h *Handler) checkDelegation(notebook string, request livepage.DelegationRe
 		return invalid(projectsfolder.ErrBadPageName.Error())
 	}
 	return checked, nil
-}
-
-// delegationAgent is the agent as a user of the page: its configured label as its name.
-func (h *Handler) delegationAgent(name string) livepage.User {
-	if name == "" || name == automaticAgentID {
-		return livepage.User{ID: automaticAgentID, Name: "Automatic agent", Kind: livepage.KindAgent}
-	}
-	for _, choice := range h.AgentChoices() {
-		if choice.Name == name && choice.Label != "" {
-			return livepage.User{ID: name, Name: choice.Label, Kind: livepage.KindAgent}
-		}
-	}
-	return livepage.User{ID: name, Name: name, Kind: livepage.KindAgent}
 }
 
 // checkTarget finds the target in the page as it is now: a selection mapped from its rev, which must
@@ -657,6 +647,10 @@ func (h *Handler) restoreLiveDelegations() error {
 		if json.Unmarshal(record.Delegation, &delegation) != nil || delegation.ID != record.ID {
 			continue
 		}
+		delegation.RequestedBy.Name = h.PersonName(delegation.RequestedBy.ID)
+		if delegation.Agent.ID == automaticAgentID {
+			delegation.Agent.Name = agentLabel(automaticAgentID, nil)
+		}
 		entry := &delegationEntry{delegation: delegation, pagePath: record.Page, job: record.JobID}
 		if livepage.DelegationFinished(delegation.Status) {
 			finished = append(finished, entry)
@@ -728,6 +722,18 @@ func (h *Handler) watchDelegation(id string) {
 			return
 		}
 		readErrors = 0
+		if job.ClaimedAgent != "" && !finished {
+			label := agentLabel(job.ClaimedAgent, h.agentStatuses())
+			delegations.mu.Lock()
+			d := &entry.delegation
+			if label != "" && d.Agent.ID == automaticAgentID && !livepage.DelegationFinished(d.Status) {
+				d.Agent = livepage.User{ID: job.ClaimedAgent, Name: label, Kind: livepage.KindAgent}
+				d.UpdatedAt = h.live.clock.Now().UTC().Format(time.RFC3339)
+				_ = h.keepDelegationLocked(entry)
+				h.emitDelegationLocked(entry)
+			}
+			delegations.mu.Unlock()
+		}
 		switch job.Status {
 		case restjobs.StatusQueued, restjobs.StatusRunning:
 			if !finished {

@@ -512,7 +512,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		job.Comments = claim.Job.Comments
 		if job.Comments != nil {
 			for i, note := range job.Comments.Notes {
-				job.Comments.Notes[i].Author = h.personName(note.Author)
+				job.Comments.Notes[i].Author = h.PersonName(note.Author)
 			}
 		}
 

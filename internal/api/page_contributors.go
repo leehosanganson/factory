@@ -9,11 +9,11 @@ import (
 
 func (h *Handler) contribution(id, agent string) projectsfolder.Contribution {
 	c := projectsfolder.Contribution{Person: id, Agent: agent}
-	if name := h.personName(id); name != id && projectsfolder.ValidHistoryName(name) {
+	if name := h.PersonName(id); name != id && projectsfolder.ValidHistoryName(name) {
 		c.Name = name
 	}
-	if agent != "" {
-		c.Label = h.sharedAgentLabel(agent)
+	if agent != "" && agent != automaticAgentID {
+		c.Label = agentLabel(agent, h.agentStatuses())
 	}
 	return c
 }
@@ -45,8 +45,9 @@ func (h *Handler) pageVersion(v projectsfolder.Version, reader string, hideSubje
 		v.Who = projectsfolder.BeforeNames
 	}
 	var names []string
+	statuses := h.agentStatuses()
 	for _, c := range credits {
-		name := h.personName(c.Person)
+		name := h.PersonName(c.Person)
 		if name == c.Person {
 			name = c.Name
 		}
@@ -57,11 +58,11 @@ func (h *Handler) pageVersion(v projectsfolder.Version, reader string, hideSubje
 			name = "you"
 		}
 		if c.Agent != "" {
-			label := h.sharedAgentLabel(c.Agent)
+			label := agentLabel(c.Agent, statuses)
 			if label == "" {
 				label = c.Label
 			}
-			if label == "" {
+			if label == "" || c.Agent == automaticAgentID {
 				label = "An agent"
 			}
 			name = label + ", kept by " + name

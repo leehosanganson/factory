@@ -213,6 +213,47 @@ func TestTeammateSignInRequiresNewPasswordBeforeAnyProxiedCall(t *testing.T) {
 	}
 }
 
+func TestAdminNameAcrossSignInModes(t *testing.T) {
+	for _, strict := range []bool{false, true} {
+		h, dir := teammateHandler(t)
+		path := filepath.Join(dir, "web-passwords.json")
+		load := func() *restserver.PasswordAccounts {
+			passwords, err := restserver.LoadPasswordAccounts(path, []restserver.PrincipalConfig{{ID: "admin", Role: "operator", Enabled: true}}, "admin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return passwords
+		}
+		if strict {
+			h.accounts = nil
+			h.passwords = load()
+		}
+		operator, status, reply := signInAs(t, h, "owner", teammateOperatorPassword)
+		if status != 200 || reply["admin_name"] == "owner" || reply["admin_name"] == nil {
+			t.Fatal("missing public name")
+		}
+		for _, name := range []string{"  ", strings.Repeat("x", 81), "Jo\nLee"} {
+			body, _ := json.Marshal(map[string]string{"name": name})
+			if w := operator.send(t, h, http.MethodPost, adminNamePath, string(body)); w.Code != 400 {
+				t.Fatalf("invalid name: %d", w.Code)
+			}
+		}
+		if w := operator.send(t, h, http.MethodPost, adminNamePath, `{"name":" Jo Lee "}`); w.Code != 200 {
+			t.Fatalf("save: %d %s", w.Code, w.Body)
+		}
+		if strict {
+			if h.passwords.AdminName() != "Jo Lee" || load().AdminName() != "Jo Lee" {
+				t.Fatal("strict name not saved")
+			}
+		} else if h.accounts.AdminName() != "Jo Lee" || restserver.OpenAccountStore(path, "admin", nil).AdminName() != "Jo Lee" {
+			t.Fatal("setup name not saved")
+		}
+		if _, status, _ := signInAs(t, h, "owner", teammateOperatorPassword); status != 200 {
+			t.Fatal("sign-in failed after name change")
+		}
+	}
+}
+
 func TestTeammateCannotReachOperatorEndpoints(t *testing.T) {
 	h, _ := teammateHandler(t)
 	operator, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
@@ -223,6 +264,7 @@ func TestTeammateCannotReachOperatorEndpoints(t *testing.T) {
 	}
 	for _, call := range []struct{ method, path, body string }{
 		{http.MethodGet, "/ui/api/v1/teammates", ""},
+		{http.MethodPost, adminNamePath, `{"name":"Eve"}`},
 		{http.MethodPost, "/ui/api/v1/teammates", `{"name":"Eve","username":"eve"}`},
 		{http.MethodPost, "/ui/api/v1/teammates/reset", `{"username":"dana"}`},
 		{http.MethodPost, "/ui/api/v1/teammates/remove", `{"username":"dana"}`},
@@ -398,6 +440,16 @@ func TestOpenModeKeepsItsSignInAndHidesTeammates(t *testing.T) {
 	reply, cookie := getLocalSession(t, h, "localhost:8443", proxyAddress)
 	if !reply.Authenticated || !reply.SignInOff || reply.Role != "operator" || cookie == nil {
 		t.Fatalf("open mode did not sign the local browser in: %+v", reply)
+	}
+	name := localRequest(http.MethodPost, adminNamePath, "localhost:8443", proxyAddress, `{"name":"Eve"}`)
+	name.AddCookie(cookie)
+	name.Header.Set("Content-Type", "application/json")
+	name.Header.Set("Origin", "https://localhost:8443")
+	name.Header.Set("X-CSRF-Token", reply.CSRF)
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, name)
+	if out.Code != 404 {
+		t.Fatalf("open mode change name: %d", out.Code)
 	}
 	add := localRequest(http.MethodPost, "/ui/api/v1/teammates", "localhost:8443", proxyAddress, `{"name":"Dana","username":"dana"}`)
 	add.Header.Set("Content-Type", "application/json")

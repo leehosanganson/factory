@@ -109,10 +109,10 @@ func TestSharedCardOnlyShowsAgentLabel(t *testing.T) {
 		if !strings.Contains(body, `"title":"Public title"`) {
 			t.Errorf("%s: missing public title: %s", path, body)
 		}
-		if strings.Count(body, `"agent":"Claude Code"`) != 1 {
+		if strings.Count(body, `"agent":"Claude Code"`) != 1 || strings.Count(body, `"run_agent":"Claude Code"`) != 1 {
 			t.Errorf("%s: expected only the card label: %s", path, body)
 		}
-		for _, hidden := range []string{"internal-id", "agent_name", "requested_agent", "task", "failure_reason", "run", "provider", "worker", "model", "service_label"} {
+		for _, hidden := range []string{"internal-id", "agent_name", "requested_agent", "task", "failure_reason", `"run"`, "provider", "worker", "model", "service_label"} {
 			if strings.Contains(body, hidden) {
 				t.Errorf("%s exposes %s: %s", path, hidden, body)
 			}

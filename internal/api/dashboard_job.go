@@ -53,7 +53,7 @@ type dashboardJobPage struct {
 func (h *Handler) projectDashboardJobPage(page restjobs.JobPage, operatorID string) dashboardJobPage {
 	rows := make([]dashboardJobRow, 0, len(page.Jobs))
 	for _, job := range page.Jobs {
-		row := dashboardJobRow{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, SubmitterName: h.personName(job.Submitter), RequestStatus: job.RequestStatus, RequestClosed: job.RequestClosed}
+		row := dashboardJobRow{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, SubmitterName: h.PersonName(job.Submitter), RequestStatus: job.RequestStatus, RequestClosed: job.RequestClosed}
 		if operatorID != "" && job.Submitter == operatorID {
 			row.Title = job.Title
 		}
@@ -88,7 +88,7 @@ func (h *Handler) writeDashboardJob(w http.ResponseWriter, ctx context.Context, 
 		ID: job.ID, Submitter: job.Submitter, Status: job.Status, CancellationRequested: job.CancellationRequested,
 		CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Provider: job.Provider,
 		Verification: job.Verification, Worker: job.Worker, Progress: job.Progress, RecoveryState: state,
-		FolderResult: folderResult, SubmitterName: h.personName(job.Submitter),
+		FolderResult: folderResult, SubmitterName: h.PersonName(job.Submitter),
 	}
 	if operatorID != "" && job.Submitter == operatorID {
 		detail.Title = restjobs.TaskTitle(job.Request.Task)

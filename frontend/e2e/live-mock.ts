@@ -328,7 +328,7 @@ export class LiveMock {
     } else if (!this.sectionFound(target.heading_path)) return this.error(route, 409, 'target_changed');
     const id = `d-${++this.ids}`;
     const stamp = new Date().toISOString();
-    const agent: User = body.agent === 'automatic' ? { id: 'automatic', name: 'Automatic agent', kind: 'agent' } : { id: body.agent, name: this.agentLabels[body.agent], kind: 'agent' };
+    const agent: User = body.agent === 'automatic' ? { id: 'automatic', name: 'Any agent', kind: 'agent' } : { id: body.agent, name: this.agentLabels[body.agent], kind: 'agent' };
     const delegation: Delegation = {
       id, notebook, page: body.page, target, agent, instruction, result: body.result, status: 'queued', activity: 'Waiting for an agent',
       ...(body.parent_id ? { parent_id: body.parent_id } : {}), requested_by: user, created_at: stamp, updated_at: stamp,

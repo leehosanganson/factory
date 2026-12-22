@@ -83,7 +83,7 @@ func TestAgentIsRefusedWhenTheServerHasNoAgents(t *testing.T) {
 	handler := newTestHandler(t, newAgentChoiceManager(t), nil)
 	response := postJob(handler, `{"repository":"widget","task":"Fix it.","agent":"codex"}`, "agent-none")
 	assertError(t, response, http.StatusBadRequest, "invalid_request")
-	if !strings.Contains(response.Body.String(), "This server can't choose an agent; leave it as Automatic.") {
+	if !strings.Contains(response.Body.String(), "This server can't choose an agent; leave it as Any agent.") {
 		t.Fatalf("refusal = %s", response.Body.String())
 	}
 }

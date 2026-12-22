@@ -777,6 +777,8 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 			if terminal {
 				// A finished Thread whose only check passed names that pass and its count, never the check itself.
 				threadKeys = append(threadKeys, "check", "check_count")
+			} else {
+				threadKeys = append(threadKeys, "run_agent")
 			}
 			threadFields := assertKeys(label+" Thread", thread, threadKeys...)
 			wantThreadStatus := restjobs.ThreadStatusInProgress
@@ -1215,7 +1217,10 @@ func TestDashboardOperatorThreadListUsesSafeProjectionAndPagination(t *testing.T
 	if err := json.Unmarshal(pageFields["threads"], &firstSummaries); err != nil || len(firstSummaries) != 1 {
 		t.Fatalf("decode first-page summaries: count=%d err=%v", len(firstSummaries), err)
 	}
-	currentFields := assertKeys("current summary", firstSummaries[0], "id", "title", "status", "state", "created_at", "updated_at", "position", "owner_mine")
+	currentFields := assertKeys("current summary", firstSummaries[0], "id", "title", "status", "state", "created_at", "updated_at", "position", "owner_mine", "run_agent")
+	if string(currentFields["run_agent"]) != `"Any agent"` {
+		t.Errorf("unknown working agent: %s", currentFields["run_agent"])
+	}
 	var currentID, currentStatus string
 	var currentCreatedAt, currentUpdatedAt time.Time
 	if err := json.Unmarshal(currentFields["id"], &currentID); err != nil {
@@ -1257,7 +1262,7 @@ func TestDashboardOperatorThreadListUsesSafeProjectionAndPagination(t *testing.T
 	if err := json.Unmarshal(olderFields["threads"], &olderSummaries); err != nil || len(olderSummaries) != 1 {
 		t.Fatalf("decode continuation summaries: count=%d err=%v", len(olderSummaries), err)
 	}
-	completedFields := assertKeys("completed summary", olderSummaries[0], "id", "title", "status", "state", "created_at", "updated_at", "position", "completed_at", "owner_mine")
+	completedFields := assertKeys("completed summary", olderSummaries[0], "id", "title", "status", "state", "created_at", "updated_at", "position", "completed_at", "owner_mine", "run_agent")
 	var completedID, completedStatus string
 	var completedCreatedAt, completedUpdatedAt, completedAt time.Time
 	for key, target := range map[string]*time.Time{
