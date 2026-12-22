@@ -13,7 +13,7 @@ license: MIT
 
 Factory's dashboard should feel like a calm, Linear-like workspace where people assign work to agents and approve the results. The most common failure is too much: too many words, too many sections, too many equal-weight buttons. Each rule below removes something. When in doubt, remove.
 
-**House style: icons and colour.** Read [Factory taste](../../../docs/ux/taste.md) first for the chosen compact density, type, indigo palette, hairlines and radii. On 2026-12-18 the product owner compared three styles side by side (quiet words, icons and colour, big and bold) and chose icons and colour as "the obvious choice". Meaning is carried by icons, status colour, and avatars first; words label only what a picture cannot. On 2026-12-21 the owner added: "icons with words means either the icon is not clear enough or the words are unnecessary", so a control shows an icon or words, never both. Section 3a describes the pattern.
+**House style: icons and colour.** Read [Factory taste](../../../docs/ux/taste.md) first for the chosen compact density, type, indigo palette, hairlines and radii. On 2026-12-18 the product owner compared three styles side by side (quiet words, icons and colour, big and bold) and chose icons and colour as "the obvious choice". Meaning is carried by icons, status colour, and avatars first; words label only what a picture cannot. On 2026-12-21 the owner added: "icons with words either means the icon is not clear enough or the words is unneccessary". We apply it as: a control shows an icon or words, never both. Section 3a describes the pattern.
 
 Use [the review checklist](references/checklist.md) before you finish any screen change. Sources and the reasoning behind each rule are in [sources](references/sources.md).
 

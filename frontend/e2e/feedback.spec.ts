@@ -85,6 +85,8 @@ test('Inbox counts grouped comments once and opens the request discussion', asyn
   await expect(inbox).toHaveAccessibleDescription('1 unread');
   await inbox.click();
   await expect(inbox).toHaveAccessibleDescription('');
+  // The ticket's name leads, as on every notice, and the comment count sits where the others show their status.
+  await expect(page.locator('.notice-row .notice-comments')).toHaveText('2 new comments');
   await page.getByRole('button', { name: '2 new comments on Review the article' }).click();
   await expect(page.getByText('Check the introduction')).toBeVisible();
   // Comment faces show the same two letters as the faces on cards, and the letters fit the circle.
