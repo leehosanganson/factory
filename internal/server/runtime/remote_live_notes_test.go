@@ -31,6 +31,8 @@ type liveFake struct {
 	ackDelay time.Duration
 	// closeFailures refuses that many closes before accepting one.
 	closeFailures int
+	// batchLimit, when set, is how many batches the Controller hands out.
+	batchLimit, handedOut int
 }
 
 func newLiveFake() *liveFake {
@@ -42,10 +44,15 @@ func (f *liveFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch path.Base(r.URL.Path) {
 	case "take":
 		var batch restjobs.LiveNoteBatch
-		select {
-		case batch = <-f.queue:
-		default:
+		f.mu.Lock()
+		if f.batchLimit == 0 || f.handedOut < f.batchLimit {
+			select {
+			case batch = <-f.queue:
+				f.handedOut++
+			default:
+			}
 		}
+		f.mu.Unlock()
 		_ = json.NewEncoder(w).Encode(batch)
 		select {
 		case f.taken <- struct{}{}:

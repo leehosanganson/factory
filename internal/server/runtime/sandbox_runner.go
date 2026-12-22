@@ -303,9 +303,9 @@ func (e *sandboxExecutor) run(ctx context.Context, jobID string, generation int6
 	job := sandbox.Job{ID: jobID, Generation: generation, Gateway: sandbox.GatewayAccess{Network: network, URL: e.gatewayURL, Token: grant.Token}, LoginEnv: spec.LoginEnv}
 	bundle, err := sandbox.RunStoppable(runCtx, asked, e.stopGrace, e.backend, job, files, staging)
 	if err != nil {
-		if keep != nil && ctx.Err() != nil && !stopRequested(ctx) {
+		if keep != nil && ctx.Err() != nil && !stopRequested(ctx) && !interrupted(ctx) {
 			// runCtx was canceled for ctx's end; only ctx's own error, such as a
-			// timeout, says why.
+			// timeout, says why. A stop's and an interrupt's lost work is kept.
 			err = errors.New(err.Error())
 		}
 		return sandbox.Bundle{}, sandbox.Result{}, stoppedOr(ctx, fmt.Errorf("sandbox run: %w", err))

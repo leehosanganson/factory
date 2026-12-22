@@ -23,7 +23,8 @@ const (
 // liveNotePollInterval is how often a running ticket attempt asks for waiting steer notes.
 var liveNotePollInterval = 2 * time.Second
 
-// liveNoteStopGrace is how long an interrupted turn has to stop. When it does not, the job fails and no second agent starts.
+// liveNoteStopGrace is how long an interrupted turn on the Worker's host has to stop. When it does not, the
+// job fails and no second agent starts. A paused runner bounds its own stop.
 var liveNoteStopGrace = 15 * time.Second
 
 // errLiveNotesInterrupt is the cause that ends one agent turn so a batch of steer notes can reach the agent.
@@ -438,9 +439,6 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 		restarted bool
 	}
 	done := make(chan result, 1)
-	// restarting tells a caller waiting out an interrupt that the turn is starting again, so the wait
-	// is for the restart and not for a stop.
-	restarting := make(chan struct{}, 1)
 	go func() {
 		reply, err := runner.Run(turnCtx, turn)
 		if !isPaused && turn.Resume && turnCtx.Err() == nil && err != nil && (errors.Is(err, harness.ErrSessionUnavailable) || (processStarted.Load() && reply.Text == "")) {
@@ -454,7 +452,6 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 		}
 		restarted := false
 		if errors.Is(err, sandbox.ErrWorkLost) && interrupted(turnCtx) && ctx.Err() == nil && !stopRequested(ctx) {
-			restarting <- struct{}{}
 			next := live.lostWork()
 			turn.Resume = false
 			turn.Prompt = liveNotesPromptFallback(original, live.attemptNotes(next))
@@ -468,18 +465,23 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 		done <- result{reply, err, restarted}
 	}()
 	var res result
-	select {
-	case res = <-done:
-	case <-turnCtx.Done():
+	if isPaused {
+		// The sandbox bounds its own stop: it kills a container that does not hand back its work in time.
+		// Removing the container, network, and grant comes on top, and the next turn waits for all of it.
+		res = <-done
+	} else {
 		select {
 		case res = <-done:
-		case <-restarting:
-			res = <-done
-		case <-time.After(liveNoteStopGrace):
-			return harness.Reply{}, false, errLiveStopFailed
+		case <-turnCtx.Done():
+			select {
+			case res = <-done:
+			case <-time.After(liveNoteStopGrace):
+				return harness.Reply{}, false, errLiveStopFailed
+			}
 		}
 	}
-	if res.restarted {
+	// After a person's stop, lost work is the attempt's result, so the ticket can say so.
+	if res.restarted || (stopRequested(ctx) && errors.Is(res.err, sandbox.ErrWorkLost)) {
 		return res.reply, false, res.err
 	}
 	if interrupted(turnCtx) {
