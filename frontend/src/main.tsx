@@ -1200,16 +1200,14 @@ function App() {
       {!notifications ? (!inboxError && <LoadingRows />) : notifications.length ? (
         notifications.map((item) => {
           const comment = item.status === 'comment';
-          const assigned = item.status === 'assigned';
-          const event = comment || assigned;
-          const status = requestStatus(threads.find((row) => row.id === item.thread_id) ?? item);
+          const comments = item.count && item.count > 1 ? `${item.count} new comments` : 'New comment';
+          const event = comment ? comments : item.status === 'assigned' ? 'Assigned to you' : '';
           return (
             <article className="thread-row notice-row" key={item.id}>
-              <span className="notice-icon" data-tone={event ? 'accent' : status.tone}><Icon name={comment ? 'bubble' : assigned ? 'person' : status.icon} /></span>
-              <button className="thread-select" type="button" title={item.thread_id} onClick={() => selectThread(item.thread_id)}>
-                {comment ? `${item.count && item.count > 1 ? `${item.count} new comments` : 'New comment'} on ${notificationLabel(item)}` : assigned ? `Assigned to you: ${notificationLabel(item)}` : notificationLabel(item)}
+              <button className="thread-select" type="button" title={item.thread_id} aria-label={event ? `${event}${comment ? ' on' : ':'} ${notificationLabel(item)}` : undefined} onClick={() => selectThread(item.thread_id)}>
+                {notificationLabel(item)}
               </button>
-              {!event && <span className="status-chip status" data-status={status.key} data-tone={status.tone}>{status.word}</span>}
+              {event ? <span className="notice-comments" aria-hidden="true">{event}</span> : <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>}
               <time dateTime={item.created_at} title={(({ comment: 'Commented ', assigned: 'Assigned ', needs_answer: 'Asked ' } as Record<string, string>)[item.status] ?? 'Completed ') + date(item.created_at)}>{shortDate(item.created_at)}</time>
             </article>
           );
@@ -1858,7 +1856,7 @@ function ScheduleCard({ schedule, repositories, revision, csrf, onInspect, onRef
           />
           <div className="actions">
             <button type="submit" disabled={busy}>
-              <Icon name="save" />Save schedule
+              Save schedule
             </button>
             <button
               className="secondary"
