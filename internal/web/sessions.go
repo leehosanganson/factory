@@ -40,11 +40,12 @@ type completedSignIn struct {
 	// username names the password account, if any.
 	username string
 	// credential fingerprints the account's password and state, or the token.
-	credential string
+	credential     string
+	provider, link string
 }
 
 func accountSignIn(account restserver.Account) completedSignIn {
-	return completedSignIn{kind: signInAccount, principal: account.Principal, username: account.Username, credential: account.Credential()}
+	return completedSignIn{kind: signInAccount, provider: account.Provider, link: account.Link, principal: account.Principal, username: account.Username, credential: account.Credential()}
 }
 
 // session is a completedSignIn that a request's cookie proved.
@@ -65,7 +66,28 @@ var (
 )
 
 // KeepSessions stores sign-ins in store, so they survive a restart. Without it they live in process memory.
-func (h *Handler) KeepSessions(store restjobs.DashboardSessionStore) { h.sessions = store }
+func (h *Handler) KeepSessions(store restjobs.DashboardSessionStore) error {
+	for _, name := range []string{"google", "github"} {
+		allowed := ""
+		if h.signInProvider(name) != nil {
+			allowed = "enabled"
+		}
+		if err := store.SetDashboardLink(context.Background(), name, "", allowed); err != nil {
+			return errSessionsUnavailable
+		}
+	}
+	h.sessions = store
+	h.bindIdentityChanges()
+	return nil
+}
+
+func (h *Handler) bindIdentityChanges() {
+	if h.accounts != nil {
+		h.accounts.OnIdentityChange(func(provider, username, link string) error {
+			return h.sessions.SetDashboardLink(context.Background(), provider, username, link)
+		})
+	}
+}
 
 // sessionHash is what a store keeps of a session token. The token is 256 random
 // bits, so a plain hash cannot be reversed by guessing.
@@ -113,7 +135,7 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, signedIn 
 		store = h.localSessions
 	}
 	now := h.now()
-	err = store.CreateDashboardSession(r.Context(), restjobs.DashboardSession{TokenHash: current.hash, Kind: string(signedIn.kind), PrincipalID: signedIn.principal.ID, Role: signedIn.principal.Role, Username: signedIn.username, Credential: signedIn.credential, ExpiresAt: now.Add(sessionTTL)}, now, maxLiveSessions)
+	err = store.CreateDashboardSession(r.Context(), restjobs.DashboardSession{TokenHash: current.hash, Provider: signedIn.provider, Link: signedIn.link, Kind: string(signedIn.kind), PrincipalID: signedIn.principal.ID, Role: signedIn.principal.Role, Username: signedIn.username, Credential: signedIn.credential, ExpiresAt: now.Add(sessionTTL)}, now, maxLiveSessions)
 	if errors.Is(err, restjobs.ErrDashboardSessionsFull) {
 		return session{}, errors.New("session capacity full")
 	}
@@ -147,7 +169,7 @@ func (h *Handler) sessionFor(ctx context.Context, token string) (session, error)
 		return session{}, errSessionsUnavailable
 	}
 	current := session{
-		completedSignIn: completedSignIn{kind: signInKind(stored.Kind), principal: restserver.Principal{ID: stored.PrincipalID, Role: stored.Role}, username: stored.Username, credential: stored.Credential},
+		completedSignIn: completedSignIn{kind: signInKind(stored.Kind), provider: stored.Provider, principal: restserver.Principal{ID: stored.PrincipalID, Role: stored.Role}, username: stored.Username, credential: stored.Credential},
 		local:           local,
 		hash:            hash,
 		csrf:            sessionCSRF(token),
@@ -168,7 +190,10 @@ func (h *Handler) stillSignedIn(token string, signedIn session) bool {
 		// Never stored, so one from the database was not issued here.
 		return signedIn.local
 	case signInAccount:
-		return h.accounts != nil && h.accounts.CredentialCurrent(signedIn.username, signedIn.credential)
+		if h.accounts == nil || !h.accounts.CredentialCurrent(signedIn.username, signedIn.credential) {
+			return false
+		}
+		return signedIn.provider == "" || h.signInProvider(signedIn.provider) != nil
 	case signInPassword:
 		return h.passwordAccounts().CredentialCurrent(signedIn.username, signedIn.credential)
 	case signInToken:
@@ -244,12 +269,14 @@ func validCSRF(r *http.Request, current session) bool {
 // memorySessions keeps sessions in process memory: all of them when the job store
 // is not durable, and always the ones opened without sign-in.
 type memorySessions struct {
-	mu   sync.Mutex
-	live map[string]restjobs.DashboardSession
+	mu    sync.Mutex
+	live  map[string]restjobs.DashboardSession
+	links map[[2]string]string
+	next  int64
 }
 
 func newMemorySessions() *memorySessions {
-	return &memorySessions{live: make(map[string]restjobs.DashboardSession)}
+	return &memorySessions{links: make(map[[2]string]string), live: make(map[string]restjobs.DashboardSession)}
 }
 
 func (m *memorySessions) purgeLocked(now time.Time) {
@@ -260,13 +287,47 @@ func (m *memorySessions) purgeLocked(now time.Time) {
 	}
 }
 
+func (m *memorySessions) SetDashboardLink(_ context.Context, provider, username, link string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.links[[2]string{provider, username}] = link
+	for hash, s := range m.live {
+		if s.Provider == provider && (username == s.Username || username == "" && link == "") {
+			delete(m.live, hash)
+		}
+	}
+	return nil
+}
+
 func (m *memorySessions) CreateDashboardSession(_ context.Context, session restjobs.DashboardSession, now time.Time, limit int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.purgeLocked(now)
+	if session.Provider != "" {
+		provider, configured := m.links[[2]string{session.Provider, ""}]
+		link, changed := m.links[[2]string{session.Provider, session.Username}]
+		if session.Link == "" || configured && provider == "" || changed && link != session.Link {
+			return errSignInRefused
+		}
+	}
+	var oldest restjobs.DashboardSession
+	count := 0
+	for _, s := range m.live {
+		if s.PrincipalID == session.PrincipalID {
+			count++
+			if count == 1 || s.CreatedOrder < oldest.CreatedOrder {
+				oldest = s
+			}
+		}
+	}
+	if count >= restjobs.MaxSessionsPerPrincipal {
+		delete(m.live, oldest.TokenHash)
+	}
 	if len(m.live) >= limit {
 		return restjobs.ErrDashboardSessionsFull
 	}
+	m.next++
+	session.CreatedOrder = m.next
 	m.live[session.TokenHash] = session
 	return nil
 }

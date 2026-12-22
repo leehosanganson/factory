@@ -603,7 +603,10 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			ui = restweb.New(apiHandler, config.WebUI.OperatorID, passwords)
 		}
 		if sessions, ok := store.(restjobs.DashboardSessionStore); ok {
-			ui.KeepSessions(sessions)
+			if err := ui.KeepSessions(sessions); err != nil {
+				closeStore()
+				return err
+			}
 		}
 		mux.Handle("/", ui)
 		if config.WebUI.LocalReadOnlyPreview {

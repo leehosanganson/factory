@@ -100,6 +100,8 @@ type Account struct {
 	generation uint64
 	credential string
 	secondStep bool
+	Provider   string
+	Link       string
 }
 
 // Credential fingerprints the account state the sign-in used, role included. A
@@ -135,6 +137,7 @@ type AccountStore struct {
 	accounts   []storedAccount
 	invites    []storedInvite
 	clock      func() time.Time
+	changeLink func(provider, username, link string) error
 	// sealer seals two-step secrets; without it two-step sign-in cannot be turned on.
 	sealer cipher.AEAD
 }

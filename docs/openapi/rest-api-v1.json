@@ -1709,7 +1709,7 @@
     "schemas": {
       "DashboardSession": {
         "type": "object",
-        "description": "Browser dashboard only: GET /ui/session and successful sign-in. Not a bearer-token REST route.",
+        "description": "Browser dashboard only: GET /ui/session and successful sign-in. Unlinking an identity or removing a provider ends only sessions started through it. Each principal can have 10 live sessions; the next sign-in replaces its oldest. The overall limit is 1,000. Not a bearer-token REST route.",
         "properties": {
           "authenticated": { "type": "boolean" },
           "provider": { "type": "string", "enum": ["github", "gitlab", ""], "description": "Configured publishing backend, or empty when none is configured. Only sent with full signed-in sessions." }

@@ -2,6 +2,7 @@ package restserver
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"slices"
@@ -66,6 +67,17 @@ func (s *AccountStore) ConfirmPassword(username, password string) (string, error
 	return s.accounts[index].credential(), nil
 }
 
+// OnIdentityChange installs the session store's admission check before serving requests.
+// Change it before writing the account file: on failure, never leave an unlinked session usable.
+func (s *AccountStore) OnIdentityChange(change func(provider, username, link string) error) {
+	s.changeLink = change
+}
+
+func (i storedIdentity) fingerprint() string {
+	sum := sha256.Sum256([]byte(i.Subject + "\x00" + i.LinkedAt))
+	return hex.EncodeToString(sum[:])
+}
+
 // LinkIdentity links identity to username, whose credential must still be the
 // one ConfirmPassword returned. An identity links to one account, and an
 // account links one identity per provider.
@@ -89,7 +101,13 @@ func (s *AccountStore) LinkIdentity(username, credential string, identity Identi
 		return errIdentityTaken
 	}
 	next := slices.Clone(s.accounts)
-	next[index].Identities = append(slices.Clone(next[index].Identities), storedIdentity{Identity: identity, LinkedAt: s.clock().UTC().Format(time.RFC3339)})
+	linked := storedIdentity{Identity: identity, LinkedAt: s.clock().UTC().Format(time.RFC3339Nano)}
+	if s.changeLink != nil {
+		if err := s.changeLink(identity.Provider, username, linked.fingerprint()); err != nil {
+			return err
+		}
+	}
+	next[index].Identities = append(slices.Clone(next[index].Identities), linked)
 	return s.commitLocked(next, s.invites)
 }
 
@@ -106,6 +124,11 @@ func (s *AccountStore) UnlinkIdentity(username, password, provider string) error
 		return err
 	}
 	defer unlock()
+	if s.changeLink != nil {
+		if err := s.changeLink(provider, username, ""); err != nil {
+			return err
+		}
+	}
 	next := slices.Clone(s.accounts)
 	next[index].Identities = slices.DeleteFunc(slices.Clone(next[index].Identities), func(linked storedIdentity) bool { return linked.Provider == provider })
 	return s.commitLocked(next, s.invites)
@@ -124,7 +147,8 @@ func (s *AccountStore) SignInWithIdentity(provider, subject string) (Account, bo
 		return Account{}, false
 	}
 	record := s.accounts[index]
-	return Account{Username: record.Username, Principal: Principal{ID: record.PrincipalID, Role: record.Role}, generation: s.generation, credential: record.credential(), secondStep: record.TwoStep != nil}, true
+	i := slices.IndexFunc(record.Identities, func(link storedIdentity) bool { return link.Provider == provider })
+	return Account{Provider: provider, Link: record.Identities[i].fingerprint(), Username: record.Username, Principal: Principal{ID: record.PrincipalID, Role: record.Role}, generation: s.generation, credential: record.credential(), secondStep: record.TwoStep != nil}, true
 }
 
 // LinkedIdentities lists username's linked identities.
@@ -215,7 +239,7 @@ func (s *AccountStore) AcceptInviteWithIdentity(token, username string, identity
 	if err := s.commitLocked(append(slices.Clone(s.accounts), record), invites); err != nil {
 		return Account{}, err
 	}
-	return Account{Username: username, Principal: Principal{ID: record.PrincipalID, Role: record.Role}, generation: s.generation, credential: record.credential()}, nil
+	return Account{Provider: identity.Provider, Link: record.Identities[0].fingerprint(), Username: username, Principal: Principal{ID: record.PrincipalID, Role: record.Role}, generation: s.generation, credential: record.credential()}, nil
 }
 
 // identityIndexLocked returns the index of the account linked to the identity,

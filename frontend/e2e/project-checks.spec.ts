@@ -11,7 +11,7 @@ const created = '2026-01-01T12:00:00Z';
 const unchecked = 'Factory found no tests or checks to run in this project.';
 const checkButton = 'Tell Factory how to check this project';
 
-async function openResult(page: Page, testInfo: { config: { metadata: Record<string, unknown> }; parallelIndex: number }, role: 'operator' | 'submitter', job: Record<string, unknown>, preset = 'automatic', failedReads = 0, boardCheck?: { check: string; pill: string }) {
+async function openResult(page: Page, testInfo: { config: { metadata: Record<string, unknown> }; parallelIndex: number }, role: 'operator' | 'submitter', job: Record<string, unknown>, preset = 'automatic', failReads = false, boardCheck?: { check: string; pill: string }) {
   const runtimeFile = dashboardRuntimeFile(testInfo);
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   const thread = { id: threadID, status: 'done', created_at: created, updated_at: created, ...(boardCheck ? { check: boardCheck.check } : {}) };
@@ -25,10 +25,11 @@ async function openResult(page: Page, testInfo: { config: { metadata: Record<str
     }
     await route.fulfill({ json: { preset: saved.current } });
   });
-  // Reads fail first, so a test can check the retry. Registered after the route above, so it answers first.
-  let failures = failedReads;
-  await page.route('**/ui/api/v1/projects/*/checks', (route) => (failures > 0 && route.request().method() === 'GET'
-    ? (failures--, route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Failed.' } } }))
+  // Reads fail until the test sets reads.fail to false. Settings reads the same path from more than one place, so a
+  // fixed number of failures would depend on timing. Registered after the route above, so it answers first.
+  const reads = { fail: failReads };
+  await page.route('**/ui/api/v1/projects/*/checks', (route) => (reads.fail && route.request().method() === 'GET'
+    ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Failed.' } } })
     : route.fallback()));
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(role === 'operator' ? fixture.token : fixture.submitterToken);
@@ -38,10 +39,11 @@ async function openResult(page: Page, testInfo: { config: { metadata: Record<str
   if (boardCheck) await expect(card.locator('xpath=ancestor::article[1]').locator('.ticket-label').getByRole('img', { name: boardCheck.pill, exact: true })).toBeVisible();
   await card.click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  return reads;
 }
 
 test('the operator sees the check choice on an unchecked result and saves a preset', async ({ page }, testInfo) => {
-  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 0, { check: 'not_checked', pill: 'Not checked' });
+  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', false, { check: 'not_checked', pill: 'Not checked' });
   await expect(page.locator('.check-headline')).toHaveText('Finished, but not checked: no tests or checks ran.');
   const open = page.getByRole('button', { name: checkButton, exact: true });
   await expect(open).toBeVisible();
@@ -73,10 +75,11 @@ test('the operator can ask Factory to check an unchecked result before the proje
 });
 
 test('a choice that cannot be read says so, and Try again reads it', async ({ page }, testInfo) => {
-  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 1);
+  const reads = await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', true);
   await page.getByRole('button', { name: checkButton, exact: true }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'Factory could not read the current choice.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  reads.fail = false;
   await page.locator('.project-checks-panel').getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(page.getByRole('radio', { name: /Check the website's pages and links/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
@@ -124,10 +127,11 @@ test('cancelling a settings change closes the form and returns focus to its butt
 });
 
 test('a current choice that cannot be read in Settings says so, and Try again reads it', async ({ page }, testInfo) => {
-  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 2);
+  const reads = await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', true);
   await visitSettings(page, 'checks');
   const notice = page.locator('[data-message="note"]').filter({ hasText: 'Factory could not read the current choice.' });
   await expect(notice).toBeVisible();
+  reads.fail = false;
   await notice.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(notice).toHaveCount(0);
   await expect(page.locator('.project-checks-current').filter({ hasText: 'Currently:' }).first()).toBeVisible();

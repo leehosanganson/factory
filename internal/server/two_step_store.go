@@ -321,7 +321,7 @@ func (s *AccountStore) CompleteSignIn(account Account, code string) (signedIn Ac
 	if err := s.commitLocked(next, s.invites); err != nil {
 		return Account{}, false, err
 	}
-	return Account{Username: updated.Username, Principal: Principal{ID: updated.PrincipalID, Role: updated.Role}, generation: s.generation, credential: updated.credential()}, recovery, nil
+	return Account{Provider: account.Provider, Link: account.Link, Username: updated.Username, Principal: Principal{ID: updated.PrincipalID, Role: updated.Role}, generation: s.generation, credential: updated.credential()}, recovery, nil
 }
 
 // checkCodeLocked checks code against record's authenticator secret and, when
