@@ -71,10 +71,10 @@ export async function openLive(path: string): Promise<Snapshot | null> {
   return isSnapshot(value) ? value : null;
 }
 
-function post(path: string, csrf: string, body: unknown, key?: string): Promise<Response> {
+function post(path: string, csrf: string, body: unknown, key?: string, keepalive = false): Promise<Response> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf };
   if (key) headers['Idempotency-Key'] = key;
-  return send(path, { method: 'POST', headers, body: JSON.stringify(body) });
+  return send(path, { method: 'POST', headers, body: JSON.stringify(body), keepalive });
 }
 
 // postSteps sends one change. Its Idempotency-Key is its step_id, so a retry of the same body returns the first answer.
@@ -84,9 +84,10 @@ export async function postSteps(path: string, csrf: string, request: StepsReques
   return await response.json() as StepsResponse;
 }
 
-// postPresence sends this tab's cursor. The server answers 204 and never acknowledges it further.
-export async function postPresence(path: string, csrf: string, request: PresenceRequest): Promise<void> {
-  const response = await post(`${path}/presence`, csrf, request);
+// postPresence sends this tab's cursor. The server answers 204 and never acknowledges it further. A request marked last
+// still arrives when the tab closes right after it.
+export async function postPresence(path: string, csrf: string, request: PresenceRequest, last = false): Promise<void> {
+  const response = await post(`${path}/presence`, csrf, request, undefined, last);
   if (!response.ok) throw await failure(response);
 }
 
