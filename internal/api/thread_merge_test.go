@@ -304,6 +304,30 @@ func TestMergeThreadRechecksOwnerBeforePut(t *testing.T) {
 	}
 }
 
+func TestMergeThreadRefusesNewRunDuringReview(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.github.onRead = func() {
+		f.github.onRead = nil
+		if _, _, _, err := f.manager.AdmitThreadJobAs(f.threadID, "newer", "alice", restjobs.Request{Repository: "widget", Task: "Revise the title"}); err != nil {
+			t.Error(err)
+		}
+	}
+	wantMergeError(t, f.merge(t, alice, false), 404, "not_found")
+	if f.github.puts.Load() != 0 {
+		t.Fatal("merged a stale pull request")
+	}
+}
+
+func TestMergeThreadUnknownReview(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.server.Close()
+	wantMergeError(t, f.merge(t, alice, false), 503, "provider_unavailable")
+	s, err := f.manager.GetThread(f.threadID)
+	if err != nil || s.Thread.CompletedAt != nil {
+		t.Fatalf("thread=%+v err=%v", s.Thread, err)
+	}
+}
+
 func TestMergeThreadAlreadyMergedIsIdempotent(t *testing.T) {
 	f := newGitHubMergeFixture(t)
 	if res := f.merge(t, alice, false); res.Code != http.StatusOK {

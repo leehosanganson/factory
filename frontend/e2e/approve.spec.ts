@@ -257,6 +257,85 @@ test.describe('Approve on the review sheet', () => {
   }
 });
 
+const refusal = 'A newer run is available. Review it before approving.';
+
+async function openResult(page: Page, kind: 'practice' | 'answer', reader = false) {
+  const state = { done: false, refuse: false };
+  const thread = () => ({
+    id, title: kind === 'practice' ? 'Fix the footer' : 'Check the footer', project: 'local', status: 'done', created_at: now, updated_at: now,
+    ...(state.done ? { completed_at: now } : {}),
+  });
+  await page.route('**/ui/api/v1/threads?limit=50', route => route.fulfill({ json: { threads: [thread()] } }));
+  const path = '**/ui/api/v1/threads/' + id;
+  await page.route(path, route => route.fulfill({ json: {
+    thread: thread(), read_only: reader,
+    jobs: [{ id: 'result-job', status: 'succeeded', created_at: now, updated_at: now,
+      ...(reader ? {} : {
+        can_accept: !state.done, specification: { repository: 'local', task: thread().title },
+        ...(kind === 'answer' ? { reply: 'The footer links already work.' } : { download: true, changes, reply: 'Updated the footer links.' }),
+      }),
+    }],
+  } }));
+  await page.route(path + '/entries**', route => route.fulfill({ json: {
+    entries: [
+      ...(!reader && kind === 'answer' ? [{ id: 'reply:result-job', job_id: 'result-job', kind: 'result', author_kind: 'agent', author: 'helper', author_name: 'Pi', body: 'The footer links already work.', created_at: now }] : []),
+      ...(state.done ? [{ id: 'receipt', kind: 'comment', author: 'alice', author_name: 'Alice', author_kind: 'person', body: 'Alice approved this result.', created_at: now }] : []),
+    ],
+    has_more: false, next_cursor: '',
+  } }));
+  await page.route(path + '/merge', route => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().headers()['if-match']).toBe('"result-job"');
+    if (state.refuse) return route.fulfill({ status: 409, json: { error: { code: 'newer_run', message: refusal } } });
+    state.done = true;
+    return route.fulfill({ json: { thread: thread(), merged: false, already_merged: false } });
+  });
+  await signIn(page, (await fixture()).submitterToken);
+  await page.evaluate(target => { window.location.hash = target; }, '#request/' + id);
+  await expect(sheet(page).locator('h2').first()).toHaveText(thread().title);
+  return state;
+}
+
+for (const width of [390, 1280]) {
+  for (const kind of ['practice', 'answer'] as const) {
+    test('submitter accepts the ' + kind + ' result at ' + width, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const mock = await openResult(page, kind);
+      const review = sheet(page);
+      const approve = approveButton(page);
+      const download = review.getByRole('link', { name: 'Download the changed files (.zip)' });
+      const note = review.locator('.decision-block .outcome-sentence');
+      await expect(approve).toBeVisible();
+      if (width === 390) await expect(review.locator('button, a, summary').first()).toHaveText('Approve');
+      if (kind === 'practice') {
+        await expect(note).toContainText('Your files stay as they are.');
+        await expect(download).toHaveClass(/secondary/);
+        mock.refuse = true;
+        await approve.click();
+        await expect(review.getByText(refusal)).toBeVisible();
+        await expect(review.getByText('Ready to review', { exact: true })).toBeVisible();
+        mock.refuse = false;
+      } else {
+        await expect(note).toHaveText('Approve marks this answer as done.');
+        await expect(review.getByText('The footer links already work.')).toBeVisible();
+        await expect(download).toHaveCount(0);
+      }
+      await approve.click();
+      await expect(review.getByText('Done', { exact: true })).toBeVisible();
+      await expect(review.getByText('Alice approved this result.')).toBeVisible();
+      await expect(approve).toHaveCount(0);
+      await expect(page.locator('[data-announcer="polite"]')).toContainText('Approved. Request marked as done.');
+      if (kind === 'practice') await expect(download).toHaveClass(/secondary/);
+    });
+  }
+}
+
+test('a reader sees who can approve a practice result', async ({ page }) => {
+  await openResult(page, 'practice', true);
+  await expect(approveButton(page)).toHaveCount(0);
+  await expect(sheet(page).getByText('The submitter, owner or an operator can approve.')).toBeVisible();
+});
+
 test.describe('Approve on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
   for (const colorScheme of ['light', 'dark'] as const) {

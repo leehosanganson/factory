@@ -52,7 +52,7 @@ func writeMergeError(w http.ResponseWriter, err error) {
 	writeError(w, http.StatusServiceUnavailable, "provider_unavailable", "GitHub is not responding. Try again in a minute.")
 }
 
-// mayApprove is shared by GitHub and projects-folder approvals.
+// All approval paths use the same permissions.
 func mayApprove(thread restjobs.Thread, caller restserver.Principal) bool {
 	return caller.Role == "operator" || restjobs.HoldsThread(caller.ID, thread.Submitter, thread.Owner)
 }
@@ -105,7 +105,11 @@ func (h *Handler) beginMerge(threadID string) (func(), bool) {
 	}, true
 }
 
-// mergeThread approves the latest run: queue a folder apply or merge a pull request.
+// Only the server can distinguish an acceptance from a hidden or unavailable destination.
+func (h *Handler) acceptOnly(job restjobs.Snapshot) bool {
+	return job.Provider == nil && !h.notebookResult(job) && !h.needsFolderApply(job)
+}
+
 func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
 	if !bodyless(r) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -125,25 +129,31 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		return
 	}
 	if len(snapshot.Jobs) == 0 {
-		writeError(w, http.StatusUnprocessableEntity, "not_available", "There is no pull request to approve yet.")
+		writeError(w, http.StatusUnprocessableEntity, "not_available", "There is no result to approve yet.")
 		return
 	}
 	job := snapshot.Jobs[len(snapshot.Jobs)-1]
-	if job.Provider == nil && h.folders != nil && !h.folderTaken()(job.Request.Repository) {
-		if match := r.Header.Get("If-Match"); match != "" && match != `"`+job.ID+`"` {
-			writeError(w, http.StatusConflict, "newer_run", "A newer run is available. Review it before approving.")
-			return
+	if match := r.Header.Get("If-Match"); match != "" && match != `"`+job.ID+`"` {
+		writeError(w, 409, "newer_run", "A newer run is available. Review it before approving.")
+		return
+	}
+	switch restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) {
+	case restjobs.ThreadStateDone:
+		if job.Provider != nil {
+			break // Preserve retries of a completed GitHub merge.
 		}
-		h.approveFolder(w, r, snapshot, caller, store)
+		writeError(w, 409, "thread_closed", "This request is already done.")
+		return
+	case restjobs.ThreadStateWorking, restjobs.ThreadStateQueued:
+		writeError(w, 409, "run_in_progress", "Work is still in progress. Wait for it to finish.")
+		return
+	case restjobs.ThreadStateReview:
+	default:
+		writeError(w, 422, "not_available", "There is no finished result to approve. Send it back for changes.")
 		return
 	}
-	if job.Status != restjobs.StatusSucceeded || job.Provider == nil || job.Provider.Number < 1 {
-		writeError(w, http.StatusUnprocessableEntity, "not_available", "There is no pull request to approve yet.")
-		return
-	}
-	publisher := h.githubPublisherFor(job)
-	if !publisher.MergeReady() {
-		writeError(w, http.StatusUnprocessableEntity, "not_available", "Approve is not available for this project. Merge the change where it is hosted.")
+	if job.Status != restjobs.StatusSucceeded || job.AwaitingAnswer() || h.notebookResult(job) || job.Provider != nil && job.Provider.Number < 1 {
+		writeError(w, 422, "not_available", "This result cannot be approved here.")
 		return
 	}
 	release, ok := h.beginMerge(threadID)
@@ -153,6 +163,19 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	}
 	defer release()
 
+	if job.Provider == nil {
+		if h.needsFolderApply(job) {
+			h.approveFolder(w, r, snapshot, caller, store)
+			return
+		}
+		h.acceptResult(w, r, store, caller, threadID, job.ID)
+		return
+	}
+	publisher := h.githubPublisherFor(job)
+	if !publisher.MergeReady() {
+		writeError(w, http.StatusUnprocessableEntity, "not_available", "Approve is not available for this project. Merge the change where it is hosted.")
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), mergeTimeout)
 	defer cancel()
 	repository, number := job.Provider.Repository, job.Provider.Number
@@ -169,13 +192,16 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	if restprovider.ValidHeadSHA(job.Provider.Commit) {
 		head = job.Provider.Commit
 	}
-	// An assignment may still change between this last read and GitHub accepting the PUT.
+	// Recheck after the provider reads, just before the irreversible PUT.
 	authorize := func() error {
-		if caller.Role == "operator" {
-			return nil
+		current, err := store.GetThread(threadID)
+		if err != nil {
+			return err
 		}
-		_, err := store.GetThreadForPrincipal(threadID, caller.ID)
-		return err
+		if !mayApprove(current.Thread, caller) || len(current.Jobs) == 0 || current.Jobs[len(current.Jobs)-1].ID != job.ID || current.Thread.CompletedAt != nil {
+			return restjobs.ErrNotFound
+		}
+		return nil
 	}
 	result, err := publisher.MergeIf(ctx, repository, number, head, authorize)
 	if errors.Is(err, restprovider.ErrMergeUnavailable) {
@@ -192,7 +218,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		return
 	}
 
-	completed, err := store.CompleteThreadAs(threadID, caller.ID, caller.Role == "operator")
+	completed, err := store.CompleteLatestThreadAs(threadID, caller.ID, caller.Role == "operator", job.ID)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -207,6 +233,26 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		}
 	}
 	writeJSON(w, http.StatusOK, mergeThreadResponse{Thread: h.completedThreadView(r, completed, caller), Merged: true, AlreadyMerged: result.AlreadyMerged})
+}
+
+func (h *Handler) acceptResult(w http.ResponseWriter, r *http.Request, store approvalStore, caller restserver.Principal, threadID, jobID string) {
+	completed, err := store.CompleteLatestThreadAs(threadID, caller.ID, caller.Role == "operator", jobID)
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	if completed.Thread.CompletedBy != caller.ID {
+		writeError(w, 409, "thread_closed", "This request is already done.")
+		return
+	}
+	_, err = store.AddComment(r.Context(), restjobs.Comment{
+		ThreadID: threadID, Author: caller.ID, Key: "accept-" + jobID, RecordOnly: true,
+		Body: h.PersonName(caller.ID) + " approved this result.",
+	})
+	if err != nil {
+		log.Printf("approve: completed Thread %s but could not record it: %v", threadID, err)
+	}
+	writeJSON(w, http.StatusOK, mergeThreadResponse{Thread: h.completedThreadView(r, completed, caller)})
 }
 
 // Older merge-pr-N keys also recorded merges already made on GitHub.

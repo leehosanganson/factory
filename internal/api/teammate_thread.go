@@ -52,6 +52,7 @@ type teammateThreadPage struct {
 // agent fields, controls, progress and worker details stay with the submitter.
 // AwaitingAnswer is only for the person the Thread is assigned to, who may answer it.
 type teammateThreadJobResponse struct {
+	CanAccept        bool                           `json:"can_accept,omitempty"`
 	FolderResult     *FolderResult                  `json:"folder_result,omitempty"`
 	FolderReview     bool                           `json:"folder_review,omitempty"`
 	ID               string                         `json:"id"`
