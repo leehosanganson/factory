@@ -5,6 +5,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { Language, defineLanguageFacet, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { parser as markdownParser, Strikethrough, TaskList } from '@lezer/markdown';
 import { tagHighlighter, tags } from '@lezer/highlight';
+import { activeLines } from './editor/syntax';
 
 // The page stays plain Markdown. Tables and other syntax are parsed as plain text, so they are not styled.
 const markdownLanguage = new Language(defineLanguageFacet(), markdownParser.configure([Strikethrough, TaskList]), [], 'markdown');
@@ -30,18 +31,6 @@ const headingLines: Record<string, string> = {
   ATXHeading4: 'cm-md-h4', ATXHeading5: 'cm-md-h5', ATXHeading6: 'cm-md-h6',
 };
 const hide = Decoration.replace({});
-
-// activeLines are the lines holding the cursor or the selection while the editor has focus. Their marks stay visible.
-function activeLines(view: EditorView) {
-  const lines = new Set<number>();
-  if (!view.hasFocus) return lines;
-  for (const range of view.state.selection.ranges) {
-    const first = view.state.doc.lineAt(range.from).number;
-    const last = view.state.doc.lineAt(range.to).number;
-    for (let line = first; line <= last; line++) lines.add(line);
-  }
-  return lines;
-}
 
 // ListBullet shows a list item's mark off the cursor line: a bullet for "-", "*" and "+", the number for a numbered list.
 class ListBullet extends WidgetType {
@@ -152,6 +141,9 @@ function preview(view: EditorView): DecorationSet {
               : new ListBullet(/^[-*+]$/.test(mark) ? '\u2022' : mark);
             ranges.push(Decoration.replace({ widget }).range(prefix.from, prefix.to));
           }
+        } else if (name === 'HorizontalRule' && !isActive(node.from)) {
+          lineClass(node.from, node.from, 'cm-md-rule');
+          ranges.push(hide.range(node.from, node.to));
         } else if (name === 'TaskMarker') {
           ranges.push(Decoration.mark({ class: 'cm-md-task-mark' }).range(node.from, node.to));
           const text = afterSpace(node.to);

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { StatusChip } from './status';
 import { Markdown } from './markdown';
+import { LoadedPageLinks } from './page-links';
 import { TrustLine, type RunDetails } from './trust-line';
 import { announce, useAnnounce } from './announcer';
 import { runAction, ToastSlot, UndoChip, useToastLive } from './actions';
@@ -584,7 +585,9 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
               <Subheading>{pageTitleOf(page)}</Subheading>
               <p className="review-status">{page.problem ? (kept ? reviewLeftOut : keepSome ? reviewWillBeLeftOut : reviewCannotKeep) : reviewStatusWords[page.status] ?? 'Changed'}</p>
               {page.problem && !kept && <p className="review-problem">{keepSome ? leftOutWords(page) : page.problem}</p>}
-              {page.regions.map((region, index) => <ReviewRegionBlocks key={index} region={region} />)}
+              <LoadedPageLinks name={name} text={page.regions.map((region) => `${region.before}\n${region.after}`).join('\n')}>
+                {page.regions.map((region, index) => <ReviewRegionBlocks key={index} region={region} />)}
+              </LoadedPageLinks>
             </li>
           ))}
         </ul>

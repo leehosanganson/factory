@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { IconButton } from './icons';
+import { linkedPage, PageAnchor } from './page-links';
 import type { ReactNode } from 'react';
 
 // Markdown renders the small subset notebook pages use: headings, paragraphs, bullet and numbered
-// lists, block quotes, fenced code, pipe tables, emphasis, strong, inline code and links. It builds React
+// lists, block quotes, rules, fenced code, pipe tables, emphasis, strong, inline code and links. It builds React
 // elements only, so page text is escaped by React and never parsed as HTML. Every block carries the
 // 1-based source lines it came from, in data-line-start and data-line-end, for later highlighting.
 
@@ -12,6 +13,7 @@ type Block =
   | { kind: 'heading'; level: number; text: string; start: number; end: number }
   | { kind: 'paragraph'; text: string; start: number; end: number }
   | { kind: 'list'; ordered: boolean; items: ListItem[]; start: number; end: number }
+  | { kind: 'rule'; start: number; end: number }
   | { kind: 'quote'; blocks: Block[]; start: number; end: number }
   | { kind: 'code'; text: string; start: number; end: number }
   | { kind: 'table'; align: Align[]; header: string[]; rows: string[][]; start: number; end: number };
@@ -23,6 +25,8 @@ const headingLine = /^[ \t]{0,3}(#{1,6})[ \t]/;
 const maxQuoteDepth = 8;
 const fenceLine = /^\s{0,3}(`{3,}|~{3,})/;
 const quoteLine = /^\s{0,3}>/;
+// A rule has its marks together, as in ---, and starts a block: right under a paragraph it stays that paragraph's text.
+const ruleLine = /^ {0,3}(?:-{3,}|\*{3,}|_{3,})[ \t]*$/;
 const itemLine = /^\s{0,3}([-*+]|\d{1,9}[.)])\s/;
 
 function startsBlock(line: string, quotes: boolean): boolean {
@@ -61,7 +65,7 @@ function delimiterAlign(line: string | undefined): Align[] | undefined {
 }
 // tableStart is the delimiter row's alignment when lines[i] starts a table, with a header of the same width.
 // A list item line stays a list item even when it holds a pipe.
-function tableStart(lines: string[], i: number): Align[] | undefined {
+export function tableStart(lines: string[], i: number): Align[] | undefined {
   if (!lines[i].includes('|') || itemLine.test(lines[i])) return undefined;
   const align = delimiterAlign(lines[i + 1]);
   return align && tableCells(lines[i]).length === align.length ? align : undefined;
@@ -105,6 +109,11 @@ function parseBlocks(lines: string[], first: number, depth: number, breaks = fal
       }
       blocks.push({ kind: 'quote', blocks: parseBlocks(inner, line, depth + 1, breaks), start: line, end: first + j - 1 });
       i = j;
+      continue;
+    }
+    if (ruleLine.test(raw)) {
+      blocks.push({ kind: 'rule', start: line, end: line });
+      i++;
       continue;
     }
     const align = tableStart(lines, i);
@@ -162,7 +171,7 @@ const inlinePattern = /`([^`\n]{1,300})`|\[([^\][\n]{1,200})\]\(((?:[^()\s]|\([^
 
 // safeHref accepts only an absolute http or https address. The // after the scheme is required,
 // so http:foo and mixed-case javascript: schemes are never links.
-function safeHref(url: string): boolean {
+export function safeHref(url: string): boolean {
   if (!/^https?:\/\//i.test(url)) return false;
   try {
     new URL(url);
@@ -184,8 +193,10 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
       nodes.push(<code key={key}>{match[1]}</code>);
     } else if (match[2] !== undefined) {
       const label = renderInline(match[2], key);
-      // A link whose scheme is not http or https is shown as its text and address, never as a link.
-      nodes.push(safeHref(match[3]) ? (
+      // A page's file name links to that page of the notebook the text is in. Any other address that is not http or https is shown as its text and address,
+      // never as a link.
+      const page = linkedPage(match[3]);
+      nodes.push(page ? <PageAnchor key={key} file={page} address={match[3]}>{label}</PageAnchor> : safeHref(match[3]) ? (
         <a key={key} href={match[3]} target="_blank" rel="noopener noreferrer">{label}</a>
       ) : (
         <Fragment key={key}>{label} ({match[3]})</Fragment>
@@ -234,6 +245,8 @@ function renderBlock(block: Block, index: number, shift: number, tables?: TableT
         </Tag>
       );
     }
+    case 'rule':
+      return <hr key={key} {...lines} />;
     case 'quote':
       return <blockquote key={key} {...lines}>{block.blocks.map((inner, innerIndex) => renderBlock(inner, innerIndex, shift, tables))}</blockquote>;
     case 'code':

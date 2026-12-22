@@ -1,13 +1,19 @@
-import { IconButton, IconLink } from './icons';
+import { Icon, IconButton, IconLink } from './icons';
 import { confirmLayer } from './layer';
 import { phoneLayout } from './app-shell';
 import { Component, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AgentChip } from './thread-card';
 import { Markdown } from './markdown';
+import { PageLinks, usePages } from './page-links';
+import { EditorLinks } from './editor/links';
+import { tableKey } from './editor/tables';
+import { moveSelected, type MoveOutcome } from './editor/blocks';
+import { blockDrag } from './editor/block-drag';
 import { formatPage } from './page-format';
 import type { FormatAction } from './page-format';
 import { tableCsv } from './table-csv';
+import { notify } from './actions';
 import { announce, useAnnounce } from './announcer';
 import { MarkdownEditor } from './markdown-editor';
 import type { EditorView } from '@codemirror/view';
@@ -20,6 +26,11 @@ import { livePath, openLive, pageTitle } from './live/transport';
 import { LiveGate, LiveStatusWord, useLiveStatus } from './live/live-status';
 import { LiveAgents, LivePeopleStack, SuggestionBar, SuggestionPopover, useLivePeople } from './live/live-people';
 import { InstructField, ReplyField } from './live/delegate';
+import { sectionSpan } from './live/sections';
+import type { AgentChoice } from './agent-field';
+import { EditorMenu } from './editor/menu';
+import { EditorMenuList } from './editor/menu-list';
+import { insertOptions, pageOptions } from './editor/insert';
 
 // One notebook page, rendered from Markdown and edited in a Markdown editor, with its unsaved-text guard.
 
@@ -169,6 +180,16 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   };
   const dismissInstruct = () => setInstruct(instructNow.current.at, instructNow.current.at);
   const [instructText, setInstructText] = useState('');
+  // instructAgent is the agent the "/" menu named for the selected section, until that selection goes.
+  const [instructAgent, setInstructAgent] = useState<AgentChoice | null>(null);
+  // menu is the list that opens at the cursor for "/" and "[[". Its rows follow the agents and pages as they load.
+  const [menu] = useState(() => new EditorMenu());
+  const [links] = useState(() => new EditorLinks(name));
+  const { list: pageList, pages, load: loadPages } = usePages(name, draft);
+  useEffect(() => {
+    links.setPages(pages);
+    menu.refresh();
+  }, [links, menu, pages, editorGeneration, liveSession]);
   const settle = useRef<{ timer?: number; pointer: boolean }>({ pointer: false });
   const csrfRef = useRef(csrf);
   csrfRef.current = csrf;
@@ -327,6 +348,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     const { at, dismissed } = instructNow.current;
     if (!key) {
       setInstruct(null, null);
+      setInstructAgent(null);
       return;
     }
     if (key === at) return;
@@ -352,6 +374,39 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     setInstruct(key, null);
     requestAnimationFrame(() => document.getElementById('live-instruct')?.focus());
   }
+
+  // assignSection starts the hand-off of the section at the cursor: the instruction field on a live page, and the
+  // Assign form on a page saved by hand.
+  function assignSection(view: EditorView, agent: AgentChoice | null) {
+    const { from, to } = sectionSpan(view.state.doc.toString(), view.state.selection.main.head);
+    if (from === to) {
+      announce('Write something first.');
+      return;
+    }
+    view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
+    if (liveSession) {
+      setInstructAgent(agent);
+      focusInstruct(view);
+      return;
+    }
+    const text = view.state.doc.toString();
+    const start = (prefix + text.slice(0, from)).split('\n').length;
+    setHandHighlight({ text: text.slice(from, to), file, title, hash: baseHash, start, end: start + text.slice(from, to).split('\n').length - 1 });
+    setMention({ agent: agent?.name ?? '', remaining: prefix + text });
+    setHanding(true);
+  }
+  const blockMoved = (outcome: MoveOutcome, words: string) => {
+    if (outcome === 'moved') announce(words);
+    if (typeof outcome === 'string') return;
+    liveSession?.activate(outcome.suggestion);
+    notify('Keep or drop the suggestion before you move this.');
+  };
+  const moveBlock = (view: EditorView, direction: 'up' | 'down') => blockMoved(moveSelected(view, direction), `Moved ${direction}`);
+  const dropped = useRef(blockMoved);
+  useEffect(() => { dropped.current = blockMoved; });
+  const [grip] = useState(() => blockDrag((outcome) => dropped.current(outcome, 'Moved')));
+  menu.options = (kind) => (kind === 'insert' ? insertOptions(setup.agents ?? [], assignSection) : pageOptions((pageList ?? []).filter((page) => page.file !== file)));
+  menu.onOpen = (kind) => { if (kind === 'page') loadPages(); };
 
   // A selection made with the pointer settles when the pointer is let go, wherever that is. A pointerup the page never
   // hears, as when the window loses focus mid-drag, is forgotten on blur or Escape, so keyboard selections still settle.
@@ -489,6 +544,13 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     view.focus();
   }
 
+  function moveFromToolbar(direction: 'up' | 'down') {
+    const view = pageEditor.current;
+    if (!view) return;
+    moveBlock(view, direction);
+    view.focus();
+  }
+
   // downloadWord saves the saved page as a Word file, which Factory makes from the page's Markdown.
   async function downloadWord() {
     setWordBusy(true);
@@ -523,6 +585,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       // The sideways-scroll cue under a wide table is screen help, not page text.
       // The Download as CSV button under each table is screen help too.
       wrapper.querySelectorAll('.markdown-table-cue, .markdown-table-tools').forEach((cue) => cue.remove());
+      // A link to a page of the notebook works outside Factory's own tab only with its whole address.
+      wrapper.querySelectorAll<HTMLAnchorElement>('a[href^="#"]').forEach((link) => link.setAttribute('href', link.href));
       const cues = new Set(Array.from(body.querySelectorAll('.markdown-table-cue, .markdown-table-tools'), (cue) => cue.textContent ?? ''));
       const text = body.innerText.split('\n').filter((line) => !cues.has(line)).join('\n');
       const html = new Blob([wrapper.innerHTML], { type: 'text/html' });
@@ -681,14 +745,24 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
       <div className="page-editor-panes" data-view={preview && !handing ? 'preview' : 'write'}>
         <div className="page-editor" ref={editorBox} data-instructing={instructShown || undefined} onPointerDownCapture={() => { settle.current.pointer = true; }}>
-          <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week.</p>
+          <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type / to insert a heading, list or table, and [[ to link to a page. Control+Enter opens the link at the cursor, and Alt with an arrow key moves its block.</p>
           <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus={!matchMedia(phoneLayout).matches}
-            key={liveSession ? `live-${editorGeneration}-${prefix.length}` : undefined} extensions={liveBinding}
+            key={liveSession ? `live-${editorGeneration}-${prefix.length}` : undefined} extensions={[menu.extension, links.extension, grip, liveBinding ?? []]}
             value={body} readOnly={saving || handing || offer !== null || (!!liveStatus && !liveStatus.canEdit)}
             onView={(view) => { pageEditor.current = view; }}
             onSelectionChange={readSelection}
             onChange={(text) => { setDraft(prefix + text); setSelection(null); setNotice(''); }}
             onKeyDown={(event, view) => {
+              if (menu.key(event, view) || tableKey(event, view)) return true;
+              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && links.openAtCursor(view)) {
+                event.preventDefault();
+                return true;
+              }
+              if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey && !view.state.readOnly) {
+                event.preventDefault();
+                moveBlock(view, event.key === 'ArrowUp' ? 'up' : 'down');
+                return true;
+              }
               // While the text is read-only, Ctrl/Cmd+S still must not open the browser's own Save page dialog.
               if (view.state.readOnly && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
                 event.preventDefault();
@@ -720,26 +794,29 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
               }
               return false;
             }} />
-          {liveSession && instructShown && <InstructField session={liveSession} file={file} agents={setup.agents ?? []} at={instructAt!} text={instructText} onText={setInstructText}
+          {liveSession && instructShown && <InstructField session={liveSession} file={file} agents={setup.agents ?? []} at={instructAt!} text={instructText} onText={setInstructText} agent={instructAgent}
             onDismiss={dismissInstruct} onSent={dismissInstruct} container={editorBox} onNotReady={setup.refresh} />}
+          <EditorMenuList menu={menu} container={editorBox} />
           {liveSession && livePeople && <SuggestionPopover session={liveSession} people={livePeople} container={editorBox} />}
           {!handing && !offer && (selection || formatting) && (
             <div className="page-format" role="group" aria-label="Formatting" aria-controls="page-text">
-              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('heading')}>Heading</button>
-              <button type="button" className="secondary page-format-button" disabled={saving} aria-keyshortcuts="Control+B Meta+B" onClick={() => applyFormat('bold')}>Bold</button>
-              <button type="button" className="secondary page-format-button" disabled={saving} aria-keyshortcuts="Control+I Meta+I" onClick={() => applyFormat('italic')}>Italic</button>
-              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('bullet')}>Bulleted list</button>
-              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('numbered')}>Numbered list</button>
-              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('checklist')}>Checklist item</button>
-              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('link')}>Link</button>
-              {selection && !liveSession && <button type="button" onClick={startHighlightHandOff}>Hand this to an agent</button>}
+              <IconButton icon="heading" label="Heading" disabled={saving} onClick={() => applyFormat('heading')} />
+              <IconButton icon="bold" label="Bold" disabled={saving} aria-keyshortcuts="Control+B Meta+B" onClick={() => applyFormat('bold')} />
+              <IconButton icon="italic" label="Italic" disabled={saving} aria-keyshortcuts="Control+I Meta+I" onClick={() => applyFormat('italic')} />
+              <IconButton icon="link" label="Link" disabled={saving} onClick={() => applyFormat('link')} />
+              <IconButton icon="bulletList" label="Bulleted list" disabled={saving} onClick={() => applyFormat('bullet')} />
+              <IconButton icon="numberList" label="Numbered list" disabled={saving} onClick={() => applyFormat('numbered')} />
+              <IconButton icon="checklist" label="Checklist item" disabled={saving} onClick={() => applyFormat('checklist')} />
+              <IconButton icon="moveUp" label="Move up" className="page-move-up" disabled={saving} aria-keyshortcuts="Alt+ArrowUp" onClick={() => moveFromToolbar('up')} />
+              <IconButton icon="moveDown" label="Move down" className="page-move-down" disabled={saving} aria-keyshortcuts="Alt+ArrowDown" onClick={() => moveFromToolbar('down')} />
+              {selection && !liveSession && <button type="button" className="page-format-hand" aria-label="Hand this to an agent" onClick={startHighlightHandOff}><Icon name="assign" /><span>Hand this to an agent</span></button>}
             </div>
           )}
         </div>
         <section className="page-preview" aria-label="Preview">
           <article className="page-body" aria-label="Page" ref={bodyRef}>
             <PageBoundary>
-              <Markdown source={previewSource} shift={1} skipTitle={loaded.page.title} tableDownload={downloadTable} />
+              <PageLinks name={name} pages={pages}><Markdown source={previewSource} shift={1} skipTitle={loaded.page.title} tableDownload={downloadTable} /></PageLinks>
             </PageBoundary>
           </article>
         </section>
@@ -749,7 +826,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           <h2>Latest version</h2>
           <div className="page-body">
             <PageBoundary>
-              <Markdown source={latest.content} shift={1} />
+              <PageLinks name={name} pages={pages}><Markdown source={latest.content} shift={1} /></PageLinks>
             </PageBoundary>
           </div>
         </section>
