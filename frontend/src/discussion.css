@@ -39,8 +39,7 @@
   .comment-composer textarea { font-size: 16px; }
 }
 .comment-composer .steer-option input { width: 18px; height: 18px; margin: 0; }
-.discussion-delivery.steer-state { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--accent-strong); }
-.discussion-delivery.steer-state svg { width: 14px; height: 14px; }
+.discussion-delivery.steer-state { color: var(--accent-strong); }
 /* Approve is the sheet's one primary action while it shows, so Send back drops its tint and reads as secondary. */
 .workbench .thread-result:has(.approve-button) .comment-composer button.secondary:enabled { background: var(--panel); color: var(--ink-soft); border-color: var(--control-line); }
 .workbench .thread-result:has(.approve-button) .comment-composer button.secondary:enabled:hover { background: var(--hover); border-color: var(--control-hover); }

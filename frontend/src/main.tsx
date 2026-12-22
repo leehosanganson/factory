@@ -1202,7 +1202,6 @@ function App() {
           const comment = item.status === 'comment';
           return (
             <article className="thread-row notice-row" key={item.id}>
-              <Icon name={comment ? 'bubble' : 'check'} />
               <button className="thread-select" type="button" title={item.thread_id} onClick={() => selectThread(item.thread_id)}>
                 {comment ? `${item.count && item.count > 1 ? `${item.count} new comments` : 'New comment'} on ${notificationLabel(item)}` : notificationLabel(item)}
               </button>
@@ -1855,7 +1854,7 @@ function ScheduleCard({ schedule, repositories, revision, csrf, onInspect, onRef
           />
           <div className="actions">
             <button type="submit" disabled={busy}>
-              <Icon name="save" />Save schedule
+              Save schedule
             </button>
             <button
               className="secondary"

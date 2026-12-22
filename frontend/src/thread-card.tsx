@@ -194,7 +194,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
             : owner && <span className="ticket-owner" role="img" title={ownerLabel} aria-label={ownerLabel}><Face name={owner}/></span>}
         {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Saved in your projects folder' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}
       </span>
-      {showProject && thread.project && <span className="ticket-project"><Icon name="folder"/><span>{repositoryLabel(thread.project, folders)}</span></span>}
+      {showProject && thread.project && <span className="ticket-project">{repositoryLabel(thread.project, folders)}</span>}
       <DueLine due={thread.due_date} done={thread.status === 'done'} />
       {/* After its toast ends, the latest owner or due date change on this card can still be undone here. */}
       <UndoChip target={`thread:${thread.id}`}/>

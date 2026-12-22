@@ -163,9 +163,9 @@ test('on a phone in light mode the loading rows show, Refresh has an edge and Ne
   const box = (await refresh.boundingBox())!;
   expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   // New is the bar's one filled accent tile, so it reads as an action rather than a place.
-  const tile = page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('button', { name: 'New request' }).locator('svg');
-  const [fill, glyph] = await tile.evaluate(element => [getComputedStyle(element).backgroundColor, getComputedStyle(element).color]);
-  expect(contrast(fill, glyph)).toBeGreaterThanOrEqual(4.5);
+  const tile = page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('button', { name: 'New request' });
+  const [fill, word] = await tile.evaluate(element => [getComputedStyle(element).backgroundColor, getComputedStyle(element).color]);
+  expect(contrast(fill, word)).toBeGreaterThanOrEqual(4.5);
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {

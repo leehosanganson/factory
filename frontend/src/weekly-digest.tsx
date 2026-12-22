@@ -227,8 +227,8 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
       {digest && !viewingCurrent && <IconButton icon="digest" label="This week" title="This week" onClick={() => setWeekStart(null)}/>}
       {/* On a phone the title row keeps room for the week: grouping and copying fold behind one menu. */}
       {digest && (phone ? <MenuButton label="More week actions" className="page-more" menuClassName="page-more-menu">
-        {!empty && <button type="button" aria-pressed={groupByOwner} onClick={() => setGroupByOwner(!groupByOwner)}><Icon name="person"/>Group by owner</button>}
-        <button type="button" onClick={() => void copyText()}><Icon name="copy"/>Copy as text</button>
+        {!empty && <button type="button" aria-pressed={groupByOwner} onClick={() => setGroupByOwner(!groupByOwner)}>Group by owner</button>}
+        <button type="button" onClick={() => void copyText()}>Copy as text</button>
       </MenuButton> : <>
         {!empty && <IconButton icon="person" label="Group by owner" title="Group by owner" aria-pressed={groupByOwner} onClick={() => setGroupByOwner(!groupByOwner)}/>}
         <IconButton icon="copy" label="Copy as text" title="Copy as text" onClick={() => void copyText()}/>

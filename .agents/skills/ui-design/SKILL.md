@@ -13,7 +13,7 @@ license: MIT
 
 Factory's dashboard should feel like a calm, Linear-like workspace where people assign work to agents and approve the results. The most common failure is too much: too many words, too many sections, too many equal-weight buttons. Each rule below removes something. When in doubt, remove.
 
-**House style: icons and colour.** Read [Factory taste](../../../docs/ux/taste.md) first for the chosen compact density, type, indigo palette, hairlines and radii. On 2026-12-18 the product owner compared three styles side by side (quiet words, icons and colour, big and bold) and chose icons and colour as "the obvious choice". Meaning is carried by icons, status colour, and avatars first; words label only what a picture cannot. Section 3a describes the pattern.
+**House style: icons and colour.** Read [Factory taste](../../../docs/ux/taste.md) first for the chosen compact density, type, indigo palette, hairlines and radii. On 2026-12-18 the product owner compared three styles side by side (quiet words, icons and colour, big and bold) and chose icons and colour as "the obvious choice". Meaning is carried by icons, status colour, and avatars first; words label only what a picture cannot. On 2026-12-21 the owner added: "icons with words means either the icon is not clear enough or the words are unnecessary", so a control shows an icon or words, never both. Section 3a describes the pattern.
 
 Use [the review checklist](references/checklist.md) before you finish any screen change. Sources and the reasoning behind each rule are in [sources](references/sources.md).
 
@@ -52,8 +52,8 @@ These budgets are Factory's own rules, not industry numbers. Exceed one only wit
 - Use the shared set in `frontend/src/icons.tsx` (`Icon`, `IconButton`, `IconLink`). Add new glyphs there in the same 24-unit viewBox, 1.6 stroke style at 16px. No emoji, no second icon library.
 - Reach for an icon first. If a familiar glyph can say it, show the glyph and drop the word; keep the word in the `label` (tooltip and `aria-label`).
 - Icon only: secondary actions (close, back, more, refresh, filter, copy, download, expand, edit, delete of one item in a list that can be undone or confirmed, Send back in a sticky bar next to a labelled primary; add a glyph such as search to the set before using it). `IconButton` gives the `aria-label` and tooltip from `label`; the label is the text the button would otherwise show.
-- Icon plus a short word: the one primary action (Assign, Answer, Open PR #12 to approve) and actions that cannot be undone (Stop a running request, Discard a result, Delete a notebook).
-- Words only: setup, security, and sign-in screens, and dialog bodies.
+- Never an icon beside words in a button, link, menu item, option or `<summary>`. If the words are needed, the icon adds nothing: drop it. If the icon is clear, drop the words. `frontend/e2e/icon-or-words.spec.ts` checks this and lists each exception with its reason: disclosure and select chevrons, the tick on a chosen option, the search glyph in a search field, faces beside names, and status marks (chips, lane and group headings).
+- Words only: primary actions, actions that cannot be undone, menus, page navigation (sidebar, drawer and phone bar), setup, security, and sign-in screens, and dialog bodies.
 - Every status has an icon. Lane headings and status chips lead with their status icon, so a person can scan by shape before reading.
 
 ## 3a. The icons-and-colour pattern
@@ -63,7 +63,7 @@ Use the shared glyphs in `frontend/src/icons.tsx` for these states and actions. 
 | State | Icon | Colour | Example |
 |---|---|---|---|
 | Todo | empty circle (`todo`) | `--muted` on `--sunk` | Lane heading icon |
-| Needs you (agent asked, needs approval) | speech bubble (`bubble`) | `--warn` on `--warn-tint` in the chip; the card stays neutral | Neutral card with an amber chip, an Answer action and `next` icon |
+| Needs you (agent asked, needs approval) | speech bubble (`bubble`) | `--warn` on `--warn-tint` in the chip; the card stays neutral | Neutral card with an amber chip and an Answer action |
 | Working | partial ring (`progress`) | `--accent` on `--accent-tint` | Lane heading icon; the agent avatar gets a live ring |
 | Queued | clock (`clock`) | `--muted` on `--sunk` | Card chip while the request waits for a helper |
 | Ready to review | eye (`eye`) | `--accent` on `--accent-tint` | Lane heading icon |
@@ -73,10 +73,10 @@ Use the shared glyphs in `frontend/src/icons.tsx` for these states and actions. 
 
 These eight request states are the only status words. `frontend/src/status.tsx` holds them (`statuses`, `requestStatus`, `jobStatus`, `StatusChip`); every screen that shows a request or run status uses it, and a board card shows a chip only when its state differs from its lane or row group. Lists without lanes keep the chip. Check results are not a status: a card shows them as one small icon (check in circle, cross in circle, or clock) whose accessible name says "All 4 checks passed", "A check failed" or "Not checked"; the review sheet lists the checks.
 
-- **Cards are compact.** Title (one or two lines, weight 500), then one row of chips and avatars. No sentence on a card. The project name and owner are small, muted, and iconed (folder, person), or hidden on phone.
+- **Cards are compact.** Title (one or two lines, weight 500), then one row of chips and avatars. No sentence on a card. The project name and owner are small and muted, the project as plain words and the owner as a face, or hidden on phone.
 - **Agents are avatars.** Show agents as rounded squares; a coloured ring shows an agent is working. People are circles with initials. Never a bare letter in a box.
-- **Counts are chips.** Numbers (checks, files, +lines −lines) are short chips with an icon or colour: green for additions and passes, red for removals and failures, in tabular numbers.
-- **Review screens are a short stack of iconed rows:** checks, files changed, where it ran (shield icon, "Sandboxed on your server"). One line each; tap a row for detail.
+- **Counts are chips.** Numbers (checks, files, +lines −lines) are short chips; an icon may stand beside a bare number, not beside words: green for additions and passes, red for removals and failures, in tabular numbers.
+- **Review screens are a short stack of plain rows:** checks, files changed, where it ran ("Sandboxed on your server"). One line each; tap a row for detail.
 - **Phone has a bottom bar:** Requests, Inbox, Notebooks, New and More (drawer). Show one title and a clear current page. Let the last card scroll above the bar. Keep the bar out of the way of editing and review. Show the unread count on Inbox, not a loaded count on Requests. The review actions include a labelled Send back button.
 
 ## 4. Colour
