@@ -40,7 +40,7 @@ func ValidChoice(choice string) bool {
 // the same trailers, so History and restore-before work on them. Both are refused with
 // ErrNoClash when Keep would apply cleanly, and a result already kept, restored, released or
 // handled is refused as Keep refuses it.
-func (f *Folder) ChooseResult(ctx context.Context, name, shortID, choice, request, supersedes string) error {
+func (f *Folder) ChooseResult(ctx context.Context, name, shortID, choice, request, supersedes string, credits ...string) error {
 	if !ValidChoice(choice) {
 		return ErrBadInput
 	}
@@ -121,7 +121,7 @@ func (f *Folder) ChooseResult(ctx context.Context, name, shortID, choice, reques
 			return err
 		}
 	}
-	return mergeChoice(ctx, dir, choice, request, replaced, tip, head, changes, clash)
+	return mergeChoice(ctx, dir, choice, request, replaced, tip, head, changes, clash, credits)
 }
 
 // refuseBothTooLong refuses Keep both before anything is written, when a clashing page with both
@@ -165,7 +165,7 @@ func markHandled(ctx context.Context, dir, shortID string) error {
 // the chosen text. The merge keeps the notebook's history as the first parent, so the result is
 // kept and restore-before can undo it. Any failure before the commit aborts the merge, so no
 // half-finished merge is left behind.
-func mergeChoice(ctx context.Context, dir, choice, request string, replaced []string, tip, head string, changes []resultChange, clash []string) error {
+func mergeChoice(ctx context.Context, dir, choice, request string, replaced []string, tip, head string, changes []resultChange, clash []string, credits []string) error {
 	if err := runStep(ctx, dir, "merge", nil, "--quiet", "--no-ff", "--no-commit", "-s", "ours", tip); err != nil {
 		return ErrUnsupportedLayout
 	}
@@ -178,6 +178,9 @@ func mergeChoice(ctx context.Context, dir, choice, request string, replaced []st
 		subject = resultSubject(keptBothPrefix, request)
 	}
 	message := subject + "\n\nFactory-Actor: factory\nFactory-Kind: keep\nFactory-Choice: " + choice
+	for _, line := range contributorTrailers(credits) {
+		message += "\n" + line
+	}
 	for _, id := range replaced {
 		message += "\nFactory-Supersedes: " + id
 	}

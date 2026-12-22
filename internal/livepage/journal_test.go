@@ -190,8 +190,8 @@ func TestRestoredSessionResumesTheSameEpoch(t *testing.T) {
 	if stale := wantCode(t, err, CodeStaleRev); len(stale.Steps) != 2 || stale.Steps[0].StepID != "a2" {
 		t.Fatalf("stale %+v", stale.Steps)
 	}
-	if author, ok := restored.CommitAuthor(restored.State().Rev); !ok || author.ID != ben.ID {
-		t.Fatalf("commit author %+v %v", author, ok)
+	if marks := restored.Contributors(restored.State().Rev); len(marks) == 0 || marks[len(marks)-1].User.ID != ben.ID {
+		t.Fatalf("contributors %+v", marks)
 	}
 	if rev, ok := restored.SavedRev(hashText("Hello, world")); !ok || rev != 1 {
 		t.Fatalf("saved rev %d %v", rev, ok)
@@ -280,6 +280,9 @@ func TestRestoreReplaysAKeepAfterTheKeptState(t *testing.T) {
 	restored := journal.restore(t)
 	if text := restored.State().Text; text != "one three" {
 		t.Fatalf("text %q", text)
+	}
+	if marks := restored.Contributors(1); len(marks) != 1 || marks[0].User != ana || marks[0].Agent != agent {
+		t.Fatalf("restored credits: %+v", marks)
 	}
 	kept := suggestionByID(restored, added[0].ID)
 	if kept.Status != SuggestionKept || kept.DecidedBy == nil || kept.DecidedBy.ID != ana.ID || kept.To != 9 {

@@ -12,13 +12,13 @@ export function AdminName({ name, csrf, saved }: { name: string; csrf: string; s
       const response = await fetch('/ui/api/v1/account/name', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify({ name: value }),
       });
-      if (response.status === 400) {
-        const message = 'Enter your name, up to 80 characters.';
+      if (!response.ok) {
+        const reply = await response.json().catch(() => null) as { error?: { message?: string } } | null;
+        const message = reply?.error?.message || 'Your name was not saved. Try again.';
         setError(message);
         announce(message, 'assertive');
         return;
       }
-      if (!response.ok) throw new Error();
       const result: { name: string } = await response.json();
       saved(result.name);
       setValue(result.name);

@@ -15,8 +15,8 @@ import (
 // baseHash is refused with an error that matches projectsfolder.ErrPageChanged.
 type notebookPages interface {
 	Read(ctx context.Context, notebook, pagePath string) (json.RawMessage, error)
-	Save(ctx context.Context, notebook, pagePath, content, baseHash string) (json.RawMessage, error)
-	Restore(ctx context.Context, notebook, pagePath, version, baseHash string) (json.RawMessage, error)
+	Save(ctx context.Context, notebook, pagePath, content, baseHash, credits string) (json.RawMessage, error)
+	Restore(ctx context.Context, notebook, pagePath, version, baseHash, credits string) (json.RawMessage, error)
 }
 
 // workerPages runs page calls through the Worker's notebook op queue.
@@ -26,12 +26,12 @@ func (p workerPages) Read(ctx context.Context, notebook, pagePath string) (json.
 	return p.h.callNotebook(ctx, "read_page", notebook, map[string]string{"path": pagePath})
 }
 
-func (p workerPages) Save(ctx context.Context, notebook, pagePath, content, baseHash string) (json.RawMessage, error) {
-	return p.h.callNotebook(ctx, "save_page", notebook, map[string]string{"path": pagePath, "content": content, "base_hash": baseHash})
+func (p workerPages) Save(ctx context.Context, notebook, pagePath, content, baseHash, credits string) (json.RawMessage, error) {
+	return p.h.callNotebook(ctx, "save_page", notebook, map[string]string{"path": pagePath, "content": content, "base_hash": baseHash, "credits": credits})
 }
 
-func (p workerPages) Restore(ctx context.Context, notebook, pagePath, version, baseHash string) (json.RawMessage, error) {
-	return p.h.callNotebook(ctx, "restore_page", notebook, map[string]string{"path": pagePath, "version": version, "base_hash": baseHash})
+func (p workerPages) Restore(ctx context.Context, notebook, pagePath, version, baseHash, credits string) (json.RawMessage, error) {
+	return p.h.callNotebook(ctx, "restore_page", notebook, map[string]string{"path": pagePath, "version": version, "base_hash": baseHash, "credits": credits})
 }
 
 // notebookCallError is a notebook call that got no data. code is the Worker's failure code, empty

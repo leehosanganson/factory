@@ -863,19 +863,30 @@ func TestImportDiskWinsWhenUnsavedStepsAreUnknown(t *testing.T) {
 	}
 }
 
-func TestCommitAuthorIsTheLatestPerson(t *testing.T) {
+func TestContributorsAreThePeopleSinceTheLastCommit(t *testing.T) {
 	session, _ := newTestSession("")
 	a := open(t, session, ana, true)
 	b := open(t, session, ben, true)
+	names := func(rev int) string {
+		var out []string
+		for _, mark := range session.Contributors(rev) {
+			name := mark.User.ID
+			if mark.Agent.ID != "" {
+				name = mark.Agent.ID + "/" + name
+			}
+			out = append(out, name)
+		}
+		return strings.Join(out, " ")
+	}
 
-	if _, ok := session.CommitAuthor(0); ok {
-		t.Fatal("an unchanged page has a commit author")
+	if got := names(0); got != "" {
+		t.Fatalf("an unchanged page has contributors: %s", got)
 	}
 	if _, _, err := session.ImportDisk("disk\n"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := session.CommitAuthor(1); ok {
-		t.Fatal("disk steps alone must not make a commit")
+	if got := names(1); got != "" {
+		t.Fatalf("disk steps alone must not make a commit: %s", got)
 	}
 
 	mustStep(t, session, a.You.ClientID, 1, "a1", `[5,[0,"a"]]`) // rev 2
@@ -888,30 +899,35 @@ func TestCommitAuthorIsTheLatestPerson(t *testing.T) {
 	if _, err := session.Keep("e1", a.You.ClientID, suggestion.ID); err != nil { // rev 6, by Ana
 		t.Fatal(err)
 	}
-	for _, test := range []struct {
-		rev  int
-		want User
-	}{{2, ana}, {3, ana}, {4, ben}, {5, ben}, {6, ana}} {
-		if got, ok := session.CommitAuthor(test.rev); !ok || got != test.want {
-			t.Errorf("CommitAuthor(%d) = %v %v, want %v", test.rev, got, ok, test.want)
+	for rev, want := range map[int]string{2: ana.ID, 3: ana.ID, 4: ana.ID + " " + ben.ID, 5: ana.ID + " " + ben.ID, 6: ana.ID + " " + ben.ID + " " + suggestion.Author.ID + "/" + ana.ID} {
+		if got := names(rev); got != want {
+			t.Errorf("contributors at %d: %q, want %q", rev, got, want)
 		}
+	}
+
+	// A commit in the middle of Ana's run credits only the rest of it to the next one.
+	if _, err := session.MarkSaved(2, "irrelevant", true, "aaa111"); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(2) + "," + names(3); got != ","+ana.ID {
+		t.Fatalf("after a commit at 2: %q", got)
 	}
 
 	// A commit at rev 3 leaves Ben and Ana's keep.
 	if saved, err := session.MarkSaved(3, "irrelevant", true, "abc123"); err != nil || !saved.Committed || saved.Commit != "abc123" || saved.Rev != 3 {
 		t.Fatalf("saved %+v %v", saved, err)
 	}
-	if _, ok := session.CommitAuthor(3); ok {
-		t.Fatal("a committed revision still has an author")
+	if got := names(3); got != "" {
+		t.Fatalf("a committed revision still has contributors: %s", got)
 	}
-	if got, _ := session.CommitAuthor(5); got != ben {
-		t.Fatalf("CommitAuthor(5) = %v", got)
+	if got := names(5); got != ben.ID {
+		t.Fatalf("contributors at 5: %q", got)
 	}
 	if _, err := session.MarkSaved(6, session.State().Text, true, "def456"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := session.CommitAuthor(6); ok {
-		t.Fatal("everything is committed")
+	if got := names(6); got != "" {
+		t.Fatalf("everything is committed: %s", got)
 	}
 	if state := session.State(); state.SavedRev != 6 {
 		t.Fatalf("saved rev %d", state.SavedRev)
@@ -1079,7 +1095,7 @@ func TestConcurrentStepsAndSubscribers(t *testing.T) {
 }
 
 // A commit in the middle of a person's run must not credit them with the disk steps after it.
-func TestCommitAuthorAfterAMidRunCommit(t *testing.T) {
+func TestContributorsAfterAMidRunCommit(t *testing.T) {
 	session, _ := newTestSession("")
 	a := open(t, session, ana, true)
 	mustStep(t, session, a.You.ClientID, 0, "a1", `[[0,"a"]]`)    // rev 1
@@ -1090,11 +1106,11 @@ func TestCommitAuthorAfterAMidRunCommit(t *testing.T) {
 	if _, err := session.MarkSaved(1, "a", true, "c1"); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := session.CommitAuthor(2); ok {
-		t.Fatalf("CommitAuthor(2) = %v; only a disk step follows the commit", got)
+	if got := session.Contributors(2); len(got) != 0 {
+		t.Fatalf("contributors at 2 = %v; only a disk step follows the commit", got)
 	}
-	if got, ok := session.CommitAuthor(3); !ok || got != ana {
-		t.Fatalf("CommitAuthor(3) = %v %v", got, ok)
+	if got := session.Contributors(3); len(got) != 1 || got[0].User != ana {
+		t.Fatalf("contributors at 3 = %v", got)
 	}
 }
 
@@ -1225,14 +1241,19 @@ func TestLeaveEndsTheClientsSubscriptions(t *testing.T) {
 	}
 }
 
-func TestCommitAuthorMarksAreCapped(t *testing.T) {
+func TestAuthorMarksAreCapped(t *testing.T) {
 	session, clock := newTestSession("")
 	a := open(t, session, ana, true)
 	b := open(t, session, ben, true)
+	// A one-off writer should survive a long run by other people.
+	early := open(t, session, User{ID: "early", Name: "Early", Kind: KindPerson}, true)
 	// Alternating authors make one mark per step.
 	steps := 2*maxAuthorMarks + 5
 	for rev := 0; rev < steps; rev++ {
 		clientID := a.You.ClientID
+		if rev == 0 {
+			clientID = early.You.ClientID
+		}
 		if rev%2 == 1 {
 			clientID = b.You.ClientID
 		}
@@ -1245,15 +1266,8 @@ func TestCommitAuthorMarksAreCapped(t *testing.T) {
 	if marks != maxAuthorMarks {
 		t.Fatalf("%d marks, want the cap %d", marks, maxAuthorMarks)
 	}
-	if got, ok := session.CommitAuthor(steps); !ok || got != ana {
-		t.Fatalf("CommitAuthor(%d) = %v %v, want Ana, who wrote the last step", steps, got, ok)
-	}
-	if got, ok := session.CommitAuthor(steps - 1); !ok || got != ben {
-		t.Fatalf("CommitAuthor(%d) = %v %v, want Ben", steps-1, got, ok)
-	}
-	// A revision older than every kept mark makes no commit rather than name the wrong person.
-	if got, ok := session.CommitAuthor(1); ok {
-		t.Fatalf("CommitAuthor(1) = %v, want none after its mark was dropped", got)
+	if got := session.Contributors(steps); len(got) != 3 || got[0].User.ID != "early" {
+		t.Fatalf("contributors after log trimming: %+v", got)
 	}
 }
 

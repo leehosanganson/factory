@@ -659,10 +659,19 @@ func (h *Handler) checkpointLive(ctx context.Context, live *liveSession, explici
 			}
 			return livepage.SaveResponse{Rev: state.Rev, Hash: state.Hash}, nil
 		}
-		if _, ok := live.session.CommitAuthor(state.Rev); !ok {
+		marks := live.session.Contributors(state.Rev)
+		if len(marks) == 0 {
 			return livepage.SaveResponse{Rev: state.Rev, Hash: state.Hash}, nil
 		}
-		_, err := h.pages.Save(ctx, live.notebook, live.page, state.Text, live.diskHash)
+		var people []projectsfolder.Contribution
+		for _, mark := range marks {
+			c := h.contribution(mark.User.ID, mark.Agent.ID)
+			if c.Agent != "" && c.Label == "" && mark.Agent.Name != c.Agent && projectsfolder.ValidHistoryName(mark.Agent.Name) {
+				c.Label = mark.Agent.Name
+			}
+			people = append(people, c)
+		}
+		_, err := h.pages.Save(ctx, live.notebook, live.page, state.Text, live.diskHash, projectsfolder.EncodeContributors(people))
 		if errors.Is(err, projectsfolder.ErrPageChanged) && attempt == 0 {
 			text, hash, readErr := readLivePage(ctx, h.pages, live.notebook, live.page)
 			if readErr != nil {
@@ -688,14 +697,14 @@ func (h *Handler) checkpointLive(ctx context.Context, live *liveSession, explici
 // saveLivePage answers a plain PUT of a page that has a live session. While the session holds steps
 // not yet saved it is refused with page_live; otherwise the save goes through and the session imports
 // the new text as a disk step.
-func (h *Handler) saveLivePage(w http.ResponseWriter, r *http.Request, live *liveSession, content, baseHash string) {
+func (h *Handler) saveLivePage(w http.ResponseWriter, r *http.Request, live *liveSession, content, baseHash, principal string) {
 	live.saveMu.Lock()
 	defer live.saveMu.Unlock()
 	if state := live.session.State(); state.Rev != state.SavedRev {
 		writeError(w, http.StatusConflict, "page_live", pageLiveMessage)
 		return
 	}
-	data, err := h.pages.Save(r.Context(), live.notebook, live.page, content, baseHash)
+	data, err := h.pages.Save(r.Context(), live.notebook, live.page, content, baseHash, h.pageCredits(principal, ""))
 	if err == nil {
 		if _, _, importErr := live.session.ImportDisk(content); importErr == nil {
 			live.diskHash = textHash(content)

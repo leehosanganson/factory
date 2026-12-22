@@ -835,6 +835,9 @@ test('on a phone the field docks at the bottom; it, an agent at work and its out
   await axeClean(page);
   mock.finish('d-1', [{ find: 'Monday', insert: 'Tuesday' }]);
   await expect(suggestionBar(page)).toContainText('1 suggestion from Any agent');
+  // The chip stays small enough for its line of text.
+  const chip = (await page.locator('.live-suggest-chip').boundingBox())!;
+  expect(Math.max(chip.width, chip.height)).toBeLessThanOrEqual(24.5);
   // The reply's Send and Dismiss are 44 px targets on a phone.
   for (const button of [suggestionBar(page).getByRole('button', { name: 'Send to the agent' }), suggestionBar(page).getByRole('button', { name: "Dismiss Any agent's result" })]) {
     const box = (await button.boundingBox())!;
