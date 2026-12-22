@@ -101,6 +101,7 @@ type submitterThreadPage struct {
 }
 
 type dashboardThreadJobResponse struct {
+	CanAccept    bool            `json:"can_accept,omitempty"`
 	FolderResult *FolderResult   `json:"folder_result,omitempty"`
 	ID           string          `json:"id"`
 	Status       restjobs.Status `json:"status"`
@@ -219,6 +220,7 @@ type ownerSpecification struct {
 }
 
 type submitterThreadJobResponse struct {
+	CanAccept bool `json:"can_accept,omitempty"`
 	submitterDashboardJobResponse
 	Specification ownerSpecification `json:"specification"`
 	// Interrupted is true while a running Job that a restart cut off waits for an operator.
@@ -354,9 +356,12 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		var pullRequest *ownerPullRequest
 		var projected any
 		folder := h.threadFolderResult(job, latest)
+		canAccept := latest && mayApprove(snapshot.Thread, caller) && job.Status == restjobs.StatusSucceeded &&
+			restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) == restjobs.ThreadStateReview && h.acceptOnly(job)
 		switch {
 		case seesWholeJob(snapshot.Thread, job, caller.ID):
 			full := projectSubmitterThreadJob(job, statuses)
+			full.CanAccept = canAccept
 			full.FolderResult = folder
 			if caller.Role == "operator" {
 				// An operator keeps the check descriptions that the submitter projection removes.
@@ -367,6 +372,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		case holds:
 			outcome := projectTeammateThreadJob(job, false)
 			outcome.Interrupted = h.interrupted(job)
+			outcome.CanAccept = canAccept
 			outcome.FolderResult = folder
 			if job.AwaitingAnswer() {
 				outcome.AwaitingAnswer = job.Verification.AwaitingAnswer
@@ -377,6 +383,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			if latest {
 				redacted.PullRequest = h.approvablePullRequest(ctx, snapshot, caller)
 				if mayApprove(snapshot.Thread, caller) {
+					redacted.CanAccept = canAccept
 					redacted.FolderResult = folder
 				}
 			}

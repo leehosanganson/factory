@@ -201,10 +201,10 @@ test('a reader sees who can approve, not the controls', async ({ page }) => {
   await open(page, { repositories: ['site'], folderProjects: ['site'], mock: freshMock(), withThread: true, teammate: true });
   await page.route('**/ui/api/v1/threads/thread-1', (route) => route.fulfill({ json: {
     thread: { ...thread, mine: false }, read_only: true,
-    jobs: [{ id: jobID, status: 'succeeded', created_at: baseTime, updated_at: baseTime, folder_review: true }],
+    jobs: [{ id: jobID, status: 'succeeded', created_at: baseTime, updated_at: baseTime }],
   } }));
   await page.locator('[data-thread-id="thread-1"]').click();
-  await expect(page.getByText('The submitter, owner or an operator can approve.')).toBeVisible();
+  await expect(page.getByText('The person who asked, the owner or an admin can approve.')).toBeVisible();
   await expect(page.getByRole('button', { name: /^(Approve|Undo)$/ })).toHaveCount(0);
 });
 

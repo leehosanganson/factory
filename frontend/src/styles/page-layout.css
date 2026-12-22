@@ -107,6 +107,7 @@ button.secondary:disabled { box-shadow: none; }
 .decision-block > p, .decision-block .thread-form, .decision-block .stop-request, .decision-block .actions, .decision-block .start-again { margin: 0; }
 .outcome-sentence { font-weight: 500; }
 .outcome-sentence .merged { color: var(--ok); }
+.outcome-sentence.approve-note { color: var(--muted); font-size: .875rem; font-weight: 400; }
 .decision-block .check-next { font-size: .875rem; }
 .decision-actions:empty { display: none; }
 .thread-review .earlier-attempts, .thread-review .submitted-specification { border-top: 1px solid var(--line); }

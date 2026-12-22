@@ -144,7 +144,7 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		return
 	}
 	keys := r.Header.Values("Idempotency-Key")
-	if len(keys) != 1 || strings.HasPrefix(strings.TrimSpace(keys[0]), "merge-pr-") || r.URL.RawQuery != "" {
+	if len(keys) != 1 || reservedCommentKey(keys[0]) || r.URL.RawQuery != "" {
 		writeError(w, 400, "invalid_request", "A single Idempotency-Key is required.")
 		return
 	}
