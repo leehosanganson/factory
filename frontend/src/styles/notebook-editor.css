@@ -228,6 +228,7 @@
 .live-suggest-reply { display: flex; flex: 1 0 100%; align-items: flex-start; gap: var(--space-1); padding-left: 32px; }
 .live-suggest-reply .live-agent-dismiss { margin-top: 1px; }
 .live-suggest-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line); font-size: .875rem; }
+.review-hint { display: block; color: var(--ink-soft); font-size: .8125rem; }
 .live-suggest-bar .notebook-error { flex: 1 0 100%; margin: 0; }
 .live-suggest-count { display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; font-weight: 500; }
 .live-suggest-actions, .live-suggest-pop-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
@@ -236,6 +237,7 @@
 .live-suggest-bar .live-ghost:hover { background: var(--hover); color: var(--ink); }
 .writing-page .page-editor { position: relative; }
 .live-suggest-pop { position: absolute; z-index: 6; display: grid; gap: var(--space-2); width: max-content; max-width: min(320px, 100%); padding: var(--space-2) var(--space-3); font-size: .875rem; }
+.live-suggest-pop:not(.is-sheet) { max-width: 240px; overflow-wrap: anywhere; }
 .live-suggest-pop p { margin: 0; }
 .live-suggest-by { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-weight: 500; }
 .live-suggest-why { color: var(--ink-soft); }
@@ -276,9 +278,10 @@
   .live-people .live-people-narrow { display: flex; }
   /* Saved shows as its tick alone, so the title keeps its room; the word stays for screen readers. */
   .live-status[data-tone="ok"] .live-status-short { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  /* A phone shows a suggestion's Keep and Drop as a sheet at the bottom of the screen, clear of the text. */
-  .live-suggest-pop.is-sheet { position: fixed; z-index: 20; inset: auto 0 0 0; width: auto; max-width: none; padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow); }
-  .live-suggest-pop.is-sheet .live-suggest-pop-actions button { flex: 1 1 0; }
+}
+.live-suggest-pop.is-sheet { position: fixed; z-index: 20; inset: auto 0 0 0; width: auto; max-width: none; padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow); }
+.live-suggest-pop.is-sheet .live-suggest-pop-actions button { flex: 1 1 0; }
+@media (max-width: 640px) {
   /* A phone docks the field at the bottom of the screen, above the keyboard, as it shows Keep and Drop. */
   .live-instruct.is-dock { position: fixed; z-index: 40; left: 0; right: 0; width: auto; padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--panel); box-shadow: var(--shadow); }
   .live-agents li .live-instruct.is-reply { flex-basis: 100%; margin-left: 0; }

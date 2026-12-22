@@ -148,7 +148,7 @@ const count = (n: number) => `${n} ${n === 1 ? 'suggestion' : 'suggestions'}`;
 // SuggestionBar counts the suggestions waiting, and the outdated ones among them, and offers Keep all (the ones that can
 // still be kept) and Drop all, for exactly the ones it shows.
 // Finished agent work whose suggestions are waiting adds its reply note under the bar, so its count is said once.
-export function SuggestionBar({ session, people, reply }: { session: LiveSession; people: LivePeople; reply?: Reply }) {
+export function SuggestionBar({ session, people, reply, reviewOne }: { reviewOne: RefObject<HTMLButtonElement | null>; session: LiveSession; people: LivePeople; reply?: Reply }) {
   useAnnounce(people.error, 'assertive');
   const shown = people.suggestions;
   if (!shown.length && !people.error) return null;
@@ -162,9 +162,11 @@ export function SuggestionBar({ session, people, reply }: { session: LiveSession
   return (
     <section className="live-suggest-bar" aria-label="Suggestions">
       {shown.length > 0 && <>
-        <p className="live-suggest-count">{author && authors.length === 1 && <Face name={author.name} agent={author.kind === 'agent'} className="live-face" captioned/>}<span>{words}</span></p>
+        <p className="live-suggest-count">{author && authors.length === 1 && <Face name={author.name} agent={author.kind === 'agent'} className="live-face" captioned/>}<span>{words}{people.canEdit && <small className="review-hint">Select a change to keep or drop it.</small>}</span></p>
         <div className="live-suggest-actions">
-          <button type="button" className="secondary" aria-label="Next suggestion" title="Next suggestion" onClick={() => next && session.showSuggestion(next.id)}>Next</button>
+          <button ref={reviewOne} type="button" className="secondary" onClick={() => next && session.showSuggestion(next.id)}>
+            {!people.canEdit ? 'Next suggestion' : people.active ? 'Review next' : 'Review one'}
+          </button>
           {people.canEdit && <>
             <button type="button" className="live-ghost" disabled={people.busy} onClick={() => void session.decide('drop', shown.map((suggestion) => suggestion.id))}>Drop all</button>
             <button type="button" disabled={people.busy || !keepable.length} onClick={() => void session.decide('keep', keepable)}>Keep all</button>
@@ -182,17 +184,13 @@ export function SuggestionBar({ session, people, reply }: { session: LiveSession
   );
 }
 
-// popoverGap is the room between a suggestion and its popover; a phone shows the popover as a sheet at the bottom of the
-// screen instead, so it never hides the text below the suggestion.
-const popoverGap = 6;
-const phoneQuery = '(max-width: 640px)';
-
 type Place = { sheet: true } | { sheet: false; top: number; left: number };
 
-// placeBeside puts a popover above the suggestion when the editor has room for it there, and below it otherwise.
-function placeBeside(spot: SuggestionSpot, height: number, width: number, box: HTMLElement): Place {
-  const top = spot.top - height - popoverGap >= 0 ? spot.top - height - popoverGap : spot.bottom + popoverGap;
-  return { sheet: false, top: Math.round(top), left: Math.round(Math.max(0, Math.min(spot.left, box.clientWidth - width))) };
+// Use the page margin, never the next line of text. With no margin, use the bottom sheet.
+function placeBeside(spot: SuggestionSpot, box: HTMLElement): Place {
+  const gap = 12;
+  if (box.closest('.with-preview') || window.innerWidth - box.getBoundingClientRect().right < 240 + 2 * gap) return { sheet: true };
+  return { sheet: false, top: Math.round(spot.top), left: box.clientWidth + gap };
 }
 
 const samePlace = (a: Place | null, b: Place | null) =>
@@ -200,7 +198,7 @@ const samePlace = (a: Place | null, b: Place | null) =>
 
 // SuggestionPopover offers Keep and Drop for the suggestion under the caret or clicked. It sits right after the editor,
 // so Tab from the text reaches it, and Escape goes back to the text.
-export function SuggestionPopover({ session, people, container }: { session: LiveSession; people: LivePeople; container: RefObject<HTMLElement | null> }) {
+export function SuggestionPopover({ session, people, container, reviewOne }: { reviewOne: RefObject<HTMLButtonElement | null>; session: LiveSession; people: LivePeople; container: RefObject<HTMLElement | null> }) {
   const suggestion = people.suggestions.find((entry) => entry.id === people.active);
   const ref = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<Place | null>(null);
@@ -217,7 +215,7 @@ export function SuggestionPopover({ session, people, container }: { session: Liv
       const box = container.current;
       const spot = box && session.popoverAt(id, box);
       let next: Place | null = null;
-      if (box && spot) next = window.matchMedia(phoneQuery).matches ? { sheet: true } : placeBeside(spot, ref.current?.offsetHeight ?? 0, ref.current?.offsetWidth ?? 0, box);
+      if (box && spot) next = placeBeside(spot, box);
       setPlace((previous) => (samePlace(previous, next) ? previous : next));
     };
     measure();
@@ -233,7 +231,9 @@ export function SuggestionPopover({ session, people, container }: { session: Liv
 
   if (!suggestion) return null;
   async function decide(decision: Decision) {
-    if (await session.decide(decision, suggestion!.id)) session.focusEditor();
+    if (!await session.decide(decision, suggestion!.id)) return;
+    session.dismiss();
+    if (people.suggestions.length > 1) reviewOne.current?.focus();
   }
   return (
     <div ref={ref} className={`live-suggest-pop${sheet ? ' is-sheet' : ''}`} role="group" aria-label={suggestion.label} data-outdated={suggestion.outdated || undefined}

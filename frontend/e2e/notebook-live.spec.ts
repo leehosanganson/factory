@@ -318,6 +318,38 @@ test('agent suggestions show as tracked changes; one is kept from its popover an
   expect(mock.refused).toEqual([]);
 });
 
+test('keyboard review returns to the next open change after Keep', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.suggest(at('Monday'), at('Monday') + 6, 'Tuesday');
+  mock.suggest(at('hall'), at('hall'), 'white ');
+  const editor = await openPlan(page, mock);
+  const review = suggestionBar(page).getByRole('button', { name: 'Review one' });
+  await review.press('Enter');
+  await expect(offer(page)).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(offer(page).getByRole('button', { name: 'Keep' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(offer(page)).toHaveCount(0);
+  await expect(review).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(offer(page)).toHaveAccessibleName(/insert “white ”/);
+  await expectPageValue(editor, 'Buy tiles on Tuesday.\nPaint the hall.');
+});
+
+test.describe('touch review', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test('keep a single change on a phone', async ({ page }) => {
+    const mock = new LiveMock(planText);
+    mock.suggest(at('Monday'), at('Monday') + 6, 'Tuesday');
+    const editor = await openPlan(page, mock);
+    await suggestionBar(page).getByRole('button', { name: 'Review one' }).tap();
+    await offer(page).getByRole('button', { name: 'Keep' }).tap();
+    await expect(offer(page)).toHaveCount(0);
+    await expectPageValue(editor, 'Buy tiles on Tuesday.\nPaint the hall.');
+    await expect(editor).toBeFocused();
+  });
+});
+
 test('Keep all keeps exactly the suggestions shown, each once', async ({ page }) => {
   const mock = new LiveMock(planText);
   const editor = await openPlan(page, mock);
@@ -625,7 +657,7 @@ test('highlighting text and telling an agent what to do sends suggestions work a
   await expect(atWork(page)).toHaveCount(0);
   await expect(results(page)).toHaveCount(0);
   await expect(page.locator('.live-agent-area')).toHaveCount(0);
-  await suggestionBar(page).getByRole('button', { name: 'Next suggestion' }).click();
+  await suggestionBar(page).getByRole('button', { name: 'Review one' }).click();
   await expect(offer(page)).toHaveAccessibleName('Suggested by Codex (agent): replace “Monday” with “Tuesday”');
   await expectPageValue(editor, planBody);
 });
