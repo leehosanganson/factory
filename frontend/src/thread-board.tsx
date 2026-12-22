@@ -511,8 +511,9 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   const needsYou = laneRows('attention').length;
   const hiddenNeedsYou = threads.filter(thread => threadLane(thread) === 'attention').length - needsYou;
   const clear = !needsYou;
-  // Work that waits for an unavailable agent is not all clear, although no lane needs the person.
-  const waiting = threads.filter(thread => thread.waiting).length;
+  // The lanes already count what is open, so this line only says what they do not: a wait for an agent, or that nothing is open.
+  const open = threads.filter(thread => thread.mine !== false && !thread.completed_at);
+  const waiting = open.filter(thread => thread.waiting).length;
   // An empty Todo shows where a fourth lane fits, so its add button is there; elsewhere it would only take room.
   const showTodo = laneRows('todo').length > 0 || quick.open || quick.failed.length > 0 || (canAdd && wide && !selectedID);
   const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => !clear || group.id !== 'attention')];
@@ -523,7 +524,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
       <div className="ticket-stack">{cards(failedRows, 'failed')}</div>
     </section>}
     {clear && !hiddenNeedsYou && waiting > 0 && <p className="all-clear agent-waiting">{waiting} {waiting === 1 ? 'request is' : 'requests are'} waiting for an agent</p>}
-    {clear && !hiddenNeedsYou && !waiting && <p className="all-clear">All clear<span className="visually-hidden">: nothing needs you</span></p>}
+    {clear && !open.length && <p className="all-clear">All clear<span className="visually-hidden">: nothing needs you</span></p>}
     {clear && hiddenNeedsYou > 0 && <p className="all-clear hidden-needs-you">
       {hiddenNeedsYou} {hiddenNeedsYou === 1 ? 'needs' : 'need'} you · hidden by filter
       <button type="button" className="secondary" onClick={clearFilters}>Show</button>

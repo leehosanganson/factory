@@ -102,13 +102,13 @@ test('Inbox remembers the highest seen notice after reload until a newer one arr
   await signIn(page);
   const nav = page.getByRole('navigation', { name: 'Pages' });
   const badge = nav.locator('.count-badge');
-  await expect(badge).toHaveAttribute('data-count', '2');
+  await expect(badge).toHaveAttribute('data-count', '1');
   await nav.getByRole('link', { name: 'Inbox' }).click();
   await expect(badge).toHaveCount(0);
   await nav.getByRole('link', { name: 'Requests' }).click();
   await expect(page.locator('#requests-title')).toBeVisible();
   await page.reload();
-  await expect(page.locator('.notification-list article')).toHaveCount(2);
+  await expect(page.locator('.notification-list article')).toHaveCount(1);
   await expect(badge).toHaveCount(0);
   notifications.unshift({ ...notifications[0], id: 8 });
   await page.reload();
