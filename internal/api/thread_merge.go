@@ -58,34 +58,42 @@ func mayApprove(thread restjobs.Thread, caller restserver.Principal) bool {
 	return caller.Role == "operator" || restjobs.HoldsThread(caller.ID, thread.Submitter, thread.Owner)
 }
 
-// markCanMerge sets can_merge on the latest Job's pull request after its review
-// was read. It makes no GitHub call of its own.
-func (h *Handler) markCanMerge(snapshot restjobs.ThreadSnapshot, caller restserver.Principal, pr *ownerPullRequest) {
-	if pr == nil || pr.Review == nil || len(snapshot.Jobs) == 0 || !mayApprove(snapshot.Thread, caller) {
-		return
+// pullRequestJob selects the newest published GitHub change, even for a retry
+// after completion. A later change or pending question takes precedence.
+func (h *Handler) pullRequestJob(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
+	result := restjobs.SummarizeThread(s).Result
+	if result == nil || result.Provider == nil || result.Provider.Provider != restjobs.ProviderGitHub {
+		return nil
 	}
-	state := pr.Review.State
-	pr.CanMerge = snapshot.Thread.CompletedAt == nil && (state == "waiting" || state == "approved") && h.githubPublisherFor(snapshot.Jobs[len(snapshot.Jobs)-1]).MergeReady()
+	latest := s.Jobs[len(s.Jobs)-1]
+	if !latest.Status.Terminal() || latest.AwaitingAnswer() || h.notebookResult(latest) || result.Request.Repository != latest.Request.Repository {
+		return nil
+	}
+	if latest.ID != result.ID && (latest.Provider != nil || latest.Verification != nil && len(latest.Verification.Changes) > 0) {
+		return nil
+	}
+	return result
 }
 
-// approvablePullRequest is the latest Job's pull request with can_merge set, for
-// an approver whose detail view otherwise redacts that Job. It is nil unless the
-// caller may approve it now, so the redacted view gains nothing else.
-func (h *Handler) approvablePullRequest(ctx context.Context, snapshot restjobs.ThreadSnapshot, caller restserver.Principal) *ownerPullRequest {
-	if len(snapshot.Jobs) == 0 || !mayApprove(snapshot.Thread, caller) {
-		return nil
-	}
-	job := snapshot.Jobs[len(snapshot.Jobs)-1]
-	if job.Status != restjobs.StatusSucceeded || job.Provider == nil || job.Provider.URL == "" {
-		return nil
-	}
+// A follow-up may have pushed even when publication failed. Never merge an
+// earlier result without GitHub checking its recorded head atomically.
+func safeMergeHead(job *restjobs.Snapshot, latestID string) bool {
+	return job.ID == latestID || restprovider.ValidHeadSHA(job.Provider.Commit)
+}
+
+// approvablePullRequest is the only pull request an otherwise redacted Job may expose.
+func (h *Handler) approvablePullRequest(ctx context.Context, job restjobs.Snapshot) *ownerPullRequest {
 	pr := &ownerPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
 	h.loadReview(ctx, job, pr)
-	h.markCanMerge(snapshot, caller, pr)
-	if !pr.CanMerge {
+	if !h.canMerge(job, pr) {
 		return nil
 	}
+	pr.CanMerge = true
 	return pr
+}
+
+func (h *Handler) canMerge(job restjobs.Snapshot, pr *ownerPullRequest) bool {
+	return pr.Review != nil && (pr.Review.State == "waiting" || pr.Review.State == "approved") && h.githubPublisherFor(job).MergeReady()
 }
 
 // beginMerge claims the Thread's single merge slot; the returned func releases it.
@@ -133,12 +141,20 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		writeError(w, http.StatusUnprocessableEntity, "not_available", "There is no result to approve yet.")
 		return
 	}
-	job := snapshot.Jobs[len(snapshot.Jobs)-1]
-	if match := r.Header.Get("If-Match"); match != "" && match != `"`+job.ID+`"` {
+	latest := snapshot.Jobs[len(snapshot.Jobs)-1]
+	if match := r.Header.Get("If-Match"); match != "" && match != `"`+latest.ID+`"` {
 		writeError(w, 409, "newer_run", "A newer run is available. Review it before approving.")
 		return
 	}
+	job := latest
 	change := h.waitingFolderChange(snapshot)
+	if pr := h.pullRequestJob(snapshot); pr != nil {
+		if !safeMergeHead(pr, latest.ID) {
+			writeError(w, 422, "not_available", "Factory cannot check which change would merge. Review it on GitHub.")
+			return
+		}
+		job = *pr
+	}
 	switch restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) {
 	case restjobs.ThreadStateDone:
 		if job.Provider != nil {
@@ -151,7 +167,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		return
 	case restjobs.ThreadStateReview:
 	default:
-		if change != nil {
+		if change != nil || job.ID != latest.ID {
 			break // The latest run ended without a result, but an earlier change still waits.
 		}
 		writeError(w, 422, "not_available", "There is no finished result to approve. Send it back for changes.")
@@ -160,7 +176,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	if change == nil && h.needsFolderApply(job) {
 		change = &job // Refused below with the reason, never accepted without its change.
 	}
-	if change == nil && job.Status != restjobs.StatusSucceeded || job.AwaitingAnswer() || h.notebookResult(job) || job.Provider != nil && job.Provider.Number < 1 {
+	if change == nil && job.Status != restjobs.StatusSucceeded || latest.AwaitingAnswer() || h.notebookResult(job) || job.Provider != nil && job.Provider.Number < 1 {
 		writeError(w, 422, "not_available", "This result cannot be approved here.")
 		return
 	}
@@ -192,6 +208,14 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		writeMergeError(w, restprovider.ErrMergeUnavailable)
 		return
 	}
+	if snapshot.Thread.CompletedAt != nil && review.State != "merged" {
+		writeError(w, 409, "thread_closed", "This request is already done.")
+		return
+	}
+	if review.State == "closed" {
+		writeMergeError(w, restprovider.ErrMergeClosed)
+		return
+	}
 	if review.State == "changes_requested" {
 		writeError(w, http.StatusConflict, "changes_requested", "A reviewer asked for changes. Send it back before approving.")
 		return
@@ -206,7 +230,11 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		if err != nil {
 			return err
 		}
-		if !mayApprove(current.Thread, caller) || len(current.Jobs) == 0 || current.Jobs[len(current.Jobs)-1].ID != job.ID || current.Thread.CompletedAt != nil {
+		if !mayApprove(current.Thread, caller) || len(current.Jobs) == 0 || current.Jobs[len(current.Jobs)-1].ID != latest.ID || current.Thread.CompletedAt != nil {
+			return restjobs.ErrNotFound
+		}
+		pr := h.pullRequestJob(current)
+		if pr == nil || pr.ID != job.ID || *pr.Provider != *job.Provider {
 			return restjobs.ErrNotFound
 		}
 		return nil
@@ -226,7 +254,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		return
 	}
 
-	completed, err := store.CompleteLatestThreadAs(threadID, caller.ID, caller.Role == "operator", job.ID)
+	completed, err := store.CompleteLatestThreadAs(threadID, caller.ID, caller.Role == "operator", latest.ID)
 	if err != nil {
 		// A newer run or owner arrived while GitHub merged. The merge cannot be undone, so say it happened.
 		log.Printf("approve: merged pull request #%d of Thread %s but could not complete it: %v", number, threadID, err)

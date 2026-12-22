@@ -36,11 +36,12 @@ async function signIn(page: Page, token: string) {
 
 // mockRequest serves a finished request whose pull request is waiting for review. pullRequest overrides the
 // pull_request fields; readOnly serves it the way a teammate (or an owner who did not submit it) reads it.
-async function mockRequest(page: Page, pullRequest: object, options: { readOnly?: boolean; ownerMine?: boolean } = {}): Promise<Mock> {
+async function mockRequest(page: Page, pullRequest: object, options: { readOnly?: boolean; ownerMine?: boolean; followUp?: boolean } = {}): Promise<Mock> {
   const mock: Mock = { merges: 0, merged: false };
   const thread = () => ({
     id, title: 'Fix the footer', status: 'done', created_at: now, updated_at: now, project: 'site',
     ...(options.readOnly ? { mine: false, owner: 'alice', owner_name: 'Alice', owner_mine: options.ownerMine === true } : { pull_request: { url: prLink, number: 3 } }),
+    ...(options.followUp ? { outcome: 'failed', failure: 'no_changes' } : {}),
     ...(mock.merged ? { completed_at: now } : {}),
   });
   const job = () => ({
@@ -52,7 +53,9 @@ async function mockRequest(page: Page, pullRequest: object, options: { readOnly?
       : { url: prLink, number: 3, review: { state: 'waiting' }, ...pullRequest },
   });
   await page.route('**/ui/api/v1/threads?limit=50', (route: Route) => route.fulfill({ json: { threads: [thread()] } }));
-  await page.route(`**/ui/api/v1/threads/${id}`, (route: Route) => route.fulfill({ json: { thread: thread(), jobs: [job()], ...(options.readOnly ? { read_only: true } : {}) } }));
+  const followUp = { id: 'later', status: 'failed', created_at: now, updated_at: now,
+    ...(options.readOnly ? {} : { specification: { repository: 'site', task: 'Why?' } }) };
+  await page.route(`**/ui/api/v1/threads/${id}`, (route: Route) => route.fulfill({ json: { thread: thread(), jobs: options.followUp ? [job(), followUp] : [job()], ...(options.readOnly ? { read_only: true } : {}) } }));
   await page.route(`**/ui/api/v1/threads/${id}/entries**`, (route: Route) => route.fulfill({ json: {
     entries: mock.merged ? [{ id: 'merge-entry', kind: 'comment', author: 'alice', author_name: 'Alice', author_kind: 'person', body: 'Merged pull request #3 (squash).', created_at: now }] : [],
     has_more: false, next_cursor: '',
@@ -139,6 +142,28 @@ test.describe('Approve on the review sheet', () => {
     await expect(approveButton(page)).toHaveCount(0);
     expect(mock.merges).toBe(1);
   });
+
+  for (const readOnly of [false, true]) {
+    test(`${readOnly ? 'owner' : 'submitter'} merges an earlier pull request after a failed follow-up`, async ({ page }) => {
+      const { submitterToken } = await fixture();
+      const mock = await mockRequest(page, { can_merge: true, review: { state: readOnly ? 'waiting' : 'approved' } }, { readOnly, ownerMine: true, followUp: true });
+      await signIn(page, submitterToken);
+      await openRequest(page);
+      const decision = sheet(page).locator('.decision-block');
+      await expect(approveButton(page)).toBeVisible();
+      await expect(decision).toContainText('Approve merges the pull request from an earlier run.');
+      await expect(decision).toContainText(readOnly ? 'Waiting for review.' : 'Approved on GitHub');
+      const result = readOnly ? sheet(page) : decision;
+      await expect(result.getByRole('link', { name: 'Open pull request #3' })).toHaveAttribute('href', prLink);
+      await expect(result).toContainText('footer.html');
+      if (!readOnly) await expect(decision.getByRole('button', { name: 'Start again' })).toHaveClass(/secondary/);
+      const request = page.waitForRequest(`**/threads/${id}/merge`);
+      await approveButton(page).click();
+      expect((await request).headers()['if-match']).toBe('"later"');
+      await expect(approveButton(page)).toHaveCount(0);
+      expect(mock.merges).toBe(1);
+    });
+  }
 
   test('pressing Approve shows Merging…, then the merged request in Done', async ({ page }) => {
     const { token } = await fixture();

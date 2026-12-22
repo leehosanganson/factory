@@ -930,10 +930,11 @@ function App() {
     if (!thread || requestStatus(thread).key === 'done') return { ok: false, code: 'thread_closed', message: 'This request is already completed.' };
     const id = thread.id; setThreadPending(true);
     const job = threadJobs.at(-1);
+    const pullRequest = threadJobs.find((row) => row.pull_request?.can_merge)?.pull_request;
     try {
       const outcome = await runAction({
         inlineFailure: true,
-        label: (result) => result.applying ? 'Approval sent' : result.merged ? `Approved. Pull request #${job?.pull_request?.number} merged.` : 'Approved. Request marked as done.',
+        label: (result) => result.applying ? 'Approval sent' : result.merged ? `Approved. Pull request #${pullRequest?.number} merged.` : 'Approved. Request marked as done.',
         run: async () => {
           const headers = job ? { 'If-Match': '"' + job.id + '"' } : undefined;
           return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);

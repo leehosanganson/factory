@@ -22,6 +22,7 @@ const mergeToken = "ghp-merge-secret-token"
 type fakeGitHub struct {
 	onRead    func()
 	mu        sync.Mutex
+	closed    bool
 	merged    bool
 	review    string // APPROVED, CHANGES_REQUESTED or empty for no review
 	refuse    int    // status for the merge PUT; zero merges
@@ -40,6 +41,10 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21":
 		if f.onRead != nil {
 			f.onRead()
+		}
+		if f.closed {
+			fmt.Fprint(w, `{"state":"closed","merged":false}`)
+			return
 		}
 		fmt.Fprintf(w, `{"state":"open","merged":%t,"merged_by":{"login":"hosting-login"},"merge_commit_sha":"feedbeef","mergeable_state":"clean"}`, f.merged)
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21/reviews":
@@ -178,6 +183,151 @@ var (
 	mallory = restserver.Principal{ID: "mallory", Role: "submitter"}
 	ops     = restserver.Principal{ID: "ops", Role: "operator"}
 )
+
+func (f *mergeFixture) followUp(t *testing.T, key string) restjobs.AttemptHandle {
+	t.Helper()
+	if _, _, _, err := f.manager.AdmitThreadJobAs(f.threadID, key, "alice", restjobs.Request{Repository: "widget", Task: "Why?"}); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := f.manager.ClaimNextAttempt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return claim.Attempt
+}
+
+func (f *mergeFixture) finish(t *testing.T, attempt restjobs.AttemptHandle, status restjobs.Status, evidence restjobs.VerificationEvidence) {
+	t.Helper()
+	if err := f.manager.RecordVerificationEvidenceForAttempt(attempt, evidence); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.manager.FinishAttempt(attempt, status); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *mergeFixture) wantOffer(t *testing.T, want bool) {
+	t.Helper()
+	path := "/v1/threads/" + f.threadID
+	operator := httptest.NewRecorder()
+	f.handler.ServeAsDashboardOperator(operator, httptest.NewRequest(http.MethodGet, path, nil))
+	for name, res := range map[string]*httptest.ResponseRecorder{
+		"submitter": teammateGet(t, f.handler, path, alice), "owner": teammateGet(t, f.handler, path, bob),
+		"operator": operator, "teammate": teammateGet(t, f.handler, path, mallory),
+	} {
+		body := res.Body.String()
+		if res.Code != 200 || strings.Contains(body, `"can_merge":true`) != (want && name != "teammate") || strings.Contains(body, `"can_accept":true`) {
+			t.Fatalf("%s: want offer %t: %d %s", name, want, res.Code, body)
+		}
+		if name != "submitter" && strings.Contains(body, "ship it") || name == "teammate" && strings.Contains(body, `"review":`) || name == "operator" && !want && strings.Contains(body, `"pull_request":`) {
+			t.Fatalf("%s sees private details: %s", name, body)
+		}
+	}
+}
+
+func TestMergeEarlierPullRequest(t *testing.T) {
+	for _, tc := range []struct {
+		status  restjobs.Status
+		failure restjobs.Failure
+	}{
+		{restjobs.StatusFailed, restjobs.FailureNoChanges}, {restjobs.StatusFailed, ""},
+		{restjobs.StatusCanceled, ""}, {restjobs.StatusSucceeded, ""},
+	} {
+		t.Run(string(tc.status)+string(tc.failure), func(t *testing.T) {
+			f := newGitHubMergeFixture(t)
+			attempt := f.followUp(t, "question")
+			f.github.onRead = func() { t.Error("read GitHub while working") }
+			f.wantOffer(t, false)
+			wantMergeError(t, f.merge(t, alice, false), 409, "run_in_progress")
+			f.github.onRead = nil
+			f.finish(t, attempt, tc.status, restjobs.VerificationEvidence{Failure: tc.failure})
+			f.wantOffer(t, true)
+			wantMergeError(t, f.merge(t, mallory, false), 404, "not_found")
+			for _, retry := range []bool{false, true} {
+				res := f.merge(t, bob, true)
+				if res.Code != 200 || !strings.Contains(res.Body.String(), fmt.Sprintf(`"already_merged":%t`, retry)) {
+					t.Fatalf("merge: %d %s", res.Code, res.Body.String())
+				}
+				f.wantOffer(t, false)
+			}
+			s, err := f.manager.GetThread(f.threadID)
+			if err != nil || s.Thread.CompletedAt == nil || s.Jobs[1].Status != tc.status || len(f.mergeEntries(t)) != 1 || f.github.puts.Load() != 1 || f.github.shas[0] != "abc1234" {
+				t.Fatalf("expected one pinned merge and completed thread: %+v %v", s, err)
+			}
+		})
+	}
+}
+
+func TestMergeEarlierPullRequestSafety(t *testing.T) {
+	for _, state := range []string{"changes_requested", "closed", "merged", "moved", "newer"} {
+		t.Run(state, func(t *testing.T) {
+			older := githubOutcome("def1234")
+			older.Number, older.URL = 20, "https://github.com/example/widget/pull/20"
+			f := newMergeFixture(t, older, restjobs.StatusSucceeded)
+			attempt := f.followUp(t, "second")
+			if err := f.manager.RecordProviderOutcomeForAttempt(attempt, githubOutcome("abc1234")); err != nil {
+				t.Fatal(err)
+			}
+			evidence := changed("title.txt")
+			evidence.AwaitingAnswer = &restjobs.AwaitingAnswer{Question: "Which title?"}
+			f.finish(t, attempt, restjobs.StatusSucceeded, evidence)
+			f.github.closed, f.github.merged = state == "closed", state == "merged"
+			if state == "changes_requested" {
+				f.github.review = "CHANGES_REQUESTED"
+			}
+			f.wantOffer(t, false)
+			wantMergeError(t, f.merge(t, alice, false), 422, "not_available")
+			f.finish(t, f.followUp(t, "answer"), restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailurePublish})
+			f.wantOffer(t, state == "moved" || state == "newer")
+			switch state {
+			case "closed":
+				wantMergeError(t, f.merge(t, alice, false), 409, "pr_closed")
+			case "changes_requested":
+				wantMergeError(t, f.merge(t, alice, false), 409, "changes_requested")
+			case "merged":
+				if res := f.merge(t, alice, false); res.Code != 200 || !strings.Contains(res.Body.String(), `"already_merged":true`) {
+					t.Fatalf("merged elsewhere: %s", res.Body.String())
+				}
+			case "moved":
+				f.github.refuse, f.github.message = 409, "Head branch was modified. Review and try the merge again."
+				wantMergeError(t, f.merge(t, alice, false), 409, "branch_changed")
+				if f.github.shas[0] != "abc1234" {
+					t.Fatalf("wrong head: %v", f.github.shas)
+				}
+				return
+			case "newer":
+				f.github.onRead = func() {
+					if _, _, _, err := f.manager.AdmitThreadJobAs(f.threadID, "newer", "alice", restjobs.Request{Repository: "widget", Task: "Again"}); err != nil {
+						t.Error(err)
+					}
+				}
+				wantMergeError(t, f.merge(t, alice, false), 404, "not_found")
+			}
+			if f.github.puts.Load() != 0 {
+				t.Fatal("unexpected merge")
+			}
+		})
+	}
+}
+
+func TestMergeEarlierPullRequestRequiresHead(t *testing.T) {
+	f := newMergeFixture(t, githubOutcome("invalid"), restjobs.StatusSucceeded)
+	f.finish(t, f.followUp(t, "answer"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Yes"})
+	f.github.onRead = func() { t.Error("read GitHub without a valid head") }
+	f.wantOffer(t, false)
+	wantMergeError(t, f.merge(t, alice, false), 422, "not_available")
+
+	// The store rejects empty commits on write. Also check a snapshot missing one.
+	s, err := f.manager.GetThread(f.threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Jobs[0].Provider.Commit = ""
+	data, err := json.Marshal(f.handler.projectThreadJobs(t.Context(), s, alice))
+	if err != nil || strings.Contains(string(data), "can_merge") || strings.Contains(string(data), "can_accept") {
+		t.Fatalf("approval without a recorded head: %s %v", data, err)
+	}
+}
 
 func TestMergeHeaderUsesRecordedActor(t *testing.T) {
 	for _, mode := range []string{"factory", "external", "mark done"} {
