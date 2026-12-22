@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { faceInitials } from './face-initials';
 import { AgentChip, updatedAgo, type Thread } from './thread-card';
 import { loadAnswer, loadFollowup, saveAnswer, saveFollowup } from './draft-storage';
 import { Markdown } from './markdown';
@@ -159,7 +160,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
         const waiting = entry.delivery === 'next_run' || (entry.delivery === 'none' && hasAgent);
         return <li key={entry.id} className={open ? 'discussion-question' : ''} data-kind={entry.kind}>
           <div className="discussion-byline">
-            {reply ? <><span className="comment-avatar agent" aria-hidden="true"><Icon name="code" /></span>{person}</> : entry.author_kind === 'person' ? <><span className="comment-avatar" aria-hidden="true">{[...person][0]?.toUpperCase()}</span>{person}</> :
+            {reply ? <><span className="comment-avatar agent" aria-hidden="true"><Icon name="code" /></span>{person}</> : entry.author_kind === 'person' ? <><span className="comment-avatar" aria-hidden="true">{faceInitials(person)}</span>{person}</> :
               <AgentChip name={job?.agent || entry.author || thread.agent || 'Agent'} />}
             {open && <strong>Needs your answer</strong>}{time}
           </div>
