@@ -121,7 +121,7 @@
 .writing-page .page-format { position: sticky; bottom: calc(var(--space-2) + env(safe-area-inset-bottom)); display: flex; flex-wrap: nowrap; gap: var(--space-1); padding: var(--space-1); background: var(--panel); border-radius: var(--radius-lg); box-shadow: var(--shadow); z-index: 3; }
 .page-format button { flex: none; white-space: nowrap; }
 .page-format-hand { order: -1; }
-.page-format-hand > svg { display: none; }
+.page-format-hand-short { display: none; }
 /* A phone shows every tool at once in two rows, with Move up over Move down in the last column. */
 @media (max-width: 640px) {
   .writing-page .page-format { display: grid; grid-template-columns: repeat(5, minmax(44px, 1fr)); }
@@ -129,17 +129,16 @@
   .page-format .page-move-up { grid-area: 1 / 5; }
   .page-format .page-move-down { grid-area: 2 / 5; }
   .page-format .page-format-hand { grid-area: 2 / 4; min-height: 44px; padding: 0; }
-  .page-format-hand > span { display: none; }
-  .page-format .page-format-hand > svg[aria-hidden] { display: inline; margin: 0; }
+  .page-format-hand-words { display: none; }
+  .page-format-hand-short { display: inline; }
 }
 .page-tools .download-options, .review-actions .download-options { right: 0; left: auto; transform: none; max-height: 65dvh; overflow-y: auto; }
 .download-options :is(a, button) { display: flex; align-items: center; color: var(--ink); padding: var(--space-2) var(--space-3); min-height: 44px; text-decoration: none; font-size: .875rem; font-weight: 500; }
 .download-options a:hover { background: var(--hover); }
-.page-agent > svg { display: none; }
-.page-agent .agent-face { width: 30px; height: 30px; }
-.page-agent.live .agent-face { outline: 2px solid var(--accent); outline-offset: 2px; }
+.writing-page .page-agent { flex: none; }
+.page-agent.live { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
-  .page-agent.live .agent-face { animation: notebook-pulse 1.8s ease-in-out infinite; }
+  .page-agent.live { animation: notebook-pulse 1.8s ease-in-out infinite; }
   @keyframes notebook-pulse { 50% { outline-offset: 5px; } }
 }
 .page-tools:has(> .hand-off) { flex-wrap: wrap; }
@@ -188,7 +187,14 @@
 .live-face-more { --face-ring: inset 0 0 0 1px var(--line); background: var(--hover); color: var(--ink-soft); }
 .live-roster > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; list-style: none; }
 .live-roster > summary::-webkit-details-marker { display: none; }
-.live-roster-names { position: absolute; right: var(--space-2); top: 100%; max-width: min(20rem, 90%); max-height: 50dvh; overflow: auto; overflow-wrap: anywhere; padding: var(--space-3); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+/* The arrow comes after the faces, so it does not read as part of the save status before them. */
+.live-roster > summary::before { order: 1; }
+.live-roster-names { position: absolute; right: var(--space-2); top: 100%; min-width: min(15rem, 90%); max-width: min(20rem, 90%); max-height: 50dvh; overflow: auto; overflow-wrap: anywhere; margin: 0; padding: var(--space-1); list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.live-roster-row { display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; width: 100%; min-height: 44px; margin: 0; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius); background: transparent; color: var(--ink); font-size: .875rem; font-weight: 400; line-height: 1.35; text-align: left; white-space: normal; box-shadow: none; }
+button.live-roster-row:is(:hover, :focus-visible) { background: var(--hover); }
+.live-roster-who { display: grid; min-width: 0; }
+.live-roster-name { font-weight: 500; }
+.live-roster-place { color: var(--muted); }
 .live-people { display: flex; flex: none; align-items: center; margin: 0; padding: 0 var(--space-1); list-style: none; }
 .live-people li { display: flex; margin-left: var(--space-1); }
 .live-people li:first-child { margin-left: 0; }
@@ -285,14 +291,17 @@
 .markdown-editor .live-suggest-chip.is-outdated { background: var(--hover); color: var(--ink-soft); box-shadow: none; }
 .markdown-editor .live-suggest-chip.is-active { box-shadow: 0 0 0 2px var(--accent); }
 .markdown-editor .live-remote-selection { background: color-mix(in srgb, var(--who) 16%, transparent); }
-/* A cursor is a thin caret with a small flag. Its name shows above for a moment after it moves, or while the pointer is
-   on the flag, so it never sits over the text for long. */
+/* A cursor is a thin caret with a small flag. Its name shows for a few seconds after it moves, or while the pointer is
+   on the flag. fitCaretNames (tracked.ts) chooses a spot that covers no text where there is one. */
 .markdown-editor .live-caret { position: relative; display: inline-block; width: 0; height: 1.2em; margin: 0 -1px; border-left: 2px solid color-mix(in srgb, var(--who) 85%, var(--paper)); vertical-align: text-bottom; pointer-events: none; }
 .markdown-editor .live-caret-flag { position: absolute; top: -3px; left: -2px; width: 6px; height: 5px; border-radius: 0 2px 2px 0; background: color-mix(in srgb, var(--who) 85%, var(--paper)); pointer-events: auto; }
-.markdown-editor .live-caret-name { position: absolute; bottom: calc(100% + 1px); left: -3px; padding: 0 6px; border: 1px solid color-mix(in srgb, var(--who) 50%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--who) 16%, var(--panel)); color: var(--ink); font-size: .875rem; font-weight: 500; line-height: 1.25; white-space: nowrap; animation: live-caret-name 1.8s forwards; }
-.markdown-editor .live-caret:hover .live-caret-name { animation: none; opacity: 1; visibility: visible; }
+.markdown-editor .live-caret-name { position: absolute; bottom: calc(100% + 1px); left: -3px; padding: 0 6px; border: 1px solid color-mix(in srgb, var(--who) 50%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--who) 16%, var(--panel)); color: var(--ink); font-size: .875rem; font-weight: 500; line-height: 1.25; white-space: nowrap; animation: live-caret-name 4s forwards; }
+.markdown-editor .live-caret[data-spot="hidden"] .live-caret-name { clip-path: inset(50%); }
+.markdown-editor .live-caret:hover .live-caret-name { animation: none; opacity: 1; visibility: visible; clip-path: none; }
 .markdown-editor .live-caret.is-flipped .live-caret-name { left: auto; right: -3px; }
-@keyframes live-caret-name { 0%, 80% { opacity: 1; visibility: visible; } 100% { opacity: 0; visibility: hidden; } }
+.markdown-editor .live-caret[data-spot="beside"] .live-caret-name { right: auto; bottom: auto; left: var(--beside); top: 50%; translate: 0 -50%; }
+.markdown-editor .live-caret[data-spot="below"] .live-caret-name { bottom: auto; top: calc(100% + 1px); }
+@keyframes live-caret-name { 0%, 90% { opacity: 1; visibility: visible; } 100% { opacity: 0; visibility: hidden; } }
 @media (width < 941px) {
   .live-suggest-bar button, .live-suggest-pop button { min-height: 44px; min-width: 44px; }
   .live-agents button { min-height: 44px; }
@@ -305,8 +314,8 @@
 @media (max-width: 640px) {
   .live-people .live-people-wide { display: none; }
   .live-people .live-people-narrow { display: flex; }
-  /* Saved shows as its tick alone, so the title keeps its room; the word stays for screen readers. */
-  .live-status[data-tone="ok"] .live-status-short { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* Saved shows as its word alone, because a tick by itself does not say what it is about. */
+  .live-status[data-tone="ok"] svg { display: none; }
 }
 .live-suggest-pop.is-sheet { position: fixed; z-index: 20; inset: auto 0 0 0; width: auto; max-width: none; padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow); }
 .live-suggest-pop.is-sheet .live-suggest-pop-actions button { flex: 1 1 0; }

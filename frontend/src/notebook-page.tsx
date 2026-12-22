@@ -1,10 +1,9 @@
-import { Icon, IconButton, IconLink } from './icons';
+import { IconButton, IconLink } from './icons';
 import { confirmLayer } from './layer';
 import { phoneLayout } from './app-shell';
 import { Component, useDeferredValue, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { AgentChip } from './thread-card';
 import { Markdown } from './markdown';
 import { PageLinks, usePages } from './page-links';
 import { EditorLinks } from './editor/links';
@@ -721,7 +720,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         <IconLink icon="back" label="Back to pages" href={notebookHref(name)} />
         <h1 id="notebook-page-title" title={title}>{title}</h1>
         {liveStatus && <LiveStatusWord status={liveStatus} />}
-        {livePeople && <LivePeopleStack people={livePeople} />}
+        {liveSession && livePeople && <LivePeopleStack session={liveSession} people={livePeople} />}
         {dirty && <IconButton icon="save" label="Save" title="Save" aria-keyshortcuts="Control+S Meta+S" disabled={saving || handing} onClick={() => void save()} />}
         <PageMenu>
           <button type="button" onClick={() => saveFile(new Blob([liveSession ? draft : loaded.content], { type: 'text/markdown;charset=utf-8' }), file)}>Download Markdown (.md)</button>
@@ -734,9 +733,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           {(prefix || raw) && <button type="button" onClick={() => { setRaw(!raw); setSelection(null); }}>{raw ? 'Hide repeated title' : 'Edit Markdown title'}</button>}
           {dirty && <button type="button" disabled={saving || handing} onClick={() => void cancelEditing()}>Discard edits</button>}
         </PageMenu>
-        <IconButton icon="assign" label="Assign" aria-description={agent} title={`Assign to ${agent}`} className={live ? 'page-agent live' : 'page-agent'} ref={toolRef} disabled={saving || handing} aria-expanded={handing} onClick={() => setHanding(true)}>
-          <AgentChip name={agent} avatarOnly />
-        </IconButton>
+        <button type="button" aria-description={agent} title={`Assign to ${agent}`} className={live ? 'secondary page-agent live' : 'secondary page-agent'} ref={toolRef} disabled={saving || handing} aria-expanded={handing} onClick={() => setHanding(true)}>Assign</button>
         {handing && <HandToAgent csrf={csrf} name={name} text={handText} onText={setHandText} onCancel={() => void cancelHanding()}
           onClear={clearHighlight} highlight={handHighlight} setup={setup} initialAgent={mention?.agent || ''}
           unsaved={liveStatus ? !liveStatus.saved : (mention?.remaining ?? draft) !== loaded.content}
@@ -756,7 +753,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       <h1 className="print-title">{title}</h1>
       {highlight && !handing && !liveSession && <div className="selection-action" role="region" aria-label="Selected text">
         <p className="selection-words" aria-hidden="true">{shortened(highlight.text, 60)}</p>
-        <button type="button" onMouseDown={event => event.preventDefault()} onPointerDown={holdSelection} onClick={startHighlightHandOff}>Hand this to an agent</button>
+        <button type="button" onMouseDown={event => event.preventDefault()} onPointerDown={holdSelection} onClick={startHighlightHandOff}>Assign this to an agent</button>
       </div>}
       {handJob && <HandStatus key={handThread} job={handJob} setJob={setHandJob} quote={handQuote} csrf={csrf} name={name} threadID={handThread} />}
       {handJob?.status === 'succeeded' && <NotebookReview key={handJob.id} name={name} jobID={handJob.id} csrf={csrf} level={2} threadID={handThread} onUpdate={() => setRevision(n => n + 1)} />}
@@ -854,7 +851,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
               <IconButton icon="checklist" label="Checklist item" disabled={saving} onClick={() => applyFormat('checklist')} />
               <IconButton icon="moveUp" label="Move up" className="page-move-up" disabled={saving} aria-keyshortcuts="Alt+ArrowUp" onClick={() => moveFromToolbar('up')} />
               <IconButton icon="moveDown" label="Move down" className="page-move-down" disabled={saving} aria-keyshortcuts="Alt+ArrowDown" onClick={() => moveFromToolbar('down')} />
-              {selection && !liveSession && <button type="button" className="page-format-hand" aria-label="Hand this to an agent" onClick={startHighlightHandOff}><Icon name="assign" /><span>Hand this to an agent</span></button>}
+              {selection && !liveSession && <button type="button" className="page-format-hand" aria-label="Assign this to an agent" onClick={startHighlightHandOff}><span className="page-format-hand-words">Assign this to an agent</span><span className="page-format-hand-short">Assign</span></button>}
             </div>
           )}
         </div>

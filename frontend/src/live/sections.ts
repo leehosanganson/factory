@@ -63,6 +63,17 @@ export function sectionAt(text: string, pos: number): Section | null {
   return found;
 }
 
+// headingAbove is the words of the nearest heading at or before pos, or '' before the first one.
+export function headingAbove(text: string, pos: number): string {
+  return headings(text).filter((heading) => heading.from <= pos && heading.title).at(-1)?.title ?? '';
+}
+
+// sectionStart is where the section with these headings starts, or -1 when the page does not have it.
+export function sectionStart(text: string, path: string[]): number {
+  const words = path.join('\n');
+  return headings(text).find((heading) => sectionAt(text, heading.from)?.path.join('\n') === words)?.from ?? -1;
+}
+
 // sectionSpan is the text of the section that holds pos, from its heading to the next heading at its level or above,
 // or the text before the first heading. Blank space around it is left out, so it is empty when there is nothing in it.
 export function sectionSpan(text: string, pos: number): { from: number; to: number } {

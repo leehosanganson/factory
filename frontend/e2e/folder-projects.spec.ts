@@ -164,7 +164,7 @@ test('the projects folder card shows the path, each state, and the picker label'
   await page.getByRole('button', { name: 'New request' }).click();
   const draft = page.getByRole('dialog', { name: 'New request' });
   await chooseProject(page, 'site');
-  await draft.getByLabel('Task', { exact: true }).fill('Tidy the site footer');
+  await draft.getByLabel('Request', { exact: true }).fill('Tidy the site footer');
   await draft.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
   await expect(page.locator('.draft-ticket').filter({ hasText: 'Tidy the site footer' }).getByText('Project: site', { exact: true })).toBeVisible();
@@ -265,7 +265,13 @@ for (const later of ['answered', 'failed'] as const) {
     await expect(approve).toBeVisible();
     await expect(outcome.getByText('Approve applies the change from an earlier run.')).toBeVisible();
     await expect(outcome.getByText('contact.html', { exact: true })).toBeVisible();
-    await expect(outcome.getByText(branch)).toBeVisible();
+    // The sentence says what happens to the change; its branch name is for people who look in Details.
+    await expect(outcome.getByText('The changes are kept apart from site until someone approves them.', { exact: true })).toBeVisible();
+    await expect(outcome.getByText(branch)).toHaveCount(0);
+    await expect(page.getByText(branch)).toBeHidden();
+    await page.locator('.technical-details > summary', { hasText: 'Details' }).first().click();
+    await expect(page.locator('.technical-details').getByText(branch).first()).toBeVisible();
+    await page.locator('.technical-details > summary', { hasText: 'Details' }).first().click();
     for (const size of widths) {
       await page.setViewportSize({ width: size.width, height: size.height });
       await expectNoHorizontalScroll(page);

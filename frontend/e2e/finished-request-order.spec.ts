@@ -431,7 +431,6 @@ test('an unfinished request in the projects folder offers no save line or Approv
   await openThread(page, fixture, [attempt('folder-failed', { status: 'failed', download: true, reply: 'Partway through.', verification: failedEvidence, folder_result: { project: 'site', branch: 'factory/folder-f', applied: false, undone: false } })], 'need_attention', 'operator');
   const job = page.locator('.thread-job');
   await expect(job.locator('.unfinished-caution')).toHaveText(unfinishedCaution);
-  await expect(job.getByText('Your changes are saved in', { exact: false })).toHaveCount(0);
   await expect(job.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
   await expect(job.locator('.folder-result')).toHaveCount(0);
 });

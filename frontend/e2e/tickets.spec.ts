@@ -28,7 +28,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       // An agent is picked at first, so the work starts now as before.
       await expect(picker).toHaveAccessibleName('Assignee: Any agent');
       await expect(dialog.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
-      await dialog.getByLabel('Task', { exact: true }).fill('Write the release notes');
+      await dialog.getByLabel('Request', { exact: true }).fill('Write the release notes');
       await picker.click();
       const menu = page.getByRole('menu', { name: 'Assignee' });
       await expect(menu.getByRole('group', { name: 'People' }).locator('.assignee-option-name')).toHaveText(['No one', 'Alice Ray', 'Bob Lee']);
@@ -36,7 +36,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await menu.getByRole('menuitemradio', { name: 'Bob Lee' }).click();
       await expect(menu).toHaveCount(0);
       await expect(picker).toHaveAccessibleName('Assignee: Bob Lee');
-      await dialog.getByRole('button', { name: 'Add ticket', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Add request', exact: true }).click();
       await expect(dialog).toBeHidden();
       expect(state.created).toEqual([{ repository: 'fixture', task: 'Write the release notes', owner: 'bob', start: false }]);
       await expect(lanes(page).first()).toHaveText('Todo');
@@ -64,16 +64,16 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await signIn(page, test.info());
       await openComposer(page);
       const dialog = composer(page);
-      await dialog.getByLabel('Task', { exact: true }).fill('Tidy the backlog');
+      await dialog.getByLabel('Request', { exact: true }).fill('Tidy the backlog');
       await dialog.getByRole('button', { name: /^Assignee:/ }).click();
       await page.getByRole('menuitemradio', { name: 'No one' }).click();
-      await dialog.getByRole('button', { name: 'Add ticket', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Add request', exact: true }).click();
       await expect(dialog).toBeHidden();
       expect(state.created[0]).toEqual({ repository: 'fixture', task: 'Tidy the backlog', start: false });
-      await expect(card(page, 'ticket-1').getByRole('button', { name: 'Assignee: No one' })).toBeVisible();
+      await expect(card(page, 'ticket-1').getByRole('button', { name: 'Assignee: No one' })).toHaveText('Assign');
 
       await openComposer(page);
-      await dialog.getByLabel('Task', { exact: true }).fill('Fix the footer');
+      await dialog.getByLabel('Request', { exact: true }).fill('Fix the footer');
       await dialog.getByRole('button', { name: /^Assignee:/ }).click();
       await page.getByRole('menuitemradio', { name: 'Codex' }).click();
       await dialog.getByRole('button', { name: 'Start', exact: true }).click();
@@ -433,6 +433,9 @@ test.describe('the Assignee picker on a phone', () => {
       expect(Math.round(box?.height ?? 0)).toBeGreaterThanOrEqual(44);
       expect(Math.round(box?.width ?? 0)).toBeGreaterThanOrEqual(44);
     }
+    // No one yet reads as a word, not a figure to guess at.
+    await expect(trigger).toHaveText('Assign');
+    await expect(trigger.locator('svg')).toHaveCount(0);
     await trigger.click();
     const sheet = page.getByRole('dialog', { name: 'Assignee' });
     await expect(sheet).toBeVisible();

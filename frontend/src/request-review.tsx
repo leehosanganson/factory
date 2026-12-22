@@ -363,7 +363,7 @@ function NoPullRequestNote({
   if (job.folder_result)
     return (
       <p className="delivery-note">
-        No {cr.noun} was opened, because this project is in your projects folder.
+        No {cr.noun} was opened, because this project is kept on your Factory server.
         {followUp}
       </p>
     );
@@ -752,7 +752,8 @@ function outcomeSentence(thread: Thread, job: Job | undefined, provider?: Publis
   if (job?.status === 'succeeded') {
     if (job.pull_request?.review) return <ReviewLine review={job.pull_request.review} />;
     if (job.pull_request) return changeRequest(provider).label(job.pull_request.number) + ' is open.';
-    if (job.folder_result) return 'Changes saved in your projects folder.';
+    // FolderResultLine says where these changes are.
+    if (job.folder_result) return null;
     if (job.download) return 'Ready to download as a zip.';
     if (key === 'done') return 'Finished.';
   }
@@ -896,6 +897,9 @@ export function RequestReview(props: ReviewProps) {
           changed={(fields: DueFields) => applyDueDate(thread.id, fields)}
           showLabel={false}
         />
+        {threadJobs.map((job) => job.folder_result && !isNotebookJob(job) && (
+          <p className="job-meta" key={job.id}>Branch <code>{job.folder_result.branch}</code></p>
+        ))}
         {!threadReadOnly && !todo && <>
           <p className="job-meta">
             Request <code>{thread.id}</code>
@@ -927,7 +931,7 @@ function TodoTicket({ review }: { review: ReviewProps }) {
   const text = first.trim() === threadLabel(thread).trim() ? rest.join('\n').trim() : thread.task;
   return (
     <article className="thread-job current-attempt todo-ticket">
-      <section className="decision-block" aria-label="Ticket">
+      <section className="decision-block" aria-label="Request">
         {text ? <p className="specification-text ticket-task">{text}</p> : !thread.task && <p className="muted">No description.</p>}
         {requestStatus(thread).key === 'todo' && <div className="decision-actions">
           <button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>

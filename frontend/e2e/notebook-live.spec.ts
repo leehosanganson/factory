@@ -535,7 +535,7 @@ test('another person shows with a named cursor and a face, and this tab sends it
   await expect(page.locator('.live-remote-selection')).toHaveText('Paint');
   await expect(page.getByRole('list', { name: 'Also on this page' }).getByRole('listitem')).toHaveText(['BN' + 'Ben']);
   await page.locator('.live-roster summary').click();
-  await expect(page.locator('.live-roster-names')).toHaveText('Ben');
+  await expect(page.getByRole('list', { name: 'Who is here' }).getByRole('listitem')).toHaveText(['BN' + 'Ben in Renovation plan']);
   await page.keyboard.press('Escape');
   // Ben's cursor follows his moves and the text typed before it.
   mock.move('c-ben-1', { anchor: at('hall'), head: at('hall') });
@@ -553,6 +553,120 @@ test('another person shows with a named cursor and a face, and this tab sends it
   mock.leave('c-ben-1');
   await expect(page.locator('.live-caret')).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'Also on this page' })).toHaveCount(0);
+});
+
+// A long page with two sections, so the second one starts far below the screen.
+const longPlan = title + '## Rooms\n\n' + 'Paint a wall.\n\n'.repeat(60) + '## Budget\n\nTiles cost 40.\n\n' + 'Check a price.\n\n'.repeat(30);
+const inLong = (words: string) => longPlan.indexOf(words);
+const here = (page: Page) => page.getByRole('list', { name: 'Who is here' });
+const longBody = longPlan.slice(title.length);
+
+for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+  test.describe(`who is here at ${size.width}`, () => {
+    test.use({ viewport: size, hasTouch: size.width === 390 });
+
+    test('lists each person with their heading, and choosing one scrolls there without moving the caret', async ({ page }) => {
+      const mock = new LiveMock(longPlan);
+      mock.join('c-ben-1', { id: 'u-ben', name: 'Benedict Montgomery', kind: 'person' });
+      mock.join('c-ben-2', { id: 'u-ben', name: 'Benedict Montgomery', kind: 'person' }, { anchor: inLong('Tiles'), head: inLong('Tiles') });
+      mock.join('c-di-1', { id: 'u-di', name: 'Di', kind: 'person' });
+      await routeNotebook(page, mock);
+      const editor = await openNotebookPage(page, true, longBody);
+      await placePageCursor(editor, 3);
+      await expect.poll(() => mock.cursorSent).toMatchObject({ head: title.length + 3 });
+      const summary = page.locator('.live-roster summary');
+      const press = () => (size.width === 390 ? summary.tap() : summary.click());
+      await press();
+      // Two tabs of one person are one row, with the place of the tab whose cursor is in the text.
+      await expect(here(page).getByRole('listitem')).toHaveCount(2);
+      const ben = here(page).getByRole('button', { name: 'Benedict Montgomery in Budget' });
+      await expect(ben).toBeVisible();
+      await expect(here(page).getByRole('listitem').filter({ hasText: 'On this page' })).toContainText('Di');
+      await expect(here(page).getByRole('button')).toHaveCount(1);
+      expect(Math.round((await ben.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
+      await expectNoHorizontalScroll(page);
+      // The open list follows a move.
+      mock.move('c-ben-2', { anchor: inLong('Paint'), head: inLong('Paint') });
+      await expect(here(page).getByRole('button', { name: 'Benedict Montgomery in Rooms' })).toBeVisible();
+      mock.move('c-ben-2', { anchor: inLong('Tiles'), head: inLong('Tiles') });
+      await expect(page.locator('.live-caret')).not.toBeInViewport();
+      if (size.width === 390) await ben.tap();
+      else await ben.click();
+      await expect(here(page)).toBeHidden();
+      await expect(page.locator('.live-caret-name')).toBeInViewport();
+      await expect(page.locator('.live-caret-name')).toHaveText('Benedict Montgomery');
+      await expect(page.locator('.live-caret-name')).toBeVisible();
+      // This person's own caret did not move: typing would still land where it was.
+      expect(await editor.evaluate((node) => (node as HTMLElement & { cmTile: { root: { view: { state: { selection: { main: { head: number } } } } } } }).cmTile.root.view.state.selection.main.head)).toBe(3);
+    });
+  });
+}
+
+test('who is here works with the keyboard, and places an agent only by the text it was given', async ({ page }) => {
+  const mock = new LiveMock(longPlan);
+  mock.run = 'hold';
+  await routeNotebook(page, mock);
+  const editor = await openNotebookPage(page, true, longBody);
+  await instruct(page, editor, 'Tiles cost', 'Check the price.');
+  await expect.poll(() => mock.delegated.length).toBe(1);
+  const summary = page.locator('.live-roster summary');
+  await summary.focus();
+  await page.keyboard.press('Enter');
+  const agent = here(page).getByRole('button', { name: /in Budget/ });
+  await expect(agent).toContainText('Any agent');
+  await page.keyboard.press('Tab');
+  await expect(agent).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(here(page)).toBeHidden();
+  await expect(summary).toBeFocused();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.keyboard.press('Enter');
+  await expect(agent).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(agent).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(here(page)).toBeHidden();
+  await expect(editor.getByText('Tiles cost 40.')).toBeInViewport();
+});
+
+test('a name label keeps off the text and off the line this person types on', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mock = new LiveMock(title + 'Buy tiles.\nPaint the hall.\nCall Sam.\n');
+  const ben = { id: 'u-ben', name: 'Ben', kind: 'person' } as const;
+  const hall = mock.text.indexOf('the hall');
+  mock.join('c-ben-1', ben, { anchor: hall, head: hall });
+  await routeNotebook(page, mock);
+  const editor = await openNotebookPage(page, true, 'Buy tiles.\nPaint the hall.\nCall Sam.\n');
+  const name = page.locator('.live-caret-name');
+  // With text above and below, the label sits after the end of its line.
+  await expect(page.locator('.live-caret')).toHaveAttribute('data-spot', 'beside');
+  await expect(name).toBeVisible();
+  const line = await editor.locator('.cm-line').filter({ hasText: 'Paint' }).evaluate((node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node.lastChild!);
+    return range.getBoundingClientRect().right;
+  });
+  expect((await name.boundingBox())!.x).toBeGreaterThanOrEqual(line);
+  // Typing on the same line hides the label rather than cover it.
+  await placePageCursor(editor, 'Buy tiles.\nPaint'.length);
+  await expect(page.locator('.live-caret')).not.toHaveAttribute('data-spot', 'beside');
+  const [label, typing] = [(await name.boundingBox())!, await page.locator('.cm-cursor-primary').boundingBox()];
+  expect(label.y >= typing!.y + typing!.height - 1 || label.y + label.height <= typing!.y + 1).toBe(true);
+  await expectNoHorizontalScroll(page);
+});
+
+test('a phone says Saved in words, and the page tool says Assign', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPlan(page, new LiveMock(planText));
+  const saved = page.locator('.live-status[data-tone="ok"]');
+  await expect(saved.locator('.live-status-short')).toHaveText('Saved');
+  expect((await saved.locator('.live-status-short').boundingBox())!.width).toBeGreaterThan(20);
+  await expect(saved.locator('svg')).toBeHidden();
+  const assign = page.getByRole('button', { name: 'Assign', exact: true });
+  await expect(assign).toHaveText('Assign');
+  await expect(assign.locator('svg')).toHaveCount(0);
+  expect(Math.round((await assign.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
+  await expectNoHorizontalScroll(page);
 });
 
 test('leaving the page takes this tab\'s cursor off it at once', async ({ page }) => {
@@ -829,7 +943,8 @@ test('a claim names the working agent and its suggestions', async ({ page }) => 
   const mock = new LiveMock(planText);
   mock.run = 'hold';
   const editor = await openPlan(page, mock);
-  await expect(page.locator('.page-agent .agent-face svg')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Assign', exact: true })).toHaveText('Assign');
+  await expect(page.locator('.page-agent svg')).toHaveCount(0);
   await instruct(page, editor, 'Monday', 'Change the day.');
   await expect(atWork(page)).toContainText('Any agent');
   mock.delegationOf('d-1')!.agent = { id: 'codex', kind: 'agent', name: 'Codex' };
@@ -970,7 +1085,7 @@ test('a person who can only read is not offered the field, Cancel or a reply', a
   mock.delegate('done');
   await expect(results(page)).toBeVisible();
   await expect(results(page).getByRole('textbox')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Hand this to an agent' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Assign this to an agent' })).toHaveCount(0);
   expect(mock.delegated).toEqual([]);
 });
 
@@ -1075,7 +1190,7 @@ test('on a live page the field is the only hand-off for selected text, and Assig
   await selectPageText(editor, 'Paint the hall');
   await expect(field(page)).toBeVisible();
   await page.waitForTimeout(800);
-  expect(await page.evaluate(() => (window as unknown as { said: string[] }).said.join(' '))).not.toContain('Hand this to an agent');
+  expect(await page.evaluate(() => (window as unknown as { said: string[] }).said.join(' '))).not.toContain('Assign this to an agent');
   // A selection in Preview offers no hand-off either.
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
@@ -1087,7 +1202,7 @@ test('on a live page the field is the only hand-off for selected text, and Assig
   });
   await page.waitForTimeout(400);
   await expect(page.getByRole('region', { name: 'Selected text' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Hand this to an agent' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Assign this to an agent' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Assign', exact: true })).toBeVisible();
   expect(mock.delegated).toEqual([]);
 });

@@ -190,19 +190,66 @@ export function trackedDecorations(suggestions: ShownSuggestion[], cursors: Show
   return ranges;
 }
 
-// fitCaretNames turns a name label that would run past the editor's right edge to the caret's left, so a cursor at the
-// end of a line never widens the page.
+type Box = { left: number; right: number; top: number; bottom: number };
+const overlap = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+// textBoxes are where the text of a caret's line and the lines around it is drawn, without the name labels.
+function textBoxes(caret: HTMLElement): Box[] {
+  const line = caret.closest('.cm-line');
+  const boxes: Box[] = [];
+  for (const block of [line?.previousElementSibling, line, line?.nextElementSibling]) {
+    if (!block) continue;
+    const texts = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, (node) => (node.parentElement?.closest('.live-caret') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
+    while (texts.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(texts.currentNode);
+      boxes.push(...range.getClientRects());
+    }
+  }
+  return boxes;
+}
+
+type CaretFit = { spot: 'above' | 'beside' | 'below' | 'hidden'; flip: boolean; beside: number };
+
+// caretFit picks where a name label covers no text: above its cursor, after the end of its line, or below. With text
+// all around it stays above. It never covers the line this person types on; with nowhere else to go it is hidden.
+function caretFit(caret: HTMLElement, name: HTMLElement, edge: { top: number; right: number }, typing: Box | null): CaretFit {
+  const at = caret.getBoundingClientRect();
+  const [width, height] = [name.offsetWidth, name.offsetHeight];
+  const flip = at.left + width > edge.right;
+  const left = flip ? at.right - width : at.left;
+  const texts = textBoxes(caret);
+  const lineEnd = Math.max(at.right, ...texts.filter((box) => box.top < at.bottom && at.top < box.bottom).map((box) => box.right)) + 8;
+  const middle = (at.top + at.bottom - height) / 2;
+  const spots = [
+    { spot: 'above' as const, box: { left, right: left + width, top: at.top - height - 1, bottom: at.top - 1 } },
+    { spot: 'beside' as const, box: { left: lineEnd, right: lineEnd + width, top: middle, bottom: middle + height } },
+    { spot: 'below' as const, box: { left, right: left + width, top: at.bottom + 1, bottom: at.bottom + height + 1 } },
+  ].filter(({ spot, box }) => (spot === 'beside' ? box.right <= edge.right : spot === 'below' || box.top >= edge.top || at.top < edge.top)
+    && !(typing && box.top < typing.bottom && typing.top < box.bottom));
+  const free = spots.find(({ box }) => !texts.some((text) => overlap(box, text)));
+  const spot = (free ?? spots.find((entry) => entry.spot !== 'beside'))?.spot ?? 'hidden';
+  return { spot, flip, beside: Math.round(lineEnd - at.left) };
+}
+
+// fitCaretNames places every name label. One that would run past the editor's right edge turns to the caret's left, so
+// a cursor at the end of a line never widens the page.
 export function fitCaretNames(view: EditorView) {
   view.requestMeasure({
     read: () => {
-      const right = view.contentDOM.getBoundingClientRect().right;
-      return Array.from(view.contentDOM.querySelectorAll<HTMLElement>('.live-caret'), (caret) => {
-        const name = caret.querySelector<HTMLElement>('.live-caret-name');
-        return { caret, flip: !!name && caret.getBoundingClientRect().left + name.offsetWidth > right };
-      });
+      const carets = Array.from(view.contentDOM.querySelectorAll<HTMLElement>('.live-caret'));
+      if (!carets.length) return [];
+      const header = view.dom.closest('.writing-page')?.querySelector('.page-tools');
+      const edge = { top: header?.getBoundingClientRect().bottom ?? 0, right: view.contentDOM.getBoundingClientRect().right };
+      const typing = view.hasFocus ? view.coordsAtPos(view.state.selection.main.head) : null;
+      return carets.map((caret) => ({ caret, fit: caretFit(caret, caret.querySelector<HTMLElement>('.live-caret-name')!, edge, typing) }));
     },
     write: (carets) => {
-      for (const { caret, flip } of carets) caret.classList.toggle('is-flipped', flip);
+      for (const { caret, fit } of carets) {
+        caret.dataset.spot = fit.spot;
+        caret.classList.toggle('is-flipped', fit.flip);
+        caret.style.setProperty('--beside', `${fit.beside}px`);
+      }
     },
   });
 }
