@@ -194,10 +194,17 @@ test('Done and Stopped rows fold away and stay folded after a reload', async ({ 
   await expect(done.locator('[data-thread-id="closed"]')).toBeVisible();
 });
 
-test('All clear stands in for Needs you, and the lanes stack in the same order on a phone', async ({ page }) => {
+for (const [id, summary] of [['failed', '1 run needs a check'], ['stopped', '1 run needs a check'], ['working', '1 request in progress'], ['review', '1 result ready to review'], ['closed', 'All clear']]) {
+  test('board summary for ' + id, async ({ page }) => {
+    await openBoard(page, boardThreads.filter(row => row.id === id));
+    await expect(page.locator('.all-clear')).toHaveText(summary);
+  });
+}
+
+test('Interrupted runs come first, and the lanes stack in the same order on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page, boardThreads.filter((row) => row.id !== 'question'));
-  await expect(page.locator('.all-clear')).toContainText('All clear');
+  await expect(page.locator('.all-clear')).toHaveText('2 runs need a check');
   await expect(page.getByRole('region', { name: 'Needs you', exact: true })).toHaveCount(0);
   const lanes = page.locator('.ticket-lanes > .ticket-lane');
   await expect(lanes.locator('.lane-heading h2')).toHaveText(['Ready to review', 'Working']);
