@@ -676,7 +676,7 @@ func dashboardWorkerSessionListQueryAllowed(query map[string][]string) bool {
 
 func dashboardThreadListQueryAllowed(query map[string][]string) bool {
 	for key, values := range query {
-		if (key != "limit" && key != "before_sequence" && key != "snapshot_sequence" && key != "cursor") || len(values) != 1 {
+		if (key != "limit" && key != "before_sequence" && key != "snapshot_sequence" && key != "cursor" && key != "scope") || len(values) != 1 {
 			return false
 		}
 	}
@@ -685,7 +685,10 @@ func dashboardThreadListQueryAllowed(query map[string][]string) bool {
 
 func submitterThreadListQueryAllowed(query map[string][]string) bool {
 	for key, values := range query {
-		if (key != "limit" && key != "cursor") || len(values) != 1 || values[0] == "" {
+		if (key != "limit" && key != "cursor" && key != "scope") || len(values) != 1 || values[0] == "" {
+			return false
+		}
+		if key == "scope" && values[0] != "project" {
 			return false
 		}
 	}

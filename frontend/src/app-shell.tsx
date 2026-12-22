@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { InstallApp } from './install-app';
 import { Sheet, modalOpen, useLayer, useOutsidePointer, useShortcut } from './layer';
 import { useNarrowScreen } from './phone-fold';
-import { Icon, IconButton, type IconName, type PageIcon } from './icons';
+import { Icon, IconButton } from './icons';
 import { editorShortcuts, Kbd, shortcuts } from './shortcuts';
 
-export type ShellPage = [key: PageIcon, label: string, hash?: string];
+export type ShellPage = [key: string, label: string, hash?: string];
 
 type Props = {
   pages: ShellPage[];
@@ -32,22 +32,22 @@ function AccountMenu({ current, theme, passwordLogin, signInOff, onSignOut, show
 
   return <div className="sidebar-footer" ref={wrapper}>
     <button className="quiet account-trigger" ref={trigger} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <span><Icon name="person" /></span>Your account<Icon name="chevronDown" />
+      Your account<Icon name="chevronDown" />
     </button>
     {open && <div ref={panel} role="dialog" aria-label="Account menu" className="account-panel"
       onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) close(); }}>
-      {!signInOff && passwordLogin && <a href="#account" aria-current={current === 'account' ? 'page' : undefined} onClick={() => { close(); closeDrawer(); }}><Icon name="person" />Account settings</a>}
-      <button className="quiet" aria-haspopup="dialog" onClick={() => { close(); trigger.current?.focus(); showHelp(); }}><Icon name="keyboard" />Keyboard shortcuts</button>
+      {!signInOff && passwordLogin && <a href="#account" aria-current={current === 'account' ? 'page' : undefined} onClick={() => { close(); closeDrawer(); }}>Account settings</a>}
+      <button className="quiet" aria-haspopup="dialog" onClick={() => { close(); trigger.current?.focus(); showHelp(); }}>Keyboard shortcuts</button>
       <InstallApp place="sidebar" />
       {theme}
       {signInOff ? (
         <span className="sign-in-off" title="Factory can be opened only from this computer, so it does not ask for a password.">Sign-in is off on this computer</span>
-      ) : <button className="quiet" onClick={onSignOut}><Icon name="signOut" />Sign out</button>}
+      ) : <button className="quiet" onClick={onSignOut}>Sign out</button>}
     </div>}
   </div>;
 }
 
-type Command = { navigation?: boolean; name: string; icon: IconName; run: () => void };
+type Command = { navigation?: boolean; name: string; run: () => void };
 
 function CommandMenu({ commands, close }: { commands: Command[]; close: () => void }) {
   const [query, setQuery] = useState('');
@@ -76,7 +76,7 @@ function CommandMenu({ commands, close }: { commands: Command[]; close: () => vo
     <div id="commands" role="listbox" aria-label="Commands">
       {matches.map((item, i) => <div role="option" id={'command-' + i} key={item.name} data-navigation={item.navigation} aria-selected={index === i}
         onMouseMove={() => setIndex(i)} onClick={() => run(item)}>
-        <Icon name={item.icon} />{item.name}<Kbd action={item.name} />
+        {item.name}<Kbd action={item.name} />
       </div>)}
     </div>
     {!matches.length && <p>No matching commands</p>}
@@ -97,11 +97,11 @@ export function AppShell({ pages, unread, current, theme, passwordLogin, signInO
     document.addEventListener('keydown', command);
     return () => document.removeEventListener('keydown', command);
   }, []);
-  const commands: Command[] = pages.map(([icon, name, hash]) => ({ navigation: true, icon, name, run: () => { location.hash = hash ?? icon; } }));
-  commands.push({ name: 'New request', icon: 'plus', run: onNewRequest },
-    { name: 'Switch theme', icon: 'moon', run: onSwitchTheme },
-    { name: 'Keyboard shortcuts', icon: 'keyboard', run: showHelp });
-  if (!signInOff) commands.push({ name: 'Sign out', icon: 'signOut', run: onSignOut });
+  const commands: Command[] = pages.map(([key, name, hash]) => ({ navigation: true, name, run: () => { location.hash = hash ?? key; } }));
+  commands.push({ name: 'New request', run: onNewRequest },
+    { name: 'Switch theme', run: onSwitchTheme },
+    { name: 'Keyboard shortcuts', run: showHelp });
+  if (!signInOff) commands.push({ name: 'Sign out', run: onSignOut });
   const panels = <>
     {panel === 'commands' && <CommandMenu commands={commands} close={dismiss} />}
     {panel === 'help' && <Sheet open className="confirm-layer shortcuts" labelledBy="shortcut-title" onClose={dismiss}>
@@ -118,7 +118,7 @@ export function AppShell({ pages, unread, current, theme, passwordLogin, signInO
     if (!phone) setOpen(false);
   }, [phone]);
   const close = () => setOpen(false);
-  function badge(key: PageIcon) {
+  function badge(key: string) {
     const count = key === 'inbox' ? unread : 0;
     return count > 0 && <span className="count-badge" aria-hidden="true" data-count={count} />;
   }
@@ -128,12 +128,12 @@ export function AppShell({ pages, unread, current, theme, passwordLogin, signInO
         <a className="brand" href="/ui" aria-label="Factory home">Factory</a>
         {phone && <IconButton icon="close" label="Close menu" onClick={close} />}
       </div>
-      {!phone && <button id="new-request" className="new-request" aria-haspopup="dialog" onClick={onNewRequest}><Icon name="plus" />New request</button>}
+      {!phone && <button id="new-request" className="new-request" aria-haspopup="dialog" onClick={onNewRequest}>New request</button>}
       <nav aria-label="Pages">
         {pages.map(([key, label, hash]) => (
           <a key={key} href={`#${hash ?? key}`} aria-current={current === key ? 'page' : undefined}
             aria-description={key === 'inbox' && unread ? `${unread} unread` : undefined} onClick={close}>
-            <Icon name={key} />{label}{badge(key)}
+            {label}{badge(key)}
           </a>
         ))}
       </nav>
@@ -143,11 +143,11 @@ export function AppShell({ pages, unread, current, theme, passwordLogin, signInO
   if (!phone) return <>{sidebar}{panels}</>;
   return <>
     <nav className="phone-bar" aria-label="Quick navigation">
-      <a href="#workbench" aria-current={current === 'workbench' ? 'page' : undefined}><Icon name="workbench" />Requests</a>
-      <a href="#inbox-title" aria-current={current === 'inbox' ? 'page' : undefined} aria-description={unread ? `${unread} unread` : undefined}><Icon name="inbox" />Inbox{badge('inbox')}</a>
-      <a href="#notebooks" aria-current={current === 'notebooks' ? 'page' : undefined}><Icon name="notebooks" />Notebooks</a>
-      <button id="new-request" aria-haspopup="dialog" aria-label="New request" onClick={onNewRequest}><Icon name="plus" />New</button>
-      <button aria-expanded={open} aria-controls="page-menu" aria-current={!['workbench', 'inbox', 'notebooks'].includes(current) ? 'page' : undefined} onClick={() => setOpen(true)}><Icon name="more" />More</button>
+      <a href="#workbench" aria-current={current === 'workbench' ? 'page' : undefined}>Requests</a>
+      <a href="#inbox-title" aria-current={current === 'inbox' ? 'page' : undefined} aria-description={unread ? `${unread} unread` : undefined}>Inbox{badge('inbox')}</a>
+      <a href="#notebooks" aria-current={current === 'notebooks' ? 'page' : undefined}>Notebooks</a>
+      <button id="new-request" aria-haspopup="dialog" aria-label="New request" onClick={onNewRequest}>New</button>
+      <button aria-expanded={open} aria-controls="page-menu" aria-current={!['workbench', 'inbox', 'notebooks'].includes(current) ? 'page' : undefined} onClick={() => setOpen(true)}>More</button>
     </nav>
     <Sheet id="page-menu" className="menu-drawer" label="Menu" open={open} onClose={close}
       initialFocus={() => document.querySelector<HTMLElement>('#page-menu a')}>{sidebar}</Sheet>
