@@ -56,7 +56,9 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(byline.getByRole('img', { name: 'Codex', exact: true }).locator('.agent-face')).toHaveText('CX');
     await expect(line.getByText('OpenAI', { exact: true }).locator('+ span')).toHaveText('gpt-5.6-sol');
     await expect(line).toContainText('Sandboxed on your server');
-    await expect(line).toContainText('3 checks passed');
+    // The checks stand by name beside the next action, not as a count here.
+    await expect(line).not.toContainText('check');
+    await expect(page.locator('.safe-outcome .check-results > li')).toHaveText(['Project tests passed.', 'Go code check passed.', 'Project build passed.']);
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
     expect(results.violations).toEqual([]);
   });
@@ -122,14 +124,16 @@ test('a failed check prevents a pass claim for a process run', async ({ page }, 
   });
   const line = page.locator('.trust-line');
   await expect(line).toContainText('Ran on your server');
-  await expect(line.locator('.checks-failed')).toHaveText('1 check failed');
+  await expect(page.locator('.safe-outcome .check-headline')).toContainText('not every check passed');
+  await expect(page.locator('.safe-outcome .check-results > li').first()).toHaveText('Go code check failed.');
   await expect(line).not.toContainText(/sandbox|passed/);
 });
 
 test('older evidence shows only known facts', async ({ page }, testInfo) => {
   const fixture = await runtime(testInfo);
   await openRequest(page, fixture, fixture.submitterToken, checkedJob([]));
-  await expect(page.locator('.trust-line')).toHaveText('Checks did not run');
+  await expect(page.locator('.trust-line')).toHaveCount(0);
+  await expect(page.locator('.safe-outcome')).toHaveCount(1);
 });
 
 async function shot(page: Page, name: string, block: Locator, scheme: string) {

@@ -2,7 +2,7 @@ import { clearQuickTickets } from './quick-tickets';
 import type { ThreadRequest } from './thread-board';
 
 // Unsent text stays in this tab's sessionStorage so a reload does not lose it. Only the
-// project alias, the task text, an unsent answer, the chosen agent and goal, and the request key that lets a
+// project alias, the task text, an unsent answer, notes on lines, the chosen agent and goal, and the request key that lets a
 // retry reuse one admission are stored; no secret field is ever written here. Storage can be
 // missing (private mode, blocked site data, full quota), so every access is guarded and a
 // failure is silent.
@@ -14,6 +14,7 @@ const foldedKey = 'factory.board.folded';
 const composeKey = 'factory.compose.v1';
 const followupPrefix = 'factory.followup.v1:';
 const answerPrefix = 'factory.answer.v1:';
+const notesPrefix = 'factory.notes.v1:';
 
 function read(key: string): string | null {
   try { return window.sessionStorage.getItem(key); } catch { return null; }
@@ -100,14 +101,46 @@ export function saveAnswer(threadID: string, text: string) {
   write(answerPrefix + threadID, text);
 }
 
+// LineNote is a note on one line of a run's change, not sent yet. side says which file numbered the line: the new one,
+// or the old one for a removed line. text is the line itself, so the note still reads after a newer run.
+export type LineNote = { jobID: string; path: string; side: 'new' | 'old'; line: number; text: string; note: string };
+
+// The array for a ticket is replaced, never changed, so a screen can tell that its notes changed.
+const unsentNotes = new Map<string, LineNote[]>();
+
+function isLineNote(value: unknown): value is LineNote {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Partial<LineNote>;
+  return typeof row.jobID === 'string' && typeof row.path === 'string' && (row.side === 'new' || row.side === 'old')
+    && typeof row.line === 'number' && typeof row.text === 'string' && typeof row.note === 'string' && !!row.note.trim();
+}
+
+export function loadLineNotes(threadID: string): LineNote[] {
+  const known = unsentNotes.get(threadID);
+  if (known) return known;
+  let notes: LineNote[] = [];
+  try {
+    const parsed: unknown = JSON.parse(read(notesPrefix + threadID) ?? '[]');
+    if (Array.isArray(parsed)) notes = parsed.filter(isLineNote);
+  } catch { /* Unreadable notes are dropped. */ }
+  unsentNotes.set(threadID, notes);
+  return notes;
+}
+
+export function saveLineNotes(threadID: string, notes: LineNote[]) {
+  unsentNotes.set(threadID, notes);
+  write(notesPrefix + threadID, notes.length ? JSON.stringify(notes) : '');
+}
+
 // Signing out must not leave one person's unsent text for the next person in this browser.
 export function clearUnsentText() {
   unsentFollowups.clear();
   unsentAnswers.clear();
+  unsentNotes.clear();
   clearQuickTickets();
   try {
     for (const key of Object.keys(window.sessionStorage)) {
-      if (key === draftsKey || key === trayKey || key === composeKey || key.startsWith(followupPrefix) || key.startsWith(answerPrefix)) window.sessionStorage.removeItem(key);
+      if (key === draftsKey || key === trayKey || key === composeKey || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
     }
   } catch { /* Nothing readable was stored. */ }
 }

@@ -12,7 +12,16 @@
 .website-steps li { overflow-wrap: anywhere; }
 .trust-line { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 4px 0; font-size: .875rem; color: var(--muted); }
 .trust-line > span { display: inline-flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
-.trust-line .checks-failed { color: var(--bad); }
+.check-results { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 2px; }
+.check-results p { margin: 0; }
+.check-results [data-outcome] > p:first-child { color: var(--warn); }
+.check-results [data-outcome="passed"] > p:first-child { color: inherit; }
+.check-results [data-outcome="failed"] > p:first-child { color: var(--bad); }
+.more-checks > summary { cursor: pointer; width: fit-content; padding: 12px 0; }
+.set-up-checks { display: inline-flex; align-items: center; min-height: var(--button-height); color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
+.approve-question { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--control-line); border-radius: var(--radius); background: var(--warn-tint); font-size: .875rem; }
+.approve-question p { margin: 0; overflow-wrap: anywhere; }
+.approve-question p + p { margin-top: 4px; }
 /* Done by names who did the run; it is plain text, not a link, so it keeps the line's quiet colour and only the agent's face is tinted. */
 .trust-line .agent-byline { color: inherit; }
 .trust-line .ticket-agent { color: var(--ink-soft); }
