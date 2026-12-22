@@ -1,0 +1,156 @@
+package restapi
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+)
+
+type liveNotesFake struct {
+	remoteWorkerStoreFake
+	announced []restjobs.AttemptHandle
+	taken     int
+	acked     []int64
+	closed    int
+	batch     restjobs.LiveNoteBatch
+	ackErr    error
+}
+
+func (f *liveNotesFake) AnnounceLiveNotes(attempt restjobs.AttemptHandle) error {
+	f.announced = append(f.announced, attempt)
+	return nil
+}
+
+func (f *liveNotesFake) TakeLiveNotes(restjobs.AttemptHandle) (restjobs.LiveNoteBatch, error) {
+	f.taken++
+	return f.batch, nil
+}
+
+func (f *liveNotesFake) AckLiveNotes(_ restjobs.AttemptHandle, batch int64, _ bool) error {
+	f.acked = append(f.acked, batch)
+	return f.ackErr
+}
+
+func (f *liveNotesFake) CloseLiveNotes(restjobs.AttemptHandle) error {
+	f.closed++
+	return nil
+}
+
+func liveClaimFake(request restjobs.Request) *liveNotesFake {
+	return &liveNotesFake{remoteWorkerStoreFake: remoteWorkerStoreFake{claim: restjobs.AttemptClaim{
+		Job:     restjobs.Snapshot{ID: remoteTestJobID, Request: request},
+		Attempt: restjobs.AttemptHandle{JobID: remoteTestJobID, Generation: 3, OwnerToken: remoteTestToken, WorkerID: "worker-1", BootID: "boot-1"},
+	}}}
+}
+
+// Only a Worker that sends live_notes is announced. Older Workers keep notes for the next claim.
+func TestRemoteClaimAnnouncesLiveNotesOnlyForCapableWorkers(t *testing.T) {
+	plain := restjobs.Request{Repository: "widget", Task: "inspect"}
+	for _, tc := range []struct {
+		name      string
+		body      string
+		request   restjobs.Request
+		announced int
+	}{
+		{"older Worker", `"repositories":["widget"]`, plain, 0},
+		{"capable Worker", `"repositories":["widget"],"live_notes":true`, plain, 1},
+		{"notebook hand-off", `"repositories":["widget"],"live_notes":true,"notebook_sources":true`, restjobs.Request{Repository: "widget", Task: "draft", Sources: []string{"notes.md"}}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := liveClaimFake(tc.request)
+			handler := newRemoteWorkerHandler(t, store)
+			body := `{"claim_id":"claim-1","worker_id":"worker-1","boot_id":"boot-1",` + tc.body + `}`
+			response := remoteRequest(handler, "/v1/worker/claims", body, remoteTestSecret)
+			if response.Code != http.StatusOK {
+				t.Fatalf("claim status=%d body=%s", response.Code, response.Body.String())
+			}
+			if len(store.announced) != tc.announced {
+				t.Fatalf("announcements=%d, want %d", len(store.announced), tc.announced)
+			}
+			if tc.announced == 1 && store.announced[0].Generation != 3 {
+				t.Fatalf("announced generation=%d, want the claim's generation 3", store.announced[0].Generation)
+			}
+		})
+	}
+}
+
+func TestRemoteLiveNotesEndpoints(t *testing.T) {
+	attemptBody := `{"generation":3,"owner_token":"` + remoteTestToken + `","worker_id":"worker-1","boot_id":"boot-1"}`
+	path := "/v1/worker/attempts/" + remoteTestJobID + "/live-notes/"
+
+	t.Run("take returns the batch with attribution", func(t *testing.T) {
+		store := &liveNotesFake{batch: restjobs.LiveNoteBatch{Batch: 2, Notes: []restjobs.PromptComment{{Author: "alice", Role: "owner", At: time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC), Body: "try the cache"}}}}
+		response := remoteRequest(newRemoteWorkerHandler(t, store), path+"take", attemptBody, remoteTestSecret)
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"batch":2`) || !strings.Contains(response.Body.String(), `"body":"try the cache"`) {
+			t.Fatalf("take=(%d,%s)", response.Code, response.Body.String())
+		}
+	})
+
+	t.Run("take with nothing waiting is an empty batch", func(t *testing.T) {
+		store := &liveNotesFake{}
+		response := remoteRequest(newRemoteWorkerHandler(t, store), path+"take", attemptBody, remoteTestSecret)
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"notes":[]`) {
+			t.Fatalf("empty take=(%d,%s)", response.Code, response.Body.String())
+		}
+	})
+
+	t.Run("ack and close pass the batch through", func(t *testing.T) {
+		store := &liveNotesFake{}
+		handler := newRemoteWorkerHandler(t, store)
+		if response := remoteRequest(handler, path+"ack", `{"generation":3,"owner_token":"`+remoteTestToken+`","worker_id":"worker-1","boot_id":"boot-1","batch":2,"delivered":true}`, remoteTestSecret); response.Code != http.StatusNoContent {
+			t.Fatalf("ack=%d %s", response.Code, response.Body.String())
+		}
+		if response := remoteRequest(handler, path+"close", attemptBody, remoteTestSecret); response.Code != http.StatusNoContent {
+			t.Fatalf("close=%d %s", response.Code, response.Body.String())
+		}
+		if len(store.acked) != 1 || store.acked[0] != 2 || store.closed != 1 {
+			t.Fatalf("acked=%v closed=%d", store.acked, store.closed)
+		}
+	})
+
+	t.Run("requests are strict and fenced", func(t *testing.T) {
+		store := &liveNotesFake{ackErr: restjobs.ErrStaleAttempt}
+		handler := newRemoteWorkerHandler(t, store)
+		for _, tc := range []struct {
+			name, action, body string
+			want               int
+		}{
+			{"unknown field", "take", `{"generation":3,"owner_token":"` + remoteTestToken + `","worker_id":"worker-1","boot_id":"boot-1","extra":1}`, http.StatusBadRequest},
+			{"batch zero", "ack", `{"generation":3,"owner_token":"` + remoteTestToken + `","worker_id":"worker-1","boot_id":"boot-1","batch":0,"delivered":true}`, http.StatusBadRequest},
+			{"stale ack", "ack", `{"generation":3,"owner_token":"` + remoteTestToken + `","worker_id":"worker-1","boot_id":"boot-1","batch":1,"delivered":true}`, http.StatusConflict},
+			{"unknown action", "pause", attemptBody, http.StatusNotFound},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if response := remoteRequest(handler, path+tc.action, tc.body, remoteTestSecret); response.Code != tc.want {
+					t.Fatalf("status=%d body=%s, want %d", response.Code, response.Body.String(), tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("a store without live notes refuses them", func(t *testing.T) {
+		store := &remoteWorkerStoreFake{}
+		response := remoteRequest(newRemoteWorkerHandler(t, store), path+"take", attemptBody, remoteTestSecret)
+		if response.Code != http.StatusNotImplemented {
+			t.Fatalf("status=%d, want 501", response.Code)
+		}
+	})
+}
+
+func TestLiveNotesEligibilityExcludesReplyCombineAndNotebookJobs(t *testing.T) {
+	if !liveNotesEligible(restjobs.Request{Repository: "widget", Task: "inspect"}) {
+		t.Fatal("ordinary job is not eligible")
+	}
+	for name, request := range map[string]restjobs.Request{
+		"reply":    {Repository: "widget", Reply: &restjobs.ReplyRef{}},
+		"combine":  {Repository: "widget", Combine: &restjobs.Combine{}},
+		"notebook": {Repository: "widget", Sources: []string{"notes.md"}},
+	} {
+		if liveNotesEligible(request) {
+			t.Errorf("%s job is eligible for live notes", name)
+		}
+	}
+}
