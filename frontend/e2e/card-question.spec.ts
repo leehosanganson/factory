@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { card, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
-// A Needs you card quotes the agent's question on one line, as plain text, for the person who can answer it.
+// A Needs you card quotes the agent's question in at most two lines, as plain text, for the person who can answer it.
 // Without the question it falls back to the general words, and a teammate's card never quotes one.
 const longQuestion = 'Should the importer keep the old grammar for existing posts, or rewrite every one of them to the new syntax? '.repeat(2).trim().slice(0, 199) + '…';
 const markup = '**Keep** <img src=x onerror=alert(1)> or [drop](https://example.com) it?';
@@ -19,7 +19,7 @@ const reason = (page: Page, id: string) => card(page, id).locator('.ticket-reaso
 const spoken = 'Question for you: ';
 
 for (const [width, height] of [[390, 844], [1000, 800], [1440, 900]]) {
-  test(`the question stays on one line at ${width}px`, async ({ page }, info) => {
+  test(`the question takes at most two lines at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height });
     await mockTickets(page, rows());
     await signIn(page, info);
@@ -27,10 +27,10 @@ for (const [width, height] of [[390, 844], [1000, 800], [1440, 900]]) {
       const line = reason(page, id);
       await expect(line).toBeVisible();
       const box = await line.evaluate((el) => ({ height: el.clientHeight, font: parseFloat(getComputedStyle(el).fontSize), right: el.getBoundingClientRect().right, card: el.closest('.ticket')!.getBoundingClientRect().right }));
-      expect(box.height).toBeLessThan(box.font * 2);
+      expect(box.height).toBeLessThan(box.font * 3.5);
       expect(box.right).toBeLessThanOrEqual(box.card);
     }
-    expect(await reason(page, 'long').evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis')).toBe(true);
+    expect(await reason(page, 'long').evaluate((el) => el.scrollHeight > el.clientHeight && getComputedStyle(el).webkitLineClamp === '2')).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
