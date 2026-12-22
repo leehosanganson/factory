@@ -1,9 +1,10 @@
 import { isolateHistory } from '@codemirror/commands';
-import { type ChangeSpec, EditorState, type Range } from '@codemirror/state';
+import { syntaxTree } from '@codemirror/language';
+import { type ChangeSpec, EditorState, type Range, Transaction } from '@codemirror/state';
 import { BlockWrapper, Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
 import { createRoot, type Root } from 'react-dom/client';
 import { IconButton } from '../icons';
-import { cellsOf, place, tableAt, type Table } from './tables';
+import { cellsOf, cellStart, place, tableAt, type Table } from './tables';
 
 const actions = [
   ['addRow', 'Add row'], ['addColumn', 'Add column'], ['removeRow', 'Delete row'],
@@ -15,7 +16,7 @@ function edit(view: EditorView, header: number, action: Action) {
   const { state } = view;
   const { doc } = state;
   const table = tableAt(state, header);
-  if (!table || state.readOnly) return;
+  if (!table || table.header !== header || state.readOnly) return;
   const { last, width } = table;
   const head = state.selection.main.head;
   const selected = doc.lineAt(head);
@@ -44,8 +45,11 @@ function edit(view: EditorView, header: number, action: Action) {
       const line = doc.line(n);
       const cells = cellsOf(line.text);
       const { from, to } = cells[column];
-      if (add) changes.push({ from: line.from + to, insert: n === header + 1 ? '| --- ' : '|  ' });
-      else if (width === 2 && (!cells[0].from || cells[1].to === line.text.length)) {
+      if (add) {
+        const close = to === line.length;
+        const gap = close && !/\s$/.test(line.text) ? ' ' : '';
+        changes.push({ from: line.from + to, insert: gap + (n === header + 1 ? '| --- ' : '|  ') + (close ? '|' : '') });
+      } else if (width === 2 && (!cells[0].from || cells[1].to === line.text.length)) {
         const keep = cells[1 - column];
         changes.push({ from: line.from, to: line.to, insert: `| ${line.text.slice(keep.from, keep.to).trim()} |` });
       } else changes.push({ from: line.from + from - Number(column > 0), to: line.from + to + Number(column === 0) });
@@ -76,7 +80,9 @@ class Tools extends WidgetType {
     }}>
       {actions.map(([icon, label]) => <IconButton key={icon} icon={icon} label={label}
         disabled={icon === 'removeColumn' && width === 1 || icon === 'addColumn' && width === 20 || icon === 'removeRow' && last === header + 1}
-        onMouseDown={event => event.preventDefault()} onClick={() => edit(view, header, icon)} />)}
+        onMouseDown={event => event.preventDefault()} onClick={() => {
+          if (view.contentDOM.contains(host)) edit(view, view.state.doc.lineAt(view.posAtDOM(host)).number, icon);
+        }} />)}
     </span>);
     return host;
   }
@@ -144,20 +150,96 @@ class EmptyCell extends WidgetType {
 const tables = ViewPlugin.define(view => ({
   grid: grid(view.state),
   update(update) {
-    if (update.docChanged || update.selectionSet || update.state.readOnly !== update.startState.readOnly) this.grid = grid(update.state);
+    if (update.docChanged || update.selectionSet || syntaxTree(update.startState) !== syntaxTree(update.state)
+      || update.state.readOnly !== update.startState.readOnly) this.grid = grid(update.state);
   },
 }), { decorations: plugin => plugin.grid.rows });
 
-function cellInput(state: EditorState, from: number, to: number, text: string) {
-  if (!/[|\r\n]/.test(text)) return text;
-  const line = state.doc.lineAt(from);
-  const table = tableAt(state, line.number);
-  if (!table || line.number === table.header + 1 || !cellsOf(line.text).some(c => from >= line.from + c.from && to <= line.from + c.to)) return text;
-  return text.replace(/\r\n?|\n/g, ' ').replace(/(?<!\\)\|/g, '\\|');
+// Split a local replacement at cell boundaries. The text stays in CodeMirror, so history and
+// collaboration see one transaction containing only the pieces the person edited.
+function protectRows(tr: Transaction) {
+  if (!tr.docChanged || tr.annotation(Transaction.remote) || tr.isUserEvent('input.table') || tr.isUserEvent('delete.table')
+    || !(tr.isUserEvent('input') || tr.isUserEvent('delete') || tr.isUserEvent('move.drop'))) return tr;
+  const state = tr.startState;
+  const { doc } = state;
+  const changes: ChangeSpec[] = [];
+  let anchor: number | undefined;
+  let filtered = false;
+  tr.changes.iterChanges((from, to, _a, _b, inserted) => {
+    const first = doc.lineAt(from), last = doc.lineAt(to);
+    const start = tableAt(state, first.number);
+    const end = first.number === last.number ? start : tableAt(state, last.number);
+    // A whole table can be replaced normally. A whole body row can be removed with its newline.
+    const partialStart = start && (from !== doc.line(start.header).from || to < doc.line(start.last).to);
+    const partialEnd = end && (to !== doc.line(end.last).to || from > doc.line(end.header).from);
+    const wholeRows = start && first.number > start.header + 1 && last.number <= start.last + 1
+      && from === first.from && to === last.from && last.number > first.number && !inserted.length;
+    if ((!partialStart && !partialEnd) || wholeRows) {
+      changes.push({ from, to, insert: inserted });
+      return;
+    }
+    const original = inserted.toString();
+    let insert = original;
+    const replace = (left: number, right: number, prefix = '', suffix = '') => {
+      anchor ??= left + prefix.length + insert.length;
+      const value = prefix + insert + suffix;
+      if (left !== from || right !== to || value !== original) filtered = true;
+      changes.push({ from: left, to: right, insert: value });
+      insert = '';
+    };
+    const before = changes.length;
+    let table = start;
+    for (let n = first.number; n <= last.number; n++) {
+      const line = doc.line(n);
+      if (n !== first.number && (!table || n > table.last)) table = tableAt(state, n);
+      if (!table) {
+        replace(Math.max(from, line.from), Math.min(to, line.to));
+        continue;
+      }
+      if (n === table.header + 1) continue;
+      insert = insert.replace(/\r\n?|\n/g, ' ').replace(tr.isUserEvent('input.paste') ? /(?<!\\)\|/g : /\|/g, '\\|');
+      const cells = cellsOf(line.text);
+      for (const cell of cells) {
+        const { from: a, to: b } = cell;
+        if (from > line.from + b && cell !== cells.at(-1)) continue;
+        if (to < line.from + a && cell !== cells[0]) break;
+        const inside = from >= line.from + a && to <= line.from + b;
+        const low = inside ? a : cellStart(line.text, cell);
+        const high = inside ? b : place(line.text, cell);
+        let left = Math.min(high, Math.max(low, from - line.from));
+        let right = Math.min(high, Math.max(low, to - line.from));
+        // An escaped pipe is one visible character. Never leave just its unescaped half.
+        if (line.text.slice(left - 1, left + 1) === '\\|') left--;
+        if (line.text.slice(right - 1, right + 1) === '\\|') right += from === to ? -1 : 1;
+        const next = line.text.slice(a, left) + insert + line.text.slice(right, b);
+        // Empty edge cells need an outer pipe. A trailing backslash needs a gap before a separator.
+        const open = cell === cells[0] && line.text[a - 1] !== '|' && !next.trim();
+        const close = b === line.length && !next.trim();
+        const gap = right === b && b < line.length && next.endsWith('\\');
+        replace(line.from + left, line.from + right, open ? '| ' : '', close ? ' |' : gap ? ' ' : '');
+      }
+    }
+    if (changes.length === before) filtered = true;
+  });
+  if (!filtered) return tr;
+  return { changes, selection: anchor === undefined ? undefined : { anchor }, userEvent: tr.annotation(Transaction.userEvent), scrollIntoView: true };
 }
 
 export const tableGrid = [
   tables,
+  EditorState.transactionFilter.of(protectRows),
+  // Native replacement across spans can move the next cell's DOM text into the first cell
+  // before CodeMirror reads the change. Use the document selection instead.
+  EditorView.domEventHandlers({
+    beforeinput(event, view) {
+      const { state } = view;
+      const { from, to } = state.selection.main;
+      if (state.readOnly || event.isComposing || !event.cancelable || event.inputType !== 'insertText' || !event.data || from === to) return false;
+      if (!tableAt(state, state.doc.lineAt(from).number) && !tableAt(state, state.doc.lineAt(to).number)) return false;
+      view.dispatch({ ...state.replaceSelection(event.data), userEvent: 'input.type', scrollIntoView: true });
+      return true;
+    },
+  }),
   // Keep clicks on padding inside the cell's Markdown spaces, without intercepting drag selections.
   EditorState.transactionFilter.of(tr => {
     if (!tr.isUserEvent('select.pointer') || !tr.selection?.main.empty || tr.docChanged) return tr;
@@ -168,7 +250,7 @@ export const tableGrid = [
     const cells = cellsOf(line.text);
     const cell = cells.find(c => head <= line.from + c.to) ?? cells[cells.length - 1];
     const end = place(line.text, cell);
-    const start = cell.from + Number(line.text[cell.from] === ' ');
+    const start = cellStart(line.text, cell);
     const anchor = line.from + Math.min(end, Math.max(start, head - line.from));
     return anchor === head ? tr : [tr, { selection: { anchor } }];
   }),
@@ -189,12 +271,4 @@ export const tableGrid = [
   }),
   EditorView.blockWrappers.of(view => view.plugin(tables)!.grid.frames),
   EditorView.outerDecorations.of(view => view.plugin(tables)!.grid.cells),
-  EditorView.clipboardInputFilter.of((text, state) => cellInput(state, state.selection.main.from, state.selection.main.to, text)),
-  EditorView.inputHandler.of((view, from, to, text) => {
-    if (!text.includes('|')) return false;
-    const insert = cellInput(view.state, from, to, text);
-    if (insert === text) return false;
-    view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: 'input.type' });
-    return true;
-  }),
 ];

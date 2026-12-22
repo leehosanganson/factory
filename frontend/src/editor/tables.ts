@@ -58,14 +58,19 @@ export function place(text: string, { from, to }: Cell): number {
   return words ? from + words.length : Math.min(from + 1, to);
 }
 
+export function cellStart(text: string, cell: Cell) {
+  const value = text.slice(cell.from, cell.to);
+  return value.trim() ? cell.to - value.trimStart().length : place(text, cell);
+}
+
 // tableKey handles Tab, Shift+Tab and Enter in a table. Tab and Shift+Tab go to the next and previous cell, and leave
 // the text from the last and first one, as anywhere else in it. Enter goes to the cell below and adds a row in the last
 // row; in an added row that is still empty it takes the row back and goes on below the table.
 export function tableKey(event: KeyboardEvent, view: EditorView): boolean {
   const key = event.key;
-  if (!['Tab', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft', 'Backspace', 'Delete', 'Escape', 'F10'].includes(key)
+  if (!['Tab', 'Enter', 'Home', 'End', 'ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft', 'Backspace', 'Delete', 'Escape', 'F10'].includes(key)
     || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;
-  if (event.shiftKey && key !== 'Tab' && key !== 'F10') return false;
+  if (event.shiftKey && key !== 'Tab' && key !== 'F10' && key !== 'Home' && key !== 'End') return false;
   const { state } = view;
   const { doc } = state;
   const { main } = state.selection;
@@ -127,6 +132,11 @@ export function tableKey(event: KeyboardEvent, view: EditorView): boolean {
 
   const cell = cells[current];
   const pos = main.head - line.from;
+  if (key === 'Home' || key === 'End') {
+    const head = line.from + (key === 'Home' ? cellStart(line.text, cell) : place(line.text, cell));
+    view.dispatch({ selection: { anchor: event.shiftKey ? main.anchor : head, head }, scrollIntoView: true });
+    return true;
+  }
   if (key === 'Backspace') {
     if (line.text.slice(pos - 2, pos) === '\\|') {
       view.dispatch({ changes: { from: main.head - 2, to: main.head }, userEvent: 'delete.backward' });
@@ -146,7 +156,7 @@ export function tableKey(event: KeyboardEvent, view: EditorView): boolean {
     const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
     if (horizontal) {
       const end = place(line.text, cell);
-      const start = Math.min(end, cell.from + (line.text[cell.from] === ' ' ? 1 : 0));
+      const start = cellStart(line.text, cell);
       if (back ? pos > start : pos < end) return false;
       const next = current + (back ? -1 : 1);
       if (cells[next]) {
@@ -159,6 +169,8 @@ export function tableKey(event: KeyboardEvent, view: EditorView): boolean {
     else if (target > 0 && target <= doc.lines) {
       const outside = doc.line(target);
       view.dispatch({ selection: { anchor: back ? outside.to : outside.from }, scrollIntoView: true });
+    } else if (key === 'ArrowDown') {
+      view.dispatch({ changes: { from: doc.length, insert: '\n' }, selection: { anchor: doc.length + 1 }, scrollIntoView: true, userEvent: 'input.table' });
     }
     return true;
   }

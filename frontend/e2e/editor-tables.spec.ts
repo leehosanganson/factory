@@ -2,7 +2,7 @@ import { expect, test } from './fixture.js';
 import type { Locator } from '@playwright/test';
 import { at, insertStep, openEditor, shoot, title } from './editor-page.js';
 import { LiveMock } from './live-mock.js';
-import { expectPageValue, placePageCursor } from './page-editor.js';
+import { expectPageValue, placePageCursor, selectPageText } from './page-editor.js';
 
 // Tab, Shift+Tab and Enter in a pipe table.
 const table = '| Item | Price |\n| --- | ---: |\n| Tiles | 40 |\n| Paint | 25 |\n';
@@ -200,4 +200,190 @@ test('a table at both widths, light and dark', async ({ page }) => {
   await page.keyboard.type('Grout');
   await page.keyboard.press('Tab');
   await shoot(page, 'table');
+});
+
+const short = '| a | b |\n| --- | --- |\n| 1 | 2 |';
+for (const [name, body, added] of [
+  ['no closing pipe', '| a | b\n| --- | --- \n| 1 | 2', '| a | b |  |\n| --- | --- | --- |\n| 1 | 2 |  |'],
+  ['no outer pipes', 'a | b\n--- | ---\n1 | 2', 'a | b |  |\n--- | --- | --- |\n1 | 2 |  |'],
+  ['one column', '| b |\n| --- |\n| 2 |', '| b |  |\n| --- | --- |\n| 2 |  |'],
+  ['two columns', short, '| a | b |  |\n| --- | --- | --- |\n| 1 | 2 |  |'],
+]) {
+  test('column controls: ' + name, async ({ page }) => {
+    const { editor } = await openEditor(page, body);
+    const click = (name: string) => editor.getByRole('button', { name, exact: true }).click();
+    await put(editor, body, '2');
+    await click('Add column');
+    await expectPageValue(editor, added);
+    await click('Delete column');
+    const closed = name === 'no outer pipes' ? 'a | b |\n--- | --- |\n1 | 2 |' : short;
+    await expectPageValue(editor, name === 'one column' ? body : closed);
+    if (name !== 'two columns') return;
+    await put(editor, short, '1');
+    await click('Add column');
+    await expectPageValue(editor, '| a |  | b |\n| --- | --- | --- |\n| 1 |  | 2 |');
+    await click('Delete column');
+    await expectPageValue(editor, short);
+    for (const [cell, kept] of [['1', '| b |\n| --- |\n| 2 |'], ['2', '| a |\n| --- |\n| 1 |']]) {
+      await put(editor, short, cell);
+      await click('Delete column');
+      await expectPageValue(editor, kept);
+      await expect(editor.getByRole('button', { name: 'Delete column' })).toBeDisabled();
+      await page.keyboard.press('ControlOrMeta+z');
+      await expectPageValue(editor, short);
+    }
+  });
+}
+
+for (const key of ['Backspace', 'Delete', 'x', 'ControlOrMeta+x', 'Paste']) {
+  test('cross-cell selection: ' + key, async ({ page }) => {
+    const { editor } = await openEditor(page, short);
+    await selectPageText(editor, '1 | 2');
+    if (key === 'Paste') await editor.evaluate(node => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', 'a|b\nc');
+      node.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    });
+    else await page.keyboard.press(key);
+    const inserted = key === 'Paste' ? 'a\\|b c' : key === 'x' ? 'x' : '';
+    await expectPageValue(editor, short.replace('1 | 2', inserted + ' | '));
+    await page.keyboard.press('ControlOrMeta+z');
+    await expectPageValue(editor, short);
+  });
+}
+
+test('partial rows keep their boundaries, whole rows can be cut', async ({ page }) => {
+  const body = table + 'End';
+  const { editor } = await openEditor(page, body);
+  await selectPageText(editor, '25 |\nEn');
+  await page.keyboard.press('Delete');
+  await expectPageValue(editor, body.replace('25 |\nEn', ' |\n'));
+  await page.keyboard.press('ControlOrMeta+z');
+  await selectPageText(editor, '| Paint | 25 |\n');
+  await page.keyboard.press('ControlOrMeta+x');
+  await expectPageValue(editor, body.replace('| Paint | 25 |\n', ''));
+});
+
+test('clearing bare edge cells keeps both columns', async ({ page }) => {
+  const body = 'a | b\n--- | ---\n1 | 2';
+  const { editor } = await openEditor(page, body);
+  await selectPageText(editor, '1 | 2');
+  await page.keyboard.press('Backspace');
+  await expectPageValue(editor, body.replace('1 | 2', '|  |  |'));
+  await expect(editor.locator('.cm-table-cell')).toHaveCount(4);
+  await page.keyboard.type('X');
+  await expectPageValue(editor, body.replace('1 | 2', '| X |  |'));
+});
+
+test('typing on hidden outer edges and across the divider preserves every row', async ({ page }) => {
+  const { editor } = await openEditor(page, short);
+  await placePageCursor(editor, 0);
+  await page.keyboard.type('|');
+  await expectPageValue(editor, short.replace('a', '\\|a'));
+  await placePageCursor(editor);
+  await page.keyboard.type('!');
+  const body = short.replace('a', '\\|a').replace('2', '2!');
+  await expectPageValue(editor, body);
+  await selectPageText(editor, 'b |\n| --- | --- |\n| 1');
+  await page.keyboard.type('N');
+  await expectPageValue(editor, body.replace('b', 'N').replace('1', ''));
+});
+
+test('cell edges, extended selections and undo', async ({ page }) => {
+  const { editor } = await openEditor(page, short);
+  await put(editor, short, '2');
+  await page.keyboard.press('Home');
+  await page.keyboard.type('X');
+  await page.keyboard.press('End');
+  await page.keyboard.type('Y');
+  await expectPageValue(editor, short.replace('2', 'X2Y'));
+  await page.keyboard.press('ControlOrMeta+z');
+  await expectPageValue(editor, short.replace('2', 'X2'));
+  await page.keyboard.press('Control+ArrowRight');
+  await page.keyboard.type('|');
+  await expectPageValue(editor, short.replace('2', 'X2\\|'));
+  await put(editor, short, '1');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.type('!');
+  await expectPageValue(editor, short.replace('1 | 2', '1! | X2\\|'));
+});
+
+test('a moved table keeps its controls after a live insertion', async ({ page }) => {
+  const body = 'Notes\n\n' + short;
+  const mock = new LiveMock(title + body);
+  const { editor } = await openEditor(page, body, mock);
+  await put(editor, body, '2');
+  const add = editor.getByRole('button', { name: 'Add row' });
+  await expect(add).toBeVisible();
+  mock.remote(insertStep(mock.text.length, at(mock.text, 'Notes'), 'More\n'));
+  await expectPageValue(editor, 'More\n' + body);
+  await add.click();
+  await expectPageValue(editor, 'More\n' + body + '\n|  |  |');
+});
+
+test('a distant table appears without a click', async ({ page }) => {
+  const body = '**Some** notes for the house.\n\n'.repeat(3500) + short;
+  const { editor } = await openEditor(page, body);
+  await editor.evaluate(node => node.scrollIntoView({ block: 'end' }));
+  await expect(editor.locator('.cm-table-cell')).toHaveCount(4);
+  await expectPageValue(editor, body);
+});
+
+test('Down opens a line after the final table', async ({ page }) => {
+  const { editor } = await openEditor(page, short);
+  await put(editor, short, '1');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('Next');
+  await expectPageValue(editor, short + '\nNext');
+});
+
+for (const mark of [' /', '[[']) {
+  test('Escape closes the cell menu first: ' + mark, async ({ page }) => {
+    const { editor } = await openEditor(page, short);
+    await put(editor, short, '1');
+    await page.keyboard.type(mark);
+    const menu = page.getByRole('listbox');
+    await expect(menu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(editor).toBeFocused();
+    await expectPageValue(editor, short.replace('1', '1' + mark));
+  });
+}
+
+test('literal backslashes before a typed pipe stay visible', async ({ page }) => {
+  const { editor } = await openEditor(page, short);
+  await put(editor, short, '1');
+  await page.keyboard.type('\\|\\\\|');
+  await expectPageValue(editor, short.replace('1', '1\\\\|\\\\\\|'));
+  await expect(editor.locator('.cm-table-active')).toHaveText('1\\|\\\\|');
+  await expect(editor.locator('.cm-table-cell')).toHaveCount(4);
+});
+
+test('read-only tables show cells without controls', async ({ page }) => {
+  const mock = new LiveMock(title + short);
+  mock.canEdit = false;
+  const { editor } = await openEditor(page, short, mock);
+  await expect(editor.locator('.cm-table-cell')).toHaveCount(4);
+  await expect(editor.locator('.cm-table-tools')).toHaveCount(0);
+  await expectPageValue(editor, short);
+});
+
+test('cell focus and destructive hover use theme colours without moving the grid', async ({ page }) => {
+  const { editor } = await openEditor(page, short);
+  const cell = editor.locator('.cm-table-cell').last();
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    const before = await cell.boundingBox();
+    await put(editor, short, '2');
+    await expect(cell).toHaveCSS('outline-color', colorScheme === 'light' ? 'rgb(75, 82, 196)' : 'rgb(154, 160, 255)');
+    await expect(cell).toHaveCSS('outline-offset', '-2px');
+    const trash = editor.getByRole('button', { name: 'Delete table' });
+    await trash.hover();
+    await expect(trash).toHaveCSS('margin-left', '8px');
+    await expect(trash).toHaveCSS('color', colorScheme === 'light' ? 'rgb(179, 56, 64)' : 'rgb(250, 132, 132)');
+    expect(await cell.boundingBox()).toEqual(before);
+    await page.keyboard.press('Escape');
+  }
+  await expectPageValue(editor, short);
 });
