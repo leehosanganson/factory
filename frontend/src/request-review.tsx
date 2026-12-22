@@ -682,7 +682,7 @@ function OwnerApprove({ approve, job }: { approve: () => Promise<ApproveOutcome>
     <section className="decision-block" aria-label="Outcome and next action">
       {button && <div className="decision-actions">{button}</div>}
       {error}
-      {button && job.can_accept && <p className="outcome-sentence">{acceptanceNote(job)}</p>}
+      {button && job.can_accept && <p className="outcome-sentence approve-note">{acceptanceNote(job)}</p>}
     </section>
   );
 }
@@ -985,7 +985,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       </div>
       {(approvable || job?.folder_result?.approval_error) && approval.error}
       {job?.status === 'succeeded' && !isNotebookJob(job) && <FolderAction key={'folder-' + job.id} job={job} review={review} />}
-      {outcome && <p className="outcome-sentence" data-message="note">{outcome}</p>}
+      {outcome && <p className={`outcome-sentence${approvable && job?.can_accept ? ' approve-note' : ''}`} data-message="note">{outcome}</p>}
       {stoppedHere && <p className="check-next">{stoppedNextStep(open, canStartAgain)}</p>}
       {threadStopping && <p className="muted">You can send new instructions once the request has stopped.</p>}
     </section>

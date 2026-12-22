@@ -221,7 +221,14 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 
 	completed, err := store.CompleteLatestThreadAs(threadID, caller.ID, caller.Role == "operator", job.ID)
 	if err != nil {
-		h.writeManagerError(w, err)
+		// A newer run or owner arrived while GitHub merged. The merge cannot be undone, so say it happened.
+		log.Printf("approve: merged pull request #%d of Thread %s but could not complete it: %v", number, threadID, err)
+		if !result.AlreadyMerged {
+			if err := h.recordMerge(r.Context(), store, threadID, caller.ID, number, result); err != nil {
+				log.Printf("approve: could not record the merge of pull request #%d of Thread %s: %v", number, threadID, err)
+			}
+		}
+		writeError(w, http.StatusConflict, "merged_not_done", fmt.Sprintf("Pull request #%d was merged, but the request changed at the same moment and stays open. Refresh it.", number))
 		return
 	}
 	// Record the merge once: when this call merged the pull request, or when it
@@ -265,7 +272,8 @@ func reservedCommentKey(key string) bool {
 // Older merge-pr-N keys also recorded merges already made on GitHub.
 func approvalKey(number int) string { return fmt.Sprintf("merge-pr-approved-%d", number) }
 
-// recordMerge adds the Thread entry naming the merged pull request and its method.
+// recordMerge adds the Thread entry naming the merged pull request and its method. It never
+// instructs an agent, also when the Thread is still open.
 func (h *Handler) recordMerge(ctx context.Context, store restjobs.EntryStore, threadID, actorID string, number int, result restprovider.MergeResult) error {
 	body := fmt.Sprintf("Merged pull request #%d.", number)
 	if result.Method != "" {
@@ -275,7 +283,7 @@ func (h *Handler) recordMerge(ctx context.Context, store restjobs.EntryStore, th
 	if result.AlreadyMerged {
 		key = fmt.Sprintf("merge-pr-%d", number)
 	}
-	_, err := store.AddComment(ctx, restjobs.Comment{ThreadID: threadID, Author: actorID, Key: key, Body: body})
+	_, err := store.AddComment(ctx, restjobs.Comment{ThreadID: threadID, Author: actorID, Key: key, Body: body, RecordOnly: true})
 	return err
 }
 

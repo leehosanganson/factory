@@ -103,6 +103,9 @@ func testAcceptResult(t *testing.T, store approvalStore) {
 			if strings.Contains(detail.Body.String(), `"can_accept":true`) != (want == 200 || want == 404 || scenario == "stale") {
 				t.Fatal(detail.Body.String())
 			}
+			if reader := teammateGet(t, h, path, restserver.Principal{ID: "eve", Role: "submitter"}); strings.Contains(reader.Body.String(), "can_accept") {
+				t.Fatalf("reader: %s", reader.Body)
+			}
 			match := jobID
 			switch scenario {
 			case "stale":

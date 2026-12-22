@@ -318,6 +318,24 @@ func TestMergeThreadRefusesNewRunDuringReview(t *testing.T) {
 	}
 }
 
+func TestMergeThreadRecordsAMergeItCannotComplete(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.handler.manager = beforeAcceptance{f.manager, func() {
+		if _, _, _, err := f.manager.AdmitThreadJobAs(f.threadID, "newer", "alice", restjobs.Request{Repository: "widget", Task: "Revise the title"}); err != nil {
+			t.Error(err)
+		}
+	}}
+	wantMergeError(t, f.merge(t, alice, false), http.StatusConflict, "merged_not_done")
+	snapshot, err := f.manager.GetThread(f.threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The record must not start or instruct a run, so only the newer run was added.
+	if snapshot.Thread.CompletedAt != nil || len(snapshot.Jobs) != 2 || f.github.puts.Load() != 1 || len(f.mergeEntries(t)) != 1 {
+		t.Fatalf("thread=%+v jobs=%d puts=%d entries=%+v", snapshot.Thread, len(snapshot.Jobs), f.github.puts.Load(), f.mergeEntries(t))
+	}
+}
+
 func TestMergeThreadUnknownReview(t *testing.T) {
 	f := newGitHubMergeFixture(t)
 	f.server.Close()
