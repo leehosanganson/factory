@@ -204,12 +204,33 @@ func (l *livePages) newSession(notebook, pagePath, text string) (*livepage.Sessi
 	if err != nil {
 		return nil, liveError(livepage.CodeNotebookUnavailable, "Live pages cannot be read right now; try again.")
 	}
+	comments, err := l.keptComments(notebook, pagePath)
+	if err != nil {
+		return nil, liveError(livepage.CodeNotebookUnavailable, "The page's comments cannot be read right now; try again.")
+	}
+	opts.Comments = comments
 	if found {
 		if session, err := restoreLiveSession(opts, kept); err == nil {
 			return session, nil
 		}
 	}
 	return livepage.NewSession(opts), nil
+}
+
+func (l *livePages) keptComments(notebook, pagePath string) ([]livepage.KeptComment, error) {
+	rows, err := l.store.ListLivePageComments(notebook, pagePath)
+	if err != nil {
+		return nil, err
+	}
+	comments := make([]livepage.KeptComment, 0, len(rows))
+	for _, row := range rows {
+		var comment livepage.KeptComment
+		if err := json.Unmarshal(row, &comment); err != nil {
+			return nil, err
+		}
+		comments = append(comments, comment)
+	}
+	return comments, nil
 }
 
 func restoreLiveSession(opts livepage.Options, kept restjobs.LivePage) (*livepage.Session, error) {
@@ -248,6 +269,18 @@ func (j liveJournal) SaveState(state livepage.Kept) error {
 		return err
 	}
 	return j.store.SaveLivePageState(j.notebook, j.page, state.Rev, data)
+}
+
+func (j liveJournal) SaveComment(comment livepage.KeptComment) error {
+	data, err := json.Marshal(comment)
+	if err != nil {
+		return err
+	}
+	return j.store.SaveLivePageComment(j.notebook, j.page, comment.Comment.ID, data)
+}
+
+func (j liveJournal) DeleteComment(id string) error {
+	return j.store.DeleteLivePageComment(j.notebook, j.page, id)
 }
 
 func newLiveEpoch() string {
@@ -365,6 +398,10 @@ func (h *Handler) serveLive(w http.ResponseWriter, r *http.Request, route notebo
 		h.postLiveStep(w, r, live, principal)
 	case "presence":
 		h.postLivePresence(w, r, live, principal)
+	case "comment", "reply", "resolve", "reopen":
+		h.postLiveComment(w, r, live, route, principal)
+	case "delete-message":
+		h.deleteLiveCommentMessage(w, live, route, principal)
 	default:
 		h.postLiveDecision(w, r, live, route, principal)
 	}
@@ -472,6 +509,81 @@ func (h *Handler) postLiveDecision(w http.ResponseWriter, r *http.Request, live 
 	answer := liveAnswer{request: request, status: http.StatusOK, body: append(data, '\n')}
 	live.remember(answerKey, answer, now)
 	writeLiveAnswer(w, answer)
+}
+
+// postLiveComment answers a new page comment, a reply, a resolve and a reopen. A retry with the same
+// Idempotency-Key and body changes nothing and gets the comment as it is now. The session remembers the
+// keys and keeps them with the comment, so a retry after an API restart is known too.
+func (h *Handler) postLiveComment(w http.ResponseWriter, r *http.Request, live *liveSession, route notebookRoute, principal string) {
+	key, ok := liveIdempotencyKeyOf(w, r)
+	if !ok {
+		return
+	}
+	var create livepage.CommentRequest
+	var reply livepage.CommentReplyRequest
+	var target any = &struct{}{}
+	status := http.StatusOK
+	switch route.live {
+	case "comment":
+		target, status = &create, http.StatusCreated
+	case "reply":
+		target, status = &reply, http.StatusCreated
+	}
+	// Resolve and reopen carry nothing, so no body is as good as an empty object.
+	var body []byte
+	if status == http.StatusCreated || r.ContentLength != 0 {
+		if body, ok = decodeLiveJSON(w, r, target, maxLiveBodyBytes, false); !ok {
+			return
+		}
+	}
+	clientID, err := h.commentClient(live, principal)
+	if err != nil {
+		writeLiveError(w, err)
+		return
+	}
+	write := livepage.CommentWrite{Key: textHash(principal + "\x00" + key), Request: textHash(r.URL.Path + "\n" + string(body))}
+	var comment livepage.PageComment
+	switch route.live {
+	case "comment":
+		comment, err = live.session.CreateComment(clientID, create, write)
+	case "reply":
+		comment, err = live.session.ReplyComment(clientID, route.comment, reply.Body, write)
+	default:
+		comment, err = live.session.ResolveComment(clientID, route.comment, route.live == "resolve", write)
+	}
+	if err != nil {
+		writeLiveError(w, err)
+		return
+	}
+	writeJSON(w, status, comment)
+}
+
+func (h *Handler) deleteLiveCommentMessage(w http.ResponseWriter, live *liveSession, route notebookRoute, principal string) {
+	clientID, err := h.commentClient(live, principal)
+	if err == nil {
+		err = live.session.DeleteCommentMessage(clientID, route.comment, route.message)
+	}
+	if err != nil {
+		writeLiveError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// commentClient is the caller's client on the page, for a comment write. Whether the caller may edit is
+// asked again, since it may have changed since the page was opened.
+func (h *Handler) commentClient(live *liveSession, principal string) (string, error) {
+	if !h.live.canEdit(principal) {
+		return "", liveError(livepage.CodeReadOnly, "You may read this page but not edit it.")
+	}
+	if live == nil {
+		return "", liveError(livepage.CodeNotFound, "The page is not open.")
+	}
+	clientID, ok := live.callerClient(principal)
+	if !ok {
+		return "", liveError(livepage.CodeNotFound, "Open the page first.")
+	}
+	return clientID, nil
 }
 
 func (h *Handler) decideLive(live *liveSession, route notebookRoute, epoch string, batch livepage.SuggestionBatchRequest, principal string) (livepage.SuggestionDecisionResponse, error) {
@@ -746,7 +858,8 @@ func (h *Handler) liveStreamEnded(live *liveSession, clientID string) {
 
 // dropLiveIfIdle forgets a session with no participants, nothing unsaved and no undecided
 // suggestions. Its kept state is deleted too unless an agent is still working on the page, whose
-// result then finds the revision it started from. One that still holds unsaved text is saved and
+// result then finds the revision it started from, or the page has comments, whose passages are then
+// mapped through any change made to the file meanwhile. One that still holds unsaved text is saved and
 // checked again later.
 func (h *Handler) dropLiveIfIdle(live *liveSession) {
 	key := liveKey(live.notebook, live.page)
@@ -759,7 +872,7 @@ func (h *Handler) dropLiveIfIdle(live *liveSession) {
 	}
 	if state := live.session.State(); state.Rev == state.SavedRev {
 		delete(h.live.sessions, key)
-		if h.live.store != nil && !working {
+		if h.live.store != nil && !working && !live.session.HasComments() {
 			// Best effort: a state left behind is restored the next time the page is opened.
 			_ = h.live.store.DeleteLivePage(live.notebook, live.page)
 		}
@@ -830,6 +943,8 @@ var liveErrorStatus = map[string]int{
 	livepage.CodeTargetChanged:       http.StatusConflict,
 	livepage.CodeDelegationFinished:  http.StatusConflict,
 	livepage.CodeNotSupported:        http.StatusNotImplemented,
+	livepage.CodeForbidden:           http.StatusForbidden,
+	livepage.CodeCommentLimit:        http.StatusConflict,
 	livepage.CodeStepTooLarge:        http.StatusRequestEntityTooLarge,
 	livepage.CodePageTooLarge:        http.StatusRequestEntityTooLarge,
 	livepage.CodeRateLimited:         http.StatusTooManyRequests,

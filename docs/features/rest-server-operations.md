@@ -171,7 +171,7 @@ Cancellation is cooperative, not process shutdown, forced termination, rollback,
 
 After restart, SQLite and PostgreSQL resume queued jobs because they were not claimed. A job found `running` without a live worker lease is marked as needing operator handling and is never automatically replayed: its workflow or provider operation may have partially completed. A PostgreSQL instance sharing a database does not classify jobs with active leases held by another instance as interrupted. Terminal records remain inspectable. Use authenticated `GET /v1/jobs/{id}` and `GET /v1/jobs/{id}/history` before deciding what to do; these actions do not accept caller-supplied evidence or PR identity.
 
-SQLite and PostgreSQL also keep notebook live pages across a restart: each page's text, revision, step log (up to 1,000 steps) and suggestions, and the agents' delegations on them. A page's session is restored when it is next opened, not at startup; delegations still queued or working are followed again at startup, and one whose job no longer exists ends as failed. A store that cannot be read at startup fails the start. See [Notebooks](notebooks.md). The memory store does not keep them.
+SQLite and PostgreSQL also keep notebook live pages across a restart: each page's text, revision, step log (up to 1,000 steps), suggestions and comments, and the agents' delegations on them. A page's session is restored when it is next opened, not at startup; delegations still queued or working are followed again at startup, and one whose job no longer exists ends as failed. A store that cannot be read at startup fails the start. See [Notebooks](notebooks.md). The memory store does not keep them.
 
 The request's owner sees the interrupted attempt as one that did not finish because Factory lost track of it, and can send it again with **Start again** or a follow-up. That adds a new queued job to the same request; the interrupted job is not claimed again, does not count against worker slots, and stays `running` until an operator records a disposition or reconciles it. The request's status then follows its latest job, so the board card no longer says it needs attention while the new job is queued or running or after it ends; an interrupted job makes the request need attention only while it is the latest job. The interrupted job still counts in the operator's `recovery_needed` total until it is resolved, and resolving it does not change the request's status or send a second finished notification.
 
@@ -231,6 +231,8 @@ Configure worker count, queue capacity, retained records, request/task sizes, hi
 The service runs its configured local workflow with the server account's authority. A process, worktree, Nix shell, or container is not a security sandbox. Keep API-key holders and configured repositories trusted; protect provider credentials and state files; use loopback by default. Before non-loopback exposure, put the service behind operator-managed network controls and TLS/authentication appropriate to the environment.
 
 ## Backup and restore
+
+For the Docker Compose stack you start with `make up`, see [Back up and restore](compose-backup-restore.md). The commands in this section are for a server that uses SQLite.
 
 ### SQLite-only online backup
 
@@ -404,4 +406,4 @@ For durable deployments, also verify status/history after a clean restart and pe
 
 This guide describes behavior available after the REST SQLite/PostgreSQL, separate worker, and provider changes. PostgreSQL supports a workers-disabled control plane and independently launched worker processes, but there is no fleet coordinator. Automatic recovery/replay of interrupted running work, and merge/release/deploy behavior, are not provided.
 
-The online backup and portable bundle commands described below are SQLite-only and reject PostgreSQL configs. PostgreSQL operators must use PostgreSQL-native backup and restore tooling and should validate restores in a disposable environment. For setup, including the PostgreSQL DSN field, see [REST server configuration](rest-server-config.md).
+The online backup and portable bundle commands described below are SQLite-only and reject PostgreSQL configs. For the Docker Compose stack, which uses PostgreSQL, use `make backup` and `make restore` instead; see [Back up and restore](compose-backup-restore.md). Other PostgreSQL operators must use PostgreSQL-native backup and restore tooling and should validate restores in a disposable environment. For setup, including the PostgreSQL DSN field, see [REST server configuration](rest-server-config.md).

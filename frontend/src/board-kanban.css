@@ -46,7 +46,7 @@
 .ticket-lane[data-drop="assign"] { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--radius); }
 
 /* The card menu, the priority menu and the label picker share one popover, or a bottom sheet on a phone. */
-.card-popover { position: fixed; inset: auto; margin: 0; padding: 0; width: max-content; min-width: 200px; max-width: min(300px, 92vw); max-height: min(400px, 70vh); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+.card-popover { position: fixed; inset: auto; margin: 0; padding: 0; width: max-content; min-width: 200px; max-width: min(300px, 92vw); max-height: min(400px, 70vh); overflow-y: auto; }
 .assignee-menu > hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--line); }
 /* The label field looks like the command menu's search: its row draws the edge, and the caret marks the focus. */
 .workbench .label-picker .command-search input, .label-picker .command-search input { flex: 1; min-width: 0; margin: 0; padding: 10px 0; border: 0; background: transparent; box-shadow: none; outline: none; }

@@ -18,9 +18,14 @@ type memJournal struct {
 	saves     int
 	failSteps bool
 	failState bool
+	// comments holds each kept comment as JSON.
+	comments     map[string][]byte
+	failComments bool
 }
 
-func newMemJournal() *memJournal { return &memJournal{steps: map[int][]byte{}} }
+func newMemJournal() *memJournal {
+	return &memJournal{steps: map[int][]byte{}, comments: map[string][]byte{}}
+}
 
 func (j *memJournal) AppendStep(step Step) error {
 	j.mu.Lock()
@@ -56,6 +61,43 @@ func (j *memJournal) SaveState(state Kept) error {
 	return nil
 }
 
+func (j *memJournal) SaveComment(comment KeptComment) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.failComments {
+		return errors.New("store down")
+	}
+	data, err := json.Marshal(comment)
+	j.comments[comment.Comment.ID] = data
+	return err
+}
+
+func (j *memJournal) DeleteComment(id string) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.failComments {
+		return errors.New("store down")
+	}
+	delete(j.comments, id)
+	return nil
+}
+
+// keptComments decodes the comments the journal holds.
+func (j *memJournal) keptComments(t *testing.T) []KeptComment {
+	t.Helper()
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	var out []KeptComment
+	for _, data := range j.comments {
+		var comment KeptComment
+		if err := json.Unmarshal(data, &comment); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, comment)
+	}
+	return out
+}
+
 // restore starts a new session from what the journal holds, as a restarted API process does.
 func (j *memJournal) restore(t *testing.T) *Session {
 	t.Helper()
@@ -73,7 +115,7 @@ func (j *memJournal) restore(t *testing.T) *Session {
 		steps = append(steps, step)
 	}
 	j.mu.Unlock()
-	session, err := Restore(Options{Clock: newManualClock(), Journal: j, NewID: counterID("r")}, state, steps)
+	session, err := Restore(Options{Clock: newManualClock(), Journal: j, NewID: counterID("r"), Comments: j.keptComments(t)}, state, steps)
 	if err != nil {
 		t.Fatal(err)
 	}
