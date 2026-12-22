@@ -540,8 +540,13 @@ func encode(j map[string]any) []byte {
 // the unpacked files are in staging exactly until they are the data in place.
 func TestWhatIsLeftTellsHowFarARestoreGot(t *testing.T) {
 	file, _, _ := backUp(t)
-	for step, want := range map[string]struct{ staged, live bool }{
-		"settings aside": {true, false}, "data aside": {true, false}, "data in": {false, false}, "database in": {false, true}, "certificates in": {false, true},
+	for step, want := range map[string]struct {
+		staged, live bool
+		undo         string
+	}{
+		"settings aside": {staged: true}, "data aside": {staged: true}, "data in": {}, "database in": {live: true}, "certificates in": {live: true},
+		// Killed again while it is undone, before the settings are back.
+		"data in, data back": {staged: true, undo: "data back"},
 	} {
 		for name, lost := range map[string]string{"all": "", "no data folder": ".local/factory-runtime"} {
 			t.Run(step+" "+name, func(t *testing.T) {
@@ -551,11 +556,19 @@ func TestWhatIsLeftTellsHowFarARestoreGot(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if !(killedRestore{Dir: x.dir, State: x.state, File: file, Replace: true, KillStep: step}).run(t) {
+				first, _, _ := strings.Cut(step, ", ")
+				if !(killedRestore{Dir: x.dir, State: x.state, File: file, Replace: true, KillStep: first}).run(t) {
 					t.Fatal("the restore was not killed")
+				}
+				if want.undo != "" && !(killedRestore{Dir: x.dir, State: x.state, Recover: true, KillStep: want.undo}).run(t) {
+					t.Fatal("the recovery was not killed")
 				}
 				if err := x.docker.load(x.state); err != nil {
 					t.Fatal(err)
+				}
+				page, _ := os.ReadFile(filepath.Join(x.dir, ".local/factory-runtime/projects/notes/page.md"))
+				if restored := string(page) == "page"; restored == want.staged {
+					t.Fatalf("restored files in place: %v", restored)
 				}
 				if _, err := os.Stat(filepath.Join(x.dir, envFile)); !errors.Is(err, os.ErrNotExist) {
 					t.Fatalf(".env: %v", err)
