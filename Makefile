@@ -160,6 +160,26 @@ down:
 logs:
 	$(COMPOSE)$(SANDBOX_FILES) logs --follow
 
+# Back up the Compose stack to one private file, and restore it. They run the
+# Factory CLI on the host; without Go installed, Docker builds it.
+DESTINATION ?=
+BACKUP ?=
+REPLACE ?=
+RECOVER ?=
+.PHONY: backup restore host-cli
+host-cli:
+	@if command -v go >/dev/null; then $(MAKE) --no-print-directory build; else \
+	  case "$$(uname -m)" in arm64|aarch64) arch=arm64 ;; *) arch=amd64 ;; esac; \
+	  docker build --quiet --target cli --platform "$$(uname -s | tr '[:upper:]' '[:lower:]')/$$arch" --output type=local,dest=bin . >/dev/null; fi
+
+backup: host-cli
+	@./bin/factory compose backup $(if $(DESTINATION),--destination "$(patsubst ~%,$(HOME)%,$(DESTINATION))")
+
+restore:
+	@[ -n "$(BACKUP)$(filter 1,$(RECOVER))" ] || { echo 'Name the backup file: make restore BACKUP=~/factory-backups/<file>.tar.gz' >&2; exit 2; }
+	@$(MAKE) --no-print-directory host-cli
+	@./bin/factory compose restore $(if $(filter 1,$(RECOVER)),--recover,$(if $(filter 1,$(REPLACE)),--replace) "$(patsubst ~%,$(HOME)%,$(BACKUP))")
+
 container-build:
 	version=$$(git describe --tags --always --dirty 2>/dev/null || echo dev); \
 	docker compose -f docker-compose.yaml build --build-arg VERSION=$$version controller worker ui
@@ -377,7 +397,7 @@ test-postgres: test-postgres-up
 	  test -n "$$port" || { echo 'could not resolve published PostgreSQL test port' >&2; exit 1; }; \
 	  FACTORY_TEST_POSTGRES_URL="postgres://factory:factory@127.0.0.1:$$port/factory_test?sslmode=disable" $(MAKE) --no-print-directory test-postgres-run
 
-POSTGRES_TEST_PACKAGES ?= ./internal/api ./internal/jobs ./internal/server/runtime ./internal/issue/poller
+POSTGRES_TEST_PACKAGES ?= ./internal/api ./internal/jobs ./internal/server/runtime ./internal/issue/poller ./internal/web
 # Every test with Postgres in its name; FACTORY_REQUIRE_POSTGRES_TEST makes
 # them fail rather than skip when the database is missing.
 # -p 1 runs the packages one at a time: they share one database, and the
@@ -403,6 +423,8 @@ help:
 		watch 'Run the stack with rebuild-on-change (after make up)' \
 		down 'Stop the stack and keep its data' \
 		logs 'Follow service logs' \
+		backup 'Save the whole stack in one private file in ~/factory-backups; DESTINATION=folder picks another place' \
+		restore 'Restore a backup: BACKUP=file; REPLACE=1 sets an existing stack aside first; RECOVER=1 undoes or finishes an interrupted restore' \
 		build 'Compile the Factory CLI' \
 		frontend-dev 'Watch UI source and reload at https://127.0.0.1:5173 (requires local TLS files)' \
 		frontend-build 'Compile React dashboard assets into the embedded Go asset directory' \

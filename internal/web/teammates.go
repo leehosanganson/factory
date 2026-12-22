@@ -30,8 +30,12 @@ func isAccountPath(path string) bool {
 // refuse them with 403, and a teammate's password change is the only call a
 // session that must change its password may make.
 func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
-	current, ok := h.getSession(r)
-	if !ok {
+	current, err := h.getSession(r)
+	if errors.Is(err, errSessionsUnavailable) {
+		writeAccountError(w, http.StatusServiceUnavailable, "session_unavailable", "Factory cannot check your sign-in right now. Try again.")
+		return
+	}
+	if err != nil {
 		writeAccountError(w, http.StatusUnauthorized, "unauthorized", "Sign in to continue.")
 		return
 	}
@@ -123,7 +127,7 @@ func (h *Handler) resetTeammate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	teammate, password, err := h.accounts.ResetTeammate(input.Username)
-	h.endSessions(input.Username)
+	h.endSessions(r, input.Username)
 	if err != nil {
 		writeAccountFailure(w, err)
 		return
@@ -139,7 +143,7 @@ func (h *Handler) removeTeammate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	teammate, err := h.accounts.RemoveTeammate(input.Username)
-	h.endSessions(input.Username)
+	h.endSessions(r, input.Username)
 	if err != nil {
 		writeAccountFailure(w, err)
 		return
@@ -165,39 +169,8 @@ func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request, current
 		writeAccountFailure(w, err)
 		return
 	}
-	h.moveSessionToCredential(r, current.username, credential)
+	h.moveSessionToCredential(r, current, credential)
 	writeJSON(w, http.StatusOK, map[string]any{"must_change_password": h.mustChangePassword(current)})
-}
-
-// moveSessionToCredential gives this session the account's new credential after a
-// password change. The account's other sessions keep the old one and end on their next request.
-func (h *Handler) moveSessionToCredential(r *http.Request, username, credential string) {
-	h.updateSession(r, username, func(s *session) { s.credential = credential })
-}
-
-// updateSession changes this request's session, if it still belongs to username.
-func (h *Handler) updateSession(r *http.Request, username string, change func(*session)) {
-	cookie, err := r.Cookie(cookieName)
-	if err != nil {
-		return
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if current, ok := h.sessions[cookie.Value]; ok && current.username == username {
-		change(&current)
-		h.sessions[cookie.Value] = current
-	}
-}
-
-// endSessions ends every live session of the account username.
-func (h *Handler) endSessions(username string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for id, current := range h.sessions {
-		if current.username == username {
-			delete(h.sessions, id)
-		}
-	}
 }
 
 func decodeAccountBody(w http.ResponseWriter, r *http.Request, into any) bool {

@@ -70,9 +70,6 @@ func insertPostgresThreadNotification(ctx context.Context, tx *sql.Tx, threadID 
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET done_cycle=$2 WHERE id=$1`, threadID, cycle); err != nil {
 		return errors.New("advance PostgreSQL Thread Done cycle")
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_thread_notifications WHERE id NOT IN (SELECT id FROM factory_thread_notifications ORDER BY id DESC LIMIT $1)`, maxRecordsLimit); err != nil {
-		return errors.New("bound PostgreSQL Thread notification retention")
-	}
 	return nil
 }
 

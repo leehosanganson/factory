@@ -77,9 +77,6 @@ func insertSQLiteThreadNotification(ctx context.Context, tx *sql.Tx, threadID st
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET done_cycle=? WHERE id=?`, cycle, threadID); err != nil {
 		return errors.New("advance SQLite Thread Done cycle")
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_thread_notifications WHERE id NOT IN (SELECT id FROM factory_thread_notifications ORDER BY id DESC LIMIT ?)`, maxRecordsLimit); err != nil {
-		return errors.New("bound SQLite Thread notification retention")
-	}
 	return nil
 }
 

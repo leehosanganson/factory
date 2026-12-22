@@ -31,7 +31,8 @@ test('a ticket assigned to me is one Inbox line with its title', async ({ page }
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.evaluate(() => { location.hash = '#inbox-title'; });
   const row = page.locator('.notice-row', { hasText: 'Order the new chairs' });
-  await expect(row.getByRole('button')).toHaveText('Assigned to you: Order the new chairs');
+  await expect(row.getByRole('button', { name: 'Assigned to you: Order the new chairs', exact: true })).toHaveText('Order the new chairs');
+  await expect(row.locator('.notice-comments')).toHaveText('Assigned to you');
   await expect(row.locator('.status-chip')).toHaveCount(0);
   await expect(page.locator('.notice-row', { hasText: 'Paint the meeting room' }).locator('.status-chip')).toHaveCount(1);
 });

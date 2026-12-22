@@ -82,40 +82,27 @@ func TestSQLiteScheduleRunNowOperatorMayRunAnySchedule(t *testing.T) {
 	}
 }
 
-func TestSQLiteScheduleRunNowRefusesWhenQueueOrRegistryFull(t *testing.T) {
-	queueFull, err := OpenSQLiteServerStore(filepath.Join(privateSQLiteDir(t), "run-now-queue.db"), Config{QueueCapacity: 1, MaxConcurrentJobs: 1, MaxRecords: 8, MaxEventsPerJob: 8, MaxTaskBytes: 128})
+func TestSQLiteScheduleRunNowRefusesWhenQueueFull(t *testing.T) {
+	store, err := OpenSQLiteServerStore(filepath.Join(privateSQLiteDir(t), "run-now-queue.db"), Config{QueueCapacity: 1, MaxConcurrentJobs: 1, MaxRecords: 8, MaxEventsPerJob: 8, MaxTaskBytes: 128})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer queueFull.CloseStore()
-	registryFull, err := OpenSQLiteServerStore(filepath.Join(privateSQLiteDir(t), "run-now-registry.db"), Config{QueueCapacity: 2, MaxConcurrentJobs: 1, MaxRecords: 2, MaxEventsPerJob: 8, MaxTaskBytes: 128})
+	defer store.CloseStore()
+	schedule, _, err := store.CreateSchedule("alice", "run-now-queue", ScheduleInput{Cron: "0 9 * * *", Repository: "widget", Task: "scheduled work"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer registryFull.CloseStore()
-	for _, tc := range []struct {
-		name  string
-		store *SQLiteStore
-		want  error
-	}{{"queue", queueFull, ErrQueueFull}, {"registry", registryFull, ErrRegistryFull}} {
-		t.Run(tc.name, func(t *testing.T) {
-			schedule, _, err := tc.store.CreateSchedule("alice", "run-now-"+tc.name, ScheduleInput{Cron: "0 9 * * *", Repository: "widget", Task: "scheduled work"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			for index := range 2 {
-				if _, _, err := tc.store.Admit("filler-"+tc.name+"-"+string(rune('a'+index)), Request{Repository: "widget", Task: "filler"}); err != nil && !errors.Is(err, tc.want) {
-					t.Fatalf("filler admission %d: %v", index, err)
-				}
-			}
-			if _, err := tc.store.RunScheduleNow(schedule.ID, "alice", false); !errors.Is(err, tc.want) {
-				t.Fatalf("run error=%v, want %v", err, tc.want)
-			}
-			page, err := tc.store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
-			if err != nil || len(page.Runs) != 0 {
-				t.Fatalf("runs=(%+v,%v), want no admitted run", page, err)
-			}
-		})
+	for _, key := range []string{"filler-a", "filler-b"} {
+		if _, _, err := store.Admit(key, Request{Repository: "widget", Task: "filler"}); err != nil && !errors.Is(err, ErrQueueFull) {
+			t.Fatalf("%s admission: %v", key, err)
+		}
+	}
+	if _, err := store.RunScheduleNow(schedule.ID, "alice", false); !errors.Is(err, ErrQueueFull) {
+		t.Fatalf("run error=%v, want ErrQueueFull", err)
+	}
+	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	if err != nil || len(page.Runs) != 0 {
+		t.Fatalf("runs=(%+v,%v), want no admitted run", page, err)
 	}
 }
 

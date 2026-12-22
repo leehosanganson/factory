@@ -78,6 +78,9 @@ func Init(options Options) (Report, error) {
 	if options.EnvFile == "" {
 		return Report{}, errors.New("env file is required")
 	}
+	if err := CheckNoRestore(options.EnvFile); err != nil {
+		return Report{}, err
+	}
 	if options.Harness == "" {
 		options.Harness = "claude"
 	}
@@ -656,4 +659,9 @@ func sameHarnessProfiles(profiles map[string]struct {
 		}
 	}
 	return true
+}
+
+// ReadEnv reads a Compose env file. A missing file yields an empty map.
+func ReadEnv(path string) (map[string]string, error) {
+	return readEnvFile(path)
 }

@@ -48,5 +48,5 @@ func notifyAssignedTx(ctx context.Context, tx *sql.Tx, threadID, actorID, owner 
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_notifications(thread_id,owner,status,count,first_id,created_at) VALUES($1,$2,'comment',1,$3,$4)`, threadID, owner, assignedMarker, created); err != nil {
 		return err
 	}
-	return boundNotificationsTx(ctx, tx)
+	return nil
 }

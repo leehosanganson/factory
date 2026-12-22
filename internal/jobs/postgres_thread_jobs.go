@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"strings"
 	"time"
 )
 
@@ -76,32 +74,7 @@ func (s *PostgresStore) listThreads(ctx context.Context, filter threadFilter, be
 			return ThreadPage{}, errors.New("read PostgreSQL Thread listing snapshot")
 		}
 	}
-	// Rows are ordered by board position. The admission position, which a Thread created without a run keeps
-	// itself and any other Thread takes from its first Job, only decides what the snapshot includes.
-	query := `SELECT t.id,t.position FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=$1`
-	args := []any{snapshotSequence}
-	if before != 0 {
-		args = append(args, before)
-		query += ` AND t.position<$` + fmt.Sprint(len(args))
-	}
-	if filter.holder != "" {
-		args = append(args, filter.holder)
-		query += ` AND ` + holdsThreadSQL("t", "$"+fmt.Sprint(len(args)))
-	}
-	if filter.projects != nil {
-		if len(filter.projects) == 0 {
-			query += ` AND FALSE`
-		} else {
-			marks := make([]string, 0, len(filter.projects))
-			for alias := range filter.projects {
-				args = append(args, alias)
-				marks = append(marks, "$"+fmt.Sprint(len(args)))
-			}
-			query += ` AND COALESCE((j.request_json::jsonb)->>'repository',NULLIF(t.repository,'')) IN (` + strings.Join(marks, ",") + `)`
-		}
-	}
-	args = append(args, limit+1)
-	query += ` ORDER BY t.position DESC LIMIT $` + fmt.Sprint(len(args))
+	query, args := threadListQuery(`(j.request_json::jsonb)->>'repository'`, filter, before, snapshotSequence, limit)
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return ThreadPage{}, errors.New("read PostgreSQL Thread listing")

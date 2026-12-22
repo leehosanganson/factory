@@ -595,12 +595,17 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		mux.Handle("/healthz", apiHandler)
 		mux.Handle("/readyz", apiHandler)
 		mux.Handle("/v1/", apiHandler)
+		var ui *restweb.Handler
 		if config.WebUI.SetupDirectory != "" {
 			mux.Handle("/ui/setup", restweb.NewSetup(config.WebUI.SetupDirectory, config.WebUI.OperatorID, localFront))
-			mux.Handle("/", restweb.NewWithSetup(apiHandler, config.WebUI.OperatorID, accounts, localFront, signInProviders...))
+			ui = restweb.NewWithSetup(apiHandler, config.WebUI.OperatorID, accounts, localFront, signInProviders...)
 		} else {
-			mux.Handle("/", restweb.New(apiHandler, config.WebUI.OperatorID, passwords))
+			ui = restweb.New(apiHandler, config.WebUI.OperatorID, passwords)
 		}
+		if sessions, ok := store.(restjobs.DashboardSessionStore); ok {
+			ui.KeepSessions(sessions)
+		}
+		mux.Handle("/", ui)
 		if config.WebUI.LocalReadOnlyPreview {
 			threadStore, _ := store.(restjobs.ThreadStore)
 			mux.Handle("/ui/preview", restweb.NewLocalPreview(manager, threadStore))

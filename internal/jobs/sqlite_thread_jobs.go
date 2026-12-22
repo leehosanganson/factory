@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -76,32 +75,7 @@ func (s *SQLiteStore) listThreads(ctx context.Context, filter threadFilter, befo
 			return ThreadPage{}, errors.New("read SQLite Thread listing snapshot")
 		}
 	}
-	// Rows are ordered by board position. The admission position, which a Thread created without a run keeps
-	// itself and any other Thread takes from its first Job, only decides what the snapshot includes.
-	query := `SELECT t.id,t.position FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=?`
-	args := []any{snapshotSequence}
-	if before != 0 {
-		query += ` AND t.position<?`
-		args = append(args, before)
-	}
-	if filter.holder != "" {
-		query += ` AND ` + holdsThreadSQL("t", "?")
-		args = append(args, filter.holder)
-	}
-	if filter.projects != nil {
-		if len(filter.projects) == 0 {
-			query += ` AND 0`
-		} else {
-			marks := make([]string, 0, len(filter.projects))
-			for alias := range filter.projects {
-				marks = append(marks, "?")
-				args = append(args, alias)
-			}
-			query += ` AND COALESCE(json_extract(j.request_json,'$.repository'),NULLIF(t.repository,'')) IN (` + strings.Join(marks, ",") + `)`
-		}
-	}
-	query += ` ORDER BY t.position DESC LIMIT ?`
-	args = append(args, limit+1)
+	query, args := threadListQuery(`json_extract(j.request_json,'$.repository')`, filter, before, snapshotSequence, limit)
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return ThreadPage{}, errors.New("read SQLite Thread listing")
