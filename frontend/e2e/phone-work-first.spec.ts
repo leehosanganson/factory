@@ -10,10 +10,10 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 // Requests are mocked so the board is full enough to push things down. Sign-in uses the real fixture server.
 const created = '2026-12-10T09:00:00Z';
 const question = 'Keep the old grammar for old posts, or convert them all?';
-type Row = { id: string; title: string; status: string; created_at: string; updated_at: string; mine: boolean; run_mine?: boolean; project: string; due_date?: string; owner?: string; owner_name?: string; owner_mine?: boolean };
+type Row = { id: string; title: string; status: string; created_at: string; updated_at: string; mine: boolean; can_stop?: boolean; project: string; due_date?: string; owner?: string; owner_name?: string; owner_mine?: boolean };
 const rows: Row[] = [
   { id: 'ask-thread', title: 'Switch the blog to the new Markdown grammar', status: 'needs_answer', created_at: created, updated_at: created, mine: true, project: 'fixture', due_date: '2026-12-16' },
-  { id: 'run-thread', title: 'Update the pricing page', status: 'in_progress', run_mine: true, created_at: created, updated_at: created, mine: true, project: 'fixture' },
+  { id: 'run-thread', title: 'Update the pricing page', status: 'in_progress', can_stop: true, created_at: created, updated_at: created, mine: true, project: 'fixture' },
   { id: 'queued-thread', title: 'Add alt text to the gallery', status: 'in_progress', created_at: created, updated_at: created, mine: true, project: 'fixture' },
   { id: 'done-thread', title: 'Update the pricing table component', status: 'done', created_at: created, updated_at: created, mine: true, project: 'fixture' },
 ];

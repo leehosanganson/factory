@@ -179,11 +179,7 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		comment.RequireHolder = true
 		for _, job := range snapshot.Jobs {
 			if job.ID == comment.SteerJobID && !seesWholeJob(snapshot.Thread, job, caller.ID) {
-				writeError(w, 403, "forbidden", "Only the person who started this run, or the submitter, can steer it.")
-				return
-			}
-			if job.ID == comment.SteerJobID && comment.Stop && !mayStop(job, caller) {
-				writeError(w, 403, "forbidden", "Only the person who started this run, or an admin, can stop it.")
+				writeError(w, 403, "forbidden", "Only the person who started this run, or the submitter, can steer or stop it.")
 				return
 			}
 		}

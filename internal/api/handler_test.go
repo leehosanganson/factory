@@ -778,7 +778,7 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 				// A finished Thread whose only check passed names that pass and its count, never the check itself.
 				threadKeys = append(threadKeys, "check", "check_count")
 			} else {
-				threadKeys = append(threadKeys, "run_agent", "run_mine")
+				threadKeys = append(threadKeys, "run_agent", "can_stop")
 			}
 			threadFields := assertKeys(label+" Thread", thread, threadKeys...)
 			wantThreadStatus := restjobs.ThreadStatusInProgress

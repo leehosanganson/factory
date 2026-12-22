@@ -79,13 +79,13 @@ func TestAssignedOwnerWorksTheRequestButNotAnothersRun(t *testing.T) {
 	}
 }
 
-// The page and the card offer Stop only to the person who started the run, as the Stop action does.
-func TestOnlyThePersonWhoStartedTheRunIsOfferedStop(t *testing.T) {
+// The page and the card offer Stop to exactly the people whose stop the server accepts.
+func TestStopIsOfferedToThoseWhoMayStop(t *testing.T) {
 	t.Run("memory", func(t *testing.T) { testStopOffer(t, newTestManager(t, managerConfig(4, 64, 8))) })
 	t.Run("sqlite", func(t *testing.T) { testStopOffer(t, openRunNowStore(t)) })
 }
 
-func TestPostgresOnlyThePersonWhoStartedTheRunIsOfferedStop(t *testing.T) {
+func TestPostgresStopIsOfferedToThoseWhoMayStop(t *testing.T) {
 	store, _ := newPostgresRemoteWorkerHTTPFixture(t)
 	testStopOffer(t, store)
 }
@@ -106,7 +106,7 @@ func testStopOffer(t *testing.T, store approvalStore) {
 		caller := restserver.Principal{ID: who, Role: "submitter"}
 		var detail struct {
 			Thread struct {
-				RunMine bool `json:"run_mine"`
+				CanStop bool `json:"can_stop"`
 			} `json:"thread"`
 			Jobs []struct {
 				CanStop bool `json:"can_stop"`
@@ -117,7 +117,7 @@ func testStopOffer(t *testing.T, store approvalStore) {
 			t.Fatalf("%s reads the request = %d %s (%v)", who, res.Code, res.Body.String(), err)
 		}
 		list := teammateGet(t, h, "/v1/threads", caller)
-		return detail.Jobs[runs-1].CanStop, detail.Thread.RunMine, strings.Contains(list.Body.String(), `"run_mine":true`)
+		return detail.Jobs[runs-1].CanStop, detail.Thread.CanStop, strings.Contains(list.Body.String(), `"can_stop":true`)
 	}
 	if page, card, listed := offered("alice"); !page || !card || !listed {
 		t.Errorf("alice started the run: page %v, card %v, list %v, want all true", page, card, listed)
@@ -125,21 +125,33 @@ func testStopOffer(t *testing.T, store approvalStore) {
 	if page, card, listed := offered("bob"); page || card || listed {
 		t.Errorf("bob did not start the run: page %v, card %v, list %v, want all false", page, card, listed)
 	}
-	if _, err := store.Cancel(jobID); err != nil {
-		t.Fatal(err)
+	stop := func(who, job string) int {
+		t.Helper()
+		res := httptest.NewRecorder()
+		h.ServeAsDashboardSubmitter(res, httptest.NewRequest(http.MethodPost, "/v1/jobs/"+job+"/cancel", nil), restserver.Principal{ID: who, Role: "submitter"})
+		return res.Code
+	}
+	if code := stop("bob", jobID); code != http.StatusNotFound {
+		t.Errorf("bob stops alice's run = %d, want 404", code)
+	}
+	if code := stop("alice", jobID); code != http.StatusOK {
+		t.Fatalf("alice stops the queued run = %d, want 200", code)
 	}
 	if page, card, listed := offered("alice"); page || card || listed {
 		t.Errorf("the run ended: page %v, card %v, list %v, want all false", page, card, listed)
 	}
-	if _, _, _, err := store.AdmitThreadJobAs(id, "stop-offer-next", "bob", restjobs.Request{Repository: "local", Task: "Tidy the links"}); err != nil {
+	_, next, _, err := store.AdmitThreadJobAs(id, "stop-offer-next", "bob", restjobs.Request{Repository: "local", Task: "Tidy the links"})
+	if err != nil {
 		t.Fatal(err)
 	}
 	runs = 2
-	if page, card, listed := offered("bob"); !page || !card || !listed {
-		t.Errorf("bob started the next run: page %v, card %v, list %v, want all true", page, card, listed)
+	for _, who := range []string{"alice", "bob"} {
+		if page, card, listed := offered(who); !page || !card || !listed {
+			t.Errorf("%s may stop bob's run: page %v, card %v, list %v, want all true", who, page, card, listed)
+		}
 	}
-	if page, card, listed := offered("alice"); page || card || listed {
-		t.Errorf("alice's request, bob's run: page %v, card %v, list %v, want all false", page, card, listed)
+	if code := stop("alice", next.ID); code != http.StatusOK {
+		t.Errorf("alice stops bob's run = %d, want 200", code)
 	}
 }
 
