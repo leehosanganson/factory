@@ -33,6 +33,8 @@ type Options struct {
 	// EnvFile is the Compose .env file holding the database password and
 	// runtime location. It is read if present and created otherwise.
 	EnvFile string
+	// Share sets a teammate name, disables sharing ("off"), or leaves it unchanged (empty).
+	Share string
 	// PiDir optionally names a Pi agent directory; only auth.json and
 	// models.json are copied, and only when absent from the runtime.
 	PiDir string
@@ -63,10 +65,11 @@ type Options struct {
 // Report lists what Init created, what it left untouched, and problems the
 // Worker will hit with the Pi configuration it was given.
 type Report struct {
-	Created  []string
-	Kept     []string
-	Updated  []string
-	Warnings []string
+	Created     []string
+	Kept        []string
+	Updated     []string
+	Warnings    []string
+	ShareNotice string
 }
 
 // Init creates any missing runtime files and never overwrites existing ones,
@@ -90,6 +93,10 @@ func Init(options Options) (Report, error) {
 	}
 	if options.ClaudeCredentials != "" && !filepath.IsAbs(options.ClaudeCredentials) {
 		return Report{}, errors.New("Claude credentials path must be absolute")
+	}
+	sharing, err := planShare(options)
+	if err != nil {
+		return Report{}, err
 	}
 	var report Report
 	root := options.RuntimeDir
@@ -208,6 +215,11 @@ func Init(options Options) (Report, error) {
 			if err := copyPiFile(filepath.Join(options.PiDir, name), filepath.Join(root, "pi", name), &report); err != nil {
 				return Report{}, err
 			}
+		}
+	}
+	if options.Share != "" {
+		if err := sharing.apply(options, &report); err != nil {
+			return Report{}, err
 		}
 	}
 	report.Warnings = piWarnings(filepath.Join(root, "pi", "models.json"))
@@ -445,31 +457,48 @@ func selectHarness(path string, agents []string, report *Report) error {
 // setEnvValue sets key in the Compose env file, replacing an existing line;
 // an empty value removes it.
 func setEnvValue(path, key, value string, report *Report) error {
-	if strings.ContainsAny(value, "\n\r$\"'") {
-		return fmt.Errorf("%s must be a single line without $ or quotes", key)
+	return setEnvValues(path, map[string]string{key: value}, report)
+}
+
+// Publish related settings together, so a retry never finds half an admin login.
+func setEnvValues(path string, values map[string]string, report *Report) error {
+	for key, value := range values {
+		if strings.ContainsAny(value, "\n\r$\"'") {
+			return fmt.Errorf("%s must be a single line without $ or quotes", key)
+		}
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("read env file: %w", err)
 	}
-	line := key + "=" + value
 	var lines []string
-	found, changed := false, false
+	found := make(map[string]bool)
+	changed := false
 	for _, existing := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
 		name, _, ok := strings.Cut(existing, "=")
-		if !ok || strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(name), "export ")) != key {
+		key := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(name), "export "))
+		value, update := values[key]
+		if !ok || !update {
 			lines = append(lines, existing)
 			continue
 		}
-		if value == "" || found {
+		if value == "" || found[key] {
 			changed = true
 			continue
 		}
-		found, changed = true, changed || existing != line
+		line := key + "=" + value
+		found[key], changed = true, changed || existing != line
 		lines = append(lines, line)
 	}
-	if !found && value != "" {
-		lines, changed = append(lines, line), true
+	var added []string
+	for key, value := range values {
+		if !found[key] && value != "" {
+			added = append(added, key+"="+value)
+		}
+	}
+	if len(added) != 0 {
+		sort.Strings(added)
+		lines, changed = append(lines, added...), true
 	}
 	if !changed {
 		return nil

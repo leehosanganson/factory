@@ -447,7 +447,7 @@ func printCommandHelp(out io.Writer, args []string) {
 		paragraphs = []string{"State lives in FACTORY_HOME, or the user configuration directory's Factory folder. FACTORY_IMAGE_TAG selects the image tag (a development build needs it set), FACTORY_REGISTRY the registry, FACTORY_UI_PORT the port (otherwise 8443 or the next free port), FACTORY_SKIP_PULL=1 skips pulling, and FACTORY_NO_BROWSER=1 leaves the browser closed."}
 	case "compose":
 		title = "Local Compose stack"
-		commands = []helpCommand{{"factory compose init [--runtime-dir <dir>] [--env-file <file>] [--harness claude|pi|codex|opencode|gemini|LIST|all] [--claude-credentials <file>] [--pi-dir <dir>] [--sandbox-image <name@sha256:digest> --docker-gid <gid> [--gateway-upstream <url>]]", "Create the private files the local Compose stack needs; --sandbox-image runs agents in the per-job Docker sandbox."},
+		commands = []helpCommand{{"factory compose init [--share <name|off> [--check-share]] [--runtime-dir <dir>] [--env-file <file>] [--harness claude|pi|codex|opencode|gemini|LIST|all] [--claude-credentials <file>] [--pi-dir <dir>] [--sandbox-image <name@sha256:digest> --docker-gid <gid> [--gateway-upstream <url>]]", "Create the private files the local Compose stack needs; --sandbox-image runs agents in the per-job Docker sandbox."},
 			{"factory compose backup [--destination <dir>] [--wait <duration>]", "Save everything the stack keeps in one private file, ~/factory-backups by default."},
 			{"factory compose restore [--replace] <backup-file>", "Check a backup and restore it; --replace sets an existing Factory's data aside first."},
 			{"factory compose restore --recover", "Undo or finish a restore that was interrupted."}}
@@ -1059,7 +1059,7 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 		{"factory start", "Start Factory in Docker and open the setup page; with no arguments, a double-click does the same."},
 		{"factory stop", "Stop Factory and keep its data."},
 		{"factory status", "Show the Factory address and whether it is running."},
-		{"factory compose init [--harness claude|pi|codex|opencode|gemini|LIST|all]", "Create the private files the local Compose stack needs (used by make up)."},
+		{"factory compose init [--share <name|off>] [--harness claude|pi|codex|opencode|gemini|LIST|all]", "Create the private files the local Compose stack needs (used by make up)."},
 		{"factory compose backup|restore", "Save the local Compose stack in one private file, or restore it."},
 		{"factory probe --url <readyz-url>", "Check a readiness endpoint for container health checks."},
 		{"factory version", "Print the build version."},
