@@ -6,7 +6,7 @@ import type { Locator, Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
-import { expectPageValue, placePageCursor, selectedPageText, selectPageText } from './page-editor.js';
+import { expectPageValue, pageValue, placePageCursor, selectedPageText, selectPageText } from './page-editor.js';
 import { LiveMock } from './live-mock.js';
 
 // Live page editing against a mock live server (live-mock.ts): changes go out as steps, two tabs converge, held
@@ -90,6 +90,74 @@ test('a live page sends each change as a step with its idempotency key and shows
   // A change from someone else arrives in the editor.
   mock.remote([title.length, [0, 'Grey '], body.length + ' and grout'.length]);
   await expectPageValue(editor, 'Grey ' + body + ' and grout');
+});
+
+test('grid row addition and concurrent cell typing converge', async ({ page }) => {
+  const grid = '| Item | Price |\n| --- | ---: |\n| Tiles | 40 |\n';
+  const mock = new LiveMock(title + grid);
+  await routeNotebook(page, mock);
+  const first = await openNotebookPage(page, true, grid);
+  const other = await page.context().newPage();
+  await routeNotebook(other, mock);
+  const second = await openNotebookPage(other, false, grid);
+  mock.hold('client-1');
+  await placePageCursor(first, grid.indexOf('Tiles'));
+  await page.keyboard.type('Blue ');
+  await placePageCursor(second, grid.indexOf('40'));
+  await other.keyboard.press('Enter');
+  await expectPageValue(second, grid + '|  |  |\n');
+  mock.release('client-1');
+  const expected = grid.replace('Tiles', 'Blue Tiles') + '|  |  |\n';
+  await expectPageValue(first, expected);
+  await expectPageValue(second, expected);
+  await expect.poll(() => mock.text).toBe(title + expected);
+  await other.close();
+});
+
+test('a pipe being composed survives an edit in another cell', async ({ page }) => {
+  const grid = '| Item | Price |\n| --- | ---: |\n| Tiles | 40 |\n';
+  const mock = new LiveMock(title + grid);
+  await routeNotebook(page, mock);
+  const first = await openNotebookPage(page, true, grid);
+  const other = await page.context().newPage();
+  await routeNotebook(other, mock);
+  const second = await openNotebookPage(other, false, grid);
+  await placePageCursor(first, grid.indexOf(' | 40'));
+  const session = await page.context().newCDPSession(page);
+  const step = (text: string) => session.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+  await step('x');
+  await step('x|');
+  await placePageCursor(second, grid.indexOf('Item'));
+  await other.keyboard.type('Blue ');
+  await expect.poll(() => pageValue(first)).toContain('Blue Item');
+  await step('x|y');
+  await session.send('Input.insertText', { text: 'x|y' });
+  const expected = grid.replace('Item', 'Blue Item').replace('Tiles', 'Tilesx\\|y');
+  await expectPageValue(first, expected);
+  await expectPageValue(second, expected);
+  await expect.poll(() => mock.text).toBe(title + expected);
+  await other.close();
+});
+
+test('two people edit separate cells without moving the other cursor', async ({ page }) => {
+  const grid = '| Item | Price |\n| --- | ---: |\n| Tiles | 40 |\n';
+  const mock = new LiveMock(title + grid);
+  await routeNotebook(page, mock);
+  const first = await openNotebookPage(page, true, grid);
+  const other = await page.context().newPage();
+  await routeNotebook(other, mock);
+  const second = await openNotebookPage(other, false, grid);
+  await placePageCursor(first, grid.indexOf('40') + 2);
+  await page.keyboard.type('0');
+  await expectPageValue(second, grid.replace('40', '400'));
+  await placePageCursor(second, grid.indexOf('Tiles'));
+  await other.keyboard.type('Blue ');
+  await expectPageValue(first, grid.replace('Tiles | 40', 'Blue Tiles | 400'));
+  await page.keyboard.type('1');
+  const expected = grid.replace('Tiles | 40', 'Blue Tiles | 4001');
+  await expectPageValue(second, expected);
+  await expect.poll(() => mock.text).toBe(title + expected);
+  await other.close();
 });
 
 test('two tabs typing at once converge, one rebasing its change over stale_rev', async ({ page }) => {
