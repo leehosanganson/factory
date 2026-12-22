@@ -114,13 +114,14 @@ Do this when no agent is working. Factory is not available until the last comman
 
 ```sh
 umask 077
+pack='cd /data && find . -mindepth 1 -maxdepth 1 -not -name lost+found -print0 | tar --null -T - -cf -'
 kubectl -n factory scale deploy/controller deploy/worker --replicas=0
 kubectl -n factory wait --for=delete pod -l 'app.kubernetes.io/name in (controller, worker)' --timeout=5m
 kubectl -n factory exec postgres-0 -- pg_dump -U factory -Fc factory > database.dump
 kubectl -n factory apply -f ../../backup-pods.yaml
 kubectl -n factory wait --for=condition=Ready pod/backup-controller pod/backup-worker --timeout=5m
-kubectl -n factory exec backup-controller -- tar -C /data --exclude=./lost+found -cf - . > controller.tar
-kubectl -n factory exec backup-worker -- tar -C /data --exclude=./lost+found -cf - . > worker.tar
+kubectl -n factory exec backup-controller -- sh -c "$pack" > controller.tar
+kubectl -n factory exec backup-worker -- sh -c "$pack" > worker.tar
 kubectl -n factory delete -f ../../backup-pods.yaml
 kubectl -n factory scale deploy/controller deploy/worker --replicas=1
 ```
@@ -141,7 +142,7 @@ kubectl -n factory apply -f ../../backup-pods.yaml
 kubectl -n factory wait --for=condition=Ready pod/backup-controller pod/backup-worker --timeout=5m
 for part in controller worker; do
   kubectl -n factory exec "backup-$part" -- find /data -mindepth 1 -not -name lost+found -delete
-  kubectl -n factory exec -i "backup-$part" -- tar -C /data --no-overwrite-dir -xpf - < "$part.tar"
+  kubectl -n factory exec -i "backup-$part" -- tar -C /data -xpf - < "$part.tar"
 done
 kubectl -n factory delete -f ../../backup-pods.yaml
 kubectl -n factory scale deploy/controller deploy/worker --replicas=1
