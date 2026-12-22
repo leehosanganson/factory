@@ -97,12 +97,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
     test('at 1000px Needs you cards keep their details on one line and show a project whole or not at all', async ({ page }, testInfo) => {
       await page.setViewportSize({ width: 1000, height: 900 });
+      const at = new Date(Date.now() - 50 * 3600_000).toISOString();
+      const times = { created_at: at, updated_at: at };
       // The todo keeps every lane on screen, so the cards are as narrow as they get at this width.
       await mockTickets(page, [
         todoRow('m-todo', 'Tidy the backlog'),
-        todoRow('m-picked', 'Pick a colour for the release banner', { status: 'needs_answer', assigned_agent: 'codex', agent: 'Codex', project: 'billing-api-service' }),
-        todoRow('m-named', 'Choose the retry limit', { status: 'needs_answer', agent: 'Codex', project: 'billing-api-service' }),
-        todoRow('m-short', 'Confirm the banner copy', { status: 'needs_answer', assigned_agent: 'codex', agent: 'Codex', project: 'web' }),
+        todoRow('m-picked', 'Pick a colour for the release banner', { ...times, status: 'needs_answer', assigned_agent: 'codex', agent: 'Codex', project: 'billing-api-service' }),
+        todoRow('m-named', 'Choose the retry limit', { ...times, status: 'needs_answer', agent: 'Codex', project: 'billing-api-service' }),
+        todoRow('m-short', 'Confirm the banner copy', { ...times, status: 'needs_answer', assigned_agent: 'codex', agent: 'Codex', project: 'web' }),
       ]);
       await signIn(page, testInfo);
       const middle = async (item: Locator) => { const box = (await item.boundingBox())!; return box.y + box.height / 2; };

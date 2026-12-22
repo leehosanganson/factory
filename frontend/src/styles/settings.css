@@ -95,3 +95,15 @@
 .actions.reason-after-primary > .disabled-reason { order: 0; }
 @media (max-width: 640px) { .actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason, .ticket-actions > .disabled-reason { order: 0; flex: 0 0 auto; width: 100%; } .actions:has(> .disabled-reason) { flex-wrap: nowrap; } }
 /* ---- end Batch 9 ---- */
+
+/* The Agents page: what runs each agent. */
+.agent-list, .agent-facts { margin: 0; padding: 0; list-style: none; }
+.agent-list > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+.agent-list strong { font-weight: 500; overflow-wrap: anywhere; }
+.agent-state { font-size: .875rem; color: var(--warn); }
+.agent-state[data-ready=true] { color: var(--ok); }
+.agent-facts { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 0 var(--space-2); font-size: .875rem; color: var(--muted); }
+.agent-facts li { overflow-wrap: anywhere; }
+.agent-facts li + li::before { content: '·'; margin-right: var(--space-2); }
+@media (max-width: 640px) { .agent-facts { display: grid; } .agent-facts li + li::before { content: none; } }
+@media (max-width: 640px) { [data-page=agents] .page-subtitle a { display: inline-flex; align-items: center; min-height: 44px; } }
