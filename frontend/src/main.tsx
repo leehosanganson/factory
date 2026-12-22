@@ -941,7 +941,7 @@ function App() {
       });
       if (!outcome.ok) {
         const error = outcome.error as ApiError;
-        return { ok: false, code: error.code ?? '', message: error.code ? error.message : job?.folder_result ? 'Check the project before retrying. Factory did not respond.' : job?.can_accept ? 'Factory did not respond. Refresh the request before trying again.' : 'Factory could not reach GitHub. Try again in a minute.' };
+        return { ok: false, code: error.code ?? '', message: error.code ? error.message : threadJobs.some((row) => row.folder_result?.can_approve) ? 'Check the project before retrying. Factory did not respond.' : job?.can_accept ? 'Factory did not respond. Refresh the request before trying again.' : 'Factory could not reach GitHub. Try again in a minute.' };
       }
       if (activeThreadID.current === id && mounted.current) {
         threadMutationGeneration.current++;

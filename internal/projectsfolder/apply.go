@@ -69,7 +69,12 @@ func resultPresent(ctx context.Context, dir, tip string) (bool, error) {
 	if err != nil {
 		return false, ErrUnsupportedLayout
 	}
-	paths := nulSplit(out)
+	// A follow-up's result builds on earlier results of its ticket. Until it is merged, those files count too.
+	all, err := git(ctx, dir, "diff", "-z", "--name-only", "--no-renames", "HEAD..."+tip, "--")
+	if err != nil {
+		return false, ErrUnsupportedLayout
+	}
+	paths := append(nulSplit(out), nulSplit(all)...)
 	if len(paths) == 0 {
 		return true, nil
 	}

@@ -133,7 +133,7 @@ A Worker with `projects_folder` set to an absolute path manages the folders unde
 
 All new Threads for folder projects, including notebooks, use sessions when the remote Worker API is enabled. Only a Worker with a native coding agent can run these jobs.
 
-A folder job runs in its project and never produces a zip. When the agent changes files, the Worker commits them as `Factory <factory@localhost>` and publishes the result to the branch `factory/<first 8 characters of the job ID>`. Apply merges that branch with `--no-ff`, and refuses when the project has uncommitted changes or the merge would overwrite an untracked or ignored file. Undo reverts the last Factory merge only while it is the tip. Factory never rewrites history or deletes files.
+A folder job runs in its project and never produces a zip. When the agent changes files, the Worker commits them as `Factory <factory@localhost>` and publishes the result to the branch `factory/<first 8 characters of the job ID>`. A follow-up works on top of the Thread's earlier change, so its branch and its list of changes hold both. A follow-up that changes nothing publishes nothing, and the earlier branch stays as it was. Apply merges that branch with `--no-ff`, and refuses when the project has uncommitted changes or the merge would overwrite an untracked or ignored file. Undo reverts the last Factory merge only while it is the tip. Factory never rewrites history or deletes files.
 
 Notebooks are projects in the same folder that hold Markdown pages. The Worker runs their calls over `POST /v1/worker/notebook/sync`; see [Notebooks](notebooks.md).
 

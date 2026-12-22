@@ -215,7 +215,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// Changes are computed after checks, so advisory checks have already removed
 	// what they created and the evidence matches the commit.
 	if harnessSucceeded {
-		evidence.Changes, evidence.ChangesTruncated = remoteChangesEvidence(ctx, ws.WorktreePath)
+		if claim.FolderProject != nil && resume {
+			evidence.Changes, evidence.ChangesTruncated = folderChangesEvidence(ctx, ws.WorktreePath, ws.SourceRevision.Commit)
+		} else {
+			evidence.Changes, evidence.ChangesTruncated = remoteChangesEvidence(ctx, ws.WorktreePath)
+		}
 	}
 	// Without GitHub there is no pull request, so the owner gets the change as
 	// a download instead. A failed upload leaves the Job's outcome unchanged.

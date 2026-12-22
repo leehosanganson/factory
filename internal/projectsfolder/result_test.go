@@ -129,3 +129,29 @@ func TestIsSecretPath(t *testing.T) {
 		}
 	}
 }
+
+// A follow-up can take back one of its ticket's earlier edits. What is left still waits, although the
+// follow-up's own commit changes nothing that differs from the project.
+func TestApplyBringsEarlierChangesOfAFollowUp(t *testing.T) {
+	root := t.TempDir()
+	dir := newProject(t, root, "site")
+	folder := openFolder(t, root, plentyLimits())
+	job, _ := jobRepo(t, dir, "kept.txt")
+	writeFile(t, filepath.Join(job, "taken-back.txt"), "no\n")
+	testGit(t, job, "add", "--all")
+	testGit(t, job, "commit", "--quiet", "--amend", "--no-edit")
+	testGit(t, job, "rm", "--quiet", "taken-back.txt")
+	testGit(t, job, "commit", "--quiet", "-m", "Take one file back")
+	if err := folder.Publish(context.Background(), "site", job, testGit(t, job, "rev-parse", "HEAD"), "ab12cd34"); err != nil {
+		t.Fatal(err)
+	}
+	if err := folder.Apply(context.Background(), "site", "ab12cd34"); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "kept.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := folder.Apply(context.Background(), "site", "ab12cd34"); err != ErrAlreadyApplied {
+		t.Fatalf("second apply: %v", err)
+	}
+}
