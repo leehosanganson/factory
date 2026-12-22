@@ -1,3 +1,4 @@
+import { requestStatus } from './status';
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Icon } from './icons';
 import { Sheet, useLayer } from './layer';
@@ -217,7 +218,7 @@ export function assignThread({ thread, value, options, csrf, changed }: {
   const owner = choice.kind === 'person' ? choice.id : '';
   const ownerChanges = owner !== previousOwner;
   // The earlier agent comes back only on a request that already ran; on a todo request it would start work.
-  const agentReturns = !!previousAgent && thread.status !== 'todo';
+  const agentReturns = !!previousAgent && requestStatus(thread).key !== 'todo';
   return runAction({
     label: owner ? `Assigned to ${name}.` : 'Assignee cleared.',
     run: async () => {

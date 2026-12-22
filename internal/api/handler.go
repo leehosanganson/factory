@@ -1376,6 +1376,7 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		return
 	}
 	title := restjobs.SnapshotTitle(snapshot)
+	snapshot.Thread.State = restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot))
 	if caller.Role != "operator" {
 		snapshot = outcomesOnly(snapshot, caller.ID)
 	}

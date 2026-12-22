@@ -49,17 +49,25 @@ type goalProgress struct {
 	Done           int `json:"done"`
 	InProgress     int `json:"in_progress"`
 	NeedsAttention int `json:"needs_attention"`
+	Review         int `json:"review"`
+	Stopped        int `json:"stopped"`
 }
 
 func countGoalProgress(snapshots []restjobs.ThreadSnapshot) goalProgress {
 	progress := goalProgress{Total: len(snapshots)}
 	for _, snapshot := range snapshots {
-		switch teammateStatus(snapshot.Thread.Status) {
-		case restjobs.ThreadStatusTodo:
+		summary := restjobs.SummarizeThread(snapshot)
+		summary.Status = teammateStatus(summary.Status)
+		switch restjobs.DeriveThreadState(summary) {
+		case restjobs.ThreadStateTodo:
 			progress.Todo++
-		case restjobs.ThreadStatusDone:
+		case restjobs.ThreadStateDone:
 			progress.Done++
-		case restjobs.ThreadStatusNeedAttention:
+		case restjobs.ThreadStateReview:
+			progress.Review++
+		case restjobs.ThreadStateStopped:
+			progress.Stopped++
+		case restjobs.ThreadStateNeedsYou, restjobs.ThreadStateFailed:
 			progress.NeedsAttention++
 		default:
 			progress.InProgress++
@@ -71,6 +79,7 @@ func countGoalProgress(snapshots []restjobs.ThreadSnapshot) goalProgress {
 // goalRequestRow is one request in a Goal. A viewer who does not hold it, see
 // restjobs.HoldsThread, sees the teammate status and never the submitter.
 type goalRequestRow struct {
+	State  restjobs.ThreadState  `json:"state"`
 	ID     string                `json:"id"`
 	Title  string                `json:"title"`
 	Status restjobs.ThreadStatus `json:"status"`
@@ -92,18 +101,19 @@ func goalRequestView(snapshot restjobs.ThreadSnapshot, caller restserver.Princip
 		ID: snapshot.Thread.ID, Title: goalRequestTitle(snapshot, caller, dashboard), Status: teammateStatus(snapshot.Thread.Status), Mine: holds,
 		CompletedAt: snapshot.Thread.CompletedAt, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
 	}
-	if len(snapshot.Jobs) > 0 {
-		switch snapshot.Jobs[len(snapshot.Jobs)-1].Status {
-		case restjobs.StatusFailed:
-			row.Outcome = "failed"
-		case restjobs.StatusCanceled:
-			row.Outcome = "stopped"
-		}
+	summary := restjobs.SummarizeThread(snapshot)
+	switch summary.LatestStatus {
+	case restjobs.StatusFailed:
+		row.Outcome = "failed"
+	case restjobs.StatusCanceled:
+		row.Outcome = "stopped"
 	}
 	if holds {
-		row.Status = snapshot.Thread.Status
-		row.Stopping, row.Queued = restjobs.ThreadStopping(snapshot.Jobs), restjobs.ThreadQueued(snapshot.Jobs)
+		row.Status = summary.Status
+		row.Stopping, row.Queued = summary.Stopping, summary.Queued
 	}
+	summary.Status, summary.Queued = row.Status, row.Queued
+	row.State = restjobs.DeriveThreadState(summary)
 	return row
 }
 

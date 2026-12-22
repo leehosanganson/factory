@@ -128,7 +128,7 @@ func TestThreadListPaginationAuthOwnershipAndRedaction(t *testing.T) {
 	if err := json.Unmarshal(pageFields["threads"], &operatorSummaries); err != nil || len(operatorSummaries) != 1 {
 		t.Fatalf("decode operator summaries: count=%d err=%v", len(operatorSummaries), err)
 	}
-	assertJSONKeys("uncompleted operator summary", operatorSummaries[0], "id", "status", "created_at", "updated_at", "position")
+	assertJSONKeys("uncompleted operator summary", operatorSummaries[0], "id", "status", "state", "created_at", "updated_at", "position")
 	var snapshotSequence, nextSequence uint64
 	if err := json.Unmarshal(pageFields["snapshot_sequence"], &snapshotSequence); err != nil {
 		t.Fatal(err)
@@ -161,7 +161,7 @@ func TestThreadListPaginationAuthOwnershipAndRedaction(t *testing.T) {
 	if err := json.Unmarshal(olderFields["threads"], &olderSummaries); err != nil || len(olderSummaries) != 1 {
 		t.Fatalf("decode operator continuation summaries: count=%d err=%v", len(olderSummaries), err)
 	}
-	assertJSONKeys("completed operator summary", olderSummaries[0], "id", "status", "created_at", "updated_at", "position", "completed_at")
+	assertJSONKeys("completed operator summary", olderSummaries[0], "id", "status", "state", "created_at", "updated_at", "position", "completed_at")
 	if olderPage.Threads[0].ID != completed.Thread.ID || olderPage.Threads[0].Status != restjobs.ThreadStatusInProgress || !olderPage.Threads[0].CreatedAt.Equal(completed.Thread.CreatedAt) || !olderPage.Threads[0].UpdatedAt.Equal(completed.Thread.UpdatedAt) || olderPage.Threads[0].Completed == nil || !olderPage.Threads[0].Completed.Equal(*completed.Thread.CompletedAt) {
 		t.Fatalf("completed operator summary=%+v, want ID %q, in_progress, original timestamps, and completion time %v", olderPage.Threads[0], completed.Thread.ID, completed.Thread.CompletedAt)
 	}
@@ -192,7 +192,7 @@ func TestThreadListPaginationAuthOwnershipAndRedaction(t *testing.T) {
 	if err := json.Unmarshal(terminalList.Body.Bytes(), &terminalSummaryFields); err != nil || len(terminalSummaryFields.Threads) != 1 {
 		t.Fatalf("decode terminal thread summaries: count=%d err=%v", len(terminalSummaryFields.Threads), err)
 	}
-	assertJSONKeys("terminal thread summary", terminalSummaryFields.Threads[0], "id", "status", "created_at", "updated_at", "position")
+	assertJSONKeys("terminal thread summary", terminalSummaryFields.Threads[0], "id", "status", "state", "created_at", "updated_at", "position")
 	owned := principalRequest(handler, http.MethodGet, "/v1/threads?limit=1", "", namedPrincipalToken("alice"))
 	var ownedPage struct {
 		Threads    []restjobs.ThreadSummary `json:"threads"`
@@ -773,7 +773,7 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 			if err := json.Unmarshal(root["thread"], &thread); err != nil {
 				t.Fatalf("decode %s Thread: %v", label, err)
 			}
-			threadKeys := []string{"id", "status", "created_at", "updated_at", "position", "title", "owner_mine", "mine", "project"}
+			threadKeys := []string{"id", "status", "state", "created_at", "updated_at", "position", "title", "owner_mine", "mine", "project"}
 			if terminal {
 				// A finished Thread whose only check passed names that pass and its count, never the check itself.
 				threadKeys = append(threadKeys, "check", "check_count")
@@ -1215,7 +1215,7 @@ func TestDashboardOperatorThreadListUsesSafeProjectionAndPagination(t *testing.T
 	if err := json.Unmarshal(pageFields["threads"], &firstSummaries); err != nil || len(firstSummaries) != 1 {
 		t.Fatalf("decode first-page summaries: count=%d err=%v", len(firstSummaries), err)
 	}
-	currentFields := assertKeys("current summary", firstSummaries[0], "id", "title", "status", "created_at", "updated_at", "position", "owner_mine")
+	currentFields := assertKeys("current summary", firstSummaries[0], "id", "title", "status", "state", "created_at", "updated_at", "position", "owner_mine")
 	var currentID, currentStatus string
 	var currentCreatedAt, currentUpdatedAt time.Time
 	if err := json.Unmarshal(currentFields["id"], &currentID); err != nil {
@@ -1257,7 +1257,7 @@ func TestDashboardOperatorThreadListUsesSafeProjectionAndPagination(t *testing.T
 	if err := json.Unmarshal(olderFields["threads"], &olderSummaries); err != nil || len(olderSummaries) != 1 {
 		t.Fatalf("decode continuation summaries: count=%d err=%v", len(olderSummaries), err)
 	}
-	completedFields := assertKeys("completed summary", olderSummaries[0], "id", "title", "status", "created_at", "updated_at", "position", "completed_at", "owner_mine")
+	completedFields := assertKeys("completed summary", olderSummaries[0], "id", "title", "status", "state", "created_at", "updated_at", "position", "completed_at", "owner_mine")
 	var completedID, completedStatus string
 	var completedCreatedAt, completedUpdatedAt, completedAt time.Time
 	for key, target := range map[string]*time.Time{

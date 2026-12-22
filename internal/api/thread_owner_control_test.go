@@ -129,10 +129,10 @@ func TestDigestOwnerLabelFollowsBoardProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(digest.Finished) != 2 {
-		t.Fatalf("finished items = %+v, want 2", digest.Finished)
+	if len(digest.Review) != 2 {
+		t.Fatalf("review items = %+v, want 2", digest.Review)
 	}
-	assigned, unassigned := digest.Finished[0], digest.Finished[1]
+	assigned, unassigned := digest.Review[0], digest.Review[1]
 	if assigned.Owner != "bob" || assigned.OwnerName != "Bob Lee" || assigned.OwnerMine {
 		t.Errorf("assigned item owner = %+v, want bob named Bob Lee, not mine", assigned.threadOwnerFields)
 	}

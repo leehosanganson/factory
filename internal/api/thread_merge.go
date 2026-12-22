@@ -221,6 +221,7 @@ func (h *Handler) recordMerge(ctx context.Context, store restjobs.EntryStore, th
 // projection, never the submitter's private Job details.
 func (h *Handler) completedThreadView(r *http.Request, snapshot restjobs.ThreadSnapshot, caller restserver.Principal) any {
 	if !isDashboardOperator(r) && !isDashboardSubmitter(r) && (caller.ID == snapshot.Thread.Submitter || caller.Role == "operator") {
+		snapshot.Thread.State = restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot))
 		return snapshot
 	}
 	return h.projectDashboardThread(snapshot, caller.ID)

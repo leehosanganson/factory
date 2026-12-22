@@ -78,9 +78,15 @@
 .goal-requests { grid-template-columns: minmax(0, 1fr) auto; }
 .goal-requests li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; overflow-wrap: anywhere; }
 .goal-requests .status { justify-self: end; }
+.digest-counts { flex-wrap: wrap; }
+@container page-head (max-width: 32rem) {
+  .digest-panel .page-title { display: contents; }
+  .digest-panel .page-title h1 { grid-area: 1 / 2; }
+  .digest-panel .page-count { grid-column: 1 / -1; }
+}
 .digest-counts > span { font-variant-numeric: tabular-nums; gap: var(--space-1); background: var(--sunk); color: var(--muted); padding: var(--space-1) var(--space-2); border-radius: 999px; font-weight: 500; font-size: .875rem; }
 .digest-counts [data-lane=finished] { background: var(--ok-tint); color: var(--ok); }
 .digest-counts [data-lane=needs_attention] { background: var(--warn-tint); color: var(--warn); }
-.digest-counts [data-lane=in_progress] { background: var(--accent-tint); color: var(--accent); }
+.digest-counts [data-lane=review], .digest-counts [data-lane=in_progress] { background: var(--accent-tint); color: var(--accent); }
 .workbench .digest-list [data-reminder] { position: relative; padding-right: 48px; }
 .workbench .digest-list .icon-action { position: absolute; top: var(--space-2); right: 0; margin: 0; justify-content: center; }

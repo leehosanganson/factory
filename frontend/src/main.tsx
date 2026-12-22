@@ -11,7 +11,7 @@ import { leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './action
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { ListError, LoadingRows, Page, PageNotices } from './page';
 import { threadLabel, type CardAction, type Thread } from './thread-card';
-import { requestStatus, StatusChip } from './status';
+import { answerPending, requestStatus, StatusChip } from './status';
 import { usePeople } from './thread-owner';
 import type { TicketRequest } from './request-composer';
 import { boardLabels, dropQueuedWrites } from './ticket-fields';
@@ -61,7 +61,7 @@ import { RecentRequests, shorten } from './recent-requests';
 import { type Route, decodeRequestID, routeFromHash, scrollTargets } from './route';
 import { type Schedule, ScheduleCard } from './schedule-card';
 import { chooseTheme, ThemeSwitch } from './theme';
-import { type ThreadPage, type ThreadPagination, type ThreadRead, type ThreadReadMode, newestThreadRead, mergeThreadReads, type SavedFields, withSaved } from './thread-reads';
+import { type ThreadPage, type ThreadPagination, type ThreadRead, type ThreadReadMode, newestThreadRead, mergeThreadReads, type SavedFields, patchThread, withSaved } from './thread-reads';
 import './style.css';
 
 // BoardFollowup is a follow-up a board card sends without opening its request: a check, or Start again.
@@ -683,7 +683,12 @@ function App() {
       if (!current()) return;
       if (result.thread.id !== id) throw new Error('Request details did not match the requested request.');
       threadDetailApplied.current = order;
-      const read = withSaved(savedFields.current, result.thread, order);
+      // Older detail responses only carry some of the fallback fields on the last run.
+      const last = result.jobs?.at(-1);
+      const read = withSaved(savedFields.current, {
+        outcome: last?.status === 'failed' ? 'failed' : last?.status === 'canceled' ? 'stopped' : undefined,
+        stopping: last?.stopping, queued: last?.status === 'queued', ...result.thread,
+      }, order);
       setUnavailable('');
       setThread(read);
       setThreadGoal(result.goal ?? null);
@@ -705,26 +710,23 @@ function App() {
   // applyAssignee shows a saved assignee on the open request and on its board cards. An agent that started work moves
   // the request out of Todo, so the list and the open request are read again.
   function applyAssignee(id: string, fields: Partial<Thread>) {
-    setThread((current) => current && current.id === id ? { ...current, ...fields } : current);
-    setThreadReads((rows) => rows.map((row) => row.thread.id === id ? { ...row, thread: { ...row.thread, ...fields } } : row));
-    setProjectThreads((rows) => rows.map((row) => row.id === id ? { ...row, ...fields } : row));
+    applyFields(id, fields);
     if (fields.status === undefined) return;
     if (activeThreadID.current === id) { threadMutationGeneration.current++; void inspectThread(id); }
     void refreshThreads('quiet');
     if (boardScope === 'project') void loadProjectThreads(false);
   }
   const assign = { people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee, saved: applySaved, refused: readBoardAgain, labels: boardLabels([...threads, ...projectThreads]) };
-  // applyDueDate shows a saved due date on the open request and on its board cards.
-  function applyDueDate(id: string, fields: Partial<Thread>) {
-    setThread((current) => current && current.id === id ? { ...current, ...fields } : current);
-    setThreadReads((rows) => rows.map((row) => row.thread.id === id ? { ...row, thread: { ...row.thread, ...fields } } : row));
-    setProjectThreads((rows) => rows.map((row) => row.id === id ? { ...row, ...fields } : row));
+  function applyFields(id: string, fields: Partial<Thread>) {
+    setThread((current) => current && current.id === id ? patchThread(current, fields) : current);
+    setThreadReads((rows) => rows.map((row) => row.thread.id === id ? { ...row, thread: patchThread(row.thread, fields) } : row));
+    setProjectThreads((rows) => rows.map((row) => row.id === id ? patchThread(row, fields) : row));
   }
 
   // applySaved shows a saved priority, label list or place, and keeps it over reads that started earlier.
   function applySaved(id: string, fields: Partial<Thread>) {
     savedFields.current.set(id, { fields: { ...savedFields.current.get(id)?.fields, ...fields }, order: ++threadReadOrder.current });
-    applyDueDate(id, fields);
+    applyFields(id, fields);
   }
 
   function selectThread(id: string, action?: CardAction) {
@@ -811,7 +813,7 @@ function App() {
     setThreadPending(true);
     try {
       const outcome = await runAction({
-        label: (result) => result.started_job_id ? thread.status === 'needs_answer' ? 'Answer sent. The agent is working on it.' : 'Follow-up sent. It appears below.' : steerJob ? 'Steer note saved.' : 'Comment added.',
+        label: (result) => result.started_job_id ? answerPending(thread) ? 'Answer sent. The agent is working on it.' : 'Follow-up sent. It appears below.' : steerJob ? 'Steer note saved.' : 'Comment added.',
         run: () => api<{ started_job_id?: string }>('/v1/threads/' + encodeURIComponent(id) + '/comments', {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text, steer_job_id: steerJob }),
         }, session.csrf),
@@ -852,7 +854,7 @@ function App() {
   }
   // Start again, Check and Stop and send are explicit Job actions, not comments.
   async function sendFollowup(input: { repository: string; task: string; agent?: string }, notice?: string): Promise<boolean> {
-    if (!thread || activeThreadID.current !== thread.id || thread.completed_at || threadPending) return false;
+    if (!thread || activeThreadID.current !== thread.id || requestStatus(thread).key === 'done' || threadPending) return false;
     const fingerprint = JSON.stringify(input);
     if (!appendAttempt.current || appendAttempt.current.thread !== thread.id || appendAttempt.current.fingerprint !== fingerprint) appendAttempt.current = { thread: thread.id, fingerprint, key: idempotency() };
     const id = thread.id; const key = appendAttempt.current.key; setThreadPending(true);
@@ -880,7 +882,7 @@ function App() {
     } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
   }
   async function completeThread() {
-    if (!thread || thread.completed_at || threadPending) return; const id = thread.id; setThreadPending(true);
+    if (!thread || requestStatus(thread).key === 'done' || threadPending) return; const id = thread.id; setThreadPending(true);
     try {
       const outcome = await runAction({
         label: 'Request marked complete.',
@@ -898,7 +900,7 @@ function App() {
   }
   // approveThread merges the request's pull request on GitHub. A refusal comes back with the server's plain words for the sheet to show.
   async function approveThread(): Promise<ApproveOutcome> {
-    if (!thread || thread.completed_at) return { ok: false, code: 'thread_closed', message: 'This request is already completed.' };
+    if (!thread || requestStatus(thread).key === 'done') return { ok: false, code: 'thread_closed', message: 'This request is already completed.' };
     const id = thread.id; setThreadPending(true);
     try {
       const outcome = await runAction({
@@ -1111,7 +1113,7 @@ function App() {
                 {notificationLabel(item)}
               </button>
               {event ? <span className="notice-comments" aria-hidden="true">{event}</span> : <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>}
-              <time dateTime={item.created_at} title={(({ comment: 'Commented ', assigned: 'Assigned ', needs_answer: 'Asked ' } as Record<string, string>)[item.status] ?? 'Completed ') + date(item.created_at)}>{shortDate(item.created_at)}</time>
+              <time dateTime={item.created_at} title={(({ comment: 'Commented ', assigned: 'Assigned ', needs_answer: 'Asked ' } as Record<string, string>)[item.status] ?? 'Run ended ') + date(item.created_at)}>{shortDate(item.created_at)}</time>
             </article>
           );
         })
@@ -1135,7 +1137,7 @@ function App() {
         key={thread.id} thread={thread} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
         threadHeading={threadHeading} session={session} firstRequestID={firstRequestID}
         threadGoal={threadGoal} setThreadGoal={setThreadGoal} projectSource={projectSource}
-        limitationWords={limitationWords} threadPending={threadPending} assign={assign} applyDueDate={applyDueDate}
+        limitationWords={limitationWords} threadPending={threadPending} assign={assign} applyDueDate={applyFields}
         sendFollowup={sendFollowup} readEntries={readEntries} sendComment={sendComment}
         completeThread={completeThread} approveThread={approveThread} inspectThread={inspectThread} repeatOnSchedule={repeatOnSchedule}
         cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)}
