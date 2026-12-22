@@ -174,6 +174,7 @@ type memoryComment struct {
 func (m *LocalManager) ThreadComments(ctx context.Context, id string) ([]ThreadEntry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.settleMemoryLive()
 	var out []ThreadEntry
 	for _, record := range m.comments {
 		if record.threadID == id {
@@ -275,7 +276,7 @@ func scanComment(row interface{ Scan(...any) error }) (ThreadEntry, error) {
 	entry.CreatedAt, err = time.Parse(time.RFC3339Nano, stamp)
 	return entry, err
 }
-func readComments(ctx context.Context, db *sql.DB, id string) ([]ThreadEntry, error) {
+func readComments(ctx context.Context, db replyReader, id string) ([]ThreadEntry, error) {
 	return queryComments(ctx, db, commentSelect+` ORDER BY seq`, id)
 }
 func queryComments(ctx context.Context, db replyReader, query string, args ...any) ([]ThreadEntry, error) {
@@ -295,10 +296,10 @@ func queryComments(ctx context.Context, db replyReader, query string, args ...an
 	return entries, rows.Err()
 }
 func (s *SQLiteStore) ThreadComments(ctx context.Context, id string) ([]ThreadEntry, error) {
-	return readComments(ctx, s.db, id)
+	return readCommentsSettled(ctx, s.db, id, settleLiveSQLite)
 }
 func (s *PostgresStore) ThreadComments(ctx context.Context, id string) ([]ThreadEntry, error) {
-	return readComments(ctx, s.db, id)
+	return readCommentsSettled(ctx, s.db, id, settleLivePostgres)
 }
 
 func (entry ThreadEntry) mentionsAgent() bool {

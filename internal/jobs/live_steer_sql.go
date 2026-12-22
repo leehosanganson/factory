@@ -108,6 +108,30 @@ func ackLiveNotesTx(ctx context.Context, tx *sql.Tx, attempt AttemptHandle, batc
 	return nil
 }
 
+// Settlement SQL marks a sending batch uncertain once its attempt can no longer
+// acknowledge it: its Job stopped running, its generation changed, or its lease expired.
+const settleLiveSQLite = `UPDATE factory_thread_entries SET live_state='uncertain' WHERE live_state='sending' AND NOT EXISTS (SELECT 1 FROM factory_worker_ownership o JOIN factory_jobs j ON j.id=o.job_id WHERE o.job_id=factory_thread_entries.steer_job_id AND j.status='running' AND o.generation=factory_thread_entries.live_generation AND julianday(o.lease_until)>julianday('now'))`
+
+const settleLivePostgres = `UPDATE factory_thread_entries SET live_state='uncertain' WHERE live_state='sending' AND NOT EXISTS (SELECT 1 FROM factory_rest_worker_ownership o JOIN factory_jobs j ON j.id=o.job_id WHERE o.job_id=factory_thread_entries.steer_job_id AND j.status='running' AND o.generation=factory_thread_entries.live_generation AND o.lease_until>clock_timestamp())`
+
+// readCommentsSettled settles dead batches and reads the thread in one transaction,
+// so a timeline never shows a note as with the agent after its attempt is gone.
+func readCommentsSettled(ctx context.Context, db *sql.DB, id, settle string) ([]ThreadEntry, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, settle); err != nil {
+		return nil, errors.New("settle live steer notes")
+	}
+	entries, err := readComments(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	return entries, tx.Commit()
+}
+
 func closeLiveNotesTx(ctx context.Context, tx *sql.Tx, jobID string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_entries SET live_state=NULL WHERE steer_job_id=$1 AND live_state='waiting'`, jobID); err != nil {
 		return errors.New("end live waiting")

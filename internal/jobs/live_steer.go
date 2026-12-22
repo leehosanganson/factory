@@ -1,5 +1,7 @@
 package restjobs
 
+import "time"
+
 // Live steer notes move through these stored states (see docs/roadmap/ticket-comments.md).
 // The public live_state is derived from them when a timeline is read.
 const (
@@ -192,6 +194,20 @@ func (m *LocalManager) memoryPublic(e ThreadEntry) ThreadEntry {
 		e.LiveState = publicLiveState(e.liveState, running)
 	}
 	return e
+}
+
+// settleMemoryLive marks a sending batch uncertain once its attempt is gone.
+func (m *LocalManager) settleMemoryLive() {
+	for i := range m.comments {
+		e := &m.comments[i].entry
+		if e.liveState != liveSending {
+			continue
+		}
+		job := m.jobs[e.SteerJobID]
+		if job == nil || job.snapshot.Status != StatusRunning || job.generation != e.liveGeneration || !time.Now().UTC().Before(job.leaseUntil) {
+			e.liveState = liveUncertain
+		}
+	}
 }
 
 // settleLiveLocked runs when a new claim starts. A batch still sending belongs

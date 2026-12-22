@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 type liveSteerStore interface {
@@ -16,8 +17,16 @@ type liveSteerStore interface {
 	CloseLiveNotes(AttemptHandle) error
 }
 
+var _ leaseExpirer = (*LocalManager)(nil)
+
+// leaseExpirer simulates a Worker that stops renewing its lease.
+type leaseExpirer interface {
+	expireLeaseForTest(jobID string)
+}
+
 func TestLiveSteerMemory(t *testing.T) {
 	checkLiveSteer(t, func(t *testing.T) liveSteerStore { return testManager(t, testConfig()) })
+	checkLiveSteerRaces(t, func(t *testing.T) liveSteerStore { return testManager(t, raceConfig()) })
 }
 
 func TestLiveSteerSQLite(t *testing.T) {
@@ -29,10 +38,19 @@ func TestLiveSteerSQLite(t *testing.T) {
 		t.Cleanup(func() { s.CloseStore() })
 		return s
 	})
+	checkLiveSteerRaces(t, func(t *testing.T) liveSteerStore {
+		s, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "live-race.db"), raceConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.CloseStore() })
+		return s
+	})
 }
 
 func TestPostgresLiveSteer(t *testing.T) {
 	checkLiveSteer(t, func(t *testing.T) liveSteerStore { return postgresTicketStore(t) })
+	checkLiveSteerRaces(t, func(t *testing.T) liveSteerStore { return postgresTicketStore(t) })
 }
 
 // liveFixture starts one claimed Job on a new ticket. The caller finishes it.
@@ -74,6 +92,74 @@ func liveEntries(t *testing.T, s liveSteerStore, threadID string) map[string]Thr
 		out[e.Body] = e
 	}
 	return out
+}
+
+// raceConfig keeps every note on the timeline, so eviction cannot hide a lost note.
+func raceConfig() Config {
+	return Config{QueueCapacity: 8, MaxConcurrentJobs: 2, MaxRecords: 64, MaxEventsPerJob: 64}
+}
+
+// Concurrent notes, takes and acknowledgements never put one note in two batches.
+func checkLiveSteerRaces(t *testing.T, newStore func(*testing.T) liveSteerStore) {
+	s := newStore(t)
+	threadID, jobID, claim := liveFixture(t, s, true)
+	defer s.FinishAttempt(claim.Attempt, StatusFailed)
+	const notes = 12
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < notes; i++ {
+			if _, err := s.AddComment(context.Background(), Comment{ThreadID: threadID, Author: "alice", Key: "race-" + string(rune('a'+i)), Body: "note-" + string(rune('a'+i)), SteerJobID: jobID, CanStart: true}); err != nil {
+				t.Errorf("add note %d: %v", i, err)
+				return
+			}
+		}
+	}()
+	seen := map[string]int64{}
+	take := func() bool {
+		batch, err := s.TakeLiveNotes(claim.Attempt)
+		if err != nil {
+			t.Errorf("take: %v", err)
+			return false
+		}
+		if len(batch.Notes) == 0 {
+			return false
+		}
+		for _, note := range batch.Notes {
+			if previous, ok := seen[note.Body]; ok && previous != batch.Batch {
+				t.Errorf("%s in batches %d and %d", note.Body, previous, batch.Batch)
+			}
+			seen[note.Body] = batch.Batch
+		}
+		if err := s.AckLiveNotes(claim.Attempt, batch.Batch, true); err != nil {
+			t.Errorf("ack batch %d: %v", batch.Batch, err)
+		}
+		return true
+	}
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+		take()
+	}
+	for take() {
+	}
+	live := 0
+	for body, entry := range liveEntries(t, s, threadID) {
+		if entry.LiveState == "live" {
+			live++
+			if entry.Delivery != "delivered" || seen[body] == 0 {
+				t.Errorf("%s is live but was not taken: %+v", body, entry)
+			}
+		} else if entry.LiveState != "" || entry.Delivery != "next_run" {
+			t.Errorf("%s left in state %+v", body, entry)
+		}
+	}
+	if live != len(seen) || live == 0 || len(seen) > notes {
+		t.Fatalf("live=%d taken=%d", live, len(seen))
+	}
 }
 
 func checkLiveSteer(t *testing.T, newStore func(*testing.T) liveSteerStore) {
@@ -201,6 +287,25 @@ func checkLiveSteer(t *testing.T, newStore func(*testing.T) liveSteerStore) {
 		}
 	})
 
+	t.Run("a Worker that loses its lease leaves its batch uncertain", func(t *testing.T) {
+		s := newStore(t)
+		threadID, jobID, claim := liveFixture(t, s, true)
+		addLiveSteer(t, s, threadID, jobID, "lost")
+		if _, err := s.TakeLiveNotes(claim.Attempt); err != nil {
+			t.Fatal(err)
+		}
+		s.(leaseExpirer).expireLeaseForTest(jobID)
+		if got := liveEntries(t, s, threadID)["lost"]; got.LiveState != "uncertain" || got.Delivery != "next_run" {
+			t.Fatalf("batch after the lease expired = %+v", got)
+		}
+		if err := s.AckLiveNotes(claim.Attempt, 1, true); !errors.Is(err, ErrStaleAttempt) {
+			t.Fatalf("acknowledgement after the lease expired = %v", err)
+		}
+		if _, err := s.TakeLiveNotes(claim.Attempt); !errors.Is(err, ErrStaleAttempt) {
+			t.Fatalf("take after the lease expired = %v", err)
+		}
+	})
+
 	t.Run("a finished Job refuses a steer note", func(t *testing.T) {
 		s := newStore(t)
 		threadID, jobID, claim := liveFixture(t, s, true)
@@ -211,4 +316,23 @@ func checkLiveSteer(t *testing.T, newStore func(*testing.T) liveSteerStore) {
 			t.Fatal("steer note on a finished Job was saved")
 		}
 	})
+}
+
+func (m *LocalManager) expireLeaseForTest(jobID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.jobs[jobID].leaseUntil = time.Now().UTC().Add(-time.Second)
+}
+
+func (s *SQLiteStore) expireLeaseForTest(jobID string) {
+	past := time.Now().UTC().Add(-time.Second).Format(time.RFC3339Nano)
+	if _, err := s.db.Exec(`UPDATE factory_worker_ownership SET lease_until=? WHERE job_id=?`, past, jobID); err != nil {
+		panic(err)
+	}
+}
+
+func (s *PostgresStore) expireLeaseForTest(jobID string) {
+	if _, err := s.db.Exec(`UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second' WHERE job_id=$1`, jobID); err != nil {
+		panic(err)
+	}
 }
