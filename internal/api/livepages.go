@@ -408,7 +408,7 @@ func (h *Handler) serveLive(w http.ResponseWriter, r *http.Request, route notebo
 }
 
 func (h *Handler) openLivePage(w http.ResponseWriter, r *http.Request, notebook, pagePath, principal string) {
-	user := livepage.User{ID: principal, Name: h.personName(principal), Kind: livepage.KindPerson}
+	user := livepage.User{ID: principal, Name: h.PersonName(principal), Kind: livepage.KindPerson}
 	live, snapshot, err := h.live.open(r.Context(), h.pages, notebook, pagePath, user, h.live.canEdit(principal))
 	if err != nil {
 		writeLiveError(w, err)

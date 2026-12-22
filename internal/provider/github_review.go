@@ -11,9 +11,10 @@ import (
 
 // PullRequestReview contains only the decision shown to the request owner.
 type PullRequestReview struct {
-	State string     `json:"state"`
-	By    string     `json:"by,omitempty"`
-	At    *time.Time `json:"at,omitempty"`
+	FactoryBy string     `json:"factory_by,omitempty"`
+	State     string     `json:"state"`
+	By        string     `json:"by,omitempty"`
+	At        *time.Time `json:"at,omitempty"`
 }
 
 type reviewCache struct {
@@ -124,7 +125,7 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 				return nil
 			}
 			if prev := latest[login]; prev.At == nil || !r.SubmittedAt.Before(*prev.At) {
-				latest[login] = PullRequestReview{strings.ToLower(r.State), r.User.Login, r.SubmittedAt}
+				latest[login] = PullRequestReview{State: strings.ToLower(r.State), By: r.User.Login, At: r.SubmittedAt}
 			}
 		}
 		if len(reviews) < 100 {

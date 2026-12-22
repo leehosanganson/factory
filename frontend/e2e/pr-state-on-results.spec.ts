@@ -81,6 +81,16 @@ const job = (id: string, extra: object) => ({ id, status: 'succeeded', created_a
 test.describe('pull request state on results', () => {
   test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
+  test('a Factory merge names the approver rather than a GitHub login', async ({ page }) => {
+    const { url, token } = await fixture();
+    const pull_request = { url: prLink, number: 3, review: { state: 'merged', factory_by: 'Jo Lee' } };
+    await mockRequest(page, 'pr-review', [job('merged', { changes, pull_request })]);
+    await page.goto(url);
+    await signIn(page, token);
+    await page.locator('[data-thread-id="pr-review"]').click();
+    await expect(page.locator('.thread-result .outcome-sentence')).toContainText('Merged by Jo Lee.');
+  });
+
   for (const [state, sentence, link] of [
     ['waiting', 'Waiting for your review on GitHub.', 'Review on GitHub (#3)'],
     ['approved', 'Approved by @maya on GitHub, 5m ago.', 'Open pull request #3'],

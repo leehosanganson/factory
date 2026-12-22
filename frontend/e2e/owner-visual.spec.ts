@@ -30,7 +30,7 @@ for (const width of [1440, 1024, 390]) {
     await expect(card).toHaveAttribute('aria-pressed', 'false');
     // The owner's initials are the face of the card's Assignee picker.
     await expect(page.getByRole('button', { name: 'Assignee: Alice Ray', exact: true }).locator('.ticket-face')).toHaveText('AR');
-    await expect(page.locator('.ticket-progress .ticket-agent')).toContainText('Pi');
+    await expect(page.locator('.ticket-progress .ticket-agent')).toHaveCount(0);
     await card.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();

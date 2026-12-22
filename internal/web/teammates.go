@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strings"
 
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
@@ -14,12 +15,13 @@ const (
 	teammatesPath      = "/ui/api/v1/teammates"
 	teammateResetPath  = "/ui/api/v1/teammates/reset"
 	teammateRemovePath = "/ui/api/v1/teammates/remove"
+	adminNamePath      = "/ui/api/v1/account/name"
 	changePasswordPath = "/ui/api/v1/account/password"
 )
 
 func isAccountPath(path string) bool {
 	switch path {
-	case teammatesPath, teammateResetPath, teammateRemovePath, teammateTwoStepResetPath, changePasswordPath, invitesPath, inviteRevokePath:
+	case adminNamePath, teammatesPath, teammateResetPath, teammateRemovePath, teammateTwoStepResetPath, changePasswordPath, invitesPath, inviteRevokePath:
 		return true
 	}
 	return isTwoStepPath(path) || isAccountSignInPath(path)
@@ -49,6 +51,28 @@ func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
 	}
 	operator := current.principal.Role == "operator"
 	switch {
+	case r.URL.Path == adminNamePath && r.Method == http.MethodPost && operator && current.username != "":
+		var input struct {
+			Name string `json:"name"`
+		}
+		if !decodeAccountBody(w, r, &input) {
+			return
+		}
+		name := strings.TrimSpace(input.Name)
+		if !restserver.ValidTeammateName(name) {
+			writeAccountError(w, 400, "invalid_name", "Enter your name, up to 80 characters.")
+			return
+		}
+		if h.accounts != nil {
+			err = h.accounts.SetAdminName(name)
+		} else {
+			err = h.passwordAccounts().SetAdminName(name)
+		}
+		if err != nil {
+			writeAccountFailure(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"name": name})
 	case r.URL.Path == teammatesPath && r.Method == http.MethodGet && operator:
 		h.listTeammates(w)
 	case r.URL.Path == teammatesPath && r.Method == http.MethodPost && operator:

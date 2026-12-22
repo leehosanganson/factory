@@ -1,10 +1,9 @@
 import { requestStatus } from './status';
 import { useEffect, useRef, useState } from 'react';
-import { faceInitials } from './face-initials';
+import { Face } from './face';
 import { AgentChip, updatedAgo, type Thread } from './thread-card';
 import { loadAnswer, loadFollowup, saveAnswer, saveFollowup } from './draft-storage';
 import { Markdown } from './markdown';
-import { Icon } from './icons';
 import type { Job } from './request-review';
 import { CommentField, mentionText, type Mention } from './mentions';
 import './discussion.css';
@@ -161,8 +160,8 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
         const waiting = entry.delivery === 'next_run' || (entry.delivery === 'none' && hasAgent);
         return <li key={entry.id} className={open ? 'discussion-question' : ''} data-kind={entry.kind}>
           <div className="discussion-byline">
-            {reply ? <><span className="comment-avatar agent" aria-hidden="true"><Icon name="code" /></span>{person}</> : entry.author_kind === 'person' ? <><span className="comment-avatar" aria-hidden="true">{faceInitials(person)}</span>{person}</> :
-              <AgentChip name={job?.agent || entry.author || thread.agent || 'Agent'} />}
+            {reply ? <><Face className="comment-avatar agent" name={person} agent captioned/>{person}</> : entry.author_kind === 'person' ? <><Face className="comment-avatar" name={person} captioned/>{person}</> :
+              <AgentChip name={job?.agent || entry.author_name || 'Any agent'} />}
             {open && <strong>Needs your answer</strong>}{time}
           </div>
           {reply && <small className="discussion-delivery">Asked by {entry.requested_by_name || entry.requested_by}</small>}

@@ -259,7 +259,7 @@ func (s *AccountStore) Teammates() []Teammate {
 // readable form.
 func (s *AccountStore) AddTeammate(name, username string) (Teammate, string, error) {
 	name = strings.TrimSpace(name)
-	if !validTeammateName(name) {
+	if !ValidTeammateName(name) {
 		return Teammate{}, "", &AccountError{Code: "invalid_name", Message: "Enter the teammate's name, up to 80 characters."}
 	}
 	if !webUsernamePattern.MatchString(username) {
@@ -645,12 +645,12 @@ func (a accountJSON) stored(version int, operatorID string, submitters, configur
 	account.Identities = linked
 	switch {
 	case account.Role == "operator":
-		if a.PrincipalID != operatorID || !account.Enabled || account.MustChange || account.NoPassword {
+		if account.DisplayName != "" && !ValidTeammateName(account.DisplayName) || a.PrincipalID != operatorID || !account.Enabled || account.MustChange || account.NoPassword {
 			return storedAccount{}, invalid
 		}
 	case account.Role == "submitter" && submitters[a.PrincipalID]:
 	case account.Role == "submitter" && a.PrincipalID == TeammatePrincipalPrefix+a.Username && a.PrincipalID != operatorID && !configured[a.PrincipalID]:
-		if !validTeammateName(account.DisplayName) {
+		if !ValidTeammateName(account.DisplayName) {
 			return storedAccount{}, invalid
 		}
 		account.teammate = true
@@ -660,7 +660,40 @@ func (a accountJSON) stored(version int, operatorID string, submitters, configur
 	return account, nil
 }
 
-func validTeammateName(name string) bool {
+func (s *AccountStore) AdminName() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ensureLoadedLocked() == nil {
+		for _, a := range s.accounts {
+			if a.Role == "operator" {
+				return a.DisplayName
+			}
+		}
+	}
+	return ""
+}
+
+func (s *AccountStore) SetAdminName(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.ensureLoadedLocked(); err != nil {
+		return err
+	}
+	next := slices.Clone(s.accounts)
+	found := false
+	for i, a := range next {
+		if a.Role == "operator" {
+			next[i].DisplayName = name
+			found = true
+		}
+	}
+	if !found {
+		return errAccountsUnavailable
+	}
+	return s.commitLocked(next, s.invites)
+}
+
+func ValidTeammateName(name string) bool {
 	if name == "" || utf8.RuneCountInString(name) > maxTeammateNameRunes {
 		return false
 	}

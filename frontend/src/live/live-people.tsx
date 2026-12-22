@@ -3,7 +3,8 @@ import { Icon } from '../icons';
 import { useAnnounce } from '../announcer';
 import type { User } from './contract';
 import type { Decision, FinishedDelegation, LivePeople, LiveSession } from './session';
-import { initial, outdatedWords, whoLabel, type SuggestionSpot } from './tracked';
+import { Face } from '../face';
+import { outdatedWords, whoLabel, type SuggestionSpot } from './tracked';
 
 // Who is on a live page and what they suggest: the faces in the page header, the line for an agent at work, the bar
 // for the suggestions waiting, and the Keep and Drop offer for one suggestion.
@@ -13,10 +14,6 @@ const noSubscribe = () => () => {};
 // useLivePeople follows a live session's people, agents and suggestions, or answers null without one.
 export function useLivePeople(session: LiveSession | null): LivePeople | null {
   return useSyncExternalStore(session ? session.subscribePeople : noSubscribe, () => session?.getPeople() ?? null);
-}
-
-function Face({ user, colorClass }: { user: User; colorClass?: string }) {
-  return <span className={`live-face${colorClass ? ' ' + colorClass : ''}`} data-kind={user.kind} aria-hidden="true">{initial(user.name)}</span>;
 }
 
 // The page header shows at most this many faces, and a phone one; the rest are counted.
@@ -56,15 +53,21 @@ export function LivePeopleStack({ people }: { people: LivePeople }) {
   // A face is shown at both widths, at the wide width only (and counted on a phone), or only counted.
   const shown = faces.slice(0, wide);
   return (
-    <ul className="live-people" aria-label="Also on this page">
+    <details className="live-roster" onKeyDown={event => { if (event.key === 'Escape') event.currentTarget.open = false; }}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}>
+      <summary aria-label="Who is here?">
+      <ul className="live-people" aria-label="Also on this page">
       {shown.map((face, index) => (
         <li key={face.key} title={face.words} className={index >= narrow ? 'live-people-wide' : undefined}>
-          <Face user={face.user} colorClass={face.colorClass} /><span className="sr-only">{face.words}</span>
+          <Face name={face.user.name} agent={face.user.kind === 'agent'} className={`live-face ${face.colorClass ?? ''}`} captioned/><span className="sr-only">{face.words}</span>
         </li>
       ))}
       {wide < faces.length && <MoreFaces className={narrow < wide ? 'live-people-wide' : ''} faces={faces.slice(wide)} />}
       {narrow < wide && <MoreFaces className="live-people-narrow" faces={faces.slice(narrow)} />}
-    </ul>
+      </ul>
+      </summary>
+      <div className="live-roster-names">{faces.map(face => <div key={face.key}>{face.words}</div>)}</div>
+    </details>
   );
 }
 
@@ -100,7 +103,7 @@ export function LiveAgents({ session, people, reply }: { session: LiveSession; p
         {people.agents.length > 0 && <ul className="live-agents is-working" aria-label="Agents at work">
           {people.agents.map((agent) => (
             <li key={agent.id}>
-              <Face user={agent.agent} />
+              <Face name={agent.agent.name} agent={agent.agent.kind === 'agent'} className="live-face" captioned/>
               <span className="live-agent-name">{agent.agent.name}</span>
               <span className="live-agent-activity"><span className="live-agent-words">{agent.activity}{agent.about && <span className="live-agent-about"> on “{agent.about}”</span>}</span></span>
               {people.canEdit && <span className="live-agent-tools">
@@ -112,7 +115,7 @@ export function LiveAgents({ session, people, reply }: { session: LiveSession; p
         {ended.length > 0 && <ul className="live-agents" aria-label="Agent results">
           {ended.map((done) => (
             <li key={done.id} data-status={done.status}>
-              <Face user={done.agent} />
+              <Face name={done.agent.name} agent={done.agent.kind === 'agent'} className="live-face" captioned/>
               <span className="live-agent-name">{done.agent.name}</span>
               <span className="live-agent-activity"><span className="live-agent-words">{outcomeWords(done, people)}</span></span>
               <span className="live-agent-tools"><Dismiss done={done} session={session} /></span>
@@ -159,7 +162,7 @@ export function SuggestionBar({ session, people, reply }: { session: LiveSession
   return (
     <section className="live-suggest-bar" aria-label="Suggestions">
       {shown.length > 0 && <>
-        <p className="live-suggest-count">{author && authors.length === 1 && <Face user={author} />}<span>{words}</span></p>
+        <p className="live-suggest-count">{author && authors.length === 1 && <Face name={author.name} agent={author.kind === 'agent'} className="live-face" captioned/>}<span>{words}</span></p>
         <div className="live-suggest-actions">
           <button type="button" className="secondary" aria-label="Next suggestion" title="Next suggestion" onClick={() => next && session.showSuggestion(next.id)}>Next</button>
           {people.canEdit && <>
@@ -240,7 +243,7 @@ export function SuggestionPopover({ session, people, container }: { session: Liv
         event.preventDefault();
         session.dismiss();
       }}>
-      <p className="live-suggest-by"><Face user={suggestion.author} /><span>{suggestion.author.name}</span>{suggestion.outdated && <span className="live-suggest-tag">Outdated</span>}</p>
+      <p className="live-suggest-by"><Face name={suggestion.author.name} agent={suggestion.author.kind === 'agent'} className="live-face" captioned/><span>{suggestion.author.name}</span>{suggestion.outdated && <span className="live-suggest-tag">Outdated</span>}</p>
       {suggestion.outdated && <p className="live-suggest-why">{outdatedWords}. It can only be dropped.</p>}
       {people.canEdit && <div className="live-suggest-pop-actions">
         {!suggestion.outdated && <button type="button" disabled={people.busy} onClick={() => void decide('keep')}>Keep</button>}

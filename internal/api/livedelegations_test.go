@@ -211,6 +211,47 @@ func nextDone(stream *liveStream) sseFrame {
 
 const syncPage = "# Plan\n\nWeekly sync is on Monday.\n"
 
+type namedClaimManager struct{ restjobs.Manager }
+
+func (m namedClaimManager) Get(id string) (restjobs.Snapshot, error) {
+	job, err := m.Manager.Get(id)
+	if job.Status != restjobs.StatusQueued {
+		job.ClaimedAgent = "codex"
+	}
+	return job, err
+}
+
+func TestAutomaticDelegationNamesClaimOnWorkAndSuggestion(t *testing.T) {
+	x := newDelegationHarness(t, syncPage)
+	x.handler.manager = namedClaimManager{x.handler.manager}
+	x.handler.harness.agents = map[string]*agentHarness{"codex": {adapter: "codex"}}
+	x.open("admin")
+	created := x.delegate("d1", selectionBody(8, 33, 0, "Weekly sync is on Monday.", "Change to Tuesday."))
+	if created.Agent.Name != "Any agent" {
+		t.Fatal(created.Agent)
+	}
+	claim := x.claim()
+	if got := x.await(created.ID, livepage.DelegationWorking); got.Agent.Name != "Codex" {
+		t.Fatal(got.Agent)
+	}
+	x.results.set(syncPage, "# Plan\n\nWeekly sync is on Tuesday.\n")
+	x.finish(claim, restjobs.StatusSucceeded)
+	x.await(created.ID, livepage.DelegationDone)
+	got := x.open("alice")
+	if len(got.Suggestions) != 1 || got.Suggestions[0].Author.Name != "Codex" {
+		t.Fatal(got.Suggestions)
+	}
+}
+
+func TestDelegationWithoutAnAgentIsForAnyAgent(t *testing.T) {
+	x := newDelegationHarness(t, syncPage)
+	x.open("admin")
+	body := strings.Replace(selectionBody(8, 33, 0, "Weekly sync is on Monday.", "Change to Tuesday."), `"agent":"automatic",`, "", 1)
+	if got := x.delegate("d1", body); got.Agent.ID != automaticAgentID || got.Agent.Name != "Any agent" {
+		t.Fatalf("agent %+v", got.Agent)
+	}
+}
+
 func TestDelegationCreateWorkDoneOverTheStream(t *testing.T) {
 	x := newDelegationHarness(t, syncPage)
 	admin := x.open("admin")

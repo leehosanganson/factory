@@ -2,7 +2,7 @@ import { Select } from './select';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { Icon, IconButton } from './icons';
 import type { FormEvent, RefObject } from 'react';
-import { AgentField, type AgentChoice } from './agent-field';
+import { agentLabel, AgentField, type AgentChoice } from './agent-field';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
 import { confirmLayer } from './layer';
 import { useAnnounce } from './announcer';
@@ -202,7 +202,6 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
   const [notice, setNotice] = useState('');
 
   const projects = [...new Set([...(repositories ?? []), ...(templates ?? []).map((template) => template.project)])];
-  const agentLabel = (name: string) => name ? agents?.find((choice) => choice.name === name)?.label ?? name : 'Any available agent';
 
   function startEditing(template: RequestTemplate, mode: Editing['mode']) {
     setEditing({ id: template.id, mode });
@@ -268,7 +267,7 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
         <h3 id={`templates-${project}`}>{project}</h3>
         <ul className="template-list">
           {rows.map((template) => <li key={template.id} className="template-row" data-template-id={template.id}>
-            <div className="template-heading"><strong className="template-name">{template.name}</strong><span className="muted">Assign to: {agentLabel(template.agent)}</span></div>
+            <div className="template-heading"><strong className="template-name">{template.name}</strong><span className="muted">Assign to: {agentLabel(agents, template.agent)}</span></div>
             {editing?.id === template.id ? <form className="template-form" aria-label={editing.mode === 'rename' ? `Rename ${template.name}` : `Edit ${template.name}`} onSubmit={(event) => void save(event, template)}>
               <label htmlFor={`template-name-${template.id}`}>Name</label>
               <input id={`template-name-${template.id}`} maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)}/>
