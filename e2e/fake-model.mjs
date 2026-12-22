@@ -59,9 +59,9 @@ const toolTurn = (name, input) => ({ content: [{ type: 'tool_use', id: 'toolu_fa
 // The newest user turn with text. A tool_result turn has none, so this is the task itself.
 const anthropicTask = (messages) => anthropicText(messages.findLast((message) => message.role === 'user' && anthropicText(message.content).trim() !== '')?.content);
 
-// Claude Code's file-writing tool is `Write` with `file_path`; OpenCode's is `write` with `filePath`.
+// Claude Code uses file_path; OpenCode uses path or filePath depending on version.
 const writeTool = (tools) => tools.find((tool) => tool.name === 'Write')
-  ?? tools.find((tool) => tool.name === 'write' && 'filePath' in (tool.input_schema?.properties ?? {}))
+  ?? tools.find((tool) => tool.name === 'write')
   ?? tools.find((tool) => ['file_path', 'content'].every((key) => key in (tool.input_schema?.properties ?? {})));
 
 function anthropicTurn(body) {
@@ -83,7 +83,8 @@ function anthropicTurn(body) {
     const context = [body.system, ...messages.map((message) => message.content)].map(anthropicText).join('\n');
     const cwd = context.match(/working directory:\s*(\S+)/i)?.[1];
     if (!tool || !cwd) return textTurn(`Could not create ${create[1]}: no file-writing tool or working directory.`);
-    const pathKey = 'file_path' in (tool.input_schema?.properties ?? {}) ? 'file_path' : 'filePath';
+    const fields = tool.input_schema?.properties ?? {};
+    const pathKey = 'path' in fields ? 'path' : 'file_path' in fields ? 'file_path' : 'filePath';
     return toolTurn(tool.name, { [pathKey]: resolve(cwd, create[1]), content: `${create[2]}\n` });
   }
   if (/what did you create\?/i.test(task)) {

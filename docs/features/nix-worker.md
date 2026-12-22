@@ -2,6 +2,8 @@
 
 The repository's `flake.nix` packages the `factory` CLI and provides modules that run [standalone HTTP Workers](rest-worker.md#standalone-http-worker) (`factory worker remote --config <file>`) on machines you manage with Nix: a NixOS server through `nixosModules.factory-worker`, and a Mac (such as a Mac mini) through `darwinModules.factory-worker` for [nix-darwin](https://github.com/nix-darwin/nix-darwin). Kubernetes and Compose remain options; this page is for bare-metal hosts. The Worker is the only Factory process these modules install. The Controller runs elsewhere, and agents run in the Worker's [Docker sandbox](../roadmap/docker-sandbox-execution.md) when you enable it.
 
+For the Controller, dashboard, PostgreSQL and a Worker together, see [Run Factory on NixOS](nixos-server.md).
+
 ## What the flake provides
 
 - `packages.<system>.factory` for `x86_64-linux`, `aarch64-linux` and `aarch64-darwin` (Apple silicon). It is built like the release images: pure Go (`CGO_ENABLED=0`), with the version set to the flake's Git revision (`factory version`). The dashboard assets are committed under `internal/web/assets` and embedded at build time, so no frontend build runs.

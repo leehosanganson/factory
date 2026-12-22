@@ -56,7 +56,7 @@ let
     startLimitBurst = 5;
     path = common.workerPath instance;
     environment = common.baseEnvironment instance // instance.environment;
-    serviceConfig = {
+    serviceConfig = import ./hardening.nix // {
       Type = "simple";
       ExecStart = "${lib.getExe cfg.package} worker remote --config ${common.configPath name instance}";
       User = cfg.user;
@@ -70,36 +70,12 @@ let
       # The Worker stops its jobs within 15 seconds of SIGTERM.
       TimeoutStopSec = "30s";
       KillSignal = "SIGTERM";
-
-      NoNewPrivileges = true;
-      ProtectSystem = "strict";
-      ProtectHome = "read-only";
       ReadWritePaths = [
         instance.stateDir
       ]
       # Optional so a checkout that is missing at boot fails the job, not the unit.
       ++ map (path: "-${path}") (common.writablePaths instance)
       ++ instance.readWritePaths;
-      PrivateTmp = true;
-      PrivateDevices = true;
-      ProtectKernelTunables = true;
-      ProtectKernelModules = true;
-      ProtectKernelLogs = true;
-      ProtectControlGroups = true;
-      ProtectClock = true;
-      ProtectHostname = true;
-      RestrictSUIDSGID = true;
-      RestrictRealtime = true;
-      LockPersonality = true;
-      CapabilityBoundingSet = "";
-      AmbientCapabilities = "";
-      SystemCallArchitectures = "native";
-      RestrictAddressFamilies = [
-        "AF_UNIX"
-        "AF_INET"
-        "AF_INET6"
-        "AF_NETLINK"
-      ];
     };
   };
 in

@@ -75,6 +75,7 @@ The binary is written to `./bin/factory`. `make e2e` needs only Docker; see [the
 
 - [Factory Worker MVP](docs/roadmap/factory-unit-mvp.md) — target product, architecture, and scope.
 - [Local Compose setup](docs/features/compose-local-control-plane.md) — start, first task, everyday commands.
+- [NixOS server](docs/features/nixos-server.md) — run the whole server on one machine without Docker.
 - [Kubernetes](docs/features/kubernetes.md) — install on your own cluster with Kustomize.
 - [Operator dashboard](docs/features/rest-web-ui.md) — browser Job inspection and read-only recovery visibility.
 - [REST server operations](docs/features/rest-server-operations.md) — current API, persistence, and recovery behavior.
