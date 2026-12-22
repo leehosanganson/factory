@@ -657,3 +657,8 @@ func sameHarnessProfiles(profiles map[string]struct {
 	}
 	return true
 }
+
+// ReadEnv reads a Compose env file. A missing file yields an empty map.
+func ReadEnv(path string) (map[string]string, error) {
+	return readEnvFile(path)
+}

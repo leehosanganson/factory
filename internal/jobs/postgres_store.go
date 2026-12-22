@@ -180,6 +180,15 @@ func (s *PostgresStore) migrate(ctx context.Context) error {
 	return nil
 }
 
+// PostgresSchemaVersion is the database schema this Factory migrates to.
+func PostgresSchemaVersion() (int, error) {
+	names, err := postgresMigrationNames()
+	if err != nil || len(names) == 0 {
+		return 0, errors.New("PostgreSQL job store migrations are unavailable")
+	}
+	return len(names), nil
+}
+
 func postgresMigrationNames() ([]string, error) {
 	entries, err := fs.Glob(postgresMigrationFiles, "postgres_migrations/*.sql")
 	if err != nil {

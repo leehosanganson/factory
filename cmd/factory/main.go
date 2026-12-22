@@ -447,8 +447,10 @@ func printCommandHelp(out io.Writer, args []string) {
 		paragraphs = []string{"State lives in FACTORY_HOME, or the user configuration directory's Factory folder. FACTORY_IMAGE_TAG selects the image tag (a development build needs it set), FACTORY_REGISTRY the registry, FACTORY_UI_PORT the port (otherwise 8443 or the next free port), FACTORY_SKIP_PULL=1 skips pulling, and FACTORY_NO_BROWSER=1 leaves the browser closed."}
 	case "compose":
 		title = "Local Compose stack"
-		commands = []helpCommand{{"factory compose init [--runtime-dir <dir>] [--env-file <file>] [--harness claude|pi|codex|opencode|gemini|LIST|all] [--claude-credentials <file>] [--pi-dir <dir>] [--sandbox-image <name@sha256:digest> --docker-gid <gid> [--gateway-upstream <url>]]", "Create the private files the local Compose stack needs; --sandbox-image runs agents in the per-job Docker sandbox."}}
-		paragraphs = []string{"Writes .env (PostgreSQL password, runtime directory, user and group IDs) and .local/factory-runtime with Controller and Worker configuration, random secrets, and an initial Git checkout. Existing files are kept, never overwritten. --pi-dir copies only auth.json and models.json. make up runs this for you."}
+		commands = []helpCommand{{"factory compose init [--runtime-dir <dir>] [--env-file <file>] [--harness claude|pi|codex|opencode|gemini|LIST|all] [--claude-credentials <file>] [--pi-dir <dir>] [--sandbox-image <name@sha256:digest> --docker-gid <gid> [--gateway-upstream <url>]]", "Create the private files the local Compose stack needs; --sandbox-image runs agents in the per-job Docker sandbox."},
+			{"factory compose backup [--destination <dir>] [--wait <duration>]", "Save everything the stack keeps in one private file, ~/factory-backups by default."},
+			{"factory compose restore [--replace] <backup-file>", "Check a backup and restore it; --replace sets an existing Factory's data aside first."}}
+		paragraphs = []string{"Writes .env (PostgreSQL password, runtime directory, user and group IDs) and .local/factory-runtime with Controller and Worker configuration, random secrets, and an initial Git checkout. Existing files are kept, never overwritten. --pi-dir copies only auth.json and models.json. make up runs init for you.", "Run backup and restore in the folder that holds docker-compose.yaml. A backup waits for running jobs, then stops the Controller and Worker while it copies. It holds secrets, but not the coding agent's login. See docs/features/compose-backup-restore.md."}
 	case "doctor":
 		title = "Setup diagnostics"
 		commands = []helpCommand{{"factory doctor", "Check config and required executables without starting work."}}
@@ -1057,6 +1059,7 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 		{"factory stop", "Stop Factory and keep its data."},
 		{"factory status", "Show the Factory address and whether it is running."},
 		{"factory compose init [--harness claude|pi|codex|opencode|gemini|LIST|all]", "Create the private files the local Compose stack needs (used by make up)."},
+		{"factory compose backup|restore", "Save the local Compose stack in one private file, or restore it."},
 		{"factory probe --url <readyz-url>", "Check a readiness endpoint for container health checks."},
 		{"factory version", "Print the build version."},
 		{"factory help, -h, --help", "Show this concise help."},
