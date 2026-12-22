@@ -32,7 +32,8 @@ export function Select({ listboxLabel: label, searchable, id, ref, onChange, ...
   const [query, setQuery] = useState('');
   const choices = enabled.filter(option => !canSearch || String(option.children).toLowerCase().includes(query.trim().toLowerCase()));
   const close = () => setOpen(false);
-  const active = () => list.current?.querySelector('input') ?? list.current?.querySelector<HTMLElement>('[aria-selected="true"]') ?? list.current?.querySelector<HTMLElement>('[role="option"]');
+  // A phone opens its keyboard over the list when the search has focus, so there the list has it first.
+  const active = () => (phone ? null : list.current?.querySelector('input')) ?? list.current?.querySelector<HTMLElement>('[aria-selected="true"]') ?? list.current?.querySelector<HTMLElement>('[role="option"]');
   const restore = () => trigger.current;
   useLayer(list, open && !phone, { close, initialFocus: active, returnFocus: restore });
   useOutsidePointer(wrapper, open && !phone, close);
@@ -88,7 +89,7 @@ export function Select({ listboxLabel: label, searchable, id, ref, onChange, ...
     <div id={`${id}-list`} role="listbox" aria-label={label} onKeyDown={move}>
     {choices.map((option, index) => <div role="option" key={String(option.value)} className="assignee-option" tabIndex={-1}
       aria-selected={option === selected} onFocus={event => event.currentTarget.scrollIntoView({ block: 'nearest' })} onClick={() => pick(index)}>
-      <span className="assignee-option-name">{option.children}</span>{!searchable && option === selected && <Icon name="check" />}
+      <span className="assignee-option-name">{option.children}</span>{option === selected && <Icon name="check" />}
     </div>)}
     </div>
   </div>;
@@ -99,7 +100,7 @@ export function Select({ listboxLabel: label, searchable, id, ref, onChange, ...
       aria-describedby={[`${id}-value`, props['aria-describedby']].filter(Boolean).join(' ')} onMouseDown={event => { if (open) event.preventDefault(); }} onClick={open ? close : show} onKeyDown={event => {
         if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); show(); }
       }}>
-      <span className="assignee-option-name" id={`${id}-value`}>{selected?.children}</span>{!searchable && <Icon name="chevronDown" />}
+      <span className="assignee-option-name" id={`${id}-value`}>{selected?.children}</span><Icon name="chevronDown" />
     </button>
     {open && !phone && rows}
     {open && phone && <Sheet open className="assignee-sheet" label={label} onClose={close} initialFocus={active} returnFocus={restore}>

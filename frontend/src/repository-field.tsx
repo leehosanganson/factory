@@ -14,6 +14,7 @@ export const ProjectUser = createContext<string | undefined>(undefined);
 
 export function useProjectOptions(repositories: string[]) {
   const user = useContext(ProjectUser);
+  const folders = useContext(FolderProjectsContext);
   const key = user && 'factory.projects.recent.' + user;
   let recent: string[] = [];
   try { if (key) recent = localStorage.getItem(key)?.split(',') ?? []; } catch { /* Storage is optional. */ }
@@ -24,12 +25,7 @@ export function useProjectOptions(repositories: string[]) {
   }
   const rank = (name: string) => recent.includes(name) ? recent.indexOf(name) : recent.length;
   const names = [...repositories].sort((a, b) => rank(a) - rank(b));
-  const labels = names.map(name => repositoryLabel(name).replace(/[-_]+/g, ' '));
-  const options = names.map((name, index) => {
-    const label = labels[index];
-    const duplicate = labels.some((other, i) => i !== index && other.toLowerCase() === label.toLowerCase());
-    return <option key={name} value={name}>{duplicate ? label + ' · ' + name : label}</option>;
-  });
+  const options = names.map(name => <option key={name} value={name}>{repositoryLabel(name, folders)}</option>);
   return { options, remember };
 }
 

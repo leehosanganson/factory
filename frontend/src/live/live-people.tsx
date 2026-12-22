@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { Icon } from '../icons';
 import { useAnnounce } from '../announcer';
 import type { User } from './contract';
@@ -151,20 +151,22 @@ const count = (n: number) => `${n} ${n === 1 ? 'suggestion' : 'suggestions'}`;
 export function SuggestionBar({ session, people, reply, reviewOne }: { reviewOne: RefObject<HTMLButtonElement | null>; session: LiveSession; people: LivePeople; reply?: Reply }) {
   useAnnounce(people.error, 'assertive');
   const shown = people.suggestions;
+  // The place of the change last offered: once it is decided, the one after it has that place.
+  const place = useRef(0);
+  const index = shown.findIndex((suggestion) => suggestion.id === people.active);
+  useEffect(() => { if (index >= 0) place.current = index; }, [index]);
   if (!shown.length && !people.error) return null;
   const authors = [...new Set(shown.map((suggestion) => suggestion.author.name))];
   const outdated = shown.filter((suggestion) => suggestion.outdated).length;
   const words = (authors.length === 1 ? `${count(shown.length)} from ${authors[0]}` : count(shown.length)) + (outdated ? ` · ${outdated} outdated` : '');
   const author = shown[0]?.author;
   const keepable = shown.filter((suggestion) => !suggestion.outdated).map((suggestion) => suggestion.id);
-  const index = shown.findIndex((suggestion) => suggestion.id === people.active);
-  const next = shown[(index + 1) % Math.max(1, shown.length)];
   return (
     <section className="live-suggest-bar" aria-label="Suggestions">
       {shown.length > 0 && <>
         <p className="live-suggest-count">{author && authors.length === 1 && <Face name={author.name} agent={author.kind === 'agent'} className="live-face" captioned/>}<span>{words}{people.canEdit && <small className="review-hint">Select a change to keep or drop it.</small>}</span></p>
         <div className="live-suggest-actions">
-          <button ref={reviewOne} type="button" className="secondary" onClick={() => next && session.showSuggestion(next.id)}>
+          <button ref={reviewOne} type="button" className="secondary" onClick={() => shown.length && session.showSuggestion(shown[(index >= 0 ? index + 1 : place.current) % shown.length].id)}>
             {!people.canEdit ? 'Next suggestion' : people.active ? 'Review next' : 'Review one'}
           </button>
           {people.canEdit && <>
@@ -233,7 +235,7 @@ export function SuggestionPopover({ session, people, container, reviewOne }: { r
   async function decide(decision: Decision) {
     if (!await session.decide(decision, suggestion!.id)) return;
     session.dismiss();
-    if (people.suggestions.length > 1) reviewOne.current?.focus();
+    if (people.suggestions.length > 1) reviewOne.current?.focus({ preventScroll: true });
   }
   return (
     <div ref={ref} className={`live-suggest-pop${sheet ? ' is-sheet' : ''}`} role="group" aria-label={suggestion.label} data-outdated={suggestion.outdated || undefined}

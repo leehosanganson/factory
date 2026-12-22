@@ -52,7 +52,7 @@ async function signIn(page: Page, token: string) {
 const draftForm = (page: Page) => page.getByRole('dialog', { name: 'New request' });
 const destination = (form: Locator) => form.locator('.result-destination');
 
-test('search distinguishes matching project names and remembers the last choice', async ({ page }) => {
+test('search finds a project by its name and remembers the last choice', async ({ page }) => {
   await mockProjects(page, 'connected', [...repositories, 'team-site', 'team_site', 'office']);
   await signIn(page, (await fixture()).token);
   await page.getByRole('button', { name: 'New request' }).click();
@@ -61,14 +61,16 @@ test('search distinguishes matching project names and remembers the last choice'
   await project.click();
   const search = page.getByRole('searchbox', { name: 'Find a project' });
   await expect(search).toBeFocused();
+  await search.fill('Team-');
+  await expect(page.getByRole('option')).toHaveText(['team-site']);
   await search.fill('team');
-  await expect(page.getByRole('option')).toHaveText(['team site · team-site', 'team site · team_site']);
+  await expect(page.getByRole('option')).toHaveText(['team-site', 'team_site']);
   await search.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(form.locator('select[name="repository"]')).toHaveValue('team_site');
   await project.click();
-  await expect(page.getByRole('option').first()).toHaveText('team site · team_site');
+  await expect(page.getByRole('option').first()).toHaveText('team_site');
 });
 
 test('Project supports keyboard selection and submits the chosen alias', async ({ page }) => {

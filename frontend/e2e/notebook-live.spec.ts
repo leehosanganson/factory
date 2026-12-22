@@ -336,6 +336,31 @@ test('keyboard review returns to the next open change after Keep', async ({ page
   await expectPageValue(editor, 'Buy tiles on Tuesday.\nPaint the hall.');
 });
 
+test('after Drop in the middle of a long page, Review one goes on to the change after it and the page keeps its place', async ({ page }) => {
+  const lines = Array.from({ length: 80 }, (_, line) => `Line ${line} here.`).join('\n');
+  const text = title + lines;
+  const mock = new LiveMock(text);
+  for (const line of [2, 50, 52]) mock.suggest(text.indexOf(`Line ${line} here`), text.indexOf(`Line ${line} here`), `New ${line} `);
+  await routeNotebook(page, mock);
+  await openNotebookPage(page, true, lines);
+  const review = suggestionBar(page).getByRole('button', { name: /^Review (one|next)$/ });
+  await review.click();
+  await review.click();
+  await expect(offer(page)).toHaveAccessibleName(/New 50/);
+  const spot = () => page.locator('.cm-line', { hasText: 'Line 51 here.' }).evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const before = await spot();
+  await offer(page).getByRole('button', { name: 'Drop' }).click();
+  await expect(offer(page)).toHaveCount(0);
+  await expect(review).toBeFocused();
+  expect(Math.abs(await spot() - before)).toBeLessThan(60);
+  // The bar stays in view, so a mouse reaches the next change without scrolling back up.
+  await expect(review).toBeInViewport({ ratio: 1 });
+  const heading = (await page.getByRole('heading', { name: 'Renovation plan', level: 1 }).boundingBox())!;
+  expect((await suggestionBar(page).boundingBox())!.y).toBeGreaterThanOrEqual(heading.y + heading.height);
+  await page.keyboard.press('Enter');
+  await expect(offer(page)).toHaveAccessibleName(/New 52/);
+});
+
 test.describe('touch review', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
   test('keep a single change on a phone', async ({ page }) => {
