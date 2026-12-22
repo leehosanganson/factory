@@ -869,7 +869,7 @@ func TestLivePageStreamCapacity(t *testing.T) {
 
 func TestLivePageProcessStreamCapIsItsOwn(t *testing.T) {
 	x := newLiveHarness(t, "abc")
-	x.handler.live.streams = make(chan struct{}, 1)
+	x.handler.live.slots.open = make(chan struct{}, 1)
 	admin := x.open("admin")
 	alice := x.open("alice")
 	if stream := x.streamFor("admin", admin); stream.status != http.StatusOK {

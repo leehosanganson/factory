@@ -65,7 +65,7 @@ type livePages struct {
 	// canEdit reports whether a principal may change a page. Today every principal that reaches a
 	// notebook route may PUT its pages, so it always may; tests replace it to check read-only callers.
 	canEdit func(principal string) bool
-	streams chan struct{}
+	slots   *streamSlots
 	// ping and lifetime time a stream; tests shorten them.
 	ping     time.Duration
 	lifetime time.Duration
@@ -73,22 +73,20 @@ type livePages struct {
 	delegationPoll time.Duration
 	delegations    *liveDelegations
 
-	mu            sync.Mutex
-	sessions      map[string]*liveSession
-	personStreams map[string]int
+	mu       sync.Mutex
+	sessions map[string]*liveSession
 }
 
 func newLivePages(clock livepage.Clock) *livePages {
 	return &livePages{
 		clock:          clock,
 		canEdit:        func(string) bool { return true },
-		streams:        make(chan struct{}, liveStreamConcurrency),
+		slots:          newStreamSlots(),
 		ping:           liveStreamPing,
 		lifetime:       liveStreamLifetime,
 		delegationPoll: time.Second,
 		delegations:    newLiveDelegations(),
 		sessions:       map[string]*liveSession{},
-		personStreams:  map[string]int{},
 	}
 }
 
@@ -318,32 +316,6 @@ func readLivePage(ctx context.Context, pages notebookPages, notebook, pagePath s
 func textHash(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
-}
-
-// acquireStream takes a live stream slot for principal, or reports false when the process or the
-// person is at the cap.
-func (l *livePages) acquireStream(principal string) (func(), bool) {
-	streams := l.streams
-	select {
-	case streams <- struct{}{}:
-	default:
-		return nil, false
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.personStreams[principal] >= liveStreamsPerPerson {
-		<-streams
-		return nil, false
-	}
-	l.personStreams[principal]++
-	return func() {
-		l.mu.Lock()
-		if l.personStreams[principal]--; l.personStreams[principal] <= 0 {
-			delete(l.personStreams, principal)
-		}
-		l.mu.Unlock()
-		<-streams
-	}, true
 }
 
 // participant returns the client clientID on the page, when it exists.
@@ -764,7 +736,7 @@ func (h *Handler) streamLivePage(w http.ResponseWriter, r *http.Request, noteboo
 		writeLiveError(w, liveError(livepage.CodeNotFound, "Unknown client."))
 		return
 	}
-	release, ok := h.live.acquireStream(principal)
+	release, ok := h.live.slots.acquire(principal)
 	if !ok {
 		writeLiveError(w, liveError(livepage.CodeStreamCapacity, "Live page capacity is full."))
 		return

@@ -1674,8 +1674,10 @@ func (s *SQLiteStore) listJobs(ctx context.Context, principalID string, afterSeq
 		args = append(args, principalID)
 	}
 	query += ` ORDER BY queue_sequence LIMIT ?`
-	args = append(args, limit+1)
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	// The status SQL comes first in the statement, so its parameter is ?1 and the page's plain ? follow it.
+	args = append(append([]any{s.interruptedAtOpen}, args...), limit+1)
+	status := strings.NewReplacer("?1", "request.id", "?2", "?1").Replace(sqliteThreadStatusSQL)
+	rows, err := s.db.QueryContext(ctx, jobPageRequestSQL(query, status), args...)
 	if err != nil {
 		return JobPage{}, errors.New("read SQLite job listing")
 	}
@@ -1686,7 +1688,7 @@ func (s *SQLiteStore) listJobs(ctx context.Context, principalID string, afterSeq
 		var sequence uint64
 		var status string
 		var createdAt, updatedAt, raw string
-		if err := rows.Scan(&summary.ID, &status, &createdAt, &updatedAt, &sequence, &summary.Submitter, &raw); err != nil {
+		if err := rows.Scan(&summary.ID, &status, &createdAt, &updatedAt, &sequence, &summary.Submitter, &raw, &summary.RequestStatus, &summary.RequestClosed); err != nil {
 			return JobPage{}, errors.New("decode SQLite job listing")
 		}
 		var request Request

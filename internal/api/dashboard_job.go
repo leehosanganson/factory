@@ -37,6 +37,10 @@ type dashboardJobRow struct {
 	UpdatedAt     time.Time       `json:"updated_at"`
 	Title         string          `json:"title,omitempty"`
 	SubmitterName string          `json:"submitter_name"`
+	// RequestStatus is the request's own status, as the board shows it. Only the newest run of a request
+	// carries it; an older run is a plain finished run. It never says what the agent asked.
+	RequestStatus restjobs.ThreadStatus `json:"request_status,omitempty"`
+	RequestClosed bool                  `json:"request_closed,omitempty"`
 }
 
 type dashboardJobPage struct {
@@ -49,7 +53,7 @@ type dashboardJobPage struct {
 func (h *Handler) projectDashboardJobPage(page restjobs.JobPage, operatorID string) dashboardJobPage {
 	rows := make([]dashboardJobRow, 0, len(page.Jobs))
 	for _, job := range page.Jobs {
-		row := dashboardJobRow{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, SubmitterName: h.personName(job.Submitter)}
+		row := dashboardJobRow{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, SubmitterName: h.personName(job.Submitter), RequestStatus: job.RequestStatus, RequestClosed: job.RequestClosed}
 		if operatorID != "" && job.Submitter == operatorID {
 			row.Title = job.Title
 		}

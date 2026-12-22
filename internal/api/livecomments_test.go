@@ -333,7 +333,7 @@ func TestPageCommentIsRefusedWhenTheStoreFails(t *testing.T) {
 	admin := x.open("admin")
 	body := commentBody(admin.Epoch, 0, 0, 3, "x")
 	status, _, data := x.send("admin", http.MethodPost, commentsPath, "c1", body)
-	if status < 500 {
+	if status != http.StatusServiceUnavailable {
 		t.Fatalf("answer %d %s", status, data)
 	}
 	if got := x.open("admin"); len(got.Comments) != 0 {
