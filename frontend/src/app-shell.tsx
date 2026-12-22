@@ -37,6 +37,7 @@ function AccountMenu({ current, theme, passwordLogin, signInOff, onSignOut, show
     {open && <div ref={panel} role="dialog" aria-label="Account menu" className="account-panel"
       onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) close(); }}>
       {!signInOff && passwordLogin && <a href="#account" aria-current={current === 'account' ? 'page' : undefined} onClick={() => { close(); closeDrawer(); }}>Account settings</a>}
+      <a href="#agents" aria-current={current === 'agents' ? 'page' : undefined} onClick={() => { close(); closeDrawer(); }}>Agents</a>
       <button className="quiet" aria-haspopup="dialog" onClick={() => { close(); trigger.current?.focus(); showHelp(); }}>Keyboard shortcuts</button>
       <InstallApp place="sidebar" />
       {theme}

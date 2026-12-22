@@ -222,7 +222,7 @@ func TestPostgresRemoteWorkerHTTPFinishingFinalThreadJobNotifiesOwnerOnce(t *tes
 	}
 	assertPostgresHTTPInbox(t, handler, "alice", 0)
 
-	// The owner sees the service selected at claim time even if Settings change before the finish.
+	// The owner sees the service and model selected at claim time even if Settings change before the finish.
 	handler.harness.seen = handler.now()
 	handler.harness.agents = map[string]*agentHarness{"": {present: true, settings: HarnessSettings{Revision: 1, Validation: 1, Confirmed: true, Status: "passed", Provider: "openai", Model: "private-model"}}}
 	finalClaim := claimPostgresHTTPWorkerJob(t, handler, "claim-final")
@@ -241,7 +241,7 @@ func TestPostgresRemoteWorkerHTTPFinishingFinalThreadJobNotifiesOwnerOnce(t *tes
 	}
 
 	owner := teammateGet(t, handler, "/v1/threads/"+thread.Thread.ID, restserver.Principal{ID: "alice", Role: "submitter"})
-	if owner.Code != http.StatusOK || !strings.Contains(owner.Body.String(), `"run":{"service_label":"OpenAI","isolation":"sandbox"}`) || strings.Count(owner.Body.String(), `"run"`) != 1 {
+	if owner.Code != http.StatusOK || !strings.Contains(owner.Body.String(), `"run":{"service_label":"OpenAI","isolation":"sandbox","model":"private-model"}`) || strings.Count(owner.Body.String(), `"run"`) != 1 {
 		t.Fatalf("owner run = %s", owner.Body.String())
 	}
 	ownerInbox := assertPostgresHTTPInbox(t, handler, "alice", 1)

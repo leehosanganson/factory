@@ -12,7 +12,9 @@ The result of a change you make shows once, as a toast in the page's message slo
 
 After the toast ends, the card or line the change was made on shows a small **Undo** chip (undo arrow and the word) until the next change to it, a reload, or 10 minutes. On a card the chip takes the place of the time on the status row, so the card keeps its height. A change that fails leaves the earlier change's chip and **Z** as they were. **Undo** writes the earlier value back, removes the toast or chip, and is read as "Undone: …"; if the undo fails, its reason is shown and read at once. Press **Z** to undo your latest change while you are not typing in a field and no modal layer is open; with nothing left to undo, Factory says "Nothing to undo". The Undo buttons name **Z** as their shortcut.
 
-Open **Your account** at the bottom of the sidebar or phone menu for **Keyboard shortcuts**, **Sign out**, and, when available, **Account settings** and **Install app**.
+Open **Your account** at the bottom of the sidebar or phone menu for **Agents**, **Keyboard shortcuts**, **Sign out**, and, when available, **Account settings** and **Install app**.
+
+**Agents** (`#agents`) shows every signed-in person what runs each agent: its AI service, model, whether it runs in a sandbox, and **Ready** or **Not ready**. It is read-only. Teammates see that only the admin can change these, and the admin gets a link to the AI settings. The page says when something is not known, for example an older Worker that does not report where its agents run, or Workers that run the same agent differently. A service other than OpenAI, Anthropic, OpenRouter or Google appears as “Other AI service”. The page never shows API keys, which services have keys, Worker details or why an agent is not ready.
 
 Press **?** outside a text field to see keyboard shortcuts. **Ctrl+K** (Mac: **⌘K**) opens the command menu, even while typing, unless a modal dialog is open. Type to narrow the list, use the arrow keys and press **Enter** to run a command. **Esc** closes the menu. Commands include your available pages, **New request**, **Switch theme**, keyboard help and, when signed in, **Sign out**.
 

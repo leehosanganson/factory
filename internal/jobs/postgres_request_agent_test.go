@@ -69,14 +69,25 @@ func TestPostgresRemoteClaimRunsOnlyTheRequestedAgent(t *testing.T) {
 	if _, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-agent-none", "worker-agent-3", "boot-agent-3", repositories, false, []string{"claude"}, nil); !errors.Is(err, ErrNoQueuedJobs) {
 		t.Fatalf("Worker with no ready agent claimed work: %v", err)
 	}
-	evidence := VerificationEvidence{Run: &RunSummary{Service: "spoofed", Isolation: IsolationSandbox}}
+	evidence := VerificationEvidence{Run: &RunSummary{Service: "spoofed", Model: "spoofed-model", Isolation: IsolationSandbox}}
 	for range 2 {
 		if err := store.FinishRemoteAttempt(second.Attempt, StatusSucceeded, evidence); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got, err := store.Get(codex.ID); err != nil || got.Verification == nil || got.Verification.Run == nil || *got.Verification.Run != (RunSummary{Service: "local", Isolation: IsolationSandbox}) {
+	if got, err := store.Get(codex.ID); err != nil || got.Verification == nil || got.Verification.Run == nil || *got.Verification.Run != (RunSummary{Service: "local", Model: "codex-model", Isolation: IsolationSandbox}) {
 		t.Fatalf("run evidence = %+v err=%v", got.Verification, err)
+	}
+	// A server from before the model was recorded saved this result; its retry after the upgrade is still the same result.
+	if _, err := store.db.Exec(`UPDATE factory_rest_remote_results SET evidence_json=replace(evidence_json,',"model":"codex-model"','') WHERE job_id=$1 AND evidence_json LIKE '%codex-model%'`, codex.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishRemoteAttempt(second.Attempt, StatusSucceeded, evidence); err != nil {
+		t.Fatalf("retry of a result saved without its model: %v", err)
+	}
+	evidence.Run.Isolation = IsolationProcess
+	if err := store.FinishRemoteAttempt(second.Attempt, StatusSucceeded, evidence); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("different result = %v, want refused", err)
 	}
 	pending, _, err := store.Admit("agent-codex-2", Request{Repository: "widget", Task: "more codex work", Agent: "codex"})
 	if err != nil {

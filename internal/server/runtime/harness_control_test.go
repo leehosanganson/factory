@@ -3,10 +3,13 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -132,4 +135,57 @@ func TestWorkerReportsNamedAgentsWithoutCredentialChecks(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+func TestAgentReportSaysWhereAgentsRun(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		sandbox    *sandboxExecutor
+	}{{"process", "process", nil}, {"sandbox", "sandbox", &sandboxExecutor{}}} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &remoteWorkerClient{harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {adapter: "pi"}})}
+			if tc.sandbox != nil {
+				client.useSandbox(tc.sandbox)
+			}
+			if got := client.agentReportLocked().Agents[0].Isolation; got != tc.want {
+				t.Fatalf("isolation = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// An older Controller refuses unknown report fields. The Worker must stay
+// online there, and must not repeat the refused request on every report.
+func TestAgentReportReachesAnOlderController(t *testing.T) {
+	var statuses []int
+	refuseAll := true
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		status := http.StatusOK
+		if refuseAll || strings.Contains(string(body), "isolation") {
+			status = http.StatusBadRequest
+		}
+		statuses = append(statuses, status)
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"agents":{"pi":{"revision":3}}}`))
+	}))
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "worker", bootID: "boot", harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {adapter: "pi"}})}
+	send := func() (restapi.WorkerHarnessReply, error) {
+		statuses = nil
+		var reply restapi.WorkerHarnessReply
+		err := client.sendAgentReport(context.Background(), client.agentReportLocked(), &reply)
+		return reply, err
+	}
+	// A report refused for another reason does not turn the field off.
+	if _, err := send(); err == nil || len(statuses) != 2 || client.isolationRejected.Load() {
+		t.Fatalf("refused report: err=%v statuses=%v", err, statuses)
+	}
+	refuseAll = false
+	if reply, err := send(); err != nil || !slices.Equal(statuses, []int{400, 200}) || reply.Agents["pi"].Revision != 3 {
+		t.Fatalf("first report: reply=%+v err=%v statuses=%v", reply, err, statuses)
+	}
+	if _, err := send(); err != nil || !slices.Equal(statuses, []int{200}) {
+		t.Fatalf("later report: err=%v statuses=%v", err, statuses)
+	}
 }

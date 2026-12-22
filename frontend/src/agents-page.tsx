@@ -1,0 +1,29 @@
+import type { AgentChoice } from './agent-field';
+import { Face } from './face';
+import { Page } from './page';
+
+const places = { sandbox: 'In a sandbox on your server', process: 'On your server, without a sandbox' };
+
+// agentFacts says what runs an agent. The server names only well-known AI services, so a chosen model without a
+// service name is on another service, not an unknown one.
+function agentFacts({ service_label, model, isolation }: AgentChoice) {
+  const service = service_label || (model && 'Other AI service');
+  return [
+    ...(service || model ? [service, model || 'Model not known'] : ['AI service and model not known']),
+    isolation ? places[isolation] : 'Where it runs is not known',
+  ];
+}
+
+// AgentsPage shows everyone what runs each agent. The admin changes it in Settings.
+export function AgentsPage({ agents = [], operator }: { agents?: AgentChoice[]; operator: boolean }) {
+  return <Page id="agents" title="Agents" subtitle={operator ? <a href="#settings/ai-model">Change in AI settings</a> : 'Only the admin can change these.'}>
+    {agents.length ? <ul className="agent-list" aria-labelledby="agents-title">
+      {agents.map(agent => <li key={agent.name}>
+        <Face name={agent.label} agent captioned />
+        <strong>{agent.label}</strong>
+        <span className="agent-state" data-ready={agent.ready}>{agent.ready ? 'Ready' : 'Not ready'}</span>
+        <ul className="agent-facts" aria-label={`What runs ${agent.label}`}>{agentFacts(agent).map(fact => <li key={fact}>{fact}</li>)}</ul>
+      </li>)}
+    </ul> : <p className="empty">Factory does not know of any agents yet.</p>}
+  </Page>;
+}

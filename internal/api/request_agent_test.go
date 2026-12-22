@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/server"
@@ -84,7 +85,7 @@ func TestOwnerSeesLocalRunFromClaim(t *testing.T) {
 			config := restserver.DefaultConfig()
 			config.Repositories = map[string]string{"widget": dir}
 			config.APIKeyFile = filepath.Join(dir, "api-key")
-			config.Harness = restserver.HarnessConfig{Executable: "/usr/bin/pi", Args: []string{"--provider", "openai", "{system_prompt}", "{task}"}}
+			config.Harness = restserver.HarnessConfig{Executable: "/usr/bin/pi", Args: []string{"--provider", "openai", "--model", "gpt-5.6-sol", "{system_prompt}", "{task}"}}
 			config.Persistence.Backend = backend
 			if backend == restserver.PersistenceBackendSQLite {
 				config.Persistence.Path = filepath.Join(dir, "jobs.db")
@@ -102,10 +103,10 @@ func TestOwnerSeesLocalRunFromClaim(t *testing.T) {
 				t.Fatal(err)
 			}
 			claim, err := store.ClaimNextAttempt()
-			if err != nil || claim.Harness.Provider != "openai" {
-				t.Fatalf("claimed provider = %q, err = %v", claim.Harness.Provider, err)
+			if err != nil || claim.Harness.Provider != "openai" || claim.Harness.Model != "gpt-5.6-sol" {
+				t.Fatalf("claimed %+v, err = %v", claim.Harness, err)
 			}
-			config.Harness.Args[1] = "anthropic"
+			config.Harness.Args[1], config.Harness.Args[3] = "anthropic", "claude-opus-5-5"
 			evidence := restjobs.VerificationEvidence{Run: claim.ProcessAttempt().ProcessRun()}
 			if err := store.RecordVerificationEvidenceForAttempt(claim.Attempt, evidence); err != nil {
 				t.Fatal(err)
@@ -114,10 +115,10 @@ func TestOwnerSeesLocalRunFromClaim(t *testing.T) {
 				t.Fatal(err)
 			}
 			saved, err := store.GetForPrincipal(job.ID, "owner")
-			if err != nil || saved.Verification == nil || saved.Verification.Run == nil || *saved.Verification.Run != (restjobs.RunSummary{Service: "openai", Isolation: "process"}) {
+			if err != nil || saved.Verification == nil || saved.Verification.Run == nil || *saved.Verification.Run != (restjobs.RunSummary{Service: "openai", Model: "gpt-5.6-sol", Isolation: "process"}) {
 				t.Fatalf("stored evidence = %+v, err = %v", saved.Verification, err)
 			}
-			if run := projectSubmitterThreadJob(saved, nil).Run; run == nil || run.ServiceLabel != "OpenAI" || run.Isolation != "process" {
+			if run := projectSubmitterThreadJob(saved, nil).Run; run == nil || run.ServiceLabel != "OpenAI" || run.Model != "gpt-5.6-sol" || run.Isolation != "process" {
 				t.Fatalf("owner run = %+v", run)
 			}
 		})
@@ -149,33 +150,81 @@ func TestOwnerSeesWhichAgentRanTheJob(t *testing.T) {
 	}
 }
 
-func TestAgentChoicesCarryNoModelsKeysOrWorkers(t *testing.T) {
+func TestAgentChoicesCarryNoKeysReasonsOrWorkers(t *testing.T) {
 	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
-	ready := HarnessSettings{Revision: 1, Validation: 1, Provider: "secret-provider", Model: "secret-model", Status: "passed", Confirmed: true}
+	ready := HarnessSettings{Revision: 1, Validation: 1, Provider: "private-provider", Model: "local-model", Status: "passed", Confirmed: true}
 	h.harness.agents = map[string]*agentHarness{
-		"codex":  {present: true, adapter: "codex", settings: ready, models: []HarnessModel{{Provider: "p", Model: "m"}}, keyProviders: []string{"openai"}},
-		"claude": {present: true, adapter: "claude", settings: HarnessSettings{Revision: 1, Validation: 1, Status: "failed"}},
+		"codex":  {present: true, adapter: "codex", settings: ready, models: []HarnessModel{{Provider: "p", Model: "other-model"}}, keyProviders: []string{"openai"}},
+		"claude": {present: true, adapter: "claude", settings: HarnessSettings{Revision: 1, Validation: 1, Provider: "openrouter", Status: "failed", FailureReason: "auth"}},
 	}
 	h.harness.worker = "worker-secret"
 	h.harness.seen = h.now()
-	h.harness.agents["claude"].settings.Provider = "openrouter"
-	choices := h.AgentChoices()
-	if len(choices) != 2 || choices[0].Name != "claude" || choices[1].Name != "codex" || choices[0].Ready || !choices[1].Ready {
-		t.Fatalf("choices = %+v", choices)
-	}
-	if choices[0].Label != "Claude Code" || choices[1].Label != "Codex" {
-		t.Fatalf("labels = %+v", choices)
-	}
-	encoded, err := json.Marshal(choices)
+	h.recordIsolationLocked("worker-secret", []harnessAgentReport{{Name: "codex", Isolation: restjobs.IsolationSandbox}, {Name: "claude"}}, h.now())
+	encoded, err := json.Marshal(h.AgentChoices())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, leaked := range []string{"secret", "model", "provider", "openai", "worker-secret", "validation", "revision"} {
-		if strings.Contains(string(encoded), leaked) {
-			t.Fatalf("agent choices leaked %q: %s", leaked, encoded)
-		}
-	}
-	if string(encoded) != `[{"service_label":"OpenRouter","name":"claude","label":"Claude Code","ready":false},{"name":"codex","label":"Codex","ready":true}]` {
+	if string(encoded) != `[{"service_label":"OpenRouter","name":"claude","label":"Claude Code","ready":false},{"name":"codex","label":"Codex","ready":true,"model":"local-model","isolation":"sandbox"}]` {
 		t.Fatalf("choices JSON = %s", encoded)
 	}
+}
+
+func TestReportedIsolation(t *testing.T) {
+	report := func(worker, isolation string) string {
+		field := ""
+		if isolation != "" {
+			field = `,"isolation":"` + isolation + `"`
+		}
+		return `{"worker_id":"` + worker + `","boot_id":"boot-` + worker + `","agents":[{"name":"pi","adapter":"pi","revision":0,"validation":0,"result":"idle"` + field + `}]}`
+	}
+	setup := func(t *testing.T) (*Handler, *time.Time, func(worker, isolation string), func(want string)) {
+		h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
+		now := time.Now()
+		h.now = func() time.Time { return now }
+		send := func(worker, isolation string) {
+			t.Helper()
+			if response := remoteRequest(h, "/v1/worker/harness", report(worker, isolation), remoteTestSecret); response.Code != http.StatusOK {
+				t.Fatalf("report: %d %s", response.Code, response.Body)
+			}
+		}
+		want := func(isolation string) {
+			t.Helper()
+			if choices := h.AgentChoices(); len(choices) != 1 || choices[0].Isolation != isolation {
+				t.Fatalf("choices = %+v, want isolation %q", choices, isolation)
+			}
+		}
+		return h, &now, send, want
+	}
+	t.Run("an unknown value is refused", func(t *testing.T) {
+		h, _, send, want := setup(t)
+		send("one", "process")
+		if response := remoteRequest(h, "/v1/worker/harness", report("one", "/srv/private"), remoteTestSecret); response.Code != http.StatusBadRequest {
+			t.Fatalf("bad isolation: %d %s", response.Code, response.Body)
+		}
+		want("process")
+	})
+	t.Run("an older Worker leaves it unknown", func(t *testing.T) {
+		_, _, send, want := setup(t)
+		send("one", "")
+		want("")
+	})
+	t.Run("a Worker that changes mode replaces its own report", func(t *testing.T) {
+		_, _, send, want := setup(t)
+		send("one", "process")
+		send("one", "sandbox")
+		want("sandbox")
+	})
+	t.Run("Workers that disagree leave it unknown until one is gone", func(t *testing.T) {
+		_, now, send, want := setup(t)
+		send("one", "sandbox")
+		send("two", "sandbox")
+		want("sandbox")
+		send("two", "process")
+		want("")
+		send("two", "")
+		want("")
+		*now = now.Add(workerIsolationLifetime)
+		send("one", "sandbox")
+		want("sandbox")
+	})
 }

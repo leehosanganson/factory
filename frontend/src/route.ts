@@ -1,4 +1,4 @@
-export type Route = 'inbox' | 'workbench' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook' | 'account';
+export type Route = 'inbox' | 'workbench' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook' | 'account' | 'agents';
 
 export function decodeRequestID(value: string) {
   try { return decodeURIComponent(value); } catch { return value; }
@@ -14,6 +14,7 @@ export function routeFromHash(hash: string): Route {
   if (hash.startsWith('#notebook/')) return 'notebook';
   if (hash === '#operations') return 'operations';
   if (hash === '#account') return 'account';
+  if (hash === '#agents') return 'agents';
   return 'workbench';
 }
 

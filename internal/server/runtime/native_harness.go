@@ -13,6 +13,7 @@ import (
 	"github.com/leehosanganson/factory/internal/harness/gemini"
 	"github.com/leehosanganson/factory/internal/harness/opencode"
 	"github.com/leehosanganson/factory/internal/harness/pi"
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/sandbox"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
@@ -47,6 +48,14 @@ func configuredNativeHarnesses(config restserver.RemoteWorkerConfig) map[string]
 		}
 	}
 	return harnesses
+}
+
+// isolation is where the agent's runs execute, as run evidence names it.
+func (h nativeHarness) isolation() string {
+	if h.sandbox != nil {
+		return restjobs.IsolationSandbox
+	}
+	return restjobs.IsolationProcess
 }
 
 func (h nativeHarness) name() string {

@@ -109,10 +109,23 @@ type harnessState struct {
 	seen         time.Time
 	// contact is the last accepted Worker report of any settings revision; it feeds only helper_checked_at.
 	contact time.Time
+	// isolation holds each Worker's own report of where its agents run, by worker ID.
+	isolation map[string]workerIsolation
 	// keyStore is nil when this server cannot store API keys.
 	keyStore *modelKeyStore
 	keys     map[string]modelKey
 }
+
+// workerIsolation is one Worker's last report of where each agent it names
+// runs. An empty mode means the Worker did not say.
+type workerIsolation struct {
+	seen   time.Time
+	agents map[string]string
+}
+
+// workerIsolationLifetime is how long a silent Worker's report counts. A Worker
+// sends no report while it checks agents, which can take several minutes.
+const workerIsolationLifetime = 10 * time.Minute
 
 // harnessAgentReport is one agent's state in a Worker report.
 type harnessAgentReport struct {
@@ -124,6 +137,8 @@ type harnessAgentReport struct {
 	Reason          string         `json:"reason,omitempty"`
 	Models          []HarnessModel `json:"models,omitempty"`
 	APIKeyProviders []string       `json:"api_key_providers,omitempty"`
+	// Isolation is where the agent runs; a Worker that predates the field leaves it out.
+	Isolation string `json:"isolation,omitempty"`
 }
 
 type harnessReport struct {
@@ -217,6 +232,10 @@ func validHarnessFields(reason string, models []HarnessModel, keyProviders []str
 	return true
 }
 
+func validReportedIsolation(mode string) bool {
+	return mode == "" || mode == restjobs.IsolationSandbox || mode == restjobs.IsolationProcess
+}
+
 func validHarnessReport(report harnessReport) bool {
 	if len(report.Agents) == 0 {
 		return harnessResults[report.Result] && validHarnessFields(report.Reason, report.Models, report.APIKeyProviders)
@@ -227,7 +246,7 @@ func validHarnessReport(report harnessReport) bool {
 	seen := make(map[string]bool, len(report.Agents))
 	for _, agent := range report.Agents {
 		_, known := harnessAgentLabels[agent.Adapter]
-		if agent.Name == "" || !validAgentName(agent.Name) || seen[agent.Name] || !known || !harnessResults[agent.Result] || !validHarnessFields(agent.Reason, agent.Models, agent.APIKeyProviders) {
+		if agent.Name == "" || !validAgentName(agent.Name) || seen[agent.Name] || !known || !harnessResults[agent.Result] || !validHarnessFields(agent.Reason, agent.Models, agent.APIKeyProviders) || !validReportedIsolation(agent.Isolation) {
 			return false
 		}
 		seen[agent.Name] = true
@@ -350,11 +369,13 @@ func (h *Handler) claimableHarnessSelectionsLocked(workerReady func(string) bool
 	return selections
 }
 
-// agentStatus includes only safe labels and readiness.
+// agentStatus includes only safe labels, the chosen model, where the agent runs, and readiness.
 type agentStatus struct {
 	supportsReply bool
 	ServiceLabel  string
 	Label         string
+	Model         string
+	Isolation     string
 	Ready         bool
 	// Returning is true while an operator-confirmed agent is only being checked again.
 	Returning bool
@@ -371,11 +392,45 @@ func (h *Handler) agentStatuses() map[string]agentStatus {
 		}
 		label := HarnessAgentLabel(agent.adapter)
 		statuses[name] = agentStatus{
-			Label: label, ServiceLabel: serviceLabel(agent.settings.Provider), Ready: h.agentReadyLocked(agent), Returning: agent.standsConfirmed(),
+			Label: label, ServiceLabel: serviceLabel(agent.settings.Provider), Model: agent.settings.Model, Isolation: h.isolationLocked(name), Ready: h.agentReadyLocked(agent), Returning: agent.standsConfirmed(),
 			supportsReply: agent.present && harness.SupportsTextOnly(agent.adapter),
 		}
 	}
 	return statuses
+}
+
+// recordIsolationLocked keeps where one Worker runs its agents and forgets Workers that went silent.
+func (h *Handler) recordIsolationLocked(workerID string, reports []harnessAgentReport, now time.Time) {
+	for id, worker := range h.harness.isolation {
+		if now.Sub(worker.seen) >= workerIsolationLifetime {
+			delete(h.harness.isolation, id)
+		}
+	}
+	if h.harness.isolation == nil {
+		h.harness.isolation = map[string]workerIsolation{}
+	}
+	agents := make(map[string]string, len(reports))
+	for _, r := range reports {
+		agents[r.Name] = r.Isolation
+	}
+	h.harness.isolation[workerID] = workerIsolation{seen: now, agents: agents}
+}
+
+// isolationLocked returns where the named agent runs, or "" when no Worker
+// says or the Workers that run it do not all say the same.
+func (h *Handler) isolationLocked(name string) string {
+	mode, found := "", false
+	for _, worker := range h.harness.isolation {
+		reported, ok := worker.agents[name]
+		if !ok || h.now().Sub(worker.seen) >= workerIsolationLifetime {
+			continue
+		}
+		if found && reported != mode {
+			return ""
+		}
+		mode, found = reported, true
+	}
+	return mode
 }
 
 // agentChoiceError explains why the Controller cannot take a named agent, or returns "" when it can.
@@ -408,18 +463,24 @@ func serviceLabel(provider string) string {
 		return "Anthropic"
 	case "openrouter":
 		return "OpenRouter"
+	case "google":
+		return "Google"
 	default:
 		return ""
 	}
 }
 
-// AgentChoice is one named agent a submitter may choose. It carries no models, keys, or Worker identity.
+// AgentChoice is one named agent, as every signed-in person sees it. It carries
+// no keys, Worker identity, or reason an agent is not ready. ServiceLabel, Model
+// and Isolation are left out when they are not known.
 type AgentChoice struct {
 	supportsReply bool
 	ServiceLabel  string `json:"service_label,omitempty"`
 	Name          string `json:"name"`
 	Label         string `json:"label"`
 	Ready         bool   `json:"ready"`
+	Model         string `json:"model,omitempty"`
+	Isolation     string `json:"isolation,omitempty"`
 }
 
 // AgentChoices lists the named agents in default order for the request forms.
@@ -433,7 +494,7 @@ func (h *Handler) AgentChoices() []AgentChoice {
 	choices := make([]AgentChoice, 0, len(names))
 	for _, name := range names {
 		s := statuses[name]
-		choices = append(choices, AgentChoice{Name: name, ServiceLabel: s.ServiceLabel, Label: s.Label, Ready: s.Ready, supportsReply: s.supportsReply})
+		choices = append(choices, AgentChoice{Name: name, ServiceLabel: s.ServiceLabel, Label: s.Label, Ready: s.Ready, Model: s.Model, Isolation: s.Isolation, supportsReply: s.supportsReply})
 	}
 	return choices
 }
@@ -540,6 +601,7 @@ func (h *Handler) applyHarnessReport(report harnessReport) {
 	reports := report.agentReports()
 	now := h.now()
 	h.adoptLegacyAgentLocked(reports)
+	h.recordIsolationLocked(report.WorkerID, reports, now)
 	named := make(map[string]bool, len(reports))
 	for _, r := range reports {
 		named[r.Name] = true

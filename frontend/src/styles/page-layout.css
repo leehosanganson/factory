@@ -17,6 +17,7 @@
 /* The Requests tools sit in one wrapper that lays out as part of the tools row, or as its own line on a phone. */
 .board-tools { display: contents; }
 .page-subtitle { grid-column: 1 / -1; margin: 0; color: var(--ink-soft); font-size: .875rem; }
+.page-subtitle a, .notebook-privacy a { color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
 .page-messages { display: grid; gap: var(--space-2); }
 .page-messages > * { margin: 0; }
 /* A message with an action (such as Try again) centres its button on the text beside it. */

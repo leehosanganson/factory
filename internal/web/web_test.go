@@ -35,7 +35,7 @@ func testWebHandlerWithManager(t *testing.T, manager restjobs.Manager) http.Hand
 	return testWebHandlerWithProvider(t, manager, "")
 }
 
-func testWebHandlerWithProvider(t *testing.T, manager restjobs.Manager, provider string) http.Handler {
+func testWebHandlerWithProvider(t *testing.T, manager restjobs.Manager, provider string, configure ...func(*restapi.Config)) http.Handler {
 	t.Helper()
 	keyPath := t.TempDir() + "/key"
 	if err := os.WriteFile(keyPath, []byte("legacy-web-test-token"), 0o600); err != nil {
@@ -56,7 +56,11 @@ func testWebHandlerWithProvider(t *testing.T, manager restjobs.Manager, provider
 		t.Fatal(err)
 	}
 	key := resolver.APIKey()
-	api, err := restapi.New(manager, key, restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, DashboardOperatorID: "admin", ProviderBackend: provider, Ready: func() bool { return true }})
+	config := restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, DashboardOperatorID: "admin", ProviderBackend: provider, Ready: func() bool { return true }}
+	for _, change := range configure {
+		change(&config)
+	}
+	api, err := restapi.New(manager, key, config)
 	if err != nil {
 		t.Fatal(err)
 	}
