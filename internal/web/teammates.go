@@ -15,20 +15,20 @@ const (
 	teammatesPath      = "/ui/api/v1/teammates"
 	teammateResetPath  = "/ui/api/v1/teammates/reset"
 	teammateRemovePath = "/ui/api/v1/teammates/remove"
-	adminNamePath      = "/ui/api/v1/account/name"
+	accountNamePath    = "/ui/api/v1/account/name"
 	changePasswordPath = "/ui/api/v1/account/password"
 )
 
 func isAccountPath(path string) bool {
 	switch path {
-	case adminNamePath, teammatesPath, teammateResetPath, teammateRemovePath, teammateTwoStepResetPath, changePasswordPath, invitesPath, inviteRevokePath:
+	case accountNamePath, teammatesPath, teammateResetPath, teammateRemovePath, teammateTwoStepResetPath, changePasswordPath, invitesPath, inviteRevokePath:
 		return true
 	}
 	return isTwoStepPath(path) || isAccountSignInPath(path)
 }
 
-// serveAccounts handles the operator's teammate and invite calls and a teammate's
-// password change. Teammate calls are hidden from everyone else, invite calls
+// serveAccounts handles the operator's teammate and invite calls, a teammate's
+// password change, and the signed-in person's own name. Teammate calls are hidden from everyone else, invite calls
 // refuse them with 403, and a teammate's password change is the only call a
 // session that must change its password may make.
 func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
@@ -51,28 +51,8 @@ func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
 	}
 	operator := current.principal.Role == "operator"
 	switch {
-	case r.URL.Path == adminNamePath && r.Method == http.MethodPost && operator && current.username != "":
-		var input struct {
-			Name string `json:"name"`
-		}
-		if !decodeAccountBody(w, r, &input) {
-			return
-		}
-		name := strings.TrimSpace(input.Name)
-		if !restserver.ValidTeammateName(name) {
-			writeAccountError(w, 400, "invalid_name", "Enter your name, up to 80 characters.")
-			return
-		}
-		if h.accounts != nil {
-			err = h.accounts.SetAdminName(name)
-		} else {
-			err = h.passwordAccounts().SetAdminName(name)
-		}
-		if err != nil {
-			writeAccountFailure(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"name": name})
+	case r.URL.Path == accountNamePath && r.Method == http.MethodPost && h.ownName(current) != "":
+		h.saveOwnName(w, r, current)
 	case r.URL.Path == teammatesPath && r.Method == http.MethodGet && operator:
 		h.listTeammates(w)
 	case r.URL.Path == teammatesPath && r.Method == http.MethodPost && operator:
@@ -100,6 +80,58 @@ func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// ownName is the shown name the signed-in person can change, or "" when Factory
+// does not store it: an access token, sign-in off, or a teammate in a password file.
+func (h *Handler) ownName(current session) string {
+	if current.username == "" || h.accounts == nil && h.passwordAccounts() == nil {
+		return ""
+	}
+	if current.principal.Role == "operator" {
+		return h.api.PersonName(current.principal.ID)
+	}
+	if h.accounts != nil {
+		for _, teammate := range h.accounts.Teammates() {
+			if teammate.Username == current.username && teammate.Enabled {
+				return teammate.Name
+			}
+		}
+	}
+	return ""
+}
+
+// saveOwnName changes the name of the account in the session, never one the request names.
+func (h *Handler) saveOwnName(w http.ResponseWriter, r *http.Request, current session) {
+	if h.mustChangePassword(current) {
+		writeAccountError(w, http.StatusForbidden, "password_change_required", "Choose a new password before using Factory.")
+		return
+	}
+	var input struct {
+		Name string `json:"name"`
+	}
+	if !decodeAccountBody(w, r, &input) {
+		return
+	}
+	name := strings.TrimSpace(input.Name)
+	if !restserver.ValidTeammateName(name) {
+		writeAccountError(w, http.StatusBadRequest, "invalid_name", "Enter your name, up to 80 characters.")
+		return
+	}
+	var err error
+	switch {
+	case h.accounts == nil:
+		err = h.passwordAccounts().SetAdminName(name)
+	case current.principal.Role == "operator":
+		err = h.accounts.SetAdminName(name)
+	default:
+		err = h.accounts.SetTeammateName(current.username, name)
+	}
+	if err != nil {
+		writeAccountFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"name": name})
 }
 
 type teammateView struct {

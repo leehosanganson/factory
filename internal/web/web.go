@@ -55,6 +55,9 @@ func New(api *restapi.Handler, operatorID string, passwords ...*restserver.Passw
 	h := &Handler{api: api, operatorID: operatorID, sessions: memory, localSessions: memory, enrollments: make(map[string]enrollment), tickets: make(map[string]*secondStepTicket), flows: make(map[string]*signInFlow), now: time.Now, loginSlots: make(chan struct{}, 2), limits: newSignInLimits(), logf: log.Printf}
 	if len(passwords) > 0 {
 		h.passwords = passwords[0]
+		if h.passwords != nil {
+			h.passwords.OnAgentNames(h.agentLabels)
+		}
 	}
 	return h
 }
@@ -66,7 +69,19 @@ func NewWithSetup(api *restapi.Handler, operatorID string, accounts *restserver.
 	h := New(api, operatorID)
 	h.accounts, h.front, h.providers = accounts, front, providers
 	h.bindIdentityChanges()
+	if accounts != nil {
+		accounts.OnAgentNames(h.agentLabels)
+	}
 	return h
+}
+
+// agentLabels are the agent names people see, which nobody may take as their own.
+func (h *Handler) agentLabels() []string {
+	labels := []string{}
+	for _, agent := range h.api.AgentChoices() {
+		labels = append(labels, agent.Label)
+	}
+	return labels
 }
 
 // passwordLoginEnabled reports whether the sign-in form takes a username and password.
@@ -90,8 +105,8 @@ func (h *Handler) sessionReply(current session) map[string]any {
 	if !h.mustChangePassword(current) {
 		reply = map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordLoginEnabled(), "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.AcceptsWork(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()}
 		reply["principal_id"] = current.principal.ID
-		if current.principal.Role == "operator" && current.username != "" && (h.accounts != nil || h.passwordAccounts() != nil) {
-			reply["admin_name"] = h.api.PersonName(current.principal.ID)
+		if name := h.ownName(current); name != "" {
+			reply["account_name"] = name
 		}
 	}
 	if h.accounts != nil {
@@ -160,7 +175,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveInviteRedeem(w, r)
 		return
 	}
-	if !open && (h.accounts != nil && isAccountPath(r.URL.Path) || r.URL.Path == adminNamePath && h.passwordAccounts() != nil) {
+	if !open && (h.accounts != nil && isAccountPath(r.URL.Path) || r.URL.Path == accountNamePath && h.passwordAccounts() != nil) {
 		h.serveAccounts(w, r)
 		return
 	}

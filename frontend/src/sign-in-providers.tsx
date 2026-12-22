@@ -45,11 +45,12 @@ export function inviteLanding(): { token: string; outcome: string } {
   if (!rest.startsWith('sign-in=')) return { token, outcome: '' };
   window.history.replaceState(window.history.state, '', `/ui/invite#${token}`);
   const outcome = rest.slice('sign-in='.length);
-  return { token, outcome: ['taken', 'username', 'failed', 'locked'].includes(outcome) ? outcome : '' };
+  return { token, outcome: ['taken', 'name', 'username', 'failed', 'locked'].includes(outcome) ? outcome : '' };
 }
 
 export const inviteOutcomeMessages: Record<string, string> = {
   taken: "That sign-in is already linked to a Factory account, so it can't be used here. Use a different one, or choose a password.",
+  name: 'Someone here took the name you chose while you were signing in. Add a last name or choose another.',
   username: 'That username was taken while you were signing in. Choose another.',
   failed: "That sign-in didn't finish, so your account wasn't created. Try again, or choose a password.",
   locked: tooMany,
@@ -77,7 +78,7 @@ async function send(path: string, body: unknown, csrf = ''): Promise<Reply> {
 
 // startProviderSignIn asks the server for the provider's address and goes
 // there. It returns the refusal when the server does not start the round trip.
-export async function startProviderSignIn(provider: string, body: { purpose: 'sign-in' } | { purpose: 'invite'; token: string; username: string }): Promise<Reply | null> {
+export async function startProviderSignIn(provider: string, body: { purpose: 'sign-in' } | { purpose: 'invite'; token: string; name?: string; username: string }): Promise<Reply | null> {
   const reply = await send(`/ui/sign-in/${encodeURIComponent(provider)}/start`, body);
   if (reply.ok && typeof reply.value.url === 'string') {
     window.location.assign(reply.value.url);

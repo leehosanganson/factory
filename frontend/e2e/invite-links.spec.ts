@@ -42,8 +42,8 @@ async function createInvite(page: Page, name: string, days = '7 days') {
 }
 
 // openInvite opens the link in a fresh browser with no Factory session, as the invited person would.
-async function openInvite(browser: Browser, link: string) {
-  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+async function openInvite(browser: Browser, link: string, viewport = { width: 1280, height: 900 }) {
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport });
   const page = await context.newPage();
   await page.goto(link);
   return { context, page };
@@ -106,6 +106,66 @@ test('an admin sends an invite link once, and the invited person chooses their o
   await expect(reused.page.getByText("This invite link doesn't work any more. Ask the person who invited you for a new one.", { exact: true })).toBeVisible();
   await expect(reused.page.getByLabel('Username', { exact: true })).toHaveCount(0);
   await reused.context.close();
+});
+
+test('on a phone the invited person sees the name on the invite and can change it', async ({ page, browser }) => {
+  await signInOperator(page);
+  const link = await createInvite(page, 'Morgan D');
+  const invited = await openInvite(browser, link, { width: 390, height: 844 });
+  const name = invited.page.getByLabel('Your name', { exact: true });
+  await expect(name).toHaveValue('Morgan D');
+  await expect(name).toHaveAccessibleDescription('Your teammates see this name.');
+  // The name is the first field in the form.
+  await expect(invited.page.locator('form input').first()).toHaveAttribute('id', 'invite-name');
+  expect((await name.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(await invited.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  await invited.page.getByLabel('Username', { exact: true }).fill('morgan-phone');
+  await invited.page.getByLabel('Password', { exact: true }).fill('morgan picks a long phrase');
+  await invited.page.getByLabel('Confirm password', { exact: true }).fill('morgan picks a long phrase');
+  // The page refuses an empty or too long name, and the server refuses a control character; each shows at the field.
+  for (const wrong of ['  ', 'n'.repeat(81), 'Morgan\u0007Diaz']) {
+    await name.fill(wrong);
+    await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+    await expect(name).toBeFocused();
+    await expect(name).toHaveAttribute('aria-invalid', 'true');
+    await expect(name).toHaveAccessibleDescription(/^Enter your name, up to 80 characters\./);
+  }
+  // A name somebody here already uses is refused at the field, and the rest of the form stays filled in.
+  await name.fill('factory');
+  await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+  await expect(name).toHaveAccessibleDescription(/^Someone here already uses that name\. Add a last name or choose another\./);
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue('factory');
+  await expect(invited.page.getByLabel('Username', { exact: true })).toHaveValue('morgan-phone');
+  await expect(invited.page.getByLabel('Confirm password', { exact: true })).toHaveValue('morgan picks a long phrase');
+  await name.fill('Morgan Diaz-Reyes');
+  await expect(name).not.toHaveAttribute('aria-invalid', 'true');
+  await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+  await expect(invited.page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await invited.context.close();
+
+  await reopen(page);
+  await visitSettings(page, 'teammates');
+  await expect(teammateCard(page).locator('li', { hasText: 'Morgan Diaz-Reyes' }).getByText('Active')).toBeVisible();
+});
+
+test('an invite without a name lets the person leave the name empty and uses the username', async ({ page, browser }) => {
+  await signInOperator(page);
+  const link = await createInvite(page, '');
+  const invited = await openInvite(browser, link);
+  const name = invited.page.getByLabel('Your name', { exact: true });
+  await expect(name).toHaveValue('');
+  await expect(name).toHaveAccessibleDescription('Your teammates see this name. Leave it empty to use your username.');
+  await invited.page.getByLabel('Username', { exact: true }).fill('riley-no-name');
+  await invited.page.getByLabel('Password', { exact: true }).fill('riley picks a long phrase');
+  await invited.page.getByLabel('Confirm password', { exact: true }).fill('riley picks a long phrase');
+  await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+  await expect(invited.page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await invited.context.close();
+  await reopen(page);
+  await visitSettings(page, 'teammates');
+  await expect(teammateCard(page).locator('li', { hasText: 'riley-no-name' }).getByText('Active')).toBeVisible();
 });
 
 test('a revoked invite link stops working', async ({ page, browser }) => {

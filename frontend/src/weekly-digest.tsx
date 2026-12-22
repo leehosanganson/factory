@@ -15,7 +15,7 @@ import { phoneLayout } from './app-shell';
 // A hand-off to a notebook has notebook set instead of project, and review_job_id when its changes wait for the operator's review.
 // Owner fields are the request's owner label, shown to the same viewers the board shows it to; an unassigned request has none.
 export type DigestItem = RequestFields & { id: string; created_at: string; finished_at?: string; title?: string; project?: string; needs_answer?: boolean; pull_request?: { url: string; number: number }; notebook?: string; review_job_id?: string; owner?: string; owner_name?: string; owner_mine?: boolean };
-// DigestReminder is a dated line from one of the operator's notebooks. Overdue is true when its date is before the viewed week, which is the current week.
+// DigestReminder is a dated line from a notebook page. Overdue is true when its date is before the viewed week, which is the current week.
 export type DigestReminder = { notebook: string; notebook_title: string; page: string; page_title: string; line: number; text: string; date: string; time?: string; overdue?: boolean };
 export type Digest = {
   truncated: boolean;

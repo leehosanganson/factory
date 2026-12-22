@@ -317,7 +317,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
     {invites !== null && <div className="teammates-invite-box">
     <form className="github-form teammates-form teammates-invite-form" onSubmit={invite} noValidate>
       <div className="label-hint"><h2 className="github-subheading">Invite a teammate</h2><Hint id="invite-link-info" label="About invite links">A one-time link lets a teammate choose a username and password. You never see their password.</Hint></div>
-      <div className="label-hint"><label htmlFor="invite-name">Their name (optional)</label><Hint id="invite-name-hint" label="About display names">Shown on the team board. Without one, their username is used.</Hint></div>
+      <div className="label-hint"><label htmlFor="invite-name">Their name (optional)</label><Hint id="invite-name-hint" label="About display names">Shown on the team board. They can change it when they join. Without a name, their username is used.</Hint></div>
       <input id="invite-name" ref={at('invite-name')} value={inviteName} onChange={(event) => setInviteName(event.target.value)} autoComplete="off" maxLength={200} readOnly={busy !== ''} aria-describedby="invite-name-hint"/>
 
       <label htmlFor="invite-days">Link works for</label>

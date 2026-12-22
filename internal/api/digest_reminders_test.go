@@ -203,7 +203,7 @@ func TestDigestRemindersCapAt50AndTwentyNotebooks(t *testing.T) {
 	}
 }
 
-func TestDigestRemindersAreHiddenFromSubmittersAndSilentWorkersAreIgnored(t *testing.T) {
+func TestDigestRemindersAreForEveryoneWhoCanOpenNotebooksAndSilentWorkersAreIgnored(t *testing.T) {
 	monday := mondayIn(time.UTC)
 	today := monday.Format(digestDateLayout)
 	handler := reminderNotebooks(t, "plan")
@@ -212,10 +212,28 @@ func TestDigestRemindersAreHiddenFromSubmittersAndSilentWorkersAreIgnored(t *tes
 	})
 	defer stop()
 
+	get := func() *http.Request {
+		return httptest.NewRequest(http.MethodGet, "/v1/digest?tz=UTC&week_start="+today, nil)
+	}
+	alice := restserver.Principal{ID: "alice", Role: "submitter"}
+	operator := operatorRequest(handler, http.MethodGet, "/v1/digest?tz=UTC&week_start="+today, "")
 	submitter := httptest.NewRecorder()
-	handler.ServeAsDashboardSubmitter(submitter, httptest.NewRequest(http.MethodGet, "/v1/digest?tz=UTC&week_start="+today, nil), restserver.Principal{ID: "alice", Role: "submitter"})
-	if submitter.Code != http.StatusOK || strings.Contains(submitter.Body.String(), `"reminders"`) {
-		t.Fatalf("submitter digest status=%d body=%s, want no reminders", submitter.Code, submitter.Body.String())
+	handler.ServeAsDashboardSubmitter(submitter, get(), alice)
+	for role, response := range map[string]*httptest.ResponseRecorder{"operator": operator, "submitter": submitter} {
+		if rows, _ := digestReminderRows(t, response.Body.Bytes()); response.Code != http.StatusOK || len(rows) != 1 || rows[0] != "plan p.md 1 "+today+" false Pay" {
+			t.Fatalf("%s digest status=%d reminders=%v, want the dated line", role, response.Code, rows)
+		}
+	}
+	// An API token cannot open notebooks as a submitter, so it does not get their lines either.
+	token := httptest.NewRecorder()
+	handler.serveHTTP(token, get(), &alice)
+	if token.Code != http.StatusOK || strings.Contains(token.Body.String(), `"reminders"`) {
+		t.Fatalf("submitter API token digest status=%d body=%s, want no reminders", token.Code, token.Body.String())
+	}
+	signedOut := httptest.NewRecorder()
+	handler.ServeHTTP(signedOut, get())
+	if signedOut.Code != http.StatusUnauthorized || strings.Contains(signedOut.Body.String(), "Pay") {
+		t.Fatalf("signed-out digest status=%d body=%s, want 401", signedOut.Code, signedOut.Body.String())
 	}
 
 	stop()

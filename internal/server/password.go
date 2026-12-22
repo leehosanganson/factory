@@ -37,6 +37,8 @@ type PasswordAccounts struct {
 	digest                      [32]byte
 	accounts                    map[string]passwordAccount
 	principals                  map[string]Principal
+	configured                  []PrincipalConfig
+	agentNames                  func() []string
 }
 
 // readPasswordFile reads the account file only when it passes the operator
@@ -71,7 +73,7 @@ func LoadPasswordAccounts(path string, principals []PrincipalConfig, operatorID 
 	if validatePasswordJSON(data, false) != nil || dec.Decode(&doc) != nil || dec.Decode(new(any)) != io.EOF || doc.Version != 1 || len(doc.Accounts) == 0 || len(doc.Accounts) > 100 {
 		return nil, errors.New("invalid web password file")
 	}
-	result := &PasswordAccounts{path: path, operatorID: operatorID, digest: sha256.Sum256(data), accounts: map[string]passwordAccount{}, principals: map[string]Principal{}}
+	result := &PasswordAccounts{path: path, operatorID: operatorID, digest: sha256.Sum256(data), accounts: map[string]passwordAccount{}, principals: map[string]Principal{}, configured: principals}
 	for _, p := range principals {
 		if p.Enabled && (p.Role == "submitter" || p.Role == "operator" && p.ID == operatorID) {
 			result.principals[p.ID] = Principal{ID: p.ID, Role: p.Role}
@@ -105,14 +107,30 @@ func (a *PasswordAccounts) AdminName() string {
 // A password file is often a read-only mount, where the configured display_name is the way to set the name.
 var errAdminNameNotSaved = &AccountError{Code: "unavailable", Message: "Factory can't change its password file. The file is read-only, or it changed after Factory started. Set display_name for the admin in the server configuration, or restart Factory and try again."}
 
+// OnAgentNames installs the list of agent names people may not take. Set it before serving requests.
+func (a *PasswordAccounts) OnAgentNames(names func() []string) {
+	a.agentNames = names
+}
+
 // Keep the strict version 1 format. Never overwrite credentials rotated outside Factory.
 func (a *PasswordAccounts) SetAdminName(name string) error {
+	var agents []string
+	if a.agentNames != nil {
+		agents = a.agentNames()
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	data, err := readPasswordFile(a.path)
 	var doc passwordFile
 	if err != nil || sha256.Sum256(data) != a.digest || json.Unmarshal(data, &doc) != nil {
 		return errAdminNameNotSaved
+	}
+	used := configuredNames(a.configured)
+	for _, record := range doc.Accounts {
+		used = append(used, usedName{record.PrincipalID, record.Username})
+	}
+	if err := checkNameFree(name, a.adminName, a.operatorID, true, used, agents); err != nil {
+		return err
 	}
 	found := false
 	for i, record := range doc.Accounts {

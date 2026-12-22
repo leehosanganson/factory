@@ -40,7 +40,7 @@ const (
 // keyed by an HttpOnly cookie, for signInFlowTTL, and is taken out on the first
 // callback, so it works once. It is bound to what started it: a sign-in, a link
 // for one signed-in session whose password was just checked, or one invite and
-// the username chosen for it.
+// the name and username chosen for it.
 type signInFlow struct {
 	provider    *SignInProvider
 	purpose     flowPurpose
@@ -53,8 +53,9 @@ type signInFlow struct {
 	username   string
 	credential string
 	sessionID  string
-	// An invite names its token and the chosen username.
+	// An invite names its token, the chosen name (nil when none was sent) and username.
 	inviteToken    string
+	inviteName     *string
 	inviteUsername string
 }
 
@@ -102,8 +103,8 @@ func (h *Handler) serveProviderSignIn(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// startProviderSignIn begins a sign-in, or an invite accept with the username
-// already chosen, and replies with the provider address to go to. A link
+// startProviderSignIn begins a sign-in, or an invite accept with the name and
+// username already chosen, and replies with the provider address to go to. A link
 // starts from the Account page instead, after a password check.
 func (h *Handler) startProviderSignIn(w http.ResponseWriter, r *http.Request, provider *SignInProvider) {
 	if !sameOrigin(r) {
@@ -111,16 +112,17 @@ func (h *Handler) startProviderSignIn(w http.ResponseWriter, r *http.Request, pr
 		return
 	}
 	var input struct {
-		Purpose  string `json:"purpose"`
-		Token    string `json:"token"`
-		Username string `json:"username"`
+		Purpose  string  `json:"purpose"`
+		Token    string  `json:"token"`
+		Name     *string `json:"name"`
+		Username string  `json:"username"`
 	}
 	if !decodeAccountBody(w, r, &input) {
 		return
 	}
 	flow := &signInFlow{provider: provider, purpose: flowPurpose(input.Purpose)}
 	switch {
-	case flow.purpose == purposeSignIn && input.Token == "" && input.Username == "":
+	case flow.purpose == purposeSignIn && input.Token == "" && input.Name == nil && input.Username == "":
 		if !h.allowProviderStart(w, r) {
 			return
 		}
@@ -137,11 +139,11 @@ func (h *Handler) startProviderSignIn(w http.ResponseWriter, r *http.Request, pr
 		if !h.allowProviderStart(w, r) {
 			return
 		}
-		if err := h.accounts.CheckInviteUsername(input.Token, input.Username); err != nil {
+		if err := h.accounts.CheckInviteChoices(input.Token, input.Name, input.Username); err != nil {
 			h.inviteRefused(w, client, err)
 			return
 		}
-		flow.inviteToken, flow.inviteUsername = input.Token, input.Username
+		flow.inviteToken, flow.inviteName, flow.inviteUsername = input.Token, input.Name, input.Username
 	default:
 		writeAccountError(w, http.StatusBadRequest, "invalid_request", "The request is not valid for this action.")
 		return
@@ -349,7 +351,7 @@ func (h *Handler) finishLink(w http.ResponseWriter, r *http.Request, flow *signI
 // finishInvite creates the invited account linked to the identity, through the
 // same single write that uses up the invite, and signs it in.
 func (h *Handler) finishInvite(w http.ResponseWriter, r *http.Request, flow *signInFlow, identity restserver.Identity, client string) {
-	account, err := h.accounts.AcceptInviteWithIdentity(flow.inviteToken, flow.inviteUsername, identity)
+	account, err := h.accounts.AcceptInviteWithIdentity(flow.inviteToken, flow.inviteName, flow.inviteUsername, identity)
 	switch {
 	case err == nil:
 	case isAccountError(err, "invite_invalid"):
@@ -357,6 +359,9 @@ func (h *Handler) finishInvite(w http.ResponseWriter, r *http.Request, flow *sig
 		return
 	case isAccountError(err, "identity_taken"):
 		finishFlow(w, r, flow, "taken")
+		return
+	case isAccountError(err, "name_taken"):
+		finishFlow(w, r, flow, "name")
 		return
 	case isAccountError(err, "username_taken") || isAccountError(err, "invalid_username"):
 		finishFlow(w, r, flow, "username")

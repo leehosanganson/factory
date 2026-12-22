@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { announce } from './announcer';
 
-export function AdminName({ name, csrf, saved }: { name: string; csrf: string; saved: (name: string) => void }) {
+// AccountName lets the signed-in person change the name other people see for them.
+export function AccountName({ name, csrf, saved }: { name: string; csrf: string; saved: (name: string) => void }) {
   const [value, setValue] = useState(name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -31,9 +32,9 @@ export function AdminName({ name, csrf, saved }: { name: string; csrf: string; s
       setBusy(false);
     }
   }
-  return <form className="panel narrow github-settings admin-name" onSubmit={event => { event.preventDefault(); void save(); }}>
-    <label htmlFor="admin-name">Your name</label>
-    <input id="admin-name" value={value} onChange={event => setValue(event.target.value)} disabled={busy} aria-invalid={!!error} aria-describedby={error ? 'name-error' : undefined}/>
+  return <form className="panel narrow github-settings account-name" onSubmit={event => { event.preventDefault(); void save(); }}>
+    <label htmlFor="account-name">Your name</label>
+    <input id="account-name" value={value} onChange={event => setValue(event.target.value)} disabled={busy} aria-invalid={!!error} aria-describedby={error ? 'name-error' : undefined}/>
     {error && <p id="name-error" data-message="error">{error}</p>}
     <button type="submit" disabled={busy || value.trim() === name}>{busy ? 'Saving…' : 'Save name'}</button>
   </form>;

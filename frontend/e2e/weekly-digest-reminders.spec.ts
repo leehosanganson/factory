@@ -6,7 +6,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// The operator's dated notebook lines show in a "Coming up" list. These specs mock /ui/api/v1/digest, so the
+// Dated notebook lines show in a "Coming up" list. These specs mock /ui/api/v1/digest, so the
 // viewer's current week is 2026-12-07 and the lines are fixed.
 const moreNote = 'More dated notes exist than this list shows.';
 
@@ -63,8 +63,8 @@ const withRequests = {
 const weeks: Record<string, object> = { '2026-12-07': thisWeek, '2026-11-30': lastWeek };
 const currentWeek = (weekStart: string | null) => (weekStart ? weeks[weekStart] ?? noReminders : thisWeek);
 
-// openDigest signs in with the fixture token and opens This week. respond maps week_start (null for the current week) to a digest.
-async function openDigest(page: Page, respond: (weekStart: string | null) => object) {
+// openDigest signs in with the role's fixture token and opens This week. respond maps week_start (null for the current week) to a digest.
+async function openDigest(page: Page, respond: (weekStart: string | null) => object, role: 'operator' | 'submitter' = 'operator') {
   const runtimeFile = dashboardRuntimeFile(test.info());
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   await page.route('**/ui/api/v1/digest**', (route: Route) => {
@@ -72,7 +72,7 @@ async function openDigest(page: Page, respond: (weekStart: string | null) => obj
     return route.fulfill({ json: respond(weekStart) });
   });
   await page.goto(fixture.url);
-  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByLabel('Access token').fill(role === 'operator' ? fixture.token : fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await visitPage(page, 'This week');
   await expect(page.getByRole('region', { name: 'Weekly summary' })).toBeVisible();
@@ -129,6 +129,17 @@ test.describe('weekly digest reminders', () => {
     await expect(row.getByRole('link', { name: 'Open page' })).toHaveAttribute('href', '#notebook/home-plan/plan.md');
     await expect(comingUp(page).locator('a[href="#notebook/home-plan/bathroom.md"]')).toHaveCount(1);
   });
+
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    test(`a submitter sees the dated lines with links to their pages at ${viewport.width}px`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await openDigest(page, currentWeek, 'submitter');
+      const row = comingUp(page).locator('li', { hasText: 'Plumber arrives' });
+      await expect(row).toContainText('Fri 18 Dec, 14:30 · Home plan, Plan');
+      await expect(row.getByRole('link', { name: 'Open page' })).toHaveAttribute('href', '#notebook/home-plan/plan.md');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    });
+  }
 
   test('copy as text includes the Coming up block with the overdue day', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
