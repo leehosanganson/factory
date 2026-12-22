@@ -298,14 +298,6 @@ func admitReplyTx(ctx context.Context, store commentStore, tx *sql.Tx, config Co
 	}
 	slices.Reverse(history)
 	return entry.admitReplies(policy, s, history, replies, personCount, config.MaxTaskBytes, func(req Request) error {
-		// Unlike the first member Job, a reply leaves an unassigned ticket in the registry.
-		var retained int
-		if err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM factory_jobs)+(SELECT COUNT(*) FROM factory_threads WHERE initial_job_id IS NULL)`).Scan(&retained); err != nil {
-			return err
-		}
-		if retained >= config.MaxRecords {
-			return ErrRegistryFull
-		}
 		id, err := store.enqueueTicketJobTx(ctx, tx, entry.Author, req)
 		if err != nil {
 			return err
