@@ -8,9 +8,12 @@ import { Markdown } from './markdown';
 import { PageLinks, usePages } from './page-links';
 import { EditorLinks } from './editor/links';
 import { tableKey } from './editor/tables';
+import { moveSelected, type MoveOutcome } from './editor/blocks';
+import { blockDrag } from './editor/block-drag';
 import { formatPage } from './page-format';
 import type { FormatAction } from './page-format';
 import { tableCsv } from './table-csv';
+import { notify } from './actions';
 import { announce, useAnnounce } from './announcer';
 import { MarkdownEditor } from './markdown-editor';
 import type { EditorView } from '@codemirror/view';
@@ -392,6 +395,16 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     setMention({ agent: agent?.name ?? '', remaining: prefix + text });
     setHanding(true);
   }
+  const blockMoved = (outcome: MoveOutcome, words: string) => {
+    if (outcome === 'moved') announce(words);
+    if (typeof outcome === 'string') return;
+    liveSession?.activate(outcome.suggestion);
+    notify('Keep or drop the suggestion before you move this.');
+  };
+  const moveBlock = (view: EditorView, direction: 'up' | 'down') => blockMoved(moveSelected(view, direction), `Moved ${direction}`);
+  const dropped = useRef(blockMoved);
+  useEffect(() => { dropped.current = blockMoved; });
+  const [grip] = useState(() => blockDrag((outcome) => dropped.current(outcome, 'Moved')));
   menu.options = (kind) => (kind === 'insert' ? insertOptions(setup.agents ?? [], assignSection) : pageOptions((pageList ?? []).filter((page) => page.file !== file)));
   menu.onOpen = (kind) => { if (kind === 'page') loadPages(); };
 
@@ -528,6 +541,13 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       userEvent: 'input.format',
       scrollIntoView: true,
     });
+    view.focus();
+  }
+
+  function moveFromToolbar(direction: 'up' | 'down') {
+    const view = pageEditor.current;
+    if (!view) return;
+    moveBlock(view, direction);
     view.focus();
   }
 
@@ -725,9 +745,9 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
       <div className="page-editor-panes" data-view={preview && !handing ? 'preview' : 'write'}>
         <div className="page-editor" ref={editorBox} data-instructing={instructShown || undefined} onPointerDownCapture={() => { settle.current.pointer = true; }}>
-          <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type / to insert a heading, list or table, and [[ to link to a page. Control+Enter opens the link at the cursor.</p>
+          <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type / to insert a heading, list or table, and [[ to link to a page. Control+Enter opens the link at the cursor, and Alt with an arrow key moves its block.</p>
           <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus={!matchMedia(phoneLayout).matches}
-            key={liveSession ? `live-${editorGeneration}-${prefix.length}` : undefined} extensions={[menu.extension, links.extension, liveBinding ?? []]}
+            key={liveSession ? `live-${editorGeneration}-${prefix.length}` : undefined} extensions={[menu.extension, links.extension, grip, liveBinding ?? []]}
             value={body} readOnly={saving || handing || offer !== null || (!!liveStatus && !liveStatus.canEdit)}
             onView={(view) => { pageEditor.current = view; }}
             onSelectionChange={readSelection}
@@ -736,6 +756,11 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
               if (menu.key(event, view) || tableKey(event, view)) return true;
               if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && links.openAtCursor(view)) {
                 event.preventDefault();
+                return true;
+              }
+              if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey && !view.state.readOnly) {
+                event.preventDefault();
+                moveBlock(view, event.key === 'ArrowUp' ? 'up' : 'down');
                 return true;
               }
               // While the text is read-only, Ctrl/Cmd+S still must not open the browser's own Save page dialog.
@@ -782,6 +807,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
               <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('numbered')}>Numbered list</button>
               <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('checklist')}>Checklist item</button>
               <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('link')}>Link</button>
+              <button type="button" className="secondary page-format-button page-move-button" disabled={saving} aria-keyshortcuts="Alt+ArrowUp" onClick={() => moveFromToolbar('up')}>Move up</button>
+              <button type="button" className="secondary page-format-button page-move-button" disabled={saving} aria-keyshortcuts="Alt+ArrowDown" onClick={() => moveFromToolbar('down')}>Move down</button>
               {selection && !liveSession && <button type="button" onClick={startHighlightHandOff}>Hand this to an agent</button>}
             </div>
           )}

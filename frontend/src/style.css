@@ -1462,6 +1462,18 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .markdown-editor .cm-md-em { font-style: italic; }
 .markdown-editor .cm-md-strike { text-decoration: line-through; }
 .markdown-editor .cm-md-link { color: var(--accent); text-decoration: underline; text-underline-offset: .2em; }
+/* The grip beside the block under the mouse, and the line where a dragged block will go. A phone has no hover: there the
+   Formatting toolbar moves a block. */
+.block-grip { position: absolute; left: -18px; z-index: 2; display: none; width: 22px; height: 26px; cursor: grab; touch-action: none; }
+.block-grip::before { content: ''; position: absolute; inset: 5px 6px; background: radial-gradient(circle, var(--muted) 1.5px, transparent 2px) 0 0 / 5px 5.4px; }
+.block-grip:hover::before { background-image: radial-gradient(circle, var(--accent) 1.5px, transparent 2px); }
+.block-drop { position: absolute; left: var(--space-2); right: var(--space-2); z-index: 2; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.block-grip[hidden], .block-drop[hidden] { display: none; }
+.is-moving-block .block-grip { cursor: grabbing; }
+@media (hover: hover) and (width >= 941px) {
+  .block-grip:not([hidden]) { display: block; }
+  .page-format .page-move-button { display: none; }
+}
 /* A click opens a link off the cursor line. A link to a page the notebook does not have is dashed and red. */
 .markdown-editor .cm-md-open-link.is-idle { cursor: pointer; }
 .markdown-editor .cm-md-open-link.is-missing-page .cm-md-link, .markdown a.is-missing-page { color: var(--bad); text-decoration: underline dashed; }
