@@ -84,6 +84,7 @@
 .workbench .thread-review :is(.pr-link, .download-link):hover { background: var(--action-strong); }
 .workbench .thread-review :is(.pr-link, .download-link).secondary { background: var(--sunk); color: var(--ink-soft); border: 1px solid var(--control-line); }
 .workbench .thread-review :is(.pr-link, .download-link).secondary:hover { background: var(--hover); }
+.job-changes h3 + .pr-link { margin-left: var(--space-2); }
 .result-destination { margin: 0; font-size: .875rem; }
 .job-changes .delivery-note { margin: 4px 0 8px; padding: 8px 12px; background: var(--sunk); border-radius: var(--radius); font-size: .875rem; }
 .schedule-picker { display: grid; gap: 10px; margin-bottom: 10px; }

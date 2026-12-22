@@ -109,7 +109,7 @@ type dashboardThreadJobResponse struct {
 	CreatedAt    time.Time       `json:"created_at"`
 	UpdatedAt    time.Time       `json:"updated_at"`
 	// PullRequest is set only on an operator's Thread detail, and only while that
-	// operator may approve the latest Job's pull request; see approvablePullRequest.
+	// operator may approve that pull request; see approvablePullRequest.
 	PullRequest *ownerPullRequest `json:"pull_request,omitempty"`
 }
 
@@ -348,16 +348,19 @@ func projectDashboardThreadJob(job restjobs.Snapshot) dashboardThreadJobResponse
 // projectThreadJobs projects a Thread's Jobs for a caller who may open it with controls. The Thread's submitter
 // sees every Job in full, and anyone sees the Jobs they started in full. Of other people's Jobs, the person the
 // Thread is assigned to sees the outcome, as a teammate does, and an operator only the status.
-// The latest pull request also carries its review and whether the caller may merge it.
+// Only the selected pull request carries its review and whether the caller may merge it.
 func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.ThreadSnapshot, caller restserver.Principal) []any {
 	jobs := make([]any, 0, len(snapshot.Jobs))
 	statuses := h.agentStatuses()
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
 	folderJob, folderResult := h.threadFolderResult(snapshot)
-	acceptable := mayApprove(snapshot.Thread, caller) && h.waitingFolderChange(snapshot) == nil &&
+	pr := h.pullRequestJob(snapshot)
+	offerPR := pr != nil && snapshot.Thread.CompletedAt == nil && mayApprove(snapshot.Thread, caller) && safeMergeHead(pr, snapshot.Jobs[len(snapshot.Jobs)-1].ID)
+	acceptable := pr == nil && mayApprove(snapshot.Thread, caller) && h.waitingFolderChange(snapshot) == nil &&
 		restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) == restjobs.ThreadStateReview
 	for index, job := range snapshot.Jobs {
 		latest := index == len(snapshot.Jobs)-1
+		selected := offerPR && job.ID == pr.ID
 		var pullRequest *ownerPullRequest
 		var projected any
 		var folder *FolderResult
@@ -387,8 +390,8 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			projected, pullRequest = outcome, outcome.PullRequest
 		default:
 			redacted := projectDashboardThreadJob(job)
-			if latest {
-				redacted.PullRequest = h.approvablePullRequest(ctx, snapshot, caller)
+			if selected {
+				redacted.PullRequest = h.approvablePullRequest(ctx, job)
 			}
 			if mayApprove(snapshot.Thread, caller) {
 				redacted.CanAccept = canAccept
@@ -396,10 +399,10 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			}
 			projected = redacted
 		}
-		if latest && pullRequest != nil {
+		if (latest || selected) && pullRequest != nil {
 			h.loadReview(ctx, job, pullRequest)
 			h.nameMerge(ctx, snapshot.Thread.ID, pullRequest)
-			h.markCanMerge(snapshot, caller, pullRequest)
+			pullRequest.CanMerge = selected && h.canMerge(job, pullRequest)
 		}
 		jobs = append(jobs, projected)
 	}
