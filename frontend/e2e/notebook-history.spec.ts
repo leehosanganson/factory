@@ -176,6 +176,12 @@ test('a click anywhere on a History row opens its version', async ({ page }) => 
   await open(page, freshMock());
   await openHistory(page);
   const row = page.getByRole('list', { name: 'Versions' }).getByRole('listitem').first();
+  const link = row.getByRole('link');
+  // Keyboard focus rings the row once, not the link inside it as well.
+  await page.keyboard.press('Tab');
+  await link.focus();
+  await expect(link).toHaveCSS('outline-style', 'none');
+  await expect(link).toHaveCSS('box-shadow', 'none');
   const box = (await row.boundingBox())!;
   await row.click({ position: { x: box.width - 6, y: box.height - 6 } });
   await expect(page.getByRole('heading', { name: 'Old version', exact: true, level: 1 })).toBeVisible();
