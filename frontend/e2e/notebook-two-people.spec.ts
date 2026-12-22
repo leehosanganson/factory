@@ -117,25 +117,25 @@ for (const entry of cases) {
   });
 }
 
-// betweenReactTasks lets a test act at the one moment these faults need: after React has drawn a change, and before it
-// runs the effects of that drawing. React does its work in tasks it posts to itself. While window.between is set, the
-// clock React reads runs fast, so it ends its turn after every task, and window.between is called after each turn.
-async function betweenReactTasks(page: Page) {
+// afterDrawing lets a test act at the one moment these faults need: after React has drawn a change, and before it runs
+// the effects of that drawing, which it leaves to a later task when that task is over its 5 ms, as on a slow computer.
+// React tells its developer tools about each drawing. The clock then jumps, so React ends its task there, and
+// window.drawn is called between that task and the next one.
+async function afterDrawing(page: Page) {
   await page.addInitScript(() => {
     const hooked = window as unknown as Hooked;
     const now = performance.now.bind(performance);
-    let skew = 0;
-    performance.now = () => now() + (hooked.between ? (skew += 6) : skew);
-    const handler = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'onmessage')!;
-    Object.defineProperty(MessagePort.prototype, 'onmessage', {
-      ...handler,
-      set(this: MessagePort, run: (event: MessageEvent) => void) {
-        handler.set!.call(this, (event: MessageEvent) => {
-          run.call(this, event);
-          hooked.between?.();
-        });
+    let ahead = 0;
+    performance.now = () => now() + ahead;
+    Object.assign(window, { __REACT_DEVTOOLS_GLOBAL_HOOK__: {
+      supportsFiber: true,
+      inject: () => 1,
+      onCommitFiberUnmount() {},
+      onCommitFiberRoot() {
+        ahead += 10;
+        queueMicrotask(() => hooked.drawn?.());
       },
-    });
+    } });
     hooked.streams = [];
     window.EventSource = class extends EventSource {
       constructor(url: string | URL, options?: EventSourceInit) {
@@ -146,13 +146,13 @@ async function betweenReactTasks(page: Page) {
   });
 }
 
-type Hooked = { between?: () => void; streams: EventSource[] };
+type Hooked = { drawn?: () => void; streams: EventSource[] };
 
 // This is the regression test for letters put back in the wrong place: the editor used to take React's copy of the text
-// back in an effect. Once the other person's change is in, one letter is typed in every gap between React's tasks, so
-// each effect runs with a copy that is a letter old.
+// back in an effect. Once the other person's change is in, each letter is typed after a drawing and before its
+// effects, which then hold a copy that is a letter old.
 test('letters typed before React has finished drawing the other person\'s change stay in order', async ({ page }) => {
-  await betweenReactTasks(page);
+  await afterDrawing(page);
   const mock = new LiveMock(title + 'Ana: \nBen: ');
   const editor = await openPage(page, mock, ana, true);
   await placePageCursor(editor, 'Ana: '.length);
@@ -161,7 +161,7 @@ test('letters typed before React has finished drawing the other person\'s change
     type View = { state: { doc: object; replaceSelection(text: string): object }; dispatch(spec: object, more: object): void };
     const view = (node as unknown as { cmTile: { root: { view: View } } }).cmTile.root.view;
     const letters = [...text];
-    (window as unknown as Hooked).between = () => {
+    (window as unknown as Hooked).drawn = () => {
       if (letters.length && view.state.doc.toString().includes('Ben: hello')) view.dispatch(view.state.replaceSelection(letters.shift()!), { userEvent: 'input.type' });
     };
   }, words);
@@ -171,16 +171,16 @@ test('letters typed before React has finished drawing the other person\'s change
 });
 
 test('a title change that lands after the page is drawn and before its editor is made leaves the editor in step', async ({ page }) => {
-  await betweenReactTasks(page);
+  await afterDrawing(page);
   const mock = new LiveMock(title + 'Buy tiles today');
   const changes: ChangeSetJSON = ['# Renovation'.length, [0, ' big'], mock.text.length - '# Renovation'.length];
   const step = { epoch: mock.epoch, seq: 1, steps: [{ rev: 1, client_id: 'c-ben-1', step_id: 'remote-0', author: ben, changes, at: '2026-12-10T09:00:00Z' }] };
   await openNotebook(page, mock, ana, true);
   await page.evaluate((data) => {
     const hooked = window as unknown as Hooked & { landed?: boolean };
-    hooked.between = () => {
+    hooked.drawn = () => {
       if (!document.querySelector('.markdown-editor') || document.querySelector('.cm-editor')) return;
-      hooked.between = undefined;
+      hooked.drawn = undefined;
       hooked.landed = true;
       hooked.streams.at(-1)!.dispatchEvent(new MessageEvent('steps', { data: JSON.stringify(data), lastEventId: `${data.epoch}:1` }));
     };
