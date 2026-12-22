@@ -306,6 +306,30 @@ func TestSandboxLostWorkStartsAgainWithEveryNote(t *testing.T) {
 	s.grants.allRevoked(t)
 }
 
+// A container that cannot be removed may still run, so no other one starts beside it.
+func TestSandboxInterruptFailsWhenTheContainerCannotBeRemoved(t *testing.T) {
+	for name, handsBack := range map[string]bool{"work handed back": true, "work lost": false} {
+		t.Run(name, func(t *testing.T) {
+			f := newLiveFake()
+			s := newLiveSandbox(t, f, func(_ *liveSandbox, ctx context.Context, _ int, resultDir string) error {
+				f.queue <- note(1, "use the new schema")
+				<-ctx.Done()
+				if !handsBack {
+					return errors.New("container exited with status 143")
+				}
+				return pausedResult(t, resultDir, "first draft", "turn one")
+			})
+			s.backend.cleanupErr = errors.New("docker rm failed")
+			if _, err := s.run(); !errors.Is(err, sandbox.ErrNotRemoved) {
+				t.Fatalf("err = %v, want the container that was not removed", err)
+			}
+			s.containers(1)
+			s.wantAcks(f, "1:false")
+			s.grants.allRevoked(t)
+		})
+	}
+}
+
 func TestSandboxStopEndsARestartAfterLostWork(t *testing.T) {
 	f := newLiveFake()
 	s := newLiveSandbox(t, f, func(s *liveSandbox, ctx context.Context, n int, resultDir string) error {

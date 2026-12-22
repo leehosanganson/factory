@@ -6,7 +6,7 @@ import { loadAnswer, loadFollowup, saveAnswer, saveFollowup } from './draft-stor
 import { Markdown } from './markdown';
 import type { Job } from './request-review';
 import { CommentField, mentionText, type Mention } from './mentions';
-import { useAnnounce } from './announcer';
+import { announce } from './announcer';
 import { canSendBack, clearSentNotes, messageWithNotes, NotesToSend, useLineNotes } from './line-notes';
 import './discussion.css';
 
@@ -81,7 +81,6 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   const [steerableNow, setSteerableNow] = useState(false);
   const [readNow, setReadNow] = useState<'now' | 'next'>('next');
   const [fallback, setFallback] = useState('');
-  const [notice, setNotice] = useState('');
   const liveSeen = useRef(new Map<string, string>());
   const attempt = useRef<{ text: string; key: string; steerJob?: string } | undefined>(undefined);
   const composer = useRef<HTMLFormElement>(null);
@@ -101,7 +100,6 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   const message = messageWithNotes(text, going, noteJobs);
   const tooLong = [...message].length > 4000;
   const tooLarge = steerJob && new TextEncoder().encode(message).length > 8192;
-  useAnnounce(notice);
 
   // Each successful detail refresh supplies a fresh jobs array, including on quiet polls.
   useEffect(() => {
@@ -130,8 +128,8 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
         if (row.kind !== 'steer_note' || !row.live_state) continue;
         seen.set(row.id, row.live_state);
         const before = liveSeen.current.get(row.id);
-        if (before === 'waiting' && row.live_state === 'live') setNotice('The agent has your note.');
-        if (before === 'waiting' && row.live_state === 'uncertain') setNotice('The agent may have missed this. It also goes to the next run.');
+        if (before === 'waiting' && row.live_state === 'live') announce('The agent has your note.');
+        if (before === 'waiting' && row.live_state === 'uncertain') announce('The agent may have missed this. It also goes to the next run.');
       }
       liveSeen.current = seen;
       pending = rows.some(row => row.reply_state === 'pending' || row.live_state === 'waiting');
@@ -173,7 +171,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
       const words = running ? "The agent can't read it now. It will go to the next run." : 'The run ended. This will go to the next run.';
       setReadNow('next');
       setFallback(words);
-      setNotice(words);
+      announce(words);
     }
   }, [readNow, canReadNow, running]);
   function change(value: string) {

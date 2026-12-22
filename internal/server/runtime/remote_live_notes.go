@@ -81,8 +81,8 @@ type liveNotes struct {
 	inFlight bool
 	closing  bool
 	disabled bool
-	// acking is set while an acknowledgement sent in the background is in flight.
-	acking  bool
+	// acking counts the acknowledgements sent in the background that are in flight.
+	acking  int
 	pending *restjobs.LiveNoteBatch
 	// sent holds the notes of every batch that reached an agent in this attempt, in order. sentBatches
 	// names those batches. A batch stays here even when its acknowledgement was lost, so a take that
@@ -213,14 +213,14 @@ func (l *liveNotes) markSentLocked(batch restjobs.LiveNoteBatch) {
 // ackInBackgroundLocked sends a batch's acknowledgement in the background. When clearPending is set,
 // the batch leaves pending whatever the acknowledgement's outcome, because the agent has it. Callers hold mu.
 func (l *liveNotes) ackInBackgroundLocked(batch restjobs.LiveNoteBatch, clearPending bool) {
-	l.acking = true
+	l.acking++
 	go func() {
 		l.ack(batch, true)
 		l.mu.Lock()
 		if clearPending && l.pending != nil && l.pending.Batch == batch.Batch {
 			l.pending = nil
 		}
-		l.acking = false
+		l.acking--
 		l.idle.Broadcast()
 		l.mu.Unlock()
 	}()
@@ -269,7 +269,7 @@ func (l *liveNotes) stopTaking() {
 // pending batch, if any, is settled. Callers hold mu, which is held again on return.
 func (l *liveNotes) quiesce() {
 	l.closing = true
-	for l.inFlight || l.acking {
+	for l.inFlight || l.acking > 0 {
 		l.idle.Wait()
 	}
 }
@@ -451,7 +451,7 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 			reply, err = runner.Run(turnCtx, turn)
 		}
 		restarted := false
-		if errors.Is(err, sandbox.ErrWorkLost) && interrupted(turnCtx) && ctx.Err() == nil && !stopRequested(ctx) {
+		if errors.Is(err, sandbox.ErrWorkLost) && !errors.Is(err, sandbox.ErrNotRemoved) && interrupted(turnCtx) && ctx.Err() == nil && !stopRequested(ctx) {
 			next := live.lostWork()
 			turn.Resume = false
 			turn.Prompt = liveNotesPromptFallback(original, live.attemptNotes(next))
@@ -482,6 +482,10 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 	}
 	// After a person's stop, lost work is the attempt's result, so the ticket can say so.
 	if res.restarted || (stopRequested(ctx) && errors.Is(res.err, sandbox.ErrWorkLost)) {
+		return res.reply, false, res.err
+	}
+	// The old container may still run, so nothing starts beside it: the attempt fails.
+	if errors.Is(res.err, sandbox.ErrNotRemoved) {
 		return res.reply, false, res.err
 	}
 	if interrupted(turnCtx) {

@@ -34,6 +34,8 @@ type fakeSandboxBackend struct {
 	mu            sync.Mutex
 	created, gone []string
 	networkErr    error
+	// cleanupErr, when set, is what removing a container reports.
+	cleanupErr error
 	// record, when set, is told of each network and container that starts and goes.
 	record func(event string)
 }
@@ -61,6 +63,9 @@ type recordedHandle struct {
 
 func (h recordedHandle) Cleanup() error {
 	err := h.Handle.Cleanup()
+	if h.backend.cleanupErr != nil {
+		return h.backend.cleanupErr
+	}
 	h.backend.note("container gone")
 	return err
 }

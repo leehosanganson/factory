@@ -46,4 +46,4 @@
   .mention-list [role=option] { min-height: 44px; }
   .comment-composer textarea { font-size: 16px; }
 }
-.discussion-delivery.steer-state[data-unsure] { color: var(--warn); }
+.discussion-delivery.steer-state[data-unsure] { color: var(--warn); font-weight: 600; }

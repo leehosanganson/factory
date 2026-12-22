@@ -11,7 +11,7 @@ The Thread owns the discussion. Jobs remain the record of execution. A discussio
 5. **Read-only agent replies (done).** [Agent mentions](../features/ticket-comments.md#agent-replies) can request a tool-free reply. The timeline projects `agent_reply` from `factory_agent_replies` links and Job results rather than extending the comment table’s `CHECK` constraint.
 6. **Mid-run steering (next-run slice done).** [Steer notes](../features/ticket-comments.md#steer-notes) wait for a claim on all harnesses. Live delivery starts with Pi. Only the authorized person can steer. Use `steer_note` and explicit delivery states (`pending`, `delivered`, `next_run`) so a retry cannot silently send instructions twice. Keep Stop and redirect separate.
 
-Step 6 follow-up (Worker side done): a Worker polls the authenticated Worker API for pending notes, stops the running turn for a batch, resumes the session with the notes and acknowledges delivery once the new process starts. Sandboxed runs take notes too: the Worker stops one container and continues in another, and it acknowledges the batch once the new container has started. Still open: the screen wording. Fence each note durably before sending so a lost acknowledgement or Worker restart cannot repeat it. Fall back to `next_run` when live delivery is known to be impossible. The `next_run` marker means the note is waiting for a claim, not that it has been delivered.
+Step 6 follow-up (Worker side done): a Worker polls the authenticated Worker API for pending notes, stops the running turn for a batch, resumes the session with the notes and acknowledges delivery once the new process starts. Sandboxed runs take notes too: the Worker stops one container and continues in another, and it acknowledges the batch once the new container has started. Fence each note durably before sending so a lost acknowledgement or Worker restart cannot repeat it. Fall back to `next_run` when live delivery is known to be impossible. The `next_run` marker means the note is waiting for a claim, not that it has been delivered.
 
 ## Live steer state machine
 
@@ -19,10 +19,10 @@ A steer note keeps `delivery` (`next_run`, `delivered`) as today and adds `live_
 
 States, as stored in `live_state` (NULL means an ordinary note that waits for a claim):
 
-- `waiting`: the note targets a running Job whose current attempt announced `live_notes`. Nothing has been sent. Shown as "Waiting for the agent".
-- `sending`: a Worker took the note in batch `live_batch` under claim generation `live_generation`, before it touched the agent. Shown as "Waiting for the agent". Only that generation can acknowledge it.
-- `live`: the same batch was acknowledged as delivered to the agent. `delivery` is `delivered` and `delivered_job_id` is the Job. Shown as "The agent has this".
-- `uncertain`: a `sending` batch was lost, because its generation ended, its Job stopped running, the acknowledgement was refused, or the Job was cancelled while it was in flight. The note waits for the next claim, which delivers it as ordinary context. Shown as "We could not confirm this reached the agent. It goes to the next run."
+- `waiting`: the note targets a running Job whose current attempt announced `live_notes`. Nothing has been sent. Shown as "Waiting for the agent to read this".
+- `sending`: a Worker took the note in batch `live_batch` under claim generation `live_generation`, before it touched the agent. Shown as "Waiting for the agent to read this". Only that generation can acknowledge it.
+- `live`: the same batch was acknowledged as delivered to the agent. `delivery` is `delivered` and `delivered_job_id` is the Job. Shown as "Seen by the agent".
+- `uncertain`: a `sending` batch was lost, because its generation ended, its Job stopped running, the acknowledgement was refused, or the Job was cancelled while it was in flight. The note waits for the next claim, which delivers it as ordinary context. Shown as "The agent may have missed this. It also goes to the next run."
 
 Who moves each state:
 
