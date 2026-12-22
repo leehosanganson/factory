@@ -694,6 +694,58 @@ test('literal backslashes before a typed pipe stay visible', async ({ page }) =>
   await expect(editor.locator('.cm-table-cell')).toHaveCount(4);
 });
 
+test('wrapped words in a cell start under its first word', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openEditor(page, '| Shop | Price |\n| --- | --- |\n| Old Town Paints and more | 25 |\n');
+  const lefts = await page.locator('.cm-table-cell', { hasText: 'Old Town' }).evaluate((cell) => {
+    const text = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT).nextNode()!;
+    return [...text.textContent!.matchAll(/\S+/g)].map((word) => {
+      const range = document.createRange();
+      range.setStart(text, word.index);
+      range.setEnd(text, word.index + 1);
+      const { left, top } = range.getBoundingClientRect();
+      return { left, top };
+    }).filter(({ top }, index, words) => index === 0 || top > words[index - 1].top + 5).map(({ left }) => left);
+  });
+  expect(lefts.length).toBeGreaterThan(1);
+  for (const left of lefts) expect(Math.abs(left - lefts[0])).toBeLessThan(1);
+});
+
+test('a table wider than the page fades at the right until its end', async ({ page }) => {
+  await openEditor(page, '| Item | Shop | Price | Status |\n| --- | --- | --- | --- |\n| Tiles | Corner | 40 | ordered |\n');
+  const frame = page.locator('.cm-table');
+  const fade = () => frame.evaluate((node) => parseFloat(getComputedStyle(node).getPropertyValue('--table-fade')));
+  await expect.poll(fade).toBe(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(fade).toBe(40);
+  await frame.evaluate((node) => { node.scrollLeft = node.scrollWidth; });
+  await expect.poll(fade).toBe(0);
+});
+
+test('Up and Down go through wrapped lines before they enter or leave a cell', async ({ page }) => {
+  const words = 'one two three four five six seven eight nine ten eleven twelve thirteen';
+  const body = `${words}\n| Shop | Price |\n| --- | --- |\n| Old Town Paints and more | 25 |\n| Next | 9 |\n${words.replace('one', 'uno')}`;
+  const { editor } = await openEditor(page, body);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const press = async (from: number, key: string, start: number, end: number) => {
+    await placePageCursor(editor, from);
+    await page.keyboard.press(key);
+    await page.keyboard.type('X');
+    const value = await editor.evaluate((node: Content) => node.cmTile.root.view.state.doc.toString());
+    const typed = value.indexOf('X');
+    expect(typed).toBeGreaterThan(start);
+    expect(typed).toBeLessThan(end);
+    await page.keyboard.press('Backspace');
+    await expectPageValue(editor, body);
+  };
+  await press(2, 'ArrowDown', 10, words.length);
+  await press(body.length, 'ArrowUp', body.indexOf('uno'), body.length - 5);
+  await press(body.indexOf('Old') + 1, 'ArrowDown', body.indexOf('Old') + 3, body.indexOf(' | 25'));
+  await press(body.indexOf('more') + 4, 'ArrowUp', body.indexOf('Old'), body.indexOf('more') + 1);
+  await press(words.length, 'ArrowDown', body.indexOf('| Shop'), body.indexOf('| ---'));
+  await press(body.indexOf('more') + 4, 'ArrowDown', body.indexOf('| Next'), body.indexOf('| 9'));
+});
+
 test('read-only tables show cells without controls', async ({ page }) => {
   const mock = new LiveMock(title + short);
   mock.canEdit = false;

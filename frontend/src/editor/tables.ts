@@ -151,6 +151,13 @@ function besideTable(view: EditorView, back: boolean): boolean {
   return true;
 }
 
+// moreLines says that wrapped text goes on above or below the cursor, up to edge, so an arrow stays in that text.
+function moreLines(view: EditorView, head: number, edge: number, up: boolean): boolean {
+  const at = view.coordsAtPos(head);
+  const end = view.coordsAtPos(edge, up ? 1 : -1);
+  return !!at && !!end && (up ? end.bottom <= at.top : end.top >= at.bottom);
+}
+
 // tableKey handles Tab, Shift+Tab and Enter in a table. Tab and Shift+Tab go to the next and previous cell, and leave
 // the text from the last and first one, as anywhere else in it. Enter goes to the cell below and adds a row in the last
 // row; in an added row that is still empty it takes the row back and goes on below the table (enterAt).
@@ -175,7 +182,7 @@ export function tableKey(event: KeyboardEvent, view: EditorView): boolean {
     if (!up && !down) return false;
     const target = line.number + (up ? -1 : 1);
     const next = tableAt(state, target, true);
-    if (!next) return false;
+    if (!next || (key === 'ArrowUp' || key === 'ArrowDown') && moreLines(view, main.head, up ? line.from : line.to, up)) return false;
     const row = doc.line(up && target === next.header + 1 ? next.header : target);
     const cells = cellsOf(row.text);
     const cell = cells[up ? cells.length - 1 : 0];
@@ -246,7 +253,8 @@ export function tableKey(event: KeyboardEvent, view: EditorView): boolean {
         go(line.number, next);
         return true;
       }
-    }
+    } else if (line.number !== table.header + 1
+      && moreLines(view, main.head, line.from + (back ? cellStart(line.text, cell) : place(line.text, cell)), back)) return false;
     const target = back ? above : below;
     if (target >= table.header && target <= table.last) go(target, horizontal ? (back ? -1 : 0) : current);
     else if (target > 0 && target <= doc.lines) {

@@ -19,10 +19,14 @@
 .markdown-editor .cm-lineWrapping { flex-shrink: 1; white-space: pre-wrap; white-space: break-spaces; word-break: break-word; overflow-wrap: anywhere; }
 .markdown-editor .cm-line { display: block; padding: 0 var(--space-2); }
 .markdown-editor .cm-content { min-width: 0; }
-.markdown-editor .cm-table { overflow-x: auto; margin-inline: var(--space-2); }
+/* A table wider than the page fades out at the right until it is scrolled to its end. One that fits has no scroll timeline, so it never fades. */
+@property --table-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes table-fade { 0%, 90% { --table-fade: 40px; } }
+.markdown-editor .cm-table { overflow-x: auto; margin-inline: var(--space-2); mask-image: linear-gradient(to left, transparent, #000 var(--table-fade)); animation: table-fade linear; animation-timeline: scroll(self inline); }
 .markdown-editor .cm-table-divider { height: 0; overflow: hidden; }
 .markdown-editor .cm-table-row { display: flex; padding: 0; }
-.cm-table-cell { flex: 1 0 132px; min-width: 0; padding: var(--space-1) var(--space-2); border: 1px solid var(--control-line); border-width: 0 1px 1px 0; }
+/* A cell's text starts with one space of Markdown. The indent keeps wrapped lines under its first word. */
+.cm-table-cell { flex: 1 0 132px; min-width: 0; padding: var(--space-1) var(--space-2) var(--space-1) calc(var(--space-2) + .28em); text-indent: -.28em; border: 1px solid var(--control-line); border-width: 0 1px 1px 0; }
 .cm-table-cell:not(.cm-table-cell ~ .cm-table-cell) { border-left-width: 1px; }
 .cm-table-head .cm-table-cell { background: var(--sunk); border-top-width: 1px; font-weight: 600; }
 .cm-focused .cm-table-active { outline: 2px solid var(--accent); outline-offset: -2px; }
