@@ -1,4 +1,5 @@
 import { Select } from './select';
+import { Face } from './face';
 import { useEffect, useRef, useState } from 'react';
 import { Hint } from './hint';
 import { IconButton } from './icons';
@@ -260,7 +261,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
         const inProgress = busy.endsWith(`:${teammate.username}`);
         const status = statusOf(teammate);
         return <li key={teammate.username}>
-          <span className="team-avatar" aria-hidden="true">{teammate.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()}</span>
+          <Face className="team-avatar" name={teammate.name} captioned/>
           <div className="teammate-identity"><strong>{teammate.name}</strong> <code className="muted">{teammate.username}</code> <span className="teammate-status" data-state={status.state}>{status.words}</span>{teammate.enabled && teammate.two_step && <span className="teammate-status" data-state="two-step">Two-step sign-in on</span>}{teammate.enabled && (teammate.sign_in_providers ?? []).map((provider) => <span key={provider} className="teammate-status" data-state="provider">{provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google' : provider}</span>)}</div>
           {teammate.enabled && !removing && !resettingTwoStep && <>
             <IconButton icon="more" label={`Actions for ${teammate.name}`} title={`Actions for ${teammate.name}`} popoverTarget={`actions-${teammate.username}`} ref={at(`actions:${teammate.username}`)}/>

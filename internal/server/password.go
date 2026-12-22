@@ -11,6 +11,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 const PasswordIterations = 600000
@@ -18,15 +19,24 @@ const PasswordIterations = 600000
 var webUsernamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 type passwordAccount struct {
+	DisplayName  string `json:"display_name,omitempty"`
 	Username     string `json:"username"`
 	PrincipalID  string `json:"principal_id"`
 	Salt         string `json:"salt"`
 	PasswordHash string `json:"password_hash"`
 }
 
+type passwordFile struct {
+	Version  int               `json:"version"`
+	Accounts []passwordAccount `json:"accounts"`
+}
+
 type PasswordAccounts struct {
-	accounts   map[string]passwordAccount
-	principals map[string]Principal
+	mu                          sync.Mutex
+	path, operatorID, adminName string
+	digest                      [32]byte
+	accounts                    map[string]passwordAccount
+	principals                  map[string]Principal
 }
 
 // readPasswordFile reads the account file only when it passes the operator
@@ -55,16 +65,13 @@ func LoadPasswordAccounts(path string, principals []PrincipalConfig, operatorID 
 	if err != nil {
 		return nil, err
 	}
-	var doc struct {
-		Version  int               `json:"version"`
-		Accounts []passwordAccount `json:"accounts"`
-	}
+	var doc passwordFile
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if validatePasswordJSON(data, false) != nil || dec.Decode(&doc) != nil || dec.Decode(new(any)) != io.EOF || doc.Version != 1 || len(doc.Accounts) == 0 || len(doc.Accounts) > 100 {
 		return nil, errors.New("invalid web password file")
 	}
-	result := &PasswordAccounts{accounts: map[string]passwordAccount{}, principals: map[string]Principal{}}
+	result := &PasswordAccounts{path: path, operatorID: operatorID, digest: sha256.Sum256(data), accounts: map[string]passwordAccount{}, principals: map[string]Principal{}}
 	for _, p := range principals {
 		if p.Enabled && (p.Role == "submitter" || p.Role == "operator" && p.ID == operatorID) {
 			result.principals[p.ID] = Principal{ID: p.ID, Role: p.Role}
@@ -78,9 +85,46 @@ func LoadPasswordAccounts(path string, principals []PrincipalConfig, operatorID 
 		if !webUsernamePattern.MatchString(a.Username) || exists || !enabled || e1 != nil || e2 != nil || len(salt) != 16 || len(hash) != 32 {
 			return nil, errors.New("invalid web password account")
 		}
+		if a.DisplayName != "" {
+			if a.PrincipalID != operatorID || !ValidTeammateName(a.DisplayName) || result.adminName != "" && result.adminName != a.DisplayName {
+				return nil, errors.New("invalid web password account")
+			}
+			result.adminName = a.DisplayName
+		}
 		result.accounts[a.Username] = a
 	}
 	return result, nil
+}
+
+func (a *PasswordAccounts) AdminName() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.adminName
+}
+
+// Keep the strict version 1 format. Never overwrite credentials rotated outside Factory.
+func (a *PasswordAccounts) SetAdminName(name string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	data, err := readPasswordFile(a.path)
+	var doc passwordFile
+	if err != nil || sha256.Sum256(data) != a.digest || json.Unmarshal(data, &doc) != nil {
+		return errAccountsUnavailable
+	}
+	found := false
+	for i, record := range doc.Accounts {
+		if record.PrincipalID == a.operatorID {
+			doc.Accounts[i].DisplayName = name
+			found = true
+		}
+	}
+	data, err = json.Marshal(doc)
+	if !found || err != nil || len(data) > 1<<20 || writeFileAtomic(a.path, data) != nil {
+		return errAccountsUnavailable
+	}
+	a.digest = sha256.Sum256(data)
+	a.adminName = name
+	return nil
 }
 
 // Version 1 fixes PBKDF2-HMAC-SHA256 at PasswordIterations with a 16-byte salt.
@@ -176,7 +220,7 @@ func validatePasswordJSON(data []byte, extended bool) error {
 					return err
 				}
 			} else if kind == accountObject {
-				if name != "username" && name != "principal_id" && name != "salt" && name != "password_hash" && !(extended && (teammateFieldNames[name] || name == "no_password")) {
+				if name != "username" && name != "principal_id" && name != "salt" && name != "password_hash" && name != "display_name" && !(extended && (teammateFieldNames[name] || name == "no_password")) {
 					return errors.New("unknown account field")
 				}
 				value, err := dec.Token()

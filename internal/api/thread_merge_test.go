@@ -41,7 +41,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if f.onRead != nil {
 			f.onRead()
 		}
-		fmt.Fprintf(w, `{"state":"open","merged":%t,"merge_commit_sha":"feedbeef","mergeable_state":"clean"}`, f.merged)
+		fmt.Fprintf(w, `{"state":"open","merged":%t,"merged_by":{"login":"hosting-login"},"merge_commit_sha":"feedbeef","mergeable_state":"clean"}`, f.merged)
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21/reviews":
 		if f.review == "" {
 			fmt.Fprint(w, `[]`)
@@ -178,6 +178,32 @@ var (
 	mallory = restserver.Principal{ID: "mallory", Role: "submitter"}
 	ops     = restserver.Principal{ID: "ops", Role: "operator"}
 )
+
+func TestMergeHeaderUsesRecordedActor(t *testing.T) {
+	for _, mode := range []string{"factory", "external", "mark done"} {
+		f := newGitHubMergeFixture(t)
+		f.handler.config.People = []Person{{ID: "alice", Name: "Alice Ray", Role: "submitter"}}
+		f.github.merged = mode != "factory"
+		if mode == "mark done" {
+			if _, err := f.manager.CompleteThreadAs(f.threadID, "alice", false); err != nil {
+				t.Fatal(err)
+			}
+		} else if res := f.merge(t, alice, false); res.Code != 200 {
+			t.Fatal(res.Code)
+		}
+		snapshot, err := f.manager.GetThread(f.threadID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(f.handler.projectThreadJobs(t.Context(), snapshot, alice))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), `"factory_by":"Alice Ray"`) != (mode == "factory") || strings.Contains(string(data), "hosting-login") != (mode != "factory") {
+			t.Fatalf("%s: %s", mode, data)
+		}
+	}
+}
 
 func TestMergeThreadActors(t *testing.T) {
 	for _, tc := range []struct {

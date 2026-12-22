@@ -5,9 +5,10 @@ import { Sheet, useLayer } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { phoneLayout } from './app-shell';
 import { PartlySaved, runAction } from './actions';
-import { Face, threadLabel, type Thread } from './thread-card';
+import { Face } from './face';
+import { threadLabel, type Thread } from './thread-card';
 import { writeOwner, type Person } from './thread-owner';
-import type { AgentChoice } from './agent-field';
+import { agentLabel, type AgentChoice } from './agent-field';
 
 // An assignee is one value: '' for no one, 'person:<id>' for a person, or 'agent:<name>' for an agent. The agent name
 // 'automatic' lets Factory pick any available agent. Picking an agent starts its work; picking a person keeps the
@@ -46,13 +47,13 @@ export function threadAssignee(thread: Pick<Thread, 'assigned_agent' | 'owner'>)
 
 function AssigneeFace({ option }: { option: AssigneeOption }) {
   if (!option.value) return <span className="assignee-empty" aria-hidden="true"><Icon name="person"/></span>;
-  return <Face name={option.name.replace(/ \(not ready\)$/, '')} agent={option.agent}/>;
+  return <Face name={option.name.replace(/ \(not ready\)$/, '')} agent={option.agent} captioned/>;
 }
 
 // AssigneePicker is the one Assignee control: a button that shows the current assignee and opens the list. On a
 // desktop the list drops down under the button; on a phone it opens as a sheet. Arrow keys, Home and End move through
 // it, Enter or Space picks, and Escape closes it and returns to the button.
-export function AssigneePicker({ id, value, options, onPick, disabled, compact = false, quiet = false, label = 'Assignee', note }: {
+export function AssigneePicker({ id, value, options, onPick, disabled, compact = false, quiet = false, label = 'Assignee', note, runAgent }: {
   id: string;
   value: string;
   options: AssigneeOption[];
@@ -65,6 +66,7 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
   label?: string;
   // note adds to the button's name and tooltip, such as who reviews an agent's work.
   note?: string;
+  runAgent?: string;
 }) {
   const phone = useNarrowScreen(phoneLayout);
   const [open, setOpen] = useState(false);
@@ -119,7 +121,9 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
       </button>)}
     </div>)}
   </div>;
-  const named = `${label}: ${selected.name}${note ? `, ${note}` : ''}`;
+  // The menu checks the saved pin. The trigger can show who ran the last job without pinning them.
+  const shown = !value && runAgent ? { value: 'run', name: runAgent, agent: true } : selected;
+  const named = `${label}: ${shown.name}${note ? `, ${note}` : ''}`;
   return <span ref={wrapper} className={`assignee-picker${compact ? ' is-compact' : ''}${quiet ? ' is-quiet' : ''}`}
     // A board card swipes and opens on its own pointer events; the picker keeps them to itself.
     onPointerDown={(event) => event.stopPropagation()}>
@@ -131,8 +135,8 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
         event.preventDefault();
         setOpen(true);
       }}>
-      {(compact || selected.value) && <AssigneeFace option={selected}/>}
-      {!compact && <><span className="assignee-name">{selected.name}</span><span className="assignee-chevron" aria-hidden="true"><Icon name="chevronDown"/></span></>}
+      {(compact || shown.value) && <AssigneeFace option={shown}/>}
+      {!compact && <><span className="assignee-name">{shown.name}</span><span className="assignee-chevron" aria-hidden="true"><Icon name="chevronDown"/></span></>}
     </button>
     {open && !phone && list}
     {open && phone && <Sheet open onClose={close} className="assignee-sheet" labelledBy={`${id}-sheet-title`} initialFocus={checked}>
@@ -293,7 +297,7 @@ export function assignedAgentLabel(agents: AgentChoice[] | undefined, thread: Pi
   if (!name) return undefined;
   if (name === anyAgent) return 'Any agent';
   if (thread.mine === false) return name;
-  return agents?.find((agent) => agent.name === name)?.label || name;
+  return agentLabel(agents, name);
 }
 
 // ThreadAssign is what a request's Assignee picker needs: who can be picked, and where a saved pick goes.
@@ -305,7 +309,8 @@ export type ThreadAssign = { people: Person[]; agents?: AgentChoice[]; csrf: str
 
 // ThreadAssigneePicker is a request's Assignee picker, on its card and its page. The current agent or owner is kept in
 // the list even when it is no longer offered, so the button always names it.
-export function ThreadAssigneePicker({ id, thread, assign, compact = false }: {
+export function ThreadAssigneePicker({ id, thread, assign, compact = false, runAgent }: {
+  runAgent?: string;
   id: string;
   thread: Thread;
   assign: ThreadAssign;
@@ -318,7 +323,7 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false }: {
     ...(thread.owner ? [{ value: personValue(thread.owner), name: thread.owner_name || thread.owner, agent: false }] : []),
   ];
   const options = assigneeOptions(assign.people, assign.agents, { notReadyOff: true, keep });
-  return <AssigneePicker id={id} compact={compact} value={threadAssignee(thread)} options={options} note={note}
+  return <AssigneePicker id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={note}
     onPick={(value) => void assignThread({ thread, value, options, csrf: assign.csrf, changed: (fields) => assign.changed(thread.id, fields) })}/>;
 }
 

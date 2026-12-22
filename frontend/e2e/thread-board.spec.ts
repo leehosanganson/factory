@@ -545,7 +545,7 @@ test('submitted cards follow recorded Thread status without treating Finished as
   await expect(lane(page, 'Working').locator(`[data-thread-id="active-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Needs you').locator(`[data-thread-id="attention-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Ready to review').locator(`[data-thread-id="finished-ticket"]`)).toBeVisible();
-  await expect(lane(page, 'Working').locator('.ticket-agent .ticket-face')).toHaveText('PI');
+  await expect(lane(page, 'Working').locator('.assignee-trigger .ticket-face')).toHaveText('PI');
   // Each lane says its status once; its cards do not repeat it.
   await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveCount(0);
   await expect(lane(page, 'Run failed').locator('[data-thread-id="failed"]')).toBeVisible();
@@ -558,10 +558,10 @@ test('submitted cards follow recorded Thread status without treating Finished as
   await expect(card('closed-failed').locator('.ticket-reason')).toHaveCount(0);
   await expect(lane(page, 'Done').locator('[data-thread-id="closed-failed"]')).toBeVisible();
   await expect(card('closed-failed').locator('.status-chip')).toHaveCount(0);
-  await expect(card('question').locator('.ticket-progress .ticket-agent')).toContainText('Codex');
+  await expect(card('question').locator('.assignee-trigger')).toHaveAccessibleName('Assignee: Codex');
   await expect(card('finished-by-agent')).toBeVisible();
-  await expect(card('finished-by-agent').locator('.ticket-progress .ticket-agent')).toContainText('Codex');
-  await expect(card('active-ticket').locator('.ticket-progress .ticket-agent')).toContainText('Pi');
+  await expect(card('finished-by-agent').locator('.assignee-trigger')).toHaveAccessibleName('Assignee: Codex');
+  await expect(card('active-ticket').locator('.assignee-trigger')).toHaveAccessibleName('Assignee: Pi');
   await expect(lane(page, 'Stopped').locator('[data-thread-id="stopped"]')).toBeVisible();
   // A status code this page does not know yet still gets one status from the table rather than the raw code.
   await expect(lane(page, 'Working').locator('[data-thread-id="unknown-ticket"]')).toBeVisible();

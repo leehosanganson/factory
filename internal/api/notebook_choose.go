@@ -87,13 +87,7 @@ func (h *Handler) reviewResult(w http.ResponseWriter, r *http.Request, name stri
 	}
 	// Everyone who can open this review sees the same labels. Notebooks are shared
 	// with all teammates and the hand-off already names the AI service for everyone.
-	if job.ClaimedAgent != "" {
-		h.harness.mu.Lock()
-		if agent := h.harness.agents[job.ClaimedAgent]; agent != nil && agent.adapter != "" {
-			review.Agent = HarnessAgentLabel(agent.adapter)
-		}
-		h.harness.mu.Unlock()
-	}
+	review.Agent = agentLabel(job.ClaimedAgent, h.agentStatuses())
 	if evidence := job.Verification; evidence != nil {
 		review.Run = projectRun(evidence.Run)
 		review.ChecksSkipped = slices.Contains(evidence.Limitations, restjobs.LimitationNotebookChecksSkipped)

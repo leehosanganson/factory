@@ -2,6 +2,7 @@
 // as the server moves them (docs/roadmap/live-editing-contract.md, "Suggestions"), and the editor decorations that
 // draw them. Colours come from classes in styles/notebook-editor.css, because the Content-Security-Policy refuses style attributes.
 
+import { faceInitials } from '../face-initials';
 import type { ChangeSet } from '@codemirror/state';
 import { Decoration, WidgetType, type EditorView } from '@codemirror/view';
 import type { Suggestion, User } from './contract';
@@ -60,10 +61,6 @@ export function suggestionLabel(suggestion: Suggestion, outdated = false): strin
   return `Suggested by ${whoLabel(suggestion.author)}: ${describeSuggestion(suggestion)}${outdated ? `. Outdated: ${outdatedWords.toLowerCase()}` : ''}`;
 }
 
-// initial is the first letter of a name, for a face.
-export function initial(name: string): string {
-  return (Array.from(name.trim())[0] ?? '?').toUpperCase();
-}
 
 // ShownSuggestion is a suggestion where the editor shows it: from and to in the editor's text.
 export type ShownSuggestion = { suggestion: Suggestion; from: number; to: number; outdated: boolean; active: boolean };
@@ -90,10 +87,18 @@ class SuggestionChip extends WidgetType {
     const chip = document.createElement('span');
     chip.className = `live-suggest-chip${this.outdated ? ' is-outdated' : ''}${this.active ? ' is-active' : ''}`;
     chip.dataset.kind = this.author.kind;
-    chip.setAttribute('role', 'img');
     chip.setAttribute('aria-label', `Suggested by ${whoLabel(this.author)}`);
     chip.title = `Suggested by ${whoLabel(this.author)}`;
-    chip.textContent = initial(this.author.name);
+    chip.textContent = faceInitials(this.author.name);
+    chip.setAttribute('role', 'button');
+    // When the caret already opened the offer, Tab goes directly to Keep.
+    chip.tabIndex = this.active ? -1 : 0;
+    chip.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.activate(this.id);
+    });
     wrap.append(chip);
     if (this.outdated) {
       const tag = document.createElement('span');

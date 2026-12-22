@@ -54,14 +54,14 @@ func (h *Handler) mentionDirectory(repository string, policy *restjobs.ReplyPoli
 	var directory restjobs.MentionDirectory
 	shared := h.canReadProject(restserver.Principal{Role: "submitter"}, repository)
 	for _, p := range h.people() {
-		if policy != nil && p.Name != "" {
+		if policy != nil {
 			if policy.Names == nil {
 				policy.Names = make(map[string]string)
 			}
-			policy.Names[p.ID] = p.Name
+			policy.Names[p.ID] = h.PersonName(p.ID)
 		}
 		if p.Enabled && (p.Role == "submitter" || p.Role == "operator") {
-			directory = append(directory, restjobs.MentionCandidate{Mention: restjobs.Mention{Kind: "person", ID: p.ID, Name: p.label()}, RequiresMembership: p.Role != "operator" && !shared})
+			directory = append(directory, restjobs.MentionCandidate{Mention: restjobs.Mention{Kind: "person", ID: p.ID, Name: h.PersonName(p.ID)}, RequiresMembership: p.Role != "operator" && !shared})
 		}
 	}
 	for _, a := range h.AgentChoices() {
@@ -117,15 +117,14 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 			return
 		}
 		entries := timeline(snapshot, comments, replies, caller.ID)
-		names := make(map[string]string)
-		for _, person := range h.people() {
-			names[person.ID] = person.label()
-		}
+		statuses := h.agentStatuses()
 		for i := range entries {
 			if entries[i].Kind == "agent_reply" {
-				entries[i].RequestedByName = names[entries[i].RequestedBy]
+				entries[i].RequestedByName = h.PersonName(entries[i].RequestedBy)
+			} else if entries[i].AuthorKind == "agent" {
+				entries[i].AuthorName = agentLabel(entries[i].Author, statuses)
 			} else if entries[i].AuthorKind == "person" {
-				entries[i].AuthorName = names[entries[i].Author]
+				entries[i].AuthorName = h.PersonName(entries[i].Author)
 			}
 		}
 		var choices []restjobs.Mention
@@ -145,7 +144,7 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		return
 	}
 	keys := r.Header.Values("Idempotency-Key")
-	if len(keys) != 1 || r.URL.RawQuery != "" {
+	if len(keys) != 1 || strings.HasPrefix(strings.TrimSpace(keys[0]), "merge-pr-") || r.URL.RawQuery != "" {
 		writeError(w, 400, "invalid_request", "A single Idempotency-Key is required.")
 		return
 	}
@@ -210,7 +209,7 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		h.writeManagerError(w, err)
 		return
 	}
-	entry.AuthorName = h.personName(entry.Author)
+	entry.AuthorName = h.PersonName(entry.Author)
 	writeJSON(w, 200, struct {
 		Entry        restjobs.ThreadEntry `json:"entry"`
 		StartedJobID string               `json:"started_job_id,omitempty"`

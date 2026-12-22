@@ -21,6 +21,9 @@ test('configured password login preserves roles and sign-out login mode', async 
   await reopen(page);
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await openAccount(page);
+  await page.getByRole('link', { name: 'Account settings' }).click();
+  await expect(page.getByLabel('Your name')).toHaveCount(0);
+  await openAccount(page);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByLabel('Username', { exact: true })).toBeVisible();
   await reopen(page);
@@ -29,4 +32,13 @@ test('configured password login preserves roles and sign-out login mode', async 
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
+  await openAccount(page);
+  await page.getByRole('link', { name: 'Account settings' }).click();
+  const name = page.getByLabel('Your name', { exact: true });
+  await name.fill('Mira Chen');
+  const posted = page.waitForResponse('**/ui/api/v1/account/name');
+  await page.getByRole('button', { name: 'Save name' }).click();
+  expect((await posted).status()).toBe(200);
+  await page.reload();
+  await expect(name).toHaveValue('Mira Chen');
 });

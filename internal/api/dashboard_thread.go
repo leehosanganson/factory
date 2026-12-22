@@ -27,6 +27,7 @@ type dashboardThreadResponse struct {
 	Outcome       string `json:"outcome,omitempty"`
 	FailureReason string `json:"failure_reason,omitempty"`
 	Agent         string `json:"agent,omitempty"`
+	RunAgent      string `json:"run_agent,omitempty"`
 	// Question previews the question a waiting Thread asks. Holders only.
 	Question string `json:"question,omitempty"`
 	// Stopping is true while a requested stop is still being applied. Holders only.
@@ -60,10 +61,10 @@ func (h *Handler) setTicketFields(row *dashboardThreadResponse, task, agent stri
 	switch {
 	case holds:
 		row.Task, row.AssignedAgent = task, agent
-	case agent == restjobs.AgentAutomatic:
+	case agent == "" || agent == restjobs.AgentAutomatic:
 		row.AssignedAgent = agent
 	default:
-		row.AssignedAgent = h.sharedAgentLabel(agent)
+		row.AssignedAgent = agentLabel(agent, h.agentStatuses())
 	}
 }
 
@@ -154,7 +155,7 @@ type submitterDashboardJobResponse struct {
 	AgentName string `json:"agent_name,omitempty"`
 	// RequestedAgent is the explicit agent the Job asked for; empty means Automatic. Owners only.
 	RequestedAgent string `json:"requested_agent,omitempty"`
-	// Agent is the friendly name of the agent that ran the Job, such as "Claude Code".
+	// Agent is the label of the claimed agent or, before a claim, the requested agent.
 	Agent string `json:"agent,omitempty"`
 	// Waiting says why a queued Job has not started; see waitingFor.
 	Waiting string `json:"waiting,omitempty"`
@@ -171,12 +172,12 @@ type submitterDashboardJobResponse struct {
 	Download bool `json:"download,omitempty"`
 }
 
-// agentWords is the friendly label for an agent, or its name when the Controller does not know it.
-func agentWords(name string, statuses map[string]agentStatus) string {
-	if status, ok := statuses[name]; ok {
-		return status.Label
+// Only configured labels can cross a sharing boundary, never a Worker-supplied ID.
+func agentLabel(name string, statuses map[string]agentStatus) string {
+	if name == restjobs.AgentAutomatic {
+		return "Any agent"
 	}
-	return name
+	return statuses[name].Label
 }
 
 // ownerPullRequest is the published pull request a Job's owner can open.
@@ -245,35 +246,22 @@ func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.Thr
 	case restjobs.StatusCanceled:
 		row.Outcome = "stopped"
 	}
+	statuses := h.agentStatuses()
+	row.RunAgent = agentLabel(thread.LatestAgent, statuses)
+	row.Agent = row.RunAgent
+	if thread.LatestAgent == "" && (thread.LatestStatus == restjobs.StatusQueued || thread.LatestStatus == restjobs.StatusRunning) {
+		row.RunAgent = agentLabel(restjobs.AgentAutomatic, statuses)
+	}
 	if mine {
 		row.Agent = thread.LatestAgent
-	} else {
-		row.Agent = h.sharedAgentLabel(thread.LatestAgent)
 	}
 	if holds {
 		row.Stopping, row.Queued = thread.Stopping, thread.Queued
 		row.Question = thread.Question
 		if thread.Queued && !thread.Stopping {
-			statuses := h.agentStatuses()
-			label := row.Agent
-			if mine {
-				label = agentWords(thread.LatestAgent, statuses)
-			}
-			row.Waiting = waitingFor(thread.LatestAgent, label, statuses)
+			row.Waiting = waitingFor(thread.LatestAgent, row.RunAgent, statuses)
 		}
 	}
-}
-
-func (h *Handler) sharedAgentLabel(id string) string {
-	if id == "" {
-		return ""
-	}
-	h.harness.mu.Lock()
-	defer h.harness.mu.Unlock()
-	if agent := h.harness.agents[id]; agent != nil && agent.adapter != "" {
-		return HarnessAgentLabel(agent.adapter)
-	}
-	return ""
 }
 
 // projectDashboardThreadSummaries projects a listing for callerID. A Thread the caller does not hold keeps the
@@ -396,11 +384,32 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		}
 		if latest && pullRequest != nil {
 			h.loadReview(ctx, job, pullRequest)
+			h.nameMerge(ctx, snapshot.Thread.ID, pullRequest)
 			h.markCanMerge(snapshot, caller, pullRequest)
 		}
 		jobs = append(jobs, projected)
 	}
 	return jobs
+}
+
+// A completion alone can be Mark done. Only a server-written merge record names a Factory approver.
+func (h *Handler) nameMerge(ctx context.Context, threadID string, pr *ownerPullRequest) {
+	store, ok := h.manager.(restjobs.EntryStore)
+	if !ok || pr.Review == nil || pr.Review.State != "merged" {
+		return
+	}
+	comments, err := store.ThreadComments(ctx, threadID)
+	if err != nil {
+		return
+	}
+	key := approvalKey(pr.Number)
+	for _, comment := range comments {
+		if comment.Key == key {
+			pr.Review.FactoryBy = h.PersonName(comment.Author)
+			pr.Review.By = ""
+			return
+		}
+	}
 }
 
 // seesWholeJob includes the request, reply and agent.
@@ -449,11 +458,9 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]age
 	if result.AgentName == "" {
 		result.AgentName = job.Request.Agent
 	}
-	if job.ClaimedAgent != "" {
-		result.Agent = agentWords(job.ClaimedAgent, statuses)
-	}
+	result.Agent = agentLabel(result.AgentName, statuses)
 	if job.Status == restjobs.StatusQueued && !job.CancellationRequested {
-		result.Waiting = waitingFor(job.Request.Agent, agentWords(job.Request.Agent, statuses), statuses)
+		result.Waiting = waitingFor(job.Request.Agent, agentLabel(job.Request.Agent, statuses), statuses)
 	}
 	if job.Progress != nil {
 		stage, state := job.Progress.Stage, job.Progress.State

@@ -59,7 +59,7 @@ func TestQueuedRequestSaysWhichAgentItWaitsFor(t *testing.T) {
 	if got := projectSubmitterDashboardJob(queued, notReady).Waiting; got != "Codex is not available right now. This starts when it is back." {
 		t.Fatalf("waiting reason = %q", got)
 	}
-	if got := projectSubmitterDashboardJob(queued, nil).Waiting; got != "codex is not available right now. This starts when it is back." {
+	if got := projectSubmitterDashboardJob(queued, nil).Waiting; got != "The agent is not available right now. This starts when it is back." {
 		t.Fatalf("unknown agent reason = %q", got)
 	}
 	ready := map[string]agentStatus{"codex": {Label: "Codex", Ready: true}}

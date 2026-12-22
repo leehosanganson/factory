@@ -5,11 +5,15 @@ import { AgentChip, type Thread } from './thread-card';
 // AgentChoice is one named agent the server lets a person pick. It has no models, keys, or Worker identity.
 export type AgentChoice = { name: string; label: string; ready: boolean; service_label?: string };
 
+export function agentLabel(agents: AgentChoice[] | undefined, name?: string) {
+  if (!name || name === 'automatic') return 'Any agent';
+  return agents?.find(agent => agent.name === name)?.label || name;
+}
+
 export function threadAgentLabel(agents: AgentChoice[] | undefined, thread: Thread, name = thread.agent) {
-  // Rows of requests that are not this person's carry a label, not an ID. Never guess their agent.
-  if (!thread.mine) return thread.agent;
-  if (name) return agents?.find(agent => agent.name === name)?.label || name;
-  return agents?.length === 1 ? agents[0].label : undefined;
+  // A read-only view must not infer a name from another person's job or its private fields.
+  if (thread.run_agent || thread.mine === false) return thread.run_agent;
+  return name ? agentLabel(agents, name) : undefined;
 }
 
 export function AgentField({ id, agents, value, defaultValue, onChange, disabled }: {
@@ -33,13 +37,13 @@ export function AgentField({ id, agents, value, defaultValue, onChange, disabled
   if (!agents?.length) return null;
   if (agents.length === 1) return <p className="agent-single"><span className="agent-single-label">Assign to:</span> <AgentChip name={agents[0].label}/></p>;
   const selected = value ?? choice;
-  const label = agents.find(agent => agent.name === selected)?.label || selected;
+  const label = selected && agentLabel(agents, selected);
   const known = new Set(agents.map((agent) => agent.name));
   const unknown = [...new Set([value, defaultValue].filter((name): name is string => !!name && !known.has(name)))];
   return <><label htmlFor={id}>Assign to</label><span className="agent-picker">
     {label && <AgentChip name={label} avatarOnly/>}
     <Select listboxLabel="Assign to" ref={select} id={id} name="agent" disabled={disabled} aria-describedby={`${id}-hint`} value={value} defaultValue={value === undefined ? defaultValue ?? '' : undefined} onChange={(event) => { setChoice(event.target.value); onChange?.(event.target.value); }}>
-      <option value="">Any available agent</option>
+      <option value="">Any agent</option>
       {unknown.map((name) => <option key={name} value={name}>{name}</option>)}
       {agents.map((agent) => <option key={agent.name} value={agent.name}>{`${agent.label}${agent.ready ? '' : ' (not ready)'}`}</option>)}
     </Select>

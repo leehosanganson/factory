@@ -29,6 +29,22 @@ async function signInOperator(page: Page, url: string, operatorPassword: string)
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
 }
 
+test('the admin can change the name other people see', async ({ page }) => {
+  const { url, operatorPassword } = await runtime();
+  await signInOperator(page, url, operatorPassword!);
+  await page.getByRole('link', { name: 'Account settings' }).click();
+  const name = page.getByLabel('Your name', { exact: true });
+  await name.fill('Jo Lee');
+  const save = page.getByRole('button', { name: 'Save name' });
+  const posted = page.waitForResponse('**/ui/api/v1/account/name');
+  await save.click();
+  expect((await posted).status()).toBe(200);
+  await expect(name).toBeEnabled();
+  await expect(save).toBeDisabled();
+  await page.reload();
+  await expect(name).toHaveValue('Jo Lee');
+});
+
 async function openTeammates(page: Page) {
   await visitSettings(page, 'teammates');
   await expect(teammateCard(page)).toBeVisible();

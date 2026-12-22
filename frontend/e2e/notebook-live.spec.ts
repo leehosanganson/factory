@@ -283,7 +283,7 @@ test('agent suggestions show as tracked changes; one is kept from its popover an
   const editor = await openPlan(page, mock);
   await expect(page.locator('.live-suggest-insert')).toHaveText(['Tuesday', 'white ']);
   // Each suggestion's chip shows its author's initial and names them for screen readers and in a tooltip.
-  await expect(page.getByRole('img', { name: 'Suggested by Research agent' })).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Suggested by Research agent' })).toHaveCount(2);
   await expect(page.locator('.live-suggest-chip').first()).toHaveAttribute('title', 'Suggested by Research agent');
   await expect(page.locator('.live-suggest-deleted')).toHaveText('Monday');
   await expect(page.locator('.live-suggest-chip[data-kind="agent"]')).toHaveCount(2);
@@ -386,7 +386,10 @@ test('another person shows with a named cursor and a face, and this tab sends it
   const editor = await openPlan(page, mock);
   await expect(page.locator('.live-caret-name')).toHaveText('Ben');
   await expect(page.locator('.live-remote-selection')).toHaveText('Paint');
-  await expect(page.getByRole('list', { name: 'Also on this page' }).getByRole('listitem')).toHaveText(['B' + 'Ben']);
+  await expect(page.getByRole('list', { name: 'Also on this page' }).getByRole('listitem')).toHaveText(['BN' + 'Ben']);
+  await page.locator('.live-roster summary').click();
+  await expect(page.locator('.live-roster-names')).toHaveText('Ben');
+  await page.keyboard.press('Escape');
   // Ben's cursor follows his moves and the text typed before it.
   mock.move('c-ben-1', { anchor: at('hall'), head: at('hall') });
   await expect(page.locator('.live-remote-selection')).toHaveCount(0);
@@ -660,6 +663,20 @@ for (const [size, viewport] of [['a laptop', { width: 1280, height: 720 }], ['a 
   await expectPageValue(editor, long);
 });
 
+test('a claim names the working agent and its suggestions', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.run = 'hold';
+  const editor = await openPlan(page, mock);
+  await expect(page.locator('.page-agent .agent-face svg')).toBeVisible();
+  await instruct(page, editor, 'Monday', 'Change the day.');
+  await expect(atWork(page)).toContainText('Any agent');
+  mock.delegationOf('d-1')!.agent = { id: 'codex', kind: 'agent', name: 'Codex' };
+  mock.delegate('working', 'Making the change');
+  await expect(atWork(page)).toContainText('Codex');
+  mock.finish('d-1', [{ find: 'Monday', insert: 'Tuesday' }]);
+  await expect(suggestionBar(page)).toContainText('1 suggestion from Codex');
+});
+
 test('without @ the automatic agent takes the instruction; Ctrl+Shift+Enter moves into the field and Escape leaves the selection', async ({ page }) => {
   const mock = new LiveMock(planText);
   const editor = await openPlan(page, mock);
@@ -680,7 +697,7 @@ test('without @ the automatic agent takes the instruction; Ctrl+Shift+Enter move
   await selectPageText(editor, 'hall');
   await field(page).press('Enter');
   expect(mock.delegated.map((request) => [request.body.agent, request.body.instruction, request.body.target])).toEqual([['automatic', 'Say which colour.', { kind: 'selection', from: at('hall'), to: at('hall') + 4, rev: 0, quote: 'hall' }]]);
-  await expect(results(page)).toContainText('Automatic agent');
+  await expect(results(page)).toContainText('Any agent');
 });
 
 test('the field refuses an empty or over-long instruction and says plainly why the server refused one', async ({ page }) => {
@@ -717,7 +734,7 @@ test('the field refuses an empty or over-long instruction and says plainly why t
   mock.run = 'hold';
   mock.failDelegations = 1;
   await instruct(page, editor, 'tiles', 'Say which tiles.');
-  await expect(atWork(page)).toContainText('Automatic agent');
+  await expect(atWork(page)).toContainText('Any agent');
   const retried = mock.delegated.slice(-2);
   expect(retried[1].key).toBe(retried[0].key);
   expect(retried[1].body).toEqual(retried[0].body);
@@ -734,11 +751,11 @@ test('the person who asked can cancel an agent\'s work, and a cancel after it en
   await field(page).press('Enter');
   await expect(atWork(page)).toContainText('Making the change on “hall”');
   await axeClean(page);
-  await atWork(page).getByRole('button', { name: "Cancel Automatic agent's work" }).click();
+  await atWork(page).getByRole('button', { name: "Cancel Any agent's work" }).click();
   await expect(atWork(page)).toHaveCount(0);
   await expect(results(page)).toContainText('Cancelled');
   expect(mock.cancels).toEqual(['d-1']);
-  await results(page).getByRole('button', { name: "Dismiss Automatic agent's result" }).click();
+  await results(page).getByRole('button', { name: "Dismiss Any agent's result" }).click();
   await expect(results(page)).toHaveCount(0);
   // A second request ends while its Cancel is on its way: the server answers delegation_finished, and the page shows
   // the outcome without an error.
@@ -748,7 +765,7 @@ test('the person who asked can cancel an agent\'s work, and a cancel after it en
     mock.finish('d-2', []);
     await route.fulfill({ status: 409, json: { error: { code: 'delegation_finished', message: 'This delegation has already ended.' } } });
   });
-  await atWork(page).getByRole('button', { name: "Cancel Automatic agent's work" }).click();
+  await atWork(page).getByRole('button', { name: "Cancel Any agent's work" }).click();
   await expect(results(page)).toContainText('No changes: the agent left the page as it was.');
   await expect(page.locator('.live-agent-area [data-message="error"]')).toHaveCount(0);
 });
@@ -817,9 +834,9 @@ test('on a phone the field docks at the bottom; it, an agent at work and its out
   await expectNoHorizontalScroll(page);
   await axeClean(page);
   mock.finish('d-1', [{ find: 'Monday', insert: 'Tuesday' }]);
-  await expect(suggestionBar(page)).toContainText('1 suggestion from Automatic agent');
+  await expect(suggestionBar(page)).toContainText('1 suggestion from Any agent');
   // The reply's Send and Dismiss are 44 px targets on a phone.
-  for (const button of [suggestionBar(page).getByRole('button', { name: 'Send to the agent' }), suggestionBar(page).getByRole('button', { name: "Dismiss Automatic agent's result" })]) {
+  for (const button of [suggestionBar(page).getByRole('button', { name: 'Send to the agent' }), suggestionBar(page).getByRole('button', { name: "Dismiss Any agent's result" })]) {
     const box = (await button.boundingBox())!;
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   }

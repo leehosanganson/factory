@@ -65,6 +65,9 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
 .linked-sign-in-confirm > .github-subheading { margin: 4px 0 0; font-size: .875rem; }
 .linked-sign-in-confirm > p { margin: 0 0 4px; }
 .linked-sign-ins-settings input[aria-invalid="true"] { border-color: var(--bad); }
+.admin-name { display: grid; gap: var(--space-2); justify-items: start; }
+.admin-name input { width: 100%; }
+
 /* Advice after a provider sign-in, such as an unlinked account: an info note, not an error. */
 .sign-in-notice { margin: 4px 0 12px; padding: 8px 12px; background: var(--accent-tint); border-radius: var(--radius); color: var(--ink-soft); }
 .sign-in-notice:empty { margin: 0; padding: 0; border: 0; }
