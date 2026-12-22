@@ -1,6 +1,7 @@
 package restserver
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -175,14 +176,32 @@ func (s *AccountStore) CheckInvite(token string) (Invite, error) {
 	return s.invites[index].view(), nil
 }
 
-// AcceptInvite creates an enabled teammate with the chosen username and
-// password and uses up the invite, in one file write. A refused username or
-// password leaves the invite pending. Of several accepts of one invite, only
-// one creates an account.
-func (s *AccountStore) AcceptInvite(token, username, password string) (Account, error) {
+// chosenInviteeName cleans the name an invited person chose for themselves. A
+// nil name, from a page that does not ask for one, stays empty, and the account
+// is then named by the invite or the username.
+func chosenInviteeName(name *string) (string, error) {
+	if name == nil {
+		return "", nil
+	}
+	chosen := strings.TrimSpace(*name)
+	if !ValidTeammateName(chosen) {
+		return "", &AccountError{Code: "invalid_name", Message: "Enter your name, up to 80 characters."}
+	}
+	return chosen, nil
+}
+
+// AcceptInvite creates an enabled teammate with the chosen name, username and
+// password and uses up the invite, in one file write. A refused choice leaves
+// the invite pending. Of several accepts of one invite, only one creates an
+// account.
+func (s *AccountStore) AcceptInvite(token string, name *string, username, password string) (Account, error) {
 	s.mu.Lock()
 	_, err := s.pendingInviteLocked(token)
 	s.mu.Unlock()
+	if err != nil {
+		return Account{}, err
+	}
+	chosen, err := chosenInviteeName(name)
 	if err != nil {
 		return Account{}, err
 	}
@@ -207,12 +226,7 @@ func (s *AccountStore) AcceptInvite(token, username, password string) (Account, 
 		return Account{}, err
 	}
 	now := s.clock().UTC().Truncate(time.Second)
-	invite := s.invites[index]
-	name := invite.Name
-	if name == "" {
-		name = username
-	}
-	record := storedAccount{Username: username, PrincipalID: TeammatePrincipalPrefix + username, Role: "submitter", Salt: salt, Hash: hash, DisplayName: name, Enabled: true, CreatedAt: now.Format(time.RFC3339), teammate: true}
+	record := storedAccount{Username: username, PrincipalID: TeammatePrincipalPrefix + username, Role: "submitter", Salt: salt, Hash: hash, DisplayName: cmp.Or(chosen, s.invites[index].Name, username), Enabled: true, CreatedAt: now.Format(time.RFC3339), teammate: true}
 	invites := slices.Clone(s.invites)
 	invites[index].UsedAt, invites[index].UsedBy = now, username
 	if err := s.commitLocked(append(slices.Clone(s.accounts), record), invites); err != nil {

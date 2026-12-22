@@ -77,7 +77,7 @@ async function send(path: string, body: unknown, csrf = ''): Promise<Reply> {
 
 // startProviderSignIn asks the server for the provider's address and goes
 // there. It returns the refusal when the server does not start the round trip.
-export async function startProviderSignIn(provider: string, body: { purpose: 'sign-in' } | { purpose: 'invite'; token: string; username: string }): Promise<Reply | null> {
+export async function startProviderSignIn(provider: string, body: { purpose: 'sign-in' } | { purpose: 'invite'; token: string; name?: string; username: string }): Promise<Reply | null> {
   const reply = await send(`/ui/sign-in/${encodeURIComponent(provider)}/start`, body);
   if (reply.ok && typeof reply.value.url === 'string') {
     window.location.assign(reply.value.url);

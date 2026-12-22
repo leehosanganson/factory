@@ -1,6 +1,7 @@
 package restserver
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -180,13 +181,16 @@ func (s *AccountStore) HasPassword(username string) bool {
 	return index >= 0 && !s.accounts[index].NoPassword
 }
 
-// CheckInviteUsername reports whether token is a pending invite that username
-// can accept, so a sign-in provider round trip starts only when the accept can
+// CheckInviteChoices reports whether token is a pending invite that name and
+// username can accept, so a sign-in provider round trip starts only when the accept can
 // work. AcceptInviteWithIdentity checks again.
-func (s *AccountStore) CheckInviteUsername(token, username string) error {
+func (s *AccountStore) CheckInviteChoices(token string, name *string, username string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, err := s.pendingInviteLocked(token); err != nil {
+		return err
+	}
+	if _, err := chosenInviteeName(name); err != nil {
 		return err
 	}
 	if !webUsernamePattern.MatchString(username) {
@@ -195,11 +199,11 @@ func (s *AccountStore) CheckInviteUsername(token, username string) error {
 	return s.usernameFreeLocked(username)
 }
 
-// AcceptInviteWithIdentity creates an enabled teammate with the chosen username,
-// linked to identity and without a password, and uses up the invite, in one
+// AcceptInviteWithIdentity creates an enabled teammate with the chosen name and
+// username, linked to identity and without a password, and uses up the invite, in one
 // file write. The teammate signs in through the provider; an admin reset gives
 // them a password.
-func (s *AccountStore) AcceptInviteWithIdentity(token, username string, identity Identity) (Account, error) {
+func (s *AccountStore) AcceptInviteWithIdentity(token string, name *string, username string, identity Identity) (Account, error) {
 	if !validIdentity(identity) {
 		return Account{}, errIdentityTaken
 	}
@@ -218,6 +222,10 @@ func (s *AccountStore) AcceptInviteWithIdentity(token, username string, identity
 	if err != nil {
 		return Account{}, err
 	}
+	chosen, err := chosenInviteeName(name)
+	if err != nil {
+		return Account{}, err
+	}
 	if !webUsernamePattern.MatchString(username) {
 		return Account{}, errInvalidUsername
 	}
@@ -228,12 +236,7 @@ func (s *AccountStore) AcceptInviteWithIdentity(token, username string, identity
 		return Account{}, errIdentityTaken
 	}
 	now := s.clock().UTC().Truncate(time.Second)
-	invite := s.invites[index]
-	name := invite.Name
-	if name == "" {
-		name = username
-	}
-	record := storedAccount{Username: username, PrincipalID: TeammatePrincipalPrefix + username, Role: "submitter", Salt: salt, Hash: hash, NoPassword: true, DisplayName: name, Enabled: true, CreatedAt: now.Format(time.RFC3339), Identities: []storedIdentity{{Identity: identity, LinkedAt: now.Format(time.RFC3339)}}, teammate: true}
+	record := storedAccount{Username: username, PrincipalID: TeammatePrincipalPrefix + username, Role: "submitter", Salt: salt, Hash: hash, NoPassword: true, DisplayName: cmp.Or(chosen, s.invites[index].Name, username), Enabled: true, CreatedAt: now.Format(time.RFC3339), Identities: []storedIdentity{{Identity: identity, LinkedAt: now.Format(time.RFC3339)}}, teammate: true}
 	invites := slices.Clone(s.invites)
 	invites[index].UsedAt, invites[index].UsedBy = now, username
 	if err := s.commitLocked(append(slices.Clone(s.accounts), record), invites); err != nil {

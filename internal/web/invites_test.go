@@ -181,6 +181,44 @@ func TestAcceptingAnInviteSignsTheTeammateIn(t *testing.T) {
 	}
 }
 
+func TestTheInvitePageShowsAndSendsTheName(t *testing.T) {
+	h, _ := teammateHandler(t)
+	operator, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
+	named, _ := createInviteAs(t, h, operator, `{"name":"Dana Lee"}`)
+	unnamed, _ := createInviteAs(t, h, operator, `{}`)
+	check := func(token string) *httptest.ResponseRecorder {
+		return redeem(t, h, "/ui/api/v1/invites/check", "192.0.2.10:4000", map[string]string{"token": token})
+	}
+	if w := check(named); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":"Dana Lee"`) {
+		t.Fatalf("check of a named invite: %d %s", w.Code, w.Body)
+	}
+	if w := check(unnamed); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":""`) {
+		t.Fatalf("check of an invite without a name: %d %s", w.Code, w.Body)
+	}
+	if w := check("not-an-invite"); w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "Dana") {
+		t.Fatalf("check of a wrong link: %d %s", w.Code, w.Body)
+	}
+	join := func(token, name, username string) *httptest.ResponseRecorder {
+		return redeem(t, h, "/ui/api/v1/invites/accept", "192.0.2.10:4000", map[string]string{"token": token, "name": name, "username": username, "password": inviteePassword})
+	}
+	if w := join(named, strings.Repeat("n", 81), "dana"); w.Code != http.StatusBadRequest || errorCode(t, w) != "invalid_name" {
+		t.Fatalf("a name that is too long: %d %s", w.Code, w.Body)
+	}
+	if w := join(named, "Dana Q. Lee", "dana"); w.Code != http.StatusOK {
+		t.Fatalf("join with a changed name: %d %s", w.Code, w.Body)
+	}
+	if w := join(unnamed, "Riley Chen", "riley"); w.Code != http.StatusOK {
+		t.Fatalf("join with a name on an unnamed invite: %d %s", w.Code, w.Body)
+	}
+	if w := check(named); w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "Dana") {
+		t.Fatalf("check of a used link: %d %s", w.Code, w.Body)
+	}
+	list := operator.send(t, h, http.MethodGet, "/ui/api/v1/teammates", "").Body.String()
+	if !strings.Contains(list, `"name":"Dana Q. Lee"`) || !strings.Contains(list, `"name":"Riley Chen"`) || strings.Contains(list, `"name":"Dana Lee"`) {
+		t.Fatalf("teammates: %s", list)
+	}
+}
+
 // Opening an invite in a browser that is already signed in replaces that
 // session: the old one must end on the server, not only lose its cookie, so a
 // copy of the old cookie cannot keep acting as the previous account.

@@ -897,6 +897,42 @@ func TestAnInviteAcceptedThroughAProviderCreatesALinkedAccount(t *testing.T) {
 	assertLogFree(t, *logged)
 }
 
+func TestJoiningThroughAProviderKeepsTheChosenName(t *testing.T) {
+	chosen := "Dana Q. Lee"
+	for _, c := range []struct {
+		label, invite string
+		name          *string
+		want          string
+	}{
+		{"chosen", `{"name":"Dana Lee"}`, &chosen, "Dana Q. Lee"},
+		{"chosen without an invite name", `{}`, &chosen, "Dana Q. Lee"},
+		{"missing", `{"name":"Dana Lee"}`, nil, "Dana Lee"},
+		{"missing without an invite name", `{}`, nil, "dana"},
+	} {
+		t.Run(c.label, func(t *testing.T) {
+			h, fake, _ := ssoHandler(t)
+			operator, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
+			token, _ := createInviteAs(t, h, operator, c.invite)
+			invitee := newBrowser("192.0.2.9")
+			body := map[string]string{"purpose": "invite", "token": token, "name": strings.Repeat("n", 81), "username": "dana"}
+			if w := invitee.postJSON(h, "/ui/sign-in/github/start", "", body); w.Code != http.StatusBadRequest || errorCode(t, w) != "invalid_name" {
+				t.Fatalf("a name that is too long: %d %s", w.Code, w.Body)
+			}
+			delete(body, "name")
+			if c.name != nil {
+				body["name"] = *c.name
+			}
+			start := invitee.postJSON(h, "/ui/sign-in/github/start", "", body)
+			if landed := invitee.returnFrom(t, h, fake.authorize(t, providerURL(t, start))); landed != "/ui/" {
+				t.Fatalf("the invite landed on %q", landed)
+			}
+			if list := operator.send(t, h, http.MethodGet, "/ui/api/v1/teammates", ""); !strings.Contains(list.Body.String(), `"name":"`+c.want+`"`) {
+				t.Fatalf("teammates: %s, want the name %q", list.Body, c.want)
+			}
+		})
+	}
+}
+
 func TestAnInviteWithATakenIdentityKeepsTheInvite(t *testing.T) {
 	h, fake, _ := ssoHandler(t)
 	owner := newBrowser("192.0.2.1")
