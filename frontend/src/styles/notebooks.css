@@ -7,6 +7,7 @@
   .workbench .writing-page .page-tools { flex-wrap: wrap; row-gap: 0; }
   .workbench .writing-page .page-tools > .icon-action:first-child { margin-right: auto; }
   .workbench .writing-page .page-tools h1 { order: 1; flex: 1 0 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding: 0 var(--space-1) var(--space-1); font-size: 1.5rem; white-space: normal; overflow-wrap: anywhere; }
+  .workbench .writing-page .page-tools > .hand-off { order: 2; }
 }
 .notebook-page button, .notebook-page .back-link { min-height: var(--button-height); }
 .notebook-page .back-link { display: inline-flex; align-items: center; padding: 8px 0; color: var(--accent); font-weight: 500; }
