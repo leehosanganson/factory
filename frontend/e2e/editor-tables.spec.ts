@@ -727,9 +727,9 @@ test('Up and Down go through wrapped lines before they enter or leave a cell', a
   const body = `${words}\n| Shop | Price |\n| --- | --- |\n| Old Town Paints and more | 25 |\n| Next | 9 |\n${words.replace('one', 'uno')}`;
   const { editor } = await openEditor(page, body);
   await page.setViewportSize({ width: 390, height: 844 });
-  const press = async (from: number, key: string, start: number, end: number) => {
+  const press = async (from: number, keys: string, start: number, end: number) => {
     await placePageCursor(editor, from);
-    await page.keyboard.press(key);
+    for (const key of keys.split(' ')) await page.keyboard.press(key);
     await page.keyboard.type('X');
     const value = await editor.evaluate((node: Content) => node.cmTile.root.view.state.doc.toString());
     const typed = value.indexOf('X');
@@ -739,6 +739,7 @@ test('Up and Down go through wrapped lines before they enter or leave a cell', a
     await expectPageValue(editor, body);
   };
   await press(2, 'ArrowDown', 10, words.length);
+  await press(2, 'End ArrowDown', 10, words.length + 1);
   await press(body.length, 'ArrowUp', body.indexOf('uno'), body.length - 5);
   await press(body.indexOf('Old') + 1, 'ArrowDown', body.indexOf('Old') + 3, body.indexOf(' | 25'));
   await press(body.indexOf('more') + 4, 'ArrowUp', body.indexOf('Old'), body.indexOf('more') + 1);
