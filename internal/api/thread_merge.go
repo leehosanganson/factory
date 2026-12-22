@@ -138,6 +138,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		writeError(w, 409, "newer_run", "A newer run is available. Review it before approving.")
 		return
 	}
+	change := h.waitingFolderChange(snapshot)
 	switch restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) {
 	case restjobs.ThreadStateDone:
 		if job.Provider != nil {
@@ -150,10 +151,16 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		return
 	case restjobs.ThreadStateReview:
 	default:
+		if change != nil {
+			break // The latest run ended without a result, but an earlier change still waits.
+		}
 		writeError(w, 422, "not_available", "There is no finished result to approve. Send it back for changes.")
 		return
 	}
-	if job.Status != restjobs.StatusSucceeded || job.AwaitingAnswer() || h.notebookResult(job) || job.Provider != nil && job.Provider.Number < 1 {
+	if change == nil && h.needsFolderApply(job) {
+		change = &job // Refused below with the reason, never accepted without its change.
+	}
+	if change == nil && job.Status != restjobs.StatusSucceeded || job.AwaitingAnswer() || h.notebookResult(job) || job.Provider != nil && job.Provider.Number < 1 {
 		writeError(w, 422, "not_available", "This result cannot be approved here.")
 		return
 	}
@@ -165,8 +172,8 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	defer release()
 
 	if job.Provider == nil {
-		if h.needsFolderApply(job) {
-			h.approveFolder(w, r, snapshot, caller, store)
+		if change != nil {
+			h.approveFolder(w, r, snapshot, *change, caller, store)
 			return
 		}
 		h.acceptResult(w, r, store, caller, threadID, job.ID)

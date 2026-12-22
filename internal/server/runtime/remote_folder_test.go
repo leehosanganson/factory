@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -158,8 +159,12 @@ func TestFolderActionsSetUpApplyAndUndo(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(project, "result.txt")); err != nil {
 		t.Fatal("apply did not bring the result into the checkout")
 	}
-	if _, err := runFolderAction(ctx, projectRoot, folderActionDelivery{ID: "c", Kind: "apply", Name: "site", ShortID: short}); err == nil {
-		t.Fatal("second apply was not refused")
+	applied := folderTestGit(t, project, "rev-parse", "HEAD")
+	if message, err := runFolderAction(ctx, projectRoot, folderActionDelivery{ID: "c", Kind: "apply", Name: "site", ShortID: short}); err != nil || message != "These changes are already in site." {
+		t.Fatalf("second apply: %q %v", message, err)
+	}
+	if folderTestGit(t, project, "rev-parse", "HEAD") != applied {
+		t.Fatal("second apply changed the project")
 	}
 	if _, err := runFolderAction(ctx, projectRoot, folderActionDelivery{ID: "d", Kind: "undo", Name: "site", ShortID: short}); err != nil {
 		t.Fatalf("undo: %v", err)
@@ -267,4 +272,14 @@ func TestFolderClaimNeedsTheCapability(t *testing.T) {
 	if err != nil || claim == nil || claim.FolderProject == nil || claim.FolderProject.Alias != "site" {
 		t.Fatalf("folder claim with the capability: %+v %v", claim, err)
 	}
+}
+
+// folderEditRunner edits the ticket's workspace; a nil edit only answers.
+type folderEditRunner struct{ edit func(dir string) error }
+
+func (r folderEditRunner) Run(_ context.Context, task harness.Task) (harness.Reply, error) {
+	if r.edit == nil {
+		return harness.Reply{Text: "answer"}, nil
+	}
+	return harness.Reply{Text: "changed"}, r.edit(task.WorkDir)
 }

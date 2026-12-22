@@ -353,13 +353,18 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 	jobs := make([]any, 0, len(snapshot.Jobs))
 	statuses := h.agentStatuses()
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
+	folderJob, folderResult := h.threadFolderResult(snapshot)
+	acceptable := mayApprove(snapshot.Thread, caller) && h.waitingFolderChange(snapshot) == nil &&
+		restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) == restjobs.ThreadStateReview
 	for index, job := range snapshot.Jobs {
 		latest := index == len(snapshot.Jobs)-1
 		var pullRequest *ownerPullRequest
 		var projected any
-		folder := h.threadFolderResult(job, latest)
-		canAccept := latest && mayApprove(snapshot.Thread, caller) && job.Status == restjobs.StatusSucceeded &&
-			restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) == restjobs.ThreadStateReview && h.acceptOnly(job)
+		var folder *FolderResult
+		if job.ID == folderJob {
+			folder = folderResult
+		}
+		canAccept := latest && acceptable && job.Status == restjobs.StatusSucceeded && h.acceptOnly(job)
 		switch {
 		case seesWholeJob(snapshot.Thread, job, caller.ID):
 			full := projectSubmitterThreadJob(job, statuses)
@@ -384,10 +389,10 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			redacted := projectDashboardThreadJob(job)
 			if latest {
 				redacted.PullRequest = h.approvablePullRequest(ctx, snapshot, caller)
-				if mayApprove(snapshot.Thread, caller) {
-					redacted.CanAccept = canAccept
-					redacted.FolderResult = folder
-				}
+			}
+			if mayApprove(snapshot.Thread, caller) {
+				redacted.CanAccept = canAccept
+				redacted.FolderResult = folder
 			}
 			projected = redacted
 		}

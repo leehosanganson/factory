@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -15,7 +16,7 @@ const (
 	resultMerged                      // HEAD is Factory's merge of the result (revert -m 1 undoes it)
 	resultUndone                      // HEAD is Factory's revert of that merge
 	resultReapplied                   // HEAD is Factory's revert of the undo
-	resultPicked                      // HEAD is Factory's cherry-pick of the result
+	resultPicked                      // HEAD is Factory's cherry-pick of the result or of its merge
 )
 
 // resultState classifies HEAD by the commits Factory writes. Each step is
@@ -33,6 +34,11 @@ func resultState(ctx context.Context, dir, tip string) (resultKind, error) {
 		return resultNone, nil
 	}
 	if messageMentions(ctx, dir, "HEAD", "(cherry picked from commit "+tip+")") {
+		return resultPicked, nil
+	}
+	if merge, err := resultMerge(ctx, dir, tip); err != nil {
+		return resultNone, err
+	} else if merge != "" && messageMentions(ctx, dir, "HEAD", "(cherry picked from commit "+merge+")") {
 		return resultPicked, nil
 	}
 	// HEAD has one parent: it may be an undo of the merge, or a re-apply of an undo.
@@ -61,21 +67,88 @@ func resultState(ctx context.Context, dir, tip string) (resultKind, error) {
 	return resultNone, nil
 }
 
+// resultMerge returns the merge in HEAD's history that brought the result in, or "" when there is none.
+func resultMerge(ctx context.Context, dir, tip string) (string, error) {
+	out, err := git(ctx, dir, "rev-list", "--merges", "--parents", "--ancestry-path", tip+"..HEAD", "--")
+	if err != nil {
+		return "", ErrUnsupportedLayout
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if ids := strings.Fields(line); len(ids) == 3 && ids[2] == tip {
+			return ids[0], nil
+		}
+	}
+	return "", nil
+}
+
+// applyBase returns the commit whose difference to the result is what applying it brings. That is where the result
+// left the project's history: for a result that is already merged, the history as it was before that merge.
+func applyBase(ctx context.Context, dir, tip string) (string, error) {
+	ours := "HEAD"
+	merged, err := isAncestor(ctx, dir, tip, "HEAD")
+	if err != nil {
+		return "", err
+	}
+	if merged {
+		merge, err := resultMerge(ctx, dir, tip)
+		if err != nil {
+			return "", err
+		}
+		// Without a merge of its own, as after a fast-forward by hand, only the result's own commit is known.
+		ours = tip + "^"
+		if merge != "" {
+			ours = merge + "^1"
+		}
+	}
+	base, err := git(ctx, dir, "merge-base", ours, tip)
+	if err != nil {
+		return "", ErrUnsupportedLayout
+	}
+	return base, nil
+}
+
+// ApplyBase returns the commit whose difference to a saved result is what Apply would bring into the project now.
+func (f *Folder) ApplyBase(ctx context.Context, name, shortID string) (string, error) {
+	unlock := f.lockProject(name)
+	defer unlock()
+	if err := f.checkUnsafe(ctx, name); err != nil {
+		return "", err
+	}
+	dir, err := f.versionedProject(name)
+	if err != nil {
+		return "", err
+	}
+	if !validShortID(shortID) {
+		return "", ErrBadInput
+	}
+	tip, err := revParse(ctx, dir, branchRef(shortID))
+	if err != nil {
+		return "", ErrUnsupportedLayout
+	}
+	if tip == "" {
+		return "", ErrNoResult
+	}
+	return applyBase(ctx, dir, tip)
+}
+
 // resultPresent reports whether HEAD already holds every file change the
-// result makes. It compares contents, not history, so a result that was merged,
+// result brings. It compares contents, not history, so a result that was merged,
 // undone and re-applied is judged by what is in the project now.
 func resultPresent(ctx context.Context, dir, tip string) (bool, error) {
-	out, err := git(ctx, dir, "diff-tree", "-r", "-z", "--name-only", "--no-renames", "--no-commit-id", "--root", tip, "--")
+	base, err := applyBase(ctx, dir, tip)
+	if err != nil {
+		return false, err
+	}
+	brings, err := gitRaw(ctx, dir, "diff", "-z", "--name-only", "--no-renames", base, tip, "--")
 	if err != nil {
 		return false, ErrUnsupportedLayout
 	}
-	paths := nulSplit(out)
-	if len(paths) == 0 {
-		return true, nil
+	differs, err := gitRaw(ctx, dir, "diff", "-z", "--name-only", "--no-renames", "HEAD", tip, "--")
+	if err != nil {
+		return false, ErrUnsupportedLayout
 	}
-	args := append([]string{"diff", "--quiet", tip, "HEAD", "--"}, paths...)
-	_, err = git(ctx, dir, args...)
-	return err == nil, nil
+	missing := nulSplit(differs)
+	return !slices.ContainsFunc(nulSplit(brings), func(path string) bool { return slices.Contains(missing, path) }), nil
 }
 
 // commitParents returns a commit's parent IDs.
@@ -117,7 +190,7 @@ func nulSplit(out string) []string {
 // version control does not hold (ignored files included), or when it conflicts.
 // Normally it is a merge with --no-ff. When the result's merge is already in
 // history but its changes were undone, Apply reverts the undo (or cherry-picks
-// the result if the undo was not Factory's). A conflicting step is aborted.
+// that merge if HEAD is not Factory's undo). A conflicting step is aborted.
 func (f *Folder) Apply(ctx context.Context, name, shortID string) error {
 	unlock := f.lockProject(name)
 	defer unlock()
@@ -162,7 +235,15 @@ func (f *Folder) Apply(ctx context.Context, name, shortID string) error {
 		return runStep(ctx, dir, "revert", nil, "--quiet", "--no-edit", "HEAD")
 	}
 	if _, err := git(ctx, dir, "merge-base", "--is-ancestor", tip, "HEAD"); err == nil {
-		// Already in history but not in the tree: a merge would do nothing, so pick the result again.
+		// Already in history but not in the tree: a merge would do nothing, so pick it again. The merge
+		// holds every earlier change of the ticket that came with the result; the result's own commit may not.
+		merge, err := resultMerge(ctx, dir, tip)
+		if err != nil {
+			return err
+		}
+		if merge != "" {
+			return runStep(ctx, dir, "cherry-pick", nil, "--quiet", "-x", "--no-edit", "-m", "1", merge)
+		}
 		return runStep(ctx, dir, "cherry-pick", nil, "--quiet", "-x", "--no-edit", tip)
 	}
 	return runStep(ctx, dir, "merge", nil, "--quiet", "--no-ff", "--no-edit", "-m", "Apply Factory result factory/"+shortID, branchRef(shortID))
@@ -222,9 +303,14 @@ func runStep(ctx context.Context, dir, command string, extra []string, args ...s
 
 // refuseOverwrites refuses a step that would write a file the project does not
 // track but that exists on disk, such as an ignored file. git merge refuses
-// untracked files, but it silently replaces ignored ones.
+// untracked files, but it silently replaces ignored ones. It covers applying
+// again after an undo, too.
 func refuseOverwrites(ctx context.Context, dir, tip string) error {
-	out, err := git(ctx, dir, "diff", "-z", "--name-only", "--no-renames", "HEAD..."+tip, "--")
+	base, err := applyBase(ctx, dir, tip)
+	if err != nil {
+		return err
+	}
+	out, err := gitRaw(ctx, dir, "diff", "-z", "--name-only", "--no-renames", base, tip, "--")
 	if err != nil {
 		return ErrUnsupportedLayout
 	}
