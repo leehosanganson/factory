@@ -5,6 +5,14 @@
 .empty-requests { grid-column: 1 / -1; display: grid; justify-items: center; gap: var(--space-3); max-width: 40rem; margin: 0 auto; padding-block: var(--space-8); color: var(--ink-soft); text-align: center; }
 .empty-requests p { margin: 0; text-wrap: balance; }
 .empty-requests .empty-requests-hint { color: var(--muted); }
+/* What the team is doing, under the empty state, in the notebook list's rows. */
+.team-work { grid-column: 1 / -1; width: 100%; max-width: 40rem; margin: 0 auto; padding-bottom: var(--space-8); }
+.team-work h2 { margin: 0; font-size: .875rem; }
+.team-work h3 { margin: var(--space-4) 0 0; color: var(--muted); font-size: .875rem; font-weight: 500; }
+.team-work .notebook-link { gap: var(--space-3); }
+.team-work-name { flex: 1; min-width: 0; }
+.team-work .notebook-link > :not(.team-work-name) { flex: none; }
+.team-work .notebook-link time { font-weight: 400; }
 .first-request { margin: 0 0 20px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .first-request-project { margin: 0; font-size: .875rem; }
 .first-request h2 { margin: .1rem 0 .3rem; font-size: .875rem; }
