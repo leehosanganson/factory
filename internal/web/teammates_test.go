@@ -1,10 +1,14 @@
 package restweb
 
 import (
+	"crypto/pbkdf2"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -229,16 +233,16 @@ func TestAdminNameAcrossSignInModes(t *testing.T) {
 			h.passwords = load()
 		}
 		operator, status, reply := signInAs(t, h, "owner", teammateOperatorPassword)
-		if status != 200 || reply["admin_name"] == "owner" || reply["admin_name"] == nil {
+		if status != 200 || reply["account_name"] == "owner" || reply["account_name"] == nil {
 			t.Fatal("missing public name")
 		}
 		for _, name := range []string{"  ", strings.Repeat("x", 81), "Jo\nLee"} {
 			body, _ := json.Marshal(map[string]string{"name": name})
-			if w := operator.send(t, h, http.MethodPost, adminNamePath, string(body)); w.Code != 400 {
+			if w := operator.send(t, h, http.MethodPost, accountNamePath, string(body)); w.Code != 400 {
 				t.Fatalf("invalid name: %d", w.Code)
 			}
 		}
-		if w := operator.send(t, h, http.MethodPost, adminNamePath, `{"name":" Jo Lee "}`); w.Code != 200 {
+		if w := operator.send(t, h, http.MethodPost, accountNamePath, `{"name":" Jo Lee "}`); w.Code != 200 {
 			t.Fatalf("save: %d %s", w.Code, w.Body)
 		}
 		if strict {
@@ -254,6 +258,110 @@ func TestAdminNameAcrossSignInModes(t *testing.T) {
 	}
 }
 
+func TestTeammateChangesOnlyTheirOwnName(t *testing.T) {
+	h, dir := teammateHandler(t)
+	operator, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
+	starting := addTeammate(t, h, operator, "dana")
+	addTeammate(t, h, operator, "eve")
+	// names reads the file again, so it shows what was saved.
+	names := func() string {
+		store, got := restserver.OpenAccountStore(filepath.Join(dir, "web-passwords.json"), "admin", nil), []string{}
+		for _, teammate := range store.Teammates() {
+			got = append(got, teammate.Username+"="+teammate.Name)
+		}
+		return strings.Join(append(got, "admin="+store.AdminName()), ",")
+	}
+	const before = "dana=Dana Lee,eve=Dana Lee,admin="
+	dana, _, reply := signInAs(t, h, "dana", starting)
+	if _, ok := reply["account_name"]; ok {
+		t.Fatal("a session that must change its password was offered a name change")
+	}
+	if w := dana.send(t, h, http.MethodPost, accountNamePath, `{"name":"Dee"}`); w.Code != http.StatusForbidden || errorCode(t, w) != "password_change_required" {
+		t.Fatalf("name before the password change: %d %s", w.Code, w.Body)
+	}
+	if w := dana.send(t, h, http.MethodPost, changePasswordPath, `{"current_password":"`+starting+`","new_password":"`+teammateNewPassword+`"}`); w.Code != http.StatusOK {
+		t.Fatalf("change password: %d", w.Code)
+	}
+	if w := dana.send(t, h, http.MethodGet, "/ui/session", ""); !strings.Contains(w.Body.String(), `"account_name":"Dana Lee"`) {
+		t.Fatalf("session has no own name: %s", w.Body)
+	}
+	for _, body := range []string{`{"name":"  "}`, `{"name":"` + strings.Repeat("x", 81) + `"}`, `{"name":"Dana\nLee"}`} {
+		if w := dana.send(t, h, http.MethodPost, accountNamePath, body); w.Code != http.StatusBadRequest || errorCode(t, w) != "invalid_name" {
+			t.Fatalf("invalid name %s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	for _, body := range []string{`{"name":"EVE"}`, `{"name":"Admin"}`} {
+		if w := dana.send(t, h, http.MethodPost, accountNamePath, body); w.Code != http.StatusConflict || errorCode(t, w) != "name_taken" {
+			t.Fatalf("taken name %s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	for _, body := range []string{`{"name":"Eve","username":"eve"}`, `{"name":"Eve","principal_id":"tm-eve"}`, `{"name":"Eve","username":"owner"}`, `{"name":"Dana","role":"operator"}`} {
+		if w := dana.send(t, h, http.MethodPost, accountNamePath, body); w.Code != http.StatusBadRequest {
+			t.Fatalf("request naming more than a name %s: %d", body, w.Code)
+		}
+	}
+	if w := (webSession{}).send(t, h, http.MethodPost, accountNamePath, `{"name":"Eve"}`); w.Code != http.StatusUnauthorized {
+		t.Fatalf("signed out: %d", w.Code)
+	}
+	if w := (webSession{cookie: dana.cookie, csrf: "wrong"}).send(t, h, http.MethodPost, accountNamePath, `{"name":"Eve"}`); w.Code != http.StatusForbidden {
+		t.Fatalf("wrong CSRF token: %d", w.Code)
+	}
+	if got := names(); got != before {
+		t.Fatalf("a refused request changed a name: %s", got)
+	}
+
+	if w := dana.send(t, h, http.MethodPost, accountNamePath, `{"name":" Dana Diaz "}`); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":"Dana Diaz"`) {
+		t.Fatalf("own name: %d %s", w.Code, w.Body)
+	}
+	if got := names(); got != "dana=Dana Diaz,eve=Dana Lee,admin=" {
+		t.Fatalf("saved names: %s", got)
+	}
+	// The change keeps the session, its role and the password.
+	if w := dana.send(t, h, http.MethodGet, "/ui/session", ""); !strings.Contains(w.Body.String(), `"account_name":"Dana Diaz"`) || !strings.Contains(w.Body.String(), `"role":"submitter"`) {
+		t.Fatalf("session after the change: %s", w.Body)
+	}
+	if _, status, _ := signInAs(t, h, "dana", teammateNewPassword); status != http.StatusOK {
+		t.Fatalf("sign-in after the change: %d", status)
+	}
+	if w := operator.send(t, h, http.MethodPost, accountNamePath, `{"name":"Jo Lee"}`); w.Code != http.StatusOK || names() != "dana=Dana Diaz,eve=Dana Lee,admin=Jo Lee" {
+		t.Fatalf("operator name: %d %s", w.Code, names())
+	}
+}
+
+// A submitter from the server configuration has a name Factory does not write, in either kind of password file.
+func TestConfiguredSubmitterNameIsReadOnly(t *testing.T) {
+	hash, err := pbkdf2.Key(sha256.New, teammateNewPassword, make([]byte, 16), restserver.PasswordIterations, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	principals := []restserver.PrincipalConfig{{ID: "alice", Role: "submitter", Enabled: true}}
+	for _, strict := range []bool{false, true} {
+		data, _ := json.Marshal(map[string]any{"version": 1, "accounts": []map[string]string{{"username": "alice", "principal_id": "alice", "salt": strings.Repeat("00", 16), "password_hash": hex.EncodeToString(hash)}}})
+		path := filepath.Join(t.TempDir(), "web-passwords.json")
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h := testWebHandler(t).(*Handler)
+		if strict {
+			if h.passwords, err = restserver.LoadPasswordAccounts(path, principals, "admin"); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			h.accounts = restserver.OpenAccountStore(path, "admin", principals)
+		}
+		alice, status, reply := signInAs(t, h, "alice", teammateNewPassword)
+		if _, ok := reply["account_name"]; status != http.StatusOK || ok {
+			t.Fatalf("strict %v sign-in: %d %v", strict, status, reply)
+		}
+		if w := alice.send(t, h, http.MethodPost, accountNamePath, `{"name":"Eve"}`); w.Code != http.StatusNotFound {
+			t.Fatalf("strict %v name change: %d %s", strict, w.Code, w.Body)
+		}
+		if after, err := os.ReadFile(path); err != nil || string(after) != string(data) {
+			t.Fatalf("strict %v: the file changed: %v", strict, err)
+		}
+	}
+}
+
 func TestTeammateCannotReachOperatorEndpoints(t *testing.T) {
 	h, _ := teammateHandler(t)
 	operator, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
@@ -264,7 +372,6 @@ func TestTeammateCannotReachOperatorEndpoints(t *testing.T) {
 	}
 	for _, call := range []struct{ method, path, body string }{
 		{http.MethodGet, "/ui/api/v1/teammates", ""},
-		{http.MethodPost, adminNamePath, `{"name":"Eve"}`},
 		{http.MethodPost, "/ui/api/v1/teammates", `{"name":"Eve","username":"eve"}`},
 		{http.MethodPost, "/ui/api/v1/teammates/reset", `{"username":"dana"}`},
 		{http.MethodPost, "/ui/api/v1/teammates/remove", `{"username":"dana"}`},
@@ -441,7 +548,7 @@ func TestOpenModeKeepsItsSignInAndHidesTeammates(t *testing.T) {
 	if !reply.Authenticated || !reply.SignInOff || reply.Role != "operator" || cookie == nil {
 		t.Fatalf("open mode did not sign the local browser in: %+v", reply)
 	}
-	name := localRequest(http.MethodPost, adminNamePath, "localhost:8443", proxyAddress, `{"name":"Eve"}`)
+	name := localRequest(http.MethodPost, accountNamePath, "localhost:8443", proxyAddress, `{"name":"Eve"}`)
 	name.AddCookie(cookie)
 	name.Header.Set("Content-Type", "application/json")
 	name.Header.Set("Origin", "https://localhost:8443")
