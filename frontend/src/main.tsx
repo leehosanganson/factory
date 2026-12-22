@@ -844,7 +844,7 @@ function App() {
           if (result.started_job_id && result.already_finished) return 'It had already finished, so your message was sent as a follow-up.';
           if (result.started_job_id) return answerPending(thread) ? 'Answer sent. The agent is working on it.' : 'Follow-up sent. It appears below.';
           if (stop) return 'Instructions saved.';
-          return steerJob ? 'Steer note saved.' : 'Comment added.';
+          return steerJob ? 'Note saved. The agent will read it now if it can.' : 'Comment added.';
         },
         run: () => api<{ started_job_id?: string; already_finished?: boolean }>('/v1/threads/' + encodeURIComponent(id) + '/comments', {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text, steer_job_id: steerJob, stop }),

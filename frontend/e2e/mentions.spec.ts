@@ -1,8 +1,11 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Page } from './fixture.js';
+import { expect, test, type Page, type Route } from './fixture.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-async function discussion(page: Page, replyState?: () => string, teammate = false) {
+// steer.now says whether the running agent can read a note now; steer.notes are extra timeline rows.
+type Steer = { now?: () => boolean; notes?: () => unknown[] };
+
+async function discussion(page: Page, replyState?: () => string, teammate = false, steer: Steer = {}) {
   const runtime: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
   const now = new Date().toISOString();
   const thread = { id: 'mentions', status: 'in_progress', title: 'Review the release notes', created_at: now, updated_at: now };
@@ -19,13 +22,14 @@ async function discussion(page: Page, replyState?: () => string, teammate = fals
   await page.route('**/ui/api/v1/threads/mentions/entries?*', route => {
     const state = replyState?.();
     if (state === 'error') return route.fulfill({ status: 500, json: { error: { code: 'unavailable', message: 'Unavailable.' } } });
+    const extra = steer.notes?.() ?? [];
     const rows = state ? [
       { ...entries[0], skipped_replies: [{ agent: 'codex', reason: 'not_ready' }] },
       { id: 'reply:job', kind: 'agent_reply', author_kind: 'agent', author: 'helper', author_name: 'Pi', created_at: now,
         reply_state: state, reply_to: 'comment', requested_by: 'alex', requested_by_name: 'Alex Smith',
         body: state === 'done' ? '**Ready** <img src=x onerror=alert(1)>' : 'private detail' },
-    ] : entries;
-    return route.fulfill({ json: { entries: rows, steerable_job_id: teammate ? undefined : 'notes', mention_choices: choices, has_more: false } });
+    ] : [...entries, ...extra];
+    return route.fulfill({ json: { entries: rows, steerable_job_id: teammate ? undefined : 'notes', steerable_now: !teammate && (steer.now?.() ?? true), mention_choices: choices, has_more: false } });
   });
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.submitterToken);
@@ -35,29 +39,139 @@ async function discussion(page: Page, replyState?: () => string, teammate = fals
   return page.getByRole('textbox', { name: 'Add a comment' });
 }
 
-test('submitter can steer the next run from the existing comment box', async ({ page }) => {
-  const input = await discussion(page);
-  const option = page.getByRole('checkbox', { name: 'Steer on next run' });
-  await option.check();
-  await input.fill('Keep both versions');
+function noteEntry(id: string, body: string, fields: Record<string, unknown>) {
+  return { id, kind: 'steer_note', author_kind: 'person', author: 'Alex', author_name: 'Alex Smith', created_at: new Date().toISOString(), body, mentions: [], ...fields };
+}
+
+test('Agent reads it defaults to Next run, and Now sends a steer note', async ({ page }) => {
+  const sent: Record<string, unknown>[] = [];
+  const notes: unknown[] = [];
+  const input = await discussion(page, undefined, false, { notes: () => notes });
+  const group = page.getByRole('radiogroup', { name: 'Agent reads it' });
+  await expect(group.getByRole('radio', { name: 'Next run' })).toBeChecked();
+  await expect(group.getByRole('radio', { name: 'Now' })).not.toBeChecked();
   await page.route('**/threads/mentions/comments', async route => {
-    const request = route.request();
-    expect(request.headers()['idempotency-key']).toBeTruthy();
-    expect(request.postDataJSON()).toEqual({ body: 'Keep both versions', steer_job_id: 'notes' });
-    const entry = { id: 'note', kind: 'steer_note', author_kind: 'person', author: 'Alex', created_at: new Date().toISOString(), body: 'Keep both versions', delivery: 'next_run' };
-    await page.route('**/threads/mentions/entries?*', read => read.fulfill({ json: { entries: [entry], steerable_job_id: 'notes', has_more: false } }));
+    expect(route.request().headers()['idempotency-key']).toBeTruthy();
+    sent.push(route.request().postDataJSON());
+    const body = String(sent.at(-1)?.body);
+    const entry = noteEntry('note-' + sent.length, body, { delivery: 'next_run', ...(sent.length === 2 ? { live_state: 'waiting' } : {}) });
+    notes.push(entry);
     await route.fulfill({ json: { entry } });
   });
-  await page.getByRole('button', { name: 'Steer', exact: true }).click();
-  await expect(page.locator('[data-kind=steer_note]')).toContainText('Waiting for next run');
+  await input.fill('Keep both versions');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(input).toHaveValue('');
-  await expect(option).not.toBeChecked();
+  expect(sent).toEqual([{ body: 'Keep both versions' }]);
+
+  await input.fill('Use the blue copy');
+  await group.getByRole('radio', { name: 'Now' }).check();
+  await expect(page.getByText('The agent pauses, reads this note and carries on with its work kept.')).toBeVisible();
+  await page.getByRole('button', { name: 'Send now', exact: true }).click();
+  await expect(input).toHaveValue('');
+  expect(sent[1]).toEqual({ body: 'Use the blue copy', steer_job_id: 'notes' });
+  await expect(page.locator('[data-kind=steer_note]').last()).toContainText('Waiting for the agent');
+  await expect(group.getByRole('radio', { name: 'Next run' })).toBeChecked();
+});
+
+test('no choice when the agent cannot read now, and a plain comment is sent', async ({ page }) => {
+  const sent: Record<string, unknown>[] = [];
+  const input = await discussion(page, undefined, false, { now: () => false });
+  await expect(page.getByRole('radiogroup')).toHaveCount(0);
+  await expect(page.getByText('Agent reads it')).toHaveCount(0);
+  await expect(page.getByText('The agent sees this on its next run.')).toBeVisible();
+  await page.route('**/threads/mentions/comments', async route => {
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({ json: { entry: noteEntry('plain', 'Ask me first', { kind: 'comment', delivery: 'next_run' }) } });
+  });
+  await input.fill('Ask me first');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(input).toHaveValue('');
+  expect(sent).toEqual([{ body: 'Ask me first' }]);
+});
+
+test('timeline says what happened to each steer note', async ({ page }) => {
+  const notes: unknown[] = [
+    noteEntry('n-wait', 'Waiting note', { delivery: 'next_run', live_state: 'waiting' }),
+    noteEntry('n-live', 'Live note', { delivery: 'delivered', live_state: 'live' }),
+    noteEntry('n-unc', 'Uncertain note', { delivery: 'next_run', live_state: 'uncertain' }),
+    noteEntry('n-unc-later', 'Uncertain then later', { delivery: 'delivered', live_state: 'uncertain' }),
+    noteEntry('n-plain', 'Plain note', { delivery: 'next_run' }),
+  ];
+  await discussion(page, undefined, false, { notes: () => notes });
+  await expect(page.locator('.steer-state')).toHaveText([
+    'Waiting for the agent',
+    'The agent has this',
+    'We could not confirm this reached the agent. It goes to the next run.',
+    'We could not confirm this reached the agent. The next run has it.',
+    'Steer note · Waiting for next run',
+  ]);
+});
+
+test('a waiting note becomes live within a few seconds and is announced', async ({ page }) => {
+  const notes: unknown[] = [noteEntry('n-wait', 'Waiting note', { delivery: 'next_run', live_state: 'waiting' })];
+  await discussion(page, undefined, false, { notes: () => notes });
+  await expect(page.locator('.steer-state')).toHaveText('Waiting for the agent');
+  notes[0] = noteEntry('n-wait', 'Waiting note', { delivery: 'delivered', live_state: 'live' });
+  await expect(page.locator('.steer-state')).toHaveText('The agent has this', { timeout: 8000 });
+  await expect(page.locator('[data-announcer="polite"]')).toContainText('The agent has your note.');
+});
+
+test('a waiting note that is not confirmed says so and is announced', async ({ page }) => {
+  const notes: unknown[] = [noteEntry('n-wait', 'Waiting note', { delivery: 'next_run', live_state: 'waiting' })];
+  await discussion(page, undefined, false, { notes: () => notes });
+  await expect(page.locator('.steer-state')).toHaveText('Waiting for the agent');
+  notes[0] = noteEntry('n-wait', 'Waiting note', { delivery: 'next_run', live_state: 'uncertain' });
+  await expect(page.locator('.steer-state')).toHaveText('We could not confirm this reached the agent. It goes to the next run.', { timeout: 8000 });
+  await expect(page.locator('[data-announcer="polite"]')).toContainText('We could not confirm this reached the agent.');
+});
+
+test('the run ending while Now is chosen keeps the text and falls back to Next run', async ({ page }) => {
+  const sent: Record<string, unknown>[] = [];
+  let now = true;
+  const input = await discussion(page, undefined, false, { now: () => now });
+  await page.route('**/threads/mentions/comments', async route => {
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({ json: { entry: noteEntry('late', 'Keep the old copy', { kind: 'comment', delivery: 'next_run' }) } });
+  });
+  await page.getByRole('radiogroup', { name: 'Agent reads it' }).getByRole('radio', { name: 'Now' }).check();
+  await input.fill('Keep the old copy');
+  now = false;
+  await expect(page.getByText("The agent can't read it now, so it will be sent as a next-run note.")).toBeVisible({ timeout: 8000 });
+  await expect(input).toHaveValue('Keep the old copy');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(input).toHaveValue('');
+  expect(sent).toEqual([{ body: 'Keep the old copy' }]);
+});
+
+test('a failed send keeps the text and the Now choice', async ({ page }) => {
+  const input = await discussion(page, undefined, false, { notes: () => [] });
+  await page.route('**/threads/mentions/comments', (route: Route) => route.fulfill({ status: 503, json: { error: { code: 'agent_unavailable', message: 'No agent is available right now.' } } }));
+  const group = page.getByRole('radiogroup', { name: 'Agent reads it' });
+  await group.getByRole('radio', { name: 'Now' }).check();
+  await input.fill('Try again please');
+  await page.getByRole('button', { name: 'Send now', exact: true }).click();
+  await expect(input).toHaveValue('Try again please');
+  await expect(group.getByRole('radio', { name: 'Now' })).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Send now', exact: true })).toBeEnabled();
+});
+
+test('the choice works from the keyboard', async ({ page }) => {
+  await discussion(page);
+  const group = page.getByRole('radiogroup', { name: 'Agent reads it' });
+  await group.getByRole('radio', { name: 'Next run' }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(group.getByRole('radio', { name: 'Now' })).toBeChecked();
+  await expect(group.getByRole('radio', { name: 'Now' })).toBeFocused();
+  await expect(page.getByText('The agent pauses, reads this note and carries on with its work kept.')).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(group.getByRole('radio', { name: 'Next run' })).toBeChecked();
 });
 
 test('teammates can comment but cannot steer', async ({ page }) => {
   const input = await discussion(page, undefined, true);
   await expect(input).toBeEditable();
-  await expect(page.getByRole('checkbox', { name: 'Steer on next run' })).toHaveCount(0);
+  await expect(page.getByRole('radiogroup', { name: 'Agent reads it' })).toHaveCount(0);
+  await expect(page.getByText('The agent sees this on its next run.')).toHaveCount(0);
 });
 
 test('mention list supports keyboard selection and leaves unknown text escaped', async ({ page }) => {

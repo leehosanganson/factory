@@ -28,6 +28,8 @@ A note on a running ticket Job can reach the agent during that Job. When the Wor
 
 The timeline exposes the live state of a steer note as `live_state`. `waiting` means a running Job may take the note. `sending` means a Worker took it and has not yet confirmed delivery. `live` means the agent received it. `uncertain` means delivery could not be confirmed, and the note goes to the next run. A note with no live state waits for the next claim.
 
+When the running agent can read notes now, the composer shows **Agent reads it** with two choices, **Now** and **Next run**. **Next run** is preselected, so a remark to teammates never interrupts the agent. **Now** sends a steer note: the agent pauses, reads it and carries on with its work kept. The timeline then shows **Waiting for the agent**, **The agent has this**, or **We could not confirm this reached the agent. It goes to the next run.** A note that a later run has shows that plainly. A note the agent cannot read now has no choice: the composer says the agent sees it on its next run, and it is sent as an ordinary comment. If the run ends, or stops reading notes, while **Now** is chosen, the text stays, the choice falls back to **Next run**, and the composer says so. While a note is waiting, the timeline refreshes about every three seconds, and a change to live or uncertain is announced.
+
 ## Mentions
 
 Type `@` in a comment to see people who can read the ticket and agents that are ready. Narrow the list by typing a name or ID. Tap a suggestion or use Up and Down, then Enter or Tab. Escape closes the list. The timeline shows a person or code icon beside each matched mention.
@@ -60,7 +62,7 @@ Each note includes the author's display name when available (otherwise their ID)
 
 ## API
 
-Only the submitter, or the assigned person who started the run, sees `steerable_job_id` in the timeline response while a Job is running. The first page of `GET /v1/threads/{id}/entries` includes `mention_choices` when suggestions are available. Each entry has a `mentions` array of saved matches, for example `[ {"kind":"person","id":"mira","name":"Mira Chen"} ]`. The `kind` is `person` or `agent`. The server resolves mentions from the comment body, not from client-supplied identities.
+Only the submitter, or the assigned person who started the run, sees `steerable_job_id` in the timeline response while a Job is running. The same readers see `steerable_now`, true only when a note to that Job can reach the agent now: the current attempt has announced live notes, its lease is valid, no stop is requested, and fewer than three interruption batches have been taken. The first page of `GET /v1/threads/{id}/entries` includes `mention_choices` when suggestions are available. Each entry has a `mentions` array of saved matches, for example `[ {"kind":"person","id":"mira","name":"Mira Chen"} ]`. The `kind` is `person` or `agent`. The server resolves mentions from the comment body, not from client-supplied identities.
 
 An `agent_reply` keeps the same `reply:<jobID>` ID as `reply_state` changes from `pending` to `done` or `failed`. Its `created_at` is the request time while pending and the finish time afterwards, so a finished reply can move later in the timeline. `reply_to` identifies the triggering comment, `requested_by` identifies its author and `requested_by_name` gives their display name when known. The body contains only a generic message on failure. A comment can include `skipped_replies` with an agent ID and reason for each skipped reply.
 

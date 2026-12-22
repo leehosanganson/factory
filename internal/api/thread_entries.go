@@ -140,7 +140,14 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 				}
 			}
 		}
-		writeTimeline(w, r, entries, choices, steerable)
+		var steerableNow bool
+		if steerable != "" {
+			if steerableNow, err = store.LiveSteerReady(r.Context(), steerable); err != nil {
+				h.writeManagerError(w, err)
+				return
+			}
+		}
+		writeTimeline(w, r, entries, choices, steerable, steerableNow)
 		return
 	}
 	keys := r.Header.Values("Idempotency-Key")
@@ -307,7 +314,7 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 	return entries
 }
 
-func writeTimeline(w http.ResponseWriter, r *http.Request, entries []restjobs.ThreadEntry, choices []restjobs.Mention, steerable string) {
+func writeTimeline(w http.ResponseWriter, r *http.Request, entries []restjobs.ThreadEntry, choices []restjobs.Mention, steerable string, steerableNow bool) {
 	invalid := func() { writeError(w, 400, "invalid_request", "Invalid timeline cursor or limit.") }
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
@@ -353,5 +360,6 @@ func writeTimeline(w http.ResponseWriter, r *http.Request, entries []restjobs.Th
 		NextCursor     string                 `json:"next_cursor"`
 		MentionChoices []restjobs.Mention     `json:"mention_choices,omitempty"`
 		SteerableJobID string                 `json:"steerable_job_id,omitempty"`
-	}{entries, more, next, choices, steerable})
+		SteerableNow   bool                   `json:"steerable_now,omitempty"`
+	}{entries, more, next, choices, steerable, steerableNow})
 }
