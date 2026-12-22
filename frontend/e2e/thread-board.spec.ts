@@ -1,6 +1,6 @@
 import { openBoardFilters, visitNotifications } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
-import { chooseOption, openAccount, chooseProject } from './controls.js';
+import { chooseOption, openAccount, chooseProject, refuseBoardEvents } from './controls.js';
 import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -22,6 +22,8 @@ async function addDraft(page: Page, task: string) {
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
   if (await page.locator('.drafts-tray:not([open])').count()) await page.locator('.drafts-tray summary').click();
 }
+
+test.beforeEach(({ page }) => refuseBoardEvents(page));
 
 const lane = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 
