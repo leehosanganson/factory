@@ -303,3 +303,31 @@ func runHistoryReads(t *testing.T, open func(*testing.T, Config) replyContractSt
 		t.Fatal("canceled combine count succeeded")
 	}
 }
+
+// max_records bounds only the memory store, so a durable store also accepts a queue larger than it.
+func TestSQLiteQueueMayExceedMaxRecords(t *testing.T) {
+	runQueueAboveMaxRecords(t, openSQLiteHistory)
+}
+
+func TestPostgresQueueMayExceedMaxRecords(t *testing.T) {
+	runQueueAboveMaxRecords(t, func(t *testing.T, config Config) historyStore { return postgresTicketStoreWithConfig(t, config) })
+}
+
+func runQueueAboveMaxRecords(t *testing.T, open func(*testing.T, Config) historyStore) {
+	config := Config{QueueCapacity: 3, MaxConcurrentJobs: 2, MaxRecords: 1, MaxEventsPerJob: 8}
+	if _, err := NewManager(config); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("memory store with a queue above its records=%v, want ErrInvalidInput", err)
+	}
+	store := open(t, config)
+	for i := range 5 {
+		if _, _, err := store.Admit(fmt.Sprint(i), Request{Repository: "widget", Task: "work"}); err != nil {
+			t.Fatalf("admission %d: %v", i, err)
+		}
+	}
+	if _, _, err := store.Admit("over", Request{Repository: "widget", Task: "work"}); !errors.Is(err, ErrQueueFull) {
+		t.Fatalf("admission to a full queue=%v, want ErrQueueFull", err)
+	}
+	if _, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "bounds.db"), Config{QueueCapacity: maxQueueLimit + 1, MaxConcurrentJobs: 1}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("queue above the limit=%v, want ErrInvalidInput", err)
+	}
+}

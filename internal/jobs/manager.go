@@ -805,9 +805,10 @@ type LocalManager struct {
 
 var _ Manager = (*LocalManager)(nil)
 
-// NewManager creates a process-local manager with validated positive capacity
-// bounds. Queue capacity may not exceed the record cap.
-func NewManager(config Config) (*LocalManager, error) {
+var errCapacityBounds = fmt.Errorf("%w: capacity bounds are outside supported limits", ErrInvalidInput)
+
+// validateStoreConfig fills in the defaults and checks the bounds every store shares.
+func validateStoreConfig(config Config) (Config, error) {
 	if config.MaxRecords == 0 {
 		config.MaxRecords = maxRecordsLimit
 	}
@@ -828,9 +829,21 @@ func NewManager(config Config) (*LocalManager, error) {
 		config.MaxRecords < 1 || config.MaxRecords > maxRecordsLimit ||
 		config.MaxEventsPerJob < 1 || config.MaxEventsPerJob > maxEventsLimit ||
 		config.MaxTaskBytes < 1 || config.MaxTaskBytes > maxTaskBytes ||
-		config.RegistryBytes < 1 || config.RegistryBytes > defaultRegistryBytes ||
-		config.QueueCapacity > config.MaxRecords || config.MaxConcurrentJobs > config.MaxRecords {
-		return nil, fmt.Errorf("%w: capacity bounds are outside supported limits", ErrInvalidInput)
+		config.RegistryBytes < 1 || config.RegistryBytes > defaultRegistryBytes {
+		return Config{}, errCapacityBounds
+	}
+	return config, nil
+}
+
+// NewManager creates a process-local manager with validated positive capacity
+// bounds. Queue capacity and concurrency may not exceed the record cap.
+func NewManager(config Config) (*LocalManager, error) {
+	config, err := validateStoreConfig(config)
+	if err != nil {
+		return nil, err
+	}
+	if config.QueueCapacity > config.MaxRecords || config.MaxConcurrentJobs > config.MaxRecords {
+		return nil, errCapacityBounds
 	}
 	return &LocalManager{
 		config:              config,

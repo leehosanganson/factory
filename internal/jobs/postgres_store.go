@@ -88,11 +88,11 @@ func newPostgresStore(db *sql.DB, config Config, recover bool) (*PostgresStore, 
 	if db == nil {
 		return nil, ErrInvalidInput
 	}
-	manager, err := NewManager(config)
+	config, err := validateStoreConfig(config)
 	if err != nil {
 		return nil, err
 	}
-	s := &PostgresStore{db: db, config: manager.config, recoveryNeeded: make(map[string]struct{}), cancelQueuedOnClose: true}
+	s := &PostgresStore{db: db, config: config, recoveryNeeded: make(map[string]struct{}), cancelQueuedOnClose: true}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := db.PingContext(ctx); err != nil {

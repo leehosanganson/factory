@@ -58,7 +58,7 @@ func OpenSQLiteStore(path string, config Config) (*SQLiteStore, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, errors.New("SQLite database path is empty")
 	}
-	manager, err := NewManager(config)
+	config, err := validateStoreConfig(config)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,7 @@ func OpenSQLiteStore(path string, config Config) (*SQLiteStore, error) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	store := &SQLiteStore{db: db, dbPath: filepath.Clean(path), config: manager.config, closeCh: make(chan struct{}), closeDone: make(chan struct{})}
+	store := &SQLiteStore{db: db, dbPath: filepath.Clean(path), config: config, closeCh: make(chan struct{}), closeDone: make(chan struct{})}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if err := db.PingContext(ctx); err != nil {
