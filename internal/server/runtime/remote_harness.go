@@ -191,6 +191,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
 		evidence, err = runRemoteCheckPlan(ctx, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
 	}
+	// A check often fails on half-done work. When the agent asked a question, the
+	// failed check is recorded and nothing is published; the changes stay in the
+	// Thread's workspace for the run that follows the answer.
+	unpublished := false
+	if err != nil && awaitingAnswer != nil && ctx.Err() == nil {
+		unpublished, err = true, nil
+	}
 	evidence.Run = &restjobs.RunSummary{Isolation: restjobs.IsolationProcess}
 	if sandboxed {
 		evidence.Run.Isolation = restjobs.IsolationSandbox
@@ -214,7 +221,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			}
 		}
 	}
-	if err == nil && claim.FolderProject != nil && harnessSucceeded && len(evidence.Changes) > 0 {
+	if err == nil && !unpublished && claim.FolderProject != nil && harnessSucceeded && len(evidence.Changes) > 0 {
 		// The result is a branch in the project, never a zip. A failed store fails the job.
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text}
 		commit, commitErr := restworker.PrepareRemoteProviderBranch(ctx, ws.WorktreePath, job.ID, config.CommitName, config.CommitEmail, change.CommitMessage())
@@ -227,7 +234,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		err = commitErr
 	}
 	var publication *restjobs.RemotePublicationResult
-	if err == nil && claim.Publication != nil && claim.Publication.Provider != "" {
+	if err == nil && !unpublished && claim.Publication != nil && claim.Publication.Provider != "" {
 		var commit string
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text, NoChecksReason: noChecksReason(plan.limitation), Files: evidence.Changes, FilesTruncated: evidence.ChangesTruncated}
 		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" && claim.Publication.Provider == restjobs.ProviderGitHub {
@@ -248,6 +255,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				return client.recordPublicationIntent(intentCtx, claim.Attempt, commit)
 			})
 			publication, err = &result, publishErr
+		} else if awaitingAnswer != nil && errors.Is(err, restworker.ErrNoProviderChanges) {
+			// The agent asked before it changed anything, so there is nothing to publish yet.
+			err = nil
 		}
 	}
 	if thread {

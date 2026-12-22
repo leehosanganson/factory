@@ -1593,7 +1593,9 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 			return err
 		}
 	}
-	if status == StatusSucceeded && (publication == nil || publication.Outcome == nil) {
+	// A run that asked the person a question has not finished the work, so it
+	// may succeed with nothing published.
+	if status == StatusSucceeded && evidence.AwaitingAnswer == nil && (publication == nil || publication.Outcome == nil) {
 		var policyJSON string
 		err = tx.QueryRowContext(ctx, `SELECT policy_json FROM factory_rest_remote_publication_policy WHERE job_id=$1 AND generation=$2`, a.JobID, a.Generation).Scan(&policyJSON)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {

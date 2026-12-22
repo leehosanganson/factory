@@ -140,4 +140,28 @@ func TestPostgresRemotePublicationPolicyIsStable(t *testing.T) {
 			t.Fatalf("canceled intent did not finish conservatively: %+v %v", got, err)
 		}
 	})
+	t.Run("question without a change", func(t *testing.T) {
+		job, _, err := store.Admit("publication-question", Request{Repository: "widget", Task: "task"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim, err := store.ClaimRemoteAttempt(context.Background(), "question-claim", "remote-worker", "remote-boot", []string{"widget"}, false)
+		if err != nil || claim.Job.ID != job.ID {
+			t.Fatalf("claim: %+v %v", claim, err)
+		}
+		if _, err := store.BindRemotePublicationPolicy(claim.Attempt, policy); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.FinishRemoteAttempt(claim.Attempt, StatusSucceeded, VerificationEvidence{}); !errors.Is(err, ErrInvalidTransition) {
+			t.Fatalf("required publication omitted: %v", err)
+		}
+		asked := VerificationEvidence{AwaitingAnswer: &AwaitingAnswer{Question: "Which date should I use?"}}
+		if err := store.FinishRemoteAttempt(claim.Attempt, StatusSucceeded, asked); err != nil {
+			t.Fatalf("question refused: %v", err)
+		}
+		got, err := store.Get(job.ID)
+		if err != nil || got.Status != StatusSucceeded || got.Verification == nil || got.Verification.AwaitingAnswer == nil || got.Provider != nil {
+			t.Fatalf("question not kept: %+v %v", got, err)
+		}
+	})
 }
