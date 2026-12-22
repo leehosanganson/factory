@@ -276,7 +276,7 @@ function NotebookPages({ name, serviceLabel }: { name: string; serviceLabel?: st
     <section className="notebook-page" aria-labelledby="notebook-title">
       <p><IconLink icon="back" label="Back to notebooks" href="#notebooks" /></p>
       <h1 id="notebook-title">{title}</h1>
-      <p className="muted">{notebookPrivacyWords(serviceLabel)}</p>
+      <p className="muted notebook-privacy">{notebookPrivacyWords(serviceLabel)}</p>
       {failed && <ListError message={failed} retry={() => { setFailed(''); setAttempt(value => value + 1); }} />}
       {!failed && !list && <LoadingRows />}
       {list && list.pages.length === 0 && <p className="empty">No pages yet.</p>}
