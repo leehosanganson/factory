@@ -1,0 +1,318 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/leehosanganson/factory/internal/harness"
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+)
+
+// liveFake is the Controller's live-notes routes. Each take returns the next queued batch, if any.
+type liveFake struct {
+	queue     chan restjobs.LiveNoteBatch
+	taken     chan struct{}
+	mu        sync.Mutex
+	acks      []string
+	closes    int
+	ackStatus int
+}
+
+func newLiveFake() *liveFake {
+	return &liveFake{queue: make(chan restjobs.LiveNoteBatch, 10), taken: make(chan struct{}, 100)}
+}
+
+func (f *liveFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	switch path.Base(r.URL.Path) {
+	case "take":
+		var batch restjobs.LiveNoteBatch
+		select {
+		case batch = <-f.queue:
+		default:
+		}
+		_ = json.NewEncoder(w).Encode(batch)
+		select {
+		case f.taken <- struct{}{}:
+		default:
+		}
+	case "ack":
+		var body remoteWorkerLiveAck
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		f.mu.Lock()
+		f.acks = append(f.acks, fmt.Sprintf("%d:%t", body.Batch, body.Delivered))
+		status := f.ackStatus
+		f.mu.Unlock()
+		if status != 0 {
+			w.WriteHeader(status)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	case "close":
+		f.mu.Lock()
+		f.closes++
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func (f *liveFake) recorded() (acks []string, closes int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.acks...), f.closes
+}
+
+// turnRunner scripts each turn of an agent. It records the task each turn got.
+type turnRunner struct {
+	mu     sync.Mutex
+	tasks  []harness.Task
+	script func(ctx context.Context, n int, task harness.Task) (harness.Reply, error)
+}
+
+func (r *turnRunner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
+	r.mu.Lock()
+	n := len(r.tasks)
+	r.tasks = append(r.tasks, task)
+	r.mu.Unlock()
+	return r.script(ctx, n, task)
+}
+
+func (r *turnRunner) turns() []harness.Task {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]harness.Task(nil), r.tasks...)
+}
+
+// started tells the Worker the agent process started with this turn's prompt.
+func started(task harness.Task) {
+	if task.Started != nil {
+		task.Started()
+	}
+}
+
+func liveTestLive(t *testing.T, f *liveFake) *liveNotes {
+	t.Helper()
+	server := httptest.NewServer(f)
+	t.Cleanup(server.Close)
+	client := &remoteWorkerClient{baseURL: server.URL, secret: "test-secret", client: server.Client(), workerID: "worker-a", bootID: "boot-a"}
+	attempt := remoteWorkerAttempt{JobID: "00000000-0000-4000-8000-000000000001", Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"}
+	return newLiveNotes(client, attempt)
+}
+
+func withFastLiveNotes(t *testing.T) {
+	t.Helper()
+	poll, grace := liveNotePollInterval, liveNoteStopGrace
+	liveNotePollInterval = time.Millisecond
+	t.Cleanup(func() { liveNotePollInterval, liveNoteStopGrace = poll, grace })
+}
+
+var noteTime = time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+
+func TestLiveTurnsResumeCarriesEveryNoteInTheBatchAndAcksOnceStarted(t *testing.T) {
+	withFastLiveNotes(t)
+	f := newLiveFake()
+	live := liveTestLive(t, f)
+	f.queue <- restjobs.LiveNoteBatch{Batch: 1, Notes: []restjobs.PromptComment{
+		{Author: "alice", Role: "owner", At: noteTime, Body: "use the cache"},
+		{Author: "bob", Role: "teammate", At: noteTime, Body: "and log it"},
+	}}
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		if n == 0 {
+			<-ctx.Done()
+			return harness.Reply{Text: "first"}, context.Cause(ctx)
+		}
+		started(task)
+		return harness.Reply{Text: "second"}, nil
+	}}
+	reply, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task"}, live)
+	if err != nil || reply.Text != "second" {
+		t.Fatalf("reply=%+v err=%v, want the resumed turn's reply", reply, err)
+	}
+	turns := runner.turns()
+	if len(turns) != 2 || !turns[1].Resume {
+		t.Fatalf("turns=%+v, want a resumed second turn", turns)
+	}
+	if !strings.Contains(turns[1].Prompt, "use the cache") || !strings.Contains(turns[1].Prompt, "and log it") || strings.Contains(turns[1].Prompt, "original task") {
+		t.Fatalf("resumed prompt = %q, want both notes and no restated task", turns[1].Prompt)
+	}
+	if acks, closes := f.recorded(); strings.Join(acks, ",") != "1:true" || closes != 1 {
+		t.Fatalf("acks=%v closes=%d, want the batch delivered once and live notes closed", acks, closes)
+	}
+}
+
+func TestLiveTurnsRunsTheTaskWithTheNotesWhenTheSessionIsGone(t *testing.T) {
+	withFastLiveNotes(t)
+	f := newLiveFake()
+	live := liveTestLive(t, f)
+	f.queue <- restjobs.LiveNoteBatch{Batch: 1, Notes: []restjobs.PromptComment{{Author: "alice", Role: "owner", At: noteTime, Body: "try the cache"}}}
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		switch n {
+		case 0:
+			<-ctx.Done()
+			return harness.Reply{}, context.Cause(ctx)
+		case 1:
+			// The session is gone before the agent starts, so nothing was delivered yet.
+			return harness.Reply{}, harness.ErrSessionUnavailable
+		}
+		started(task)
+		return harness.Reply{Text: "fresh"}, nil
+	}}
+	reply, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task"}, live)
+	if err != nil || reply.Text != "fresh" {
+		t.Fatalf("reply=%+v err=%v", reply, err)
+	}
+	turns := runner.turns()
+	last := turns[len(turns)-1]
+	if last.Resume || !strings.HasPrefix(last.Prompt, "original task\n\n") || !strings.Contains(last.Prompt, "try the cache") {
+		t.Fatalf("fallback task = %+v, want the original task with the note", last)
+	}
+	if acks, _ := f.recorded(); strings.Join(acks, ",") != "1:true" {
+		t.Fatalf("acks=%v, want the batch delivered once the fallback started", acks)
+	}
+}
+
+func TestLiveTurnsGivesOneMoreTurnToABatchThatRacesTheFinish(t *testing.T) {
+	withFastLiveNotes(t)
+	f := newLiveFake()
+	live := liveTestLive(t, f)
+	batch := restjobs.LiveNoteBatch{Batch: 1, Notes: []restjobs.PromptComment{{Author: "alice", Role: "owner", At: noteTime, Body: "one more thing"}}}
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		if n == 0 {
+			// A take lands after the turn finished and before live notes close.
+			live.mu.Lock()
+			live.pending = &batch
+			live.mu.Unlock()
+			return harness.Reply{Text: "first"}, nil
+		}
+		started(task)
+		return harness.Reply{Text: "second"}, nil
+	}}
+	reply, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task"}, live)
+	if err != nil || reply.Text != "second" || len(runner.turns()) != 2 {
+		t.Fatalf("reply=%+v err=%v turns=%d, want one more turn for the racing batch", reply, err, len(runner.turns()))
+	}
+	if acks, closes := f.recorded(); strings.Join(acks, ",") != "1:true" || closes != 1 {
+		t.Fatalf("acks=%v closes=%d", acks, closes)
+	}
+}
+
+func TestLiveTurnsCancelWinsOverAPendingBatch(t *testing.T) {
+	withFastLiveNotes(t)
+	f := newLiveFake()
+	live := liveTestLive(t, f)
+	f.queue <- restjobs.LiveNoteBatch{Batch: 1, Notes: []restjobs.PromptComment{{Author: "alice", Role: "owner", At: noteTime, Body: "too late"}}}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		<-f.taken
+		cancel(errStopRequested)
+		<-ctx.Done()
+		return harness.Reply{}, ctx.Err()
+	}}
+	_, err := runLiveTurns(ctx, runner, harness.Task{Prompt: "original task"}, live)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err=%v, want the cancellation", err)
+	}
+	if n := len(runner.turns()); n != 1 {
+		t.Fatalf("agent turns=%d, want no new agent after the cancel", n)
+	}
+	if acks, closes := f.recorded(); strings.Join(acks, ",") != "1:false" || closes != 1 {
+		t.Fatalf("acks=%v closes=%d, want the undelivered batch returned to the next run", acks, closes)
+	}
+}
+
+func TestLiveTurnsStartsNoSecondAgentWhenTheStopFails(t *testing.T) {
+	withFastLiveNotes(t)
+	liveNoteStopGrace = 10 * time.Millisecond
+	f := newLiveFake()
+	live := liveTestLive(t, f)
+	f.queue <- restjobs.LiveNoteBatch{Batch: 1, Notes: []restjobs.PromptComment{{Author: "alice", Role: "owner", At: noteTime, Body: "stop please"}}}
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		// The agent ignores the stop until the test lets it go.
+		<-release
+		return harness.Reply{}, nil
+	}}
+	_, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task"}, live)
+	if !errors.Is(err, errLiveStopFailed) {
+		t.Fatalf("err=%v, want the failed stop", err)
+	}
+	if n := len(runner.turns()); n != 1 {
+		t.Fatalf("agent turns=%d, want no second agent beside the stuck one", n)
+	}
+	if acks, _ := f.recorded(); strings.Join(acks, ",") != "1:false" {
+		t.Fatalf("acks=%v, want the batch returned to the next run", acks)
+	}
+}
+
+func TestLiveTurnsTheJobTimeLimitCoversEveryTurn(t *testing.T) {
+	withFastLiveNotes(t)
+	f := newLiveFake()
+	live := liveTestLive(t, f)
+	f.queue <- restjobs.LiveNoteBatch{Batch: 1, Notes: []restjobs.PromptComment{{Author: "alice", Role: "owner", At: noteTime, Body: "keep going"}}}
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		if n == 0 {
+			<-ctx.Done()
+			return harness.Reply{}, context.Cause(ctx)
+		}
+		<-ctx.Done()
+		return harness.Reply{}, ctx.Err()
+	}}
+	_, err := runLiveTurns(ctx, runner, harness.Task{Prompt: "original task"}, live)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err=%v, want the job's time limit", err)
+	}
+	if n := len(runner.turns()); n != 2 {
+		t.Fatalf("agent turns=%d, want the time limit to end the second turn and no third", n)
+	}
+}
+
+func TestLiveTurnsKeepsTheTurnWhenAnAckIsLost(t *testing.T) {
+	withFastLiveNotes(t)
+	f := newLiveFake()
+	f.ackStatus = http.StatusInternalServerError
+	live := liveTestLive(t, f)
+	f.queue <- restjobs.LiveNoteBatch{Batch: 1, Notes: []restjobs.PromptComment{{Author: "alice", Role: "owner", At: noteTime, Body: "lost ack"}}}
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		if n == 0 {
+			<-ctx.Done()
+			return harness.Reply{}, context.Cause(ctx)
+		}
+		started(task)
+		return harness.Reply{Text: "done"}, nil
+	}}
+	reply, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task"}, live)
+	if err != nil || reply.Text != "done" {
+		t.Fatalf("reply=%+v err=%v, want the agent's turn to finish despite the lost ack", reply, err)
+	}
+	if acks, _ := f.recorded(); strings.Join(acks, ",") != "1:true" {
+		t.Fatalf("acks=%v, want one acknowledgement attempt and no resend", acks)
+	}
+}
+
+func TestLiveTurnsWithoutLiveNotesIsOneRunAsBefore(t *testing.T) {
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		return harness.Reply{Text: "only"}, nil
+	}}
+	reply, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task"}, nil)
+	if err != nil || reply.Text != "only" || len(runner.turns()) != 1 {
+		t.Fatalf("reply=%+v err=%v turns=%d", reply, err, len(runner.turns()))
+	}
+}

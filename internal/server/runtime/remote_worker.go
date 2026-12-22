@@ -136,6 +136,8 @@ type remoteWorkerClaim struct {
 	ChecksPreset string              `json:"checks_preset,omitempty"`
 	Job          remoteWorkerJob     `json:"job"`
 	Attempt      remoteWorkerAttempt `json:"attempt"`
+	// liveNotesAdapter is set on this Worker when the claimed agent can resume, so steer notes can reach it.
+	liveNotesAdapter bool
 }
 type remoteWorkerAttemptRequest struct {
 	Generation int64  `json:"generation"`
@@ -1024,6 +1026,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		if len(configuredNativeHarnesses(config)) > 1 {
 			stateAgent = profileName
 		}
+		claim.liveNotesAdapter = harness.SupportsLiveNotes(profile.Adapter)
 		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, attemptConfig, client, claim, client.claimRunner(profile, claim), root, resultsBase, publisher, stateAgent)
 	}
 	workspace, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(resultsBase, aliasDirectory(claim.Job.Request.Repository), "results")})

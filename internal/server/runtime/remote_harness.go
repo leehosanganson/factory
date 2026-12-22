@@ -154,7 +154,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		reply, sandboxChecks, err = agent.runAttempt(ctx, job.ID, claim.Attempt.Generation, harnessTask, sandboxCheckSpecs(plan), ws.OutputPath)
 	} else {
-		reply, err = runHarnessTask(ctx, runner, harnessTask)
+		reply, err = runLiveTurns(ctx, runner, harnessTask, liveNotesFor(client, claim, thread && !notebook))
 	}
 	if combine != nil {
 		// The helper files are not part of the result, so they go before checks and the result commit.

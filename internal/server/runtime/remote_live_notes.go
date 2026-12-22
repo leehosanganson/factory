@@ -1,0 +1,316 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/leehosanganson/factory/internal/harness"
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+)
+
+const (
+	// liveNoteRequestTimeout bounds one take, ack or close request to the Controller.
+	liveNoteRequestTimeout = 15 * time.Second
+)
+
+// liveNotePollInterval is how often a running ticket attempt asks for waiting steer notes.
+var liveNotePollInterval = 2 * time.Second
+
+// liveNoteStopGrace is how long an interrupted turn has to stop. When it does not, the job fails and no second agent starts.
+var liveNoteStopGrace = 15 * time.Second
+
+// errLiveNotesInterrupt is the cause that ends one agent turn so a batch of steer notes can reach the agent.
+// The job goes on; this is not a stop.
+var errLiveNotesInterrupt = errors.New("steer notes interrupt the agent turn")
+
+var errLiveStopFailed = errors.New("the agent did not stop for steer notes")
+
+type remoteWorkerLiveAck struct {
+	remoteWorkerAttemptRequest
+	Batch     int64 `json:"batch"`
+	Delivered bool  `json:"delivered"`
+}
+
+func liveAttemptRequest(attempt remoteWorkerAttempt) remoteWorkerAttemptRequest {
+	return remoteWorkerAttemptRequest{Generation: attempt.Generation, OwnerToken: attempt.OwnerToken, WorkerID: attempt.WorkerID, BootID: attempt.BootID}
+}
+
+func liveNotesPath(attempt remoteWorkerAttempt, action string) string {
+	return "/v1/worker/attempts/" + attempt.JobID + "/live-notes/" + action
+}
+
+func (c *remoteWorkerClient) takeLiveNotes(ctx context.Context, attempt remoteWorkerAttempt) (restjobs.LiveNoteBatch, int, error) {
+	var batch restjobs.LiveNoteBatch
+	status, err := c.do(ctx, http.MethodPost, liveNotesPath(attempt, "take"), liveAttemptRequest(attempt), &batch)
+	return batch, status, err
+}
+
+func (c *remoteWorkerClient) ackLiveNotes(ctx context.Context, attempt remoteWorkerAttempt, batch int64, delivered bool) error {
+	_, err := c.do(ctx, http.MethodPost, liveNotesPath(attempt, "ack"), remoteWorkerLiveAck{remoteWorkerAttemptRequest: liveAttemptRequest(attempt), Batch: batch, Delivered: delivered}, nil)
+	return err
+}
+
+func (c *remoteWorkerClient) closeLiveNotes(ctx context.Context, attempt remoteWorkerAttempt) error {
+	_, err := c.do(ctx, http.MethodPost, liveNotesPath(attempt, "close"), liveAttemptRequest(attempt), nil)
+	return err
+}
+
+// liveNotes is one attempt's steer note channel. Takes run one at a time, and only while no batch is
+// waiting to reach the agent. A batch stays pending until an agent process has started with it, and
+// the pending batch and the running turn's cancel move together under mu.
+type liveNotes struct {
+	client   *remoteWorkerClient
+	attempt  remoteWorkerAttempt
+	mu       sync.Mutex
+	idle     *sync.Cond
+	inFlight bool
+	closing  bool
+	disabled bool
+	pending  *restjobs.LiveNoteBatch
+	stopTurn context.CancelCauseFunc
+}
+
+func newLiveNotes(client *remoteWorkerClient, attempt remoteWorkerAttempt) *liveNotes {
+	l := &liveNotes{client: client, attempt: attempt}
+	l.idle = sync.NewCond(&l.mu)
+	return l
+}
+
+// liveNotesFor returns the attempt's live channel, or nil when its notes wait for the next run. A
+// ticket run whose agent cannot resume closes live notes at once and says why.
+func liveNotesFor(client *remoteWorkerClient, claim remoteWorkerClaim, ticketRun bool) *liveNotes {
+	if !ticketRun || !client.offersLiveNotes() {
+		return nil
+	}
+	live := newLiveNotes(client, claim.Attempt)
+	if !claim.liveNotesAdapter {
+		log.Printf("job %s: its agent cannot resume, so live steer notes are closed and wait for the next run", claim.Job.ID)
+		live.closeAttempt()
+		return nil
+	}
+	return live
+}
+
+// poll asks for waiting notes until the attempt ends or the Controller stops answering takes.
+func (l *liveNotes) poll(ctx context.Context) {
+	ticker := time.NewTicker(liveNotePollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		l.mu.Lock()
+		if l.closing || l.disabled || l.pending != nil {
+			l.mu.Unlock()
+			continue
+		}
+		l.inFlight = true
+		l.mu.Unlock()
+		// A take outlives the attempt's cancellation: once the Controller has marked a batch taken, the
+		// Worker must receive it, so abandon waits for this request rather than dropping its answer.
+		takeCtx, cancel := context.WithTimeout(context.Background(), liveNoteRequestTimeout)
+		batch, status, err := l.client.takeLiveNotes(takeCtx, l.attempt)
+		cancel()
+		l.mu.Lock()
+		l.inFlight = false
+		l.idle.Broadcast()
+		switch {
+		case err == nil && len(batch.Notes) > 0:
+			l.pending = &batch
+			if l.stopTurn != nil && !l.closing {
+				l.stopTurn(errLiveNotesInterrupt)
+			}
+		case err == nil:
+		case status == http.StatusNotFound || status == http.StatusConflict || status == http.StatusNotImplemented:
+			// The Controller no longer serves this attempt's notes, so polling ends and the notes wait for the next run.
+			l.disabled = true
+			log.Printf("live steer notes are off for job %s: the Controller refused the take", l.attempt.JobID)
+		default:
+			log.Printf("live steer notes not taken for job %s this time: %v", l.attempt.JobID, err)
+		}
+		l.mu.Unlock()
+	}
+}
+
+// peek returns a copy of the pending batch, or nil.
+func (l *liveNotes) peek() *restjobs.LiveNoteBatch {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.pending == nil {
+		return nil
+	}
+	batch := *l.pending
+	return &batch
+}
+
+// delivered acknowledges a batch once an agent process has started with its prompt.
+func (l *liveNotes) delivered(batch restjobs.LiveNoteBatch) {
+	l.ack(batch, true)
+	l.mu.Lock()
+	if l.pending != nil && l.pending.Batch == batch.Batch {
+		l.pending = nil
+	}
+	l.mu.Unlock()
+}
+
+func (l *liveNotes) ack(batch restjobs.LiveNoteBatch, delivered bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), liveNoteRequestTimeout)
+	defer cancel()
+	if err := l.client.ackLiveNotes(ctx, l.attempt, batch.Batch, delivered); err != nil {
+		log.Printf("live steer batch %d for job %s was not acknowledged: %v", batch.Batch, l.attempt.JobID, err)
+	}
+}
+
+// quiesce stops new takes and waits for a take in flight, so its batch, if any, is pending.
+// Callers hold mu.
+func (l *liveNotes) quiesce() {
+	l.closing = true
+	for l.inFlight {
+		l.idle.Wait()
+	}
+}
+
+func (l *liveNotes) closeAttempt() {
+	ctx, cancel := context.WithTimeout(context.Background(), liveNoteRequestTimeout)
+	defer cancel()
+	if err := l.client.closeLiveNotes(ctx, l.attempt); err != nil {
+		log.Printf("live steer notes were not closed for job %s: %v", l.attempt.JobID, err)
+	}
+}
+
+// finish closes live notes before checks start. It reports false when a batch arrived meanwhile,
+// so the caller runs one more turn for it.
+func (l *liveNotes) finish() bool {
+	l.mu.Lock()
+	l.quiesce()
+	if l.pending != nil {
+		l.closing = false
+		l.mu.Unlock()
+		return true
+	}
+	l.mu.Unlock()
+	l.closeAttempt()
+	return false
+}
+
+// abandon ends live notes when the job stops early. A batch that never reached an agent goes back to the next run.
+func (l *liveNotes) abandon() {
+	l.mu.Lock()
+	l.quiesce()
+	batch := l.pending
+	l.pending = nil
+	l.mu.Unlock()
+	if batch != nil {
+		l.ack(*batch, false)
+	}
+	l.closeAttempt()
+}
+
+func (l *liveNotes) setStop(stop context.CancelCauseFunc) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.stopTurn = stop
+}
+
+// liveNotesPromptFallback is the prompt for a run without the session: the original task with the notes.
+func liveNotesPromptFallback(original string, notes []restjobs.PromptComment) string {
+	return original + "\n\n" + restjobs.LiveNotesPrompt(notes)
+}
+
+// runLiveTurns runs the agent in turns. Without live notes it is one run, as before. A batch stops the
+// running turn, and the next turn carries the notes to the same session, or to a fresh run of the task
+// when the session is gone. The live channel closes before checks start.
+func runLiveTurns(ctx context.Context, runner harness.Runner, task harness.Task, live *liveNotes) (harness.Reply, error) {
+	if live == nil {
+		return runHarnessTask(ctx, runner, task)
+	}
+	pollCtx, stopPoll := context.WithCancel(ctx)
+	defer stopPoll()
+	go live.poll(pollCtx)
+	original := task.Prompt
+	for {
+		if ctx.Err() != nil || stopRequested(ctx) {
+			live.abandon()
+			return harness.Reply{}, contextCause(ctx)
+		}
+		reply, interrupted, err := runLiveTurn(ctx, runner, task, original, live.peek(), live)
+		if interrupted && ctx.Err() == nil && !stopRequested(ctx) {
+			continue
+		}
+		if err == nil && ctx.Err() != nil {
+			err = contextCause(ctx)
+		}
+		if err != nil {
+			live.abandon()
+			return reply, err
+		}
+		if !live.finish() {
+			return reply, nil
+		}
+	}
+}
+
+// runLiveTurn runs one turn. A turn that carries a batch is resumed with the notes, and falls back to the
+// original task with the notes when the session is gone. It reports whether a batch interrupted the turn.
+func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, original string, batch *restjobs.LiveNoteBatch, live *liveNotes) (harness.Reply, bool, error) {
+	turnCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	live.setStop(stop)
+	defer live.setStop(nil)
+	if batch != nil {
+		turn.Resume = true
+		turn.Prompt = restjobs.LiveNotesPrompt(batch.Notes)
+		turn.Started = func() { live.delivered(*batch) }
+	}
+	type result struct {
+		reply harness.Reply
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		reply, err := runner.Run(turnCtx, turn)
+		if turn.Resume && errors.Is(err, harness.ErrSessionUnavailable) && turnCtx.Err() == nil {
+			// The session is gone before the agent started, so the run starts again with the task and any notes.
+			turn.Resume = false
+			if batch != nil {
+				turn.Prompt = liveNotesPromptFallback(original, batch.Notes)
+			} else {
+				turn.Prompt = original
+			}
+			reply, err = runner.Run(turnCtx, turn)
+		}
+		done <- result{reply, err}
+	}()
+	var res result
+	select {
+	case res = <-done:
+	case <-turnCtx.Done():
+		select {
+		case res = <-done:
+		case <-time.After(liveNoteStopGrace):
+			return harness.Reply{}, false, errLiveStopFailed
+		}
+	}
+	interrupted := errors.Is(context.Cause(turnCtx), errLiveNotesInterrupt)
+	if interrupted {
+		return res.reply, true, nil
+	}
+	return res.reply, false, res.err
+}
+
+// contextCause is the reason an attempt's context ended, as a plain error.
+func contextCause(ctx context.Context) error {
+	if stopRequested(ctx) {
+		return context.Canceled
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return context.Canceled
+}
