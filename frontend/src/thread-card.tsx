@@ -7,10 +7,16 @@ import { requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip, useCardTakeBack } from './actions';
 import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
 import { faceInitials } from './face-initials';
+import { CardLabels, CardPriority } from './ticket-marks';
+import { useCardFit } from './card-fit';
 
+// Priority is a ticket's urgency; a ticket without one leaves the field out.
+export type Priority = 'urgent' | 'high' | 'medium' | 'low';
+
+// priority, labels and position come from servers with a movable board; position orders a lane, highest first.
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
 // task is a ticket's own text; agent is the assigned agent's name, or '' when none is.
-export type Thread = { id: string; title?: string; task?: string; status: string; outcome?: 'failed' | 'stopped'; failure_reason?: string; agent?: string; assigned_agent?: string; stopping?: boolean; queued?: boolean; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string };
+export type Thread = { id: string; title?: string; task?: string; status: string; outcome?: 'failed' | 'stopped'; failure_reason?: string; agent?: string; assigned_agent?: string; stopping?: boolean; queued?: boolean; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
 
 // threadLabel is the card text: the owner-visible title, a ticket's task, or the day the request was made when neither is visible.
 export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'>) {
@@ -93,11 +99,16 @@ export function AgentChip({ name, avatarOnly = false, note }: { name: string; av
 // laneStatus is the status the card's lane already names; the card then leaves out the same chip, so status is said once.
 // onRestart sends a stopped request's latest task again, as the request page's Start again does; restarting names the
 // card whose restart is being sent.
-export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, showProject, submitter, assign, laneStatus }: {
+export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, showProject, submitter, assign, laneStatus, onMenu, insert, moving = false }: {
   thread: Thread; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
   onCheck?: (id: string) => void; asking: string | null; onRestart?: (id: string) => void; restarting?: string | null;
   error?: string; agentLabel?: string; showProject: boolean; submitter: boolean;
   assign?: ThreadAssign; laneStatus?: StatusKey;
+  // onMenu opens the card's More menu, on a server that keeps priority, labels and places. insert is the side of the
+  // card where a dragged card would land.
+  onMenu?: (id: string) => void; insert?: 'above' | 'below' | 'before' | 'after';
+  // moving is true for the card being dragged.
+  moving?: boolean;
 }) {
   const folders = useContext(FolderProjectsContext);
   const cr = useChangeRequest();
@@ -132,6 +143,8 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
   const card = useRef<HTMLElement>(null);
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
   const swiped = useRef(false);
+  const project = showProject && thread.project ? repositoryLabel(thread.project, folders) : undefined;
+  useCardFit(card, thread, project);
   useEffect(() => {
     if (!revealed) return;
     function dismiss(event: Event) {
@@ -150,7 +163,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
     onSelect(thread.id, action);
   }
   return <article ref={card} aria-label={teammate ? "Teammate's request" : undefined}
-    className={`ticket request-card${selected ? ' is-selected' : ''}${teammate ? ' is-teammate' : ''}`} data-revealed={revealed}
+    className={`ticket request-card${selected ? ' is-selected' : ''}${teammate ? ' is-teammate' : ''}${moving ? ' is-moving' : ''}`} data-revealed={revealed} data-insert={insert}
     onPointerDown={event => {
       swiped.current = false;
       // A mouse gets the tray on hover, so only touch and pen swipe.
@@ -183,8 +196,10 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
       {open && running && submitter && !stopChip && <IconButton icon="stop" title="Stop" label="Stop" onClick={() => select('stop')}/>}
       {onCheck && canAskCheck(thread) && <IconButton icon="checkCircle" title="Ask Factory to check this" label={asking === thread.id ? 'Asking…' : 'Ask Factory to check this'} aria-disabled={sending} onClick={() => onCheck(thread.id)}/>}
       <IconButton icon="digest" title="Set due date" label="Set due date" onClick={() => select('due')}/>
+      {onMenu && <IconButton icon="more" title="More" label="More" aria-haspopup="menu" onClick={() => { setRevealed(false); onMenu(thread.id); }}/>}
     </div>}
     <div className="ticket-label">
+      <CardPriority value={thread.priority}/>
       <span className="ticket-progress" data-live={live}>
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}
         {check && <span className="ticket-check" data-check={check.tone} role="img" aria-label={check.words} title={check.words}><Icon name={check.icon}/></span>}
@@ -194,11 +209,12 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
             : owner && <span className="ticket-owner" role="img" title={ownerLabel} aria-label={ownerLabel}><Face name={owner}/></span>}
         {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Saved in your projects folder' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}
       </span>
-      {showProject && thread.project && <span className="ticket-project"><Icon name="folder"/><span>{repositoryLabel(thread.project, folders)}</span></span>}
+      {project && <span className="ticket-project"><Icon name="folder"/><span>{project}</span></span>}
+      <CardLabels labels={thread.labels}/>
       <DueLine due={thread.due_date} done={thread.status === 'done'} />
       {/* After its toast ends, the latest owner or due date change on this card can still be undone here. */}
       <UndoChip target={`thread:${thread.id}`}/>
-      {/* A narrow card shows the short time, such as 2d; the word ago stays for screen readers and in the title. */}
+      {/* The row never wraps: card-fit.ts leaves out what does not fit, such as the word ago, then the whole time. */}
       <time className="ticket-when" dateTime={thread.updated_at} title={`${ago}, ${updated.toLocaleString()}`}>{ago.endsWith(' ago') ? <>{ago.slice(0, -4)}<span className="when-tail"> ago</span></> : ago}</time>
     </div>
     {reason && <p className="ticket-reason" title={reason}>{reason}</p>}

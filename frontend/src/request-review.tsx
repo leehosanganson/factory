@@ -1,3 +1,4 @@
+import { TicketMarks } from './ticket-marks';
 import { Fragment, useId, useRef, useState, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, changeRequest, type PublishingProvider } from './change-request';
@@ -775,6 +776,7 @@ export function RequestReview(props: ReviewProps) {
           <span className="agent-byline"><AgentChip name={agent}/></span>
         )}
       </div>
+      <TicketMarks thread={thread} assign={assign} canEdit={threadMetaEditable}/>
       {(threadGoal || thread.due_date) && <div className="thread-meta-line">
         {threadGoal && (
           <span>
@@ -800,6 +802,8 @@ export function RequestReview(props: ReviewProps) {
       {!threadReadOnly && !todo && !answering && <OwnerOptions {...review} />}
       <details className="request-details technical-details">
         <summary>Details</summary>
+        {/* A card leaves the time out when its row is full, so it is always here. */}
+        <p>Updated {date(thread.updated_at)}</p>
         {!canAssign && <p>Owner: {ownerLabel(thread)}</p>}
         {/* While an agent is assigned, the owner is the person who approves its work. */}
         {canAssign && thread.assigned_agent && <span className="assignee-field is-quiet">

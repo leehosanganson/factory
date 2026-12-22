@@ -366,7 +366,7 @@ button.secondary:disabled { box-shadow: none; }
 .board-owner .select-trigger .assignee-option-name { white-space: normal; overflow-wrap: anywhere; }
 .workbench .board-search { border-top: 1px solid var(--line); padding: 12px 8px 4px; margin-top: 4px; }
 .workbench .ticket-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); margin-top: var(--space-2); }
-/* At most four lanes side by side: Todo (while it holds tickets), Needs you, Ready to review, Working. Failed sits above them, Done and Stopped below. */
+/* At most four lanes side by side: Todo (while it holds tickets, or where a fourth lane fits), Needs you, Ready to review, Working. Failed sits above them, Done and Stopped below. */
 .workbench .ticket-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 8px; }
 .workbench .ticket-lanes[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .workbench .ticket-lanes[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -448,33 +448,19 @@ body:has(.request-composer[open]) { overflow: hidden; }
 
 .workbench .draft-ticket[draggable="true"] { cursor: grab; }
 .workbench .draft-ticket.is-dragging { opacity: .55; }
-/* A card is two lines: the title, then one meta row with the avatar, project, due date and time. The project gives way first,
-   but keeps a readable stub; when a due date or a status chip leaves no room, the date and time wrap to a second meta line.
-   Between 941px and 1100px a card without either keeps a stub of about eight characters (see below). */
-.workbench .ticket-label { container-type: inline-size; display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: baseline; gap: 6px 8px; font-size: .875rem; color: var(--muted); }
+/* A card is two lines: the title, then one details row that never wraps. board-kanban.css hides what does not fit. */
+.workbench .ticket-label { display: flex; justify-content: flex-start; align-items: center; gap: 8px; font-size: .875rem; color: var(--muted); }
 .workbench .ticket-state { padding: 3px 7px; border-radius: var(--radius); font-size: .875rem; background: var(--sunk); color: var(--ink-soft); font-weight: 500; }
 .workbench .ticket-context { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: .875rem; color: var(--muted); }
 .workbench .ticket-when { margin-left: auto; white-space: nowrap; font-size: .875rem; }
-.workbench .ticket-project { display: inline-flex; align-items: center; gap: var(--space-1); flex: 0 1 auto; min-width: min(7.5em, 100%); overflow: hidden; white-space: nowrap; }
-.workbench .ticket-project > span { overflow: hidden; text-overflow: ellipsis; }
+.workbench .ticket-project { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; white-space: nowrap; }
 .workbench .ticket-project > svg { flex: none; }
 .workbench .ticket-label .ticket-due { flex: none; margin-left: auto; white-space: nowrap; }
-/* Between 941px and 1100px the four lanes leave a card little room. The time drops the word ago (2d) and the gaps
-   tighten, and on a card with no due date or status chip the project takes the room left, whole when it fits and never
-   cut below about eight characters; when even that does not fit, the project and time wrap as above. */
-@media (941px <= width <= 1100px) {
-  .workbench .ticket-label { column-gap: var(--space-1); }
-  .workbench .ticket-when .when-tail { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .workbench .ticket-label:not(:has(.ticket-due, .ticket-state)) .ticket-project { --stub: min(calc(4.75em + 20px), 100%); flex: 1 1 var(--stub); min-width: var(--stub); max-width: max-content; }
-}
 .workbench .ticket-label .ticket-due ~ .ticket-when { margin-left: 0; }
 .workbench .ticket-owner, .agent-byline, .ticket-agent { display: inline-flex; align-items: center; gap: 5px; }
 .agent-byline, .ticket-agent { min-width: 0; max-width: 100%; color: var(--accent); }
 .agent-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@container (width < 170px) {
-  .ticket-progress .agent-name { display: none; }
-}
-.ticket-progress { display: inline-flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 8px; max-width: 100%; }
+.ticket-progress { display: inline-flex; flex: none; align-items: center; gap: 8px; }
 .ticket-progress .ticket-state { overflow-wrap: normal; }
 /* Faces carry two letters, so a circle is 26px and an agent's rounded square 24px: wide letters such as MW still fit at 14px. */
 .ticket-face { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--hover); color: var(--ink-soft); font-size: .875rem; font-weight: 500; letter-spacing: -.04em; white-space: nowrap; }
@@ -1924,7 +1910,6 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
 .workbench .lane-heading::before { display: none; }
 .lane-heading svg { color: var(--muted); }
 .workbench .request-card { position: relative; touch-action: pan-y; background: var(--panel); }
-.workbench .request-card .ticket-label { align-items: center; container-type: normal; }
 .workbench .request-card .ticket-open { min-height: 0; margin-bottom: var(--space-1); padding: 0; font-weight: 500; }
 .workbench .ticket-rows .request-card .ticket-open { margin-bottom: 0; }
 .workbench .request-card .ticket-open::after { content: ''; position: absolute; inset: 0; }
@@ -1954,7 +1939,8 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
   /* On a lane card the tray rises above the card's top edge and ends where the title starts (the card's 10px top padding), so the title stays readable. */
   .ticket-lane .request-card .card-tools { top: auto; bottom: calc(100% - 10px); }
   /* On a Done or Stopped row the tools take their own place before the meta, hidden until hover or focus, so they never cover the face, project or time and the row never moves. */
-  .workbench .ticket-rows .request-card { grid-template-columns: minmax(0, 1fr) auto auto; }
+  /* The title keeps at least two fifths of the row; the details leave out what does not fit the rest. */
+  .workbench .ticket-rows .request-card { grid-template-columns: minmax(40%, 1fr) auto minmax(0, max-content); }
   .workbench .ticket-rows .request-card .card-tools { grid-area: 1 / 2; position: static; flex-wrap: nowrap; border: 0; background: transparent; box-shadow: none; }
   .workbench .ticket-rows .request-card > .ticket-open { grid-area: 1 / 1; }
   .workbench .ticket-rows .request-card > .ticket-label { grid-area: 1 / 3; }
@@ -2025,9 +2011,7 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
 /* The Undo chip left on a card or line after its toast ends: icon and word, with a 44px target in a compact row. */
 .undo-chip { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; margin-block: -10px; padding: 0 4px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-size: .875rem; font-weight: 500; scroll-margin-block: var(--space-3); }
 .undo-chip:hover { background: var(--accent-tint); }
-/* On a card the chip joins the status row; the time caption gives way so the card keeps its height. */
-.workbench .ticket-label:has(> .undo-chip), .workbench .ticket-rows .ticket-label { flex-wrap: nowrap; }
-.workbench .ticket-label:has(> .undo-chip) .ticket-project, .workbench .ticket-rows .ticket-project { min-width: 0; }
+/* On a card the chip joins the details row; the time caption gives way to it. */
 .workbench .ticket-label > .undo-chip { flex: none; margin-left: auto; margin-right: -4px; }
 .workbench .ticket-label > .undo-chip ~ .ticket-when { display: none; }
 /* On a notebook result the chip sits on its own row, lined up with the words above it, with its full 44px. */

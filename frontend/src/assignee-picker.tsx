@@ -296,7 +296,9 @@ export function assignedAgentLabel(agents: AgentChoice[] | undefined, thread: Pi
 }
 
 // ThreadAssign is what a request's Assignee picker needs: who can be picked, and where a saved pick goes.
-export type ThreadAssign = { people: Person[]; agents?: AgentChoice[]; csrf: string; changed: (id: string, fields: Partial<Thread>) => void };
+export type ThreadAssign = { people: Person[]; agents?: AgentChoice[]; csrf: string; changed: (id: string, fields: Partial<Thread>) => void;
+  // saved shows a saved priority, label list or place; labels are the names already used on the board.
+  saved?: (id: string, fields: Partial<Thread>) => void; labels?: string[] };
 
 // ThreadAssigneePicker is a request's Assignee picker, on its card and its page. The current agent or owner is kept in
 // the list even when it is no longer offered, so the button always names it.
