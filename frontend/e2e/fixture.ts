@@ -9,6 +9,9 @@ export const test: typeof base = base.extend<{ page: Page }>({
     const getByText = page.getByText.bind(page);
     page.getByText = (text, options) => getByText(text, options).and(page.locator(':not([data-announcer])'));
     await use(page);
+    // The dashboard keeps polling, so a test can end while a mocked route is still fetching. Closing the page would
+    // then fail a test that already passed.
+    if (!page.isClosed()) await page.unrouteAll({ behavior: 'ignoreErrors' });
   },
 });
 
