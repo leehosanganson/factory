@@ -22,9 +22,11 @@ const (
 
 // session holds the state directory and the log for one launcher command.
 type session struct {
-	home    string
-	log     *os.File
-	secrets []string
+	home         string
+	log          *os.File
+	secrets      []string
+	dockerEnv    []string // nil keeps the desktop environment
+	serverOutput io.Writer
 	// Docker output can arrive on more than one goroutine, so Write and the
 	// fields it sets are guarded by mu.
 	mu         sync.Mutex
@@ -77,7 +79,7 @@ func (s *session) flush() {
 		if outputReportsOutOfSpace(string(s.partial)) {
 			s.outOfSpace = true
 		}
-		fmt.Fprint(s.log, s.redact("docker: "+string(s.partial)+"\n"))
+		s.writeLine(string(s.partial) + "\n")
 		s.partial = nil
 	}
 }
@@ -116,9 +118,18 @@ func (s *session) Write(p []byte) (int, error) {
 		if outputReportsOutOfSpace(line) {
 			s.outOfSpace = true
 		}
-		fmt.Fprint(s.log, s.redact("docker: "+line))
+		s.writeLine(line)
 	}
 	return len(p), nil
+}
+
+// Redact complete lines even when Docker splits a password across writes.
+func (s *session) writeLine(line string) {
+	line = s.redact(line)
+	fmt.Fprint(s.log, "docker: ", line)
+	if s.serverOutput != nil {
+		fmt.Fprint(s.serverOutput, line)
+	}
 }
 
 // terminal wraps the person's output so a secret that Compose prints is
