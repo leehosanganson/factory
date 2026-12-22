@@ -53,6 +53,19 @@ type IssuedGrant struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
+// Budget is what is left of a grant when it is revoked.
+type Budget struct {
+	Requests int
+	Bytes    int64
+}
+
+// revokeReply is the admin API's reply to a revoke that ended a grant. An older
+// gateway sends no body.
+type revokeReply struct {
+	RequestsLeft *int   `json:"requests_left,omitempty"`
+	BytesLeft    *int64 `json:"bytes_left,omitempty"`
+}
+
 // Health is the admin API's health reply: the providers the gateway has an
 // upstream for.
 type Health struct {
@@ -80,6 +93,9 @@ const (
 	adminMaxFailures   = 20
 	adminFailureWindow = time.Minute
 	adminCooldown      = time.Minute
+	// settleTimeout bounds how long a revoke waits for the grant's in-flight
+	// requests, which the revoke has just stopped.
+	settleTimeout = 2 * time.Second
 )
 
 // AdminHandler returns the admin API: issue and revoke grants, and health.
@@ -240,22 +256,45 @@ func (a *admin) revoke(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, message)
 		return
 	}
-	if jobID, generation, ok := a.gw.revoke(req.Token); ok {
-		a.gw.log.Printf("model gateway admin: revoked grant job=%s generation=%d", jobID, generation)
+	entry, left := a.gw.revoke(req.Token)
+	if entry == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	a.gw.log.Printf("model gateway admin: revoked grant job=%s generation=%d", entry.jobID, entry.generation)
+	writeJSON(w, revokeReply{RequestsLeft: &left.Requests, BytesLeft: &left.Bytes})
 }
 
-// revoke is Revoke that reports which attempt the token was for.
-func (gw *Gateway) revoke(token string) (string, int64, bool) {
+// revoke is Revoke that returns the grant the token was for, or nil, and what
+// was left of its budget once its in-flight requests ended. A request that does
+// not end in time counts with all the bytes it reserved, so the answer is never
+// more than what was left.
+func (gw *Gateway) revoke(token string) (*grant, Budget) {
 	gw.mu.Lock()
-	defer gw.mu.Unlock()
 	id, entry := gw.lookupLocked(token)
 	if entry == nil {
-		return "", 0, false
+		gw.mu.Unlock()
+		return nil, Budget{}
 	}
 	gw.dropLocked(id, entry)
-	return entry.jobID, entry.generation, true
+	var idle chan struct{}
+	if entry.inFlight > 0 {
+		idle = make(chan struct{})
+		entry.idle = idle
+	}
+	gw.mu.Unlock()
+	if idle != nil {
+		select {
+		case <-idle:
+		case <-time.After(settleTimeout):
+		}
+	}
+	gw.mu.Lock()
+	defer gw.mu.Unlock()
+	left := Budget{Requests: entry.requestsLeft, Bytes: entry.bytesLeft}
+	// What is left may go to another grant, so a tunnel still closing gets none of it.
+	entry.requestsLeft, entry.bytesLeft = 0, 0
+	return entry, left
 }
 
 // decodeAdmin reads one JSON object with known fields only into dst.

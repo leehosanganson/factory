@@ -84,7 +84,46 @@ func (d dockerSandboxBackend) attemptNetwork(ctx context.Context, jobID string, 
 // *gateway.AdminClient is one.
 type gatewayGrants interface {
 	Issue(ctx context.Context, request gateway.GrantRequest) (gateway.IssuedGrant, error)
-	Revoke(ctx context.Context, token string) error
+	// Revoke returns what was left of the grant's budget, or nil when the
+	// gateway did not say.
+	Revoke(ctx context.Context, token string) (*gateway.Budget, error)
+}
+
+// attemptGrants shares one attempt's budget among its turns: a turn's grant
+// asks for what the turns before it left. It is used by one turn at a time.
+type attemptGrants struct {
+	gatewayGrants
+	// left is the last budget the gateway reported. It is nil before that, and
+	// a grant then asks for the configured budget.
+	left *gateway.Budget
+	// untold is set when a turn's grant ended and the gateway did not say what
+	// it left; logged, once that was logged.
+	untold, logged bool
+}
+
+func (g *attemptGrants) Issue(ctx context.Context, request gateway.GrantRequest) (gateway.IssuedGrant, error) {
+	if g.untold && !g.logged {
+		g.logged = true
+		log.Printf("the model gateway did not say what was left of job %s's budget, so its next turn does not count what the last one used", request.JobID)
+	}
+	if g.left != nil {
+		request.MaxRequests, request.MaxRequestBytes = g.left.Requests, g.left.Bytes
+		if g.left.Requests <= 0 || g.left.Bytes <= 0 {
+			// Zero would ask for the gateway's default. With one of the two used
+			// up, the other must not carry the attempt on, so both are the least.
+			request.MaxRequests, request.MaxRequestBytes = 1, 1
+		}
+	}
+	return g.gatewayGrants.Issue(ctx, request)
+}
+
+func (g *attemptGrants) Revoke(ctx context.Context, token string) (*gateway.Budget, error) {
+	left, err := g.gatewayGrants.Revoke(ctx, token)
+	g.untold = left == nil
+	if left != nil {
+		g.left = left
+	}
+	return left, err
 }
 
 // sandboxExecutor runs a sandboxed Worker's agents. It is the only way such a
@@ -251,7 +290,7 @@ func (e *sandboxExecutor) run(ctx context.Context, jobID string, generation int6
 	defer func() {
 		revokeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sandboxRevokeTimeout)
 		defer cancel()
-		if err := e.grants.Revoke(revokeCtx, grant.Token); err != nil {
+		if _, err := e.grants.Revoke(revokeCtx, grant.Token); err != nil {
 			log.Printf("gateway grant for job %s not revoked; it expires on its own", jobID)
 		}
 	}()
@@ -431,6 +470,9 @@ type sandboxTurns struct {
 	// attempt is the attempt's context. A turn's context ends with it, and also when a steer note
 	// interrupts the turn.
 	attempt context.Context
+	// grants holds the attempt's budget from one turn to the next. The first
+	// turn sets it.
+	grants *attemptGrants
 	// checkResults are the checks of the last turn that finished.
 	checkResults []sandbox.CheckResult
 }
@@ -468,6 +510,10 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	// A copy of the executor reports the container's start, which is when the turn's notes are delivered.
 	executor := *a.executor
 	executor.backend = startNotifier{sandboxBackend: a.executor.backend, started: turn.Started}
+	if t.grants == nil {
+		t.grants = &attemptGrants{gatewayGrants: a.executor.grants}
+	}
+	executor.grants = t.grants
 	bundle, result, err := executor.run(ctx, t.jobID, t.generation, spec, a.apiKey, snapshot.Files, scratch, a.keep)
 	if err != nil {
 		return harness.Reply{}, err
