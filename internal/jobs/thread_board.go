@@ -168,6 +168,8 @@ func placeOnBoard(order boardOrder, current int64, above, below *int64) (int64, 
 type memoryBoard struct {
 	threads map[string]*threadRecord
 	moving  string
+	// moved is called for each Thread lower moves.
+	moved func(id string)
 }
 
 func (b memoryBoard) next(position int64, above bool) (int64, bool, error) {
@@ -197,6 +199,7 @@ func (b memoryBoard) lower(low, high int64) error {
 	for id, thread := range b.threads {
 		if id != b.moving && thread.position >= low && thread.position <= high {
 			thread.position -= threadPositionStep
+			b.moved(id)
 		}
 	}
 	return nil
@@ -240,7 +243,10 @@ func (m *LocalManager) SetThreadPriorityAs(id, actorID string, operator bool, pr
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	thread.priority = priority
+	if thread.priority != priority {
+		thread.priority = priority
+		m.touchThreadLocked(id)
+	}
 	return m.threadSnapshotLocked(thread), nil
 }
 
@@ -260,7 +266,10 @@ func (m *LocalManager) SetThreadLabelsAs(id, actorID string, operator bool, labe
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	thread.labels = labels
+	if !slices.Equal(thread.labels, labels) {
+		thread.labels = labels
+		m.touchThreadLocked(id)
+	}
 	return m.threadSnapshotLocked(thread), nil
 }
 
@@ -293,10 +302,13 @@ func (m *LocalManager) MoveThreadAs(id, actorID string, operator bool, above, be
 		position := record.position
 		neighbours[i] = &position
 	}
-	position, err := placeOnBoard(memoryBoard{threads: m.threads, moving: id}, thread.position, neighbours[0], neighbours[1])
+	position, err := placeOnBoard(memoryBoard{threads: m.threads, moving: id, moved: m.touchThreadLocked}, thread.position, neighbours[0], neighbours[1])
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	thread.position = position
+	if thread.position != position {
+		thread.position = position
+		m.touchThreadLocked(id)
+	}
 	return m.threadSnapshotLocked(thread), nil
 }

@@ -488,6 +488,11 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	}
 	r.URL.Path = path
 	r.URL.RawPath = ""
+	// A long stream ends when its session is signed out, expires, loses its account or must choose a new password.
+	r = r.WithContext(restapi.WithSessionCheck(r.Context(), func() bool {
+		current, ok := h.getSession(r)
+		return ok && !h.mustChangePassword(current)
+	}))
 	if current.principal.Role == "operator" {
 		h.api.ServeAsDashboardOperator(w, r)
 	} else {

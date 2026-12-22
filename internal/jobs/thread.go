@@ -492,6 +492,7 @@ func (m *LocalManager) completeThread(id, principalID string, allowed completion
 	if thread.completedAt == nil {
 		now := time.Now().UTC()
 		thread.completedAt = &now
+		m.touchThreadLocked(id)
 		thread.completedBy = principalID
 	}
 	return m.threadSnapshotLocked(thread), nil
@@ -524,6 +525,7 @@ func (m *LocalManager) AssignThreadOwnerAs(id, actorID string, operator bool, ne
 	if thread.owner != newOwner {
 		now := time.Now().UTC()
 		thread.owner = newOwner
+		m.touchThreadLocked(id)
 		thread.ownerBy = actorID
 		thread.ownerAt = &now
 	}
@@ -551,7 +553,10 @@ func (m *LocalManager) AssignThreadDueDateAs(id, actorID string, operator bool, 
 	if thread == nil || !threadOwnerMayChange(actorID, operator, thread.submitter, thread.owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
-	thread.dueDate = dueDate
+	if thread.dueDate != dueDate {
+		thread.dueDate = dueDate
+		m.touchThreadLocked(id)
+	}
 	return m.threadSnapshotLocked(thread), nil
 }
 
@@ -627,6 +632,7 @@ func (m *LocalManager) AdmitThreadAs(idempotencyKey, principalID string, request
 	m.nextSequence++
 	m.jobs[jobID] = entry
 	m.threads[threadID] = thread
+	m.touchThreadLocked(threadID)
 	m.threadIdempotency[identity] = threadID
 	if !m.appendEventLocked(entry, initialEvent.Type, initialEvent.Message) {
 		delete(m.jobs, jobID)

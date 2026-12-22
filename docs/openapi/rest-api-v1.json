@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Factory REST Job API",
-    "version": "1.29.0",
+    "version": "1.30.0",
     "description": "Authenticated API for submitting and inspecting bounded Factory jobs and direct-request Threads, with an optional shared-secret HTTP Worker pull API on PostgreSQL-backed Controllers. A successful agent process or PR publication is not an independent correctness verdict. Named submitters can create schedules they own, and named operators can create schedules attributed to their own principal identity and manage schedules across owners. The legacy shared operator credential retains schedule list/get/mutate access but cannot create schedules. A bounded server dispatcher admits due occurrences as standalone Jobs and reports pending and skipped occurrences in schedule responses."
   },
   "paths": {
@@ -1132,6 +1132,22 @@
           "500": { "$ref": "#/components/responses/InternalError" },
           "503": { "$ref": "#/components/responses/NotReady" },
           "405": { "description": "Only GET is supported.", "headers": { "Allow": { "schema": { "type": "string", "enum": [ "GET" ] } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
+    "/v1/threads/events": {
+      "get": {
+        "operationId": "streamThreadEvents",
+        "summary": "Stream which requests changed",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
+        "description": "Server-Sent Events stream that tells an open board which requests to read again. A ready event with empty data comes first, once later changes will be seen; there is no replay, so read the list after each ready. A threads event then carries the IDs of requests the caller can read that were created or changed: fields, order, comments, status or run state. Changes made by another API or worker process on the same database are included. A connection gets at most one threads event per second, with the IDs merged, and never an ID the caller cannot read nor any request content. A comment is sent every 15 seconds as a heartbeat. A stream ends after 10 minutes, when the dashboard session behind it ends, when the server shuts down, or when the server can no longer watch its store; reconnect then. One API process holds at most 256 streams and 16 for each person. The route takes no query parameters.",
+        "security": [ { "bearerAuth": [] } ],
+        "responses": {
+          "200": { "description": "The event stream.", "content": { "text/event-stream": { "schema": { "type": "string", "description": "ready and threads events. The data of threads is a ThreadChangesEvent." }, "x-sse-control-frame-schemas": [ { "$ref": "#/components/schemas/ThreadChangesEvent" } ] } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "405": { "description": "Only GET is supported on this path." },
+          "503": { "description": "All stream places of the process or of this person are taken (stream_capacity), or the server cannot watch its store (thread_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
       }
     },
@@ -2342,6 +2358,7 @@
           "below": { "type": [ "string", "null" ], "description": "The request that ends up directly under the moved one." }
         }
       },
+      "ThreadChangesEvent": { "type": "object", "additionalProperties": false, "required": [ "ids" ], "properties": { "ids": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } } } },
       "ThreadBoardResponse": {
         "type": "object",
         "required": [ "id", "position" ],

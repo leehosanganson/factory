@@ -65,6 +65,7 @@ func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 	m.nextSequence++
 	m.jobs[jobID] = entry
 	thread.jobIDs = append(thread.jobIDs, jobID)
+	m.touchThreadLocked(thread.id)
 	// The first Job of a Thread created without a run becomes its initial Job.
 	first := thread.initialJobID == ""
 	if first {

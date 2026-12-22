@@ -788,6 +788,7 @@ type LocalManager struct {
 	nextSequence        uint64
 	registryBytes       uint64
 	notify              chan struct{}
+	threadWatchers      map[*threadWatcher]struct{}
 	closed              bool
 }
 
@@ -1080,6 +1081,7 @@ func (m *LocalManager) claimLegacyLocked() (Snapshot, error) {
 	m.queue[0] = ""
 	m.queue = m.queue[1:]
 	entry.snapshot.Status = StatusRunning
+	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	m.running++
 	return m.claimSnapshotLocked(entry), nil
@@ -1113,6 +1115,7 @@ func (m *LocalManager) claimLocked() (AttemptClaim, error) {
 	m.queue[0] = ""
 	m.queue = m.queue[1:]
 	entry.snapshot.Status = StatusRunning
+	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	m.running++
 	return AttemptClaim{
@@ -1479,6 +1482,7 @@ func (m *LocalManager) RecordProgressForAttempt(attempt AttemptHandle, progress 
 		return err
 	}
 	entry.snapshot.Progress = cloneProgress(&progress)
+	m.touchJobLocked(entry)
 	entry.snapshot.Worker = &WorkerSummary{WorkerID: defaultWorkerLabel(attempt.WorkerID), BootID: defaultWorkerLabel(attempt.BootID)}
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	return nil
@@ -1561,6 +1565,7 @@ func (m *LocalManager) RecordProviderOutcomeForAttempt(attempt AttemptHandle, ou
 	}
 	copy := outcome
 	entry.snapshot.Provider = &copy
+	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	entry.leaseUntil = time.Now().UTC().Add(attemptLeaseDuration)
 	return nil
@@ -1595,6 +1600,7 @@ func (m *LocalManager) RecordVerificationEvidenceForAttempt(attempt AttemptHandl
 	}
 	copy := cloneVerificationEvidence(evidence)
 	entry.snapshot.Verification = &copy
+	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	entry.leaseUntil = time.Now().UTC().Add(attemptLeaseDuration)
 	return nil
@@ -1621,6 +1627,7 @@ func (m *LocalManager) RecordProviderOutcome(id string, outcome ProviderOutcome)
 	}
 	copy := outcome
 	entry.snapshot.Provider = &copy
+	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	return nil
 }
@@ -1660,6 +1667,7 @@ func (m *LocalManager) RecordVerificationEvidence(id string, evidence Verificati
 	}
 	copy := cloneVerificationEvidence(evidence)
 	entry.snapshot.Verification = &copy
+	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	return nil
 }
@@ -1702,6 +1710,7 @@ func (m *LocalManager) Cancel(id string) (Snapshot, error) {
 			return cloneSnapshot(entry.snapshot), nil
 		}
 		entry.snapshot.CancellationRequested = true
+		m.touchJobLocked(entry)
 		entry.snapshot.UpdatedAt = time.Now().UTC()
 		if !m.appendEventLocked(entry, "cancel_requested", "Cancellation requested") {
 			entry.truncated = true

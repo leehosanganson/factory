@@ -128,6 +128,8 @@ type Handler struct {
 	pages notebookPages
 	// live holds the live sessions of the pages people have open.
 	live *livePages
+	// threadEvents holds the open board event streams.
+	threadEvents *threadEvents
 	// results reads agent results for delegations; nil runs through the Worker.
 	results delegationResults
 	// projectAddMu serializes adding a GitHub or link project, so two adds
@@ -199,6 +201,7 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now)}
 	h.pages = workerPages{h: h}
 	h.live = newLivePages(systemLiveClock{})
+	h.threadEvents = newThreadEvents()
 	if store, ok := manager.(restjobs.LivePageStore); ok {
 		h.live.store = store
 	}
@@ -604,6 +607,8 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			return
 		}
 		h.createThread(w, r, caller)
+	case path == threadEventsPath:
+		h.streamThreadEvents(w, r, caller)
 	case strings.HasPrefix(path, "/v1/threads/"):
 		tail := strings.TrimPrefix(path, "/v1/threads/")
 		parts := strings.Split(tail, "/")
