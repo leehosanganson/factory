@@ -34,8 +34,14 @@ type ThreadEntry struct {
 	SteerJobID      string         `json:"steer_job_id,omitempty"`
 	DeliveredJobID  string         `json:"delivered_job_id,omitempty"`
 	Delivery        string         `json:"delivery"`
-	CreatedAt       time.Time      `json:"created_at"`
-	stopAgent       string
+	// LiveState says whether a steer note is waiting for, or has reached, the running agent.
+	LiveState string    `json:"live_state,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	stopAgent string
+	// Stored live state of a steer note. The public LiveState is derived from it.
+	liveState      string
+	liveGeneration int64
+	liveBatch      int64
 }
 
 type Comment struct {
@@ -43,8 +49,10 @@ type Comment struct {
 	SteerJobID                  string
 	Stop                        bool
 	// The controller supplies a validated inherited agent and checks project access.
-	Agent         string
-	CanStart      bool
+	Agent    string
+	CanStart bool
+	// liveAnnounced is set by the store when the running attempt can take live notes.
+	liveAnnounced bool
 	RecordOnly    bool // Approval receipts never instruct the agent.
 	RequireHolder bool // No independent project or operator access.
 	Directory     MentionDirectory
@@ -120,6 +128,9 @@ func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request,
 			}
 			if job.Status == StatusRunning && s.Thread.CompletedAt == nil {
 				entry.Kind, entry.SteerJobID, entry.Delivery = "steer_note", job.ID, "next_run"
+				if c.liveAnnounced {
+					entry.liveState = liveWaiting
+				}
 				return entry, nil, nil
 			}
 		}
@@ -165,7 +176,7 @@ func (m *LocalManager) ThreadComments(ctx context.Context, id string) ([]ThreadE
 	var out []ThreadEntry
 	for _, record := range m.comments {
 		if record.threadID == id {
-			out = append(out, record.entry.clone())
+			out = append(out, m.memoryPublic(record.entry.clone()))
 		}
 	}
 	return out, ctx.Err()
@@ -188,9 +199,11 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 	}
 	for _, record := range m.comments {
 		if record.threadID == c.ThreadID && record.entry.Author == c.Author && record.key == c.Key {
-			return c.replay(record.entry.clone())
+			replayed, err := c.replay(record.entry.clone())
+			return m.memoryPublic(replayed), err
 		}
 	}
+	c.liveAnnounced = c.SteerJobID != "" && m.liveAnnouncedLocked(c.SteerJobID)
 	snapshot := m.threadSnapshotLocked(thread)
 	entry, request, err := c.prepare(snapshot, m.config.MaxTaskBytes)
 	if err != nil {
@@ -232,7 +245,7 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 		entry = m.comments[len(m.comments)-1].entry.clone()
 	}
 	m.notifyCommentLocked(snapshot.Thread, entry)
-	return entry, nil
+	return m.memoryPublic(entry), nil
 }
 
 const commentSelect = `SELECT id,author,body,COALESCE(job_id,''),COALESCE(delivered_job_id,''),CASE WHEN omitted_job_id IS NULL THEN delivery ELSE 'omitted' END,created_at,mentions,skipped_replies,COALESCE(steer_job_id,''),idempotency_key,stop_agent FROM factory_thread_entries WHERE thread_id=$1`

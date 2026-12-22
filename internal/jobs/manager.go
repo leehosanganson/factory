@@ -773,11 +773,13 @@ type job struct {
 	generation      int64
 	ownerToken      string
 	leaseUntil      time.Time
-	sequence        uint64
-	nextEvent       uint64
-	events          []Event
-	truncated       bool
-	accountedBytes  uint64
+	// liveNotesGeneration is the claim generation whose Worker can take live steer notes.
+	liveNotesGeneration int64
+	sequence            uint64
+	nextEvent           uint64
+	events              []Event
+	truncated           bool
+	accountedBytes      uint64
 }
 
 const legacySharedPrincipalID = "legacy-shared"

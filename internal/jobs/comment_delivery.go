@@ -66,6 +66,7 @@ func (note PromptComment) writeTo(out *strings.Builder) {
 }
 
 func (m *LocalManager) claimSnapshotLocked(job *job) Snapshot {
+	m.settleLiveLocked(job.snapshot.ID)
 	snap := cloneSnapshot(job.snapshot)
 	thread := m.threads[job.threadID]
 	if thread == nil {
