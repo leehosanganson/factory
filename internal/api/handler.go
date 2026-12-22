@@ -147,6 +147,7 @@ type Handler struct {
 	now              func() time.Time
 	workerReadyMu    sync.Mutex
 	workerReadyUntil time.Time
+	workerReported   bool
 	// merging holds the Threads with a merge in flight, so one Approve runs at a time per Thread.
 	mergeMu sync.Mutex
 	merging map[string]struct{}
@@ -508,7 +509,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	if !h.executionReady() && r.Method == http.MethodPost && (path == "/v1/jobs" || path == "/v1/threads" || strings.HasSuffix(path, "/jobs") || path == "/v1/schedules" || isScheduleRunPath(path)) {
+	if !h.AcceptsWork() && r.Method == http.MethodPost && (path == "/v1/jobs" || path == "/v1/threads" || strings.HasSuffix(path, "/jobs") || path == "/v1/schedules" || isScheduleRunPath(path)) {
 		writeError(w, http.StatusServiceUnavailable, "execution_not_ready", "Configure and validate Worker credentials before submitting work.")
 		return
 	}

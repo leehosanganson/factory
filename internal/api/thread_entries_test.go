@@ -299,6 +299,33 @@ func TestTimelineStableTies(t *testing.T) {
 	}
 }
 
+// Replies stored before Workers removed the ask marker still carry it. People
+// see the question once, and never the marker.
+func TestStoredReplyHidesAskMarker(t *testing.T) {
+	marker := "FACTORY-ASK-" + strings.Repeat("ab", 16) + ": "
+	job := restjobs.Snapshot{ID: "j", Status: restjobs.StatusSucceeded, Verification: &restjobs.VerificationEvidence{
+		Reply: "Half done.\n" + marker + "Which date?", AwaitingAnswer: &restjobs.AwaitingAnswer{Question: "Which date?"}}}
+	bodies := func() []string {
+		var out []string
+		for _, row := range timeline(restjobs.ThreadSnapshot{Jobs: []restjobs.Snapshot{job}}, nil, nil, true) {
+			if row.Kind == "result" || row.Kind == "question" {
+				out = append(out, row.Kind+" "+row.Body)
+			}
+		}
+		return out
+	}
+	if got := bodies(); !slices.Equal(got, []string{"result Half done.", "question Which date?"}) {
+		t.Fatalf("timeline = %q", got)
+	}
+	if got := projectSubmitterDashboardJob(job, nil); got.Reply != "Half done." || got.AwaitingAnswer.Question != "Which date?" {
+		t.Fatalf("job = %q, %+v", got.Reply, got.AwaitingAnswer)
+	}
+	job.Verification.Reply = marker + "Which date?"
+	if got := bodies(); !slices.Equal(got, []string{"question Which date?"}) {
+		t.Fatalf("question-only timeline = %q", got)
+	}
+}
+
 func TestOnlyTheEntriesRouteAcceptsAQuery(t *testing.T) {
 	for path, want := range map[string]bool{
 		"/v1/threads/thr_1/entries":   true,

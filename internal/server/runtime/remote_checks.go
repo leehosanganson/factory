@@ -200,6 +200,10 @@ func remoteCheckEvidence(checks [][]string) restjobs.VerificationEvidence {
 	return configuredCheckPlan(checks).evidence()
 }
 
+// errCheckNotPassed is a required check that ran and did not pass, as opposed to
+// a check that could not be started.
+var errCheckNotPassed = errors.New("configured Worker check did not pass")
+
 func runRemoteChecks(ctx context.Context, workdir string, checks [][]string) (restjobs.VerificationEvidence, error) {
 	return runRemoteCheckPlan(ctx, workdir, configuredCheckPlan(checks), "")
 }
@@ -264,7 +268,7 @@ func runRemoteCheckPlan(ctx context.Context, workdir string, plan remoteCheckPla
 		if check.Advisory {
 			continue
 		}
-		return evidence, errors.New("configured Worker check did not pass")
+		return evidence, errCheckNotPassed
 	}
 	return evidence, nil
 }

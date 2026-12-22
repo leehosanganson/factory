@@ -163,7 +163,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			writeError(w, http.StatusBadRequest, "invalid_request", message)
 			return
 		}
-		if !h.agentStatuses()[agent].Ready {
+		if status := h.agentStatuses()[agent]; !status.Ready && !(status.Returning && h.AcceptsWork()) {
 			writeError(w, http.StatusConflict, "agent_not_ready", "That agent is not ready. Check it in Settings, or choose another agent.")
 			return
 		}
@@ -177,7 +177,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			writeError(w, http.StatusBadRequest, "invalid_request", "You cannot start an agent in this project.")
 			return
 		}
-		if starts && !h.executionReady() {
+		if starts && !h.AcceptsWork() {
 			writeError(w, http.StatusConflict, "agent_not_ready", "No agent is ready to start this request. Configure and validate Worker credentials first.")
 			return
 		}

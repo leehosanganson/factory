@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -74,6 +75,10 @@ func (c Comment) replay(entry ThreadEntry) (ThreadEntry, error) {
 }
 
 // Decide whether to admit while holding the same lock as membership changes.
+// ErrCannotStart refuses a comment that would start a run while none may start.
+// Nothing is saved, so the person can send it again.
+var ErrCannotStart = fmt.Errorf("no run may start now: %w", ErrInvalidInput)
+
 func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request, error) {
 	id, err := newJobID()
 	if err != nil {
@@ -109,7 +114,7 @@ func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request,
 		}
 	}
 	if !c.CanStart {
-		return ThreadEntry{}, nil, ErrInvalidInput
+		return ThreadEntry{}, nil, ErrCannotStart
 	}
 	_, req, err := normalizeAdmission(c.Key, Request{Repository: ThreadRepository(s), Task: c.Body, Agent: c.Agent}, maxBytes)
 	return entry, &req, err
