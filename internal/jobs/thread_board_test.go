@@ -216,8 +216,8 @@ func runThreadBoardStore(t *testing.T, store ThreadStore) {
 	expect("a new ticket goes on top", append([]string{top}, order...)...)
 }
 
-// Paging follows the shared order: a ticket moved to the top is on the first page, and moving rows while
-// someone pages never hides a row they have not seen.
+// Paging follows the shared order: a ticket moved to the top is on the first page, and making room between
+// rows while someone pages never hides a row. A ticket moved above the cursor is missed until the next read.
 func runThreadBoardPaging(t *testing.T, store ThreadStore) {
 	t.Helper()
 	ids := make([]string, 6)
