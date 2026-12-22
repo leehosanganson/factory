@@ -145,23 +145,23 @@ func TestIdentitySignInKeepsTwoStepAndRefusesRemovedTeammates(t *testing.T) {
 func TestInviteWithIdentityCreatesALinkedAccountWithoutAPassword(t *testing.T) {
 	store, path := newAccountStore(t, nil)
 	_, token := createInvite(t, store, "Dana Lee", 7)
-	if err := store.CheckInviteUsername(token, "bad name"); accountCode(err) != "invalid_username" {
+	if err := store.CheckInviteChoices(token, nil, "bad name"); accountCode(err) != "invalid_username" {
 		t.Fatalf("bad username: %v", err)
 	}
-	if err := store.CheckInviteUsername(token, "owner"); accountCode(err) != "username_taken" {
+	if err := store.CheckInviteChoices(token, nil, "owner"); accountCode(err) != "username_taken" {
 		t.Fatalf("taken username: %v", err)
 	}
-	if err := store.CheckInviteUsername(token, "dana"); err != nil {
+	if err := store.CheckInviteChoices(token, nil, "dana"); err != nil {
 		t.Fatal(err)
 	}
-	account, err := store.AcceptInviteWithIdentity(token, "dana", danaGoogle)
+	account, err := store.AcceptInviteWithIdentity(token, nil, "dana", danaGoogle)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if account.Username != "dana" || account.Principal.ID != "tm-dana" || !store.CredentialCurrent("dana", account.Credential()) || store.MustChange("dana") {
 		t.Fatalf("account = %+v", account)
 	}
-	if _, err := store.AcceptInviteWithIdentity(token, "dana2", Identity{Provider: "github", Subject: "99", Label: "x"}); accountCode(err) != "invite_invalid" {
+	if _, err := store.AcceptInviteWithIdentity(token, nil, "dana2", Identity{Provider: "github", Subject: "99", Label: "x"}); accountCode(err) != "invite_invalid" {
 		t.Fatalf("second accept: %v", err)
 	}
 	reopened := OpenAccountStore(path, "admin", nil)
@@ -197,7 +197,7 @@ func TestInviteWithATakenIdentityKeepsTheInvite(t *testing.T) {
 	store, _ := newAccountStore(t, nil)
 	linkIdentity(t, store, "owner", operatorPassword, danaGoogle)
 	_, token := createInvite(t, store, "Dana Lee", 7)
-	if _, err := store.AcceptInviteWithIdentity(token, "dana", danaGoogle); accountCode(err) != "identity_taken" {
+	if _, err := store.AcceptInviteWithIdentity(token, nil, "dana", danaGoogle); accountCode(err) != "identity_taken" {
 		t.Fatalf("invite with a taken identity: %v", err)
 	}
 	if len(store.PendingInvites()) != 1 || len(store.Teammates()) != 0 {
@@ -219,7 +219,7 @@ func TestConcurrentInviteAcceptsWithOneIdentityLinkOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := store.AcceptInviteWithIdentity(token, "user"+string(rune('a'+i)), danaGoogle); err == nil {
+			if _, err := store.AcceptInviteWithIdentity(token, nil, "user"+string(rune('a'+i)), danaGoogle); err == nil {
 				mu.Lock()
 				created++
 				mu.Unlock()

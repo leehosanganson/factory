@@ -33,6 +33,9 @@ func TestTeammateSessionSaysWhatRunsEachAgentButNoSecrets(t *testing.T) {
 		}
 	}
 	report(`"revision":0,"validation":0,"result":"idle"`)
+	if labels := NewWithSetup(h.api, "admin", nil, nil).agentLabels(); len(labels) != 1 || labels[0] != "Codex" {
+		t.Fatalf("agent names nobody may take: %q", labels)
+	}
 	cookie, csrf := templateProxySession(t, h)
 	for _, body := range []string{
 		`{"action":"save","agent":"codex","provider":"openai","model":"gpt-5.6-sol","revision":0}`,

@@ -76,7 +76,27 @@ test('Refresh shows the same hint on hover and keyboard focus', async ({ page })
   await checkFocusHint(page, refresh, 'Refresh');
   await page.keyboard.press('Escape');
   await expect(hint).toBeHidden();
+  await checkFocusHint(page, refresh, 'Refresh');
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await expect(hint, 'the button moves, so its hint goes').toBeHidden();
   await expect(refresh).toHaveAccessibleName('Refresh');
+});
+
+test('a hint does not open over the form when its button slides under a still mouse', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await board(page);
+  await page.evaluate(() => { location.hash = '#notebooks'; });
+  const create = page.getByRole('button', { name: 'New notebook', exact: true });
+  const box = (await create.boundingBox())!;
+  const link = page.getByRole('link', { name: 'See all requests', exact: true });
+  // "New notebook" goes away when pressed, and the link takes the place of its right end.
+  await page.mouse.click(box.x + box.width - 12, box.y + box.height / 2);
+  await expect(page.getByRole('form', { name: 'New notebook', exact: true })).toBeVisible();
+  await expect.poll(() => link.evaluate((element) => element.matches(':hover'))).toBe(true);
+  await page.waitForTimeout(700);
+  await expect(link.locator('.icon-hint')).toBeHidden();
+  await page.mouse.move(box.x + box.width - 14, box.y + box.height / 2);
+  await expect(link.locator('.icon-hint')).toBeVisible();
 });
 
 test.describe('touch controls', () => {
