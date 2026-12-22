@@ -432,6 +432,10 @@ var initRuntime = runInitInWorker
 // fresh computer needs only Docker. The state directory is mounted at the same
 // path, so the paths the setup writes are the host's paths.
 func runInitInWorker(ctx context.Context, paths statePaths, image string, uid, gid int, out io.Writer, session *session) error {
+	return initWorker(ctx, paths, image, uid, gid, out, session, "--harness", "claude")
+}
+
+func initWorker(ctx context.Context, paths statePaths, image string, uid, gid int, out io.Writer, session *session, flags ...string) error {
 	args := []string{
 		"run", "--rm",
 		"--user", fmt.Sprintf("%d:%d", uid, gid),
@@ -444,14 +448,20 @@ func runInitInWorker(ctx context.Context, paths statePaths, image string, uid, g
 		"compose", "init",
 		"--runtime-dir", paths.runtime,
 		"--env-file", paths.env,
-		"--harness", "claude",
 	}
+	args = append(args, flags...)
 	// Setup output goes to the log only; errors also reach the user.
 	return runDockerStreaming(ctx, initTimeout, session, session, io.MultiWriter(session.terminal(out), session), args...)
 }
 
 // pullImage downloads one image with docker pull, showing its progress.
 func pullImage(ctx context.Context, image string, out io.Writer, session *session) error {
+	// Server preflight must not create a state directory or log yet.
+	if session.log == nil {
+		ctx, cancel := context.WithTimeout(ctx, pullTimeout)
+		defer cancel()
+		return dockerCommand(ctx, session.dockerEnv, "pull", image).Run()
+	}
 	both := io.MultiWriter(session.terminal(out), session)
 	return runDockerStreaming(ctx, pullTimeout, session, both, both, "pull", image)
 }
@@ -461,7 +471,7 @@ func pullImage(ctx context.Context, image string, out io.Writer, session *sessio
 func runDockerStreaming(ctx context.Context, timeout time.Duration, session *session, stdout, stderr io.Writer, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	command := dockerCommand(ctx, nil, args...)
+	command := dockerCommand(ctx, session.dockerEnv, args...)
 	command.WaitDelay = 5 * time.Second
 	command.Stdout = stdout
 	command.Stderr = stderr

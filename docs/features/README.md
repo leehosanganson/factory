@@ -5,6 +5,7 @@ This index links to documentation for behavior in the current Factory CLI and RE
 ## REST service and browser UI
 
 - [REST job server](rest-server.md)
+- [Install a Factory server](server-install.md) - install, share and manage a separate Docker server.
 - [Local Compose task board](compose-local-control-plane.md)
 - [Back up and restore](compose-backup-restore.md) - save the Compose stack in one private file and restore it.
 - [Desktop launcher core](desktop-launcher.md) - `factory start`, `stop` and `status` for the Compose stack, without a terminal.
