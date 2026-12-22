@@ -6,7 +6,7 @@
   ...
 }:
 let
-  inherit (lib) mkOption types;
+  inherit (lib) mkDefault mkOption types;
   cfg = config.services.factory-server;
   localDB = cfg.databaseURLFile == null;
   worker = config.services.factory-worker.instances.local;
@@ -33,7 +33,9 @@ let
     mode = "local_process";
     execution.mode = "local";
     listen_address = "127.0.0.1:997";
-    repositories.local = "/var/lib/factory-controller/local";
+    repositories = cfg.repositories // {
+      local = "/var/lib/factory-controller/local";
+    };
     harness = {
       executable = pi;
       args = [
@@ -76,26 +78,50 @@ let
       model_key_secret_file = "${creds}/model-key-secret";
     };
   };
+  front = "127.0.0.2";
+  proxyRules = ''
+    chain output {
+      type filter hook output priority filter; policy accept;
+      ip saddr ${front} ip daddr 127.0.0.1 tcp dport 997 meta skuid != "factory-ui" drop
+    }
+  '';
+  nativeNft = config.networking.nftables.enable;
+  dependencies = [
+    "factory-secrets.service"
+    (if nativeNft then "nftables.service" else "factory-proxy-filter.service")
+  ]
+  ++ lib.optional localDB "postgresql-setup.service";
+  template = builtins.readFile ../scripts/web-service.public.Caddyfile;
+  replacements = {
+    "admin off" = "admin off\nskip_install_trust";
+    "controller:8080" = ''
+      127.0.0.1:997 {
+            transport http {
+              local_address ${front}
+            }
+          }'';
+    "/srv/factory" = "${../internal/web/assets}";
+    "{$FACTORY_UI_HOSTNAME} {" =
+      "${cfg.hostName} {\n${lib.optionalString cfg.internalTLS "tls internal"}";
+  };
+  markers = lib.attrNames replacements;
   caddyfile = pkgs.writeText "Caddyfile" (
-    builtins.replaceStrings
-      [ "admin off" "controller:8080" "/srv/factory" "{$FACTORY_UI_HOSTNAME} {" ]
-      [
-        "admin off\nskip_install_trust"
-        "127.0.0.1:997"
-        "${../internal/web/assets}"
-        "${cfg.hostName} {\n${lib.optionalString cfg.internalTLS "tls internal"}"
-      ]
-      (builtins.readFile ../scripts/web-service.public.Caddyfile)
+    builtins.replaceStrings markers (lib.attrValues replacements) template
   );
-  dependencies = [ "factory-secrets.service" ] ++ lib.optional localDB "postgresql-setup.service";
+  labels = lib.splitString "." cfg.hostName;
 in
 {
   imports = [ self.nixosModules.factory-worker ];
   options.services.factory-server = {
     enable = lib.mkEnableOption "Factory Controller, dashboard and local Worker";
     hostName = mkOption {
-      type = types.strMatching "[a-zA-Z0-9.-]+";
+      type = types.str;
       description = "DNS name of the HTTPS dashboard.";
+    };
+    repositories = mkOption {
+      type = types.attrsOf (types.strMatching "/.+");
+      default = { };
+      description = "Additional repository names and absolute paths to Worker checkouts.";
     };
     adminPasswordFile = mkOption {
       type = privateFile;
@@ -110,6 +136,49 @@ in
     operatorVerifierFile = fileOption "Existing verifier JSON for local-operator.";
   };
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion =
+          cfg.hostName != "localhost"
+          && builtins.stringLength cfg.hostName <= 253
+          && lib.all (label: builtins.match "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?" label != null) labels
+          && builtins.match "[0-9]+" (lib.last labels) == null;
+        message = "services.factory-server.hostName must be a lowercase DNS name, not localhost or an IP address.";
+      }
+      {
+        assertion = !(cfg.repositories ? local);
+        message = "Factory reserves the repository name local.";
+      }
+    ]
+    ++ map (marker: {
+      assertion = lib.hasInfix marker template;
+      message = "Factory public Caddyfile is missing ${marker}";
+    }) markers;
+
+    # Include the guard in atomic ruleset reloads, even with flushRuleset.
+    networking.nftables = lib.mkIf nativeNft {
+      tables.factory-proxy = {
+        family = "ip";
+        content = proxyRules;
+      };
+      preCheckRuleset = ''sed -i 's/skuid != "factory-ui"/skuid != 0/g' ruleset.conf'';
+    };
+    # With iptables or no firewall, own just this table.
+    systemd.services.factory-proxy-filter = lib.mkIf (!nativeNft) {
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStop = "${pkgs.nftables}/bin/nft delete table ip factory-proxy";
+      };
+      script = ''
+        ${pkgs.nftables}/bin/nft -f - <<'EOF'
+        destroy table ip factory-proxy
+        table ip factory-proxy {
+        ${proxyRules}
+        }
+        EOF
+      '';
+    };
     networking.firewall.allowedTCPPorts = lib.optionals cfg.openFirewall [
       80
       443
@@ -151,16 +220,21 @@ in
         for name in ${
           lib.concatStringsSep " " (lib.attrNames (lib.filterAttrs (_: path: path == null) secrets))
         }; do
-          if [ ! -e "$name" ]; then
+          if [ ! -e .initialized ] && [ ! -e "$name" ]; then
             if [ "$name" = operator-verifier.json ]; then
               hash=$(openssl rand -hex 32 | sha256sum | cut -d' ' -f1)
               printf '{"version":1,"principals":[{"id":"local-operator","token_sha256":"%s"}]}' "$hash" > "$name.new"
             else
               openssl rand -hex 32 | tr -d '\n' > "$name.new"
             fi
+            sync "$name.new"
             mv "$name.new" "$name"
+            sync .
           fi
+          test -s "$name" || { echo "Missing or empty Factory secret: $name; restore it from backup" >&2; exit 1; }
         done
+        touch .initialized
+        sync .initialized .
       '';
     };
     systemd.services.factory-controller = {
@@ -171,7 +245,7 @@ in
       environment = {
         FACTORY_PUBLIC = "1";
         FACTORY_UI_HOSTNAME = cfg.hostName;
-        FACTORY_WEB_FRONT_HOST = "127.0.0.1";
+        FACTORY_WEB_FRONT_HOST = front;
         FACTORY_ADMIN_USERNAME = "admin";
         FACTORY_ADMIN_PASSWORD_FILE = "${creds}/admin-password";
       };
@@ -180,7 +254,18 @@ in
         # A Worker must not be able to impersonate the Controller during restarts.
         AmbientCapabilities = "CAP_NET_BIND_SERVICE";
         CapabilityBoundingSet = "CAP_NET_BIND_SERVICE";
-        ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p /var/lib/factory-controller/setup";
+        ExecStartPre = [
+          (
+            "+"
+            + pkgs.writeShellScript "factory-check-password" ''
+              case $(${pkgs.coreutils}/bin/stat -Lc '%u:%a' -- ${lib.escapeShellArg cfg.adminPasswordFile}) in
+                0:400|0:600) ;;
+                *) echo "Factory admin password file must belong to root with mode 0400 or 0600" >&2; exit 1 ;;
+              esac
+            ''
+          )
+          "${pkgs.coreutils}/bin/mkdir -p /var/lib/factory-controller/setup"
+        ];
         StateDirectory = "factory-controller";
         StateDirectoryMode = "0700";
         UMask = "0077";
@@ -218,18 +303,20 @@ in
         settings = {
           controller_base_url = "http://127.0.0.1:997";
           shared_secret_file = "/run/credentials/factory-worker-local.service/remote-worker-secret";
-          worker_id = "local-worker";
-          require_harness_credentials = true;
-          repositories.local = "${worker.stateDir}/checkouts/local";
-          projects_folder = "${worker.stateDir}/projects";
+          worker_id = mkDefault "local-worker";
+          require_harness_credentials = mkDefault true;
+          repositories = cfg.repositories // {
+            local = "${worker.stateDir}/checkouts/local";
+          };
+          projects_folder = mkDefault "${worker.stateDir}/projects";
           harness_profiles.pi = {
-            adapter = "pi";
-            executable = pi;
-            repositories = [ "local" ];
+            adapter = mkDefault "pi";
+            executable = mkDefault pi;
+            repositories = mkDefault (lib.attrNames worker.settings.repositories);
           };
           limits = {
-            job_timeout = "5m";
-            harness_output_bytes = 1048576;
+            job_timeout = mkDefault "30m";
+            harness_output_bytes = mkDefault 1048576;
           };
         };
       };
