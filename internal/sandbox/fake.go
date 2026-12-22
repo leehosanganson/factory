@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 )
 
 // HarnessFunc stands in for an agent inside a Fake sandbox. It reads the
@@ -43,17 +44,18 @@ func (f *Fake) Start(ctx context.Context, job Job, snapshot io.Reader) (Handle, 
 		_ = os.RemoveAll(dir)
 		return nil, err
 	}
-	runCtx, cancel := context.WithCancel(context.Background())
-	handle := &fakeHandle{dir: dir, cancel: cancel, done: make(chan struct{})}
+	// Stop ends the harness's context and keeps its result; Cancel does not.
+	runCtx, stop := context.WithCancel(context.Background())
+	handle := &fakeHandle{dir: dir, stop: stop, done: make(chan struct{})}
 	go func() {
 		defer close(handle.done)
 		err := f.Harness(runCtx, job, input.Dir, resultDir)
-		if err == nil && runCtx.Err() == nil {
+		if err == nil && !handle.canceled.Load() {
 			var frame bytes.Buffer
 			err = WriteBundle(&frame, Header{Kind: FrameResult, JobID: job.ID, Generation: job.Generation}, resultDir, ResultLimits())
 			handle.result = frame.Bytes()
 		}
-		if runCtx.Err() != nil {
+		if handle.canceled.Load() {
 			err = ErrCanceled
 		}
 		handle.err = err
@@ -62,12 +64,13 @@ func (f *Fake) Start(ctx context.Context, job Job, snapshot io.Reader) (Handle, 
 }
 
 type fakeHandle struct {
-	dir     string
-	cancel  context.CancelFunc
-	done    chan struct{}
-	result  []byte
-	err     error
-	cleanup sync.Mutex
+	dir      string
+	stop     context.CancelFunc
+	canceled atomic.Bool
+	done     chan struct{}
+	result   []byte
+	err      error
+	cleanup  sync.Mutex
 }
 
 func (h *fakeHandle) Wait(ctx context.Context) (io.ReadCloser, error) {
@@ -84,7 +87,12 @@ func (h *fakeHandle) Wait(ctx context.Context) (io.ReadCloser, error) {
 	return io.NopCloser(bytes.NewReader(h.result)), nil
 }
 
-func (h *fakeHandle) Cancel() { h.cancel() }
+func (h *fakeHandle) Stop() { h.stop() }
+
+func (h *fakeHandle) Cancel() {
+	h.canceled.Store(true)
+	h.stop()
+}
 
 func (h *fakeHandle) Cleanup() error {
 	h.Cancel()

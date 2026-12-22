@@ -282,6 +282,8 @@ const (
 	LimitationWebResearchEmpty      = "web research found no pages"
 	// LimitationSandboxUnavailable means a sandboxed Worker's Docker host or model gateway failed the job, not the agent.
 	LimitationSandboxUnavailable = "The sandbox or model gateway on the Worker failed, not the agent."
+	// LimitationStoppedWorkNotKept means a person stopped a sandboxed run and its changes could not be kept for the next run.
+	LimitationStoppedWorkNotKept = "The run was stopped, and its changes could not be kept."
 )
 
 const MaxTaskReplyBytes = 8 << 10
@@ -460,7 +462,7 @@ func namedVerificationCheck(name string) bool {
 
 func knownVerificationLimitation(limitation string) bool {
 	switch limitation {
-	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationAgentNotVerdict, LimitationChecksChosenNone, LimitationNoWebPagesFound, LimitationNotebookChecksSkipped, LimitationWebResearchEmpty, LimitationSandboxUnavailable:
+	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationAgentNotVerdict, LimitationChecksChosenNone, LimitationNoWebPagesFound, LimitationNotebookChecksSkipped, LimitationWebResearchEmpty, LimitationSandboxUnavailable, LimitationStoppedWorkNotKept:
 		return true
 	}
 	return false

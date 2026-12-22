@@ -11,7 +11,7 @@ async function fixture(): Promise<Runtime> {
 }
 
 type Status = 'queued' | 'running' | 'canceled' | 'succeeded';
-type Mock = { status: Status; stopping: boolean; cancelMode: 'accept' | 'already-ended'; cancels: number; followups: { task: string; key: string }[]; polls: number };
+type Mock = { status: Status; stopping: boolean; cancelMode: 'accept' | 'already-ended'; cancels: number; followups: { task: string; key: string }[]; polls: number; limitations?: string[] };
 
 const threadID = 'stop-thread';
 const jobID = 'stop-job';
@@ -25,6 +25,7 @@ function jobPayload(mock: Mock) {
     created_at: baseTime,
     updated_at: baseTime,
     specification: { repository: 'fixture', task: 'Tidy the fixture notes.' },
+    ...(mock.limitations ? { verification: { checks: [], limitations: mock.limitations } } : {}),
   };
 }
 
@@ -131,7 +132,7 @@ test('stop and send new instructions cancels, waits for the end, then sends the 
   await openRequest(page, mock);
   await page.getByRole('button', { name: 'Stop and send new instructions', exact: true }).click();
   await page.getByLabel('New instructions', { exact: true }).fill('Use the staging notes instead.');
-  await expect(page.getByText('The agent stops first. Then your new instructions are sent, and the changes it already made stay.')).toBeVisible();
+  await expect(page.getByText('The agent stops first. Then your new instructions are sent. Factory keeps the changes it already made, or says on this request if it could not.')).toBeVisible();
   const primary = page.locator('.stop-redirect button:not(.secondary)');
   await expect(primary).toHaveText(['Stop and send']);
   await expect(primary).toHaveCSS('background-color', 'rgb(75, 82, 196)');
@@ -167,4 +168,33 @@ test('the stop controls keep 44px touch targets at phone width', async ({ page }
   await stop.click();
   await expect(page.getByText('The request will not start. Nothing is deleted, and you can send new instructions afterwards.')).toBeVisible();
   await shot(page, 'stop-confirm-phone');
+});
+
+test('stopping a running request says what happens to the changes', async ({ page }) => {
+  const mock = newMock('running');
+  await openRequest(page, mock);
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByText('The agent stops. Factory keeps the changes it already made, or says on this request if it could not. You can send new instructions afterwards.')).toBeVisible();
+  await shot(page, 'stop-confirm-running');
+});
+
+test('stopping notebook work says the changes from this run are not kept', async ({ page }) => {
+  await page.route('**/ui/api/v1/folder/notebooks', (route) => route.fulfill({ json: { notebooks: [{ name: 'fixture', title: 'Fixture' }] } }));
+  const mock = newMock('running');
+  await openRequest(page, mock);
+  await page.getByRole('button', { name: 'Stop and send new instructions', exact: true }).click();
+  await expect(page.getByText('The agent stops first. Then your new instructions are sent. Changes it made in this run are not kept.')).toBeVisible();
+  await page.getByRole('button', { name: 'Keep going', exact: true }).click();
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByText('The agent stops. Changes it made in this run are not kept. You can send new instructions afterwards.')).toBeVisible();
+  await expect(page.getByText('Factory keeps the changes')).toHaveCount(0);
+  await shot(page, 'stop-notebook');
+});
+
+test('a stopped request says when its changes could not be kept, and offers nothing to approve', async ({ page }) => {
+  const mock = newMock('canceled', { limitations: ['The run was stopped, and its changes could not be kept.'] });
+  await openRequest(page, mock);
+  await expect(page.getByText('The changes from this run could not be kept when it was stopped. New instructions start from the work as it was before this run.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+  await shot(page, 'stopped-not-kept');
 });

@@ -216,3 +216,20 @@ func TestRunFailsWhenStartLeavesSnapshotUnread(t *testing.T) {
 	}
 	assertEmptyDir(t, fake.Root)
 }
+
+func TestStopDuringTheStartEndsItWithoutLostWork(t *testing.T) {
+	stop := make(chan struct{})
+	close(stop)
+	_, err := sandbox.RunStoppable(context.Background(), stop, time.Minute, slowStart{}, testJob, nil, t.TempDir())
+	if !errors.Is(err, context.Canceled) || errors.Is(err, sandbox.ErrWorkLost) {
+		t.Fatalf("error = %v, want a canceled start and no lost work", err)
+	}
+}
+
+// slowStart is a sandbox whose start ends only with its context.
+type slowStart struct{}
+
+func (slowStart) Start(ctx context.Context, _ sandbox.Job, _ io.Reader) (sandbox.Handle, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}

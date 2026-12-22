@@ -11,10 +11,16 @@
 # adds and deletes a project file, adds a link the sandbox must not return,
 # appends a turn to its own session state, and speaks just enough of the
 # agent's output protocol for Factory's runner. A prompt containing "wait"
-# makes it wait to be stopped instead.
+# makes it wait to be stopped instead, and "edit, then wait" makes it change a
+# file and save its session, as claude does, before it waits.
 set -eu
 name=$(basename "$0")
 prompt=$(cat)
+case "$prompt" in *"edit, then wait"*)
+  printf 'changed\n' > README.md
+  mkdir -p "$CLAUDE_CONFIG_DIR/projects"
+  echo turn >> "$CLAUDE_CONFIG_DIR/projects/session.jsonl" ;;
+esac
 case "$prompt" in *wait*) exec sleep 600 ;; esac
 
 base=

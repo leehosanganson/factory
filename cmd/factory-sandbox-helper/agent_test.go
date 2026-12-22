@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/leehosanganson/factory/internal/harness/gemini"
 	"github.com/leehosanganson/factory/internal/sandbox"
@@ -30,8 +31,8 @@ const (
 // runner: it records its arguments and environment beside the project,
 // changes README.md, adds new.txt, deletes old.txt, keeps some session state,
 // and prints a reply. It also prints the gateway token it was given to
-// standard error. A prompt containing "fail" makes it fail instead; the other
-// prompt cases below make it misbehave in the ways the helper must handle.
+// standard error. A prompt containing "fail" makes it fail instead, and one
+// containing "wait" makes it work until it is stopped; the other prompt cases below make it misbehave in the ways the helper must handle.
 const fakeAgent = `#!/bin/sh
 name=$(basename "$0")
 printf '%s\n' "$@" > "$PWD/../$name.args"
@@ -49,6 +50,12 @@ case "$prompt" in *"leave a process"*)
   while [ ! -s "$PWD/../stray.pid" ]; do sleep 0.1; done ;;
 esac
 printf 'changed\n' > README.md
+case "$prompt" in *"stubborn"*) trap '' TERM ;; esac
+case "$prompt" in *"wait"*)
+  mkdir -p "$CLAUDE_CONFIG_DIR/projects" && echo turn >> "$CLAUDE_CONFIG_DIR/projects/session.jsonl"
+  : > "$PWD/../ready"
+  while :; do sleep 0.1; done ;;
+esac
 printf 'new\n' > new.txt
 rm -f old.txt
 ln -s /etc/passwd passwd-link
@@ -156,6 +163,7 @@ func runAgent(t *testing.T, spec sandbox.JobSpec, project map[string]string, sta
 		t.Fatal(err)
 	}
 	scratch := t.TempDir()
+	stopWhenReady(t, scratch)
 	var stdout bytes.Buffer
 	if err := run([]string{"--job-id=" + jobID, "--generation=2", "--work-dir=" + scratch, "--harness=agent"}, &frame, &stdout); err != nil {
 		t.Fatalf("run: %v", err)
@@ -972,5 +980,75 @@ func TestHelperErrorsCarryNoSecret(t *testing.T) {
 	}
 	if s.redactError(nil) != nil {
 		t.Fatal("nil became an error")
+	}
+}
+
+// stopWhenReady sends the helper the worker's stop, SIGTERM, once an agent or
+// a check that waits for it says it is running.
+func stopWhenReady(t *testing.T, scratch string) {
+	ended := make(chan struct{})
+	t.Cleanup(func() { close(ended) })
+	go func() {
+		for {
+			select {
+			case <-ended:
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+			if _, err := os.Stat(filepath.Join(scratch, "ready")); err == nil {
+				_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+				return
+			}
+		}
+	}()
+}
+
+func TestStoppedAgentHandsBackItsChangesAndState(t *testing.T) {
+	for name, tc := range map[string]struct {
+		prompt string
+		checks []sandbox.CheckSpec
+	}{
+		"while the agent works":          {prompt: "wait for me"},
+		"an agent that ignores the stop": {prompt: "wait and be stubborn"},
+		"while a check runs":             {prompt: "tidy", checks: []sandbox.CheckSpec{{Name: "check-01", Argv: []string{"sh", "-c", ": > ../ready; exec sleep 60"}, TimeoutSeconds: 60}}},
+		"while an advisory check runs":   {prompt: "tidy", checks: []sandbox.CheckSpec{{Name: "check-01", Argv: []string{"sh", "-c", ": > ../ready; exec sleep 60"}, TimeoutSeconds: 60, Advisory: true}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			agentEnv(t)
+			spec := agentJob("claude", "anthropic")
+			spec.Prompt, spec.Checks = tc.prompt, tc.checks
+			started := time.Now()
+			got := runAgent(t, spec, baseProject, nil)
+			// The agent's own limit is 3 seconds; the rest is a slow test host.
+			if elapsed := time.Since(started); elapsed > sandbox.StopGrace {
+				t.Errorf("the stop took %s", elapsed)
+			}
+			if got.result.Status.Outcome != sandbox.OutcomeFailed || got.result.Status.Reason != sandbox.ReasonStopped || got.result.Reply != "" || len(got.result.Checks) != 0 {
+				t.Fatalf("result = %+v, want stopped with no reply or checks", got.result)
+			}
+			if readText(t, filepath.Join(got.bundle.Dir, "patch", "files", "README.md")) != "changed\n" {
+				t.Error("the change did not come back")
+			}
+			if readText(t, filepath.Join(got.bundle.Dir, "state", "claude-config", "projects", "session.jsonl")) != "turn\n" {
+				t.Error("the state did not come back")
+			}
+		})
+	}
+}
+
+// A stopped run is held to the same rule as a finished one: changes that hold
+// a secret do not leave the sandbox.
+func TestStoppedAgentThatLeakedTheKeyHandsBackNoChanges(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("claude", "anthropic")
+	spec.Prompt = "leak the key and wait"
+	got := runAgent(t, spec, baseProject, nil)
+	if got.result.Status.Reason != sandbox.ReasonTokenInChanges {
+		t.Fatalf("result = %+v", got.result)
+	}
+	for _, file := range got.bundle.Files {
+		if file.Kind == sandbox.KindPatch {
+			t.Errorf("%s came back", file.Path)
+		}
 	}
 }

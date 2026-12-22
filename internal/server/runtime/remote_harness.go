@@ -142,6 +142,16 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		// The checks run in the sandbox right after the agent, so they are
 		// planned from the project as it was before the agent ran.
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
+		// Only a ticket's next run continues in this workspace. A notebook's
+		// starts in a new one, so there is nothing to keep the work for.
+		if thread && !notebook {
+			agent.keep = &keepOnStop{parent: parent, confirmLease: func() error {
+				ctx, cancel := context.WithTimeout(parent, sandboxLeaseTimeout)
+				defer cancel()
+				_, err := client.heartbeat(ctx, claim.Attempt)
+				return err
+			}}
+		}
 		reply, sandboxChecks, err = agent.runAttempt(ctx, job.ID, claim.Attempt.Generation, harnessTask, sandboxCheckSpecs(plan), ws.OutputPath)
 	} else {
 		reply, err = runHarnessTask(ctx, runner, harnessTask)
@@ -188,6 +198,10 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	case err != nil:
 		if sandboxFailed {
 			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationSandboxUnavailable)
+		}
+		if sandboxed && agent.keep != nil && stopRequested(ctx) && errors.Is(err, sandbox.ErrWorkLost) {
+			log.Printf("job %s was stopped and its work was not kept: %v", job.ID, err)
+			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationStoppedWorkNotKept)
 		}
 	case sandboxed && commandChecks(plan):
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)

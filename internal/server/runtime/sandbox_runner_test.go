@@ -95,7 +95,7 @@ func newTestSandboxExecutor(t *testing.T, harnessFunc sandbox.HarnessFunc) (*san
 	t.Helper()
 	backend := &fakeSandboxBackend{Fake: &sandbox.Fake{Root: resolvedTempDir(t), Harness: harnessFunc}}
 	grants := &fakeGrants{}
-	return &sandboxExecutor{backend: backend, grants: grants, gatewayURL: "http://factory-model-gateway:8080", maxRequests: 50, maxBytes: 1 << 20, runTimeout: time.Minute}, backend, grants
+	return &sandboxExecutor{backend: backend, grants: grants, gatewayURL: "http://factory-model-gateway:8080", maxRequests: 50, maxBytes: 1 << 20, runTimeout: time.Minute, stopGrace: 5 * time.Second}, backend, grants
 }
 
 // sandboxResult is what a fake sandboxed agent returns.
@@ -370,7 +370,7 @@ func TestSandboxRunRevokesGrantWhenItPanics(t *testing.T) {
 				t.Fatal("no panic")
 			}
 		}()
-		_, _, _ = executor.run(context.Background(), sandboxTestJob, 1, sandbox.JobSpec{Provider: "anthropic"}, "", nil, t.TempDir())
+		_, _, _ = executor.run(context.Background(), sandboxTestJob, 1, sandbox.JobSpec{Provider: "anthropic"}, "", nil, t.TempDir(), nil)
 	}()
 	grants.allRevoked(t)
 	if len(backend.gone) != 1 {
@@ -818,6 +818,7 @@ func (opaqueStopHandle) Wait(ctx context.Context) (io.ReadCloser, error) {
 	<-ctx.Done()
 	return nil, errors.New("docker run exited with status 137")
 }
+func (opaqueStopHandle) Stop()          {}
 func (opaqueStopHandle) Cancel()        {}
 func (opaqueStopHandle) Cleanup() error { return nil }
 
@@ -946,7 +947,7 @@ func TestSandboxHostCheckPlanListsPagesAfterTheChange(t *testing.T) {
 // Older Controllers reject new evidence fields and limitations with a 400.
 func TestSandboxFailureFinishesOnAnOlderController(t *testing.T) {
 	attempt := remoteWorkerAttempt{JobID: sandboxTestJob, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"}
-	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, Status: restjobs.StatusFailed, Evidence: remoteWorkerEvidence{Isolation: "sandbox", Checks: []restjobs.VerificationCheck{}, Limitations: []string{restjobs.LimitationAgentNotVerdict, restjobs.LimitationNoChecksConfigured, restjobs.LimitationSandboxUnavailable}}}
+	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, Status: restjobs.StatusFailed, Evidence: remoteWorkerEvidence{Isolation: "sandbox", Checks: []restjobs.VerificationCheck{}, Limitations: []string{restjobs.LimitationAgentNotVerdict, restjobs.LimitationNoChecksConfigured, restjobs.LimitationSandboxUnavailable, restjobs.LimitationStoppedWorkNotKept}}}
 	for _, older := range []bool{false, true} {
 		var finishes []remoteWorkerFinish
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -956,7 +957,7 @@ func TestSandboxFailureFinishesOnAnOlderController(t *testing.T) {
 			}
 			finishes = append(finishes, sent)
 			w.Header().Set("Content-Type", "application/json")
-			if older && (sent.Evidence.Isolation != "" || slices.Contains(sent.Evidence.Limitations, restjobs.LimitationSandboxUnavailable)) {
+			if older && (sent.Evidence.Isolation != "" || len(sent.Evidence.Limitations) > 2) {
 				w.WriteHeader(http.StatusBadRequest)
 				_, _ = w.Write([]byte(`{"error":{"code":"invalid_request","message":"Request is invalid."}}`))
 				return
@@ -981,7 +982,7 @@ func TestSandboxFailureFinishesOnAnOlderController(t *testing.T) {
 			t.Fatalf("older=%v: limitations = %v, want %v", older, last.Evidence.Limitations, want)
 		}
 	}
-	if len(outcome.Evidence.Limitations) != 3 {
+	if len(outcome.Evidence.Limitations) != 4 {
 		t.Fatalf("the caller's evidence changed: %v", outcome.Evidence.Limitations)
 	}
 }

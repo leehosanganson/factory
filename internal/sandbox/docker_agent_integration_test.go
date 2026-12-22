@@ -307,19 +307,7 @@ func TestDockerIntegrationAgentCancelRemovesContainer(t *testing.T) {
 		_, err := sandbox.Run(ctx, d, job, snapshot.Files, t.TempDir())
 		done <- err
 	}()
-	// Wait until the fake agent is running in the container.
-	for deadline := time.Now().Add(time.Minute); ; time.Sleep(200 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			cancel()
-			t.Fatal("the agent did not start")
-		}
-		out, _ := exec.Command("docker", "ps", "--quiet", "--filter=label=factory.sandbox.job="+job.ID).Output()
-		if id := strings.TrimSpace(string(out)); id != "" {
-			if top, err := exec.Command("docker", "top", id).Output(); err == nil && strings.Contains(string(top), "sleep 600") {
-				break
-			}
-		}
-	}
+	waitForAgent(t, job, cancel)
 	cancel()
 	select {
 	case err := <-done:
@@ -329,5 +317,75 @@ func TestDockerIntegrationAgentCancelRemovesContainer(t *testing.T) {
 		t.Logf("Run error: %v", err)
 	case <-time.After(time.Minute):
 		t.Fatal("Run did not return after cancel")
+	}
+}
+
+// TestDockerIntegrationAgentStopHandsBackItsWork stops a run as a person does,
+// while the agent works, and gets its changes and state.
+func TestDockerIntegrationAgentStopHandsBackItsWork(t *testing.T) {
+	image := agentTestImage(t)
+	job := sandbox.Job{ID: "agent-stop-" + randomHex(t), Generation: 1}
+	gw := startGateway(t, job.ID)
+	job.Gateway = sandbox.GatewayAccess{Network: gw.network, URL: "http://model-gateway:8080", Token: gw.token}
+	d, err := sandbox.NewDocker(sandbox.DockerConfig{Image: image, MemoryBytes: 1 << 30, ScratchBytes: 256 << 20, PIDs: 128, RunTimeout: 2 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { assertNoJobContainers(t, job) })
+	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: "claude", Provider: "anthropic", Model: "test-model", Prompt: "edit, then wait", ReplyLimit: 8 << 10}
+	snapshot, err := sandbox.BuildSnapshot(context.Background(), agentProject(t), spec, t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stop := make(chan struct{})
+	type ending struct {
+		bundle sandbox.Bundle
+		err    error
+	}
+	done := make(chan ending, 1)
+	staging := t.TempDir()
+	go func() {
+		bundle, err := sandbox.RunStoppable(ctx, stop, sandbox.StopGrace, d, job, snapshot.Files, staging)
+		done <- ending{bundle, err}
+	}()
+	waitForAgent(t, job, cancel)
+	stopped := time.Now()
+	close(stop)
+	end := <-done
+	if end.err != nil {
+		t.Fatalf("RunStoppable: %v", end.err)
+	}
+	t.Logf("the stopped run handed back its work in %s", time.Since(stopped))
+	result, err := sandbox.ReadResult(end.bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status.Reason != sandbox.ReasonStopped || result.Reply != "" {
+		t.Fatalf("result = %+v, want stopped", result)
+	}
+	for name, want := range map[string]string{"patch/files/README.md": "changed\n", "state/claude-config/projects/session.jsonl": "turn\n"} {
+		if data, err := os.ReadFile(filepath.Join(end.bundle.Dir, filepath.FromSlash(name))); err != nil || string(data) != want {
+			t.Errorf("%s = %q, %v; want %q", name, data, err, want)
+		}
+	}
+}
+
+// waitForAgent returns once job's fake agent waits to be stopped in its
+// container.
+func waitForAgent(t *testing.T, job sandbox.Job, cancel func()) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatal("the agent did not start")
+		}
+		out, _ := exec.Command("docker", "ps", "--quiet", "--filter=label=factory.sandbox.job="+job.ID).Output()
+		if id := strings.TrimSpace(string(out)); id != "" {
+			if top, err := exec.Command("docker", "top", id).Output(); err == nil && strings.Contains(string(top), "sleep 600") {
+				return
+			}
+		}
 	}
 }
