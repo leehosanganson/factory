@@ -488,6 +488,11 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	}
 	r.URL.Path = path
 	r.URL.RawPath = ""
+	// A long stream ends when its session is signed out, expires, loses its account or must choose a new password.
+	r = r.WithContext(restapi.WithSessionCheck(r.Context(), func() bool {
+		current, ok := h.getSession(r)
+		return ok && !h.mustChangePassword(current)
+	}))
 	if current.principal.Role == "operator" {
 		h.api.ServeAsDashboardOperator(w, r)
 	} else {
@@ -584,7 +589,7 @@ func dashboardProxyAllowed(path, method string) bool {
 		return restapi.DiscussionRoute(parts, method) || (len(parts) == 1 && parts[0] != "" && method == http.MethodGet) ||
 			(len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete" || parts[1] == "merge") && method == http.MethodPost) ||
 			(len(parts) == 2 && parts[0] != "" && parts[1] == "goal" && method == http.MethodPut) ||
-			(len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent") && method == http.MethodPut)
+			restapi.ThreadSettingRoute(parts, method)
 	}
 	if path == "/ui/api/v1/jobs" {
 		return method == http.MethodGet || method == http.MethodPost
@@ -655,7 +660,7 @@ func submitterProxyAllowed(path, method string) bool {
 		return restapi.DiscussionRoute(parts, method) || len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
 			len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "merge") && method == http.MethodPost ||
 			len(parts) == 2 && parts[0] != "" && parts[1] == "goal" && method == http.MethodPut ||
-			len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent") && method == http.MethodPut
+			restapi.ThreadSettingRoute(parts, method)
 	}
 	if strings.HasPrefix(path, "/ui/api/v1/jobs/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/jobs/"), "/")
