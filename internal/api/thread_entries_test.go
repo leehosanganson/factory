@@ -307,7 +307,7 @@ func TestStoredReplyHidesAskMarker(t *testing.T) {
 		Reply: "Half done.\n" + marker + "Which date?", AwaitingAnswer: &restjobs.AwaitingAnswer{Question: "Which date?"}}}
 	bodies := func() []string {
 		var out []string
-		for _, row := range timeline(restjobs.ThreadSnapshot{Jobs: []restjobs.Snapshot{job}}, nil, nil, true) {
+		for _, row := range timeline(restjobs.ThreadSnapshot{Thread: restjobs.Thread{Submitter: "alice"}, Jobs: []restjobs.Snapshot{job}}, nil, nil, "alice") {
 			if row.Kind == "result" || row.Kind == "question" {
 				out = append(out, row.Kind+" "+row.Body)
 			}
