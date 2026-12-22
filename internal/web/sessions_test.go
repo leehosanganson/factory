@@ -304,7 +304,16 @@ func testEndedSessionsStayEnded(t *testing.T, database sessionDatabase) {
 	c.start()
 	wantSignedIn(t, c, kit, false, "after being disabled during downtime")
 
+	// Emptying the table is how an operator ends every sign-in at once.
+	rest := mustSignIn(t, c, "owner", teammateOperatorPassword)
+	if _, err := database.db.Exec(`DELETE FROM factory_dashboard_sessions`); err != nil {
+		t.Fatal(err)
+	}
+	wantSignedIn(t, c, owner, false, "after the table was emptied")
+	wantSignedIn(t, c, rest, false, "after the table was emptied")
+
 	// Expiry counts from the sign-in, not from the restart.
+	owner = mustSignIn(t, c, "owner", teammateOperatorPassword)
 	c.now = func() time.Time { return time.Now().Add(sessionTTL + time.Minute) }
 	wantSignedIn(t, c, owner, false, "after eight hours")
 	c.now = time.Now
@@ -381,6 +390,11 @@ func testChangedCredentialsEndSessions(t *testing.T, database sessionDatabase) {
 // tokenHandler accepts the API token of each principal; admin is the operator.
 func tokenHandler(t *testing.T, tokens map[string]string) *Handler {
 	t.Helper()
+	return tokenHandlerFor(t, tokens, "admin")
+}
+
+func tokenHandlerFor(t *testing.T, tokens map[string]string, operator string) *Handler {
+	t.Helper()
 	var records []any
 	var principals []restserver.PrincipalConfig
 	path := filepath.Join(t.TempDir(), "principals.json")
@@ -388,7 +402,7 @@ func tokenHandler(t *testing.T, tokens map[string]string) *Handler {
 		digest := sha256.Sum256([]byte(token))
 		records = append(records, map[string]string{"id": id, "token_sha256": hex.EncodeToString(digest[:])})
 		role := "submitter"
-		if id == "admin" {
+		if id == operator {
 			role = "operator"
 		}
 		principals = append(principals, restserver.PrincipalConfig{ID: id, Role: role, TokenFile: path, Enabled: true})
@@ -406,11 +420,11 @@ func tokenHandler(t *testing.T, tokens map[string]string) *Handler {
 		t.Fatal(err)
 	}
 	t.Cleanup(manager.Close)
-	api, err := restapi.New(manager, resolver.APIKey(), restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, DashboardOperatorID: "admin"})
+	api, err := restapi.New(manager, resolver.APIKey(), restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, DashboardOperatorID: operator})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(api, "admin")
+	return New(api, operator)
 }
 
 func TestSQLiteUnavailableSessionStoreFailsClosed(t *testing.T) {
@@ -469,6 +483,19 @@ func testUnstoredSessionState(t *testing.T, database sessionDatabase) {
 	wantSignedIn(t, local, webSession{cookie: cookie}, false, "a session without sign-in after a restart, from another address")
 
 	c, _ := accountController(t, database)
+	// The server never stores such a session, so one in the database is a forgery.
+	const planted = "planted-session-token"
+	if err := c.store.CreateDashboardSession(context.Background(), restjobs.DashboardSession{TokenHash: sessionHash(planted), Kind: string(signInOff), PrincipalID: "admin", Role: "operator", ExpiresAt: time.Now().Add(time.Hour)}, time.Now(), maxLiveSessions); err != nil {
+		t.Fatal(err)
+	}
+	forged := webSession{cookie: &http.Cookie{Name: cookieName, Value: planted}, csrf: sessionCSRF(planted)}
+	if w := forged.send(t, c, http.MethodGet, "/ui/api/v1/threads?limit=50", ""); w.Code != http.StatusUnauthorized {
+		t.Fatalf("a stored session without sign-in: %d, want 401", w.Code)
+	}
+	if rows, _ := database.dump(t); rows != 0 {
+		t.Fatal("the refused session was left in the database")
+	}
+
 	owner := mustSignIn(t, c, "owner", teammateOperatorPassword)
 	start := owner.send(t, c, http.MethodPost, twoStepStartPath, `{}`)
 	var started struct{ Secret string }

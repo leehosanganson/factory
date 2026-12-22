@@ -459,10 +459,11 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	r.URL.Path = path
 	r.URL.RawPath = ""
 	// A long stream ends when its session is signed out, expires, loses its account or must choose a new password.
-	r = r.WithContext(restapi.WithSessionCheck(r.Context(), func() bool {
-		current, err := h.getSession(r)
-		return err == nil && !h.mustChangePassword(current)
-	}))
+	token := "" // Without a cookie the check finds no session and ends the stream.
+	if cookie, err := r.Cookie(cookieName); err == nil {
+		token = cookie.Value
+	}
+	r = r.WithContext(restapi.WithSessionCheck(r.Context(), h.streamCheck(r.Context(), token, current)))
 	if current.principal.Role == "operator" {
 		h.api.ServeAsDashboardOperator(w, r)
 	} else {

@@ -19,6 +19,8 @@ const (
 	cookieName      = "factory_operator_session"
 	sessionTTL      = 8 * time.Hour
 	maxLiveSessions = 1000
+	// streamSessionRead is how often an open stream reads its session from the store.
+	streamSessionRead = 2 * time.Second
 )
 
 // signInKind says what a person signed in with, and so what ends the session when it changes.
@@ -48,8 +50,10 @@ func accountSignIn(account restserver.Account) completedSignIn {
 // session is a completedSignIn that a request's cookie proved.
 type session struct {
 	completedSignIn
-	hash string
-	csrf string
+	// local means this process holds the session, not the durable store.
+	local bool
+	hash  string
+	csrf  string
 }
 
 var (
@@ -132,7 +136,8 @@ func (h *Handler) getSession(r *http.Request) (session, error) {
 func (h *Handler) sessionFor(ctx context.Context, token string) (session, error) {
 	hash, now := sessionHash(token), h.now()
 	stored, err := h.localSessions.DashboardSession(ctx, hash, now)
-	if errors.Is(err, restjobs.ErrNotFound) {
+	local := err == nil
+	if !local {
 		stored, err = h.sessions.DashboardSession(ctx, hash, now)
 	}
 	if errors.Is(err, restjobs.ErrNotFound) {
@@ -143,10 +148,11 @@ func (h *Handler) sessionFor(ctx context.Context, token string) (session, error)
 	}
 	current := session{
 		completedSignIn: completedSignIn{kind: signInKind(stored.Kind), principal: restserver.Principal{ID: stored.PrincipalID, Role: stored.Role}, username: stored.Username, credential: stored.Credential},
+		local:           local,
 		hash:            hash,
 		csrf:            sessionCSRF(token),
 	}
-	if !h.stillSignedIn(token, current.completedSignIn) {
+	if !h.stillSignedIn(token, current) {
 		// Unless it already moved to a newer credential, the session is over.
 		h.endSession(ctx, hash, current.credential)
 		return session{}, errNoSession
@@ -156,10 +162,11 @@ func (h *Handler) sessionFor(ctx context.Context, token string) (session, error)
 
 // stillSignedIn checks the account, password file or token behind a session on every request, so a
 // reset, a removal or a changed file ends it, also when that happened while the Controller was down.
-func (h *Handler) stillSignedIn(token string, signedIn completedSignIn) bool {
+func (h *Handler) stillSignedIn(token string, signedIn session) bool {
 	switch signedIn.kind {
 	case signInOff:
-		return true
+		// Never stored, so one from the database was not issued here.
+		return signedIn.local
 	case signInAccount:
 		return h.accounts != nil && h.accounts.CredentialCurrent(signedIn.username, signedIn.credential)
 	case signInPassword:
@@ -169,6 +176,23 @@ func (h *Handler) stillSignedIn(token string, signedIn completedSignIn) bool {
 		return ok && hmac.Equal([]byte(tokenCredential(token, fingerprint)), []byte(signedIn.credential))
 	}
 	return false
+}
+
+// streamCheck tells a long stream whether the session that opened it, current, may still use Factory.
+// The stream asks about once a second. A change to the account or token is seen at once; the store is
+// read only every streamSessionRead, which is how soon a sign-out ends the stream.
+func (h *Handler) streamCheck(ctx context.Context, token string, current session) func() bool {
+	read := h.now()
+	return func() bool {
+		if h.now().Sub(read) >= streamSessionRead || !h.stillSignedIn(token, current) {
+			stored, err := h.sessionFor(ctx, token)
+			if err != nil {
+				return false
+			}
+			current, read = stored, h.now()
+		}
+		return !h.mustChangePassword(current)
+	}
 }
 
 // endSession ends one session. A non-empty credential ends it only while it still has that credential.
