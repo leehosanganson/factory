@@ -84,7 +84,7 @@
   .digest-panel .page-title h1 { grid-area: 1 / 2; }
   .digest-panel .page-count { grid-column: 1 / -1; }
 }
-.digest-counts > span { font-variant-numeric: tabular-nums; gap: var(--space-1); background: var(--sunk); color: var(--muted); padding: var(--space-1) var(--space-2); border-radius: 999px; font-weight: 500; font-size: .875rem; }
+.digest-counts > span { font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--sunk); color: var(--muted); padding: var(--space-1) var(--space-2); border-radius: 999px; font-weight: 500; font-size: .875rem; }
 .digest-counts [data-lane=finished] { background: var(--ok-tint); color: var(--ok); }
 .digest-counts [data-lane=needs_attention] { background: var(--warn-tint); color: var(--warn); }
 .digest-counts [data-lane=review], .digest-counts [data-lane=in_progress] { background: var(--accent-tint); color: var(--accent); }

@@ -36,7 +36,9 @@ function checkMark(thread: Thread, key: StatusKey) {
   if (thread.check === 'not_checked') return { icon: 'clock', tone: 'unchecked', words: 'Not checked' } as const;
   return null;
 }
-const canAskCheck = (thread: Thread) => requestStatus(thread).key === 'review' && thread.mine !== false && !!thread.check && thread.check !== passedCheck;
+// A change saved in the projects folder is not checked again: a run that only tests it saves no new change, so the request
+// would lose the one that Approve applies.
+const canAskCheck = (thread: Thread) => thread.delivery !== 'folder' && requestStatus(thread).key === 'review' && thread.mine !== false && !!thread.check && thread.check !== passedCheck;
 
 export type CardAction = 'answer' | 'followup' | 'stop' | 'due';
 export type SelectCard = (id: string, action?: CardAction) => void;

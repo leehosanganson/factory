@@ -18,6 +18,11 @@ export function routeFromHash(hash: string): Route {
   return 'workbench';
 }
 
+// pageOf names the page an address shows. A request's sheet opens over the board, so the two are one page.
+export function pageOf(hash: string) {
+  return routeFromHash(hash) === 'workbench' && !/^#request\/[^/]+\/page$/.test(hash) ? 'workbench' : hash;
+}
+
 // scrollTargets names the element each setup link scrolls to, in order of preference. GitHub settings without GitHub
 // support have no connection card, so their heading is the fallback.
 export const scrollTargets: Record<string, string[]> = { '#setup': ['setup-checklist'], '#ai-model': ['harness-title'], '#add-project': ['add-project'], '#github': ['github-connection', 'github-title'], '#teammates': ['teammates-title'] };

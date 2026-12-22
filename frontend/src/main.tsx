@@ -7,7 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { RequestPeek } from './request-peek';
 import { ConfirmHost } from './layer';
 import { Announcer, useAnnounce, announce } from './announcer';
-import { leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
+import { leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { ListError, LoadingRows, Page, PageNotices } from './page';
 import { threadLabel, type CardAction, type Thread } from './thread-card';
@@ -61,7 +61,7 @@ import { date, shortDate } from './dates';
 import { limitationWords } from './limitation-words';
 import { type History, RecoveryCount, WorkerSessions, JobDetail } from './operations';
 import { RecentRequests, shorten } from './recent-requests';
-import { type Route, decodeRequestID, routeFromHash, scrollTargets } from './route';
+import { type Route, decodeRequestID, pageOf, routeFromHash, scrollTargets } from './route';
 import { type Schedule, ScheduleCard } from './schedule-card';
 import { chooseTheme, ThemeSwitch } from './theme';
 import { type ThreadPage, type ThreadPagination, type ThreadRead, type ThreadReadMode, newestThreadRead, mergeThreadReads, type SavedFields, patchThread, withSaved } from './thread-reads';
@@ -132,13 +132,13 @@ function App() {
       const next = routeFromHash(window.location.hash);
       setRoute(next);
       setHash(window.location.hash);
-      // A banner about one request does not follow the person to another screen.
-      if (next !== 'workbench') leaveToast();
       if (next === 'workbench') void refreshReadiness();
     };
     window.addEventListener('hashchange', changed);
     return () => window.removeEventListener('hashchange', changed);
   }, [refreshReadiness]);
+  // A finished action's message does not follow the person to another page.
+  useEffect(() => leavePage(pageOf(hash)), [hash]);
   // A link to one setup control opens its page lower down, so the page scrolls to that control once it is drawn.
   useEffect(() => {
     const target = (scrollTargets[window.location.hash] ?? []).map((id) => document.getElementById(id)).find(Boolean);
@@ -620,7 +620,7 @@ function App() {
       }
     }
     // One message says how the send went, including a goal that could not be attached.
-    if (attached) { if (!sentShown) notify(`Sent: ${shorten(request.task)}`); }
+    if (attached) { if (!sentShown) notify(`Sent: ${shorten(request.task)}`, 'note', 'workbench'); }
     else notify('Your request was sent, but it could not be added to the goal. Try again from the request page.', 'error');
     selectThread(result.thread.id);
     void refreshThreads('quiet');

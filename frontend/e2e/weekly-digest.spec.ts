@@ -92,6 +92,9 @@ test.describe('weekly digest', () => {
     // Nothing (such as a kicker line) sits above the title: the header opens with the title.
     expect(await page.locator('[data-page="digest"] .page-head').evaluate((head) => head.firstElementChild?.firstElementChild?.tagName)).toBe('H1');
     await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '1 need you', '1 in progress', '1 waiting to start']);
+    // The words are on the screen, not only in a tooltip or for a screen reader, and no icon repeats them.
+    for (const words of ['1 finished', '1 need you', '1 in progress', '1 waiting to start']) await expect(page.locator('.digest-counts').getByText(words, { exact: true })).toHaveJSProperty('childElementCount', 0);
+    await expect(page.locator('.digest-counts svg')).toHaveCount(0);
     const finished = page.locator('#digest-finished').locator('..');
     await expect(finished.getByText('Ship the login page')).toBeVisible();
     await expect(finished).toContainText('Project widget');

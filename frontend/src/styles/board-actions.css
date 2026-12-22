@@ -135,6 +135,8 @@ textarea::-webkit-resizer { background: transparent; }
 .workbench .decision-actions [data-open-followup] { background: var(--hover); color: var(--ink); border-color: transparent; }
 .workbench .decision-actions [data-open-followup]:hover { background: var(--accent-tint); color: var(--accent); }
 .ticket-face, .team-avatar { aspect-ratio: 1; align-self: center; flex: none; }
+/* Two wide letters, such as MW, keep clear of the edge of the 24px faces too. */
+.workbench .live-face { font-size: 10px; }
 .assignee-picker.is-compact .assignee-trigger { border-radius: 50%; background: transparent; }
 .assignee-picker.is-compact .assignee-trigger:hover { background: var(--hover); }
 @media (width < 941px) {
@@ -176,7 +178,3 @@ textarea::-webkit-resizer { background: transparent; }
 .request-details[open] { padding-bottom: var(--space-3); }
 .thread-result > .ticket-discussion { margin-top: var(--space-3); }
 .workbench .thread-result > .current-attempt:has(> .decision-block:only-child > .decision-actions:empty:only-child) { display: none; }
-@media (max-width: 640px) {
-  .request-context .assignee-field-label { display: none; }
-  .request-context .assignee-field { margin-left: auto; }
-}
