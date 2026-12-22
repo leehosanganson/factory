@@ -314,6 +314,9 @@ func rewrite(t *testing.T, path, pattern, replacement string) {
 func guideSecrets(t *testing.T, dir string) string {
 	t.Helper()
 	if _, err := exec.LookPath("openssl"); err != nil {
+		if os.Getenv("FACTORY_REQUIRE_KUBECTL") == "1" {
+			t.Fatal("openssl is not installed")
+		}
 		t.Skip("openssl is not installed")
 	}
 	for _, block := range guideBlocks(t, "sh") {

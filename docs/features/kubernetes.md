@@ -6,7 +6,7 @@ Run Factory on your own Kubernetes cluster, such as k3s on a home server. You co
 
 ## What you need
 
-- A cluster you control, and `kubectl` 1.27 or later on your computer.
+- A cluster you control, and `kubectl` 1.27 or later and `openssl` on your computer.
 - An Ingress controller. k3s comes with Traefik.
 - A host name that points at the cluster, and a certificate for it. Factory needs `https`.
 - A default storage class. `kubectl get storageclass` shows it.
@@ -113,39 +113,47 @@ Then create a ticket for the `local` repository, for example "Add a Hello sectio
 Do this when no agent is working. Factory is not available until the last command. In your overlay folder:
 
 ```sh
-umask 077
-pack='cd /data && find . -mindepth 1 -maxdepth 1 -not -name lost+found -print0 | tar --null -T - -cf -'
-kubectl -n factory scale deploy/controller deploy/worker --replicas=0
-kubectl -n factory wait --for=delete pod -l 'app.kubernetes.io/name in (controller, worker)' --timeout=5m
-kubectl -n factory exec postgres-0 -- pg_dump -U factory -Fc factory > database.dump
-kubectl -n factory apply -f ../../backup-pods.yaml
-kubectl -n factory wait --for=condition=Ready pod/backup-controller pod/backup-worker --timeout=5m
-kubectl -n factory exec backup-controller -- sh -c "$pack" > controller.tar
-kubectl -n factory exec backup-worker -- sh -c "$pack" > worker.tar
-kubectl -n factory delete -f ../../backup-pods.yaml
-kubectl -n factory scale deploy/controller deploy/worker --replicas=1
+(
+  set -eu
+  umask 077
+  pack='cd /data && find . -mindepth 1 -maxdepth 1 -not -name lost+found -print0 | tar --null -T - -czf -'
+  kubectl -n factory scale deploy/controller deploy/worker --replicas=0
+  kubectl -n factory wait --for=delete pod -l 'app.kubernetes.io/name in (controller, worker)' --timeout=5m
+  kubectl -n factory exec postgres-0 -- bash -c 'set -o pipefail; pg_dump -U factory -Fc -Z0 factory | gzip' > database.dump.gz
+  kubectl -n factory apply -f ../../backup-pods.yaml
+  kubectl -n factory wait --for=condition=Ready pod/backup-controller pod/backup-worker --timeout=5m
+  kubectl -n factory exec backup-controller -- sh -c "$pack" > controller.tar.gz
+  kubectl -n factory exec backup-worker -- sh -c "$pack" > worker.tar.gz
+  gzip -t database.dump.gz controller.tar.gz worker.tar.gz
+  kubectl -n factory delete -f ../../backup-pods.yaml
+  kubectl -n factory scale deploy/controller deploy/worker --replicas=1
+)
 ```
 
-Check that no command failed, then copy the whole overlay folder somewhere safe. The three files and `secrets/` belong together. They hold passwords, agent logins and everything your team wrote, and they are not encrypted.
+If a command fails, the rest does not run: fix the cause, run the last two commands to start Factory again, and take a new backup. When all is well, copy the whole overlay folder somewhere safe. The three files and `secrets/` belong together. They hold passwords, agent logins and everything your team wrote, and they are not encrypted.
 
 ## Restore
 
-Restoring replaces everything in Factory. Use the same Factory version as the backup, or a newer one. On a new cluster, put your overlay folder back, with its `secrets/`, and follow [Install](#install) from the certificate on. Then, in that folder:
+Restoring replaces everything in Factory. It first checks that the three files are whole, and stops at the first error. If it stops, fix the cause and run it all again. Use the same Factory version as the backup, or a newer one. On a new cluster, put your overlay folder back, with its `secrets/`, and follow [Install](#install) from the certificate on. Then, in that folder:
 
 ```sh
-kubectl -n factory scale deploy/controller deploy/worker --replicas=0
-kubectl -n factory wait --for=delete pod -l 'app.kubernetes.io/name in (controller, worker)' --timeout=5m
-kubectl -n factory exec postgres-0 -- dropdb -U factory --force factory
-kubectl -n factory exec postgres-0 -- createdb -U factory factory
-kubectl -n factory exec -i postgres-0 -- pg_restore -U factory -d factory --exit-on-error < database.dump
-kubectl -n factory apply -f ../../backup-pods.yaml
-kubectl -n factory wait --for=condition=Ready pod/backup-controller pod/backup-worker --timeout=5m
-for part in controller worker; do
-  kubectl -n factory exec "backup-$part" -- find /data -mindepth 1 -not -name lost+found -delete
-  kubectl -n factory exec -i "backup-$part" -- tar -C /data -xpf - < "$part.tar"
-done
-kubectl -n factory delete -f ../../backup-pods.yaml
-kubectl -n factory scale deploy/controller deploy/worker --replicas=1
+(
+  set -eu
+  gzip -t database.dump.gz controller.tar.gz worker.tar.gz
+  kubectl -n factory scale deploy/controller deploy/worker --replicas=0
+  kubectl -n factory wait --for=delete pod -l 'app.kubernetes.io/name in (controller, worker)' --timeout=5m
+  kubectl -n factory exec postgres-0 -- dropdb -U factory --if-exists --force factory
+  kubectl -n factory exec postgres-0 -- createdb -U factory factory
+  gzip -dc database.dump.gz | kubectl -n factory exec -i postgres-0 -- pg_restore -U factory -d factory --exit-on-error
+  kubectl -n factory apply -f ../../backup-pods.yaml
+  kubectl -n factory wait --for=condition=Ready pod/backup-controller pod/backup-worker --timeout=5m
+  for part in controller worker; do
+    kubectl -n factory exec "backup-$part" -- find /data -mindepth 1 -not -name lost+found -delete
+    kubectl -n factory exec -i "backup-$part" -- tar -C /data -xzpf - < "$part.tar.gz"
+  done
+  kubectl -n factory delete -f ../../backup-pods.yaml
+  kubectl -n factory scale deploy/controller deploy/worker --replicas=1
+)
 ```
 
 ## Upgrade
@@ -158,7 +166,7 @@ To go back, set the old version, apply, and [restore](#restore) the backup you m
 
 ## Remove
 
-This deletes Factory **and all its data**, including the volumes:
+This deletes Factory **and all its data**, including the volumes, unless your storage class is set to keep them:
 
 ```sh
 kubectl delete namespace factory
@@ -195,5 +203,6 @@ If your Ingress controller uses the node's own network, the UI may refuse it. Ad
 - One of each Pod. Do not raise `replicas`. Factory is away for a short time during upgrades and when a node fails.
 - Traffic between the Pods is not encrypted: from the Ingress to the UI, and between the UI, the Controller, the Worker and PostgreSQL. Use a cluster whose network you trust, or a network plugin that encrypts it.
 - Agents can use the internet freely, so they can also open Factory's public address, as any stranger can. They still need an account to sign in.
+- The Worker reaches the internet over IPv4 only. It looks up names through the cluster's own DNS in `kube-system`; if yours runs elsewhere, change that rule in `base/network-policies.yaml`.
 - Kubernetes Secrets are readable by anyone who can read Secrets in this namespace.
 - `factory server backup` and `make backup` do not work with this setup.

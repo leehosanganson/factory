@@ -82,7 +82,18 @@ spec:
               app.kubernetes.io/name: controller
       ports:
         - port: 8080
-    - ports:
+    # Only the cluster's own DNS, or its cache on the node. An open rule would
+    # reach port 53 on the home network.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - ipBlock:
+            cidr: 169.254.20.10/32
+      ports:
         - port: 53
           protocol: UDP
         - port: 53
