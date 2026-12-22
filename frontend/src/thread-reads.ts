@@ -1,3 +1,4 @@
+import { requestStatus } from './status';
 import type { Thread } from './thread-card';
 
 export type ThreadPage = { threads?: Thread[]; has_more?: boolean; next_cursor?: string; next_sequence?: number; snapshot_sequence?: number };
@@ -7,9 +8,8 @@ export type ThreadReadMode = 'reset' | 'older' | 'quiet';
 
 export function newestThreadRead(previous: ThreadRead | undefined, incoming: ThreadRead) {
   if (!previous) return incoming;
-  if (Boolean(incoming.thread.completed_at) !== Boolean(previous.thread.completed_at)) {
-    return incoming.thread.completed_at ? incoming : previous;
-  }
+  const done = requestStatus(incoming.thread).key === 'done';
+  if (done !== (requestStatus(previous.thread).key === 'done')) return done ? incoming : previous;
   const a = incoming.thread.updated_at;
   const b = previous.thread.updated_at;
   // Date.parse drops the sub-millisecond part of the server's timestamps.
@@ -26,10 +26,17 @@ export function mergeThreadReads(previous: ThreadRead[], incoming: ThreadRead[],
   return [...page.values(), ...previous.filter((row) => !page.has(row.thread.id))];
 }
 
+// A partial write may come from an older server. Keep state across metadata-only
+// edits, but never carry the old state over a changed input to requestStatus.
+export function patchThread(thread: Thread, fields: Partial<Thread>): Thread {
+  const changed = ['status', 'outcome', 'completed_at', 'queued', 'stopping'].some(key => key in fields);
+  return { ...thread, state: changed ? undefined : thread.state, ...fields };
+}
+
 // A saved priority, label list or place holds over every read that started before it was saved, so a slow refresh never
 // puts the old value back for a moment.
 export type SavedFields = Map<string, { fields: Partial<Thread>; order: number }>;
 export function withSaved(saved: SavedFields, thread: Thread, order: number) {
   const row = saved.get(thread.id);
-  return row && order < row.order ? { ...thread, ...row.fields } : thread;
+  return row && order < row.order ? patchThread(thread, row.fields) : thread;
 }

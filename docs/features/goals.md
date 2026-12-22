@@ -1,6 +1,6 @@
 # Goals
 
-A goal is a named group of related requests in one project. It shows how many of its requests are to do, done, in progress, or need attention, and lists the pull requests those requests produced. Goals are part of the REST service and the browser dashboard. The REST contract is in the [API specification](../openapi/rest-api-v1.json), at version 1.24.0.
+A goal is a named group of related requests in one project. It shows how many of its requests are to do, done, in progress, awaiting review, stopped, or in need of attention, and lists the pull requests those requests produced. Goals are part of the REST service and the browser dashboard. The REST contract is in the [API specification](../openapi/rest-api-v1.json), at version 1.24.0.
 
 ## Who can do what
 
@@ -11,7 +11,7 @@ A goal is a named group of related requests in one project. It shows how many of
 
 ## Progress and pull requests
 
-Progress is computed from the goal's requests each time it is read; no counters are stored. The totals are the number of requests, the number to do (`todo`), the number done, the number in progress, and the number that need attention. A ticket nobody has started yet (a request with no run) counts only as to do, never as in progress or done, and its row has status `todo` for every viewer. A request waiting for an answer from its owner counts as in progress, so every viewer sees the same counts.
+The server counts each request once using its [ticket state](rest-server-operations.md#ticket-state). Only explicit completion or approval counts as `done`. Work ready for review and stopped work have their own counts (`review` and `stopped`). The `needs_attention` count includes failed runs and requests that need attention. Working and queued requests count as `in_progress`. A request waiting for a private answer also counts as in progress for everyone, so the counts cannot reveal a hidden question. An open ticket with no run counts as `todo` and uses the ticket text for its title.
 
 Pull requests are listed for requests that finished successfully. Teammates see each request's title; otherwise the title is blank. The goal page shows the same progress and pull requests to every viewer who can read the goal.
 

@@ -2,6 +2,7 @@ import { useChangeRequest } from './change-request';
 import { Icon, IconButton, IconLink } from './icons';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import { requestStatus, statuses, type RequestFields } from './status';
 import { threadLabel } from './thread-card';
 import { notebookPageHref, notebookResultHref } from './notebook-links';
 import { announce, useAnnounce } from './announcer';
@@ -13,7 +14,7 @@ import { phoneLayout } from './app-shell';
 // DigestItem is one request in the server's weekly digest. Title, project, pull_request, notebook and review_job_id appear only for the signed-in owner.
 // A hand-off to a notebook has notebook set instead of project, and review_job_id when its changes wait for the operator's review.
 // Owner fields are the request's owner label, shown to the same viewers the board shows it to; an unassigned request has none.
-export type DigestItem = { id: string; status: string; created_at: string; finished_at?: string; title?: string; project?: string; needs_answer?: boolean; pull_request?: { url: string; number: number }; notebook?: string; review_job_id?: string; owner?: string; owner_name?: string; owner_mine?: boolean };
+export type DigestItem = RequestFields & { id: string; created_at: string; finished_at?: string; title?: string; project?: string; needs_answer?: boolean; pull_request?: { url: string; number: number }; notebook?: string; review_job_id?: string; owner?: string; owner_name?: string; owner_mine?: boolean };
 // DigestReminder is a dated line from one of the operator's notebooks. Overdue is true when its date is before the viewed week, which is the current week.
 export type DigestReminder = { notebook: string; notebook_title: string; page: string; page_title: string; line: number; text: string; date: string; time?: string; overdue?: boolean };
 export type Digest = {
@@ -24,8 +25,10 @@ export type Digest = {
   next_week_start: string;
   current_week_start: string;
   timezone: string;
-  counts: { finished: number; needs_attention: number; in_progress: number; waiting: number };
+  counts: { review?: number; stopped?: number; finished: number; needs_attention: number; in_progress: number; waiting: number };
   finished: DigestItem[];
+  review?: DigestItem[];
+  stopped?: DigestItem[];
   needs_attention: DigestItem[];
   in_progress: DigestItem[];
   waiting: DigestItem[];
@@ -68,8 +71,10 @@ export function weekLabel(digest: Pick<Digest, 'week_start' | 'week_end'>, compa
 const lanes = [
   ['finished', 'checkCircle', 'finished'],
   ['needs_attention', 'bubble', 'need you'],
+  ['review', statuses.review.icon, statuses.review.word.toLowerCase()],
   ['in_progress', 'progress', 'in progress'],
   ['waiting', 'clock', 'waiting to start'],
+  ['stopped', statuses.stopped.icon, statuses.stopped.word.toLowerCase()],
 ] as const;
 
 // weekPhrase is how the page refers to the viewed week in sentences: "this week" or "that week".
@@ -77,9 +82,13 @@ function weekPhrase(digest: Digest) {
   return digest.week_start === digest.current_week_start ? 'this week' : 'that week';
 }
 
-// countSentence always states all four counts in plain words, including a zero waiting count.
+// Older servers report only four groups.
+function countedLanes(counts: Digest['counts']) {
+  return lanes.filter(([key]) => counts[key] !== undefined);
+}
+
 export function countSentence(counts: Digest['counts']) {
-  return [`${counts.finished} finished`, `${counts.needs_attention} need you`, `${counts.in_progress} in progress`, `${counts.waiting} waiting to start`].join(', ');
+  return countedLanes(counts).map(([key, , label]) => counts[key] + ' ' + label).join(', ');
 }
 
 const truncatedNote = 'Only the most recent requests were checked, so older ones may be missing from this week.';
@@ -110,7 +119,7 @@ export function digestText(digest: Digest, cr: ReturnType<typeof useChangeReques
     for (const item of items) lines.push(`- ${describe(item)}`);
     lines.push('');
   };
-  section('Finished', digest.finished, (item) => {
+  const result = (item: DigestItem) => {
     const parts = [threadLabel(item)];
     if (item.notebook) parts.push(`notebook ${item.notebook}`);
     else if (item.project) parts.push(`project ${item.project}`);
@@ -118,10 +127,13 @@ export function digestText(digest: Digest, cr: ReturnType<typeof useChangeReques
     if (item.finished_at) parts.push(`finished ${finishedWords(item.finished_at)}`);
     if (item.pull_request) parts.push(`${cr.label(item.pull_request.number)} ${item.pull_request.url}`);
     return parts.join(' · ') + ownerSuffix(item);
-  });
-  section('Needs attention', digest.needs_attention, (item) => `${threadLabel(item)}${item.notebook ? ` · notebook ${item.notebook}` : ''} · ${item.needs_answer ? 'needs your answer' : 'needs your attention'}${ownerSuffix(item)}`);
+  };
+  section('Finished', digest.finished, result);
+  section('Needs attention', digest.needs_attention, (item) => `${threadLabel(item)}${item.notebook ? ` · notebook ${item.notebook}` : ''} · ${requestStatus(item).key === 'failed' ? statuses.failed.word : item.needs_answer ? 'needs your answer' : 'needs your attention'}${ownerSuffix(item)}`);
+  if (digest.review) section(statuses.review.word, digest.review, result);
   section('In progress', digest.in_progress, (item) => `${threadLabel(item)}${item.notebook ? ` · notebook ${item.notebook}` : ''}${ownerSuffix(item)}`);
   section('Waiting to start', digest.waiting, (item) => `${threadLabel(item)}${ownerSuffix(item)}`);
+  if (digest.stopped) section(statuses.stopped.word, digest.stopped, (item) => threadLabel(item) + ownerSuffix(item));
   return lines.join('\n').trimEnd() + '\n';
 }
 
@@ -134,14 +146,12 @@ function Line({ title, meta }: { title: string; meta: ReactNode[] }) {
   </>;
 }
 
-// digestOwnerGroups regroups the four lists by owner: owners by name, with the unassigned requests last.
+// Regroup by owner, with unassigned requests last.
 function digestOwnerGroups(digest: Digest) {
-  const entries: { item: DigestItem; status: string }[] = [
-    ...digest.finished.map((item) => ({ item, status: 'Finished' })),
-    ...digest.needs_attention.map((item) => ({ item, status: item.needs_answer ? 'Needs your answer' : 'Needs your attention' })),
-    ...digest.in_progress.map((item) => ({ item, status: 'Working' })),
-    ...digest.waiting.map((item) => ({ item, status: 'Waiting to start' })),
-  ];
+  const entries = lanes.flatMap(([key]) => (digest[key] ?? []).map(item => ({
+    // An older server sends no state, so its group says what the row alone cannot.
+    item, status: requestStatus({ queued: key === 'waiting', completed_at: key === 'finished' ? item.finished_at ?? item.created_at : undefined, ...item }).word,
+  })));
   const groups = new Map<string, { name: string; entries: { item: DigestItem; status: string }[] }>();
   for (const entry of entries) {
     const key = entry.item.owner ?? '';
@@ -213,13 +223,20 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   useAnnounce(error, 'assertive');
   // After the person moves to another week, the new week's name is read once it loads.
   useAnnounce(moved && digest && !loading ? weekLabel(digest, true) : '');
-  const empty = !!digest && digest.counts.finished + digest.counts.needs_attention + digest.counts.in_progress + digest.counts.waiting === 0;
+  const empty = !!digest && lanes.every(([key]) => !digest.counts[key]);
+  const result = (item: DigestItem) => <Line title={threadLabel(item)} meta={[
+    item.notebook && `Notebook ${item.notebook}`,
+    !item.notebook && item.project && `Project ${item.project}`,
+    item.review_job_id && item.notebook && <>Waiting for your review: <a href={notebookResultHref(item.notebook, item.review_job_id)}>Review changes</a></>,
+    item.finished_at && <span className="digest-date">Finished {finishedWords(item.finished_at)}</span>,
+    item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">{cr.label(item.pull_request.number)}</a>,
+  ]} />;
   const viewingCurrent = !!digest && digest.week_start === digest.current_week_start;
   // Next week is offered only up to the current week; a later week has nothing yet to show.
   const nextIsFuture = !!digest && digest.next_week_start > digest.current_week_start;
   return <Page id="digest" className="digest-panel" label="Weekly summary" title={<span className="digest-week">{digest ? weekLabel(digest, true) : 'This week'}</span>}
     count={digest && <span className="digest-counts">
-      {lanes.map(([key, icon, label]) => <span key={key} data-lane={key} title={label}><Icon name={icon}/>{digest.counts[key]}<span className="sr-only"> {label}</span></span>)}
+      {countedLanes(digest.counts).map(([key, icon, label]) => <span key={key} data-lane={key} title={label}><Icon name={icon}/>{digest.counts[key]}<span className="sr-only"> {label}</span></span>)}
     </span>}
     tools={<>
       <IconButton icon="previous" label="Previous week" title="Previous week" disabled={!digest} onClick={() => digest && setWeekStart(digest.previous_week_start)} />
@@ -261,16 +278,12 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
           <h2 id={`digest-owner-${index}`}>{group.name} <span className="digest-count">{group.entries.length}</span></h2>
           <ul className="digest-list">{group.entries.map(({ item, status }) => <li key={`${status}-${item.id}`} data-digest-id={item.id}><Line title={threadLabel(item)} meta={[status]}/></li>)}</ul>
         </section>) : <>
-        <DigestRows items={digest.finished} heading="Finished" describe={(item) => <Line title={threadLabel(item)} meta={[
-          item.notebook && `Notebook ${item.notebook}`,
-          !item.notebook && item.project && `Project ${item.project}`,
-          item.review_job_id && item.notebook && <>Waiting for your review: <a href={notebookResultHref(item.notebook, item.review_job_id)}>Review changes</a></>,
-          item.finished_at && <span className="digest-date">Finished {finishedWords(item.finished_at)}</span>,
-          item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">{cr.label(item.pull_request.number)}</a>,
-        ]} />}/>
-        <DigestRows items={digest.needs_attention} heading="Needs attention" describe={(item) => <Line title={threadLabel(item)} meta={[item.notebook && `Notebook ${item.notebook}`, item.needs_answer ? 'Needs your answer' : 'Needs your attention']} />}/>
-        <DigestRows items={digest.in_progress} heading="In progress" describe={(item) => <Line title={threadLabel(item)} meta={[item.notebook && `Notebook ${item.notebook}`, 'Working']} />}/>
-        <DigestRows items={digest.waiting} heading="Waiting to start" describe={(item) => <Line title={threadLabel(item)} meta={['Waiting to start']} />}/>
+        <DigestRows items={digest.finished} heading="Finished" describe={result}/>
+        <DigestRows items={digest.needs_attention} heading="Needs attention" describe={(item) => <Line title={threadLabel(item)} meta={[item.notebook && `Notebook ${item.notebook}`, requestStatus(item).key === 'failed' ? statuses.failed.word : item.needs_answer ? 'Needs your answer' : 'Needs your attention']} />}/>
+        <DigestRows items={digest.review ?? []} heading={statuses.review.word} describe={result}/>
+        <DigestRows items={digest.in_progress} heading="In progress" describe={(item) => <Line title={threadLabel(item)} meta={[item.notebook && `Notebook ${item.notebook}`, requestStatus(item).word]} />}/>
+        <DigestRows items={digest.waiting} heading="Waiting to start" describe={(item) => <Line title={threadLabel(item)} meta={[requestStatus({ queued: true, ...item }).word]} />}/>
+        <DigestRows items={digest.stopped ?? []} heading={statuses.stopped.word} describe={(item) => <Line title={threadLabel(item)} meta={[]}/>}/>
         </>}
       </>}
     </>}

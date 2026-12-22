@@ -1104,7 +1104,7 @@
       "get": {
         "operationId": "getDigest",
         "summary": "Get the weekly digest of Requests",
-        "description": "Groups the caller's visible Threads for one calendar week into finished, needs attention, in progress, and waiting to start. Visibility is the same as the board: submitters see only Threads they created or currently own, and operators see the operator board's redacted projection. Weeks run Monday to the next Monday at midnight in the time zone named by tz; week_start defaults to the current week. Finished Threads are those whose status is done and whose completed_at, or updated_at when not explicitly completed, falls inside the week. Open groups list Threads still open now that were created before the week ends. Every row has its title; project and pull_request are returned only to the Thread's submitter and current owner. For the operator's own hand-offs to notebooks, notebook and, when changes wait for review, review_job_id are returned instead of project; a notebook's Worker is asked which results wait, and an unanswered Worker leaves review_job_id out. Reads are read-only and create no records.",
+        "description": "Groups the caller's visible Threads for one calendar week into finished, review, stopped, needs attention (needs_you and failed), in progress and waiting to start. Todo tickets are omitted. Visibility is the same as the board: submitters see only Threads they created or currently own, and operators see the operator board's redacted projection. Weeks run Monday to the next Monday at midnight in the time zone named by tz; week_start defaults to the current week. Finished Threads are those whose completed_at falls inside the week. Open groups list Threads still open now that were created before the week ends. Every row has its title; project and pull_request are returned only to the Thread's submitter and current owner. For the operator's own hand-offs to notebooks, notebook and, when changes wait for review, review_job_id are returned instead of project; a notebook's Worker is asked which results wait, and an unanswered Worker leaves review_job_id out. Reads are read-only and create no records.",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
@@ -1112,7 +1112,7 @@
           { "name": "tz", "in": "query", "required": false, "description": "IANA time zone name, such as Asia/Tokyo. Defaults to UTC.", "schema": { "type": "string", "example": "Europe/London" } }
         ],
         "responses": {
-          "200": { "description": "The grouped digest for the week.", "content": { "application/json": { "schema": { "type": "object", "required": [ "truncated", "week_start", "week_end", "previous_week_start", "next_week_start", "current_week_start", "timezone", "counts", "finished", "needs_attention", "in_progress", "waiting" ], "properties": {
+          "200": { "description": "The grouped digest for the week.", "content": { "application/json": { "schema": { "type": "object", "required": [ "truncated", "week_start", "week_end", "previous_week_start", "next_week_start", "current_week_start", "timezone", "counts", "finished", "review", "stopped", "needs_attention", "in_progress", "waiting" ], "properties": {
             "truncated": { "type": "boolean", "description": "True when the Thread scan stopped at its page cap (50 pages of 100 Threads), so older Threads may be missing from every group." },
             "week_start":{ "type": "string", "format": "date" },
             "week_end": { "type": "string", "format": "date", "description": "First day after the week (exclusive)." },
@@ -1120,8 +1120,10 @@
             "next_week_start": { "type": "string", "format": "date" },
             "current_week_start": { "type": "string", "format": "date", "description": "Monday of the week that contains now in the tz zone. Clients use it to disable navigation past the current week." },
             "timezone": { "type": "string" },
-            "counts": { "type": "object", "properties": { "finished": { "type": "integer" }, "needs_attention": { "type": "integer" }, "in_progress": { "type": "integer" }, "waiting": { "type": "integer" } } },
+            "counts": { "type": "object", "properties": { "finished": { "type": "integer" }, "review": { "type": "integer" }, "stopped": { "type": "integer" }, "needs_attention": { "type": "integer" }, "in_progress": { "type": "integer" }, "waiting": { "type": "integer" } } },
             "finished": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
+            "review": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
+            "stopped": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
             "needs_attention": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
             "in_progress": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
             "waiting": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
@@ -2234,12 +2236,18 @@
           "next_cursor": { "type": "string", "description": "Opaque principal-bound continuation for submitter pages; only present when has_more is true." }
         }
       },
+      "ThreadState": {
+        "type": "string",
+        "enum": [ "todo", "needs_you", "working", "queued", "review", "done", "stopped", "failed" ],
+        "description": "Ticket state on list, detail, complete, goal and digest responses. In order: explicit completion wins, then latest failure, cancellation or pending stop, visible question or attention, no runs, terminal work awaiting review, then queued or working. Unknown status defaults to queued. A teammate sees working instead of a hidden question."
+      },
       "ThreadSummary": {
         "type": "object",
-        "required": [ "id", "position", "status", "created_at", "updated_at" ],
+        "required": [ "id", "position", "status", "state", "created_at", "updated_at" ],
         "additionalProperties": false,
         "properties": {
           "id": { "type": "string" },
+          "state": { "$ref": "#/components/schemas/ThreadState" },
           "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ] },
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" },
@@ -2263,16 +2271,17 @@
       },
       "DigestItem": {
         "type": "object",
-        "required": [ "id", "status", "created_at" ],
+        "required": [ "id", "status", "state", "created_at" ],
         "properties": {
           "id": { "type": "string" },
+          "state": { "$ref": "#/components/schemas/ThreadState" },
           "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ] },
           "created_at": { "type": "string", "format": "date-time" },
           "finished_at": { "type": "string", "format": "date-time" },
           "needs_answer": { "type": "boolean" },
           "title": { "type": "string", "description": "First non-empty line of the first Job's task, at most 80 characters." },
           "project": { "type": "string", "description": "Repository alias. Only for the Thread's submitter and current owner." },
-          "pull_request": { "type": "object", "description": "Only for the Thread's submitter and current owner, on finished Threads.", "required": [ "url", "number" ], "properties": { "url": { "type": "string" }, "number": { "type": "integer" } } },
+          "pull_request": { "type": "object", "description": "Only for the Thread's submitter and current owner, on finished or review Threads.", "required": [ "url", "number" ], "properties": { "url": { "type": "string" }, "number": { "type": "integer" } } },
           "notebook": { "type": "string", "description": "Notebook name, for a hand-off to a notebook. Only for the operator who submitted it; project is then empty." },
           "review_job_id": { "type": "string", "description": "The hand-off whose changes wait for the operator's review. Only for the operator who submitted it." }
         }
@@ -2452,6 +2461,7 @@
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" },
           "job_ids": { "type": "array", "items": { "type": "string" }, "description": "Member Job IDs in order; empty for a todo ticket." },
+          "state": { "$ref": "#/components/schemas/ThreadState" },
           "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ], "description": "Aggregate projection from member Jobs; todo for a Thread with no Jobs. Does not close the Thread." },
           "task": { "type": "string", "description": "Ticket text of a Thread created with start false. Omitted for a Thread created with a run." },
           "repository": { "type": "string", "description": "Repository alias of a Thread created with start false; its first Job runs there." },
@@ -2539,21 +2549,24 @@
       },
       "GoalProgress": {
         "type": "object",
-        "required": ["total", "todo", "done", "in_progress", "needs_attention"],
+        "required": ["total", "todo", "done", "in_progress", "needs_attention", "review", "stopped"],
         "properties": {
           "total": { "type": "integer", "minimum": 0 },
           "todo": { "type": "integer", "minimum": 0, "description": "Tickets with no Job yet. Not counted as in progress or done." },
-          "done": { "type": "integer", "minimum": 0 },
-          "in_progress": { "type": "integer", "minimum": 0, "description": "Includes requests awaiting the owner's answer." },
-          "needs_attention": { "type": "integer", "minimum": 0 }
+          "done": { "type": "integer", "minimum": 0, "description": "Explicitly completed or approved tickets only." },
+          "review": { "type": "integer", "minimum": 0 },
+          "stopped": { "type": "integer", "minimum": 0 },
+          "in_progress": { "type": "integer", "minimum": 0, "description": "Working and queued requests, including private pending questions for every viewer." },
+          "needs_attention": { "type": "integer", "minimum": 0, "description": "Failed runs and needs_you in the shared view." }
         }
       },
       "GoalRequestRow": {
         "type": "object",
-        "required": ["id", "title", "status", "mine", "created_at", "updated_at"],
+        "required": ["id", "title", "status", "state", "mine", "created_at", "updated_at"],
         "properties": {
           "id": { "type": "string" },
           "title": { "type": "string", "description": "First non-empty line of the request's task, at most 80 characters. Empty for an API token submitter who may not open the request when it would be the whole task." },
+          "state": { "$ref": "#/components/schemas/ThreadState" },
           "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ], "description": "Real status for the caller's own requests; in_progress for other people's requests awaiting an answer; todo for a ticket with no Job yet." },
           "outcome": { "type": "string", "enum": ["failed", "stopped"], "description": "Present when the latest Job failed or was canceled." },
           "completed_at": { "type": "string", "format": "date-time", "description": "Present only after an explicit completion." },

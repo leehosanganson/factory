@@ -15,6 +15,7 @@ const rows: DueRow[] = [
   { ...stamp, id: 'sort-today', title: 'Due today', status: 'in_progress', due_date: dayFrom(0) },
   { ...stamp, id: 'sort-attention', title: 'Check the problem', status: 'need_attention', due_date: dayFrom(1) },
   { ...stamp, id: 'sort-question', title: 'Answer the question', status: 'needs_answer' },
+  { ...stamp, id: 'closed', title: 'Completed late', status: 'done', completed_at: stamp.updated_at, due_date: dayFrom(-4) },
   { ...stamp, id: 'sort-done-late', title: 'Finished after its day', status: 'done', due_date: dayFrom(-5) },
   { ...stamp, id: 'sort-done-soon', title: 'Finished early', status: 'done', due_date: dayFrom(3) },
 ];
@@ -53,8 +54,9 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(page.locator('[data-lane="attention"]')).toHaveCount(0);
       // The filter hides the requests that need you, so the board says so rather than All clear.
       await expect(page.locator('.hidden-needs-you')).toContainText('2 need you · hidden by filter');
-      await expect(page.locator('[data-lane="finished"] .lane-count')).toHaveText('0');
-      await expect(page.locator('[data-lane="finished"] .ticket-stack')).toBeEmpty();
+      await expect(page.locator('[data-lane="finished"] .lane-count')).toHaveText('1');
+      await expect(titles(page, 'finished')).toHaveText(['Finished after its day']);
+      await expect(page.locator('[data-thread-id="closed"]')).toHaveCount(0);
 
       await chooseOption(due(page), { label: 'Due in the next 7 days' });
       await expect(titles(page, 'work')).toHaveText(['Due in a week', 'Due today']);
