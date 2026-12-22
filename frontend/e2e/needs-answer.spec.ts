@@ -14,7 +14,7 @@ type Seen = { followups: { thread: string; task: string }[] };
 const baseTime = '2026-12-09T10:00:00Z';
 const question = 'Keep the old grammar, or switch to the new one?';
 const grey = 'rgb(58, 59, 66)';
-const waitingGrey = 'rgb(85, 86, 94)';
+const waitingGrey = 'rgb(79, 80, 88)';
 const primaryIndigo = 'rgb(75, 82, 196)';
 
 function freshThreads(): ThreadState[] {

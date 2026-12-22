@@ -1,21 +1,22 @@
 .ticket-discussion { list-style: none; padding: 0; margin: 20px 0 0; font-size: .875rem; line-height: 1.5; }
-.ticket-discussion li { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.ticket-discussion > li { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .ticket-discussion time { color: var(--muted); font-weight: 400; margin-left: auto; white-space: nowrap; }
 .discussion-byline, .ticket-discussion .discussion-event { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .discussion-byline { font-weight: 500; }
-.comment-avatar { display: grid; place-items: center; width: 26px; height: 26px; color: var(--accent); background: var(--accent-tint); border-radius: 50%; font-size: .875rem; letter-spacing: -.04em; white-space: nowrap; }
-.comment-avatar.agent { border-radius: 6px; }
+.comment-avatar { display: grid; place-items: center; width: var(--face-size); height: var(--face-size); color: var(--ink-soft); background: var(--hover); border-radius: 50%; font-size: .875rem; letter-spacing: -.04em; white-space: nowrap; }
+.comment-avatar.agent { border-radius: var(--radius); color: var(--accent); background: var(--accent-tint); }
 .ticket-discussion .discussion-event { padding: 5px 0; color: var(--muted); text-transform: capitalize; }
 .discussion-event time { text-transform: none; }
 .discussion-event::before { content: ''; width: 6px; height: 6px; margin-inline: 9px; border-radius: 50%; background: var(--control-line); }
 .ticket-discussion .discussion-text { white-space: pre-wrap; margin: 6px 0 0; }
-.ticket-discussion [data-kind="agent_reply"] .task-reply { margin-top: 6px; }
+.ticket-discussion .task-reply { margin-top: 6px; }
+.ticket-discussion .ticket-agent { gap: 8px; color: var(--ink); }
 .discussion-delivery { display: block; color: var(--muted); font-size: .875rem; margin-top: 2px; }
 .ticket-discussion .discussion-question { padding: 12px; border-radius: var(--radius); background: var(--warn-tint); }
 .discussion-question strong { color: var(--warn); font-weight: 500; }
-.mention { padding: 1px 3px 1px 2px; border-radius: 5px; color: var(--accent-strong); background: var(--accent-tint); font-weight: 500; box-decoration-break: clone; }
+.mention { padding: 1px 3px 1px 2px; border-radius: var(--radius); color: var(--accent-strong); background: var(--accent-tint); font-weight: 500; box-decoration-break: clone; }
 .mention svg { vertical-align: -3px; margin-right: 3px; }
-.mention-list { position: absolute; bottom: calc(100% + 4px); left: 0; width: min(100%, 300px); max-height: min(240px, 32dvh); overflow: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow); font-size: .875rem; }
+.mention-list { position: absolute; bottom: calc(100% + 4px); left: 0; width: min(100%, 300px); max-height: min(240px, 32dvh); overflow: auto; overscroll-behavior: contain; padding: 4px; font-size: .875rem; }
 .mention-list [role=option] { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border-radius: var(--radius); overflow-wrap: anywhere; cursor: pointer; }
 .mention-list svg { flex: none; color: var(--accent); }
 .mention-list .muted { margin-left: auto; }
@@ -23,8 +24,6 @@
 .mention-list [aria-selected=true] { background: var(--accent-tint); color: var(--accent-strong); }
 .comment-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; padding: 12px 0 max(12px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
 .comment-composer:focus-within { position: sticky; bottom: 0; z-index: 1; }
-.ticket-discussion .agent-face { display: none; }
-.ticket-discussion .ticket-agent { border-radius: 6px; background: var(--accent-tint); padding: 2px 7px; }
 .comment-composer textarea { min-height: 44px; max-height: 28dvh; font-size: .875rem; line-height: 1.5; }
 /* An enabled Comment or Send back is tinted, so it reads as ready next to the box; while the box is empty it keeps the shared disabled look. */
 .workbench .comment-composer button.secondary:enabled { background: var(--accent-tint); color: var(--accent-strong); border-color: var(--accent); }
