@@ -1,8 +1,12 @@
 import { expect, test } from './fixture.js';
+import type { Annotation, ChangeDesc, StateEffect } from '@codemirror/state';
+import type { EditorView } from '@codemirror/view';
 import type { Locator } from '@playwright/test';
 import { at, insertStep, openEditor, shoot, title } from './editor-page.js';
 import { LiveMock } from './live-mock.js';
 import { expectPageValue, placePageCursor, selectPageText } from './page-editor.js';
+
+type Content = HTMLElement & { cmTile: { root: { view: EditorView } } };
 
 // Tab, Shift+Tab and Enter in a pipe table.
 const table = '| Item | Price |\n| --- | ---: |\n| Tiles | 40 |\n| Paint | 25 |\n';
@@ -327,6 +331,261 @@ test('a distant table appears without a click', async ({ page }) => {
   await editor.evaluate(node => node.scrollIntoView({ block: 'end' }));
   await expect(editor.locator('.cm-table-cell')).toHaveCount(4);
   await expectPageValue(editor, body);
+});
+
+function paste(editor: Locator, text: string) {
+  return editor.evaluate((node, value) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', value);
+    node.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  }, text);
+}
+
+for (const divider of ['| --- | --- |', '| :---: | ---: |', '---|---']) {
+  test('hand written divider ' + divider, async ({ page }) => {
+    const { editor } = await openEditor(page, '');
+    await placePageCursor(editor);
+    const text = '| a | b |\n' + divider;
+    await page.keyboard.type(text);
+    await expectPageValue(editor, text);
+    await page.keyboard.type('\n| 1 | 2 |');
+    await expectPageValue(editor, text + '\n| 1 | 2 |');
+    await expect(editor.locator('.cm-table-cell')).toHaveCount(4);
+  });
+}
+
+test('outside lines on both sides of the grid', async ({ page }) => {
+  const { editor } = await openEditor(page, short);
+  await placePageCursor(editor, 0);
+  await page.keyboard.press('Enter');
+  await expectPageValue(editor, '\n' + short);
+  await placePageCursor(editor, 0);
+  await page.keyboard.press('Delete');
+  await expectPageValue(editor, short);
+  await placePageCursor(editor);
+  await page.keyboard.press('Enter');
+  await expectPageValue(editor, short + '\n');
+  await page.keyboard.press('Backspace');
+  await expectPageValue(editor, short);
+  await placePageCursor(editor, 0);
+  await paste(editor, 'Hello\nworld\n');
+  await expectPageValue(editor, 'Hello\nworld\n' + short);
+  await placePageCursor(editor);
+  await paste(editor, '\nAfter');
+  await expectPageValue(editor, 'Hello\nworld\n' + short + '\nAfter');
+  await placePageCursor(editor, 11);
+  await page.keyboard.press('Delete');
+  await placePageCursor(editor, 13 + short.length);
+  await page.keyboard.press('Backspace');
+  await expectPageValue(editor, 'Hello\nworld\n' + short + '\nAfter');
+});
+
+test('grid formatting stays inside a single cell', async ({ page }) => {
+  const { editor } = await openEditor(page, short);
+  for (const name of ['Heading', 'Bulleted list', 'Numbered list', 'Checklist item']) {
+    await selectPageText(editor, '1');
+    await page.getByRole('group', { name: 'Formatting', exact: true }).getByRole('button', { name }).click();
+    await expectPageValue(editor, short);
+    await expect(page.locator('.notebook-status')).toHaveText('A table cell cannot hold a heading or a list.');
+  }
+  for (const key of ['b', 'i']) {
+    await selectPageText(editor, '1 | 2');
+    await page.keyboard.press('ControlOrMeta+' + key);
+    await expectPageValue(editor, short);
+    await expect(page.locator('.notebook-status')).toHaveText('Select text in one table cell to format it.');
+  }
+  await selectPageText(editor, '1');
+  await page.keyboard.press('ControlOrMeta+b');
+  await expectPageValue(editor, short.replace('1', '**1**'));
+  await selectPageText(editor, '2');
+  await page.getByRole('group', { name: 'Formatting', exact: true }).getByRole('button', { name: 'Link' }).click();
+  await expectPageValue(editor, short.replace('1', '**1**').replace('2', '[2](https://)'));
+  await selectPageText(editor, 'b');
+  await page.keyboard.type('`b`');
+  await expectPageValue(editor, short.replace('1', '**1**').replace('2', '[2](https://)').replace('b', '`b`'));
+});
+
+test('grid insert offers inline choices only', async ({ page }) => {
+  const { editor } = await openEditor(page, short);
+  await put(editor, short, '1');
+  await page.keyboard.type(' /');
+  const menu = page.getByRole('listbox');
+  await expect(menu.getByRole('option')).toHaveText(['Date', 'Link to a page', 'Assign to Claude Code', 'Assign to Codex']);
+  await expectPageValue(editor, short.replace('1', '1 /'));
+  await page.keyboard.press('Enter');
+  await expectPageValue(editor, /^\| a \| b \|\n\| --- \| --- \|\n\| 1 @\d{4}-\d\d-\d\d {1,2}\| 2 \|$/);
+  await placePageCursor(editor);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/');
+  await expect(menu).toContainText('Heading 1');
+});
+
+for (const source of ['X\tY\nZ\tW\n', '| X | Y |\n| --- | --- |\n| Z | W |']) {
+  test('grid paste expands from target ' + source[0], async ({ page }) => {
+    const { editor } = await openEditor(page, short);
+    await put(editor, short, '2');
+    await paste(editor, source);
+    await expectPageValue(editor, '| a | b |  |\n| --- | --- | --- |\n| 1 | X | Y |\n|  | Z | W |');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expectPageValue(editor, short);
+  });
+}
+
+test('grid cut and paste back are separate edits', async ({ page }) => {
+  const { editor } = await openEditor(page, short);
+  await selectPageText(editor, '1 | 2');
+  await page.keyboard.press('ControlOrMeta+x');
+  await expectPageValue(editor, short.replace('1 | 2', ' | '));
+  await page.keyboard.press('ControlOrMeta+v');
+  await expectPageValue(editor, short);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expectPageValue(editor, short.replace('1 | 2', ' | '));
+  await page.keyboard.press('ControlOrMeta+z');
+  await expectPageValue(editor, short);
+});
+
+test('grid rewrite preserves selection, annotations and mapped effects', async ({ page }) => {
+  const { editor } = await openEditor(page, short);
+  await put(editor, short, '1');
+  const result = await editor.evaluate(node => {
+    const view = (node as Content).cmTile.root.view;
+    const pos = view.state.selection.main.head;
+    const annotation = { type: {}, value: 42 } as Annotation<number>;
+    const effect = { is: () => false, value: pos + 1, map(this: { value: number }, changes: ChangeDesc): object { return { ...this, value: changes.mapPos(this.value, 1) }; } } as unknown as StateEffect<number>;
+    const tr = view.state.update({ changes: { from: pos, insert: '|' }, userEvent: 'input.type',
+      selection: { anchor: pos + 1, head: pos + 3 }, annotations: annotation, effects: effect });
+    return [tr.newDoc.toString(), tr.newSelection.main.anchor - pos, tr.newSelection.main.head - pos, tr.annotation(annotation.type), (tr.effects[0]?.value as number) - pos];
+  });
+  expect(result).toEqual([short.replace('1', '1\\|'), 2, 4, 42, 2]);
+});
+
+test('a table written by hand goes on row by row, and its divider can be corrected', async ({ page }) => {
+  const { editor } = await openEditor(page, '');
+  await placePageCursor(editor);
+  await page.keyboard.type('| a | b |\n| --- | ---');
+  await expect(editor.locator('.cm-table-divider')).toHaveCount(0);
+  await expect(editor).toContainText('| --- | ---');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('-:|\n1 | 2\n| 3 | 4 |\n| 5 | 6 |');
+  await expectPageValue(editor, '| a | b |\n| --- | ---:|\n1 | 2\n| 3 | 4 |\n| 5 | 6 |');
+  await expect(editor.locator('.cm-table-cell')).toHaveCount(8);
+  await expect(editor).not.toContainText('---');
+});
+
+test('arrows open a line above a table that starts the page', async ({ page }) => {
+  const { editor } = await openEditor(page, short);
+  await put(editor, short, 'b');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.type('Before');
+  await expectPageValue(editor, 'Before\n' + short);
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('ControlOrMeta+z');
+  await placePageCursor(editor, 0);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Above');
+  await expectPageValue(editor, 'Above\n' + short);
+});
+
+test('several pasted lines at the page edges stay outside the table', async ({ page }) => {
+  const { editor } = await openEditor(page, short);
+  await placePageCursor(editor, 0);
+  await paste(editor, 'One\ntwo');
+  await placePageCursor(editor);
+  await paste(editor, 'Three\nfour');
+  await expectPageValue(editor, 'One\ntwo\n' + short + '\nThree\nfour');
+});
+
+test('empty lines beside a table go, and words beside it stay out of the cells', async ({ page }) => {
+  const body = 'Start\n\n' + short + '\n\nEnd';
+  const { editor } = await openEditor(page, body);
+  await placePageCursor(editor, 6);
+  await page.keyboard.press('Delete');
+  await page.keyboard.type('A');
+  await expectPageValue(editor, body.replace('\n\n| a', '\n| Aa'));
+  await placePageCursor(editor, body.length - 'End'.length);
+  await page.keyboard.press('Backspace');
+  await expectPageValue(editor, 'Start\n' + short.replace('a', 'Aa') + '\nEnd');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('!');
+  await expectPageValue(editor, 'Start\n' + short.replace('a', 'Aa').replace('2', '2!') + '\nEnd');
+  // A deleted word break beside the table does not join the lines either.
+  await placePageCursor(editor, 'Start\n'.length + short.length + 3);
+  await page.keyboard.press('Control+Backspace');
+  await expectPageValue(editor, 'Start\n' + short.replace('a', 'Aa').replace('2', '2!') + '\nEnd');
+  await editor.press('ControlOrMeta+a');
+  await page.keyboard.type('x');
+  await expectPageValue(editor, 'x');
+});
+
+test('an empty line between two tables keeps them apart', async ({ page }) => {
+  const body = short + '\n\n' + short;
+  const { editor } = await openEditor(page, body);
+  await placePageCursor(editor, short.length + 1);
+  await page.keyboard.press('Backspace');
+  await expectPageValue(editor, body);
+  await page.keyboard.type('!');
+  await expectPageValue(editor, short.replace('2', '2!') + '\n\n' + short);
+});
+
+test('deleting on the hidden edges takes the text shown at the cursor', async ({ page }) => {
+  const { editor } = await openEditor(page, short.replace('a', 'ab').replace('2', '23'));
+  await placePageCursor(editor);
+  await page.keyboard.press('Backspace');
+  await expectPageValue(editor, short.replace('a', 'ab'));
+  await placePageCursor(editor, 0);
+  await page.keyboard.press('Delete');
+  await expectPageValue(editor, short.replace('a', 'b'));
+  // To the end of the line, as Command+Delete does, stops at the end of the cell.
+  await put(editor, short.replace('a', 'b'), '| ');
+  await editor.evaluate(node => {
+    const view = (node as Content).cmTile.root.view;
+    view.dispatch({ changes: { from: 2, to: view.state.doc.line(1).to }, userEvent: 'delete.forward' });
+  });
+  await expectPageValue(editor, short.replace('| a |', '| |'));
+});
+
+test('cells cut from two rows go back where they were', async ({ page }) => {
+  const { editor } = await openEditor(page, table);
+  await selectPageText(editor, '40 |\n| Paint');
+  await page.keyboard.press('ControlOrMeta+x');
+  await expectPageValue(editor, table.replace('40', '').replace('Paint', ''));
+  await page.keyboard.press('ControlOrMeta+v');
+  await expectPageValue(editor, table);
+});
+
+test('cells dropped in another cell keep both rows', async ({ page }) => {
+  const { editor } = await openEditor(page, table);
+  await selectPageText(editor, 'Tiles');
+  await editor.evaluate(node => {
+    const view = (node as Content).cmTile.root.view;
+    const { from, to } = view.state.selection.main;
+    const at = view.state.doc.toString().indexOf('Paint');
+    view.dispatch({ changes: [{ from, to }, { from: at, insert: 'x|y\nz' }], userEvent: 'move.drop' });
+  });
+  await expectPageValue(editor, table.replace('Tiles', '').replace('Paint', 'x\\|y zPaint'));
+});
+
+test('a paste past the widest table fills what fits and says so', async ({ page }) => {
+  const { editor } = await openEditor(page, '| a\\|b |\n| --- |');
+  await placePageCursor(editor, 3);
+  await paste(editor, Array.from({ length: 21 }, (_, n) => n ? `c${n}` : 'x|"y"').join('\t') + '\n"two\nlines"\t"say ""hi"""');
+  await expectPageValue(editor, '| x\\|"y" |' + Array.from({ length: 19 }, (_, n) => ` c${n + 1} |`).join('') + '\n| --- |' + ' --- |'.repeat(19)
+    + '\n| two lines | say "hi" |' + '  |'.repeat(18));
+  await expect(page.locator('[data-announcer]').getByText('A table has at most 20 columns. The rest was left out.')).toBeAttached();
+});
+
+test('grid phone line break goes down and adds a row', async ({ page }) => {
+  const { editor } = await openEditor(page, short);
+  await put(editor, short, 'b');
+  const enter = () => editor.evaluate(node => {
+    const view = (node as Content).cmTile.root.view;
+    view.dispatch({ ...view.state.replaceSelection('\n'), userEvent: 'input.type' });
+  });
+  await enter();
+  await page.keyboard.type('0');
+  await expectPageValue(editor, short.replace('2', '20'));
+  await enter();
+  await expectPageValue(editor, short.replace('2', '20') + '\n|  |  |');
 });
 
 test('Down opens a line after the final table', async ({ page }) => {

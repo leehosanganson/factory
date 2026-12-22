@@ -8,7 +8,7 @@ import { AgentChip } from './thread-card';
 import { Markdown } from './markdown';
 import { PageLinks, usePages } from './page-links';
 import { EditorLinks } from './editor/links';
-import { tableKey } from './editor/tables';
+import { cellAt, cellForFormat, tableKey } from './editor/tables';
 import { tableGrid } from './editor/table-grid';
 import { moveSelected, type MoveOutcome } from './editor/blocks';
 import { blockDrag } from './editor/block-drag';
@@ -414,7 +414,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const dropped = useRef(blockMoved);
   useEffect(() => { dropped.current = blockMoved; });
   const [grip] = useState(() => blockDrag((outcome) => dropped.current(outcome, 'Moved')));
-  menu.options = (kind) => (kind === 'insert' ? insertOptions(setup.agents ?? [], assignSection) : pageOptions((pageList ?? []).filter((page) => page.file !== file)));
+  menu.options = (kind, state) => (kind === 'insert' ? insertOptions(setup.agents ?? [], assignSection, cellAt(state, state.selection.main.head) !== null) : pageOptions((pageList ?? []).filter((page) => page.file !== file)));
   menu.onOpen = (kind) => { if (kind === 'page') loadPages(); };
 
   // A selection made with the pointer settles when the pointer is let go, wherever that is. A pointerup the page never
@@ -542,7 +542,13 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     const view = pageEditor.current;
     if (!view || view.state.readOnly) return;
     const { from, to } = view.state.selection.main;
-    const edit = formatPage(view.state.doc.toString(), from, to, action);
+    const cell = cellForFormat(view.state, from, to);
+    if (cell !== undefined && (!cell || !['bold', 'italic', 'link'].includes(action))) {
+      setNotice(cell ? 'A table cell cannot hold a heading or a list.' : 'Select text in one table cell to format it.');
+      view.focus();
+      return;
+    }
+    const edit = formatPage(view.state.doc.toString(), cell?.from ?? from, cell?.to ?? to, action);
     const unchanged = view.state.sliceDoc(edit.from, edit.to) === edit.insert;
     view.dispatch({
       ...(unchanged ? {} : { changes: { from: edit.from, to: edit.to, insert: edit.insert } }),

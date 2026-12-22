@@ -92,6 +92,28 @@ test('a live page sends each change as a step with its idempotency key and shows
   await expectPageValue(editor, 'Grey ' + body + ' and grout');
 });
 
+test('grid row addition and concurrent cell typing converge', async ({ page }) => {
+  const grid = '| Item | Price |\n| --- | ---: |\n| Tiles | 40 |\n';
+  const mock = new LiveMock(title + grid);
+  await routeNotebook(page, mock);
+  const first = await openNotebookPage(page, true, grid);
+  const other = await page.context().newPage();
+  await routeNotebook(other, mock);
+  const second = await openNotebookPage(other, false, grid);
+  mock.hold('client-1');
+  await placePageCursor(first, grid.indexOf('Tiles'));
+  await page.keyboard.type('Blue ');
+  await placePageCursor(second, grid.indexOf('40'));
+  await other.keyboard.press('Enter');
+  await expectPageValue(second, grid + '|  |  |\n');
+  mock.release('client-1');
+  const expected = grid.replace('Tiles', 'Blue Tiles') + '|  |  |\n';
+  await expectPageValue(first, expected);
+  await expectPageValue(second, expected);
+  await expect.poll(() => mock.text).toBe(title + expected);
+  await other.close();
+});
+
 test('two people edit separate cells without moving the other cursor', async ({ page }) => {
   const grid = '| Item | Price |\n| --- | ---: |\n| Tiles | 40 |\n';
   const mock = new LiveMock(title + grid);

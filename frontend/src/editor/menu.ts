@@ -77,8 +77,8 @@ export type ShownMenu = { kind: MenuKind; from: number; active: number; options:
 
 // EditorMenu connects one editor's menu to the page that draws it.
 export class EditorMenu {
-  // options gives the unfiltered rows for a kind of menu. The page sets it on every render.
-  options: (kind: MenuKind) => MenuOption[] = () => [];
+  // options gives the unfiltered rows for a kind of menu where the cursor is. The page sets it on every render.
+  options: (kind: MenuKind, state: EditorState) => MenuOption[] = () => [];
   // onOpen runs when a menu opens, so the page can load what it lists.
   onOpen: (kind: MenuKind) => void = () => {};
   private view: EditorView | null = null;
@@ -152,7 +152,7 @@ export class EditorMenu {
     const open = state.field(trigger, false);
     const query = open && queryOf(state, open);
     if (!open || query === null || query === undefined) return null;
-    const options = matching(this.options(open.kind), query);
+    const options = matching(this.options(open.kind, state), query);
     return options.length ? { kind: open.kind, from: open.from, active: Math.min(open.active, options.length - 1), options } : null;
   }
 

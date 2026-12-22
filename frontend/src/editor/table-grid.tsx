@@ -1,10 +1,11 @@
 import { isolateHistory } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
-import { type ChangeSpec, EditorState, type Range, Transaction } from '@codemirror/state';
+import { type ChangeSpec, EditorSelection, EditorState, type Range, StateEffect, Transaction } from '@codemirror/state';
 import { BlockWrapper, Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
 import { createRoot, type Root } from 'react-dom/client';
 import { IconButton } from '../icons';
-import { cellsOf, cellStart, place, tableAt, type Table } from './tables';
+import { copyCells, pasteCells } from './table-paste';
+import { cellAt, cellsOf, cellStart, enterAt, place, tableAt, type Table } from './tables';
 
 const actions = [
   ['addRow', 'Add row'], ['addColumn', 'Add column'], ['removeRow', 'Delete row'],
@@ -95,25 +96,28 @@ class Tools extends WidgetType {
 // The scroll frame and cell spans wrap CodeMirror's own text, including selections, links and live marks.
 const frame = BlockWrapper.create({ tagName: 'div', attributes: { class: 'cm-table' } });
 const hidden = Decoration.replace({});
-function grid(state: EditorState) {
+function grid(view: EditorView) {
+  const { state } = view;
   const { doc } = state;
+  const cursor = state.selection.main.head;
+  const top = doc.lineAt(view.viewport.from).number, bottom = doc.lineAt(view.viewport.to).number;
   const frames: Range<BlockWrapper>[] = [];
   const rows: Range<Decoration>[] = [];
   const cells: Range<Decoration>[] = [];
-  for (let n = 1; n < doc.lines; n++) {
-    if (!doc.line(n).text.includes('|') || !doc.line(n + 1).text.includes('-')) continue;
+  for (let n = top; n <= bottom; n++) {
     const table = tableAt(state, n);
-    if (!table || table.header !== n) continue;
+    if (!table) continue;
     const { header, last, align } = table;
     frames.push(frame.range(doc.line(header).from, doc.line(last).to));
-    for (let i = header; i <= last; i++) {
+    for (let i = Math.max(header, top); i <= Math.min(last, bottom); i++) {
       const { text, from, to } = doc.line(i);
       if (i === header + 1) {
+        // Only typing a table by hand puts the cursor in the divider, and then its text shows.
+        if (view.hasFocus && cursor >= from && cursor <= to) continue;
         rows.push(Decoration.line({ class: 'cm-table-divider' }).range(from), hidden.range(from, to));
         continue;
       }
       const isHeader = i === header;
-      const cursor = state.selection.main.head;
       rows.push(Decoration.line({ class: isHeader ? 'cm-table-row cm-table-head' : 'cm-table-row' }).range(from));
       if (isHeader && !state.readOnly) rows.push(Decoration.widget({ widget: new Tools(table), side: -1 }).range(from));
       let start = 0;
@@ -148,89 +152,140 @@ class EmptyCell extends WidgetType {
 }
 
 const tables = ViewPlugin.define(view => ({
-  grid: grid(view.state),
+  grid: grid(view),
   update(update) {
-    if (update.docChanged || update.selectionSet || syntaxTree(update.startState) !== syntaxTree(update.state)
-      || update.state.readOnly !== update.startState.readOnly) this.grid = grid(update.state);
+    if (update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged || syntaxTree(update.startState) !== syntaxTree(update.state)
+      || update.state.readOnly !== update.startState.readOnly) this.grid = grid(update.view);
   },
 }), { decorations: plugin => plugin.grid.rows });
 
-// Split a local replacement at cell boundaries. The text stays in CodeMirror, so history and
-// collaboration see one transaction containing only the pieces the person edited.
-function protectRows(tr: Transaction) {
-  if (!tr.docChanged || tr.annotation(Transaction.remote) || tr.isUserEvent('input.table') || tr.isUserEvent('delete.table')
-    || !(tr.isUserEvent('input') || tr.isUserEvent('delete') || tr.isUserEvent('move.drop'))) return tr;
-  const state = tr.startState;
+type Rewrite = { pieces: { from: number; to: number; insert: string }[]; lead: number; clean: (text: string) => string };
+
+// keepRows gives the pieces of one edit that leave every row its cells, or null when the edit does that already. lead is
+// how much is put before the typed text, and clean is what becomes of that text.
+function keepRows(state: EditorState, from: number, to: number, text: string, paste: boolean): Rewrite | null {
   const { doc } = state;
-  const changes: ChangeSpec[] = [];
-  let anchor: number | undefined;
-  let filtered = false;
-  tr.changes.iterChanges((from, to, _a, _b, inserted) => {
-    const first = doc.lineAt(from), last = doc.lineAt(to);
-    const start = tableAt(state, first.number);
-    const end = first.number === last.number ? start : tableAt(state, last.number);
-    // A whole table can be replaced normally. A whole body row can be removed with its newline.
-    const partialStart = start && (from !== doc.line(start.header).from || to < doc.line(start.last).to);
-    const partialEnd = end && (to !== doc.line(end.last).to || from > doc.line(end.header).from);
-    const wholeRows = start && first.number > start.header + 1 && last.number <= start.last + 1
-      && from === first.from && to === last.from && last.number > first.number && !inserted.length;
-    if ((!partialStart && !partialEnd) || wholeRows) {
-      changes.push({ from, to, insert: inserted });
-      return;
-    }
-    const original = inserted.toString();
-    let insert = original;
-    const replace = (left: number, right: number, prefix = '', suffix = '') => {
-      anchor ??= left + prefix.length + insert.length;
-      const value = prefix + insert + suffix;
-      if (left !== from || right !== to || value !== original) filtered = true;
-      changes.push({ from: left, to: right, insert: value });
+  const first = doc.lineAt(from), last = doc.lineAt(to);
+  const oneLine = first.number === last.number;
+  const start = tableAt(state, first.number);
+  const end = oneLine ? start : tableAt(state, last.number);
+  if (!start && !end || oneLine && first.number === start!.header + 1) return null;
+
+  // An edit beside a table, or over a whole one, only needs its own line.
+  const lines = !oneLine || text.includes('\n');
+  const below = lines && !!start && from === doc.line(start.last).to;
+  const above = lines && !!end && to === doc.line(end.header).from;
+  const startWhole = !start || below || oneLine && above || from === doc.line(start.header).from && to >= doc.line(start.last).to;
+  const endWhole = !end || above || oneLine && below || to === doc.line(end.last).to && from <= doc.line(end.header).from;
+  if (startWhole && endWhole) {
+    const before = below && !text.startsWith('\n') && !!(text + doc.sliceString(to, last.to)).trim();
+    const after = above && !text.endsWith('\n') && !!(doc.sliceString(first.from, from) + text);
+    if (!before && !after) return null;
+    if (oneLine) return { pieces: [{ from, to, insert: before ? `\n${text}` : `${text}\n` }], lead: Number(before), clean: String };
+    return { pieces: [{ from: from + Number(before), to: Math.max(from + Number(before), to - Number(after)), insert: text }], lead: 0, clean: String };
+  }
+  // Complete body rows can go, with the line break before or after them.
+  if (!text && !oneLine && start && last.number <= start.last + 1 && (
+    from === first.from && to === last.from && first.number > start.header + 1
+    || from === first.to && to === last.to && first.number > start.header && last.number <= start.last)) return null;
+
+  const clean = (value: string) => value.replace(/[\n\t]/g, ' ').replace(paste ? /(?<!\\)\|/g : /\|/g, '\\|');
+  // An escaped pipe is one visible character, so an edit never leaves half of it.
+  const splits = (pos: number) => doc.sliceString(pos - 1, pos + 1) === '\\|';
+  const cell = oneLine && cellAt(state, from);
+  if (cell && from >= cell.from && to <= cell.to && !splits(from) && !splits(to)) {
+    const next = first.text.slice(0, from - first.from) + text + first.text.slice(to - first.from);
+    const cells = cellsOf(next);
+    // A pipe typed at the end of an open row closes it.
+    if (cells.length === cell.table.width && (clean(text) === text || text === '|' && to === first.to && cells.at(-1)!.to === next.length - 1)) return null;
+  }
+
+  const pieces: Rewrite['pieces'] = [];
+  let lead = 0;
+  let insert = text;
+  let table = start;
+  for (let n = first.number; n <= last.number; n++) {
+    const line = doc.line(n);
+    if (n !== first.number && (!table || n > table.last)) table = tableAt(state, n);
+    if (!table) {
+      pieces.push({ from: Math.max(from, line.from), to: Math.min(to, line.to), insert });
       insert = '';
-    };
-    const before = changes.length;
-    let table = start;
-    for (let n = first.number; n <= last.number; n++) {
-      const line = doc.line(n);
-      if (n !== first.number && (!table || n > table.last)) table = tableAt(state, n);
-      if (!table) {
-        replace(Math.max(from, line.from), Math.min(to, line.to));
-        continue;
-      }
-      if (n === table.header + 1) continue;
-      insert = insert.replace(/\r\n?|\n/g, ' ').replace(tr.isUserEvent('input.paste') ? /(?<!\\)\|/g : /\|/g, '\\|');
-      const cells = cellsOf(line.text);
-      for (const cell of cells) {
-        const { from: a, to: b } = cell;
-        if (from > line.from + b && cell !== cells.at(-1)) continue;
-        if (to < line.from + a && cell !== cells[0]) break;
-        const inside = from >= line.from + a && to <= line.from + b;
-        const low = inside ? a : cellStart(line.text, cell);
-        const high = inside ? b : place(line.text, cell);
-        let left = Math.min(high, Math.max(low, from - line.from));
-        let right = Math.min(high, Math.max(low, to - line.from));
-        // An escaped pipe is one visible character. Never leave just its unescaped half.
-        if (line.text.slice(left - 1, left + 1) === '\\|') left--;
-        if (line.text.slice(right - 1, right + 1) === '\\|') right += from === to ? -1 : 1;
-        const next = line.text.slice(a, left) + insert + line.text.slice(right, b);
-        // Empty edge cells need an outer pipe. A trailing backslash needs a gap before a separator.
-        const open = cell === cells[0] && line.text[a - 1] !== '|' && !next.trim();
-        const close = b === line.length && !next.trim();
-        const gap = right === b && b < line.length && next.endsWith('\\');
-        replace(line.from + left, line.from + right, open ? '| ' : '', close ? ' |' : gap ? ' ' : '');
-      }
+      continue;
     }
-    if (changes.length === before) filtered = true;
+    if (n === table.header + 1) continue;
+    const cells = cellsOf(line.text);
+    for (const cell of cells) {
+      const { from: a, to: b } = cell;
+      if (from > line.from + b && cell !== cells.at(-1)) continue;
+      if (to < line.from + a && cell !== cells[0]) break;
+      const inside = from >= line.from + a && to <= line.from + b;
+      const low = inside ? a : cellStart(line.text, cell);
+      const high = inside ? b : place(line.text, cell);
+      let left = Math.min(high, Math.max(low, from - line.from));
+      let right = Math.min(high, Math.max(low, to - line.from));
+      if (splits(line.from + left)) left--;
+      if (splits(line.from + right)) right += from === to ? -1 : 1;
+      insert = clean(insert);
+      const next = line.text.slice(a, left) + insert + line.text.slice(right, b);
+      // Empty edge cells need an outer pipe. A trailing backslash needs a gap before a separator.
+      const open = cell === cells[0] && line.text[a - 1] !== '|' && !next.trim() ? '| ' : '';
+      const close = b === line.length && !next.trim() ? ' |' : right === b && b < line.length && next.endsWith('\\') ? ' ' : '';
+      if (!pieces.length) lead = open.length;
+      pieces.push({ from: line.from + left, to: line.from + right, insert: open + insert + close });
+      insert = '';
+    }
+  }
+  return { pieces, lead, clean: start ? clean : String };
+}
+
+// protectRows steps in only when a person's typing, deleting, cutting, pasting or dropping would break a row. It keeps
+// one edit with only the pieces that changed, so undo and other people's cells are left alone.
+const events = ['input.type', 'input.insert', 'input.paste', 'input.drop', 'delete', 'move.drop'];
+function protectRows(tr: Transaction) {
+  const event = tr.annotation(Transaction.userEvent);
+  if (!tr.docChanged || event === 'delete.table' || event !== 'input' && !events.some(name => tr.isUserEvent(name))) return tr;
+  const state = tr.startState;
+  const { main } = state.selection;
+  const paste = tr.isUserEvent('input.paste') || tr.isUserEvent('input.drop') || tr.isUserEvent('move.drop');
+  // Deleting a word or to the end of the line stops at the edge of the cursor's cell.
+  const own = main.empty && (event === 'delete.backward' || event === 'delete.forward') ? cellAt(state, main.head) : null;
+  const edits: (Rewrite & { fromB: number; toB: number; text: string })[] = [];
+  let enter: ReturnType<typeof enterAt> = null;
+  let changed = false;
+  tr.changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
+    const from = own ? Math.min(own.to, Math.max(own.from, fromA)) : fromA;
+    const to = own ? Math.min(own.to, Math.max(own.from, toA)) : toA;
+    const text = inserted.toString();
+    // An on-screen keyboard can send Enter as a line break.
+    if (!paste && /^\n[ \t]*$/.test(text)) enter ??= enterAt(state, main.from);
+    const kept = keepRows(state, from, to, text, paste);
+    if (kept || from !== fromA || to !== toA) changed = true;
+    edits.push({ ...(kept ?? { pieces: [{ from, to, insert: text }], lead: 0, clean: String }), fromB, toB, text });
   });
-  if (!filtered) return tr;
-  return { changes, selection: anchor === undefined ? undefined : { anchor }, userEvent: tr.annotation(Transaction.userEvent), scrollIntoView: true };
+  if (enter) return enter;
+  if (!changed) return tr;
+  const changes = state.changes(edits.flatMap(edit => edit.pieces));
+  const undone = tr.changes.invertedDesc;
+  const move = (pos: number) => {
+    const edit = edits.find(({ fromB, toB }) => pos >= fromB && pos <= toB);
+    if (!edit) return changes.mapPos(undone.mapPos(pos), 1);
+    return changes.mapPos(edit.pieces[0].from, -1) + edit.lead + edit.clean(edit.text.slice(0, pos - edit.fromB)).length;
+  };
+  const { anchor, head } = tr.newSelection.main;
+  return {
+    ...tr, changes, selection: EditorSelection.single(move(anchor), move(head)),
+    effects: StateEffect.mapEffects(tr.effects, undone.composeDesc(changes)),
+  };
 }
 
 export const tableGrid = [
   tables,
   EditorState.transactionFilter.of(protectRows),
+  EditorView.clipboardOutputFilter.of((text, state) => copyCells(state) ?? text),
   // Native replacement across spans can move the next cell's DOM text into the first cell
   // before CodeMirror reads the change. Use the document selection instead.
   EditorView.domEventHandlers({
+    paste: (event, view) => pasteCells(view, event.clipboardData?.getData('text/plain') ?? ''),
     beforeinput(event, view) {
       const { state } = view;
       const { from, to } = state.selection.main;
@@ -244,14 +299,9 @@ export const tableGrid = [
   EditorState.transactionFilter.of(tr => {
     if (!tr.isUserEvent('select.pointer') || !tr.selection?.main.empty || tr.docChanged) return tr;
     const head = tr.selection.main.head;
-    const line = tr.startState.doc.lineAt(head);
-    const table = tableAt(tr.startState, line.number);
-    if (!table || line.number === table.header + 1) return tr;
-    const cells = cellsOf(line.text);
-    const cell = cells.find(c => head <= line.from + c.to) ?? cells[cells.length - 1];
-    const end = place(line.text, cell);
-    const start = cellStart(line.text, cell);
-    const anchor = line.from + Math.min(end, Math.max(start, head - line.from));
+    const cell = cellAt(tr.startState, head);
+    if (!cell) return tr;
+    const anchor = Math.min(cell.end, Math.max(cell.start, head));
     return anchor === head ? tr : [tr, { selection: { anchor } }];
   }),
   // CodeMirror normally scrolls only ancestors of the editor, not a frame inside it.
