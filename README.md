@@ -17,6 +17,8 @@ Prefer a separate window? [Factory Desktop](docs/features/desktop-client.md) con
 
 ### For the person who runs the server
 
+For a separate, headless server with sign-in and sandboxed jobs, see [Install a Factory server](docs/features/server-install.md). Until the images are released, build them locally first. The steps below run Factory from a checkout.
+
 You need Docker with the Compose plugin, `make`, and an Anthropic API key for [Claude Code](https://docs.anthropic.com/en/docs/claude-code).
 
 ```sh

@@ -1,12 +1,52 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"io"
 	"os"
 
 	"github.com/leehosanganson/factory/internal/launcher"
 )
+
+const installUsage = "usage: factory install [--share NAME] [--public] [--sandbox on|off] [--harness NAME]"
+
+func installedAction(action string) bool {
+	switch action {
+	case "status", "stop", "logs", "uninstall":
+		return true
+	}
+	return false
+}
+
+func runInstalledServer(action string, args []string, out io.Writer) error {
+	var options launcher.InstallFlags
+	if action == "install" {
+		flags := flag.NewFlagSet("install", flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
+		flags.StringVar(&options.Share, "share", "", "DNS name or off")
+		flags.BoolVar(&options.Public, "public", false, "use public HTTPS")
+		flags.StringVar(&options.Sandbox, "sandbox", "", "on or off")
+		flags.StringVar(&options.Harness, "harness", "", "coding agent")
+		if flags.Parse(args) != nil || flags.NArg() != 0 {
+			return fmt.Errorf("%s", installUsage)
+		}
+		empty := false
+		flags.Visit(func(f *flag.Flag) {
+			if f.Value.String() == "" {
+				empty = true
+			}
+		})
+		if empty {
+			return fmt.Errorf("%s", installUsage)
+		}
+	} else if len(args) != 0 {
+		return fmt.Errorf("usage: factory server %s", action)
+	}
+	ctx, stop := foregroundContext()
+	defer stop()
+	return launcher.Server(ctx, action, version, options, out)
+}
 
 // runLauncher handles factory start, stop and status. They never read a
 // terminal, so they work the same from a double-click.

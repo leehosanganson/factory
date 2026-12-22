@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -27,12 +28,17 @@ type compose struct {
 	port     int
 	out      io.Writer
 	session  *session
+	overlays []string
 }
 
 func (c compose) run(parent context.Context, timeout time.Duration, args ...string) error {
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	full := append([]string{"compose", "--project-name", c.project, "--env-file", envFileName, "-f", composeFileName}, args...)
+	full := []string{"compose", "--project-name", c.project, "--env-file", envFileName, "-f", composeFileName}
+	for _, file := range c.overlays {
+		full = append(full, "-f", file)
+	}
+	full = append(full, args...)
 	command := dockerCommand(ctx, c.environment(), full...)
 	command.Dir = c.paths.home
 	command.WaitDelay = 5 * time.Second
@@ -51,10 +57,12 @@ func (c compose) run(parent context.Context, timeout time.Duration, args ...stri
 // environment drops POSTGRES_PASSWORD from the inherited environment: an
 // exported value would override the generated one and lock the Controller out.
 func (c compose) environment() []string {
-	var env []string
-	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(entry, "POSTGRES_PASSWORD=") {
-			env = append(env, entry)
+	env := c.session.dockerEnv
+	if env == nil {
+		for _, entry := range os.Environ() {
+			if !strings.HasPrefix(entry, "POSTGRES_PASSWORD=") {
+				env = append(env, entry)
+			}
 		}
 	}
 	// Later entries win, so these override anything the shell exported.
@@ -68,11 +76,15 @@ func (c compose) environment() []string {
 
 // writeComposeFile installs the embedded Compose file in the state directory.
 func writeComposeFile(paths statePaths) error {
-	data, err := composefiles.Files.ReadFile(composeFileName)
+	return writeDefinition(paths.home, composeFileName)
+}
+
+func writeDefinition(home, name string) error {
+	data, err := composefiles.Files.ReadFile(name)
 	if err != nil {
 		return fmt.Errorf("read embedded Compose file: %w", err)
 	}
-	if err := writeFileAtomic(paths.compose, data, 0o600); err != nil {
+	if err := writeFileAtomic(filepath.Join(home, name), data, 0o600); err != nil {
 		return fmt.Errorf("write Compose file: %w", err)
 	}
 	return nil

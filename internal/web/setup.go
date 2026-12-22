@@ -212,6 +212,14 @@ func (h *setupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"required": false})
 }
 
+// ValidateOwnerName checks an initial username before the installer writes any files.
+func ValidateOwnerName(name string) error {
+	if !usernamePattern.MatchString(name) {
+		return errors.New("use a valid FACTORY_ADMIN_USERNAME (1 to 64 letters, numbers, underscores or dashes, starting with a letter or number)")
+	}
+	return nil
+}
+
 // SetupAccountFromEnvironment creates the first account from the environment.
 // FACTORY_ADMIN_USERNAME with FACTORY_ADMIN_PASSWORD_FILE is the recommended
 // form; FACTORY_ADMIN_PASSWORD holds the password in plain text instead, for
