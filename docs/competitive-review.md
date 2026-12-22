@@ -52,23 +52,25 @@ From run 6, the owner set a higher bar: Factory should be a clear choice to swit
 
 From run 7, the owner widened the field: Factory is also compared with project tools that have AI, [Linear](https://linear.app) and [Asana](https://asana.com), because a team may plan work there instead. Reviewers score all four competitors on the same 12 criteria and weights. A criterion with no shipped feature scores 1 or 2 with the word "absent", and is never skipped. Reviewers also note what each product gives a small team without paying. Each reviewer answers "Is Factory better than X?" for all four, and "Would you tell a current user of X to switch to Factory?" for all four. Results are recorded by class, "AI coding apps" (Orca, T3 Code) and "project tools with AI" (Linear, Asana), so a run can pass one class and fail the other. A sixth viewpoint, a team lead who runs weekly planning for four to ten people, is added and reported on its own row; the original five stay so runs remain comparable. Verdicts from run 7 onward are not directly comparable with runs 1 to 6, but Orca and T3 Code scores are.
 
-Keep the criteria and weights fixed between runs. Do not change them to reach a verdict. Only the owner changes the panel or criteria, as on 2026-12-19 (see Council from run 22).
+Keep the criteria and weights fixed between runs. Do not change them to reach a verdict. Only the owner changes the panel or criteria, as on 2026-12-19 and 2026-12-21 (see Council from run 22).
 
 ## Council from run 22
 
 On 2026-12-19 the owner restated the product as "an opinionated Obsidian with a heavy accent of Linear, plus multi-player with agents as teammates" for note taking, project management and building together, and made live editing and delegating to agents the real focus of development (see the [product brief](roadmap/product-brief.md)). From run 22 the council uses the panel, rivals and criteria below. Runs 1 to 21 used the earlier panel and the 12 criteria above, so their scores are not comparable with run 22 onward.
 
+On 2026-12-21 the owner named two audiences, hobbyists who host the whole stack themselves and average users, with starting as easy as Discord. The owner approved two new seats (1 and 7, which were a startup team lead and a security-minded IT lead) and a higher weight for getting started (3, was 2). Later that day the owner put the self-hosted version first, with no managed service in the first release. The panel, criteria and weights stay the same; until a managed service exists, this review reads the average user as someone invited to a self-hosted Factory.
+
 ### Panel
 
 Seat all seven. Each reviewer works alone, uses the real app, and states which rivals they have used.
 
-1. **Startup team lead.** Runs a team of six that keeps notes in Notion or Obsidian and tracks work in Linear. Wants one place where the team and its agents plan, write and ship. Rejects anything that adds a second tool to keep in sync.
+1. **Invited friend.** An average person who gets a link from a friend and has never run a server. Uses Discord every day, and Notion or a notes app now and then. Wants to open the link, choose a name and be useful in the shared space within minutes. Rejects setup steps, technical words, and any screen that does not say what to do next.
 2. **Obsidian power user.** Writes Markdown every day and owns their files. Wants agents to edit notes without losing control. Rejects a slow editor, a locked file format, or agent changes they cannot review line by line.
 3. **Product manager.** Writes specs and splits work between teammates and agents. Wants to hand a section of a spec, or a card, to an agent and see progress without asking. Rejects having to explain the same context twice.
 4. **Senior engineer.** Delegates coding tasks to agents and reviews the pull requests they open. Has used Orca or T3 Code. Rejects results without checks, and agents that cannot be steered or sent back.
 5. **Two people editing one plan.** A couple planning a home renovation in one shared page with an agent that researches quotes. Not developers. Wants to see each other and the agent in the page and to keep or drop the agent's changes. Rejects jargon and anything that loses what they typed.
 6. **Design and accessibility lead.** Holds the product to Linear's standard of craft: calm, fast, keyboard-first, readable on a phone, in both themes. Rejects clutter, slop styling, small text and unclear status.
-7. **Security-minded IT lead.** Runs tools on company servers. Wants agents sandboxed, keys held by the server, and every change attributed and approved. Rejects any claim the product does not show.
+7. **Self-hosting hobbyist.** Runs services at home with Docker Compose, Kubernetes or bare metal. Wants one clear install, simple updates and backups, their own AI keys, sandboxed agents, and an invite link that works for friends. Rejects long configuration, hidden cloud needs, and any claim the product does not show.
 
 ### Rivals
 
@@ -85,10 +87,10 @@ Obsidian (core app and official Sync and Publish), Linear (including its agent f
 | 5 | Running projects: board, owners, due dates, what is waiting on whom, this week | 2 |
 | 6 | Building: code and document work delivered and checked without a terminal | 2 |
 | 7 | Craft: calm and opinionated, keyboard-first, fast, accessible, both themes, phone | 2 |
-| 8 | Getting started: time from first open to a first shared, approved result, including inviting a teammate | 2 |
+| 8 | Getting started: time from first open to a first shared, approved result, including inviting a teammate | 3 |
 | 9 | Your own servers and any agent: self-hosting, sandboxed agents, choice of models | 1 |
 
-The weighted score is the sum of score × weight divided by 20. The verdict and switching questions are the same as from run 6, asked about each rival the reviewer scored: Factory's weighted score is at least 1.0 higher than each rival's, the reviewer says yes to "Would you tell a current user of this rival to switch to Factory?", and no reviewer names a blocker. Each reviewer also answers the two product-brief questions: what Factory does that the others do not, in one sentence, and whether they reached the hero moment and how long it took.
+The weighted score is the sum of score × weight divided by 21. The verdict and switching questions are the same as from run 6, asked about each rival the reviewer scored: Factory's weighted score is at least 1.0 higher than each rival's, the reviewer says yes to "Would you tell a current user of this rival to switch to Factory?", and no reviewer names a blocker. Each reviewer also answers the two product-brief questions: what Factory does that the others do not, in one sentence, and whether they reached the hero moment and how long it took.
 
 ## Results
 

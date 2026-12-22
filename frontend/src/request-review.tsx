@@ -48,6 +48,9 @@ export type Job = RunDetails & {
   title?: string;
   submitter_name?: string;
   interrupted?: boolean;
+  // request_status and request_closed are the request's own state, sent only on its newest run in the operator's list.
+  request_status?: string;
+  request_closed?: boolean;
   agent_name?: string;
   requested_agent?: string;
   recorded_progress?: { stage: string; state: string };
@@ -118,7 +121,7 @@ function RequestTrustLine({ job }: { job: Job }) {
   const checks = job.verification && checkSummary(outcomes);
   const failed = outcomes.some((check) => check.outcome === 'failed');
   const passed = outcomes.length > 0 && outcomes.every((check) => check.outcome === 'passed');
-  return <TrustLine job={job} checks={checks} failed={failed} passed={passed} />;
+  return <TrustLine job={job} finished={job.status === 'succeeded' && !job.awaiting_answer} checks={checks} failed={failed} passed={passed} />;
 }
 
 // Named project checks the Worker detected get plain labels. Generated check names (check-01) become "Project check 1" for everyone; operators also see the command each one ran.
@@ -886,9 +889,11 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const canStartAgain = !!stoppedHere && !thread.completed_at && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const step = job?.status === 'running' && !job.stopping && !job.interrupted && job.recorded_progress;
   const firstQueued = thread.id === firstRequestID && job?.status === 'queued' && !job.stopping;
-  const outcome = !review.answering && !firstQueued && outcomeSentence(thread, job, session.provider);
   const approvable = job?.status === 'succeeded' && !thread.completed_at && !pendingAnswer && !!job.pull_request?.can_merge;
   const approval = useApprove(review.approveThread, job?.id);
+  // Where Approve works here, "Waiting for your review on GitHub" is untrue, and a refusal says what to do instead.
+  const approveHere = approvable && job?.pull_request?.review?.state === 'waiting';
+  const outcome = !review.answering && !firstQueued && !approveHere && outcomeSentence(thread, job, session.provider);
   useAnnounce(firstQueued && 'Sent. Factory will start shortly.');
   return (
     <section className="decision-block" aria-label="Outcome and next action">

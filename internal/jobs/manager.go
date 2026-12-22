@@ -596,6 +596,10 @@ type JobSummary struct {
 	Submitter string    `json:"-"`
 	// Title is the task's first line; see TaskTitle.
 	Title string `json:"-"`
+	// RequestStatus is the Thread's status, set only on the newest Job of a Thread. It is empty on an
+	// older Job and on a Job outside a Thread. RequestClosed is true when that Thread is completed.
+	RequestStatus ThreadStatus `json:"-"`
+	RequestClosed bool         `json:"-"`
 }
 
 // JobPage is an admission-ordered page bounded by SnapshotSequence. NextSequence
@@ -1306,13 +1310,29 @@ func (m *LocalManager) listJobs(ctx context.Context, principalID string, afterSe
 		ordered = ordered[:limit]
 	}
 	for _, entry := range ordered {
-		page.Jobs = append(page.Jobs, summarize(entry.snapshot))
+		summary := summarize(entry.snapshot)
+		if thread := m.threads[entry.threadID]; thread != nil && thread.jobIDs[len(thread.jobIDs)-1] == entry.snapshot.ID {
+			request := m.threadSnapshotLocked(thread).Thread
+			summary.RequestStatus, summary.RequestClosed = request.Status, request.CompletedAt != nil
+		}
+		page.Jobs = append(page.Jobs, summary)
 		page.NextSequence = entry.sequence
 	}
 	if !page.HasMore {
 		page.NextSequence = 0
 	}
 	return page, nil
+}
+
+// jobPageRequestSQL adds RequestStatus and RequestClosed to a page of Jobs in one statement. status is the store's
+// Thread status SQL for the Thread request.id, so the Job listing and the Thread listing cannot disagree. The page
+// is already limited, so the status is derived only for the Jobs it returns.
+func jobPageRequestSQL(page, status string) string {
+	return `SELECT page.*,CASE WHEN request.id IS NULL THEN '' ELSE (` + status + `) END,request.completed_at IS NOT NULL
+		FROM (` + page + `) page
+		LEFT JOIN factory_thread_jobs latest ON latest.job_id=page.id AND latest.position=(SELECT MAX(position) FROM factory_thread_jobs newest WHERE newest.thread_id=latest.thread_id)
+		LEFT JOIN factory_threads request ON request.id=latest.thread_id
+		ORDER BY page.queue_sequence`
 }
 
 func validateJobPageRequest(ctx context.Context, afterSequence, snapshotSequence uint64, limit int) error {

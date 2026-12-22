@@ -97,6 +97,9 @@ type ThreadSummary struct {
 	LatestStatus       Status `json:"-"`
 	LatestAgent        string `json:"-"`
 	SandboxUnavailable bool   `json:"-"`
+	// Question is a one-line preview of the question the latest Job asked, set only while the open
+	// Thread waits for the answer. Owner-scoped projection input; see threadQuestion.
+	Question string `json:"-"`
 	// PullRequest is the pull request the Result Job published, if any. Owner-scoped projection input.
 	PullRequest *ThreadPullRequest `json:"-"`
 	// Result is the newest succeeded Job that published a pull request or changed files: the result
@@ -434,6 +437,7 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 		}
 		summary.SandboxUnavailable = latest.Verification != nil && slices.Contains(latest.Verification.Limitations, LimitationSandboxUnavailable)
 	}
+	summary.Question = threadQuestion(snapshot)
 	summary.Check, summary.CheckCount = ThreadCheck(snapshot.Jobs, snapshot.Thread.Status)
 	for index := len(snapshot.Jobs) - 1; index >= 0; index-- {
 		job := snapshot.Jobs[index]
@@ -452,6 +456,22 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 		summary.CompletedAt = &completed
 	}
 	return summary
+}
+
+// ThreadQuestionMaxRunes caps a question preview, including its ellipsis.
+const ThreadQuestionMaxRunes = 200
+
+// threadQuestion is the pending question as one bounded line. It is empty once a follow-up
+// replaces the Job that asked, or the Thread is closed.
+func threadQuestion(snapshot ThreadSnapshot) string {
+	if snapshot.Thread.Status != ThreadStatusNeedsAnswer || snapshot.Thread.CompletedAt != nil {
+		return ""
+	}
+	line := strings.Join(strings.Fields(snapshot.Jobs[len(snapshot.Jobs)-1].Verification.AwaitingAnswer.Question), " ")
+	if runes := []rune(line); len(runes) > ThreadQuestionMaxRunes {
+		return strings.TrimRight(string(runes[:ThreadQuestionMaxRunes-1]), " ") + "…"
+	}
+	return line
 }
 
 func validateThreadPageRequest(ctx context.Context, before, snapshotSequence uint64, limit int) error {

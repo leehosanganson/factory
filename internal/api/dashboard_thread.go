@@ -23,6 +23,8 @@ type dashboardThreadResponse struct {
 	Outcome       string                `json:"outcome,omitempty"`
 	FailureReason string                `json:"failure_reason,omitempty"`
 	Agent         string                `json:"agent,omitempty"`
+	// Question previews the question a waiting Thread asks. Submitter only, like the question itself.
+	Question string `json:"question,omitempty"`
 	// Stopping is true while a stop the owner requested is still being applied.
 	Stopping bool `json:"stopping,omitempty"`
 	// Queued is true while the owner's latest Job is still waiting for a Worker.
@@ -228,7 +230,7 @@ type dashboardThreadAppendResponse struct {
 	Replayed bool                       `json:"replayed"`
 }
 
-// Redacted cards show the outcome and known agent label, never an agent ID or failure reason.
+// Redacted cards show the outcome and known agent label, never an agent ID, failure reason or question.
 func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.ThreadSummary, mine bool) {
 	switch thread.LatestStatus {
 	case restjobs.StatusFailed:
@@ -241,6 +243,7 @@ func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.Thr
 	}
 	if mine {
 		row.Agent = thread.LatestAgent
+		row.Question = thread.Question
 	} else {
 		row.Agent = h.sharedAgentLabel(thread.LatestAgent)
 	}
