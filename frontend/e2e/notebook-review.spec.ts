@@ -519,7 +519,7 @@ for (const applied of [false, true]) {
     };
     await openThread(page, runtime.token, mock, codeJob);
     const thread = page.locator('.thread-result');
-    await expect(thread.getByText(applied ? 'The changes are now in site.' : 'The changes are kept apart from site until someone approves them.')).toBeVisible();
+    await expect(thread.getByText(applied ? 'The changes are now in “site”.' : 'The changes are kept apart from “site” until someone approves them.')).toBeVisible();
     await expect(thread.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(applied ? 0 : 1);
     await expect(thread.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(applied ? 1 : 0);
     await expect(thread.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toHaveCount(0);

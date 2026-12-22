@@ -28,11 +28,13 @@ function atxHeading(line: string): { level: number; title: string } | null {
   return { level, title };
 }
 
-type Heading = { level: number; title: string; from: number; to: number };
+// path is null for a heading that cannot be named, because it or one above it has no words.
+export type Heading = { level: number; title: string; path: string[] | null; from: number; to: number };
 
 // headings are the page's ATX headings outside fenced code, in order.
-function headings(text: string): Heading[] {
+export function headings(text: string): Heading[] {
   const found: Heading[] = [];
+  const stack: { level: number; title: string }[] = [];
   let fence = '';
   let offset = 0;
   for (const line of text.split('\n')) {
@@ -42,7 +44,11 @@ function headings(text: string): Heading[] {
       else if (line.trim().startsWith(fence)) fence = '';
     } else if (!fence) {
       const heading = atxHeading(line.replace(/\r$/, ''));
-      if (heading) found.push({ ...heading, from: offset, to: offset + line.length });
+      if (heading) {
+        while (stack.length && stack[stack.length - 1].level >= heading.level) stack.pop();
+        stack.push(heading);
+        found.push({ ...heading, path: stack.every((entry) => entry.title) ? stack.map((entry) => entry.title) : null, from: offset, to: offset + line.length });
+      }
     }
     offset += line.length + 1;
   }
@@ -51,27 +57,20 @@ function headings(text: string): Heading[] {
 
 // sectionAt is the section that holds position pos: the last heading at or before it, or null before the first one.
 export function sectionAt(text: string, pos: number): Section | null {
-  const stack: Heading[] = [];
-  let found: Section | null = null;
-  for (const heading of headings(text)) {
-    if (heading.from > pos) break;
-    while (stack.length && stack[stack.length - 1].level >= heading.level) stack.pop();
-    stack.push(heading);
-    // A heading with no words cannot be named, so neither its section nor the ones under it can be a target.
-    found = stack.every((entry) => entry.title) ? { path: stack.map((entry) => entry.title), from: heading.from, to: heading.to } : null;
-  }
-  return found;
+  // A heading with no words cannot be named, so neither its section nor the ones under it can be a target.
+  const own = headings(text).filter((heading) => heading.from <= pos).at(-1);
+  return own?.path ? { path: own.path, from: own.from, to: own.to } : null;
 }
 
-// headingAbove is the words of the nearest heading at or before pos, or '' before the first one.
-export function headingAbove(text: string, pos: number): string {
-  return headings(text).filter((heading) => heading.from <= pos && heading.title).at(-1)?.title ?? '';
+// headingAbove is the words of the nearest of the page's headings at or before pos, or '' before the first one.
+export function headingAbove(all: Heading[], pos: number): string {
+  return all.filter((heading) => heading.from <= pos && heading.title).at(-1)?.title ?? '';
 }
 
-// sectionStart is where the section with these headings starts, or -1 when the page does not have it.
-export function sectionStart(text: string, path: string[]): number {
+// sectionStart is where the section with this path starts, or -1 when it is not among the page's headings.
+export function sectionStart(all: Heading[], path: string[]): number {
   const words = path.join('\n');
-  return headings(text).find((heading) => sectionAt(text, heading.from)?.path.join('\n') === words)?.from ?? -1;
+  return all.find((heading) => heading.path?.join('\n') === words)?.from ?? -1;
 }
 
 // sectionSpan is the text of the section that holds pos, from its heading to the next heading at its level or above,

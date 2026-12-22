@@ -4,6 +4,7 @@ import { announce, useAnnounce } from '../announcer';
 import type { User } from './contract';
 import type { Decision, FinishedDelegation, LivePeople, LiveSession } from './session';
 import { Face } from '../face';
+import { plainInline } from '../markdown';
 import { outdatedWords, whoLabel, type SuggestionSpot } from './tracked';
 
 // Who is on a live page and what they suggest: the faces in the page header, the line for an agent at work, the bar
@@ -33,18 +34,20 @@ function MoreFaces({ faces, className }: { faces: ShownFace[]; className: string
   );
 }
 
-// shownFaces lists each agent at work and each person once, however many tabs they have. A tab with a place comes before
-// their other ones.
+// shownFaces lists each person once, however many tabs they have, and then each agent at work. A tab with a place comes
+// before their other ones. People come first, so a phone's one face is a person's when a person is here.
 function shownFaces(people: LivePeople): ShownFace[] {
-  const faces = new Map<string, ShownFace>();
+  const agents = new Map<string, ShownFace>();
   for (const { id, agent, activity, place } of people.agents) {
-    if (!faces.has(agent.id)) faces.set(agent.id, { key: `a-${id}`, id, user: agent, words: `${whoLabel(agent)}: ${activity}`, activity, place });
+    if (!agents.has(agent.id)) agents.set(agent.id, { key: `a-${id}`, id, user: agent, words: `${whoLabel(agent)}: ${activity}`, activity, place: place && plainInline(place) });
   }
+  const others = new Map<string, ShownFace>();
   for (const { clientID, user, colorClass, place } of people.people) {
-    const known = faces.get(user.id);
-    if (!known || (known.place === null && place !== null && !known.activity)) faces.set(user.id, { key: clientID, id: clientID, user, colorClass, words: whoLabel(user), place });
+    const known = others.get(user.id);
+    if (agents.has(user.id) || (known && (known.place !== null || place === null))) continue;
+    others.set(user.id, { key: clientID, id: clientID, user, colorClass, words: whoLabel(user), place: place && plainInline(place) });
   }
-  return [...faces.values()];
+  return [...others.values(), ...agents.values()];
 }
 
 const whereWords = ({ activity, place }: ShownFace) => [activity, place ? `in ${place}` : !activity && 'On this page'].filter(Boolean).join(' · ');
@@ -62,7 +65,11 @@ export function LivePeopleStack({ session, people }: { session: LiveSession; peo
     return () => document.removeEventListener('pointerdown', away, true);
   }, [open]);
   const faces = shownFaces(people);
-  if (!faces.length) return null;
+  if (!faces.length) {
+    // The list closes when the last one leaves, so it does not open by itself when someone comes back.
+    if (open) setOpen(false);
+    return null;
+  }
   const wide = faces.length > facesShown ? facesShown - 1 : faces.length;
   const narrow = faces.length > facesShownPhone + 1 ? facesShownPhone : faces.length;
   // A face is shown at both widths, at the wide width only (and counted on a phone), or only counted.
@@ -73,8 +80,7 @@ export function LivePeopleStack({ session, people }: { session: LiveSession; peo
   }
   function show(face: ShownFace) {
     close();
-    session.showPlace(face.id);
-    announce(`Showing where ${face.user.name} is${face.place ? `: ${face.place}` : ''}.`);
+    if (session.showPlace(face.id)) announce(`Showing where ${face.user.name} is${face.place ? `: ${face.place}` : ''}.`);
   }
   return (
     <details ref={roster} className="live-roster" open={open} onToggle={event => setOpen(event.currentTarget.open)}

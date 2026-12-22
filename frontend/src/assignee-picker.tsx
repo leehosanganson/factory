@@ -134,7 +134,7 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
         event.preventDefault();
         setOpen(true);
       }}>
-      {shown.value ? <AssigneeFace option={shown}/> : compact && 'Assign'}
+      {shown.value ? <AssigneeFace option={shown}/> : compact && (disabled ? 'No one' : 'Assign')}
       {!compact && <><span className="assignee-name">{shown.name}</span><span className="assignee-chevron" aria-hidden="true"><Icon name="chevronDown"/></span></>}
     </button>
     {open && !phone && list}

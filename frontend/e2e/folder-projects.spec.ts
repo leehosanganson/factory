@@ -27,6 +27,8 @@ type Mock = {
   actions: string[];
   // A later run that left the saved change waiting: it only answered, or it failed.
   later?: 'answered' | 'failed';
+  // The request was closed, so its change waits for nobody.
+  closed?: boolean;
 };
 
 async function fixture(): Promise<Runtime> {
@@ -63,7 +65,7 @@ function job(mock: Mock) {
     specification: { repository: 'site', task: 'Add a contact page.' },
     verification: { checks: [], limitations: [] },
     changes: [{ path: 'contact.html', added: 3, deleted: 0 }],
-    folder_result: { project: 'site', branch, applied: mock.applied, undone: mock.pending === 'undo', can_approve: !mock.applied, applying: mock.pending === 'approve', approval_error: mock.pending === 'failed' ? mock.refusal : '' },
+    folder_result: { project: 'site', branch, applied: mock.applied, undone: mock.pending === 'undo', can_approve: !mock.applied && !mock.closed, applying: mock.pending === 'approve', approval_error: mock.pending === 'failed' ? mock.refusal : '' },
   };
 }
 
@@ -243,7 +245,7 @@ for (const teammate of [true, false]) {
     mock.pending = '';
     mock.applied = true;
     await expect(sheet.locator('.request-context')).toContainText('Done', { timeout: 10000 });
-    await expect(sheet.getByText('The changes are now in site.')).toBeVisible();
+    await expect(sheet.getByText('The changes are now in “site”.')).toBeVisible();
     const undo = sheet.getByRole('button', { name: 'Undo', exact: true });
     if (teammate) await expect(undo).toHaveCount(0);
     else {
@@ -254,6 +256,15 @@ for (const teammate of [true, false]) {
     expect(mock.actions).toEqual(teammate ? ['approve'] : ['approve', 'undo:site']);
   });
 }
+
+test('a change that is not waiting for approval is described as a separate copy', async ({ page }) => {
+  await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock: { ...freshMock(), closed: true }, withThread: true });
+  await page.locator('[data-thread-id="thread-1"]').click();
+  const sheet = page.locator('.thread-result');
+  await expect(sheet.getByText('The changes are saved as a separate copy for “site”.', { exact: true })).toBeVisible();
+  await expect(sheet.getByText(/until someone approves them/)).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: /^(Approve|Undo)$/ })).toHaveCount(0);
+});
 
 for (const later of ['answered', 'failed'] as const) {
   test(`a saved change stays approvable after a follow-up that ${later}`, async ({ page }) => {
@@ -266,7 +277,7 @@ for (const later of ['answered', 'failed'] as const) {
     await expect(outcome.getByText('Approve applies the change from an earlier run.')).toBeVisible();
     await expect(outcome.getByText('contact.html', { exact: true })).toBeVisible();
     // The sentence says what happens to the change; its branch name is for people who look in Details.
-    await expect(outcome.getByText('The changes are kept apart from site until someone approves them.', { exact: true })).toBeVisible();
+    await expect(outcome.getByText('The changes are kept apart from “site” until someone approves them.', { exact: true })).toBeVisible();
     await expect(outcome.getByText(branch)).toHaveCount(0);
     await expect(page.getByText(branch)).toBeHidden();
     await page.locator('.technical-details > summary', { hasText: 'Details' }).first().click();
@@ -283,7 +294,7 @@ for (const later of ['answered', 'failed'] as const) {
     mock.pending = '';
     mock.applied = true;
     await expect(page.locator('.request-context')).toContainText('Done', { timeout: 10000 });
-    await expect(outcome.getByText('The changes are now in site.')).toBeVisible();
+    await expect(outcome.getByText('The changes are now in “site”.')).toBeVisible();
     await expect(approve).toHaveCount(0);
     expect(mock.actions).toEqual(['approve']);
   });

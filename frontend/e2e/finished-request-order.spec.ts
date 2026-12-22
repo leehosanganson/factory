@@ -441,7 +441,7 @@ test('an unfinished request whose folder result was applied offers Undo but not 
   await page.route('**/ui/api/v1/folder/actions/act-undo', (route) => route.fulfill({ json: { id: 'act-undo', status: 'done', message: 'Undone.' } }));
   await openThread(page, fixture, [attempt('folder-applied', { status: 'failed', reply: 'Partway through.', verification: failedEvidence, folder_result: { project: 'site', branch: 'factory/folder-a', applied: true, undone: false } })], 'need_attention', 'operator');
   const job = page.locator('.thread-job');
-  await expect(job.getByText('The changes are now in site.', { exact: true })).toBeVisible();
+  await expect(job.getByText('The changes are now in “site”.', { exact: true })).toBeVisible();
   await expect(job.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
   const undo = job.getByRole('button', { name: 'Undo', exact: true });
   await expect(undo).toBeEnabled();

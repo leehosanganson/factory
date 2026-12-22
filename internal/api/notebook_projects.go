@@ -45,7 +45,7 @@ const (
 	notebookDefaultTemplate   = "blank"
 	notebookTimeoutMessage    = "Factory couldn't reach your notebook folder in time. Try again."
 	notebookBusyMessage       = "Factory is still working on this notebook. Try again in a moment."
-	notebookUnavailable       = "Factory's helper (the Worker) isn't connected, so notebooks can't open yet. It normally connects a few seconds after Factory starts; if it doesn't, run make up in the Factory folder to start it with your projects folder mounted, then try again."
+	notebookUnavailable       = "Factory cannot reach its notebooks now. Ask an admin to check the Worker."
 	notebookFailedMessage     = "Factory couldn't finish this. Try again."
 )
 

@@ -7,7 +7,7 @@ import { Annotation, ChangeSet, EditorState, StateEffect, StateField, Text, Tran
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { ChangeSetJSON, Cursor, Delegation, DelegationRequest, LiveEvent, Participant, Snapshot, Step, Suggestion, SuggestionDecisionResponse, Target, User, WriteState } from './contract';
 import { cancelDelegation, delegationsPath, getDelegation, LiveError, openLive, openStream, postDecision, postDelegation, postPresence, postSteps, retryDelay, type LiveStream } from './transport';
-import { headingAbove, sectionAt, sectionStart } from './sections';
+import { headingAbove, headings, sectionAt, sectionStart, type Heading } from './sections';
 import { pageMarks, type PageMarks } from '../editor/marks';
 import { fitCaretNames, mapRange, suggestionLabel, suggestionSpot, touchesInside, trackedDecorations, whoClass, type ShownCursor, type ShownSuggestion, type SuggestionSpot } from './tracked';
 
@@ -1353,10 +1353,10 @@ export class LiveSession {
   }
 
   // agentAt is where the text an agent works on starts in this tab's text, or null when that is not known.
-  private agentAt(id: string): number | null {
+  private agentAt(id: string, all = headings(this.text())): number | null {
     const target = this.delegations.get(id)?.target;
     if (target?.kind === 'section') {
-      const start = sectionStart(this.text(), target.heading_path);
+      const start = sectionStart(all, target.heading_path);
       return start < 0 ? null : start;
     }
     if (target?.kind !== 'selection') return null;
@@ -1378,22 +1378,23 @@ export class LiveSession {
   };
 
   // showPlace scrolls to a person's cursor, or to the text an agent works on. The caret here stays where it is, and
-  // the person's name shows at their cursor again.
-  showPlace(id: string) {
+  // the person's name shows at their cursor again. It returns false when there is nowhere to scroll to.
+  showPlace(id: string): boolean {
     const binding = this.binding;
     const at = this.cursorAt(id) ?? this.agentAt(id);
-    if (!binding || at === null) return;
+    if (!binding || at === null) return false;
     if (this.participants.has(id)) this.moves.set(id, (this.moves.get(id) ?? 0) + 1);
     const shown = Math.max(0, Math.min(at - binding.offset, binding.view.state.doc.length));
     binding.view.dispatch({ effects: EditorView.scrollIntoView(shown, { y: 'center' }) });
     this.refreshMarks();
+    return true;
   }
 
   private computePeople(): LivePeople {
-    const text = this.placeWatchers ? this.text() : '';
-    const placeOf = (at: () => number | null) => {
-      const position = this.placeWatchers ? at() : null;
-      return position === null ? null : headingAbove(text, position);
+    const all = this.placeWatchers ? headings(this.text()) : null;
+    const placeOf = (at: (all: Heading[]) => number | null) => {
+      const position = all && at(all);
+      return position === null ? null : headingAbove(all!, position);
     };
     const shown = [...this.suggestions.values()].sort((a, b) => a.from - b.from);
     const local = this.composedLocal();
@@ -1401,7 +1402,7 @@ export class LiveSession {
       canEdit: this.canEdit,
       people: [...this.participants.values()].map((p) => ({ clientID: p.client_id, user: p.user, colorClass: whoClass(p.color, p.user.id), place: placeOf(() => this.cursorAt(p.client_id)) })),
       agents: [...this.delegations.values()].filter((d) => !ended(d))
-        .map((d) => ({ id: d.id, agent: d.agent, activity: d.activity || (d.status === 'queued' ? 'Waiting to start' : 'Working'), about: aboutWords(d.target), place: placeOf(() => this.agentAt(d.id)) })),
+        .map((d) => ({ id: d.id, agent: d.agent, activity: d.activity || (d.status === 'queued' ? 'Waiting to start' : 'Working'), about: aboutWords(d.target), place: placeOf((all) => this.agentAt(d.id, all)) })),
       finished: this.shownFinished.map((id) => this.delegations.get(id)!).map((d) => ({
         id: d.id, agent: d.agent, status: d.status as FinishedDelegation['status'], activity: d.activity ?? '', message: d.outcome?.message ?? '', suggestionIDs: d.outcome?.suggestion_ids ?? [],
       })),
