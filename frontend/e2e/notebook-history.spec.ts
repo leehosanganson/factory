@@ -124,7 +124,7 @@ test('History names writers, keepers and restorers without guessing missing name
   }
   await expect(rows.last()).not.toContainText('Made by');
   const full = 'Mira; Leo; Claude Code, kept by Mira; You';
-  await expect(rows.nth(4).getByTitle(full)).toBeVisible();
+  await expect(rows.nth(4)).toHaveAttribute('title', full);
   await expect(rows.nth(4).getByText('Made by ' + full, { exact: true })).toBeAttached();
   await openVersion(page, 'Updated the schedule');
   await expect(page.getByRole('region', { name: 'Old version notice' })).toContainText(full);
@@ -169,6 +169,15 @@ test('an old version opens read-only, labelled as an old version', async ({ page
   await page.emulateMedia({ media: 'screen' });
   await expect(page.getByRole('button', { name: 'Edit page', exact: true })).toHaveCount(0);
   await checkScreen(page, 'old-version');
+});
+
+test('a click anywhere on a History row opens its version', async ({ page }) => {
+  await open(page, freshMock());
+  await openHistory(page);
+  const row = page.getByRole('list', { name: 'Versions' }).getByRole('listitem').first();
+  const box = (await row.boundingBox())!;
+  await row.click({ position: { x: box.width - 6, y: box.height - 6 } });
+  await expect(page.getByRole('heading', { name: 'Old version', exact: true, level: 1 })).toBeVisible();
 });
 
 test('a page link in an old version opens the page, and one to a missing page says so', async ({ page }) => {

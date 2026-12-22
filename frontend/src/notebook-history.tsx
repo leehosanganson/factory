@@ -54,11 +54,11 @@ export function PageHistory({ name, file }: { name: string; file: string }) {
       {history && history.versions.length > 0 && (
         <ol className="history-list" aria-label="Versions">
           {history.versions.map((version, index) => (
-            <li key={version.id} className="history-item">
+            <li key={version.id} className="history-item" title={version.full_who}>
               <a className="history-version" href={versionHref(name, file, version.id)}>{version.description || 'Changed this page'}</a>
               <span className="history-meta">
                 <time dateTime={version.time}>{whenText(version.time)}</time>
-                <span className="history-who" title={version.full_who || version.who}>
+                <span className="history-who">
                   <span aria-hidden={!!version.full_who}>{byline(version.who)}</span>
                   {version.full_who && <span className="sr-only">{byline(version.full_who)}</span>}
                 </span>
