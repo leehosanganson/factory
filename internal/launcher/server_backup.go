@@ -31,6 +31,9 @@ func RestoreServer(ctx context.Context, version string, options stackbackup.Rest
 	if _, err := os.Stat(home); options.RecoverOnly && os.IsNotExist(err) {
 		return errors.New("there is no server here to recover")
 	}
+	if err := checkUpgrade(home); err != nil {
+		return err
+	}
 	options.Dir = home
 	options.Installed = serverStack(ctx, home, version, !options.RecoverOnly)
 	return stackbackup.Restore(ctx, options)
@@ -39,9 +42,17 @@ func RestoreServer(ctx context.Context, version string, options stackbackup.Rest
 func serverStack(ctx context.Context, home, version string, create bool) stackbackup.LoadInstallation {
 	return func(saved stackbackup.Manifest) (stackbackup.Installation, error) {
 		var target stackbackup.Installation
+		if err := checkUpgrade(home); err != nil {
+			return target, err
+		}
 		s, exists, err := loadInstallation(home)
 		if err != nil {
 			return target, err
+		}
+		if exists && create {
+			if tag, err := s.targetTag(version); err != nil || tag != s.Tag {
+				return target, errors.New("use the installed version to restore, or run factory server upgrade first")
+			}
 		}
 		if !exists {
 			if !create {
@@ -76,13 +87,17 @@ func serverStack(ctx context.Context, home, version string, create bool) stackba
 				return target, err
 			}
 		}
-		session := &session{home: home, dockerEnv: serverEnv()}
-		// Until the first install after a restore there is no sandbox network.
-		// The overlay requires its addresses even for Compose config and down.
-		if readEnv(session.paths().env)["FACTORY_SANDBOX"] != "1" {
-			s.Sandbox = "off"
-		}
-		c := s.runner(session, io.Discard)
-		return stackbackup.Installation{Project: s.Project, Runtime: c.paths.runtime, Files: append([]string{composeFileName}, c.overlays...), Environment: c.environment(), Harness: s.Harness}, nil
+		return s.stack(), nil
 	}
+}
+
+func (s installation) stack() stackbackup.Installation {
+	session := &session{home: s.Home, dockerEnv: serverEnv()}
+	// Until the first install after a restore there is no sandbox network.
+	// The overlay requires its addresses even for Compose config and down.
+	if readEnv(session.paths().env)["FACTORY_SANDBOX"] != "1" {
+		s.Sandbox = "off"
+	}
+	c := s.runner(session, io.Discard)
+	return stackbackup.Installation{Project: s.Project, Runtime: c.paths.runtime, Files: append([]string{composeFileName}, c.overlays...), Environment: c.environment(), Harness: s.Harness}
 }

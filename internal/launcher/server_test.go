@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,6 +24,11 @@ const serverDocker = `#!/bin/sh
 set -eu
 bin=${0%/*}
 echo "$* ${FACTORY_WORKER_IMAGE-}" >> "$bin/calls"
+if test -f "$bin/kill" && test -f upgrade.json && grep -q '"Phase":"'"$(cat "$bin/kill")"'"' upgrade.json; then
+ case "$*" in
+   *pg_dump*|*' postgres controller'|*pg_restore*|*' --no-build') kill -9 "$PPID"; exit 1;;
+ esac
+fi
 if env | grep -q 'inherited-danger'; then exit 9; fi
 case "$*" in
  'compose version'*) if test -e "$bin/old"; then echo v2.24.3; else echo v2.24.4; fi;;
@@ -32,8 +38,10 @@ case "$*" in
    if test -e "$bin/data"; then echo test-server_postgres-data; fi;;
  compose*' config --format json') echo '{"name":"test-server","volumes":{"postgres-data":{"name":"test-server_postgres-data"},"task-board-tls":{"name":"test-server_task-board-tls"}},"services":{"postgres":{"image":"postgres:18"}}}';;
  compose*' up --detach --wait postgres') exit 0;;
- compose*pg_dump*) echo dump;;
- compose*pg_restore*) grep -q dump;;
+ compose*pg_dump*) test ! -e "$bin/nodump"; echo dump;;
+ compose*' ps --services --status running') if test -e "$bin/running"; then echo postgres controller ui; fi;;
+ compose*' worker --check') test ! -e "$bin/badworker";;
+ compose*pg_restore*) test ! -e "$bin/norestore"; grep -q dump;;
  compose*psql*)
    case "$(cat)" in
      *to_regclass*) echo t;;
@@ -51,6 +59,10 @@ case "$*" in
  compose*' restart '*) test ! -e "$bin/norestart";;
  pull*) if test -e "$bin/offline"; then echo 'registry unreachable' >&2; exit 1; fi;;
  compose*' up '*)
+   case "$*" in
+    *' postgres controller') test ! -e "$bin/badcontroller";;
+    *' --no-build') test ! -e "$bin/noopen";;
+   esac
    test -s runtime/setup/admin-password || test -s runtime/setup/web-passwords.json
    grep -qx FACTORY_SIGN_IN=required .env
    grep -qx FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password .env
@@ -347,7 +359,7 @@ func TestServerOwnerAndImages(t *testing.T) {
 	s.run(t, InstallFlags{})
 	os.Unsetenv("FACTORY_ADMIN_USERNAME")
 	os.Unsetenv("FACTORY_ADMIN_PASSWORD_FILE")
-	for _, key := range []string{"FACTORY_REGISTRY", "FACTORY_IMAGE_TAG"} {
+	for _, key := range []string{"FACTORY_REGISTRY"} {
 		saved := os.Getenv(key)
 		t.Setenv(key, "different")
 		if err := Server(t.Context(), "install", "dev", InstallFlags{}, &s.out); err == nil || !strings.Contains(err.Error(), key+" differs") {
@@ -482,6 +494,243 @@ func TestInstalledLockAndRestoreGuard(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "factory server restore --recover") || strings.Contains(err.Error(), "make ") {
 			t.Fatalf("%s: %v", action, err)
 		}
+	}
+}
+
+func upgradeFixture(t *testing.T) *fixtureServer {
+	s := serverFixture(t)
+	s.run(t, InstallFlags{Harness: "codex"})
+	s.mark(t, "data")
+	s.mark(t, "running")
+	if err := os.WriteFile(filepath.Join(s.home, composeFileName), []byte("# original\n"+serverRead(t, s.home, composeFileName)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.out.Reset()
+	return s
+}
+
+func (s *fixtureServer) change(t *testing.T, action, version string, yes bool) error {
+	t.Helper()
+	return Server(t.Context(), action, version, InstallFlags{Yes: yes}, &s.out)
+}
+
+func TestUpgradeFailures(t *testing.T) {
+	for _, tc := range []struct {
+		marker, want string
+		restore      bool
+	}{
+		{"offline", "images", false}, {"nodump", "backup", false}, {"badcontroller", "Controller", true}, {"badworker", "Worker", true}, {"noopen", "factory server rollback", false},
+	} {
+		t.Run(tc.marker, func(t *testing.T) {
+			s := upgradeFixture(t)
+			s.mark(t, tc.marker)
+			t.Setenv("FACTORY_SKIP_PULL", "0")
+			before := serverRead(t, s.home, ".env")
+			err := s.change(t, "upgrade", "v2.0.0", false)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("%v: %s", err, s.out.String())
+			}
+			calls := serverRead(t, s.bin, "calls")
+			if strings.Contains(calls, "pg_restore") != tc.restore || strings.Contains(calls, "stop controller") != (tc.marker != "offline") {
+				t.Fatal(calls)
+			}
+			if tc.marker == "nodump" && !strings.Contains(calls, "start controller") {
+				t.Fatal(calls)
+			}
+			installed, _, err := loadInstallation(s.home)
+			if err != nil || (installed.Tag == "dev") != (tc.marker != "noopen") || before != serverRead(t, s.home, ".env") {
+				t.Fatalf("wrong version or settings: %+v %v", installed, err)
+			}
+			if tc.restore && (!strings.HasPrefix(serverRead(t, s.home, composeFileName), "# original") || !strings.Contains(calls, "--no-build "+imageRef(DefaultRegistry, "worker", "dev"))) {
+				t.Fatal(calls)
+			}
+		})
+	}
+}
+
+func TestUpgradeRollback(t *testing.T) {
+	s := upgradeFixture(t)
+	old := waitPublic
+	waitPublic = func(context.Context, string) error { return nil }
+	defer func() { waitPublic = old }()
+	s.run(t, InstallFlags{Share: "example.test", Public: true})
+	original := "# saved\n" + serverRead(t, s.home, composeFileName)
+	if err := os.WriteFile(filepath.Join(s.home, composeFileName), []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	page := filepath.Join(s.home, "runtime/projects/page")
+	write := func(data string) {
+		if err := os.WriteFile(page, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("before")
+	if err := s.change(t, "install", "v1.10.0", false); err != nil || serverRead(t, s.home, composeFileName) != original || !strings.Contains(s.out.String(), "factory server upgrade") {
+		t.Fatal(err, s.out.String())
+	}
+	if err := s.change(t, "upgrade", "v1.10.0", false); err != nil {
+		t.Fatal(err, s.out.String())
+	}
+	installed, _, err := loadInstallation(s.home)
+	if err != nil || installed.Tag != "v1.10.0" || !installed.Public || installed.Share != "example.test" || installed.Harness != "codex" || installed.Sandbox != "on" {
+		t.Fatal(installed, err)
+	}
+	calls := serverRead(t, s.bin, "calls")
+	if a, b, c := strings.Index(calls, "--no-build postgres controller"), strings.Index(calls, "worker --check"), strings.LastIndex(calls, "--no-build "+imageRef(DefaultRegistry, "worker", "v1.10.0")); a < 0 || b < a || c < b {
+		t.Fatal(calls)
+	}
+	if err := s.change(t, "upgrade", "v1.10.0", false); err != nil || !strings.Contains(s.out.String(), "already") {
+		t.Fatal(err)
+	}
+	if err := s.change(t, "upgrade", "v1.9.0", false); err == nil || !strings.Contains(err.Error(), "rollback") || serverRead(t, s.bin, "calls") != calls {
+		t.Fatal(err)
+	}
+	write("after")
+	if err := s.change(t, "rollback", "v1.10.0", false); err == nil || !strings.Contains(err.Error(), "--yes") || !strings.Contains(s.out.String(), "changes since") || serverRead(t, s.bin, "calls") != calls {
+		t.Fatal(err, s.out.String())
+	}
+	if err := s.change(t, "rollback", "v1.10.0", true); err != nil {
+		t.Fatal(err, s.out.String())
+	}
+	aside, _ := filepath.Glob(filepath.Join(s.home, "runtime.before-restore-*/projects/page"))
+	if len(aside) != 1 || serverRead(t, filepath.Dir(aside[0]), "page") != "after" || serverRead(t, s.home, "runtime/projects/page") != "before" {
+		t.Fatal(aside)
+	}
+	for _, action := range []string{"status", "stop", "install"} {
+		if err := s.change(t, action, "v1.10.0", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := BackupServer(t.Context(), stackbackup.BackupOptions{Destination: t.TempDir(), Out: &s.out}); err != nil {
+		t.Fatal(err)
+	}
+	if serverRead(t, s.home, composeFileName) != original || !strings.Contains(serverRead(t, s.home, ".env"), "FACTORY_PUBLIC=1") {
+		t.Fatal("lost old settings")
+	}
+	if strings.Contains(s.out.String(), "make ") || strings.Contains(s.out.String()+serverRead(t, s.bin, "calls"), readEnv(filepath.Join(s.home, ".env"))["POSTGRES_PASSWORD"]) {
+		t.Fatal("unsafe output")
+	}
+}
+
+func TestStoppedUpgradeAndRetention(t *testing.T) {
+	s := serverFixture(t)
+	s.run(t, InstallFlags{Sandbox: "off"})
+	s.mark(t, "data")
+	var first string
+	for _, tag := range []string{"blue", "green", "yellow"} {
+		t.Setenv("FACTORY_IMAGE_TAG", tag)
+		if err := s.change(t, "upgrade", "dev", false); err != nil {
+			t.Fatal(err)
+		}
+		u, err := readUpgrade(s.home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first == "" {
+			first = u.Last.Backup
+			if err := os.WriteFile(filepath.Join(filepath.Dir(first), "factory-backup-other.tar.gz"), []byte("mine"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, path := range []string{u.Last.Backup, filepath.Join(s.home, "upgrade.json"), filepath.Dir(u.Last.Backup)} {
+			if st, err := os.Stat(path); err != nil || st.Mode().Perm()&0077 != 0 {
+				t.Fatal(path, err)
+			}
+		}
+	}
+	files, _ := filepath.Glob(filepath.Join(s.home, "upgrades/*/factory-backup-test-*.tar.gz"))
+	if _, err := os.Stat(first); !os.IsNotExist(err) || len(files) != 2 || serverRead(t, filepath.Dir(first), "factory-backup-other.tar.gz") != "mine" {
+		t.Fatal(files, err)
+	}
+	if err := s.change(t, "rollback", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	calls := serverRead(t, s.bin, "calls")
+	if strings.Count(calls, "--no-build "+DefaultRegistry) != 1 || strings.Contains(calls, "--no-build gateway") || !strings.Contains(s.out.String(), "server is stopped") {
+		t.Fatal(calls)
+	}
+}
+
+func TestFailedAutomaticRollback(t *testing.T) {
+	s := upgradeFixture(t)
+	s.mark(t, "badworker")
+	s.mark(t, "norestore")
+	err := s.change(t, "upgrade", "v2.0.0", false)
+	if err == nil || !strings.Contains(err.Error(), ".tar.gz") || !strings.Contains(err.Error(), "factory server rollback") || !strings.Contains(serverRead(t, s.bin, "calls"), " stop ") {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(s.bin, "norestore")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.change(t, "rollback", "v2.0.0", false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKilledUpgrade(t *testing.T) {
+	if action := os.Getenv("TEST_UPGRADE_CHILD"); action != "" {
+		t.Fatal(Server(t.Context(), action, "v2.0.0", InstallFlags{Yes: true}, os.Stdout))
+	}
+	for _, phase := range []string{"saving", "changing", "opening", "restoring", "restored"} {
+		t.Run(phase, func(t *testing.T) {
+			s := upgradeFixture(t)
+			action, retry := "upgrade", "rollback"
+			if phase == "restoring" || phase == "restored" {
+				if err := s.change(t, "upgrade", "v2.0.0", false); err != nil {
+					t.Fatal(err)
+				}
+				action = "rollback"
+			}
+			if phase == "opening" {
+				retry = "upgrade"
+			}
+			marker := filepath.Join(s.bin, "kill")
+			if err := os.WriteFile(marker, []byte(phase), 0600); err != nil {
+				t.Fatal(err)
+			}
+			child := exec.Command(os.Args[0], "-test.run=^TestKilledUpgrade$")
+			child.Env = append(os.Environ(), "TEST_UPGRADE_CHILD="+action)
+			if out, err := child.CombinedOutput(); err == nil || child.ProcessState.ExitCode() != -1 {
+				t.Fatal(err, string(out))
+			}
+			if err := os.Remove(marker); err != nil {
+				t.Fatal(err)
+			}
+			if phase == "restoring" {
+				if _, err := os.Stat(localstack.RestoreJournal(filepath.Join(s.home, ".env"))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, other := range []string{"status", "stop", "logs", "uninstall", "install", "backup", "restore", "upgrade", "rollback"} {
+				if other == retry {
+					continue
+				}
+				var err error
+				switch other {
+				case "backup":
+					_, err = BackupServer(t.Context(), stackbackup.BackupOptions{Out: &s.out})
+				case "restore":
+					err = RestoreServer(t.Context(), "v2.0.0", stackbackup.RestoreOptions{RecoverOnly: true, Out: &s.out})
+				default:
+					err = s.change(t, other, "v2.0.0", false)
+				}
+				if err == nil || !strings.Contains(err.Error(), "factory server "+retry) {
+					t.Fatalf("%s: %v", other, err)
+				}
+			}
+			if err := s.change(t, retry, "v2.0.0", false); err != nil {
+				t.Fatal(err, s.out.String())
+			}
+			calls := serverRead(t, s.bin, "calls")
+			_ = s.change(t, retry, "v2.0.0", false)
+			if serverRead(t, s.bin, "calls") != calls {
+				t.Fatal("retry changed server twice")
+			}
+			installed, _, err := loadInstallation(s.home)
+			if err != nil || (installed.Tag == "v2.0.0") != (phase == "opening") {
+				t.Fatal(installed, err)
+			}
+		})
 	}
 }
 

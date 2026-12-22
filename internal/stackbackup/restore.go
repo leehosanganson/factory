@@ -35,7 +35,8 @@ type RestoreOptions struct {
 	now       func() time.Time
 	free      func(dir string) (uint64, error)
 	// step is called after each change, for tests that stop there.
-	step func(string)
+	step     func(string)
+	rollback bool
 }
 
 // Restore checks a backup and puts it in place. It leaves the stack stopped,
@@ -43,6 +44,17 @@ type RestoreOptions struct {
 // leaves the data that was there as it was. If the process is killed, the next
 // Restore of the same stack undoes or finishes what it left.
 func Restore(ctx context.Context, options RestoreOptions) (err error) {
+	return restore(ctx, options)
+}
+
+// Rollback restores a server on the same machine under its existing lock.
+// Keep the original worker identity, sandbox, access settings and account.
+func Rollback(ctx context.Context, options RestoreOptions) error {
+	options.Replace, options.rollback = true, true
+	return restore(ctx, options)
+}
+
+func restore(ctx context.Context, options RestoreOptions) (err error) {
 	if options.docker == nil {
 		options.docker = runDocker
 	}
@@ -76,11 +88,13 @@ func Restore(ctx context.Context, options RestoreOptions) (err error) {
 			return err
 		}
 	}
-	unlock, err := lockStack(options.Dir, options.Installed)
-	if err != nil {
-		return err
+	if !options.rollback {
+		unlock, err := lockStack(options.Dir, options.Installed)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 	}
-	defer unlock()
 	s, err := openStack(options.Dir, options.docker, options.Installed, manifest)
 	if err != nil {
 		return err
@@ -199,7 +213,15 @@ func Restore(ctx context.Context, options RestoreOptions) (err error) {
 	if err := os.Rename(filepath.Join(staging, entryProjects), filepath.Join(stagedRuntime, entryProjects)); err != nil {
 		return fmt.Errorf("prepare the pages: %w", err)
 	}
-	if err := localstack.AdoptRestored(localstack.Restored{
+	if options.rollback {
+		// Agent logins are never archived, but Compose needs these bind mounts.
+		if err := os.Mkdir(filepath.Join(stagedRuntime, "pi"), 0700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(stagedRuntime, "claude", "no-credentials.json"), []byte("{}\n"), 0600); err != nil {
+			return err
+		}
+	} else if err := localstack.AdoptRestored(localstack.Restored{
 		EnvFile: stagedEnv, RuntimeDir: stagedRuntime, FinalRuntimeDir: runtimeDir,
 		ServerEnv: s.serverSettings(), Project: s.setting("COMPOSE_PROJECT_NAME"), UID: os.Getuid(), GID: os.Getgid(),
 	}); err != nil {
