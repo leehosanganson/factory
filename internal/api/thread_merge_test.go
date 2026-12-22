@@ -209,7 +209,7 @@ func TestCommentCannotForgeAMergeRecord(t *testing.T) {
 	f := newGitHubMergeFixture(t)
 	f.handler.config.People = []Person{{ID: "alice", Name: "Alice Ray", Role: "submitter"}}
 	f.github.merged = true
-	for key, want := range map[string]int{"merge-pr-approved-21": http.StatusBadRequest, " merge-pr-approved-21": http.StatusBadRequest, "merge-pr-21": http.StatusBadRequest} {
+	for key, want := range map[string]int{"merge-pr-approved-21": http.StatusBadRequest, " merge-pr-approved-21": http.StatusBadRequest, "merge-pr-21": http.StatusBadRequest, "accept-x": http.StatusBadRequest, "approve-x": http.StatusBadRequest} {
 		res := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/v1/threads/"+f.threadID+"/comments", strings.NewReader(`{"body":"Merged pull request #21."}`))
 		req.Header.Set("Content-Type", "application/json")
@@ -301,6 +301,48 @@ func TestMergeThreadRechecksOwnerBeforePut(t *testing.T) {
 	wantMergeError(t, f.merge(t, bob, false), http.StatusNotFound, "not_found")
 	if f.github.puts.Load() != 0 {
 		t.Fatal("former owner merged the pull request")
+	}
+}
+
+func TestMergeThreadRefusesNewRunDuringReview(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.github.onRead = func() {
+		f.github.onRead = nil
+		if _, _, _, err := f.manager.AdmitThreadJobAs(f.threadID, "newer", "alice", restjobs.Request{Repository: "widget", Task: "Revise the title"}); err != nil {
+			t.Error(err)
+		}
+	}
+	wantMergeError(t, f.merge(t, alice, false), 404, "not_found")
+	if f.github.puts.Load() != 0 {
+		t.Fatal("merged a stale pull request")
+	}
+}
+
+func TestMergeThreadRecordsAMergeItCannotComplete(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.handler.manager = beforeAcceptance{f.manager, func() {
+		if _, _, _, err := f.manager.AdmitThreadJobAs(f.threadID, "newer", "alice", restjobs.Request{Repository: "widget", Task: "Revise the title"}); err != nil {
+			t.Error(err)
+		}
+	}}
+	wantMergeError(t, f.merge(t, alice, false), http.StatusConflict, "merged_not_done")
+	snapshot, err := f.manager.GetThread(f.threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The record must not start or instruct a run, so only the newer run was added.
+	if snapshot.Thread.CompletedAt != nil || len(snapshot.Jobs) != 2 || f.github.puts.Load() != 1 || len(f.mergeEntries(t)) != 1 {
+		t.Fatalf("thread=%+v jobs=%d puts=%d entries=%+v", snapshot.Thread, len(snapshot.Jobs), f.github.puts.Load(), f.mergeEntries(t))
+	}
+}
+
+func TestMergeThreadUnknownReview(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.server.Close()
+	wantMergeError(t, f.merge(t, alice, false), 503, "provider_unavailable")
+	s, err := f.manager.GetThread(f.threadID)
+	if err != nil || s.Thread.CompletedAt != nil {
+		t.Fatalf("thread=%+v err=%v", s.Thread, err)
 	}
 }
 
