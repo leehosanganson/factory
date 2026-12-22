@@ -37,7 +37,7 @@ func RestoreServer(ctx context.Context, version string, options stackbackup.Rest
 }
 
 func serverStack(ctx context.Context, home, version string, create bool) stackbackup.LoadInstallation {
-	return func() (stackbackup.Installation, error) {
+	return func(saved stackbackup.Manifest) (stackbackup.Installation, error) {
 		var target stackbackup.Installation
 		s, exists, err := loadInstallation(home)
 		if err != nil {
@@ -51,6 +51,9 @@ func serverStack(ctx context.Context, home, version string, create bool) stackba
 				return target, errors.New("choose a simple path for FACTORY_HOME without quotes, # or $")
 			}
 			s = newInstallation(home)
+			if saved.Harness != "" {
+				s.Harness = saved.Harness
+			}
 			options := Options{Home: home, Project: s.Project, Registry: s.Registry, ImageTag: s.Tag, Version: version, UIPort: os.Getenv("FACTORY_UI_PORT")}
 			s.Tag, err = resolveSettings(options)
 			if err != nil {
@@ -80,6 +83,6 @@ func serverStack(ctx context.Context, home, version string, create bool) stackba
 			s.Sandbox = "off"
 		}
 		c := s.runner(session, io.Discard)
-		return stackbackup.Installation{Project: s.Project, Runtime: c.paths.runtime, Files: append([]string{composeFileName}, c.overlays...), Environment: c.environment()}, nil
+		return stackbackup.Installation{Project: s.Project, Runtime: c.paths.runtime, Files: append([]string{composeFileName}, c.overlays...), Environment: c.environment(), Harness: s.Harness}, nil
 	}
 }

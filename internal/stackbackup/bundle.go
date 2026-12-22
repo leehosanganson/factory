@@ -51,6 +51,7 @@ var (
 // understand before reading the rest. It holds no secret.
 type Manifest struct {
 	Installed      bool      `json:"installed,omitempty"`
+	Harness        string    `json:"harness,omitempty"`
 	Format         string    `json:"format"`
 	Version        int       `json:"version"`
 	CreatedAt      time.Time `json:"created_at"`

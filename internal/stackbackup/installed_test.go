@@ -13,7 +13,7 @@ import (
 )
 
 func testInstallation(dir string) LoadInstallation {
-	return func() (Installation, error) {
+	return func(Manifest) (Installation, error) {
 		return Installation{Project: "mine", Runtime: filepath.Join(dir, "runtime"), Files: []string{composeFile, sandboxComposeFile}, Environment: []string{"FACTORY_WORKER_IMAGE=test"}}, nil
 	}
 }

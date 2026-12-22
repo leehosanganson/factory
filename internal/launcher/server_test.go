@@ -377,7 +377,7 @@ func TestInstalledBackupRestore(t *testing.T) {
 	old := waitPublic
 	waitPublic = func(context.Context, string) error { return nil }
 	defer func() { waitPublic = old }()
-	s.run(t, InstallFlags{Public: true, Share: "source.example.com"})
+	s.run(t, InstallFlags{Public: true, Share: "source.example.com", Harness: "codex"})
 	s.mark(t, "data")
 	for name, value := range map[string]string{"setup/web-passwords.json": "accounts", "setup/model-keys.json": "sealed", "projects/page": "content"} {
 		if err := os.WriteFile(filepath.Join(s.home, "runtime", name), []byte(value), 0600); err != nil {
@@ -416,6 +416,9 @@ func TestInstalledBackupRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	target.run(t, InstallFlags{})
+	if saved, _, err := loadInstallation(target.home); err != nil || saved.Harness != "codex" {
+		t.Fatalf("the new server lost its coding agent: %+v %v", saved, err)
+	}
 	env := readEnv(filepath.Join(target.home, ".env"))
 	if env["FACTORY_PUBLIC"] != "" || env["FACTORY_UI_BIND"] != "" || env["FACTORY_UI_HOSTNAME"] != "" || env["FACTORY_DOCKER_GID"] != "987" || !strings.Contains(target.out.String(), "https://localhost:") || strings.Contains(target.out.String(), "password file") || strings.Contains(target.out.String(), "make ") || !strings.Contains(serverRead(t, target.bin, "calls"), "factory-worker:target") {
 		t.Fatal(target.out.String())

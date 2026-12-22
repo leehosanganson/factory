@@ -56,7 +56,7 @@ func Backup(ctx context.Context, options BackupOptions) (file string, err error)
 		return "", err
 	}
 	defer unlock()
-	s, err := openStack(options.Dir, options.docker, options.Installed)
+	s, err := openStack(options.Dir, options.docker, options.Installed, Manifest{})
 	if err != nil {
 		return "", err
 	}
@@ -186,6 +186,9 @@ func capture(ctx context.Context, s *stack, options BackupOptions, staging, part
 
 	fmt.Fprintln(options.Out, "Saving pages, results, accounts, keys and settings.")
 	manifest = Manifest{Installed: s.installed != nil, Format: bundleFormat, Version: bundleVersion, CreatedAt: time.Now().UTC().Truncate(time.Second), FactoryVersion: options.Version, SchemaVersion: version}
+	if s.installed != nil {
+		manifest.Harness = s.installed.Harness
+	}
 	fill := func(w *bundleWriter, out io.Writer) error {
 		env, err := os.ReadFile(s.envFile)
 		if err != nil {

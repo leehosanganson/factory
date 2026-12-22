@@ -47,7 +47,7 @@ factory server restore FILE
 factory install
 ```
 
-Use your existing login. A new server starts on this computer only. Use [Share](#share) to share again. An existing server keeps its own access settings. To replace its data, use `factory server restore --replace FILE`. The command prints where it kept the old files and database. If interrupted, run `factory server restore --recover` before starting again.
+Use your existing login. A new server starts on this computer only and uses the same coding agents as before. Use [Share](#share) to share again. An existing server keeps its own access settings and coding agents. To replace its data, use `factory server restore --replace FILE`. The command prints where it kept the old files and database. If interrupted, run `factory server restore --recover` before starting again.
 
 The backup saves accounts, AI keys, pages, folder projects and [other server data](compose-backup-restore.md#what-is-saved), not Docker images or your coding agent's login. Sign in to the agent again. The target chooses the port, sharing, images, project and sandbox settings. Use this command only for installed servers, not checkout backups.
 

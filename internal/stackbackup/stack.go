@@ -81,9 +81,12 @@ func (b *tailBuffer) Write(p []byte) (int, error) {
 type Installation struct {
 	Project, Runtime   string
 	Files, Environment []string
+	// Harness is the choice of coding agents, which a new server takes from a backup.
+	Harness string
 }
 
-type LoadInstallation func() (Installation, error)
+// LoadInstallation reads the installation, or creates it for a restore from saved.
+type LoadInstallation func(saved Manifest) (Installation, error)
 
 // stack is one Compose project.
 type stack struct {
@@ -107,14 +110,14 @@ func (s *stack) startCommand() string {
 	return "make up"
 }
 
-func openStack(dir string, docker dockerRunner, load LoadInstallation) (*stack, error) {
+func openStack(dir string, docker dockerRunner, load LoadInstallation, saved Manifest) (*stack, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
 	}
 	s := &stack{docker: docker, dir: dir, envFile: filepath.Join(dir, envFile), files: []string{composeFile}}
 	if load != nil {
-		target, err := load()
+		target, err := load(saved)
 		if err != nil {
 			return nil, err
 		}

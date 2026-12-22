@@ -81,7 +81,7 @@ func Restore(ctx context.Context, options RestoreOptions) (err error) {
 		return err
 	}
 	defer unlock()
-	s, err := openStack(options.Dir, options.docker, options.Installed)
+	s, err := openStack(options.Dir, options.docker, options.Installed, manifest)
 	if err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func Restore(ctx context.Context, options RestoreOptions) (err error) {
 		return err
 	}
 	if recovered {
-		if s, err = openStack(options.Dir, options.docker, options.Installed); err != nil {
+		if s, err = openStack(options.Dir, options.docker, options.Installed, manifest); err != nil {
 			return err
 		}
 	}
