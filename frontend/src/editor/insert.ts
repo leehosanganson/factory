@@ -73,9 +73,10 @@ function apply(view: EditorView, edit: InsertEdit) {
   view.dispatch({ changes: edit.changes, selection: { anchor: edit.cursor }, userEvent: 'input.insert', annotations: isolateHistory.of('full'), scrollIntoView: true });
 }
 
-// insertOptions are the rows of the "/" menu. assign starts the hand-off of the section the cursor is in, after the
+// insertOptions are the rows of the "/" menu. A table's cell holds words only, so there the menu leaves out headings,
+// lists and other blocks. assign starts the hand-off of the section the cursor is in, after the
 // typed words are gone; agent is null when no agent is named.
-export function insertOptions(agents: AgentChoice[], assign: (view: EditorView, agent: AgentChoice | null) => void): MenuOption[] {
+export function insertOptions(agents: AgentChoice[], assign: (view: EditorView, agent: AgentChoice | null) => void, inCell: boolean): MenuOption[] {
   const remove = (view: EditorView, from: number, to: number) => {
     const line = view.state.doc.lineAt(from);
     // The space typed before "/" goes too when nothing comes after it.
@@ -83,7 +84,7 @@ export function insertOptions(agents: AgentChoice[], assign: (view: EditorView, 
     view.dispatch({ changes: { from: start, to }, userEvent: 'delete' });
   };
   return [
-    ...kinds.map(({ id, label, words, edit }): MenuOption => ({ id, label, words, run: (view, from, to) => apply(view, edit(view.state.doc, from, to)) })),
+    ...kinds.filter(({ id }) => !inCell || id === 'date').map(({ id, label, words, edit }): MenuOption => ({ id, label, words, run: (view, from, to) => apply(view, edit(view.state.doc, from, to)) })),
     {
       id: 'page', label: 'Link to a page', words: 'page',
       run: (view, from, to) => view.dispatch({ changes: { from, to, insert: '[[' }, selection: { anchor: from + 2 }, effects: openMenu.of({ kind: 'page', from }), userEvent: 'input.insert' }),
