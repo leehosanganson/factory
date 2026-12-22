@@ -625,8 +625,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         {livePeople && <LivePeopleStack people={livePeople} />}
         {dirty && <IconButton icon="save" label="Save" title="Save" aria-keyshortcuts="Control+S Meta+S" disabled={saving || handing} onClick={() => void save()} />}
         <PageMenu>
-          <button type="button" onClick={() => saveFile(new Blob([liveSession ? draft : loaded.content], { type: 'text/markdown;charset=utf-8' }), file)}>Markdown (.md)</button>
-          <button type="button" disabled={wordBusy} onClick={() => void downloadWord()}>{wordBusy ? 'Preparing the Word file…' : 'Word (.docx)'}</button>
+          <button type="button" onClick={() => saveFile(new Blob([liveSession ? draft : loaded.content], { type: 'text/markdown;charset=utf-8' }), file)}>Download Markdown (.md)</button>
+          <button type="button" disabled={wordBusy} onClick={() => void downloadWord()}>{wordBusy ? 'Preparing the Word file…' : 'Download Word (.docx)'}</button>
           <a href={historyHref(name, file)}>History</a>
           <button type="button" onClick={() => void copyPage()}>Copy formatted text</button>
           <button type="button" title="To make a PDF, choose Save as PDF as the destination in the print dialog." aria-description="To make a PDF, choose Save as PDF as the destination in the print dialog." onClick={() => window.print()}>Print or save as PDF</button>
