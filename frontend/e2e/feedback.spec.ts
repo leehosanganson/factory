@@ -1,5 +1,4 @@
 import { readFile } from 'node:fs/promises';
-import { refuseBoardEvents } from './controls.js';
 import { expect, test, type Page } from './fixture.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
@@ -21,7 +20,6 @@ for (const [title, path] of [['Requests', threads], ['Inbox', notices], ['Notebo
     await page.emulateMedia({ reducedMotion: 'reduce' });
     if (title === 'Requests') {
       await page.setViewportSize({ width: 390, height: 844 });
-      await refuseBoardEvents(page);
       await page.route(notices, route => route.fulfill({ json: { notifications: [] } }));
       await page.route('**/ui/api/v1/templates', route => route.fulfill({ json: { templates: [] } }));
     }
@@ -269,7 +267,6 @@ test('on a phone the Requests title keeps its place while loading, after an erro
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   let calls = 0;
-  await refuseBoardEvents(page);
   await page.route(threads, async route => {
     calls++;
     if (calls === 1) { await held; return route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'List unavailable.' } } }); }

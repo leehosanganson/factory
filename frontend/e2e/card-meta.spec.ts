@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test, type Locator } from './fixture.js';
 import { mockTickets, signIn, todoRow, card } from './tickets-mock.js';
 
 // A card's details stay on one line at every width. When a due date or the Queued chip leaves no room, whole items are

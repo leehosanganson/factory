@@ -1,5 +1,5 @@
 import type { Page, TestInfo } from '@playwright/test';
-import { openAccount, refuseBoardEvents } from './controls.js';
+import { openAccount } from './controls.js';
 import { expect, test } from './fixture.js';
 import { visitPage } from './navigation.js';
 import { card, lane, mockTickets, signIn, todoRow, type Row } from './tickets-mock.js';
@@ -19,10 +19,10 @@ const field = (page: Page) => page.getByRole('textbox', { name: 'Title' });
 const failed = (page: Page) => page.getByRole('list', { name: 'Tickets not added' });
 const list = '**/ui/api/v1/threads?limit=50';
 
-async function open(page: Page, info: TestInfo, routes: (page: Page) => Promise<unknown> = refuseBoardEvents) {
+async function open(page: Page, info: TestInfo, routes?: (page: Page) => Promise<unknown>) {
   await page.setViewportSize({ width: 1440, height: 900 });
   const state = await mockTickets(page, rows());
-  await routes(page);
+  await routes?.(page);
   await signIn(page, info);
   await expect(card(page, 'a')).toBeVisible();
   return state;

@@ -4,8 +4,14 @@ export * from '@playwright/test';
 
 // The announcer repeats visible messages in hidden screen-reader regions, so a page-wide text lookup would find
 // each message twice. Every spec imports test from here so page.getByText matches only what people see.
-export const test: typeof base = base.extend<{ page: Page }>({
-  page: async ({ page }, use) => {
+//
+// The board's event stream is refused unless a spec asks for it with test.use({ liveBoard: true }), so the board keeps
+// its 5-second timed refresh. The real stream knows nothing about the lists a spec makes up, and an open stream never
+// lets the network go idle. A spec that mocks the stream needs no option: its later route wins.
+export const test = base.extend<{ page: Page; liveBoard: boolean }>({
+  liveBoard: [false, { option: true }],
+  page: async ({ page, liveBoard }, use) => {
+    if (!liveBoard) await page.route('**/ui/api/v1/threads/events', (route) => route.fulfill({ status: 404 }));
     const getByText = page.getByText.bind(page);
     page.getByText = (text, options) => getByText(text, options).and(page.locator(':not([data-announcer])'));
     await use(page);
