@@ -2302,9 +2302,9 @@ func cloneVerificationEvidence(evidence VerificationEvidence) VerificationEviden
 		run := *evidence.Run
 		evidence.Run = &run
 	}
-	evidence.Checks = append([]VerificationCheck(nil), evidence.Checks...)
-	evidence.Limitations = append([]string(nil), evidence.Limitations...)
-	evidence.Changes = append([]ChangedFile(nil), evidence.Changes...)
+	evidence.Checks = slices.Clone(evidence.Checks)
+	evidence.Limitations = slices.Clone(evidence.Limitations)
+	evidence.Changes = slices.Clone(evidence.Changes)
 	if evidence.AwaitingAnswer != nil {
 		answer := *evidence.AwaitingAnswer
 		evidence.AwaitingAnswer = &answer

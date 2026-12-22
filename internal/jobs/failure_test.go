@@ -2,6 +2,7 @@ package restjobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -71,5 +72,21 @@ func TestLegacyFailure(t *testing.T) {
 	job.Verification = &VerificationEvidence{Checks: []VerificationCheck{{Name: "tests", Outcome: VerificationFailed}}}
 	if job.Failure() != FailureChecks || job.Verification.Failure != "" {
 		t.Fatal(job.Failure())
+	}
+}
+
+func TestCopiedEvidenceKeepsEmptyLists(t *testing.T) {
+	for _, evidence := range []VerificationEvidence{
+		{Checks: []VerificationCheck{}, Limitations: []string{}, Failure: FailureWorker},
+		{Checks: []VerificationCheck{{Name: "test", Outcome: VerificationPassed}}, Limitations: []string{"limited"}},
+	} {
+		want, err := json.Marshal(evidence)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := json.Marshal(cloneVerificationEvidence(evidence))
+		if err != nil || string(got) != string(want) {
+			t.Fatalf("copy = %s, %v; want %s", got, err, want)
+		}
 	}
 }

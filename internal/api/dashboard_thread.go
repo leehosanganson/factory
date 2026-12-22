@@ -551,7 +551,7 @@ func operatorTerminalVerification(job restjobs.Snapshot) *restjobs.VerificationE
 		evidence.Run = nil
 		evidence.AwaitingAnswer = nil
 		evidence.Changes, evidence.ChangesTruncated = nil, false
-		evidence.Checks = append([]restjobs.VerificationCheck(nil), evidence.Checks...)
+		evidence.Checks = slices.Clone(evidence.Checks)
 		return &evidence
 	}
 	return nil
