@@ -46,21 +46,28 @@ func folderChange(job restjobs.Snapshot) bool {
 		len(job.ID) >= 8 && folderShortIDPattern.MatchString(job.ID[:8])
 }
 
+// A missing Worker report must not turn a saved change into a simple acceptance.
+func (h *Handler) needsFolderApply(job restjobs.Snapshot) bool {
+	return h.folderResultFor(job) != nil || job.Verification != nil && len(job.Verification.Changes) > 0 && !h.folderTaken()(job.Request.Repository)
+}
+
+func (h *Handler) notebookResult(job restjobs.Snapshot) bool {
+	if job.Verification != nil && slices.Contains(job.Verification.Limitations, restjobs.LimitationNotebookChecksSkipped) {
+		return true
+	}
+	if h.folders == nil {
+		return false
+	}
+	h.folders.mu.Lock()
+	defer h.folders.mu.Unlock()
+	return slices.ContainsFunc(h.folders.projects, func(p FolderProject) bool {
+		return p.Name == job.Request.Repository && p.Kind == projectsfolder.NotebookKind
+	})
+}
+
 func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjobs.ThreadSnapshot, caller restserver.Principal, store approvalStore) {
 	job := s.Jobs[len(s.Jobs)-1]
 	name := job.Request.Repository
-	switch restjobs.DeriveThreadState(restjobs.SummarizeThread(s)) {
-	case restjobs.ThreadStateDone:
-		writeError(w, 409, "thread_closed", "This request is already done.")
-		return
-	case restjobs.ThreadStateWorking, restjobs.ThreadStateQueued:
-		writeError(w, 409, "run_in_progress", "Work is still in progress. Wait for it to finish.")
-		return
-	case restjobs.ThreadStateReview:
-	default:
-		writeError(w, 422, "not_available", "There is no finished change to approve. Send it back for changes.")
-		return
-	}
 	if !folderChange(job) || !projectsfolder.ValidName(name) {
 		writeError(w, 422, "not_available", "There is no project change to approve.")
 		return
