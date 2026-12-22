@@ -94,7 +94,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .ticket-progress { display: inline-flex; flex: none; align-items: center; gap: 8px; }
 .ticket-progress .ticket-state { overflow-wrap: normal; }
 .draft-ticket .ticket-state { display: inline-flex; color: var(--muted); }
-/* Every face is one size, so names after them line up; 26px still fits two wide letters such as MW at 14px. */
+/* Every face is one size, so names after them line up; 26px still fits two wide letters such as MW at 11px. */
 .ticket-face { display: grid; place-items: center; flex: none; width: var(--face-size); height: var(--face-size); border-radius: 50%; background: var(--hover); color: var(--ink-soft); font-size: var(--face-text); font-weight: 500; white-space: nowrap; }
 .agent-face { border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); }
 .ticket-face > svg { width: 16px; height: 16px; }

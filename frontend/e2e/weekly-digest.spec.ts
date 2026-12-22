@@ -91,9 +91,9 @@ test.describe('weekly digest', () => {
     await expect(page.locator('.digest-week')).toHaveText(/Dec 7.*13, 2026/);
     // Nothing (such as a kicker line) sits above the title: the header opens with the title.
     expect(await page.locator('[data-page="digest"] .page-head').evaluate((head) => head.firstElementChild?.firstElementChild?.tagName)).toBe('H1');
-    await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '1 need you', '1 in progress', '1 waiting to start']);
+    await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '1 needs you', '1 in progress', '1 waiting to start']);
     // The words are on the screen, not only in a tooltip or for a screen reader, and no icon repeats them.
-    for (const words of ['1 finished', '1 need you', '1 in progress', '1 waiting to start']) await expect(page.locator('.digest-counts').getByText(words, { exact: true })).toHaveJSProperty('childElementCount', 0);
+    for (const words of ['1 finished', '1 needs you', '1 in progress', '1 waiting to start']) await expect(page.locator('.digest-counts').getByText(words, { exact: true })).toHaveJSProperty('childElementCount', 0);
     await expect(page.locator('.digest-counts svg')).toHaveCount(0);
     const finished = page.locator('#digest-finished').locator('..');
     await expect(finished.getByText('Ship the login page')).toBeVisible();
@@ -184,7 +184,7 @@ test.describe('weekly digest', () => {
     await page.getByRole('button', { name: 'Copy as text' }).click();
     await expect(page.locator('[data-message="note"]').filter({ hasText: 'Copied' })).toBeVisible();
     const text = await page.evaluate(() => navigator.clipboard.readText());
-    expect(text).toContain('1 finished, 1 need you, 1 in progress, 1 waiting to start');
+    expect(text).toContain('1 finished, 1 needs you, 1 in progress, 1 waiting to start');
     expect(text).toContain('Ship the login page');
     expect(text).toContain('Pull request #42 https://github.com/acme/widget/pull/42');
     expect(text).toContain('Pick a database');
@@ -216,7 +216,7 @@ test.describe('weekly digest', () => {
     // With no week loaded, the heading still names the week it is asking for rather than staying empty.
     await expect(page.locator('h1 .digest-week')).toHaveText('This week');
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '1 need you', '1 in progress', '1 waiting to start']);
+    await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '1 needs you', '1 in progress', '1 waiting to start']);
   });
 
   test('a week the server cannot find says so, not that the account is barred, and Try again loads it', async ({ page }) => {
@@ -224,7 +224,7 @@ test.describe('weekly digest', () => {
     await expect(page.locator('[data-message="error"]')).toContainText("Factory could not find this week's summary.");
     await expect(page.locator('[data-message="error"]')).not.toContainText('account');
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '1 need you', '1 in progress', '1 waiting to start']);
+    await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '1 needs you', '1 in progress', '1 waiting to start']);
   });
 });
 
