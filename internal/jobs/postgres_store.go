@@ -392,15 +392,8 @@ func (s *PostgresStore) admitAsContext(parent context.Context, key, principalID 
 			return Snapshot{}, false, errors.New("read PostgreSQL issue provenance")
 		}
 	}
-	var retained, active int
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(*) FILTER (WHERE status IN ('queued','running')) FROM factory_jobs`).Scan(&retained, &active); err != nil {
-		return Snapshot{}, false, errors.New("check PostgreSQL job capacity")
-	}
-	if retained >= s.config.MaxRecords {
-		return Snapshot{}, false, ErrRegistryFull
-	}
-	if active >= s.config.QueueCapacity+s.config.MaxConcurrentJobs {
-		return Snapshot{}, false, ErrQueueFull
+	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
+		return Snapshot{}, false, err
 	}
 	id, err := newJobID()
 	if err != nil {
@@ -1957,7 +1950,7 @@ func (s *PostgresStore) OperationalSummary(ctx context.Context) (OperationalSumm
 	if err := s.checkOpen(); err != nil {
 		return OperationalSummary{}, err
 	}
-	out := OperationalSummary{RecordLimit: s.config.MaxRecords, QueueCapacity: s.config.QueueCapacity}
+	out := OperationalSummary{QueueCapacity: s.config.QueueCapacity}
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(*) FILTER(WHERE status='queued'),COUNT(*) FILTER(WHERE status='running'),COUNT(*) FILTER(WHERE status='succeeded'),COUNT(*) FILTER(WHERE status='failed'),COUNT(*) FILTER(WHERE status='canceled') FROM factory_jobs`).Scan(&out.RetainedRecords, &out.Queued, &out.Running, &out.Succeeded, &out.Failed, &out.Canceled); err != nil {
 		return OperationalSummary{}, errors.New("read PostgreSQL operational summary")
 	}

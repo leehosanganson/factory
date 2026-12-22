@@ -193,7 +193,11 @@ func runRESTClientWithIssueDependencies(args []string, out io.Writer, tracker is
 		if err != nil {
 			return err
 		}
-		return writeRESTResult(out, *jsonOutput, "operations", result, fmt.Sprintf("Operations snapshot: %d retained job(s), %d/%d records, queue %d/%d (saturated: %t), queued %d, running %d, succeeded %d, failed %d, canceled %d, recovery needed %d.", result.RetainedRecords, result.RetainedRecords, result.RecordLimit, result.Queued, result.QueueCapacity, result.QueueSaturated, result.Queued, result.Running, result.Succeeded, result.Failed, result.Canceled, result.RecoveryNeeded))
+		records := "no record limit"
+		if result.RecordLimit > 0 {
+			records = fmt.Sprintf("%d/%d records", result.RetainedRecords, result.RecordLimit)
+		}
+		return writeRESTResult(out, *jsonOutput, "operations", result, fmt.Sprintf("Operations snapshot: %d retained job(s), %s, queue %d/%d (saturated: %t), queued %d, running %d, succeeded %d, failed %d, canceled %d, recovery needed %d.", result.RetainedRecords, records, result.Queued, result.QueueCapacity, result.QueueSaturated, result.Queued, result.Running, result.Succeeded, result.Failed, result.Canceled, result.RecoveryNeeded))
 	case "disposition":
 		if !*confirmDisposition || flags.NArg() != 2 || (flags.Arg(0) != string(restjobs.InterruptedDispositionFailed) && flags.Arg(0) != string(restjobs.InterruptedDispositionCanceled)) {
 			return errors.New("usage: factory rest disposition --confirm [--json] <failed|canceled> <job-id>")

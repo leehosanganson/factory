@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"strings"
 	"time"
 )
 
@@ -76,31 +74,7 @@ func (s *PostgresStore) listThreads(ctx context.Context, filter threadFilter, be
 			return ThreadPage{}, errors.New("read PostgreSQL Thread listing snapshot")
 		}
 	}
-	// A Thread created without a run keeps its own listing position; any other Thread takes its first Job's.
-	query := `SELECT t.id,COALESCE(t.list_sequence,j.queue_sequence) AS list_position FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=$1`
-	args := []any{snapshotSequence}
-	if beforeSequence != 0 {
-		args = append(args, beforeSequence)
-		query += ` AND COALESCE(t.list_sequence,j.queue_sequence)<$` + fmt.Sprint(len(args))
-	}
-	if filter.submitter != "" {
-		args = append(args, filter.submitter)
-		query += ` AND t.submitter=$` + fmt.Sprint(len(args))
-	}
-	if filter.projects != nil {
-		if len(filter.projects) == 0 {
-			query += ` AND FALSE`
-		} else {
-			marks := make([]string, 0, len(filter.projects))
-			for alias := range filter.projects {
-				args = append(args, alias)
-				marks = append(marks, "$"+fmt.Sprint(len(args)))
-			}
-			query += ` AND COALESCE((j.request_json::jsonb)->>'repository',NULLIF(t.repository,'')) IN (` + strings.Join(marks, ",") + `)`
-		}
-	}
-	args = append(args, limit+1)
-	query += ` ORDER BY list_position DESC LIMIT $` + fmt.Sprint(len(args))
+	query, args := threadListQuery(`(j.request_json::jsonb)->>'repository'`, filter, beforeSequence, snapshotSequence, limit)
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return ThreadPage{}, errors.New("read PostgreSQL Thread listing")

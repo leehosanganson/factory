@@ -443,19 +443,8 @@ func (s *SQLiteStore) AdmitAs(key, principalID string, request Request) (Snapsho
 			return Snapshot{}, false, errors.New("read SQLite issue provenance")
 		}
 	}
-	var retained int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM factory_jobs`).Scan(&retained); err != nil {
-		return Snapshot{}, false, errors.New("check SQLite retained-record capacity")
-	}
-	if retained >= s.config.MaxRecords {
-		return Snapshot{}, false, ErrRegistryFull
-	}
-	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM factory_jobs WHERE status IN ('queued','running')`).Scan(&count); err != nil {
-		return Snapshot{}, false, errors.New("check SQLite job capacity")
-	}
-	if count >= s.config.QueueCapacity+s.config.MaxConcurrentJobs {
-		return Snapshot{}, false, ErrQueueFull
+	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
+		return Snapshot{}, false, err
 	}
 	id, err = newJobID()
 	if err != nil {
@@ -546,19 +535,8 @@ func (s *SQLiteStore) AdmitThreadAs(idempotencyKey, principalID string, request 
 		return ThreadSnapshot{}, false, errors.New("read SQLite Thread idempotency record")
 	}
 
-	var retained int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM factory_jobs`).Scan(&retained); err != nil {
-		return ThreadSnapshot{}, false, errors.New("check SQLite retained-record capacity")
-	}
-	if retained >= s.config.MaxRecords {
-		return ThreadSnapshot{}, false, ErrRegistryFull
-	}
-	var active int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM factory_jobs WHERE status IN ('queued','running')`).Scan(&active); err != nil {
-		return ThreadSnapshot{}, false, errors.New("check SQLite job capacity")
-	}
-	if active >= s.config.QueueCapacity+s.config.MaxConcurrentJobs {
-		return ThreadSnapshot{}, false, ErrQueueFull
+	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
+		return ThreadSnapshot{}, false, err
 	}
 
 	threadID, err = newJobID()
@@ -2109,7 +2087,6 @@ func (s *SQLiteStore) OperationalSummary(ctx context.Context) (OperationalSummar
 	summaryRecoveryCount := len(s.recoveryNeeded)
 	s.recoveryMu.RUnlock()
 	var summary OperationalSummary
-	summary.RecordLimit = s.config.MaxRecords
 	summary.QueueCapacity = s.config.QueueCapacity
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*),
 		COALESCE(SUM(CASE WHEN status='queued' THEN 1 ELSE 0 END),0),

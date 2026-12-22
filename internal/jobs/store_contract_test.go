@@ -306,8 +306,13 @@ func runReplyContract(t *testing.T, open func(Config) replyContractStore) {
 	cfg.MaxRecords, cfg.QueueCapacity, cfg.MaxConcurrentJobs = 1, 1, 1
 	s = open(cfg)
 	ticket("full")
-	skip(add("full", "@codex"), "codex", "registry_full")
-	rows(0)
+	if _, memory := s.(*LocalManager); memory {
+		skip(add("full", "@codex"), "codex", "registry_full")
+		rows(0)
+	} else {
+		add("full", "@codex") // Only the memory store limits retained records.
+		rows(1)
+	}
 	cfg.MaxRecords = 8
 	s = open(cfg)
 	ticket("busy")

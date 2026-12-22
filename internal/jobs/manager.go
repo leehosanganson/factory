@@ -182,6 +182,8 @@ var (
 
 // Config contains the process-local harness selection, capacity and payload bounds.
 // Zero MaxRecords, MaxEventsPerJob, MaxTaskBytes, and RegistryBytes use bounded defaults.
+// MaxRecords bounds only the memory store. SQLite and PostgreSQL keep every
+// finished record and limit new work by QueueCapacity and MaxConcurrentJobs.
 type Config struct {
 	JobTimeout        time.Duration
 	LocalHarness      HarnessSelection
@@ -614,7 +616,8 @@ const (
 
 // OperationalSummary reports bounded aggregate job state without job payloads.
 type OperationalSummary struct {
-	RetainedRecords           int        `json:"retained_records"`
+	RetainedRecords int `json:"retained_records"`
+	// RecordLimit is zero when finished records have no limit, as on SQLite and PostgreSQL.
 	RecordLimit               int        `json:"record_limit"`
 	QueueCapacity             int        `json:"queue_capacity"`
 	Queued                    int        `json:"queued"`
@@ -670,6 +673,9 @@ type Store interface {
 	GetForPrincipal(id, principalID string) (Snapshot, error)
 	ListJobs(ctx context.Context, afterSequence, snapshotSequence uint64, limit int) (JobPage, error)
 	ListForPrincipal(ctx context.Context, principalID string, afterSequence, snapshotSequence uint64, limit int) (JobPage, error)
+	RecentJobs(ctx context.Context, limit int) (JobPage, error)
+	UnfinishedJobs(ctx context.Context) ([]Snapshot, error)
+	CombineRuns(ctx context.Context, repository, original string) (int, error)
 	History(id string) (History, error)
 	EventStreamState(ctx context.Context, id string) (Snapshot, History, error)
 	AddEvent(id, eventType, message string) error

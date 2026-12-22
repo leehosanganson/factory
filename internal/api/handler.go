@@ -955,7 +955,12 @@ func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request, callerID stri
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	page, err := h.manager.ListJobs(ctx, query.after, query.snapshot, query.limit)
+	var page restjobs.JobPage
+	if query.newest {
+		page, err = h.manager.RecentJobs(ctx, query.limit)
+	} else {
+		page, err = h.manager.ListJobs(ctx, query.after, query.snapshot, query.limit)
+	}
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -971,6 +976,7 @@ type jobListQuery struct {
 	after    uint64
 	snapshot uint64
 	limit    int
+	newest   bool
 }
 
 func (h *Handler) listJobsForPrincipal(w http.ResponseWriter, r *http.Request, principalID string) {
@@ -1092,7 +1098,7 @@ func parseJobListQuery(r *http.Request) (jobListQuery, error) {
 		return jobListQuery{}, restjobs.ErrInvalidInput
 	}
 	for key, entries := range values {
-		if (key != "limit" && key != "after" && key != "snapshot") || len(entries) != 1 {
+		if (key != "limit" && key != "after" && key != "snapshot" && key != "newest") || len(entries) != 1 {
 			return jobListQuery{}, restjobs.ErrInvalidInput
 		}
 	}
@@ -1114,6 +1120,12 @@ func parseJobListQuery(r *http.Request) (jobListQuery, error) {
 	}
 	_, hasAfter := values["after"]
 	_, hasSnapshot := values["snapshot"]
+	if value, exists := values["newest"]; exists {
+		if value[0] != "true" || hasAfter || hasSnapshot {
+			return jobListQuery{}, restjobs.ErrInvalidInput
+		}
+		query.newest = true
+	}
 	if hasAfter != hasSnapshot || (hasAfter && query.after > query.snapshot) {
 		return jobListQuery{}, restjobs.ErrInvalidInput
 	}
