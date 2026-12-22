@@ -1,0 +1,22 @@
+# The Controller, Worker and UI. An overlay adds what differs between
+# installations: the factory-settings and factory-agent ConfigMaps, the
+# factory-controller and factory-worker Secrets, and the image tag.
+# Start from overlays/example. Guide: docs/features/kubernetes.md
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - controller.yaml
+  - worker.yaml
+  - ui.yaml
+  - network-policies.yaml
+configMapGenerator:
+  - name: factory-controller
+    files:
+      - server.json
+  - name: factory-worker-prepare
+    files:
+      - prepare.sh=worker-prepare.sh
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: factory
+    includeTemplates: true

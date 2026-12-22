@@ -1,0 +1,13 @@
+# PostgreSQL inside the cluster. Leave this component out of the overlay to use
+# a database you already run. It needs the factory-postgres Secret.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - postgres.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: factory
+    includeTemplates: true
+patches:
+  # The Controller stops if the database does not answer, so wait for it first.
+  - path: wait-for-postgres.yaml
