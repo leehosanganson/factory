@@ -11,7 +11,7 @@ import (
 	"github.com/leehosanganson/factory/internal/localstack"
 )
 
-const composeInitUsage = "usage: factory compose init [--runtime-dir DIR] [--env-file FILE] [--harness claude|pi|codex|opencode|gemini|LIST|all] [--claude-credentials FILE] [--pi-dir DIR] [--sandbox-image NAME@sha256:DIGEST --docker-gid GID [--gateway-upstream URL]]"
+const composeInitUsage = "usage: factory compose init [--share NAME|off [--check-share]] [--runtime-dir DIR] [--env-file FILE] [--harness claude|pi|codex|opencode|gemini|LIST|all] [--claude-credentials FILE] [--pi-dir DIR] [--sandbox-image NAME@sha256:DIGEST --docker-gid GID [--gateway-upstream URL]]"
 
 func runCompose(args []string, out io.Writer) error {
 	if len(args) > 0 && args[0] == "backup" {
@@ -25,6 +25,8 @@ func runCompose(args []string, out io.Writer) error {
 	}
 	flags := flag.NewFlagSet("compose init", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	share := flags.String("share", "", "share at this DNS name, or off for this computer only")
+	check := flags.Bool("check-share", false, "check sharing settings without writing files")
 	runtimeDir := flags.String("runtime-dir", ".local/factory-runtime", "private runtime directory")
 	envFile := flags.String("env-file", ".env", "Compose environment file")
 	piDir := flags.String("pi-dir", "", "Pi agent directory to copy auth.json and models.json from")
@@ -40,7 +42,8 @@ func runCompose(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	report, err := localstack.Init(localstack.Options{
+	options := localstack.Options{
+		Share:             *share,
 		RuntimeDir:        absolute,
 		EnvFile:           *envFile,
 		PiDir:             *piDir,
@@ -51,7 +54,14 @@ func runCompose(args []string, out io.Writer) error {
 		GatewayUpstream:   *gatewayUpstream,
 		UID:               os.Getuid(),
 		GID:               os.Getgid(),
-	})
+	}
+	if *check {
+		if *share == "" {
+			return fmt.Errorf("--check-share needs --share with a name or off")
+		}
+		return localstack.CheckShare(options)
+	}
+	report, err := localstack.Init(options)
 	if err != nil {
 		return err
 	}
@@ -75,6 +85,9 @@ func runCompose(args []string, out io.Writer) error {
 		if env, _ := os.ReadFile(*envFile); *sandboxImage == "" && *claudeCredentials == "" && !strings.Contains(string(env), "CLAUDE_CREDENTIALS_FILE=") {
 			fmt.Fprintln(out, "note: no Claude Code login yet; rerun with --claude-credentials (make up does this when ~/.claude/.credentials.json exists)")
 		}
+	}
+	if report.ShareNotice != "" {
+		fmt.Fprintln(out, report.ShareNotice)
 	}
 	return nil
 }
