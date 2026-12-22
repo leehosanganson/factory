@@ -158,12 +158,22 @@ func (h *Handler) remoteDownload(w http.ResponseWriter, r *http.Request, store R
 // An operator can still download a run they started by assigning an agent,
 // even when they do not hold the ticket. Other operators get no such access.
 func (h *Handler) jobForDownload(id string, caller restserver.Principal) (restjobs.Snapshot, error) {
-	if caller.Role == "operator" {
-		if job, err := h.manager.Get(id); err == nil && job.Submitter == caller.ID {
-			return job, nil
-		}
+	if caller.Role == "submitter" {
+		return h.jobForSubmitter(id, caller.ID)
 	}
-	return h.manager.GetForPrincipal(id, caller.ID)
+	job, err := h.manager.GetForPrincipal(id, caller.ID)
+	if caller.Role != "operator" || !errors.Is(err, restjobs.ErrNotFound) {
+		return job, err
+	}
+	store, ok := h.manager.(restjobs.ThreadStore)
+	if !ok || !store.IsInitialThreadJob(id) {
+		return restjobs.Snapshot{}, err
+	}
+	first, err := store.Get(id)
+	if err != nil || first.Submitter != caller.ID {
+		return restjobs.Snapshot{}, restjobs.ErrNotFound
+	}
+	return first, nil
 }
 
 // serveJobDownload sends the zip of a finished Job's change to the person who

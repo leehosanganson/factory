@@ -23,7 +23,38 @@ func ReadsThreadJob(principal, creator, owner, startedBy string) bool {
 	return HoldsThread(principal, creator, owner) && (principal == creator || principal == startedBy)
 }
 
-// readsJobSQL mirrors ReadsThreadJob for j, falling back to the submitter only for standalone Jobs.
+func (m *LocalManager) IsInitialThreadJob(jobID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry := m.jobs[jobID]
+	if entry == nil {
+		return false
+	}
+	thread := m.threads[entry.threadID]
+	return thread != nil && thread.initialJobID == jobID
+}
+
+const initialThreadJobSQL = `SELECT EXISTS(SELECT 1 FROM factory_threads WHERE initial_job_id=$1)`
+
+func (s *SQLiteStore) IsInitialThreadJob(jobID string) bool {
+	var first bool
+	return s.db.QueryRow(initialThreadJobSQL, jobID).Scan(&first) == nil && first
+}
+
+func (s *PostgresStore) IsInitialThreadJob(jobID string) bool {
+	var first bool
+	return s.db.QueryRow(initialThreadJobSQL, jobID).Scan(&first) == nil && first
+}
+
+// A reply belongs to its requester only while they hold the ticket. The API checks
+// independent project access. The request marker survives deletion of the ticket.
+func readsJobByIDSQL(p, request string) string {
+	return `CASE WHEN ` + request + `->>'reply' IS NOT NULL THEN j.submitter=` + p + ` AND EXISTS (
+ SELECT 1 FROM factory_agent_replies r JOIN factory_threads t ON t.id=r.thread_id
+ WHERE r.job_id=j.id AND ` + holdsThreadSQL("t", p) + `) ELSE ` + readsJobSQL(p) + ` END`
+}
+
+// readsJobSQL is for non-reply Jobs; listings exclude replies entirely.
 func readsJobSQL(p string) string {
 	return `COALESCE((SELECT t.submitter=` + p + ` OR (COALESCE(t.owner,'')=` + p + ` AND j.submitter=` + p + `)
  FROM factory_thread_jobs m JOIN factory_threads t ON t.id=m.thread_id WHERE m.job_id=j.id), j.submitter=` + p + `)`

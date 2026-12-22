@@ -266,6 +266,44 @@ func TestUnrelatedTeammateGetsNotFoundOnEveryTicketRoute(t *testing.T) {
 	}
 }
 
+func TestDashboardReassignedReply(t *testing.T) {
+	f := newAssignedTicketFixture(t)
+	for repo, want := range map[string]int{"secret": 404, "widget": 200} {
+		id := f.ticket(t, "alice", repo, repo, "Work")
+		f.want(t, "alice", "PUT", "/threads/"+id+"/owner", `{"owner":"bob"}`, 200)
+		_, err := f.manager.AddComment(t.Context(), restjobs.Comment{ThreadID: id, Key: "ask", Author: "bob", Body: "@pi question", Directory: restjobs.MentionDirectory{{Mention: restjobs.Mention{Kind: "agent", ID: "pi"}}}, Reply: &restjobs.ReplyPolicy{Repository: repo, ReadyAgents: []string{"pi"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		replies, err := f.manager.ThreadReplies(t.Context(), id)
+		if err != nil || len(replies) != 1 {
+			t.Fatalf("replies: %+v %v", replies, err)
+		}
+		path := "/jobs/" + replies[0].JobID
+		f.want(t, "bob", "GET", path, "", 200)
+		f.want(t, "alice", "PUT", "/threads/"+id+"/owner", `{"owner":"dana"}`, 200)
+		f.want(t, "bob", "GET", path, "", want)
+		if want == 404 {
+			f.want(t, "bob", "POST", path+"/cancel", "", 404)
+		}
+	}
+}
+
+func TestDashboardWaitingHidesUnknownAgent(t *testing.T) {
+	f := newAssignedTicketFixture(t)
+	id := f.ticket(t, "alice", "unknown", "widget", "Work")
+	if _, _, _, err := f.manager.AdmitThreadJobAs(id, "first", "alice", restjobs.Request{Repository: "widget", Task: "Work", Agent: "private-agent"}); err != nil {
+		t.Fatal(err)
+	}
+	f.want(t, "alice", "PUT", "/threads/"+id+"/owner", `{"owner":"bob"}`, 200)
+	for _, path := range []string{"/threads", "/threads/" + id} {
+		body := f.want(t, "bob", "GET", path, "", 200)
+		if !strings.Contains(body, id) || strings.Contains(body, "private-agent") {
+			t.Errorf("assignee %s: %s", path, body)
+		}
+	}
+}
+
 func TestReassignedTicketLeavesTheFormerAssignee(t *testing.T) {
 	f := newAssignedTicketFixture(t)
 	hidden := f.ticket(t, "alice", "hidden", "secret", "Hidden work\nWith details.")

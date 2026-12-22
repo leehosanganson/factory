@@ -249,6 +249,7 @@ type ThreadStore interface {
 	AdmitThreadAs(idempotencyKey, principalID string, request Request) (ThreadSnapshot, bool, error)
 	AdmitThreadJobAs(threadID, idempotencyKey, principalID string, request Request) (ThreadSnapshot, Snapshot, bool, error)
 	GetThread(id string) (ThreadSnapshot, error)
+	IsInitialThreadJob(jobID string) bool
 	GetThreadForPrincipal(id, principalID string) (ThreadSnapshot, error)
 	GetThreadForRepositories(id string, repositories []string) (ThreadSnapshot, error)
 	ListThreads(ctx context.Context, before, snapshotSequence uint64, limit int) (ThreadPage, error)

@@ -240,16 +240,21 @@ func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.Thr
 	case restjobs.StatusCanceled:
 		row.Outcome = "stopped"
 	}
-	if holds {
-		row.Question = thread.Question
-		if thread.Queued && !thread.Stopping {
-			row.Waiting = waitingFor(thread.LatestAgent, h.agentStatuses())
-		}
-	}
 	if mine {
 		row.Agent = thread.LatestAgent
 	} else {
 		row.Agent = h.sharedAgentLabel(thread.LatestAgent)
+	}
+	if holds {
+		row.Question = thread.Question
+		if thread.Queued && !thread.Stopping {
+			statuses := h.agentStatuses()
+			label := row.Agent
+			if mine {
+				label = agentWords(thread.LatestAgent, statuses)
+			}
+			row.Waiting = waitingFor(thread.LatestAgent, label, statuses)
+		}
 	}
 }
 
@@ -437,7 +442,7 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]age
 		result.Agent = agentWords(job.ClaimedAgent, statuses)
 	}
 	if job.Status == restjobs.StatusQueued && !job.CancellationRequested {
-		result.Waiting = waitingFor(job.Request.Agent, statuses)
+		result.Waiting = waitingFor(job.Request.Agent, agentWords(job.Request.Agent, statuses), statuses)
 	}
 	if job.Progress != nil {
 		stage, state := job.Progress.Stage, job.Progress.State
@@ -464,12 +469,15 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]age
 
 // waitingFor says that queued work waits because its agent, or every agent when
 // it names none, is not available. It is empty when an agent can take the work.
-func waitingFor(agent string, statuses map[string]agentStatus) string {
+func waitingFor(agent, label string, statuses map[string]agentStatus) string {
 	if agent != "" {
 		if statuses[agent].Ready {
 			return ""
 		}
-		return agentWords(agent, statuses) + " is not available right now. This starts when it is back."
+		if label == "" {
+			label = "The agent"
+		}
+		return label + " is not available right now. This starts when it is back."
 	}
 	for _, status := range statuses {
 		if status.Ready {

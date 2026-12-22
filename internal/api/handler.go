@@ -1526,7 +1526,7 @@ func (h *Handler) resolveInterrupted(w http.ResponseWriter, r *http.Request, id,
 // that submitter's own Jobs; another submitter's Job gets the same not-found as a read.
 func (h *Handler) cancelJob(w http.ResponseWriter, r *http.Request, id, submitterID string) {
 	if submitterID != "" {
-		if _, err := h.manager.GetForPrincipal(id, submitterID); err != nil {
+		if _, err := h.jobForSubmitter(id, submitterID); err != nil {
 			h.writeManagerError(w, err)
 			return
 		}
@@ -1594,8 +1594,32 @@ func bodyless(r *http.Request) bool {
 	return err == nil && len(body) == 0
 }
 
+// Only the API knows which projects a submitter can read. A requester who
+// still has discussion access through the project keeps their own reply Job.
+func (h *Handler) jobForSubmitter(id, principalID string) (restjobs.Snapshot, error) {
+	job, err := h.manager.GetForPrincipal(id, principalID)
+	if !errors.Is(err, restjobs.ErrNotFound) {
+		return job, err
+	}
+	store, ok := h.manager.(restjobs.ThreadStore)
+	if !ok {
+		return restjobs.Snapshot{}, err
+	}
+	job, err = h.manager.Get(id)
+	if err != nil {
+		return restjobs.Snapshot{}, err
+	}
+	if job.Submitter != principalID || job.Request.Reply == nil || !h.repositoryAllowed(job.Request.Repository) {
+		return restjobs.Snapshot{}, restjobs.ErrNotFound
+	}
+	if _, err := store.GetThreadForRepositories(job.Request.Reply.ThreadID, []string{job.Request.Repository}); err != nil {
+		return restjobs.Snapshot{}, err
+	}
+	return job, nil
+}
+
 func (h *Handler) getJobForPrincipal(w http.ResponseWriter, r *http.Request, id, principalID string) {
-	snapshot, err := h.manager.GetForPrincipal(id, principalID)
+	snapshot, err := h.jobForSubmitter(id, principalID)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -1744,7 +1768,7 @@ func safeProviderCommit(value string) bool {
 }
 
 func (h *Handler) getIssueProvenanceForPrincipal(w http.ResponseWriter, id, principalID string) {
-	snapshot, err := h.manager.GetForPrincipal(id, principalID)
+	snapshot, err := h.jobForSubmitter(id, principalID)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -1770,7 +1794,7 @@ func writeIssueProvenance(w http.ResponseWriter, snapshot restjobs.Snapshot) {
 }
 
 func (h *Handler) getHistoryForPrincipal(w http.ResponseWriter, id, principalID string) {
-	if _, err := h.manager.GetForPrincipal(id, principalID); err != nil {
+	if _, err := h.jobForSubmitter(id, principalID); err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
@@ -1843,7 +1867,7 @@ func (h *Handler) getHistory(w http.ResponseWriter, id string) {
 }
 
 func (h *Handler) streamEventsForPrincipal(w http.ResponseWriter, r *http.Request, id, principalID string) {
-	if _, err := h.manager.GetForPrincipal(id, principalID); err != nil {
+	if _, err := h.jobForSubmitter(id, principalID); err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
@@ -1964,7 +1988,7 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id, princ
 				return
 			}
 			if principalID != "" {
-				if _, err := h.manager.GetForPrincipal(id, principalID); err != nil {
+				if _, err := h.jobForSubmitter(id, principalID); err != nil {
 					return
 				}
 			}

@@ -549,7 +549,7 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 	if isDashboardOperator(r) {
 		job, err = h.manager.Get(route.result)
 	} else {
-		job, err = h.manager.GetForPrincipal(route.result, principal)
+		job, err = h.jobForSubmitter(route.result, principal)
 	}
 	if err != nil || job.ID != route.result || job.Request.Repository != route.name || job.Status != restjobs.StatusSucceeded ||
 		(!isDashboardOperator(r) && job.Submitter != principal) {

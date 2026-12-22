@@ -891,7 +891,7 @@ func (s *PostgresStore) GetForPrincipal(id, principal string) (Snapshot, error) 
 	if err = s.checkOpen(); err != nil {
 		return Snapshot{}, err
 	}
-	snap, err := scanPostgresSnapshot(s.db.QueryRow(pgSnapshotQuery()+`WHERE j.id=$1 AND `+readsJobSQL("$2"), id, principal))
+	snap, err := scanPostgresSnapshot(s.db.QueryRow(pgSnapshotQuery()+`WHERE j.id=$1 AND `+readsJobByIDSQL("$2", "j.request_json::jsonb"), id, principal))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Snapshot{}, ErrNotFound
 	}

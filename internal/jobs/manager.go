@@ -1268,6 +1268,10 @@ func (m *LocalManager) ReadProviderRecovery(id string) (ProviderRecoveryRead, er
 }
 
 func (m *LocalManager) readsJobLocked(entry *job, principal string) bool {
+	if reply := entry.snapshot.Request.Reply; reply != nil {
+		thread := m.threads[reply.ThreadID]
+		return entry.snapshot.Submitter == principal && thread != nil && HoldsThread(principal, thread.submitter, thread.owner)
+	}
 	if entry.threadID == "" {
 		return entry.snapshot.Submitter == principal
 	}
