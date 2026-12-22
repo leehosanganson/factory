@@ -1,6 +1,5 @@
 import { gitLabSetup, useChangeRequest } from './change-request';
 import { useEffect, useState } from 'react';
-import { Icon } from './icons';
 import { practiceProject } from './first-request';
 import { usePhoneAlerts } from './phone-alerts';
 import type { GitHubReady } from './project-source';
@@ -30,11 +29,11 @@ export function SetupSummary({ needs, checking = false }: { needs: string[]; che
   const project = needs.includes('your own project');
   return <div className="setup-summary">
     <a href="#setup" aria-label="See all setup steps" title="See all setup steps">
-      <span className={checking ? '' : model ? 'next' : 'done'}><Icon name={checking ? 'clock' : model ? 'service' : 'checkCircle'}/>AI model</span>
-      <span className={!project ? 'done' : model || checking ? '' : 'next'}><Icon name={project ? 'code' : 'checkCircle'}/>Project</span>
+      <span className={checking ? '' : model ? 'next' : 'done'}>AI model</span>
+      <span className={!project ? 'done' : model || checking ? '' : 'next'}>Project</span>
     </a>
     <span className="sr-only" data-message="note">Still needed: {joinWords(needs)}.</span>
-    {model && <a className="setup-primary" href="#settings/ai-model">Choose an AI model <Icon name="next"/></a>}
+    {model && <a className="setup-primary" href="#settings/ai-model">Choose an AI model</a>}
   </div>;
 }
 

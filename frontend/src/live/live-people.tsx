@@ -102,9 +102,9 @@ export function LiveAgents({ session, people, reply }: { session: LiveSession; p
             <li key={agent.id}>
               <Face user={agent.agent} />
               <span className="live-agent-name">{agent.agent.name}</span>
-              <span className="live-agent-activity"><Icon name="progress" /><span className="live-agent-words">{agent.activity}{agent.about && <span className="live-agent-about"> on “{agent.about}”</span>}</span></span>
+              <span className="live-agent-activity"><span className="live-agent-words">{agent.activity}{agent.about && <span className="live-agent-about"> on “{agent.about}”</span>}</span></span>
               {people.canEdit && <span className="live-agent-tools">
-                <button type="button" className="live-ghost" disabled={stopping === agent.id} aria-label={`Cancel ${agent.agent.name}'s work`} onClick={() => void cancel(agent.id)}><Icon name="stop" />Cancel</button>
+                <button type="button" className="live-ghost" disabled={stopping === agent.id} aria-label={`Cancel ${agent.agent.name}'s work`} onClick={() => void cancel(agent.id)}>Cancel</button>
               </span>}
             </li>
           ))}
@@ -114,7 +114,7 @@ export function LiveAgents({ session, people, reply }: { session: LiveSession; p
             <li key={done.id} data-status={done.status}>
               <Face user={done.agent} />
               <span className="live-agent-name">{done.agent.name}</span>
-              <span className="live-agent-activity">{done.status !== 'done' && <Icon name={done.status === 'failed' ? 'failed' : 'stop'} />}<span className="live-agent-words">{outcomeWords(done, people)}</span></span>
+              <span className="live-agent-activity"><span className="live-agent-words">{outcomeWords(done, people)}</span></span>
               <span className="live-agent-tools"><Dismiss done={done} session={session} /></span>
               {people.canEdit && reply?.(done)}
             </li>
@@ -161,10 +161,10 @@ export function SuggestionBar({ session, people, reply }: { session: LiveSession
       {shown.length > 0 && <>
         <p className="live-suggest-count">{author && authors.length === 1 && <Face user={author} />}<span>{words}</span></p>
         <div className="live-suggest-actions">
-          <button type="button" className="secondary" aria-label="Next suggestion" title="Next suggestion" onClick={() => next && session.showSuggestion(next.id)}>Next<Icon name="next" /></button>
+          <button type="button" className="secondary" aria-label="Next suggestion" title="Next suggestion" onClick={() => next && session.showSuggestion(next.id)}>Next</button>
           {people.canEdit && <>
-            <button type="button" className="live-ghost" disabled={people.busy} onClick={() => void session.decide('drop', shown.map((suggestion) => suggestion.id))}><Icon name="close" />Drop all</button>
-            <button type="button" disabled={people.busy || !keepable.length} onClick={() => void session.decide('keep', keepable)}><Icon name="check" />Keep all</button>
+            <button type="button" className="live-ghost" disabled={people.busy} onClick={() => void session.decide('drop', shown.map((suggestion) => suggestion.id))}>Drop all</button>
+            <button type="button" disabled={people.busy || !keepable.length} onClick={() => void session.decide('keep', keepable)}>Keep all</button>
           </>}
         </div>
       </>}
@@ -243,8 +243,8 @@ export function SuggestionPopover({ session, people, container }: { session: Liv
       <p className="live-suggest-by"><Face user={suggestion.author} /><span>{suggestion.author.name}</span>{suggestion.outdated && <span className="live-suggest-tag">Outdated</span>}</p>
       {suggestion.outdated && <p className="live-suggest-why">{outdatedWords}. It can only be dropped.</p>}
       {people.canEdit && <div className="live-suggest-pop-actions">
-        {!suggestion.outdated && <button type="button" disabled={people.busy} onClick={() => void decide('keep')}><Icon name="check" />Keep</button>}
-        <button type="button" className="secondary" disabled={people.busy} onClick={() => void decide('drop')}><Icon name="close" />Drop</button>
+        {!suggestion.outdated && <button type="button" disabled={people.busy} onClick={() => void decide('keep')}>Keep</button>}
+        <button type="button" className="secondary" disabled={people.busy} onClick={() => void decide('drop')}>Drop</button>
       </div>}
     </div>
   );

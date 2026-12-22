@@ -114,7 +114,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       for (const [id, project, oneLine] of [['m-picked', 'billing-api-service', true], ['m-named', 'billing-api-service', false], ['m-short', 'web', true]] as const) {
         const meta = card(page, id).locator('.ticket-label');
         await expect(meta.locator('.agent-face')).toBeVisible();
-        const name = meta.locator('.ticket-project > span');
+        const name = meta.locator('.ticket-project');
         await expect(name).toHaveText(project);
         // The project shows whole, or at least eight characters before its ellipsis.
         expect(await shown(name)).toBeGreaterThanOrEqual(Math.min(8, project.length));

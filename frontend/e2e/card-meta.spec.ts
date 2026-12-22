@@ -24,7 +24,7 @@ for (const width of [1440, 1100, 900]) {
     await signIn(page, info);
     for (const [id, project] of [['due', 'docs-site'], ['queued', 'billing-api'], ['plain', 'web-app']]) {
       const meta = card(page, id).locator('.ticket-label');
-      const name = meta.locator('.ticket-project > span');
+      const name = meta.locator('.ticket-project');
       await expect(name).toHaveText(project);
       expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       expect(Math.abs(await middle(meta.locator(':scope > *').first()) - await middle(meta.locator('.ticket-project')))).toBeLessThan(4);

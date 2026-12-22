@@ -85,6 +85,8 @@ test('Inbox counts grouped comments once and opens the request discussion', asyn
   await expect(inbox).toHaveAccessibleDescription('1 unread');
   await inbox.click();
   await expect(inbox).toHaveAccessibleDescription('');
+  // The ticket's name leads, as on every notice, and the comment count sits where the others show their status.
+  await expect(page.locator('.notice-row .notice-comments')).toHaveText('2 new comments');
   await page.getByRole('button', { name: '2 new comments on Review the article' }).click();
   await expect(page.getByText('Check the introduction')).toBeVisible();
   // Comment faces show the same two letters as the faces on cards, and the letters fit the circle.
@@ -168,9 +170,9 @@ test('on a phone in light mode the loading rows show, Refresh has an edge and Ne
   const box = (await refresh.boundingBox())!;
   expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   // New is the bar's one filled accent tile, so it reads as an action rather than a place.
-  const tile = page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('button', { name: 'New request' }).locator('svg');
-  const [fill, glyph] = await tile.evaluate(element => [getComputedStyle(element).backgroundColor, getComputedStyle(element).color]);
-  expect(contrast(fill, glyph)).toBeGreaterThanOrEqual(4.5);
+  const tile = page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('button', { name: 'New request' });
+  const [fill, word] = await tile.evaluate(element => [getComputedStyle(element).backgroundColor, getComputedStyle(element).color]);
+  expect(contrast(fill, word)).toBeGreaterThanOrEqual(4.5);
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {

@@ -107,7 +107,7 @@ test('every request state is said once on the board, with the same word and icon
   }
 });
 
-test('an Inbox notice leads with the icon the review sheet uses for its state, once per row', async ({ page }) => {
+test('an Inbox notice shows the same status label as the review sheet, once per row', async ({ page }) => {
   await mockStates(page);
   const listed = states.filter((state) => ['words-answer', 'words-review', 'words-failed', 'words-stopped', 'words-done'].includes(state.id));
   await page.route('**/ui/api/v1/notifications?limit=50', (route) => route.fulfill({ json: { notifications: listed.map((state, index) => ({ id: 9 - index, thread_id: state.id, status: state.thread.status === 'needs_answer' ? 'needs_answer' : 'done', created_at: created })) } }));
@@ -126,7 +126,7 @@ test('an Inbox notice leads with the icon the review sheet uses for its state, o
   for (const [index, state] of listed.entries()) {
     await expect(rows.nth(index).locator('.status-chip')).toHaveText(state.word);
     await expect(rows.nth(index).locator('svg')).toHaveCount(1);
-    expect(await glyph(rows.nth(index)), `${state.id} notice icon`).toBe(glyphs[index]);
+    expect(await glyph(rows.nth(index).locator('.status-chip')), `${state.id} notice icon`).toBe(glyphs[index]);
   }
 });
 

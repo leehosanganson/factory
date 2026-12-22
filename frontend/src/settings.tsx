@@ -7,12 +7,12 @@ import { plural, type Session } from './request-review';
 import { SetupChecklist, setupNeeds, useTeam } from './setup-checklist';
 
 const sections = {
-  'ai-model': ['AI model', 'service'],
-  code: ['Code', 'code'],
-  teammates: ['Teammates', 'assign'],
-  checks: ['Project checks', 'checkCircle'],
-  issues: ['Issue intake', 'inbox'],
-  notifications: ['Notifications', 'notifications'],
+  'ai-model': 'AI model',
+  code: 'Code',
+  teammates: 'Teammates',
+  checks: 'Project checks',
+  issues: 'Issue intake',
+  notifications: 'Notifications',
 } as const;
 type Section = keyof typeof sections;
 
@@ -29,12 +29,11 @@ export function settingsSection(hash: string): Section | undefined {
 // notificationSettings is the address of the Notifications section. Each person sets their own notifications there.
 export const notificationSettings = '#settings/notifications';
 
-export const settingsTitle = (section: Section) => sections[section][0];
+export const settingsTitle = (section: Section) => sections[section];
 
 function Row({ section, status, label, tone = 'idle' }: { section: Section; status: string; label?: string; tone?: 'ok' | 'todo' | 'idle' }) {
-  const [name, icon] = sections[section];
   return <li><a href={`#settings/${section}`}>
-    <Icon name={icon}/><strong>{label ?? name}</strong><span className="setting-state" data-tone={tone}><Icon name={tone === 'ok' ? 'checkCircle' : tone === 'todo' ? 'warning' : 'clock'}/>{status}</span><Icon name="next"/>
+    <strong>{label ?? sections[section]}</strong><span className="setting-state" data-tone={tone}>{status}</span><Icon name="next"/>
   </a></li>;
 }
 

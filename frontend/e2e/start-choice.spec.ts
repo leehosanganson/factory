@@ -76,8 +76,6 @@ test('an operator with no projects or notebooks sees both choices as cards, and 
   const software = page.getByRole('link', { name: 'Add a project' });
   await expect(notebooks).toHaveAttribute('href', '#notebooks/new');
   await expect(software).toHaveAttribute('href', '#add-project');
-  await expect(notebooks.locator('svg')).toBeVisible();
-  await expect(software.locator('svg')).toBeVisible();
   for (const card of [notebooks, software]) {
     const box = await card.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);

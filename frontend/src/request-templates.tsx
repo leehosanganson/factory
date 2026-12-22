@@ -171,7 +171,7 @@ export function SaveAsTemplate({ csrf, project, task, agent, agents }: { csrf: s
   useAnnounce(error, 'assertive');
   if (!open) {
     return <div className="save-template">
-      <button type="button" className="secondary" onClick={() => { setSaved(''); setOpen(true); }}><Icon name="save" />Save for reuse</button>
+      <button type="button" className="secondary" onClick={() => { setSaved(''); setOpen(true); }}>Save for reuse</button>
       {saved && <p className="muted" data-message="note">{saved}</p>}
     </div>;
   }
@@ -181,7 +181,7 @@ export function SaveAsTemplate({ csrf, project, task, agent, agents }: { csrf: s
     <p className="muted" id="save-template-help">Keep it short, like “Update opening hours”. Anyone who can start requests in {repositoryLabel(project, folders)} can use it.</p>
     {error && <p className="error" data-message="error">{error}</p>}
     <div className="actions">
-      <button type="submit" disabled={busy || !name.trim()} aria-describedby={!busy && !name.trim() ? 'save-template-reason' : undefined}><Icon name="save" />{busy ? 'Saving…' : 'Save'}</button>
+      <button type="submit" disabled={busy || !name.trim()} aria-describedby={!busy && !name.trim() ? 'save-template-reason' : undefined}>{busy ? 'Saving…' : 'Save'}</button>
       {!busy && !name.trim() && <p className="muted disabled-reason" id="save-template-reason">Enter a name to save it.</p>}
       <button type="button" className="secondary" disabled={busy} onClick={() => { setOpen(false); setError(''); }}>Cancel</button>
     </div>
@@ -278,7 +278,7 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
                 <textarea id={`template-task-${template.id}`} rows={4} maxLength={262144} required value={task} onChange={(event) => setTask(event.target.value)}/>
               </>}
               <div className="actions">
-                <button type="submit" disabled={busy || !name.trim() || (editing.mode === 'edit' && !task.trim())} aria-describedby={!busy && (!name.trim() || (editing.mode === 'edit' && !task.trim())) ? `template-save-reason-${template.id}` : undefined}><Icon name="save" />{busy ? 'Saving…' : 'Save changes'}</button>
+                <button type="submit" disabled={busy || !name.trim() || (editing.mode === 'edit' && !task.trim())} aria-describedby={!busy && (!name.trim() || (editing.mode === 'edit' && !task.trim())) ? `template-save-reason-${template.id}` : undefined}>{busy ? 'Saving…' : 'Save changes'}</button>
                 {!busy && (!name.trim() || (editing.mode === 'edit' && !task.trim())) && <p className="muted disabled-reason" id={`template-save-reason-${template.id}`}>{!name.trim() ? 'Enter a name to save it.' : 'Enter a task to save it.'}</p>}
                 <button type="button" className="secondary" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
               </div>

@@ -15,8 +15,8 @@ const shotDir = process.env.NOTEBOOK_EXPORT_SHOTS;
 const printShotDir = process.env.PRINT_SHOTS ?? resolve(process.cwd(), '..', '.local', 'print-shots');
 const pageText = '# Renovation plan\n\nThe kitchen needs new cabinets.\n\n| Item | Contractor | Cost |\n| --- | --- | --- |\n| Cabinets | Lee Joinery | $8,400 |\n';
 const created = '2026-12-10T09:00:00Z';
-const pageControl = 'Markdown (.md)';
-const wordControl = 'Word (.docx)';
+const pageControl = 'Download Markdown (.md)';
+const wordControl = 'Download Word (.docx)';
 
 function downloadMenu(page: Page) {
   return page.getByRole('button', { name: 'Page options', exact: true });

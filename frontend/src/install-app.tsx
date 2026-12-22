@@ -1,4 +1,3 @@
-import { Icon } from './icons';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { addsToHomeScreen, openedAsApp } from './alerts';
 import { useLayer } from './layer';
@@ -60,7 +59,7 @@ export function InstallApp({ place }: { place: 'sign-in' | 'sidebar' }) {
         if (offer === current) setOffer(null);
       }
     };
-    return <button className={place === 'sidebar' ? 'quiet install-app' : 'secondary install-app'} type="button" disabled={asking} onClick={() => void install()}>{place === 'sidebar' ? <><Icon name="download" />Install app</> : 'Install Factory'}</button>;
+    return <button className={place === 'sidebar' ? 'quiet install-app' : 'secondary install-app'} type="button" disabled={asking} onClick={() => void install()}>{place === 'sidebar' ? 'Install app' : 'Install Factory'}</button>;
   }
   if (!addsToHomeScreen()) return null;
   if (place === 'sign-in') return <p className="install-app-line muted">{homeScreenLine}</p>;
@@ -93,7 +92,7 @@ function HomeScreenMenu() {
   }, [open]);
   // The click registers the layer at once; the toggle event that follows is late, and keeps state in step.
   return <details ref={menu} className="install-app-menu" onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary ref={summary} onClick={() => setOpen(!menu.current?.open)}><Icon name="download" />Install app</summary>
+    <summary ref={summary} onClick={() => setOpen(!menu.current?.open)}>Install app</summary>
     <div className="install-app-pop">
       <p>{homeScreenLine}</p>
       <button className="secondary" type="button" onClick={() => close(true)}>Got it</button>

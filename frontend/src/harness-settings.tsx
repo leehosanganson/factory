@@ -1,5 +1,4 @@
 import { Select } from './select';
-import { Icon } from './icons';
 import { Hint } from './hint';
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { announce, useAnnounce } from './announcer';
@@ -279,8 +278,6 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     : settings?.confirmed ? snapshot.execution_ready ? 'In use' : 'Blocked'
     : settings?.status === 'passed' ? 'Passed'
     : settings?.status === 'failed' ? 'Failed' : 'Not tested';
-  const icon = status === 'Testing' ? 'progress' : status === 'Failed' ? 'close'
-    : status === 'Blocked' ? 'warning' : status === 'In use' || status === 'Passed' ? 'checkCircle' : 'clock';
   // A test's result is read once when it arrives; the first status shown when the page opens is not.
   const spoken = useRef(status);
   useEffect(() => {
@@ -331,7 +328,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
       {!canCheck && !pending && <p className="muted">{checkReason}</p>}
       <div className="actions"><button type="submit" disabled={!canCheck} aria-describedby="model-test">Use this model{agentLabel ? ` for ${agentLabel}` : ''}</button></div>
     </form>
-    <p data-message="note" className="model-state" data-state={status}><Icon name={icon}/>{agentLabel && agentLabel + ': '}{status}</p>
+    <p data-message="note" className="model-state" data-state={status}>{agentLabel && agentLabel + ': '}{status}</p>
     {status === 'Blocked' && <p className="error">Check that Factory's helper is running and signed in.</p>}
     {noneReady && <p className="error">Set up at least one agent to start tasks.</p>}
     {failure && <p className="error">{withLinks(failure)}</p>}

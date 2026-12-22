@@ -71,12 +71,12 @@ export function LiveGate({ session, status }: { session: LiveSession; status: Li
       <p>{failed ? `Not sent. ${status.failure}` : `${changes(status.waiting)}. ${status.waiting === 1 ? 'Send it now, review it first, or discard it.' : 'Send them now, review them first, or discard them.'}`}</p>
       <div className="actions">
         {failed
-          ? <button type="button" onClick={() => void copy()}><Icon name="copy" />Copy</button>
+          ? <button type="button" onClick={() => void copy()}>Copy</button>
           : <>
-            <button type="button" onClick={() => session.sendWaiting()}><Icon name="check" />Send</button>
-            <button type="button" className="secondary" aria-expanded={reviewing} onClick={() => setReviewing(!reviewing)}><Icon name="eye" />Review</button>
+            <button type="button" onClick={() => session.sendWaiting()}>Send</button>
+            <button type="button" className="secondary" aria-expanded={reviewing} onClick={() => setReviewing(!reviewing)}>Review</button>
           </>}
-        <button type="button" className="secondary live-discard" onClick={() => void discard()}><Icon name="trash" />Discard</button>
+        <button type="button" className="secondary live-discard" onClick={() => void discard()}>Discard</button>
       </div>
       {copied && <p data-message="note" className="notebook-status">{copied}</p>}
       {reviewing && (

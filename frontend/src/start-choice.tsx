@@ -1,4 +1,3 @@
-import { Icon } from './icons';
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import { loadNotebooks, type NotebookSummary } from './notebook-api';
@@ -50,8 +49,8 @@ export function StartChoice({ repositories, folders, fallback = null }: { reposi
   }
   return <section className="start-choice" aria-label="Start here">
     <div className="start-choice-cards">
-      <a className="start-choice-card" href="#notebooks/new"><Icon name="notebooks"/>New notebook</a>
-      <a className="start-choice-card" href="#add-project"><Icon name="code"/>Add a project</a>
+      <a className="start-choice-card" href="#notebooks/new">New notebook</a>
+      <a className="start-choice-card" href="#add-project">Add a project</a>
     </div>
   </section>;
 }

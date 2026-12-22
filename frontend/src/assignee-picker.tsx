@@ -208,7 +208,7 @@ export function assignThread({ thread, value, options, csrf, changed }: {
         const back = await writeAgent(thread.id, previousAgent, csrf) ?? {};
         changed({ ...back.thread, assigned_agent: previousAgent });
       },
-      undoButton: (answer) => answer.job ? { text: 'Stop', icon: 'stop' } : undefined,
+      undoButton: (answer) => answer.job ? { text: 'Stop' } : undefined,
       // The started banner is about this request only; it ends when the person opens another one or the composer.
       fleeting: (answer) => !!answer.job,
       target,

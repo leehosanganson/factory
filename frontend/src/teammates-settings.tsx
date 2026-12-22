@@ -1,7 +1,7 @@
 import { Select } from './select';
 import { useEffect, useRef, useState } from 'react';
 import { Hint } from './hint';
-import { Icon, IconButton } from './icons';
+import { IconButton } from './icons';
 import type { FormEvent } from 'react';
 import { useAnnounce } from './announcer';
 
@@ -226,7 +226,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
   return <section className="panel narrow github-settings teammates-settings" aria-labelledby="teammates-title">
     <h2 id="teammates-title">Teammate accounts</h2>
     <p>Can send requests; can't change settings.</p>
-    {loopback && <div className="teammates-reach label-hint" role="note"><Icon name="warning"/>Teammates can't connect.<Hint id="shared-address" label="About shared addresses">This address works only on your computer. Ask whoever set up Factory for a shared address.</Hint></div>}
+    {loopback && <div className="teammates-reach label-hint" role="note">Teammates can't connect.<Hint id="shared-address" label="About shared addresses">This address works only on your computer. Ask whoever set up Factory for a shared address.</Hint></div>}
 
     {loadError && <>
       <p className="github-field-error" data-message="error">{loadError}</p>
@@ -261,7 +261,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
         const status = statusOf(teammate);
         return <li key={teammate.username}>
           <span className="team-avatar" aria-hidden="true">{teammate.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()}</span>
-          <div className="teammate-identity"><strong>{teammate.name}</strong> <code className="muted">{teammate.username}</code> <span className="teammate-status" data-state={status.state}><Icon name={status.state === 'active' ? 'checkCircle' : status.state === 'choose' ? 'clock' : 'close'}/>{status.words}</span>{teammate.enabled && teammate.two_step && <span className="teammate-status" data-state="two-step"><Icon name="check"/>Two-step sign-in on</span>}{teammate.enabled && (teammate.sign_in_providers ?? []).map((provider) => <span key={provider} className="teammate-status" data-state="provider">{provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google' : provider}</span>)}</div>
+          <div className="teammate-identity"><strong>{teammate.name}</strong> <code className="muted">{teammate.username}</code> <span className="teammate-status" data-state={status.state}>{status.words}</span>{teammate.enabled && teammate.two_step && <span className="teammate-status" data-state="two-step">Two-step sign-in on</span>}{teammate.enabled && (teammate.sign_in_providers ?? []).map((provider) => <span key={provider} className="teammate-status" data-state="provider">{provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google' : provider}</span>)}</div>
           {teammate.enabled && !removing && !resettingTwoStep && <>
             <IconButton icon="more" label={`Actions for ${teammate.name}`} title={`Actions for ${teammate.name}`} popoverTarget={`actions-${teammate.username}`} ref={at(`actions:${teammate.username}`)}/>
             <div className="team-actions" popover="auto" id={`actions-${teammate.username}`}>
