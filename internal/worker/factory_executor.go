@@ -166,7 +166,7 @@ func NewLocalServerJobManager(config restserver.Config) (restjobs.Store, error) 
 }
 
 // The in-process executor runs a fixed command, not a remote Worker's
-// dashboard settings. Only attribute an explicitly selected Pi provider.
+// dashboard settings. Only attribute an explicitly selected Pi provider and model.
 func localHarnessSelection(config restserver.HarnessConfig) restjobs.HarnessSelection {
 	var selection restjobs.HarnessSelection
 	if filepath.Base(config.Executable) != "pi" {
@@ -178,6 +178,9 @@ func localHarnessSelection(config restserver.HarnessConfig) restjobs.HarnessSele
 		}
 		if arg == "--provider" && i+1 < len(config.Args) && harness.ValidChoice(config.Args[i+1]) {
 			selection.Provider = config.Args[i+1]
+		}
+		if arg == "--model" && i+1 < len(config.Args) && harness.ValidChoice(config.Args[i+1]) {
+			selection.Model = config.Args[i+1]
 		}
 	}
 	return selection

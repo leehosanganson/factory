@@ -39,6 +39,7 @@ type harnessAgentReport struct {
 	Reason     string                 `json:"reason,omitempty"`
 	Models     []restapi.HarnessModel `json:"models,omitempty"`
 	KeyUsers   []string               `json:"api_key_providers,omitempty"`
+	Isolation  string                 `json:"isolation,omitempty"`
 }
 
 // newHarnessRuns creates one run per native agent. A Worker with no native
@@ -95,7 +96,26 @@ func (c *remoteWorkerClient) reportHarnessExecutionFailure(ctx context.Context, 
 		run.result, run.reason = "execution_failed", ""
 	}
 	c.harnessMu.Unlock()
-	_, _ = c.do(requestCtx, http.MethodPost, "/v1/worker/harness", report, &result)
+	_ = c.sendAgentReport(requestCtx, report, &result)
+}
+
+// sendAgentReport posts a report. A Controller from before isolation was
+// reported rejects the field with a 400, so the report is sent once more
+// without it, and later reports leave it out.
+func (c *remoteWorkerClient) sendAgentReport(ctx context.Context, report harnessAgentsReport, reply *restapi.WorkerHarnessReply) error {
+	omitted := c.isolationRejected.Load()
+	if omitted {
+		report = report.withoutIsolation()
+	}
+	status, err := c.do(ctx, http.MethodPost, "/v1/worker/harness", report, reply)
+	if err != nil && !omitted && status == http.StatusBadRequest {
+		*reply = restapi.WorkerHarnessReply{}
+		_, err = c.do(ctx, http.MethodPost, "/v1/worker/harness", report.withoutIsolation(), reply)
+		if err == nil {
+			c.isolationRejected.Store(true)
+		}
+	}
+	return err
 }
 
 // agentReportLocked builds a report of every native agent's current state.
@@ -112,7 +132,7 @@ func (c *remoteWorkerClient) agentReportLocked() harnessAgentsReport {
 		if c.requireCredentials {
 			keyUsers = run.native.apiKeyProviders()
 		}
-		report.Agents = append(report.Agents, harnessAgentReport{Name: name, Adapter: run.native.adapter, Revision: run.revision, Validation: run.validation, Result: nonEmpty(run.result, "idle"), Reason: run.reason, Models: run.models, KeyUsers: keyUsers})
+		report.Agents = append(report.Agents, harnessAgentReport{Name: name, Adapter: run.native.adapter, Revision: run.revision, Validation: run.validation, Result: nonEmpty(run.result, "idle"), Reason: run.reason, Models: run.models, KeyUsers: keyUsers, Isolation: run.native.isolation()})
 	}
 	return report
 }
@@ -129,6 +149,14 @@ type harnessAgentsReport struct {
 	WorkerID string               `json:"worker_id"`
 	BootID   string               `json:"boot_id"`
 	Agents   []harnessAgentReport `json:"agents"`
+}
+
+func (r harnessAgentsReport) withoutIsolation() harnessAgentsReport {
+	r.Agents = slices.Clone(r.Agents)
+	for i := range r.Agents {
+		r.Agents[i].Isolation = ""
+	}
+	return r
 }
 
 // readyAgents lists the native agents this Worker can run now. Without
@@ -270,7 +298,7 @@ func (c *remoteWorkerClient) runHarnessControl(ctx context.Context) {
 		c.harnessMu.Unlock()
 		var reply restapi.WorkerHarnessReply
 		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		_, err := c.do(requestCtx, http.MethodPost, "/v1/worker/harness", report, &reply)
+		err := c.sendAgentReport(requestCtx, report, &reply)
 		cancel()
 		if err == nil {
 			c.harnessMu.Lock()

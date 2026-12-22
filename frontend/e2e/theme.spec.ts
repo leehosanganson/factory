@@ -12,12 +12,14 @@ test('Theme overrides the system, persists on reload and can follow system chang
 
   const trigger = page.getByRole('button', { name: 'Your account' });
   await trigger.press('Enter');
-  await expect(page.getByRole('button', { name: 'Keyboard shortcuts' })).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Agents', exact: true })).toBeFocused();
   const theme = page.getByRole('radiogroup', { name: 'Theme' });
   const canvas = page.locator('body');
   const dark = 'rgb(14, 15, 17)';
   const light = 'rgb(252, 252, 253)';
   await expect(theme.getByLabel('System')).toBeChecked();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Keyboard shortcuts' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(theme.getByLabel('System')).toBeFocused();
   await page.keyboard.press('ArrowLeft');
