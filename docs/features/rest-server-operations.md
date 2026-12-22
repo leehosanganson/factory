@@ -158,6 +158,8 @@ After restart, SQLite and PostgreSQL resume queued jobs because they were not cl
 
 SQLite and PostgreSQL also keep notebook live pages across a restart: each page's text, revision, step log (up to 1,000 steps) and suggestions, and the agents' delegations on them. A page's session is restored when it is next opened, not at startup; delegations still queued or working are followed again at startup, and one whose job no longer exists ends as failed. A store that cannot be read at startup fails the start. See [Notebooks](notebooks.md). The memory store does not keep them.
 
+SQLite and PostgreSQL keep dashboard sign-ins across a restart too, as described in [the web UI guide](rest-web-ui.md#broader-target-user-workbench-partially-implemented); an expired session is deleted at the next sign-in.
+
 The request's owner sees the interrupted attempt as one that did not finish because Factory lost track of it, and can send it again with **Start again** or a follow-up. That adds a new queued job to the same request; the interrupted job is not claimed again, does not count against worker slots, and stays `running` until an operator records a disposition or reconciles it. The request's status then follows its latest job, so the board card no longer says it needs attention while the new job is queued or running or after it ends; an interrupted job makes the request need attention only while it is the latest job. The interrupted job still counts in the operator's `recovery_needed` total until it is resolved, and resolving it does not change the request's status or send a second finished notification.
 
 | Action | Eligible job | Effect |

@@ -36,6 +36,7 @@ type secondStepTicket struct {
 }
 
 // enrollment is a new two-step secret a session holds until the account confirms a code from it.
+// The secret is not sealed yet, so it stays in process memory: a restart means starting the setup again.
 type enrollment struct {
 	secret  []byte
 	expires time.Time
@@ -166,7 +167,7 @@ func (h *Handler) loginCode(w http.ResponseWriter, r *http.Request) {
 		h.logf("sign-in used a recovery code: account %s, %d left", strings.TrimPrefix(user, "user:"), h.accounts.TwoStep(signedIn.Username).RecoveryCodesLeft)
 	}
 	h.rememberDevice(w, signedIn.Username)
-	current, err := h.startSession(w, signedIn.Principal, signedIn.Username, signedIn.Credential(), func() bool { return h.accounts.Current(signedIn) })
+	current, err := h.startSession(w, r, accountSignIn(signedIn), func() bool { return h.accounts.Current(signedIn) })
 	if errors.Is(err, errSignInRefused) {
 		writeAccountError(w, http.StatusUnauthorized, "sign_in_expired", "Your sign-in has expired. Enter your password again.")
 		return
@@ -216,9 +217,15 @@ func (h *Handler) startTwoStep(w http.ResponseWriter, r *http.Request, current s
 		writeAccountFailure(w, err)
 		return
 	}
-	h.updateSession(r, current.username, func(s *session) {
-		s.enrollment = &enrollment{secret: started.Secret, expires: h.now().Add(enrollmentTTL)}
-	})
+	now := h.now()
+	h.mu.Lock()
+	for hash, waiting := range h.enrollments {
+		if !now.Before(waiting.expires) {
+			delete(h.enrollments, hash)
+		}
+	}
+	h.enrollments[current.hash] = enrollment{secret: started.Secret, expires: now.Add(enrollmentTTL)}
+	h.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"secret": started.Text, "uri": started.URI})
 }
 
@@ -230,8 +237,10 @@ func (h *Handler) enableTwoStep(w http.ResponseWriter, r *http.Request, current 
 	if !decodeAccountBody(w, r, &input) {
 		return
 	}
-	pending := current.enrollment
-	if pending == nil || !h.now().Before(pending.expires) {
+	h.mu.Lock()
+	pending, waiting := h.enrollments[current.hash]
+	h.mu.Unlock()
+	if !waiting || !h.now().Before(pending.expires) {
 		writeAccountError(w, http.StatusConflict, "enrollment_expired", "This setup has expired. Start again to get a new code.")
 		return
 	}
@@ -253,10 +262,10 @@ func (h *Handler) enableTwoStep(w http.ResponseWriter, r *http.Request, current 
 		writeAccountFailure(w, err)
 		return
 	}
-	h.updateSession(r, current.username, func(s *session) {
-		s.enrollment = nil
-		s.credential = credential
-	})
+	h.mu.Lock()
+	delete(h.enrollments, current.hash)
+	h.mu.Unlock()
+	h.moveSessionToCredential(r, current, credential)
 	h.logf("two-step sign-in turned on: account %s", h.accountDigest(current.username))
 	writeJSON(w, http.StatusOK, map[string]any{"recovery_codes": codes})
 }
@@ -284,7 +293,7 @@ func (h *Handler) disableTwoStep(w http.ResponseWriter, r *http.Request, current
 		writeAccountFailure(w, err)
 		return
 	}
-	h.moveSessionToCredential(r, current.username, credential)
+	h.moveSessionToCredential(r, current, credential)
 	h.logf("two-step sign-in turned off: account %s", h.accountDigest(current.username))
 	writeJSON(w, http.StatusOK, map[string]any{"enabled": false})
 }
@@ -327,7 +336,7 @@ func (h *Handler) resetTeammateTwoStep(w http.ResponseWriter, r *http.Request, c
 		writeAccountFailure(w, err)
 		return
 	}
-	h.endSessions(input.Username)
+	h.endSessions(r, input.Username)
 	h.logf("two-step sign-in reset by the admin: account %s, by %s", h.accountDigest(input.Username), h.accountDigest(current.username))
 	writeJSON(w, http.StatusOK, map[string]any{"teammate": viewTeammate(teammate)})
 }

@@ -377,7 +377,7 @@ test-postgres: test-postgres-up
 	  test -n "$$port" || { echo 'could not resolve published PostgreSQL test port' >&2; exit 1; }; \
 	  FACTORY_TEST_POSTGRES_URL="postgres://factory:factory@127.0.0.1:$$port/factory_test?sslmode=disable" $(MAKE) --no-print-directory test-postgres-run
 
-POSTGRES_TEST_PACKAGES ?= ./internal/api ./internal/jobs ./internal/server/runtime ./internal/issue/poller
+POSTGRES_TEST_PACKAGES ?= ./internal/api ./internal/jobs ./internal/server/runtime ./internal/issue/poller ./internal/web
 # Every test with Postgres in its name; FACTORY_REQUIRE_POSTGRES_TEST makes
 # them fail rather than skip when the database is missing.
 # -p 1 runs the packages one at a time: they share one database, and the

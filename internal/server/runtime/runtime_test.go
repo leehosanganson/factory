@@ -514,6 +514,76 @@ func TestRunDashboardRoutesAreIntegratedWithoutChangingAPIListener(t *testing.T)
 	}
 }
 
+func TestRunKeepsDashboardSignInAcrossRestart(t *testing.T) {
+	config, _ := runtimeFixture(t)
+	disabled := false
+	config.WorkersEnabled = &disabled
+	config.WebUI = restserver.WebUIConfig{Enabled: true, OperatorID: "runtime-operator"}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	config.Persistence = restserver.PersistenceConfig{Backend: restserver.PersistenceBackendSQLite, Path: filepath.Join(dir, "jobs.db")}
+	var cookie *http.Cookie
+	for _, start := range []string{"first start", "second start"} {
+		listenerReady := make(chan net.Listener, 1)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() {
+			done <- run(ctx, config, runtimeOptions{Listen: func(network, _ string) (net.Listener, error) {
+				listener, err := net.Listen(network, "127.0.0.1:0")
+				if err == nil {
+					listenerReady <- listener
+				}
+				return listener, err
+			}})
+		}()
+		var host string
+		select {
+		case listener := <-listenerReady:
+			host = listener.Addr().String()
+		case err := <-done:
+			t.Fatalf("%s: server exited before listening: %v", start, err)
+		}
+		waitForStatus(t, "http://"+host+"/healthz", http.StatusOK)
+		if cookie == nil {
+			login, err := http.NewRequest(http.MethodPost, "http://"+host+"/ui/login", strings.NewReader("token=runtime-named-operator-token"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			login.Header.Set("Origin", "https://"+host)
+			login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			response, err := http.DefaultClient.Do(login)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response.Body.Close()
+			if response.StatusCode != http.StatusOK || len(response.Cookies()) != 1 {
+				t.Fatalf("sign-in status=%d cookies=%d", response.StatusCode, len(response.Cookies()))
+			}
+			cookie = response.Cookies()[0]
+		}
+		request, err := http.NewRequest(http.MethodGet, "http://"+host+"/ui/session", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Cookie", cookie.Name+"="+cookie.Value)
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(response.Body)
+		response.Body.Close()
+		if err != nil || !strings.Contains(string(body), `"authenticated":true`) {
+			t.Fatalf("%s: session=%s err=%v, want signed in", start, body, err)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestRunLocalReadOnlyPreviewDoesNotGrantAPIAccess(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		t.Run("enabled="+strconv.FormatBool(enabled), func(t *testing.T) {

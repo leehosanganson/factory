@@ -1176,6 +1176,15 @@ func (h *Handler) ResolveDashboardSubmitter(token string) (restserver.Principal,
 	return principal, ok && principal.ID != "" && principal.Role == "submitter"
 }
 
+// DashboardTokenFingerprint identifies the token principal signs in to the dashboard with. It is
+// false once that token can no longer sign the principal in.
+func (h *Handler) DashboardTokenFingerprint(principal restserver.Principal) (string, bool) {
+	if principal.Role != "submitter" && (principal.Role != "operator" || h.config.DashboardOperatorID == "" || principal.ID != h.config.DashboardOperatorID) {
+		return "", false
+	}
+	return h.key.Fingerprint(principal)
+}
+
 func (h *Handler) authenticate(r *http.Request) (restserver.Principal, bool) {
 	values := r.Header.Values("Authorization")
 	if len(values) != 1 {
