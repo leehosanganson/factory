@@ -139,7 +139,7 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 		}},
 		{"cancellation request", func() error { _, err := writer.Cancel(jobID); return err }},
 		{"finished run", func() error { return writer.Finish(jobID, StatusCanceled) }},
-		{"completion", func() error { _, err := writer.CompleteThreadAs(before, "alice"); return err }},
+		{"completion", func() error { _, err := writer.CompleteThreadAs(before, "alice", false); return err }},
 	} {
 		check(step.run())
 		if seen := append(watch.expect(step.name, before), watch.quiet(settle)...); slices.Contains(seen, other) {
@@ -158,7 +158,7 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 	watch.expect("a ticket created with a run", run.Thread.ID)
 	readers, err := watched.(ThreadChangeStore).ThreadReaders(t.Context(), []string{before, run.Thread.ID, "missing"})
 	check(err)
-	if len(readers) != 2 || readers[before] != (ThreadReaders{Submitter: "alice", Repository: "widget"}) || readers[run.Thread.ID] != (ThreadReaders{Submitter: "bob", Repository: "gadget"}) {
+	if len(readers) != 2 || readers[before] != (ThreadReaders{Submitter: "alice", Owner: "bob", Repository: "widget"}) || readers[run.Thread.ID] != (ThreadReaders{Submitter: "bob", Repository: "gadget"}) {
 		t.Fatalf("readers=%+v", readers)
 	}
 }

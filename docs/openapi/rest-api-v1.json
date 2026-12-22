@@ -174,7 +174,7 @@
         "operationId": "setThreadGoal",
         "summary": "Attach, move, or detach a request's Goal",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Sets the Goal of a request. goal_id names an open Goal in the request's project; null detaches the request. Only the request's owner and operators may change it. Attaching to a closed Goal is refused, but detaching is always allowed. Missing and differently attributed requests return 404.",
+        "description": "Sets the Goal of a request. goal_id names an open Goal in the request's project; null detaches the request. The request's submitter, its current owner and operators may change it. Attaching to a closed Goal is refused, but detaching is always allowed. Missing and differently attributed requests return 404.",
         "security": [{ "bearerAuth": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadGoalInput" } } } },
         "responses": {
@@ -285,7 +285,7 @@
         "operationId": "setThreadOwner",
         "summary": "Name the person who owns a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Sets or clears the owner label of a request. A request starts with no owner. The owner is a label only: it does not change who may read or control the request, which stays with the submitter and operators. The submitter, the current owner, or an operator may change it. A non-empty owner must be an enabled submitter or operator on this server; an empty owner clears the label. Setting the same value again changes nothing. Missing and unauthorized requests return 404.",
+        "description": "Sets or clears the owner label of a request. A request starts with no owner. The owner may read, work on and complete this one request while they own it, and it appears in their list and Inbox; they get nothing outside it, and only the outcome of Jobs other people started. The submitter keeps their access. A person assigned by someone else gets one assigned notice. The submitter, the current owner, or an operator may change it. A non-empty owner must be an enabled submitter or operator on this server; an empty owner clears the label. Setting the same value again changes nothing. Missing and unauthorized requests return 404.",
         "security": [{ "bearerAuth": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadOwnerInput" } } } },
         "responses": {
@@ -304,7 +304,7 @@
         "operationId": "setThreadAgent",
         "summary": "Assign the agent for a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own or owned Threads only)" ],
-        "description": "Sets the Thread's agent: a configured agent name, automatic, or an empty string to clear it. The submitter, the current owner, or an operator may set it. On a todo Thread a non-empty agent atomically admits the first Job with the ticket's task, submitted as the Thread's submitter; concurrent assignments start at most one Job. On a Thread with Jobs it only pins the agent, which later follow-ups that omit agent use. Clearing it never cancels a Job. The Idempotency-Key header is optional: the same key and agent replay with replayed true, and the same key with another agent conflicts.",
+        "description": "Sets the Thread's agent: a configured agent name, automatic, or an empty string to clear it. The submitter, the current owner, or an operator may set it. On a todo Thread a non-empty agent atomically admits the first Job with the ticket's task, submitted as the person who assigned it, who must be offered the ticket's project; concurrent assignments start at most one Job. On a Thread with Jobs it only pins the agent, which later follow-ups that omit agent use. Clearing it never cancels a Job. The Idempotency-Key header is optional: the same key and agent replay with replayed true, and the same key with another agent conflicts.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [ { "name": "Idempotency-Key", "in": "header", "required": false, "schema": { "type": "string", "minLength": 1, "maxLength": 256 } } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadAgentInput" } } } },
@@ -867,7 +867,7 @@
       "get": {
         "operationId": "listThreads",
         "summary": "List bounded Thread summaries",
-        "description": "Returns safe Thread summaries without task/request text, member Job IDs, submitter/owner identity, provider data, Worker identity, or progress data. Operators can inspect all retained Threads. Named submitters see only Threads attributed to their principal and receive a principal-bound opaque cursor. Pages default to 50 and accept a maximum of 100. Rows are in board order, highest position first; a request nobody moved has its creation time as its position, so that order starts newest-first. Operator pagination uses before_sequence with snapshot_sequence to keep later admissions out of the traversal. A request moved to the top is on the first page, and a request moved upwards past the cursor between two page reads appears only after the list is read again; lifecycle status and timestamps are current projections. Thread listing does not change append or completion ownership rules.",
+        "description": "Returns safe Thread summaries without task/request text, member Job IDs, submitter/owner identity, provider data, Worker identity, or progress data. Operators can inspect all retained Threads. Named submitters see only Threads they created or currently own and receive a principal-bound opaque cursor. Pages default to 50 and accept a maximum of 100. Rows are in board order, highest position first; a request nobody moved has its creation time as its position, so that order starts newest-first. Operator pagination uses before_sequence with snapshot_sequence to keep later admissions out of the traversal. A request moved to the top is on the first page, and a request moved upwards past the cursor between two page reads appears only after the list is read again; lifecycle status and timestamps are current projections. Thread listing does not change append or completion ownership rules.",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
@@ -889,7 +889,7 @@
         "operationId": "createThread",
         "summary": "Create a Thread and its initial Job",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter" ],
-        "description": "Creates one direct-request Thread and its initial Job atomically in the existing Job queue. Scheduled or standalone Jobs continue to use POST /v1/jobs and are not assigned to Threads. The body accepts only repository and task; issue metadata and other fields are rejected. The Idempotency-Key is scoped to the authenticated principal and a Thread-specific namespace: a retained retry with the same normalized request returns the same Thread and Job, changed content conflicts, and a distinct key creates a distinct Thread. Operators can inspect any Thread; submitters can inspect only their own. Thread status is derived from member Job state; terminal succeeded, failed, and canceled Jobs are Done, while durable recovery-needed Jobs require attention. Status projection does not close a Thread; closure is explicit through POST /v1/threads/{id}/complete.",
+        "description": "Creates one direct-request Thread and its initial Job atomically in the existing Job queue. Scheduled or standalone Jobs continue to use POST /v1/jobs and are not assigned to Threads. The body accepts only repository and task; issue metadata and other fields are rejected. The Idempotency-Key is scoped to the authenticated principal and a Thread-specific namespace: a retained retry with the same normalized request returns the same Thread and Job, changed content conflicts, and a distinct key creates a distinct Thread. Operators can inspect any Thread; submitters can inspect only those they created or currently own. Thread status is derived from member Job state; terminal succeeded, failed, and canceled Jobs are Done, while durable recovery-needed Jobs require attention. Status projection does not close a Thread; closure is explicit through POST /v1/threads/{id}/complete.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/IdempotencyKey" } ],
         "requestBody": {
@@ -1082,7 +1082,7 @@
       "get": {
         "operationId": "listNotifications",
         "summary": "List Thread notifications",
-        "description": "Read-only inbox for the authenticated recipient, with no read-ack state. Notices are atomic with the triggering Job transition or comment. Reads never create notifications. Submitters receive done and needs_answer transitions. A person comment notifies the submitter, assigned person and mentioned people except the author, once each. A finished or failed agent reply notifies the person who asked for it, in the same comment group. Comments less than five minutes apart per recipient and Thread replace the last comment notice with an increased count, new ID and latest timestamp. Notices contain no titles, tasks, questions or comment text. Newest first; use before with next_cursor for continuation.",
+        "description": "Read-only inbox for the authenticated recipient, with no read-ack state. Notices are atomic with the triggering Job transition or comment. Reads never create notifications. The submitter and the current owner receive done and needs_answer transitions. A person another person assigns a request to receives one assigned notice, which is replaced when the request is assigned on. A person comment notifies the submitter, assigned person and mentioned people except the author, once each. A finished or failed agent reply notifies the person who asked for it, in the same comment group. Comments less than five minutes apart per recipient and Thread replace the last comment notice with an increased count, new ID and latest timestamp. A notice carries the request's title while the recipient may still open the request, and never a task, question or comment text. Newest first; use before with next_cursor for continuation.",
         "x-allowed-roles": [ "legacy-shared operator (own submitted Threads only)", "named operator (own submitted Threads only)", "submitter (own Threads only)" ],
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
@@ -1103,7 +1103,7 @@
       "get": {
         "operationId": "getDigest",
         "summary": "Get the weekly digest of Requests",
-        "description": "Groups the caller's visible Threads for one calendar week into finished, needs attention, in progress, and waiting to start. Visibility is the same as the board: submitters see only Threads attributed to their principal, and operators see the operator board's redacted projection. Weeks run Monday to the next Monday at midnight in the time zone named by tz; week_start defaults to the current week. Finished Threads are those whose status is done and whose completed_at, or updated_at when not explicitly completed, falls inside the week. Open groups list Threads still open now that were created before the week ends. Title, project, and pull_request are returned only to the Thread's submitter. For the operator's own hand-offs to notebooks, notebook and, when changes wait for review, review_job_id are returned instead of project; a notebook's Worker is asked which results wait, and an unanswered Worker leaves review_job_id out. Reads are read-only and create no records.",
+        "description": "Groups the caller's visible Threads for one calendar week into finished, needs attention, in progress, and waiting to start. Visibility is the same as the board: submitters see only Threads they created or currently own, and operators see the operator board's redacted projection. Weeks run Monday to the next Monday at midnight in the time zone named by tz; week_start defaults to the current week. Finished Threads are those whose status is done and whose completed_at, or updated_at when not explicitly completed, falls inside the week. Open groups list Threads still open now that were created before the week ends. Every row has its title; project and pull_request are returned only to the Thread's submitter and current owner. For the operator's own hand-offs to notebooks, notebook and, when changes wait for review, review_job_id are returned instead of project; a notebook's Worker is asked which results wait, and an unanswered Worker leaves review_job_id out. Reads are read-only and create no records.",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
@@ -1156,7 +1156,7 @@
         "operationId": "getThread",
         "summary": "Get a Thread and its Jobs",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Returns a Thread with its stable ordered member Job snapshots. Submitters see only Threads attributed to their principal; missing and differently attributed Threads both return 404. Thread status and updated_at are derived from retained Job lifecycle/recovery state. This route does not close a Thread or mutate Jobs.",
+        "description": "Returns a Thread with its stable ordered member Job snapshots. Submitters see only Threads they created or currently own; any other Thread returns the same 404 as a missing one. An owner who did not create the Thread gets only the outcome of Jobs other people started. Thread status and updated_at are derived from retained Job lifecycle/recovery state. This route does not close a Thread or mutate Jobs.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
         "responses": {
@@ -1172,15 +1172,15 @@
     "/v1/threads/{id}/complete": {
       "post": {
         "operationId": "completeThread",
-        "summary": "Explicitly complete an owned Thread",
+        "summary": "Explicitly complete a Thread",
         "x-allowed-roles": [ "legacy-shared operator (Threads they own)", "named operator (Threads they own)", "submitter (own Threads only)" ],
-        "description": "Bodyless authenticated owner action that explicitly closes a Thread independently of its derived aggregate status; in particular, a Thread becoming Done does not close it. Submitters and operators may complete only Threads attributed to their authenticated principal; operators' inspect-any policy does not grant cross-owner completion. Missing and differently attributed IDs both return 404. Completion is idempotent: repeated calls return the same completed_at/completed_by metadata and do not mutate member Jobs. Completion and new member admission serialize against the same Thread record across durable Store connections. If admission commits first, completion can then close the Thread; if completion commits first, later new member admissions return 409. An identical retry for a previously admitted member remains a replay. Scheduled and standalone Jobs are unaffected.",
+        "description": "Bodyless action that explicitly closes a Thread independently of its derived aggregate status; in particular, a Thread becoming Done does not close it. The Thread's submitter, its current owner and operators may complete it; anyone else gets the same 404 as a missing ID. Completion is idempotent: repeated calls return the same completed_at/completed_by metadata and do not mutate member Jobs. Completion and new member admission serialize against the same Thread record across durable Store connections. If admission commits first, completion can then close the Thread; if completion commits first, later new member admissions return 409. An identical retry for a previously admitted member remains a replay. Scheduled and standalone Jobs are unaffected.",
         "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
         "responses": {
           "200": { "description": "The completed Thread and unchanged member Job snapshots.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadSnapshot" } } } },
           "400": { "description": "The request must be bodyless.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "401": { "description": "Authentication is required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "404": { "description": "The Thread does not exist or is not owned by this principal.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "404": { "description": "The Thread does not exist or this principal may not complete it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Method not allowed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "description": "Thread operations are unavailable or the service is shutting down.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
@@ -1272,7 +1272,7 @@
       "post": {
         "operationId": "addThreadComment",
         "summary": "Comment on a ticket",
-        "description": "Requires Idempotency-Key per person and Thread. A retained identical replay returns the original entry. A submitter comment on an open idle Thread with Jobs starts a follow-up. During active work it is stored for the next run. Only the submitter may specify steer_job_id for a running Job. This saves a steer_note for the next eligible claim without starting work or requesting an agent reply. Teammates never start project work. Anyone with ticket access can request a read-only reply by mentioning a supported agent in a comment that does not start work. Dashboard sessions also require CSRF and same origin.",
+        "description": "Requires Idempotency-Key per person and Thread. A retained identical replay returns the original entry. A comment by the submitter or the current owner on an open idle Thread with Jobs starts a follow-up. During active work it is stored for the next run. Only the submitter, or the current owner for a Job they started, may specify steer_job_id for a running Job. This saves a steer_note for the next eligible claim without starting work or requesting an agent reply. Other teammates never start project work. Anyone with ticket access can request a read-only reply by mentioning a supported agent in a comment that does not start work. Dashboard sessions also require CSRF and same origin.",
         "x-allowed-roles": [
           "operator",
           "submitter (own, assigned or visible project)"
@@ -1317,7 +1317,7 @@
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
-          "403": { "description": "Only the submitter can steer." },
+          "403": { "description": "Only the submitter, or the owner who started the run, can steer." },
           "404": {
             "description": "Thread not found or not visible"
           },
@@ -1345,7 +1345,7 @@
         "operationId": "addThreadJob",
         "summary": "Add a Job to a Thread",
         "x-allowed-roles": [ "legacy-shared operator (Threads they own)", "named operator (Threads they own)", "submitter (own Threads only)" ],
-        "description": "Atomically admits a new direct-request Job as the next ordered member of a Thread owned by the authenticated principal. Operators may inspect any Thread but may append only to Threads attributed to their principal. The body accepts only repository and task. Idempotency-Key is scoped to the authenticated principal and Thread; a retained retry with the same normalized body returns the same Job without duplicating membership, while changed content conflicts. Adding a Job to an open Done Thread reopens its derived status as In Progress. New Jobs cannot be added after explicit completion; exact retained retries remain idempotent. Scheduled and standalone Jobs remain outside Threads.",
+        "description": "Atomically admits a new direct-request Job as the next ordered member of a Thread the authenticated principal created or currently owns. Operators may inspect any Thread but may append only to those they created or own. The body accepts only repository and task. Idempotency-Key is scoped to the authenticated principal and Thread; a retained retry with the same normalized body returns the same Job without duplicating membership, while changed content conflicts. Adding a Job to an open Done Thread reopens its derived status as In Progress. New Jobs cannot be added after explicit completion; exact retained retries remain idempotent. Scheduled and standalone Jobs remain outside Threads.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "$ref": "#/components/parameters/IdempotencyKey" } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddThreadJobRequest" } } } },
@@ -2269,9 +2269,9 @@
           "created_at": { "type": "string", "format": "date-time" },
           "finished_at": { "type": "string", "format": "date-time" },
           "needs_answer": { "type": "boolean" },
-          "title": { "type": "string", "description": "Only for the Thread's submitter." },
-          "project": { "type": "string", "description": "Repository alias. Only for the Thread's submitter." },
-          "pull_request": { "type": "object", "description": "Only for the Thread's submitter, on finished Threads.", "required": [ "url", "number" ], "properties": { "url": { "type": "string" }, "number": { "type": "integer" } } },
+          "title": { "type": "string", "description": "First non-empty line of the first Job's task, at most 80 characters." },
+          "project": { "type": "string", "description": "Repository alias. Only for the Thread's submitter and current owner." },
+          "pull_request": { "type": "object", "description": "Only for the Thread's submitter and current owner, on finished Threads.", "required": [ "url", "number" ], "properties": { "url": { "type": "string" }, "number": { "type": "integer" } } },
           "notebook": { "type": "string", "description": "Notebook name, for a hand-off to a notebook. Only for the operator who submitted it; project is then empty." },
           "review_job_id": { "type": "string", "description": "The hand-off whose changes wait for the operator's review. Only for the operator who submitted it." }
         }
@@ -2307,7 +2307,8 @@
         "properties": {
           "id": { "type": "integer", "format": "int64", "minimum": 1 },
           "thread_id": { "type": "string" },
-          "status": { "type": "string", "enum": [ "done", "needs_answer", "comment" ] },
+          "status": { "type": "string", "enum": [ "done", "needs_answer", "comment", "assigned" ] },
+          "title": { "type": "string", "description": "The request's title, while the recipient may still open the request." },
           "needs_answer": { "type": "boolean" },
           "count": { "type": "integer", "minimum": 1, "description": "Number of comments in a comment notice." },
           "created_at": { "type": "string", "format": "date-time" }
@@ -2399,7 +2400,7 @@
         "type": "object",
         "required": [ "thread", "job", "replayed" ],
         "properties": {
-          "thread": { "type": "object", "description": "The dashboard Thread projection. assigned_agent is the agent's name for the submitter and its label for anyone else; task is shown to the submitter only." },
+          "thread": { "type": "object", "description": "The dashboard Thread projection. assigned_agent is the agent's name for the submitter and the current owner and its label for anyone else; task is shown to the submitter and the current owner only." },
           "job": { "anyOf": [ { "type": "object", "required": [ "id", "status", "created_at", "updated_at" ], "properties": { "id": { "type": "string" }, "status": { "type": "string" }, "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" } } }, { "type": "null" } ], "description": "The first Job this assignment started, or null when it only set or cleared the agent." },
           "replayed": { "type": "boolean" }
         }
@@ -2445,6 +2446,7 @@
         "required": [ "id", "position", "submitted_by", "created_at", "updated_at", "job_ids", "status" ],
         "properties": {
           "id": { "type": "string" },
+          "title": { "type": "string", "description": "First non-empty line of the first Job's task, at most 80 characters. Returned when reading one Thread." },
           "submitted_by": { "type": "string" },
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" },
@@ -2453,7 +2455,7 @@
           "task": { "type": "string", "description": "Ticket text of a Thread created with start false. Omitted for a Thread created with a run." },
           "repository": { "type": "string", "description": "Repository alias of a Thread created with start false; its first Job runs there." },
           "agent": { "type": "string", "description": "Assigned agent: a configured agent name or automatic. Omitted when no agent is assigned." },
-          "completed_at": { "type": "string", "format": "date-time", "description": "Present only after an explicit authenticated owner completion action." },
+          "completed_at": { "type": "string", "format": "date-time", "description": "Present only after an explicit completion." },
           "completed_by": { "type": "string", "description": "Authenticated principal that explicitly completed the Thread." },
           "owner": { "type": "string", "description": "Owner label, present only once assigned; a request starts unassigned. Visible to the submitter, operators, and teammates on the project; teammates see the owner label but never who submitted the request." },
           "owner_name": { "type": "string", "description": "Display name of the owner, or the owner ID when none is configured." },
@@ -2550,13 +2552,13 @@
         "required": ["id", "title", "status", "mine", "created_at", "updated_at"],
         "properties": {
           "id": { "type": "string" },
-          "title": { "type": "string", "description": "Shown only for the caller's own requests; empty otherwise." },
+          "title": { "type": "string", "description": "First non-empty line of the request's task, at most 80 characters. Empty for an API token submitter who may not open the request when it would be the whole task." },
           "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ], "description": "Real status for the caller's own requests; in_progress for other people's requests awaiting an answer; todo for a ticket with no Job yet." },
           "outcome": { "type": "string", "enum": ["failed", "stopped"], "description": "Present when the latest Job failed or was canceled." },
-          "completed_at": { "type": "string", "format": "date-time", "description": "Present only after an explicit authenticated owner completion action." },
+          "completed_at": { "type": "string", "format": "date-time", "description": "Present only after an explicit completion." },
           "stopping": { "type": "boolean", "description": "The caller's own requests only: a requested stop is still being applied." },
           "queued": { "type": "boolean", "description": "The caller's own requests only: the latest Job is still waiting for a Worker." },
-          "mine": { "type": "boolean" },
+          "mine": { "type": "boolean", "description": "True when the caller created the request or currently owns it." },
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" }
         }
@@ -2566,7 +2568,7 @@
         "required": ["thread_id", "title", "url", "number"],
         "properties": {
           "thread_id": { "type": "string" },
-          "title": { "type": "string", "description": "Shown only for the caller's own requests." },
+          "title": { "type": "string", "description": "The request's title, as in the goal's request rows." },
           "url": { "type": "string" },
           "number": { "type": "integer" }
         }

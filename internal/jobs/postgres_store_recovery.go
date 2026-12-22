@@ -188,8 +188,8 @@ func (s *PostgresStore) GetThread(id string) (ThreadSnapshot, error) {
 	return s.getThread(id, "")
 }
 
-// GetThreadForPrincipal hides missing and differently attributed Threads behind
-// the same not-found result.
+// GetThreadForPrincipal returns a Thread principalID holds; see HoldsThread. Any
+// other Thread, or a missing one, is the same not-found result.
 func (s *PostgresStore) GetThreadForPrincipal(id, principalID string) (ThreadSnapshot, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {

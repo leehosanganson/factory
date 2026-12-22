@@ -192,7 +192,7 @@ func TestOwnerLabelShowsNameAndMineToOwnerAndOperatorsOnly(t *testing.T) {
 
 func TestTeammateViewNamesOwnerButNeverSubmitter(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
-	threadID := answeredTeammateThread(t, manager, "alice", "widget", "private prompt", restjobs.StatusSucceeded)
+	threadID := answeredTeammateThread(t, manager, "alice", "widget", "Public title\nprivate prompt", restjobs.StatusSucceeded)
 	if _, err := manager.AssignThreadOwnerAs(threadID, "alice", false, "carol"); err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestPersonNameFallsBackToIDWhenUnnamed(t *testing.T) {
 // owner name on the detail or the project listing.
 func TestTeammateRowForUnassignedRequestNamesNoOwnerOrSubmitter(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
-	threadID := answeredTeammateThread(t, manager, "alice", "widget", "private prompt", restjobs.StatusSucceeded)
+	threadID := answeredTeammateThread(t, manager, "alice", "widget", "Public title\nprivate prompt", restjobs.StatusSucceeded)
 	handler := newOwnerTestHandler(t, manager, ownerTestPeople...)
 	bob := restserver.Principal{ID: "bob", Role: "submitter"}
 

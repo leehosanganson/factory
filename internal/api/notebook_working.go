@@ -71,8 +71,8 @@ func workingRequestLabel(task string) string {
 }
 
 // listWorkingHandOffs answers the caller's hand-offs to notebooks that are queued or running, or
-// succeeded with changes that no one has settled. It reads the Threads the caller submitted, so a
-// hand-off is listed only for its sender, and asks each notebook's Worker which results still wait.
+// succeeded with changes that no one has settled. A hand-off is listed only for its
+// sender, so one that another person started on the caller's Thread is left out. It asks each notebook's Worker which results still wait.
 // A notebook whose Worker does not answer keeps its queued and running hand-offs; only its waiting changes are left out.
 func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request, principal string) {
 	notebooks := h.readyNotebookNames()
@@ -150,7 +150,7 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request, pr
 		set, answered := waiting[item.name]
 		for i := len(item.thread.Jobs) - 1; i >= 0; i-- {
 			job := item.thread.Jobs[i]
-			if job.Request.Repository != item.name {
+			if job.Request.Repository != item.name || job.Submitter != principal {
 				continue
 			}
 			switch job.Status {

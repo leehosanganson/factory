@@ -75,22 +75,21 @@ func runThreadOwnerStore(t *testing.T, store ThreadStore) {
 		t.Fatalf("missing Thread error=%v, want ErrNotFound", err)
 	}
 
-	if _, err := store.CompleteThreadAs(id, "alice"); err != nil {
+	if _, err := store.CompleteThreadAs(id, "alice", false); err != nil {
 		t.Fatalf("submitter still completes after owner change: %v", err)
 	}
-	if _, err := store.CompleteThreadAs(id, "alice"); err != nil {
+	if _, err := store.CompleteThreadAs(id, "alice", false); err != nil {
 		t.Fatalf("repeat completion: %v", err)
 	}
 	fetched, err := store.GetThreadForPrincipal(id, "alice")
 	if err != nil || fetched.Thread.Owner != "" || fetched.Thread.Submitter != "alice" {
 		t.Fatalf("submitter view=(%+v,%v), want unassigned owner and submitter alice", fetched.Thread, err)
 	}
-	runMergedCompletion(t, store)
+	runCompletion(t, store)
 }
 
-// runMergedCompletion checks who may close a Thread after its pull request merged:
-// the submitter, the current owner or an operator, and nobody else.
-func runMergedCompletion(t *testing.T, store ThreadStore) {
+// runCompletion checks who may close a Thread: the submitter, the current owner or an operator, and nobody else.
+func runCompletion(t *testing.T, store ThreadStore) {
 	t.Helper()
 	for index, actor := range []struct {
 		id       string
@@ -104,22 +103,19 @@ func runMergedCompletion(t *testing.T, store ThreadStore) {
 		if _, err := store.AssignThreadOwnerAs(id, "alice", false, "bob"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.CompleteMergedThreadAs(id, "mallory", false); !errors.Is(err, ErrNotFound) {
-			t.Fatalf("stranger merged completion error=%v, want ErrNotFound", err)
+		if _, err := store.CompleteThreadAs(id, "mallory", false); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("stranger completion error=%v, want ErrNotFound", err)
 		}
-		if _, err := store.CompleteThreadAs(id, "bob"); !errors.Is(err, ErrNotFound) {
-			t.Fatalf("owner plain completion error=%v, want ErrNotFound", err)
-		}
-		done, err := store.CompleteMergedThreadAs(id, actor.id, actor.operator)
+		done, err := store.CompleteThreadAs(id, actor.id, actor.operator)
 		if err != nil || done.Thread.CompletedAt == nil || done.Thread.CompletedBy != actor.id || done.Thread.Submitter != "alice" {
-			t.Fatalf("%s merged completion=(%+v,%v), want completed by %s", actor.id, done.Thread, err, actor.id)
+			t.Fatalf("%s completion=(%+v,%v), want completed by %s", actor.id, done.Thread, err, actor.id)
 		}
-		again, err := store.CompleteMergedThreadAs(id, "alice", false)
+		again, err := store.CompleteThreadAs(id, "alice", false)
 		if err != nil || again.Thread.CompletedBy != actor.id || !again.Thread.CompletedAt.Equal(*done.Thread.CompletedAt) {
-			t.Fatalf("repeat merged completion=(%+v,%v), want the first completion kept", again.Thread, err)
+			t.Fatalf("repeat completion=(%+v,%v), want the first completion kept", again.Thread, err)
 		}
 	}
-	if _, err := store.CompleteMergedThreadAs("missing-thread", "ops", true); !errors.Is(err, ErrNotFound) {
+	if _, err := store.CompleteThreadAs("missing-thread", "ops", true); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing Thread error=%v, want ErrNotFound", err)
 	}
 }

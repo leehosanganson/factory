@@ -20,15 +20,15 @@ type digestWindow struct {
 	location   *time.Location
 }
 
-// digestPullRequest is the published pull request of a finished request. Owners only. Factory records
+// digestPullRequest is the published pull request of a finished request, for its holders. Factory records
 // only that a pull request was opened, not its later state, so the digest never states one.
 type digestPullRequest struct {
 	URL    string `json:"url"`
 	Number int    `json:"number"`
 }
 
-// digestItem is one request in the weekly digest. Title, project and pull request are owner-only;
-// other viewers get the ID, status, times and owner label that the board already shows them.
+// digestItem is one request in the weekly digest. Project and pull request are for its
+// holders; other viewers get the ID, title, status, times and owner label that the board already shows them.
 type digestItem struct {
 	threadOwnerFields
 	ID          string                `json:"id"`
@@ -244,7 +244,8 @@ func buildDigest(caller restserver.Principal, window digestWindow, summaries []r
 		Waiting:        []digestItem{},
 	}
 	for _, summary := range summaries {
-		owner := caller.ID != "" && summary.Submitter == caller.ID
+		mine := caller.ID != "" && summary.Submitter == caller.ID
+		holds := restjobs.HoldsThread(caller.ID, summary.Submitter, summary.Owner)
 		ownerFields := owners(summary.Owner, caller.ID)
 		switch summary.Status {
 		case restjobs.ThreadStatusDone:
@@ -252,31 +253,31 @@ func buildDigest(caller restserver.Principal, window digestWindow, summaries []r
 			if !window.contains(finishedAt) {
 				continue
 			}
-			item := digestItemFor(summary, owner, ownerFields, &finishedAt)
-			if owner {
+			item := digestItemFor(summary, ownerFields, &finishedAt)
+			if holds {
 				thread, err := snapshot(summary.ID)
 				if err != nil {
 					return digestResponse{}, err
 				}
-				item.Project, item.PullRequest = digestProjectAndPullRequest(thread.Jobs, caller.ID)
-				if notebooks.has(summary.Repository) {
+				item.Project, item.PullRequest = digestProjectAndPullRequest(thread)
+				if mine && notebooks.has(summary.Repository) {
 					digestNotebookReview(&item, summary.Repository, thread.Jobs, notebooks)
 				}
 			}
 			response.Finished = append(response.Finished, item)
 		case restjobs.ThreadStatusNeedAttention, restjobs.ThreadStatusNeedsAnswer:
 			if summary.CreatedAt.Before(window.end) {
-				item := digestItemFor(summary, owner, ownerFields, nil)
+				item := digestItemFor(summary, ownerFields, nil)
 				item.NeedsAnswer = summary.Status == restjobs.ThreadStatusNeedsAnswer
-				digestNotebookName(&item, summary.Repository, owner, notebooks)
+				digestNotebookName(&item, summary.Repository, mine, notebooks)
 				response.NeedsAttention = append(response.NeedsAttention, item)
 			}
 		case restjobs.ThreadStatusInProgress:
 			if summary.CreatedAt.Before(window.end) {
-				item := digestItemFor(summary, owner, ownerFields, nil)
-				digestNotebookName(&item, summary.Repository, owner, notebooks)
-				// Queued is shown only to the owner, as on the board.
-				if owner && summary.Queued {
+				item := digestItemFor(summary, ownerFields, nil)
+				digestNotebookName(&item, summary.Repository, mine, notebooks)
+				// Queued is shown only to holders, as on the board.
+				if holds && summary.Queued {
 					response.Waiting = append(response.Waiting, item)
 				} else {
 					response.InProgress = append(response.InProgress, item)
@@ -339,31 +340,20 @@ func (h *Handler) digestNotebooksFor(r *http.Request, caller restserver.Principa
 	return view
 }
 
-// digestItemFor returns the fields every viewer may see. The title is added only for the owner.
-func digestItemFor(summary restjobs.ThreadSummary, owner bool, ownerFields threadOwnerFields, finishedAt *time.Time) digestItem {
-	item := digestItem{threadOwnerFields: ownerFields, ID: summary.ID, Status: summary.Status, CreatedAt: summary.CreatedAt, FinishedAt: finishedAt}
-	if owner {
-		item.Title = summary.Title
-	}
-	return item
+// digestItemFor returns the fields every viewer may see.
+func digestItemFor(summary restjobs.ThreadSummary, ownerFields threadOwnerFields, finishedAt *time.Time) digestItem {
+	return digestItem{threadOwnerFields: ownerFields, ID: summary.ID, Title: summary.Title, Status: summary.Status, CreatedAt: summary.CreatedAt, FinishedAt: finishedAt}
 }
 
-// digestProjectAndPullRequest returns the owner's repository alias and the latest pull request a succeeded Job of theirs published.
-func digestProjectAndPullRequest(jobs []restjobs.Snapshot, ownerID string) (string, *digestPullRequest) {
-	project := ""
+// digestProjectAndPullRequest returns the Thread's repository alias and the latest pull request a succeeded Job published.
+func digestProjectAndPullRequest(thread restjobs.ThreadSnapshot) (string, *digestPullRequest) {
 	var pullRequest *digestPullRequest
-	for _, job := range jobs {
-		if job.Submitter != ownerID {
-			continue
-		}
-		if project == "" {
-			project = job.Request.Repository
-		}
+	for _, job := range thread.Jobs {
 		if job.Status == restjobs.StatusSucceeded && job.Provider != nil && job.Provider.URL != "" {
 			pullRequest = &digestPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
 		}
 	}
-	return project, pullRequest
+	return restjobs.ThreadRepository(thread), pullRequest
 }
 
 // listAllThreadSummaries pages through the caller's Thread listing, up to digestMaxThreadPages. The listing

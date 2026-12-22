@@ -81,7 +81,7 @@ func (h *Handler) createTicket(w http.ResponseWriter, r *http.Request, store res
 		return
 	}
 	if isDashboardOperator(r) || isDashboardSubmitter(r) {
-		writeJSON(w, http.StatusAccepted, dashboardThreadCreateResponse{Thread: h.projectDashboardThread(snapshot, threadTitleFor(snapshot, caller.ID), caller.ID), Replayed: replayed})
+		writeJSON(w, http.StatusAccepted, dashboardThreadCreateResponse{Thread: h.projectDashboardThread(snapshot, caller.ID), Replayed: replayed})
 		return
 	}
 	writeJSON(w, http.StatusAccepted, struct {
@@ -106,7 +106,7 @@ type threadAgentResponse struct {
 
 // assignThreadAgent sets a Thread's agent: a configured agent name, "automatic", or empty to
 // clear it. The submitter, the current owner, or an operator may set it; anyone else gets 404.
-// On a todo Thread, setting an agent starts the first Job with the ticket's task. On a Thread
+// On a todo Thread, setting an agent starts the first Job, as the caller, with the ticket's task. On a Thread
 // with Jobs it only pins the agent that later follow-ups use, and clearing it never stops a Job.
 func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
 	threadStore, ok := h.manager.(restjobs.ThreadStore)
@@ -168,11 +168,16 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			return
 		}
 	}
-	if agent != "" && !h.executionReady() {
-		// Only a todo Thread starts a Job; pinning or clearing an agent needs no Worker.
+	if agent != "" {
+		// Only a todo Thread starts a Job; pinning or clearing an agent needs no Worker or project.
 		current, err := threadStore.GetThread(threadID)
-		mayChange := err == nil && (caller.Role == "operator" || current.Thread.Submitter == caller.ID || current.Thread.Owner != "" && current.Thread.Owner == caller.ID)
-		if mayChange && len(current.Jobs) == 0 && current.Thread.CompletedAt == nil {
+		mayChange := err == nil && (caller.Role == "operator" || restjobs.HoldsThread(caller.ID, current.Thread.Submitter, current.Thread.Owner))
+		starts := mayChange && len(current.Jobs) == 0 && current.Thread.CompletedAt == nil
+		if starts && !h.repositoryAllowed(current.Thread.Repository) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "You cannot start an agent in this project.")
+			return
+		}
+		if starts && !h.executionReady() {
 			writeError(w, http.StatusConflict, "agent_not_ready", "No agent is ready to start this request. Configure and validate Worker credentials first.")
 			return
 		}
@@ -182,7 +187,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 		h.writeManagerError(w, err)
 		return
 	}
-	response := threadAgentResponse{Thread: h.projectDashboardThread(result.Thread, threadTitleFor(result.Thread, caller.ID), caller.ID), Replayed: result.Replayed}
+	response := threadAgentResponse{Thread: h.projectDashboardThread(result.Thread, caller.ID), Replayed: result.Replayed}
 	if result.Job != nil {
 		job := projectDashboardThreadJob(*result.Job)
 		response.Job = &job

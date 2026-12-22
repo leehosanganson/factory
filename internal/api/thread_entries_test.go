@@ -108,9 +108,9 @@ func TestCommentPermissionsAndTimeline(t *testing.T) {
 	get("dana", "", 404)
 	post("dana", "outsider", `{"body":"@codex"}`, 404)
 }
-func TestCommentNoticeWithholdsTeammateTitleAndBody(t *testing.T) {
+func TestCommentNoticeWithholdsTheRequestAndCommentText(t *testing.T) {
 	h, manager := ticketHandler(t)
-	id := finishedTeammateThread(t, manager, "alice", "widget", "secret request", restjobs.StatusSucceeded)
+	id := finishedTeammateThread(t, manager, "alice", "widget", "Public title\nsecret request", restjobs.StatusSucceeded)
 	if _, err := manager.AssignThreadOwnerAs(id, "alice", false, "bob"); err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestCommentNoticeWithholdsTeammateTitleAndBody(t *testing.T) {
 	}
 	inbox := keyedRequest(h, "GET", "/v1/notifications", "", namedPrincipalToken("bob"), "")
 	body := inbox.Body.String()
-	if inbox.Code != 200 || !strings.Contains(body, id) || !strings.Contains(body, `"status":"comment"`) || strings.Contains(body, "secret request") || strings.Contains(body, "private comment") || strings.Contains(body, "title") {
+	if inbox.Code != 200 || !strings.Contains(body, id) || !strings.Contains(body, `"status":"comment"`) || strings.Contains(body, "secret request") || strings.Contains(body, "private comment") || !strings.Contains(body, `"title":"Public title"`) {
 		t.Fatalf("unexpected notice: %s", body)
 	}
 	detail := teammateGet(t, h, path, restserver.Principal{ID: "bob", Role: "submitter"})
@@ -229,7 +229,7 @@ func TestAgentReplyTimeline(t *testing.T) {
 	if rows := get("?after=" + trigger.ID).Entries; len(rows) != 2 || rows[0].ID != skipped.ID || !slices.Equal(rows[0].SkippedReplies, want) || rows[1].ID != reply.ID || !rows[1].CreatedAt.After(skipped.CreatedAt) {
 		t.Fatalf("after completion: %+v", rows)
 	}
-	if inbox, err := m.ListNotificationsForPrincipal(context.Background(), "bob", 0, 10); err != nil || len(inbox.Notifications) != 1 || inbox.Notifications[0].Status != restjobs.NotificationComment || inbox.Notifications[0].ThreadID != ticket.Thread.ID {
+	if inbox, err := m.ListNotificationsForPrincipal(context.Background(), "bob", 0, 10); err != nil || len(inbox.Notifications) != 2 || inbox.Notifications[1].Status != restjobs.NotificationAssigned || inbox.Notifications[0].Status != restjobs.NotificationComment || inbox.Notifications[0].ThreadID != ticket.Thread.ID {
 		t.Fatalf("asker inbox: %+v %v", inbox, err)
 	}
 	retry := post("retry", "@codex @helper again")
@@ -263,9 +263,9 @@ func TestCommentRateLimit(t *testing.T) {
 }
 func TestTimelineStableTies(t *testing.T) {
 	stamp := time.Now()
-	snapshot := restjobs.ThreadSnapshot{Jobs: []restjobs.Snapshot{{ID: "j", CreatedAt: stamp, UpdatedAt: stamp, Status: restjobs.StatusSucceeded, Verification: &restjobs.VerificationEvidence{Reply: "done"}}}}
+	snapshot := restjobs.ThreadSnapshot{Thread: restjobs.Thread{Submitter: "alice"}, Jobs: []restjobs.Snapshot{{ID: "j", CreatedAt: stamp, UpdatedAt: stamp, Status: restjobs.StatusSucceeded, Verification: &restjobs.VerificationEvidence{Reply: "done"}}}}
 	replies := []restjobs.ThreadReply{{JobID: "z", At: stamp}, {JobID: "c", At: stamp}}
-	rows := timeline(snapshot, []restjobs.ThreadEntry{{ID: "b", CreatedAt: stamp}, {ID: "a", CreatedAt: stamp}}, replies, true)
+	rows := timeline(snapshot, []restjobs.ThreadEntry{{ID: "b", CreatedAt: stamp}, {ID: "a", CreatedAt: stamp}}, replies, "alice")
 	for i, want := range []string{"b", "a", "reply:c", "reply:z", "j:request", "j:status:queued", "j:result", "j:status:done"} {
 		if rows[i].ID != want {
 			t.Fatalf("tie order %+v", rows)

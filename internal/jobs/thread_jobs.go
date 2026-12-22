@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// AdmitThreadJobAs atomically adds a Job to an owned Thread. Its idempotency
+// AdmitThreadJobAs atomically adds a Job, submitted by principalID, to a Thread they hold. Its idempotency
 // namespace is scoped by principal and Thread, separate from standalone Jobs
 // and Thread creation.
 func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID string, request Request) (ThreadSnapshot, Snapshot, bool, error) {
@@ -28,7 +28,7 @@ func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 		return ThreadSnapshot{}, Snapshot{}, false, ErrManagerClosed
 	}
 	thread := m.threads[threadID]
-	if thread == nil || thread.submitter != principalID {
+	if thread == nil || !HoldsThread(principalID, thread.submitter, thread.owner) {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrNotFound
 	}
 	identity := threadJobIdentity{principalID: principalID, threadID: threadID, key: key}
@@ -107,8 +107,8 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 	} else if rows, _ := result.RowsAffected(); rows == 0 {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrNotFound
 	}
-	var owner string
-	if err := tx.QueryRowContext(ctx, `SELECT submitter FROM factory_threads WHERE id=?`, threadID).Scan(&owner); errors.Is(err, sql.ErrNoRows) || err == nil && owner != principalID {
+	var submitter, owner string
+	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,'') FROM factory_threads WHERE id=?`, threadID).Scan(&submitter, &owner); errors.Is(err, sql.ErrNoRows) || err == nil && !HoldsThread(principalID, submitter, owner) {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("read SQLite Thread owner")
@@ -123,7 +123,7 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 		if !sameRequest(existing, request) {
 			return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict
 		}
-		snapshot, _, err := readThreadSnapshot(ctx, tx, threadID, principalID, false)
+		snapshot, _, err := readThreadSnapshot(ctx, tx, threadID, false)
 		if err != nil {
 			return ThreadSnapshot{}, Snapshot{}, false, err
 		}
@@ -197,7 +197,7 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 	if err := insertEvent(ctx, tx, jobID, "queued", "Job admitted to Thread", now, config.MaxEventsPerJob); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist SQLite Thread member history")
 	}
-	snapshot, _, err := readThreadSnapshot(ctx, tx, threadID, principalID, false)
+	snapshot, _, err := readThreadSnapshot(ctx, tx, threadID, false)
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
@@ -227,10 +227,10 @@ func addThreadJobPostgres(ctx context.Context, db *sql.DB, config Config, thread
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("lock PostgreSQL Thread member capacity")
 	}
-	var owner string
+	var submitter, owner string
 	var completedAt sql.NullTime
 	var initialJob sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT submitter,completed_at,initial_job_id FROM factory_threads WHERE id=$1 FOR UPDATE`, threadID).Scan(&owner, &completedAt, &initialJob); errors.Is(err, sql.ErrNoRows) || err == nil && owner != principalID {
+	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,''),completed_at,initial_job_id FROM factory_threads WHERE id=$1 FOR UPDATE`, threadID).Scan(&submitter, &owner, &completedAt, &initialJob); errors.Is(err, sql.ErrNoRows) || err == nil && !HoldsThread(principalID, submitter, owner) {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("lock PostgreSQL Thread member admission")
@@ -245,7 +245,7 @@ func addThreadJobPostgres(ctx context.Context, db *sql.DB, config Config, thread
 		if !sameRequest(existing, request) {
 			return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict
 		}
-		snapshot, err := (&PostgresStore{db: db, config: config, recoveryNeeded: make(map[string]struct{})}).threadSnapshotTx(ctx, tx, threadID, principalID)
+		snapshot, err := (&PostgresStore{db: db, config: config, recoveryNeeded: make(map[string]struct{})}).threadSnapshotTx(ctx, tx, threadID, "")
 		if err != nil {
 			return ThreadSnapshot{}, Snapshot{}, false, err
 		}
@@ -321,7 +321,7 @@ func addThreadJobPostgres(ctx context.Context, db *sql.DB, config Config, thread
 	}
 	// Read the member snapshots after commit using the store's stable read path.
 	store := &PostgresStore{db: db, config: config, recoveryNeeded: make(map[string]struct{})}
-	snapshot, err := store.GetThreadForPrincipal(threadID, principalID)
+	snapshot, err := store.GetThread(threadID)
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
@@ -349,7 +349,7 @@ func normalizeThreadJobAdmission(config Config, threadID, key, principalID strin
 	return key, normalized, nil
 }
 
-func readThreadSnapshot(ctx context.Context, tx *sql.Tx, threadID, principalID string, postgres bool) (ThreadSnapshot, Snapshot, error) {
+func readThreadSnapshot(ctx context.Context, tx *sql.Tx, threadID string, postgres bool) (ThreadSnapshot, Snapshot, error) {
 	placeholder := "?"
 	if postgres {
 		placeholder = "$1"
@@ -447,9 +447,6 @@ func readThreadSnapshot(ctx context.Context, tx *sql.Tx, threadID, principalID s
 	thread.Status = DeriveThreadStatus(jobs, nil)
 	if len(jobs) == 0 {
 		return ThreadSnapshot{}, Snapshot{}, errors.New("Thread has no members")
-	}
-	if principalID != "" && thread.Submitter != principalID {
-		return ThreadSnapshot{}, Snapshot{}, ErrNotFound
 	}
 	var last Snapshot
 	if len(jobs) > 0 {

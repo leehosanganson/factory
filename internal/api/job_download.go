@@ -186,17 +186,6 @@ func shortDownloadID(jobID string) string {
 	return jobID
 }
 
-// markDownloads sets Download on the owner's Jobs in a thread detail.
-func (h *Handler) markDownloads(jobs []any) []any {
-	for i, job := range jobs {
-		if owned, ok := job.(submitterThreadJobResponse); ok {
-			owned.Download = h.downloads.has(owned.ID) && owned.Status.Terminal()
-			jobs[i] = owned
-		}
-	}
-	return jobs
-}
-
 // jobHasDownload reports whether a finished Job has a change to download.
 func (h *Handler) jobHasDownload(job restjobs.Snapshot) bool {
 	return job.Status.Terminal() && h.downloads.has(job.ID)

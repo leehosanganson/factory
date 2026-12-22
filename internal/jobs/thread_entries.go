@@ -80,18 +80,25 @@ func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request,
 	}
 	entry := ThreadEntry{ID: id, Kind: "comment", AuthorKind: "person", Author: c.Author, Body: c.Body, Mentions: resolveMentions(c.Body, c.Directory.Visible(s.Thread)), Delivery: "none", CreatedAt: time.Now().UTC()}
 	if c.SteerJobID != "" {
-		if c.Author != s.Thread.Submitter || len(c.Body) > maxPromptCommentBytes {
+		if !HoldsThread(c.Author, s.Thread.Submitter, s.Thread.Owner) || len(c.Body) > maxPromptCommentBytes {
 			return ThreadEntry{}, nil, ErrInvalidInput
 		}
 		for _, job := range s.Jobs {
-			if job.ID == c.SteerJobID && job.Status == StatusRunning && s.Thread.CompletedAt == nil {
+			if job.ID != c.SteerJobID {
+				continue
+			}
+			// An assignee steers only a run they started; the submitter steers any.
+			if c.Author != s.Thread.Submitter && c.Author != job.Submitter {
+				return ThreadEntry{}, nil, ErrInvalidInput
+			}
+			if job.Status == StatusRunning && s.Thread.CompletedAt == nil {
 				entry.Kind, entry.SteerJobID, entry.Delivery = "steer_note", job.ID, "next_run"
 				return entry, nil, nil
 			}
 		}
 		return ThreadEntry{}, nil, ErrInvalidTransition
 	}
-	if c.Author != s.Thread.Submitter || s.Thread.CompletedAt != nil || len(s.Jobs) == 0 && s.Thread.Agent == "" {
+	if !HoldsThread(c.Author, s.Thread.Submitter, s.Thread.Owner) || s.Thread.CompletedAt != nil || len(s.Jobs) == 0 && s.Thread.Agent == "" {
 		return entry, nil, nil
 	}
 	for _, job := range s.Jobs {
@@ -156,7 +163,7 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 		return ThreadEntry{}, err
 	}
 	if request != nil {
-		job, err := m.admitMemberLocked(thread, *request)
+		job, err := m.admitMemberLocked(thread, c.Author, *request)
 		if err != nil {
 			return ThreadEntry{}, err
 		}

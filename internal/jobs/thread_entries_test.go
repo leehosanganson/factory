@@ -122,13 +122,14 @@ func checkThreadComments(t *testing.T, s discussionStore) {
 	if err := s.FinishAttempt(third.Attempt, StatusSucceeded); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AssignThreadOwnerAs(c.ThreadID, "alice", false, "bob"); err != nil {
-		t.Fatal(err)
-	}
 	for _, body := range []string{strings.Repeat("界", 3000), "newest"} {
 		if _, err := s.AddComment(ctx, Comment{ThreadID: c.ThreadID, Author: "bob", Key: body[:3], Body: body}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// Assigned only now, so that the notes above wait for a run instead of starting one.
+	if _, err := s.AssignThreadOwnerAs(c.ThreadID, "alice", false, "bob"); err != nil {
+		t.Fatal(err)
 	}
 	c.Key = "fourth"
 	if _, err := s.AddComment(ctx, c); err != nil {

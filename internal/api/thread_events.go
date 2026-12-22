@@ -157,7 +157,7 @@ func sessionStillValid(r *http.Request) bool {
 }
 
 // visibleThreads returns the rule of who may read a Thread, as the lists and readableThread apply it: an
-// operator every Thread, a submitter their own, and in the dashboard also those of the projects they may
+// operator every Thread, a submitter those they created or are assigned, and in the dashboard also those of the projects they may
 // submit to. It reads the projects when called, so a project taken away stops at the next event.
 func (h *Handler) visibleThreads(r *http.Request, caller restserver.Principal) func(restjobs.ThreadReaders) bool {
 	if caller.Role != "submitter" {
@@ -168,7 +168,7 @@ func (h *Handler) visibleThreads(r *http.Request, caller restserver.Principal) f
 		projects = h.readableProjects()
 	}
 	return func(thread restjobs.ThreadReaders) bool {
-		return thread.Submitter == caller.ID || thread.Repository != "" && slices.Contains(projects, thread.Repository)
+		return restjobs.HoldsThread(caller.ID, thread.Submitter, thread.Owner) || thread.Repository != "" && slices.Contains(projects, thread.Repository)
 	}
 }
 

@@ -1,23 +1,25 @@
 package restjobs
 
-// threadOwnerMayChange reports whether actorID may change a Thread's owner: its
-// submitter, its current owner, or an operator. The owner is a label only, so
-// this check grants no other control.
-func threadOwnerMayChange(actorID string, operator bool, submitter, owner string) bool {
-	return operator || actorID == submitter || actorID == owner
+// HoldsThread reports whether a Thread is principalID's: they created it, or it is assigned to them now.
+// It decides who may list, read and run it. Being assigned gives that Thread only, and ends with the
+// assignment. holdsThreadSQL is the same rule for the stores.
+func HoldsThread(principalID, submitter, owner string) bool {
+	return principalID != "" && (principalID == submitter || principalID == owner)
 }
 
-// completionRule reports whether actorID may complete a Thread with the given
-// submitter and owner.
-type completionRule func(actorID, submitter, owner string) bool
+// holdsThreadSQL is HoldsThread for one factory_threads row. table names the row and placeholder the principal.
+func holdsThreadSQL(table, placeholder string) string {
+	return placeholder + ` IN (` + table + `.submitter,` + table + `.owner)`
+}
 
-// completedBySubmitter lets only the submitter complete a Thread.
-func completedBySubmitter(actorID, submitter, _ string) bool { return actorID == submitter }
+// threadOwnerMayChange reports whether actorID may change or complete a Thread:
+// whoever holds it, or an operator.
+func threadOwnerMayChange(actorID string, operator bool, submitter, owner string) bool {
+	return operator || HoldsThread(actorID, submitter, owner)
+}
 
-// completedByApprover lets whoever may approve a merge complete the Thread: its
-// submitter, its current owner, or an operator.
-func completedByApprover(operator bool) completionRule {
-	return func(actorID, submitter, owner string) bool {
-		return threadOwnerMayChange(actorID, operator, submitter, owner)
-	}
+// readsJobSQL is the rule of GetForPrincipal for the factory_jobs row j: its submitter, or the creator of
+// its Thread. Each use of placeholder is the principal.
+func readsJobSQL(placeholder string) string {
+	return `(j.submitter=` + placeholder + ` OR EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_threads t ON t.id=m.thread_id WHERE m.job_id=j.id AND t.submitter=` + placeholder + `))`
 }

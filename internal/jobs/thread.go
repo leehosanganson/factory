@@ -35,8 +35,8 @@ type Thread struct {
 	Status      ThreadStatus `json:"status"`
 	CompletedAt *time.Time   `json:"completed_at,omitempty"`
 	CompletedBy string       `json:"completed_by,omitempty"`
-	// Owner is the person responsible for the Thread. It is a label only: every
-	// control still checks Submitter. It is empty while unassigned; it never
+	// Owner is the person the Thread is assigned to, who holds it like its Submitter while it is;
+	// see HoldsThread. It is empty while unassigned; it never
 	// defaults to Submitter, because that would reveal the submitter to teammates.
 	Owner          string     `json:"owner,omitempty"`
 	OwnerChangedBy string     `json:"owner_changed_by,omitempty"`
@@ -65,8 +65,7 @@ type ThreadSnapshot struct {
 }
 
 // ThreadSummary is the safe, compact representation returned by Thread listing.
-// Submitter and Title are owner-scoped projection inputs: they are never
-// serialized here, and the API layer exposes Title only to the owning principal.
+// Fields marked json:"-" are projection inputs: the API layer decides who sees each.
 type ThreadSummary struct {
 	ID          string       `json:"id"`
 	Status      ThreadStatus `json:"status"`
@@ -88,8 +87,6 @@ type ThreadSummary struct {
 	Title string `json:"-"`
 	// Repository is the project alias the Thread's first Job names.
 	Repository string `json:"-"`
-	// PublicTitle is the Title a non-owner may see; see ThreadPublicTitle.
-	PublicTitle string `json:"-"`
 	// Stopping and Queued are owner-scoped projection inputs, never serialized here.
 	Stopping bool `json:"-"`
 	Queued   bool `json:"-"`
@@ -177,8 +174,7 @@ const ThreadTitleMaxRunes = 80
 
 // ThreadTitle derives a human label from the first non-empty line of the first
 // Job's task. It returns "" when there is no Job or no non-empty line.
-// ThreadPublicTitle is the Title shown to teammates who can read a Thread but do
-// not own it. The title is the first line of the task, so it is withheld when it
+// ThreadPublicTitle is the Title shown to someone who may not open the Thread. The title is the first line of the task, so it is withheld when it
 // is the whole task: the specification stays owner-only.
 func ThreadPublicTitle(jobs []Snapshot) string {
 	title := ThreadTitle(jobs)
@@ -247,7 +243,7 @@ const (
 )
 
 // ThreadStore is the Store contract for ordered Thread membership and explicit
-// owner-controlled completion.
+// completion.
 type ThreadStore interface {
 	Store
 	AdmitThreadAs(idempotencyKey, principalID string, request Request) (ThreadSnapshot, bool, error)
@@ -258,8 +254,7 @@ type ThreadStore interface {
 	ListThreads(ctx context.Context, before, snapshotSequence uint64, limit int) (ThreadPage, error)
 	ListThreadsForPrincipal(ctx context.Context, principalID string, before, snapshotSequence uint64, limit int) (ThreadPage, error)
 	ListThreadsForRepositories(ctx context.Context, repositories []string, before, snapshotSequence uint64, limit int) (ThreadPage, error)
-	CompleteThreadAs(id, principalID string) (ThreadSnapshot, error)
-	CompleteMergedThreadAs(id, actorID string, operator bool) (ThreadSnapshot, error)
+	CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error)
 	AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (ThreadSnapshot, error)
 	SetThreadPriorityAs(id, actorID string, operator bool, priority string) (ThreadSnapshot, error)
@@ -269,13 +264,13 @@ type ThreadStore interface {
 	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (AgentAssignment, error)
 }
 
-// threadFilter narrows a Thread listing or lookup. A non-empty submitter keeps
-// only that submitter's Threads. A non-nil projects set keeps only Threads whose
+// threadFilter narrows a Thread listing or lookup. A non-empty holder keeps
+// only the Threads that person created or is assigned; see HoldsThread. A non-nil projects set keeps only Threads whose
 // first Job names one of its repository aliases; a nil set does not filter, and
 // an empty non-nil set matches nothing.
 type threadFilter struct {
-	submitter string
-	projects  map[string]struct{}
+	holder   string
+	projects map[string]struct{}
 }
 
 func projectSet(repositories []string) map[string]struct{} {
@@ -336,13 +331,13 @@ func (m *LocalManager) ListThreads(ctx context.Context, before, snapshotSequence
 	return m.listThreads(ctx, threadFilter{}, before, snapshotSequence, limit)
 }
 
-// ListThreadsForPrincipal filters Threads to their submitter before paging.
+// ListThreadsForPrincipal keeps only the Threads principalID holds, before paging; see HoldsThread.
 func (m *LocalManager) ListThreadsForPrincipal(ctx context.Context, principalID string, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
 		return ThreadPage{}, err
 	}
-	return m.listThreads(ctx, threadFilter{submitter: principalID}, before, snapshotSequence, limit)
+	return m.listThreads(ctx, threadFilter{holder: principalID}, before, snapshotSequence, limit)
 }
 
 // ListThreadsForRepositories filters Threads to the given project aliases before paging.
@@ -365,7 +360,7 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 	page := ThreadPage{Threads: make([]ThreadSummary, 0, limit), SnapshotSequence: snapshotSequence}
 	entries := make([]*threadRecord, 0, limit+1)
 	for _, thread := range m.threads {
-		if filter.submitter != "" && thread.submitter != filter.submitter {
+		if filter.holder != "" && !HoldsThread(filter.holder, thread.submitter, thread.owner) {
 			continue
 		}
 		sequence, repository, ok := m.threadOrderLocked(thread)
@@ -426,7 +421,7 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
 		Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate,
 		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
-		PublicTitle: SnapshotPublicTitle(snapshot), Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
+		Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
 	if len(snapshot.Jobs) > 0 {
 		latest := snapshot.Jobs[len(snapshot.Jobs)-1]
@@ -482,20 +477,11 @@ func validateThreadPageRequest(ctx context.Context, before, snapshotSequence uin
 	return ctx.Err()
 }
 
-// CompleteThreadAs explicitly closes an owned Thread without changing its Jobs
-// or derived aggregate status. A repeated call is an idempotent read.
-func (m *LocalManager) CompleteThreadAs(id, principalID string) (ThreadSnapshot, error) {
-	return m.completeThread(id, principalID, completedBySubmitter)
-}
-
-// CompleteMergedThreadAs closes a Thread whose pull request was merged. The
-// actor may be the submitter, the current owner, or an operator; anyone else,
-// or a missing Thread, gets ErrNotFound. A repeated call is an idempotent read.
-func (m *LocalManager) CompleteMergedThreadAs(id, actorID string, operator bool) (ThreadSnapshot, error) {
-	return m.completeThread(id, actorID, completedByApprover(operator))
-}
-
-func (m *LocalManager) completeThread(id, principalID string, allowed completionRule) (ThreadSnapshot, error) {
+// CompleteThreadAs explicitly closes a Thread without changing its Jobs or derived
+// aggregate status. The actor must be the submitter, the current owner, or an
+// operator; anyone else, or a missing Thread, gets ErrNotFound. A repeated call is
+// an idempotent read.
+func (m *LocalManager) CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
 		return ThreadSnapshot{}, err
@@ -506,7 +492,7 @@ func (m *LocalManager) completeThread(id, principalID string, allowed completion
 		return ThreadSnapshot{}, ErrManagerClosed
 	}
 	thread := m.threads[id]
-	if thread == nil || !allowed(principalID, thread.submitter, thread.owner) {
+	if thread == nil || !threadOwnerMayChange(principalID, operator, thread.submitter, thread.owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	if thread.completedAt == nil {
@@ -518,7 +504,8 @@ func (m *LocalManager) completeThread(id, principalID string, allowed completion
 	return m.threadSnapshotLocked(thread), nil
 }
 
-// AssignThreadOwnerAs changes a Thread's owner label. The actor must be the
+// AssignThreadOwnerAs changes a Thread's owner, and with it who holds the Thread. A new
+// owner who is not the actor gets one assignment notice; the previous owner's is removed. The actor must be the
 // submitter, the current owner, or an operator; anyone else, or a missing Thread,
 // gets ErrNotFound. Assigning the current owner again changes nothing. The
 // caller validates that newOwner is an enabled submitter or operator.
@@ -544,6 +531,7 @@ func (m *LocalManager) AssignThreadOwnerAs(id, actorID string, operator bool, ne
 	}
 	if thread.owner != newOwner {
 		now := time.Now().UTC()
+		m.notifyAssignedLocked(id, actorID, newOwner, now)
 		thread.owner = newOwner
 		m.touchThreadLocked(id)
 		thread.ownerBy = actorID
@@ -678,8 +666,8 @@ func (m *LocalManager) GetThread(id string) (ThreadSnapshot, error) {
 	return m.threadSnapshotLocked(thread), nil
 }
 
-// GetThreadForPrincipal hides missing and differently attributed Threads behind
-// the same not-found result.
+// GetThreadForPrincipal returns a Thread principalID holds; see HoldsThread. Any
+// other Thread, or a missing one, is the same not-found result.
 func (m *LocalManager) GetThreadForPrincipal(id, principalID string) (ThreadSnapshot, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
@@ -688,7 +676,7 @@ func (m *LocalManager) GetThreadForPrincipal(id, principalID string) (ThreadSnap
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	thread := m.threads[id]
-	if thread == nil || thread.submitter != principalID {
+	if thread == nil || !HoldsThread(principalID, thread.submitter, thread.owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	return m.threadSnapshotLocked(thread), nil

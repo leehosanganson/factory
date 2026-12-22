@@ -367,7 +367,7 @@ func dashboardSubmitterRoute(path, method string) bool {
 	if strings.HasPrefix(path, "/v1/threads/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
 		return len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
-			DiscussionRoute(parts, method) || len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "merge") && method == http.MethodPost ||
+			DiscussionRoute(parts, method) || len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete" || parts[1] == "merge") && method == http.MethodPost ||
 			ThreadSettingRoute(parts, method)
 	}
 	if strings.HasPrefix(path, "/v1/jobs/") {
@@ -574,7 +574,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			methodNotAllowed(w, http.MethodGet)
 			return
 		}
-		h.listNotifications(w, r, caller.ID)
+		h.listNotifications(w, r, caller)
 	case path == "/v1/operations":
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, http.MethodGet)
@@ -1314,7 +1314,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 	if isDashboardOperator(r) || isDashboardSubmitter(r) {
 		job := projectDashboardThreadJob(snapshot.Jobs[0])
 		writeJSON(w, http.StatusAccepted, dashboardThreadCreateResponse{
-			Thread: h.projectDashboardThread(snapshot, "", caller.ID), Job: &job, Replayed: replayed,
+			Thread: h.projectDashboardThread(snapshot, caller.ID), Job: &job, Replayed: replayed,
 		})
 		return
 	}
@@ -1345,49 +1345,19 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	goal := h.threadGoalRef(caller, snapshot.Thread.ID)
 	if teammateView {
 		response := h.projectTeammateThreadDetail(snapshot, caller.ID)
-		// The Thread's owner reads it as a teammate does, and may still approve it.
-		if last := len(response.Jobs) - 1; last >= 0 && mayApprove(snapshot.Thread, caller) {
-			h.loadReview(r.Context(), snapshot.Jobs[last], response.Jobs[last].PullRequest)
-			h.markCanMerge(snapshot, caller, response.Jobs[last].PullRequest)
-		}
 		response.Goal = goal
 		writeJSON(w, http.StatusOK, response)
 		return
 	}
-	if isDashboardOperator(r) {
-		jobs := projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID, h.agentStatuses())
-		if last := len(jobs) - 1; last >= 0 {
-			switch projected := jobs[last].(type) {
-			case submitterThreadJobResponse:
-				h.loadReview(r.Context(), snapshot.Jobs[last], projected.PullRequest)
-				h.markCanMerge(snapshot, caller, projected.PullRequest)
-			case dashboardThreadJobResponse:
-				projected.PullRequest = h.approvablePullRequest(r.Context(), snapshot, caller)
-				jobs[last] = projected
-			}
-		}
-		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{
-			Thread: h.projectDashboardThread(snapshot, threadTitleFor(snapshot, caller.ID), caller.ID), Jobs: h.markDownloads(h.markInterrupted(jobs, snapshot.Jobs)), Goal: goal,
-		})
+	if isDashboardOperator(r) || isDashboardSubmitter(r) {
+		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{Thread: h.projectDashboardThread(snapshot, caller.ID), Jobs: h.projectThreadJobs(r.Context(), snapshot, caller), Goal: goal})
 		return
 	}
-	if isDashboardSubmitter(r) {
-		jobs := make([]submitterThreadJobResponse, 0, len(snapshot.Jobs))
-		statuses := h.agentStatuses()
-		for _, job := range snapshot.Jobs {
-			projected := projectSubmitterThreadJob(job, statuses)
-			projected.Download = h.jobHasDownload(job)
-			projected.Interrupted = h.interrupted(job)
-			jobs = append(jobs, projected)
-		}
-		if last := len(jobs) - 1; last >= 0 && snapshot.Jobs[last].Submitter == caller.ID {
-			h.loadReview(r.Context(), snapshot.Jobs[last], jobs[last].PullRequest)
-			h.markCanMerge(snapshot, caller, jobs[last].PullRequest)
-		}
-		writeJSON(w, http.StatusOK, submitterDashboardJobPageResponse{Thread: h.projectDashboardThread(snapshot, threadTitleFor(snapshot, caller.ID), caller.ID), Jobs: jobs, Goal: goal})
-		return
+	title := restjobs.SnapshotTitle(snapshot)
+	if caller.Role != "operator" {
+		snapshot = outcomesOnly(snapshot, caller.ID)
 	}
-	writeJSON(w, http.StatusOK, threadSnapshotWithGoal{ThreadSnapshot: snapshot, Goal: goal})
+	writeJSON(w, http.StatusOK, threadDetailResponse{ThreadSnapshot: snapshot, Title: title, Goal: goal})
 }
 
 func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {

@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -185,7 +186,7 @@ func TestRequestedAgentIsOwnerOnly(t *testing.T) {
 	if got := projectSubmitterThreadJob(asked, statuses); got.RequestedAgent != "codex" {
 		t.Fatalf("owner requested_agent = %q", got.RequestedAgent)
 	}
-	encoded, err := json.Marshal(projectDashboardOperatorThreadJobs([]restjobs.Snapshot{asked}, "someone-else", statuses))
+	encoded, err := json.Marshal((&Handler{}).projectThreadJobs(context.Background(), restjobs.ThreadSnapshot{Thread: restjobs.Thread{Submitter: "alice"}, Jobs: []restjobs.Snapshot{asked}}, restserver.Principal{ID: "someone-else", Role: "operator"}))
 	if err != nil {
 		t.Fatal(err)
 	}

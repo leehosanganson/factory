@@ -203,7 +203,7 @@ func TestPostgresFolderClaimReplay(t *testing.T) {
 func TestPostgresRemoteWorkerHTTPFinishingFinalThreadJobNotifiesOwnerOnce(t *testing.T) {
 	store, handler := newPostgresRemoteWorkerHTTPFixture(t)
 
-	thread, _, err := store.AdmitThreadAs("remote-http-thread-notification", "alice", restjobs.Request{Repository: "widget", Task: "private first task"})
+	thread, _, err := store.AdmitThreadAs("remote-http-thread-notification", "alice", restjobs.Request{Repository: "widget", Task: "Public title\nprivate first task"})
 	if err != nil {
 		t.Fatal(err)
 	}

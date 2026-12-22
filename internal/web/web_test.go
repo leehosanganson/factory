@@ -167,7 +167,7 @@ func TestSubmitterProxyAllowsOnlyUserWorkAndChecksCSRFAndOrigin(t *testing.T) {
 	if response := post(path, "https://factory.example", ""); response.Code != http.StatusForbidden {
 		t.Errorf("append without CSRF status=%d", response.Code)
 	}
-	if response := post(path, "https://factory.example", sessionData.CSRF); response.Code != http.StatusAccepted || strings.Contains(response.Body.String(), "browser task") {
+	if response := post(path, "https://factory.example", sessionData.CSRF); response.Code != http.StatusAccepted || strings.Contains(response.Body.String(), `"specification"`) {
 		t.Fatalf("submitter append status=%d body=%s", response.Code, response.Body.String())
 	}
 }
@@ -623,7 +623,7 @@ func TestOperatorSessionUsesHttpOnlyCookieAndCSRFProtectedProxy(t *testing.T) {
 	request.AddCookie(cookie)
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusAccepted || strings.Contains(response.Body.String(), "safe thread task") {
+	if response.Code != http.StatusAccepted || strings.Contains(response.Body.String(), `"specification"`) {
 		t.Fatalf("Thread create status=%d body=%s", response.Code, response.Body.String())
 	}
 	var created struct {

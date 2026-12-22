@@ -68,15 +68,15 @@ func countGoalProgress(snapshots []restjobs.ThreadSnapshot) goalProgress {
 	return progress
 }
 
-// goalRequestRow is one request in a Goal. A viewer who did not submit it sees
-// the teammate status and the public title, never the submitter.
+// goalRequestRow is one request in a Goal. A viewer who does not hold it, see
+// restjobs.HoldsThread, sees the teammate status and never the submitter.
 type goalRequestRow struct {
 	ID     string                `json:"id"`
 	Title  string                `json:"title"`
 	Status restjobs.ThreadStatus `json:"status"`
 	// Outcome, CompletedAt, Stopping and Queued are the board card's status
 	// fields, so a Goal names a request's state in the same words. Stopping and
-	// Queued are the submitter's only, as on the board.
+	// Queued are for holders only, as on the board.
 	Outcome     string     `json:"outcome,omitempty"`
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
 	Stopping    bool       `json:"stopping,omitempty"`
@@ -86,10 +86,10 @@ type goalRequestRow struct {
 	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
-func goalRequestView(snapshot restjobs.ThreadSnapshot, caller restserver.Principal) goalRequestRow {
-	mine := snapshot.Thread.Submitter == caller.ID
+func goalRequestView(snapshot restjobs.ThreadSnapshot, caller restserver.Principal, dashboard bool) goalRequestRow {
+	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
 	row := goalRequestRow{
-		ID: snapshot.Thread.ID, Title: goalRequestTitle(snapshot, mine), Status: teammateStatus(snapshot.Thread.Status), Mine: mine,
+		ID: snapshot.Thread.ID, Title: goalRequestTitle(snapshot, caller, dashboard), Status: teammateStatus(snapshot.Thread.Status), Mine: holds,
 		CompletedAt: snapshot.Thread.CompletedAt, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
 	}
 	if len(snapshot.Jobs) > 0 {
@@ -100,18 +100,20 @@ func goalRequestView(snapshot restjobs.ThreadSnapshot, caller restserver.Princip
 			row.Outcome = "stopped"
 		}
 	}
-	if mine {
+	if holds {
 		row.Status = snapshot.Thread.Status
 		row.Stopping, row.Queued = restjobs.ThreadStopping(snapshot.Jobs), restjobs.ThreadQueued(snapshot.Jobs)
 	}
 	return row
 }
 
-func goalRequestTitle(snapshot restjobs.ThreadSnapshot, mine bool) string {
-	if mine {
-		return restjobs.ThreadTitle(snapshot.Jobs)
+// goalRequestTitle is the request's title for whoever may open the request. An API token submitter reads a
+// project's Goals but cannot open its other requests, so they get the public title.
+func goalRequestTitle(snapshot restjobs.ThreadSnapshot, caller restserver.Principal, dashboard bool) string {
+	if dashboard || caller.Role == "operator" || restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner) {
+		return restjobs.SnapshotTitle(snapshot)
 	}
-	return restjobs.ThreadPublicTitle(snapshot.Jobs)
+	return restjobs.SnapshotPublicTitle(snapshot)
 }
 
 // goalPullRequest is a published pull request for a finished request in a Goal.
@@ -124,7 +126,7 @@ type goalPullRequest struct {
 
 // goalPullRequestFor returns the pull request of a done request, using the same
 // rule as a teammate's Thread: the latest succeeded Job that published one.
-func goalPullRequestFor(snapshot restjobs.ThreadSnapshot, caller restserver.Principal) (goalPullRequest, bool) {
+func goalPullRequestFor(snapshot restjobs.ThreadSnapshot, caller restserver.Principal, dashboard bool) (goalPullRequest, bool) {
 	if snapshot.Thread.Status != restjobs.ThreadStatusDone {
 		return goalPullRequest{}, false
 	}
@@ -137,8 +139,7 @@ func goalPullRequestFor(snapshot restjobs.ThreadSnapshot, caller restserver.Prin
 	if found == nil {
 		return goalPullRequest{}, false
 	}
-	mine := snapshot.Thread.Submitter == caller.ID
-	return goalPullRequest{ThreadID: snapshot.Thread.ID, Title: goalRequestTitle(snapshot, mine), URL: found.URL, Number: found.Number}, true
+	return goalPullRequest{ThreadID: snapshot.Thread.ID, Title: goalRequestTitle(snapshot, caller, dashboard), URL: found.URL, Number: found.Number}, true
 }
 
 type goalListItem struct {
@@ -159,10 +160,11 @@ type goalRef struct {
 	Name string `json:"name"`
 }
 
-// threadSnapshotWithGoal is a Thread snapshot for an API token caller, with its Goal when readable.
-type threadSnapshotWithGoal struct {
+// threadDetailResponse is a Thread for an API token caller, with its Goal when readable.
+type threadDetailResponse struct {
 	restjobs.ThreadSnapshot
-	Goal *goalRef `json:"goal,omitempty"`
+	Title string   `json:"title,omitempty"`
+	Goal  *goalRef `json:"goal,omitempty"`
 }
 
 func isGoalsPath(path string) bool {
@@ -285,7 +287,7 @@ func (h *Handler) serveGoals(w http.ResponseWriter, r *http.Request, caller rest
 	id := strings.TrimPrefix(r.URL.Path, "/v1/goals/")
 	switch r.Method {
 	case http.MethodGet:
-		h.getGoal(w, caller, id, goals, threads)
+		h.getGoal(w, r, caller, id, goals, threads)
 	case http.MethodPut:
 		h.updateGoal(w, r, id, caller, goals)
 	case http.MethodDelete:
@@ -373,7 +375,7 @@ func (h *Handler) validGoalFields(w http.ResponseWriter, name, description strin
 	return true
 }
 
-func (h *Handler) getGoal(w http.ResponseWriter, caller restserver.Principal, id string, goals restjobs.GoalStore, threads restjobs.ThreadStore) {
+func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restserver.Principal, id string, goals restjobs.GoalStore, threads restjobs.ThreadStore) {
 	goal, err := goals.GetGoal(id)
 	if err != nil {
 		h.writeManagerError(w, err)
@@ -390,9 +392,10 @@ func (h *Handler) getGoal(w http.ResponseWriter, caller restserver.Principal, id
 	}
 	rows := make([]goalRequestRow, 0, len(snapshots))
 	pulls := []goalPullRequest{}
+	dashboard := isDashboardOperator(r) || isDashboardSubmitter(r)
 	for _, snapshot := range snapshots {
-		rows = append(rows, goalRequestView(snapshot, caller))
-		if pull, ok := goalPullRequestFor(snapshot, caller); ok {
+		rows = append(rows, goalRequestView(snapshot, caller, dashboard))
+		if pull, ok := goalPullRequestFor(snapshot, caller, dashboard); ok {
 			pulls = append(pulls, pull)
 		}
 	}

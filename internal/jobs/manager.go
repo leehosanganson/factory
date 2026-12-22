@@ -1248,8 +1248,8 @@ func (m *LocalManager) ReadProviderRecovery(id string) (ProviderRecoveryRead, er
 	return ProviderRecoveryRead{Snapshot: cloneSnapshot(entry.snapshot), Attempt: *entry.providerAttempt}, nil
 }
 
-// GetForPrincipal returns only a job attributed to principalID. Missing and
-// differently attributed jobs have the same store-level result.
+// GetForPrincipal returns a job principalID submitted, or a member of a Thread they
+// created, whoever ran it. Any other job, or a missing one, has the same result.
 func (m *LocalManager) GetForPrincipal(id, principalID string) (Snapshot, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
@@ -1258,7 +1258,10 @@ func (m *LocalManager) GetForPrincipal(id, principalID string) (Snapshot, error)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	entry := m.jobs[id]
-	if entry == nil || entry.snapshot.Submitter != principalID {
+	if entry == nil {
+		return Snapshot{}, ErrNotFound
+	}
+	if thread := m.threads[entry.threadID]; entry.snapshot.Submitter != principalID && (thread == nil || thread.submitter != principalID) {
 		return Snapshot{}, ErrNotFound
 	}
 	return cloneSnapshot(entry.snapshot), nil

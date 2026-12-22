@@ -465,7 +465,23 @@ func (h *Handler) notificationAlert(owner string, entry restjobs.ThreadNotificat
 	if entry.Status == restjobs.NotificationComment {
 		return alertMessage{Title: "New comment on a request", Body: "Open Factory to read the discussion.", Link: link}
 	}
+	if entry.Status == restjobs.NotificationAssigned {
+		return h.assignmentAlert(owner, entry.ThreadID, link, named)
+	}
 	return h.alertForThread(owner, entry.ThreadID, link, entry.NeedsAnswer, named)
+}
+
+// assignmentAlert says that a request was assigned to owner, with its title when named.
+func (h *Handler) assignmentAlert(owner, threadID, link string, named bool) alertMessage {
+	title := "A request"
+	if store, ok := h.manager.(restjobs.ThreadStore); ok && named {
+		if snapshot, err := store.GetThreadForPrincipal(threadID, owner); err == nil {
+			if label := restjobs.SnapshotTitle(snapshot); label != "" {
+				title = alertSubject(label, "")
+			}
+		}
+	}
+	return alertMessage{Title: title + " was assigned to you", Body: "Open Factory to read it and start.", Link: link}
 }
 
 // alertForThread words a message about one finished request. Only the owner's

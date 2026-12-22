@@ -114,7 +114,7 @@ func notifyReplyTx(ctx context.Context, tx *sql.Tx, jobID string, postgres bool)
 func groupCommentNoticeTx(ctx context.Context, tx *sql.Tx, owner, threadID string, at time.Time, postgres bool) error {
 	var prior ThreadNotification
 	var stamp string
-	err := tx.QueryRowContext(ctx, `SELECT id,count,first_id,created_at FROM factory_thread_notifications WHERE thread_id=$1 AND owner=$2 AND status='comment' ORDER BY id DESC LIMIT 1`, threadID, owner).Scan(&prior.ID, &prior.Count, &prior.FirstID, &stamp)
+	err := tx.QueryRowContext(ctx, `SELECT id,count,first_id,created_at FROM factory_thread_notifications WHERE thread_id=$1 AND owner=$2 AND status='comment' AND first_id>=0 ORDER BY id DESC LIMIT 1`, threadID, owner).Scan(&prior.ID, &prior.Count, &prior.FirstID, &stamp)
 	if err == nil {
 		prior.CreatedAt, err = time.Parse(time.RFC3339Nano, stamp)
 	}

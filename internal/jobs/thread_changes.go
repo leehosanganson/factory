@@ -24,9 +24,10 @@ type ThreadChangeStore interface {
 	ThreadReaders(ctx context.Context, ids []string) (map[string]ThreadReaders, error)
 }
 
-// ThreadReaders holds the parts of a Thread that decide who may read it. Neither ever changes.
+// ThreadReaders holds the parts of a Thread that decide who may read it. Only the Owner ever changes.
 type ThreadReaders struct {
 	Submitter  string
+	Owner      string
 	Repository string
 }
 
@@ -101,7 +102,7 @@ func (m *LocalManager) ThreadReaders(ctx context.Context, ids []string) (map[str
 	for _, id := range ids {
 		if thread := m.threads[id]; thread != nil {
 			if _, repository, ok := m.threadOrderLocked(thread); ok {
-				readers[id] = ThreadReaders{Submitter: thread.submitter, Repository: repository}
+				readers[id] = ThreadReaders{Submitter: thread.submitter, Owner: thread.owner, Repository: repository}
 			}
 		}
 	}
@@ -164,7 +165,7 @@ func (s *SQLiteStore) threadChangesAfter(ctx context.Context, seen int64) ([]str
 }
 
 func (s *SQLiteStore) ThreadReaders(ctx context.Context, ids []string) (map[string]ThreadReaders, error) {
-	return threadReaders(ctx, s.db, `SELECT t.id,t.submitter,COALESCE(json_extract(j.request_json,'$.repository'),t.repository)
+	return threadReaders(ctx, s.db, `SELECT t.id,t.submitter,COALESCE(t.owner,''),COALESCE(json_extract(j.request_json,'$.repository'),t.repository)
 		FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE t.id IN (SELECT value FROM json_each($1))`, ids)
 }
 
@@ -251,7 +252,7 @@ func listenThreadChanges(ctx context.Context, raw *stdlib.Conn, ready func(), re
 }
 
 func (s *PostgresStore) ThreadReaders(ctx context.Context, ids []string) (map[string]ThreadReaders, error) {
-	return threadReaders(ctx, s.db, `SELECT t.id,t.submitter,COALESCE((j.request_json::jsonb)->>'repository',t.repository)
+	return threadReaders(ctx, s.db, `SELECT t.id,t.submitter,COALESCE(t.owner,''),COALESCE((j.request_json::jsonb)->>'repository',t.repository)
 		FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE t.id IN (SELECT jsonb_array_elements_text($1::jsonb))`, ids)
 }
 
@@ -269,7 +270,7 @@ func threadReaders(ctx context.Context, db *sql.DB, query string, ids []string) 
 	for rows.Next() {
 		var id string
 		var reader ThreadReaders
-		if err := rows.Scan(&id, &reader.Submitter, &reader.Repository); err != nil {
+		if err := rows.Scan(&id, &reader.Submitter, &reader.Owner, &reader.Repository); err != nil {
 			return nil, errors.New("read Thread readers")
 		}
 		readers[id] = reader

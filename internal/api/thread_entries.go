@@ -98,9 +98,9 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		h.writeManagerError(w, err)
 		return
 	}
-	mine := snapshot.Thread.Submitter == caller.ID
+	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
 	repository := restjobs.ThreadRepository(snapshot)
-	if !mine && caller.ID != snapshot.Thread.Owner && caller.Role != "operator" && !h.canReadProject(caller, repository) {
+	if !holds && caller.Role != "operator" && !h.canReadProject(caller, repository) {
 		h.writeManagerError(w, restjobs.ErrNotFound)
 		return
 	}
@@ -115,7 +115,7 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 			h.writeManagerError(w, err)
 			return
 		}
-		entries := timeline(snapshot, comments, replies, mine)
+		entries := timeline(snapshot, comments, replies, caller.ID)
 		names := make(map[string]string)
 		for _, person := range h.people() {
 			names[person.ID] = person.label()
@@ -132,9 +132,9 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 			choices = h.mentionDirectory(repository, nil).Visible(snapshot.Thread)
 		}
 		var steerable string
-		if mine && snapshot.Thread.CompletedAt == nil {
+		if holds && snapshot.Thread.CompletedAt == nil {
 			for _, job := range snapshot.Jobs {
-				if job.Status == restjobs.StatusRunning {
+				if job.Status == restjobs.StatusRunning && seesWholeJob(snapshot.Thread, job, caller.ID) {
 					steerable = job.ID
 					break
 				}
@@ -157,13 +157,19 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 	}
 	comment := restjobs.Comment{ThreadID: id, Author: caller.ID, Key: keys[0], Body: input.Body}
 	if input.SteerJobID != nil {
-		if !mine {
+		if !holds {
 			writeError(w, 403, "forbidden", "Only the submitter can steer this request.")
 			return
 		}
 		if json.Unmarshal(input.SteerJobID, &comment.SteerJobID) != nil || comment.SteerJobID == "" {
 			writeError(w, 400, "invalid_request", "Specify a running Job to steer.")
 			return
+		}
+		for _, job := range snapshot.Jobs {
+			if job.ID == comment.SteerJobID && !seesWholeJob(snapshot.Thread, job, caller.ID) {
+				writeError(w, 403, "forbidden", "Only the person who started this run, or the submitter, can steer it.")
+				return
+			}
 		}
 	}
 	if !h.commentRate.allow(caller.ID) {
@@ -178,7 +184,7 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		}
 		comment.Directory = h.mentionDirectory(repository, comment.Reply)
 	}
-	if mine && comment.SteerJobID == "" {
+	if holds && comment.SteerJobID == "" {
 		comment.Agent = h.inheritedAgent(store, id, caller)
 		comment.CanStart = ready
 	}
@@ -198,7 +204,10 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 	}{entry, entry.JobID})
 }
 
-func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry, replies []restjobs.ThreadReply, mine bool) []restjobs.ThreadEntry {
+// timeline is the Thread's discussion for callerID. Only holders see the first request's text, and only whoever sees
+// a whole Job sees its agent's name.
+func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry, replies []restjobs.ThreadReply, callerID string) []restjobs.ThreadEntry {
+	holds := restjobs.HoldsThread(callerID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
 	entries := make([]restjobs.ThreadEntry, 0, len(comments)+len(replies)+3*len(snapshot.Jobs))
 	entries = append(entries, comments...)
 	linked := make(map[string]bool)
@@ -230,21 +239,21 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 		if agent == "" {
 			agent = job.Request.Agent
 		}
-		if !mine {
+		if !seesWholeJob(snapshot.Thread, job, callerID) {
 			agent = ""
 		}
 		add := func(kind, body string, at time.Time) {
 			entry := restjobs.ThreadEntry{ID: job.ID + ":" + kind, Kind: kind, JobID: job.ID, Body: body, AuthorKind: "agent", Author: agent, CreatedAt: at, Delivery: "none", Mentions: []restjobs.Mention{}}
 			if kind == "request" {
 				entry.AuthorKind = "person"
-				entry.Author = snapshot.Thread.Submitter
+				entry.Author = job.Submitter
 			}
 			if kind == "status" {
 				entry.ID += ":" + body
 			}
 			entries = append(entries, entry)
 		}
-		if (mine || index > 0) && !linked[job.ID] {
+		if (holds || index > 0) && !linked[job.ID] {
 			add("request", job.Request.Task, job.CreatedAt)
 		}
 		add("status", "queued", job.CreatedAt)

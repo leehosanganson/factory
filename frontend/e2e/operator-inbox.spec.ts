@@ -17,3 +17,21 @@ for (const role of ['operator', 'submitter'] as const) {
     await expect(page.getByText("Couldn't load Inbox.")).toHaveCount(0);
   });
 }
+
+test('a ticket assigned to me is one Inbox line with its title', async ({ page }) => {
+  const fixture: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
+  const created_at = '2026-01-01T12:00:00Z';
+  await page.route('**/ui/api/v1/notifications*', route => route.fulfill({ json: { has_more: false, notifications: [
+    { id: 2, thread_id: 'older', status: 'done', title: 'Paint the meeting room', created_at },
+    { id: 1, thread_id: 'chairs', status: 'assigned', title: 'Order the new chairs', created_at },
+  ] } }));
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.submitterToken);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await page.evaluate(() => { location.hash = '#inbox-title'; });
+  const row = page.locator('.notice-row', { hasText: 'Order the new chairs' });
+  await expect(row.getByRole('button')).toHaveText('Assigned to you: Order the new chairs');
+  await expect(row.locator('.status-chip')).toHaveCount(0);
+  await expect(page.locator('.notice-row', { hasText: 'Paint the meeting room' }).locator('.status-chip')).toHaveCount(1);
+});
