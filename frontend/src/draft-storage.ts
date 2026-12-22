@@ -1,3 +1,4 @@
+import { clearQuickTickets } from './quick-tickets';
 import type { ThreadRequest } from './thread-board';
 
 // Unsent text stays in this tab's sessionStorage so a reload does not lose it. Only the
@@ -103,6 +104,7 @@ export function saveAnswer(threadID: string, text: string) {
 export function clearUnsentText() {
   unsentFollowups.clear();
   unsentAnswers.clear();
+  clearQuickTickets();
   try {
     for (const key of Object.keys(window.sessionStorage)) {
       if (key === draftsKey || key === trayKey || key === composeKey || key.startsWith(followupPrefix) || key.startsWith(answerPrefix)) window.sessionStorage.removeItem(key);

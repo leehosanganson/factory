@@ -1,3 +1,4 @@
+import { refuseBoardEvents } from './controls.js';
 import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -73,6 +74,7 @@ async function signIn(page: Page, mock: Mock) {
   const fixture = await runtime();
   await listen(page);
   await mockRequests(page, mock);
+  await refuseBoardEvents(page);
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();

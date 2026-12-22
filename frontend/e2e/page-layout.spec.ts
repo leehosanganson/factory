@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Every main page shares one layout: a header row with the only h1 and the tools, one message slot, then the body.
-// The Requests board keeps at most three lanes side by side, with Failed above and Done and Stopped rows below.
+// The Requests board keeps at most four lanes side by side, with Failed above and Done and Stopped rows below.
 
 async function fixture(): Promise<Runtime> {
   return JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
@@ -137,14 +137,15 @@ async function openBoard(page: Page, threads: unknown[]) {
 
 const box = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!;
 
-test('the board shows at most three lanes side by side, Failed above and Done and Stopped rows below', async ({ page }) => {
+test('the board shows at most four lanes side by side, Failed above and Done and Stopped rows below', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   // Lanes slide in one after another; measure them at rest.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openBoard(page, boardThreads);
   const lanes = page.locator('.ticket-lanes > .ticket-lane');
-  await expect(lanes).toHaveCount(3);
-  await expect(lanes.locator('.lane-heading h2')).toHaveText(['Needs you', 'Ready to review', 'Working']);
+  // An empty Todo keeps its place on a wide screen, for its add button.
+  await expect(lanes).toHaveCount(4);
+  await expect(lanes.locator('.lane-heading h2')).toHaveText(['Todo', 'Needs you', 'Ready to review', 'Working']);
   const tops = await lanes.evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
   expect(new Set(tops).size).toBe(1);
   const failed = await box(page, '[data-lane="failed"]');
@@ -157,7 +158,7 @@ test('the board shows at most three lanes side by side, Failed above and Done an
     expect((await group.boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height);
     expect((await group.boundingBox())!.width).toBeGreaterThanOrEqual(row.width - 1);
   }
-  await expect(lanes.locator('.lane-count')).toHaveText(['1', '1', '1']);
+  await expect(lanes.locator('.lane-count')).toHaveText(['0', '1', '1', '1']);
 });
 
 test('with the request sheet open, the Requests title stays on one line and the tools wrap beside it', async ({ page }) => {

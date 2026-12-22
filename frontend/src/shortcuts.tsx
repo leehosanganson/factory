@@ -1,5 +1,9 @@
 export const shortcuts = {
   'New request': 'C',
+  'Move a card': 'Shift ↑ ↓',
+  'Start a Todo card': 'Shift →',
+  'Set priority': 'P',
+  'Edit labels': 'L',
   'Undo last action': 'Z',
   'Command menu': 'Ctrl / ⌘ K',
   'Keyboard shortcuts': '?',

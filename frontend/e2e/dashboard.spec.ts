@@ -1,6 +1,6 @@
 import { visitNotifications, visitPage, visitSettings } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
-import { chooseOption, nativeField, openAccount, chooseProject } from './controls.js';
+import { chooseOption, nativeField, openAccount, chooseProject, refuseBoardEvents } from './controls.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -929,6 +929,8 @@ for (const role of ['submitter', 'operator'] as const) {
 
 for (const failure of ['none', 'refresh', 'selection'] as const) {
   test(`Thread reselection during completion (failure: ${failure})`, async ({ page }) => {
+    // This test holds single reads of the request, so no event may ask for one of its own.
+    await refuseBoardEvents(page);
     const fixture = await runtime();
     await page.clock.install({ time: new Date('2025-01-01T00:00:00Z') });
     await page.clock.pauseAt(new Date('2025-01-01T00:01:00Z'));
