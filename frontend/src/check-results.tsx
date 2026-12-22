@@ -1,3 +1,5 @@
+import { Icon } from './icons';
+
 // The project checks of a run, by name and result, in plain words.
 const checkWords: Record<string, string> = {
   passed: 'passed',
@@ -55,7 +57,7 @@ export function CheckCommands({ checks }: { checks?: CheckEvidence[] }) {
 
 const shownChecks = 5;
 
-// CheckList shows up to five checks and folds the rest. Checks that did not pass come first, so a problem is never the part that is folded away.
+// CheckList marks each check with a check or a cross; the sentence beside it says the result in words. It shows up to five and folds the rest. Checks that did not pass come first, so a problem is never the part that is folded away.
 export function CheckList({ checks }: { checks: CheckEvidence[] }) {
   if (!checks.length) return null;
   const ordered = [...checks.filter((check) => check.outcome !== 'passed'), ...checks.filter((check) => check.outcome === 'passed')];
@@ -65,6 +67,7 @@ export function CheckList({ checks }: { checks: CheckEvidence[] }) {
     <ul className="check-results">
       {rows.map((check) => (
         <li key={check.name} data-outcome={check.outcome}>
+          <Icon name={check.outcome === 'passed' ? 'check' : 'close'} />
           <p>{checkSentence(check, false)}</p>
           {check.detail && <p className="check-detail">{check.detail}</p>}
         </li>

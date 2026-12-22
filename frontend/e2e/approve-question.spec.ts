@@ -39,6 +39,44 @@ test('Approve names the checks that did not pass', async ({ page }) => {
   await expect(question(page)).toContainText('Not every check passed: Project tests failed, Project check 1 did not finish.');
 });
 
+test('the question offers the check first and Approve anyway last, and says the warning once', async ({ page }) => {
+  await openReview(page, { jobs: [result({ verification: { checks: [{ name: 'tests', outcome: 'failed', detail: '2 tests failed.' }, { name: 'lint', outcome: 'passed' }], limitations: [agentOnly] } })] });
+  const block = page.getByRole('region', { name: 'Outcome and next action' });
+  const ask = review(page).getByRole('button', { name: 'Ask Factory to check this work', exact: true });
+  await expect(block.locator('.check-headline')).toHaveText('Finished, but not every check passed.');
+  await expect(block.locator('.check-next')).toHaveCount(1);
+  await expect(block.getByText(/nobody has checked/)).toHaveCount(0);
+  await expect(ask).toHaveCount(1);
+
+  await approve(page).click();
+  await expect(question(page).getByRole('button')).toHaveText(['Ask Factory to check this work', 'Cancel', 'Approve anyway']);
+  await expect(question(page).getByRole('button', { name: 'Approve anyway', exact: true })).toHaveClass(/secondary/);
+  await expect(ask).toHaveCount(1);
+  await expect(ask).not.toHaveClass(/secondary/);
+  await expect(block.locator('.check-headline, .check-next')).toHaveCount(0);
+  // The results stay, each with a mark, and the detail stands in from its check.
+  const rows = block.locator('.check-results > li');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.locator('> svg')).toHaveCount(2);
+  const sentence = (await rows.first().getByText('Project tests failed.', { exact: true }).evaluate((element) => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect().x; }));
+  const detail = (await rows.first().getByText('2 tests failed.', { exact: true }).evaluate((element) => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect().x; }));
+  expect(detail).toBeGreaterThan(sentence + 8);
+
+  let task = '';
+  await page.route('**/ui/api/v1/threads/*/jobs', (route) => { task = route.request().postDataJSON().task; return route.fulfill({ json: { job: { id: 'run-2' }, replayed: false } }); });
+  await ask.click();
+  await expect.poll(() => task).toContain('Add a test that proves this change works');
+});
+
+test('without a check to offer, Cancel comes first', async ({ page }) => {
+  await openReview(page);
+  await addNote(page, 'line 12', 'Once is enough.');
+  await approve(page).click();
+  await expect(question(page).getByRole('button')).toHaveText(['Cancel', 'Approve anyway']);
+  await expect(question(page).getByRole('button', { name: 'Cancel', exact: true })).not.toHaveClass(/secondary/);
+  await expect(question(page).getByRole('button', { name: 'Approve anyway', exact: true })).toHaveClass(/secondary/);
+});
+
 test('Approve says that a folder change is applied', async ({ page }) => {
   await openReview(page, { jobs: [result({ pull_request: undefined, folder_result: { branch: 'factory/x', state: 'saved', can_approve: true }, verification: { checks: [] } })] });
   await approve(page).click();
@@ -123,3 +161,11 @@ for (const operator of [true, false]) {
     await expect(page.getByRole('heading', { name: 'How Factory checks projects', exact: true })).toBeVisible();
   });
 }
+
+test('on a phone the buttons beside Approve keep their words on one line', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openReview(page);
+  const link = review(page).locator('.decision-actions .pr-link');
+  await expect(link).toBeVisible();
+  for (const control of [approve(page), link]) expect((await control.boundingBox())!.height).toBeLessThan(50);
+});

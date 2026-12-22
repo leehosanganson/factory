@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { useLayer } from './layer';
 import { checkResult } from './check-results';
 import { chosenNoChecksLimitation } from './project-checks';
@@ -32,7 +32,8 @@ export function approvalEffect(job: Job | undefined, changeLabel: (number: numbe
 }
 
 // ApproveQuestion takes the place of Approve while it asks. Focus starts on the question, not on a button, so a second press of Enter approves nothing.
-export function ApproveQuestion({ doubts, effect, approve, cancel }: { doubts: string[]; effect: string; approve: () => void; cancel: () => void }) {
+// The safe choice comes first and is the only filled button: ask, when Factory can check this work, or else Cancel.
+export function ApproveQuestion({ doubts, effect, approve, cancel, ask }: { doubts: string[]; effect: string; approve: () => void; cancel: () => void; ask?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   // useApprove puts focus back on Approve.
   useLayer(box, true, { close: cancel, initialFocus: () => box.current, leaveFocus: () => true });
@@ -44,8 +45,9 @@ export function ApproveQuestion({ doubts, effect, approve, cancel }: { doubts: s
         <p>{effect}</p>
       </div>
       <div className="actions">
-        <button type="button" onClick={approve}>Approve anyway</button>
-        <button type="button" className="secondary" onClick={cancel}>Cancel</button>
+        {ask}
+        <button type="button" className={ask ? 'secondary' : undefined} onClick={cancel}>Cancel</button>
+        <button type="button" className="secondary" onClick={approve}>Approve anyway</button>
       </div>
     </div>
   );

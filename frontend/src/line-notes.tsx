@@ -91,7 +91,8 @@ export function diffLines(preview: string): DiffLine[] {
     // Git's "\ No newline at end of file" marker; other text after "\" is kept as sent.
     if (raw.startsWith('\\')) return { kind: 'marker', text: raw === '\\ No newline at end of file' ? 'The file has no line break at the end.' : raw.slice(1).trim() };
     const kind = raw.startsWith('+') ? 'added' : raw.startsWith('-') ? 'deleted' : 'context';
-    const text = raw.slice(1);
+    // A CRLF file keeps its carriage return in the diff; it is not part of what the line says.
+    const text = raw.slice(1).replace(/\r$/, '');
     if (!numbered) return { kind, text };
     if (kind === 'deleted') return { kind, text, side: 'old', line: old++ };
     if (kind === 'context') old++;
@@ -140,10 +141,13 @@ function NoteBox({ threadID, line, note, close }: { threadID: string; line: Line
   );
 }
 
-function NoteCard({ threadID, note, edit, removed }: { threadID: string; note: LineNote; edit: () => void; removed: () => void }) {
+function NoteCard({ threadID, note, unsent = false, edit, removed }: { threadID: string; note: LineNote; unsent?: boolean; edit: () => void; removed: () => void }) {
   return (
     <div className="line-note">
-      <p>{note.note.trim()}</p>
+      <div>
+        <p>{note.note.trim()}</p>
+        {unsent && <p className="line-note-state">Not sent yet</p>}
+      </div>
       <IconButton icon="edit" label={`Edit the note on ${lineName(note)}`} onClick={edit} />
       <IconButton icon="trash" label={`Remove the note on ${lineName(note)}`} onClick={() => { removeNote(threadID, note); removed(); }} />
     </div>
@@ -210,7 +214,7 @@ export function useNoteRows(path: string, lines: DiffLine[], scope?: NoteScope) 
     const note = notes.find((row) => sameLine(row, line));
     if (editing === index)
       return <NoteBox threadID={scope.threadID} line={line} note={note?.note ?? ''} close={() => { setEditing(undefined); focusLine(index); }} />;
-    return note?.note.trim() ? <NoteCard threadID={scope.threadID} note={note} edit={() => open(index)} removed={() => focusLine(index)} /> : null;
+    return note?.note.trim() ? <NoteCard threadID={scope.threadID} note={note} unsent edit={() => open(index)} removed={() => focusLine(index)} /> : null;
   }
   return { rows, onKeyDown, tap, control, under };
 }

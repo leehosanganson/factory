@@ -13,10 +13,15 @@
 .trust-line { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 4px 0; font-size: .875rem; color: var(--muted); }
 .trust-line > span { display: inline-flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
 .check-results { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 2px; }
-.check-results p { margin: 0; }
-.check-results [data-outcome] > p:first-child { color: var(--warn); }
-.check-results [data-outcome="passed"] > p:first-child { color: inherit; }
-.check-results [data-outcome="failed"] > p:first-child { color: var(--bad); }
+.check-results > li { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 8px; align-items: start; }
+.check-results > li > svg { margin-top: calc((1.5em - 16px) / 2); }
+.check-results p { margin: 0; line-height: 1.5; }
+.check-results > li { color: var(--warn); }
+.check-results > [data-outcome="failed"] { color: var(--bad); }
+.check-results > [data-outcome="passed"] { color: inherit; }
+.check-results > [data-outcome="passed"] > svg { color: var(--ok); }
+.safe-outcome .check-next + p { margin-top: 8px; }
+.check-results .check-detail { grid-column: 2; padding-left: 12px; color: var(--ink-soft); }
 .more-checks > summary { cursor: pointer; width: fit-content; padding: 12px 0; }
 .set-up-checks { display: inline-flex; align-items: center; min-height: var(--button-height); color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
 .approve-question { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--control-line); border-radius: var(--radius); background: var(--warn-tint); font-size: .875rem; }
@@ -91,7 +96,7 @@
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .workbench .thread-review :is(.pr-link, .download-link) { display: inline-flex; align-items: center; min-height: var(--button-height); padding: 4px 10px; border-radius: var(--radius); background: var(--action); color: var(--on-action); font-weight: 500; text-decoration: none; }
 .workbench .thread-review :is(.pr-link, .download-link):hover { background: var(--action-strong); }
-.workbench .thread-review :is(.pr-link, .download-link).secondary { background: var(--sunk); color: var(--ink-soft); border: 1px solid var(--control-line); }
+.workbench .thread-review :is(.pr-link, .download-link).secondary { background: var(--panel); color: var(--ink-soft); border: 1px solid var(--control-line); }
 .workbench .thread-review :is(.pr-link, .download-link).secondary:hover { background: var(--hover); }
 .job-changes h3 + .pr-link { margin-left: var(--space-2); }
 .result-destination { margin: 0; font-size: .875rem; }

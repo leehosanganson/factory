@@ -191,7 +191,7 @@ test.describe('Approve on the review sheet', () => {
     const decision = sheet(page).locator('.decision-block');
     await expect(decision.locator('.outcome-sentence')).toContainText('Merged by @maya');
     await expect(sheet(page).locator('.status-chip').first()).toHaveText(/Done/);
-    await expect(sheet(page)).toContainText('No automatic checks are set up for this project.');
+    await expect(sheet(page)).toContainText('Finished, but not checked: no tests or checks ran.');
     await expect(approveButton(page)).toHaveCount(0);
     await expect(sheet(page).getByRole('list', { name: 'Discussion' }).getByText('Merged pull request #3 (squash).')).toBeVisible();
     await expect(page.locator(`section[data-lane="done"] [data-thread-id="${id}"]`)).toHaveCount(1);
@@ -390,7 +390,8 @@ test.describe('Approve on a phone', () => {
       expect(box.width).toBeGreaterThanOrEqual(44);
       await approve.focus();
       await page.keyboard.press('Enter');
-      await page.keyboard.press('Tab');
+      // Past the two safe choices, to the last button.
+      for (let press = 0; press < 3; press++) await page.keyboard.press('Tab');
       await page.keyboard.press('Enter');
       await expect(sheet(page).locator('.decision-block [data-message="error"]')).toHaveText(mock.refuse.message);
       await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
@@ -399,7 +400,8 @@ test.describe('Approve on a phone', () => {
       mock.refuse = undefined;
       await approve.focus();
       await page.keyboard.press('Space');
-      await page.keyboard.press('Tab');
+      // Past the two safe choices, to the last button.
+      for (let press = 0; press < 3; press++) await page.keyboard.press('Tab');
       await page.keyboard.press('Space');
       await expect(sheet(page).getByText('Merged pull request #3 (squash).')).toBeVisible();
       expect(mock.merges).toBe(2);

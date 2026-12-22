@@ -133,33 +133,37 @@ function checkVerdict(job: Job): { text: string; tone: string } {
     return { text: 'Finished. You chose to check this project yourself, so Factory ran no checks.', tone: 'chosen' };
   if (!checks.length) return { text: 'Finished, but not checked: no tests or checks ran.', tone: 'unchecked' };
   if (checks.every((check) => check.outcome === 'passed')) return { text: '', tone: 'checked' };
-  return { text: 'Finished, but not every check passed. Look at the problem below before you use this.', tone: 'unchecked' };
+  return { text: 'Finished, but not every check passed.', tone: 'unchecked' };
 }
 function CheckHeadline({ job }: { job: Job }) {
   const { text, tone } = checkVerdict(job);
   return text && !job.failure_reason ? <p className={`check-headline ${tone}`}>{text}</p> : null;
 }
 // CheckSection is the one place that lists a run's checks. It stands beside Approve when the run can be approved.
-function CheckSection({ job, admin = false, children }: { job: Job; admin?: boolean; children?: ReactNode }) {
+// While Approve asks about the same checks, only their names and results stay here, so the page says the warning once.
+function CheckSection({ job, admin = false, asking = false, children }: { job: Job; admin?: boolean; asking?: boolean; children?: ReactNode }) {
   const checks = job.verification?.checks ?? [];
+  const unchecked = checkVerdict(job).tone === 'unchecked';
+  const said = asking && unchecked;
+  if (said && !checks.length) return null;
   return (
     <div className="safe-outcome">
       <h3>How it was checked</h3>
-      <CheckHeadline job={job} />
+      {!said && <CheckHeadline job={job} />}
       <CheckList checks={checks} />
       <CheckCommands checks={checks} />
-      {children}
-      {admin && !checks.length && checkVerdict(job).tone === 'unchecked' && <p><a className="set-up-checks" href="#settings/checks">Set up checks in Settings</a></p>}
+      {!said && children}
+      {admin && !checks.length && unchecked && !offersChecksChoice(job) && <p><a className="set-up-checks" href="#settings/checks">Set up checks in Settings</a></p>}
     </div>
   );
 }
 // OwnerChecks adds what the person who holds the request reads: the limits of the checks and the next step.
-function OwnerChecks({ review, job }: { review: OwnerProps; job: Job }) {
+function OwnerChecks({ review, job, asking }: { review: OwnerProps; job: Job; asking?: boolean }) {
   const cr = useChangeRequest();
   const limitations = shownLimitations(job, requestStatus(review.thread).key === 'done');
   if (!job.verification || isNotebookJob(job) || (job.failure_reason && !job.verification.checks?.length && !limitations.length)) return null;
   return (
-    <CheckSection job={job} admin={review.session.role === 'operator'}>
+    <CheckSection job={job} admin={review.session.role === 'operator'} asking={asking}>
       {limitations.map((limitation) => (
         <p className="muted" key={limitation}>
           {review.limitationWords[limitation] ?? limitation}
@@ -170,7 +174,21 @@ function OwnerChecks({ review, job }: { review: OwnerProps; job: Job }) {
           <strong>What to do next:</strong> {uncheckedNextStep(job, canAskForCheck(review, job), cr.noun)}
         </p>
       )}
+      {canAskForCheck(review, job) && <p><AskForCheck review={review} secondary /></p>}
     </CheckSection>
+  );
+}
+// AskForCheck sends the fixed follow-up that asks the agent to test its own work.
+function AskForCheck({ review, secondary }: { review: OwnerProps; secondary?: boolean }) {
+  return (
+    <button
+      className={secondary ? 'secondary' : undefined}
+      type="button"
+      disabled={review.threadPending}
+      onClick={() => void review.sendFollowup({ repository: review.threadRepository, task: checkRequestTask })}
+    >
+      Ask Factory to check this work
+    </button>
   );
 }
 // uncheckedNextStep turns "not checked" into one thing the owner can do now.
@@ -180,7 +198,8 @@ function uncheckedNextStep(job: Job, canAskForCheck: boolean, noun: string) {
     : job.changes?.length
       ? 'Read the changes under "What changed" below and confirm they do what you asked.'
       : 'Look at the project and confirm the work is there.';
-  return `${look} ${canAskForCheck ? 'If you are unsure, ask Factory to check this work.' : 'If something looks wrong, send a follow-up.'}`;
+  // Where Factory can check the work, the button under this line says so.
+  return canAskForCheck ? look : `${look} If something looks wrong, send a follow-up.`;
 }
 // stoppedNextStep gives a failed, stopped or interrupted request one thing the owner can do now. It only points at Send back when that box is on the page, and at Start again when that button is.
 function stoppedNextStep(canContinue: boolean, canStartAgain: boolean, canClose: boolean, failure?: string) {
@@ -213,12 +232,14 @@ function StartAgain({ busy, secondary, start }: { busy: boolean; secondary?: boo
     </div>
   );
 }
+const saidByHeadline = [agentNotVerdictLimitation, noProjectChecksLimitation, 'No operator-configured verification checks were run.'];
 const shownLimitations = (job: Job, done: boolean) =>
   (job.verification?.limitations ?? []).filter(
     (limitation) =>
       !(isNotebookJob(job) && limitation === notebookChecksSkippedLimitation) &&
-      // Without checks the headline already says that nothing was checked.
-      !(limitation === agentNotVerdictLimitation && (done || checkVerdict(job).tone === 'unchecked' && !job.verification?.checks?.length || job.status !== 'succeeded' || job.pull_request?.review?.state === 'approved' || job.pull_request?.review?.state === 'merged')),
+      // The headline already says that the work was not checked, or that no checks ran.
+      !(checkVerdict(job).tone === 'unchecked' && saidByHeadline.includes(limitation)) &&
+      !(limitation === agentNotVerdictLimitation && (done || job.status !== 'succeeded' || job.pull_request?.review?.state === 'approved' || job.pull_request?.review?.state === 'merged')),
   );
 // The fixed follow-up sent by "Ask Factory to check this work". Plain words, so the owner can read what was asked.
 export const checkRequestTask =
@@ -632,7 +653,7 @@ function acceptanceNote(job: Job) {
 }
 
 // useApprove is the only way to Approve, so the question it asks first cannot be skipped. notes counts the unsent notes on lines.
-function useApprove(approve: () => Promise<ApproveOutcome>, job?: Job, latestID = '', notes = 0) {
+function useApprove(approve: () => Promise<ApproveOutcome>, job?: Job, latestID = '', notes = 0, ask?: ReactNode) {
   const cr = useChangeRequest();
   const folder = job?.folder_result;
   const [busy, setBusy] = useState(false);
@@ -672,7 +693,7 @@ function useApprove(approve: () => Promise<ApproveOutcome>, job?: Job, latestID 
   }
   const shown = !refusal || !approveGone.includes(refusal.code);
   const question = shown && asking && (
-    <ApproveQuestion doubts={doubts} effect={approvalEffect(job, cr.label)} cancel={closeQuestion} approve={() => { closeQuestion(); void send(); }} />
+    <ApproveQuestion doubts={doubts} effect={approvalEffect(job, cr.label)} ask={ask} cancel={closeQuestion} approve={() => { closeQuestion(); void send(); }} />
   );
   const button = shown && !asking && (
     <button ref={approveButton} type="button" className="approve-button" aria-disabled={busy || folder?.applying || undefined} onClick={press}>
@@ -706,7 +727,7 @@ function OwnerApprove({ approve, job, latestID, admin }: { approve: () => Promis
       {error}
       {shown && job.can_accept && <p className="outcome-sentence approve-note">{acceptanceNote(job)}</p>}
       {shown && job.id !== latestID && <EarlierChangeNote job={job} />}
-      {job.verification && <CheckSection job={job} admin={admin}/>}
+      {job.verification && <CheckSection job={job} admin={admin} asking={!!question} />}
     </section>
   );
 }
@@ -948,7 +969,8 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const firstQueued = thread.id === firstRequestID && key === 'queued' && job?.status === 'queued';
   const approvable = !!waiting;
   const notes = useLineNotes(thread.id);
-  const approval = useApprove(review.approveThread, waiting ?? saved, job?.id, notes.length);
+  const askFirst = waiting && canAskForCheck(review, waiting) ? <AskForCheck review={review} /> : undefined;
+  const approval = useApprove(review.approveThread, waiting ?? saved, job?.id, notes.length, askFirst);
   const earlierChange = waiting && waiting.id !== job?.id ? waiting : undefined;
   // Where Approve works here, "Waiting for your review on GitHub" is untrue, and a refusal says what to do instead.
   const approveHere = approvable && job?.pull_request?.review?.state === 'waiting';
@@ -1013,7 +1035,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       {outcome && <p className={`outcome-sentence${approvable && job?.can_accept ? ' approve-note' : ''}`} data-message="note">{outcome}</p>}
       {stoppedHere && <p className="check-next">{stoppedNextStep(open, canStartAgain, canClose, thread.failure)}</p>}
       {earlierChange && approval.shown && <EarlierChangeNote job={earlierChange} />}
-      {waiting && <OwnerChecks review={review} job={waiting} />}
+      {waiting && <OwnerChecks review={review} job={waiting} asking={!!approval.question} />}
       {earlierChange && <ChangedFiles job={earlierChange} operator={session.role === 'operator'} source={review.projectSource} promoted notes={noteScope(review, earlierChange)} />}
       {threadStopping && <p className="muted">You can send new instructions once the request has stopped.</p>}
     </section>
@@ -1037,6 +1059,10 @@ function FolderAction({ review, job }: { review: OwnerProps; job: Job }) {
     </>
   );
 }
+// offersChecksChoice says whether an admin can choose here how Factory checks the project, instead of in Settings.
+const offersChecksChoice = (job: Job) =>
+  job.status === 'succeeded' && !!job.specification && checkVerdict(job).tone === 'unchecked' && !job.verification?.checks?.length &&
+  !!job.verification?.limitations?.some((limitation) => limitation === noProjectChecksLimitation || limitation === noWebPagesLimitation);
 // canAskForCheck says whether Ask Factory to check this work is offered: on the latest finished result, when it was not checked.
 function canAskForCheck({ thread, threadJobs, threadRepository, session }: OwnerProps, job: Job) {
   // Factory does not offer to check a change in the projects folder again.
@@ -1054,10 +1080,9 @@ function canAskForCheck({ thread, threadJobs, threadRepository, session }: Owner
 const noteScope = ({ thread, threadJobs, threadReadOnly }: OwnerProps, job: Job): NoteScope =>
   ({ threadID: thread.id, jobID: job.id, canAdd: canSendBack(thread, threadJobs, threadReadOnly) });
 function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: number }) {
-  const { threadJobs, thread, threadRepository, threadPending, sendFollowup, session, projectSource } = review;
+  const { threadJobs, thread, session, projectSource } = review;
   const earlier = index < threadJobs.length - 1;
   const showNotebookReview = isNotebookJob(job) && job.status === 'succeeded' && !!job.changes?.length && !!job.specification;
-  const askForCheck = canAskForCheck(review, job);
   // The run Approve is about shows its checks beside Approve.
   const checkedAbove = approvalJob(thread, threadJobs)?.id === job.id;
   return (
@@ -1075,26 +1100,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
       {!showNotebookReview && (earlier || job.status === 'succeeded' || isUnfinishedJob(job)) && <RequestTrustLine job={job} />}
 
       {!checkedAbove && <OwnerChecks review={review} job={job} />}
-      {askForCheck && (
-        <p>
-          <button
-            className="secondary"
-            type="button"
-            disabled={threadPending}
-            onClick={() => void sendFollowup({ repository: threadRepository, task: checkRequestTask })}
-          >
-            Ask Factory to check this work
-          </button>
-        </p>
-      )}
-      {session.role === 'operator' &&
-        job.status === 'succeeded' &&
-        !!job.specification &&
-        checkVerdict(job).tone === 'unchecked' &&
-        !job.verification?.checks?.length &&
-        !!job.verification?.limitations?.some(
-          (limitation) => limitation === noProjectChecksLimitation || limitation === noWebPagesLimitation,
-        ) && <ProjectChecksChoice project={job.specification.repository} csrf={session.csrf || ''} />}
+      {session.role === 'operator' && job.specification && offersChecksChoice(job) && <ProjectChecksChoice project={job.specification.repository} csrf={session.csrf || ''} />}
       {showNotebookReview && job.specification && (
         <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} />
       )}

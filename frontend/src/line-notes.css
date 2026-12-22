@@ -1,5 +1,5 @@
-/* Notes on lines of a diff. The add control sits over the line's +/− column and shows on hover or focus, so the diff stays quiet. */
-.diff-line:has(> .line-note-add) { position: relative; }
+/* Notes on lines of a diff. The add control has its own column before the +/− marks and shows on hover or focus, so the diff stays quiet. */
+.diff-line:has(> .line-note-add) { position: relative; padding-left: 30px; }
 .workbench .diff-line > .line-note-add { position: absolute; left: 4px; top: 0; z-index: 1; width: 22px; min-width: 22px; height: 21px; min-height: 21px; padding: 0; display: grid; place-items: center; border-radius: var(--radius); background: var(--action); color: var(--on-action); opacity: 0; }
 .line-note-add > svg { width: 14px; height: 14px; }
 .diff-line:hover > .line-note-add, .line-note-add:focus-visible { opacity: 1; }
@@ -7,13 +7,18 @@
 /* On touch a tap on the line opens the box, so the small control only appears for a keyboard. */
 @media (hover: none) {
   .diff-line:has(> .line-note-add) { cursor: pointer; }
+  .diff-line:has(> .line-note-add:not(:focus-visible)) { padding-left: 10px; }
   .diff-line > .line-note-add { pointer-events: none; }
   .diff-line > .line-note-add:not(:focus-visible) { opacity: 0; }
   .tap-hint { display: block; }
 }
-.line-note, .line-note-box { padding: 8px 10px; border-block: 1px solid var(--line); background: var(--panel); color: var(--ink); font-family: var(--font-ui); font-size: .875rem; }
+/* A note is a draft that belongs to the line above it: a tint and an edge, not another line of the file. */
+.line-note, .line-note-box { padding: 8px 10px 8px 12px; border-block: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--accent-tint); color: var(--ink); font-family: var(--font-ui); font-size: .875rem; }
 .line-note { display: flex; align-items: flex-start; gap: 4px; }
-.line-note > p { flex: 1; min-width: 0; margin: 0; padding-block: calc((var(--icon-size) - 1.5em) / 2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.line-note > div { flex: 1; min-width: 0; padding-block: calc((var(--icon-size) - 1.5em) / 2); }
+.line-note > div:has(> .line-note-state) { padding-block: max(0px, (var(--icon-size) - 2.625em) / 2); }
+.line-note p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.line-note .line-note-state { color: var(--muted); font-size: .75rem; }
 .line-note-box { display: grid; gap: 6px; }
 .workbench .line-note-box textarea { min-height: 60px; max-height: 40dvh; field-sizing: content; font-family: var(--font-ui); }
 .line-note-actions { display: flex; align-items: center; justify-content: space-between; }

@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixture.js';
+import type { Page } from '@playwright/test';
 import { addNote, diff, greetPreview, openReview, requestID, result, review, showReview } from './review-mock.js';
 
 const composer = '.comment-composer';
@@ -27,8 +28,12 @@ test('notes sit under their line, by the right file\'s number, and can be change
   await expect(add).toHaveCSS('opacity', '0');
   await added.hover();
   await expect(add).toHaveCSS('opacity', '1');
+  // The control stands before the line's own + or - mark, not on it.
+  const mark = await added.evaluate((line) => line.getBoundingClientRect().left + parseFloat(getComputedStyle(line).paddingLeft));
+  const control = (await add.boundingBox())!;
+  expect(control.x + control.width).toBeLessThanOrEqual(mark);
   await addNote(page, 'line 12', 'Once is enough.');
-  await expect(added.locator('+ .line-note')).toContainText('Once is enough.');
+  await expect(added.locator('+ .line-note')).toHaveText(/^Once is enough\.Not sent yet/);
 
   await greet.getByRole('button', { name: 'Edit the note on line 12', exact: true }).last().click();
   const box = page.getByLabel('Note on line 12', { exact: true });
@@ -104,6 +109,57 @@ test('notes go without typed text', async ({ page }) => {
   await addNote(page, 'line 14', 'Drop this.');
   await page.getByRole('button', { name: 'Send back with 1 note', exact: true }).click();
   await expect.poll(() => mock.bodies).toEqual(['Notes on lines of the change:\n\n- `src/greet.go`, line 14: (empty line)\n  Drop this.']);
+});
+
+const preview = async (page: Page, changes: { path: string; preview: string }[]) =>
+  openReview(page, { jobs: [result({ changes: changes.map((change) => ({ added: 1, deleted: 1, ...change })) })] });
+
+test('a missing last newline is not counted as a line and takes no note', async ({ page }) => {
+  const mock = await preview(page, [{ path: 'a.txt', preview: '@@ -1,2 +1,2 @@\n one\n-two\n\\ No newline at end of file\n+three\n\\ No newline at end of file\n' }]);
+  await expect(diff(page, 'a.txt').locator('.line-note-add')).toHaveCount(3);
+  await addNote(page, 'line 2', 'Count to four.', 'a.txt');
+  await page.getByRole('button', { name: 'Send back with 1 note', exact: true }).click();
+  await expect.poll(() => mock.bodies).toEqual(['Notes on lines of the change:\n\n- `a.txt`, line 2: `three`\n  Count to four.']);
+});
+
+test('lines of a deleted file take notes by their old number', async ({ page }) => {
+  const mock = await preview(page, [{ path: 'old.txt', preview: '@@ -1,2 +0,0 @@\n-one\n-two\n' }]);
+  await addNote(page, 'removed line 2', 'Keep this file.', 'old.txt');
+  await page.getByRole('button', { name: 'Send back with 1 note', exact: true }).click();
+  await expect.poll(() => mock.bodies).toEqual(['Notes on lines of the change:\n\n- `old.txt`, removed line 2: `two`\n  Keep this file.']);
+});
+
+test('backticks and Windows line ends do not break the quoted words', async ({ page }) => {
+  const mock = await preview(page, [{ path: 'a`b.md', preview: '@@ -1 +1 @@\n-old\r\n+`` x ` y\r\n' }]);
+  await addNote(page, 'line 1', 'Too many marks.', 'a`b.md');
+  await page.getByRole('button', { name: 'Send back with 1 note', exact: true }).click();
+  await expect.poll(() => mock.bodies).toEqual(['Notes on lines of the change:\n\n- ``a`b.md``, line 1: ``` `` x ` y ```\n  Too many marks.']);
+});
+
+test('notes on the same line of two files stay apart', async ({ page }) => {
+  const mock = await preview(page, [{ path: 'a.txt', preview: '@@ -1 +1 @@\n-a\n+b\n' }, { path: 'c.txt', preview: '@@ -1 +1 @@\n-c\n+d\n' }]);
+  await addNote(page, 'line 1', 'First file.', 'a.txt');
+  await addNote(page, 'line 1', 'Second file.', 'c.txt');
+  await expect(diff(page, 'a.txt').locator('.line-note')).toContainText('First file.');
+  await expect(diff(page, 'c.txt').locator('.line-note')).toContainText('Second file.');
+  await page.getByRole('button', { name: 'Send back with 2 notes', exact: true }).click();
+  await expect.poll(() => mock.bodies).toEqual(['Notes on lines of the change:\n\n- `a.txt`, line 1: `b`\n  First file.\n- `c.txt`, line 1: `d`\n  Second file.']);
+});
+
+test('with browser storage blocked, notes still work and are sent', async ({ page }) => {
+  await page.addInitScript(() => {
+    const refuse = () => { throw new DOMException('Blocked', 'SecurityError'); };
+    Storage.prototype.getItem = refuse;
+    Storage.prototype.setItem = refuse;
+    Storage.prototype.removeItem = refuse;
+  });
+  const mock = await openReview(page);
+  await addNote(page, 'line 12', 'Once is enough.');
+  await expect(diff(page).locator('.line-note')).toContainText('Once is enough.');
+  await page.getByRole('button', { name: 'Send back with 1 note', exact: true }).click();
+  await expect.poll(() => mock.bodies.length).toBe(1);
+  expect(mock.bodies[0]).toContain('Once is enough.');
+  await expect(page.locator('.line-note')).toHaveCount(0);
 });
 
 test('a message over the limit says so and is not cut or sent', async ({ page }) => {
