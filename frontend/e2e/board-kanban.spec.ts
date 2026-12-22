@@ -436,14 +436,14 @@ test('labels in the sheet are easy to press on a phone', async ({ page }, info) 
   await open(page, info, boardRows(), phone);
   await card(page, 'b').click();
   const marks = page.locator('.request-peek .ticket-marks');
+  // High priority and the labels are one kind of chip.
+  await expect(marks.locator('.mark-chip')).toHaveCount(4);
   const looks = new Set<string>();
   for (const button of await marks.getByRole('button').all()) {
     const box = (await button.boundingBox())!;
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     if (await button.evaluate((element) => element.matches('.mark-chip'))) looks.add(`${Math.round(box.height)} ${await button.evaluate((element) => { const style = getComputedStyle(element); return [style.borderColor, style.backgroundColor, style.color, style.fontSize, style.padding].join(); })}`);
   }
-  // High priority and the labels are one kind of chip.
-  await expect(marks.locator('.mark-chip')).toHaveCount(4);
   expect(looks.size).toBe(1);
   await marks.getByRole('button', { name: 'Launch' }).click();
   await expect(page.getByRole('combobox', { name: 'Find or create a label' })).toBeVisible();
