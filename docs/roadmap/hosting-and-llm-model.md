@@ -4,12 +4,12 @@
 
 **This is a design document for future direction. Nothing in it is implemented unless a linked current feature document says so.** Managed hosting, tenant isolation, sign-up, per-tenant secrets, metering, billing, and a Factory-managed LLM provider do not exist today. The current code is a single-owner or small-team self-hosted service. Where this document names a current behavior, it cites the file that describes it.
 
-This document records the product direction the user gave on 2026-12-11. It does not choose the implementation, pricing, or sandbox technology. Those are listed as open decisions below. Related target contracts remain the authority for their own scope: [Factory Worker MVP](factory-unit-mvp.md), [REST job contract](rest-api-contract.md), and [roadmap](roadmap.md).
+This document records the product direction the user gave on 2026-12-11. It does not choose the implementation, pricing, or sandbox technology. Those are listed as open decisions below. On 2026-12-21 the user put the self-hosted version first: "i don't expect managed service to be live in the first release (in fact maybe ever unless there's demand). make the self hosted version robust first, similar to how langfuse operate". Only Phase 0 is current work; the managed parts of this document are kept as background. Related target contracts remain the authority for their own scope: [Factory Worker MVP](factory-unit-mvp.md), [REST job contract](rest-api-contract.md), and [roadmap](roadmap.md).
 
 ## Direction from the user
 
 1. **Primary: open-source self-hosting.** People host their own Factory on their own machines or servers. Factory is MIT-licensed (see [LICENSE](../../LICENSE)). Self-hosting is the product that must work first and best.
-2. **Secondary: managed hosting.** People sign up and start using Factory with no setup. Factory runs it for them.
+2. **Only if there is demand: managed hosting.** People sign up and start using Factory with no setup. Factory runs it for them. It is not part of the first release and may never be built.
 3. **LLM providers.** Developers either bring their own LLM provider, as the Worker AI service settings do today, or use a Factory-managed LLM provider.
 4. **Expected everyday users.** Many users are not developers. They do product research, keep a diary, or run simple project management, such as a house renovation or a property purchase. They want to write things down and have agents work on them in parallel, with easy access. The first step chosen for them is "notebook projects", which is being planned separately. It is mentioned here only as context.
 5. **Scope of this step.** The user chose a design document only for now. Self-hosted features continue to be built, and they must not block managed hosting later.
@@ -102,9 +102,9 @@ These rules keep today's work from blocking managed hosting. They are proposed g
 
 ## Proposed phased path
 
-This is a proposal, not a decision. The phases are ordered and have no dates.
+Phase 0 is current work. Phases 1 to 3 are a proposal that starts only if there is demand for a managed service and the user decides to build it. The phases are ordered and have no dates.
 
-- **Phase 0: self-host polish.** Make the self-hosted install reliable for non-developers. This includes the notebook projects work, clear sign-in defaults, backups, and documented upgrades. No managed code is added.
+- **Phase 0: self-host polish.** Make the self-hosted install reliable for non-developers. This includes the notebook projects work, clear sign-in defaults, a short install on Docker Compose, Kubernetes and bare metal, setup through environment variables, versioned images, backup and restore, and tested upgrades. No managed code is added.
 - **Phase 1: tenant-ready seams.** Add tenant identifiers, owner checks, per-tenant workspace paths, pluggable secrets, usage events, and an export format. Each seam ships with tests that prove one owner cannot see another's data. The self-hosted product keeps working with one tenant.
 - **Phase 2: private beta of managed hosting.** Run the service for a small group of invited users, using a stronger sandbox, a sign-up flow, quotas, backups, and abuse controls. Users bring their own LLM keys in this phase. Factory does not charge yet.
 - **Phase 3: managed LLM.** Add the metering and proxy layer, per-tenant cost limits, the privacy statement, and a model list. Pricing and billing are decided before this phase starts.
