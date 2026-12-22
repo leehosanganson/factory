@@ -50,6 +50,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             or self.command == "GET" and path == "/ui/api/v1/worker-sessions" and parsed.query in ("limit=50", "limit=50&before_created_at=2025-01-02T23%3A11%3A00Z&before_id=session-48")
             or self.command == "POST" and path == "/ui/api/v1/threads" and not parsed.query
             or self.command == "POST" and re.fullmatch(r"/ui/api/v1/threads/[A-Za-z0-9_-]+/(complete|jobs|comments)", path) and not parsed.query
+            or self.command == "PUT" and re.fullmatch(r"/ui/api/v1/threads/[A-Za-z0-9_-]+/(priority|labels|position)", path) and not parsed.query
             or self.command == "GET" and re.fullmatch(r"/ui/api/v1/threads/[A-Za-z0-9_-]+/entries", path) and re.fullmatch(r"limit=100(&after=[A-Za-z0-9_%.-]+)?", parsed.query)
             or self.command == "POST" and re.fullmatch(r"/ui/api/v1/jobs/[A-Za-z0-9_-]+/cancel", path) and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/threads" and re.fullmatch(r"limit=50&cursor=[A-Za-z0-9_-]+", parsed.query)
@@ -84,7 +85,8 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         if not allowed:
             self.send_error(404)
             return
-        upstream = http.client.HTTPConnection("127.0.0.1", self.upstream_port, timeout=10)
+        # Longer than the 15 seconds between an event stream's heartbeats, so the proxy never drops a quiet stream.
+        upstream = http.client.HTTPConnection("127.0.0.1", self.upstream_port, timeout=30)
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         headers = {
             key: value
@@ -114,6 +116,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
 
     do_GET = forward
     do_POST = forward
+    do_PUT = forward
     do_PATCH = forward
     do_DELETE = forward
 
