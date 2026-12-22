@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
 // A notebook's history is read through the call channel: list the versions, read an old one,
@@ -48,7 +50,7 @@ func TestNotebookHistoryCallsRoundTripThroughTheFolder(t *testing.T) {
 	if !history.OK || json.Unmarshal(history.Data, &listed) != nil || len(listed.Versions) != 2 {
 		t.Fatalf("history: %+v", history)
 	}
-	if listed.Versions[0].Who != "You" || listed.Versions[1].Who != "Factory" || listed.Truncated {
+	if listed.Versions[0].Who != "Before names were recorded" || listed.Versions[1].Who != "Factory" || listed.Truncated {
 		t.Fatalf("history versions = %+v", listed.Versions)
 	}
 	original := listed.Versions[1].ID
@@ -70,9 +72,20 @@ func TestNotebookHistoryCallsRoundTripThroughTheFolder(t *testing.T) {
 	if err := json.Unmarshal(fresh.Data, &first); err != nil {
 		t.Fatal(err)
 	}
-	restored := deliverNow(ctx, root, notebookCallFor(t, "h8", "restore_page", made.Name, map[string]string{"path": page, "version": original, "base_hash": first.Page.Hash}))
+	credits := projectsfolder.EncodeContributors([]projectsfolder.Contribution{{Person: "p1", Name: "Mira"}})
+	restored := deliverNow(ctx, root, notebookCallFor(t, "h8", "restore_page", made.Name, map[string]string{"path": page, "credits": credits, "version": original, "base_hash": first.Page.Hash}))
 	if !restored.OK {
 		t.Fatalf("restore: %+v", restored)
+	}
+	for _, include := range []string{"yes", ""} {
+		args := map[string]string{"path": page}
+		if include != "" {
+			args["include_credits"] = include
+		}
+		result := deliverNow(ctx, root, notebookCallFor(t, "hist", "history", made.Name, args))
+		if !result.OK || strings.Contains(string(result.Data), credits) != (include == "yes") {
+			t.Fatalf("history for %q: %s", include, result.Data)
+		}
 	}
 	again := deliverNow(ctx, root, notebookCallFor(t, "h9", "read_page", made.Name, map[string]string{"path": page}))
 	if !again.OK || !strings.Contains(string(again.Data), "Welcome") {

@@ -70,6 +70,15 @@ func TestNotebookReviewRunDetails(t *testing.T) {
 	if got := review(); got != `{"kept":false,"pages":[],"truncated":false,"agent":"Claude Code","run":{"service_label":"Anthropic","isolation":"sandbox"},"checks_skipped":true}` {
 		t.Fatalf("unexpected notebook review: %s", got)
 	}
+	_, call := historyAnswer(t, handler, http.MethodPost, "/v1/folder/notebooks/plan/results/"+id+"/keep", "", notebookResultDTO{OK: true, Data: json.RawMessage(`{"done":true}`)})
+	var args map[string]string
+	if err := json.Unmarshal(call.Args, &args); err != nil {
+		t.Fatal(err)
+	}
+	credits := projectsfolder.DecodeContributors(args["credits"])
+	if len(credits) != 1 || credits[0].Agent != "private-id" || credits[0].Label != "Claude Code" || credits[0].Person != "admin" {
+		t.Fatalf("keep: %+v", credits)
+	}
 	job.Verification.Run = nil
 	job.ClaimedAgent = "unrecognized-id"
 	if got := review(); got != `{"kept":false,"pages":[],"truncated":false,"checks_skipped":true}` {

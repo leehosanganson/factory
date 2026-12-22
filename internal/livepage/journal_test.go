@@ -281,6 +281,9 @@ func TestRestoreReplaysAKeepAfterTheKeptState(t *testing.T) {
 	if text := restored.State().Text; text != "one three" {
 		t.Fatalf("text %q", text)
 	}
+	if marks := restored.Contributors(1); len(marks) != 1 || marks[0].User != ana || marks[0].Agent != agent {
+		t.Fatalf("restored credits: %+v", marks)
+	}
 	kept := suggestionByID(restored, added[0].ID)
 	if kept.Status != SuggestionKept || kept.DecidedBy == nil || kept.DecidedBy.ID != ana.ID || kept.To != 9 {
 		t.Fatalf("kept %+v", kept)

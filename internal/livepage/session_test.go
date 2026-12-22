@@ -1229,10 +1229,15 @@ func TestCommitAuthorMarksAreCapped(t *testing.T) {
 	session, clock := newTestSession("")
 	a := open(t, session, ana, true)
 	b := open(t, session, ben, true)
+	// A one-off writer should survive a long run by other people.
+	early := open(t, session, User{ID: "early", Name: "Early", Kind: KindPerson}, true)
 	// Alternating authors make one mark per step.
 	steps := 2*maxAuthorMarks + 5
 	for rev := 0; rev < steps; rev++ {
 		clientID := a.You.ClientID
+		if rev == 0 {
+			clientID = early.You.ClientID
+		}
 		if rev%2 == 1 {
 			clientID = b.You.ClientID
 		}
@@ -1251,9 +1256,8 @@ func TestCommitAuthorMarksAreCapped(t *testing.T) {
 	if got, ok := session.CommitAuthor(steps - 1); !ok || got != ben {
 		t.Fatalf("CommitAuthor(%d) = %v %v, want Ben", steps-1, got, ok)
 	}
-	// A revision older than every kept mark makes no commit rather than name the wrong person.
-	if got, ok := session.CommitAuthor(1); ok {
-		t.Fatalf("CommitAuthor(1) = %v, want none after its mark was dropped", got)
+	if got := session.Contributors(steps); len(got) != 3 || got[0].User.ID != "early" {
+		t.Fatalf("contributors after log trimming: %+v", got)
 	}
 }
 
