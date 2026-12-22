@@ -83,7 +83,7 @@ func teammateStatus(status restjobs.ThreadStatus) restjobs.ThreadStatus {
 
 func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, callerID string) teammateThreadRow {
 	mine := thread.Submitter == callerID
-	row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.PublicTitle, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}}
+	row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.PublicTitle, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}, threadBoardFields: summaryBoardFields(thread)}
 	row.Project = thread.Repository
 	h.setLatestJob(&row, thread, mine)
 	h.setTicketFields(&row, thread.Task, thread.Agent, mine)
@@ -110,6 +110,7 @@ func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, 
 			Completed: snapshot.Thread.CompletedAt, Title: summary.PublicTitle, threadCheckFields: summaryCheck(summary),
 			threadOwnerFields:   h.threadOwner(snapshot.Thread.Owner, callerID),
 			threadDueDateFields: threadDueDateFields{DueDate: snapshot.Thread.DueDate},
+			threadBoardFields:   boardFields(snapshot.Thread),
 		},
 	}
 	row.Project = restjobs.ThreadRepository(snapshot)

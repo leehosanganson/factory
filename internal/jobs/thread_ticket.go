@@ -147,11 +147,12 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	now := time.Now().UTC()
 	m.nextSequence++
 	input := ticket
-	thread := &threadRecord{id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, sequence: m.nextSequence, ticket: &input}
+	thread := &threadRecord{id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, sequence: m.nextSequence, ticket: &input, position: m.newThreadPositionLocked(now)}
 	if ticket.Owner != "" {
 		thread.owner, thread.ownerBy, thread.ownerAt = ticket.Owner, principalID, &now
 	}
 	m.threads[threadID] = thread
+	m.touchThreadLocked(threadID)
 	m.threadIdempotency[identity] = threadID
 	return m.threadSnapshotLocked(thread), false, nil
 }
@@ -200,6 +201,9 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 			return AgentAssignment{}, err
 		}
 		started = &job
+	}
+	if thread.agent != agent || started != nil {
+		m.touchThreadLocked(id)
 	}
 	thread.agent = agent
 	if key != "" {

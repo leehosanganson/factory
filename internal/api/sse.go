@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -51,4 +52,41 @@ func clearStreamWriteDeadline(controller *http.ResponseController) error {
 		return err
 	}
 	return nil
+}
+
+// streamSlots caps the open streams of one kind, for the process and for each person.
+type streamSlots struct {
+	open chan struct{}
+
+	mu     sync.Mutex
+	people map[string]int
+}
+
+func newStreamSlots() *streamSlots {
+	return &streamSlots{open: make(chan struct{}, liveStreamConcurrency), people: map[string]int{}}
+}
+
+// acquire takes a slot for principal, or reports false when the process or the person is at the cap.
+func (s *streamSlots) acquire(principal string) (release func(), ok bool) {
+	open := s.open
+	select {
+	case open <- struct{}{}:
+	default:
+		return nil, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.people[principal] >= liveStreamsPerPerson {
+		<-open
+		return nil, false
+	}
+	s.people[principal]++
+	return func() {
+		s.mu.Lock()
+		if s.people[principal]--; s.people[principal] <= 0 {
+			delete(s.people, principal)
+		}
+		s.mu.Unlock()
+		<-open
+	}, true
 }

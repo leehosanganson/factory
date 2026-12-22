@@ -210,7 +210,7 @@ func parseThreadListQuery(r *http.Request) (threadListQuery, error) {
 	}
 	_, hasBefore := values["before_sequence"]
 	_, hasSnapshot := values["snapshot_sequence"]
-	if hasBefore != hasSnapshot || hasBefore && query.before > query.snapshot || values.Has("cursor") && hasBefore {
+	if hasBefore != hasSnapshot || values.Has("cursor") && hasBefore {
 		return threadListQuery{}, restjobs.ErrInvalidInput
 	}
 	return query, nil
@@ -236,7 +236,7 @@ func (h *Handler) completeThread(w http.ResponseWriter, r *http.Request, threadI
 		return
 	}
 	if isDashboardOperator(r) {
-		writeJSON(w, http.StatusOK, dashboardThreadResponse{ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt, Completed: snapshot.Thread.CompletedAt, threadCheckFields: threadCheck(snapshot.Jobs, snapshot.Thread.Status), threadOwnerFields: h.threadOwner(snapshot.Thread.Owner, caller.ID), threadDueDateFields: threadDueDateFields{DueDate: snapshot.Thread.DueDate}})
+		writeJSON(w, http.StatusOK, dashboardThreadResponse{ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt, Completed: snapshot.Thread.CompletedAt, threadCheckFields: threadCheck(snapshot.Jobs, snapshot.Thread.Status), threadOwnerFields: h.threadOwner(snapshot.Thread.Owner, caller.ID), threadDueDateFields: threadDueDateFields{DueDate: snapshot.Thread.DueDate}, threadBoardFields: boardFields(snapshot.Thread)})
 		return
 	}
 	writeJSON(w, http.StatusOK, snapshot)

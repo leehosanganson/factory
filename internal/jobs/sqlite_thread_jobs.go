@@ -9,21 +9,21 @@ import (
 	"time"
 )
 
-func (s *SQLiteStore) ListThreads(ctx context.Context, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	return s.listThreads(ctx, threadFilter{}, beforeSequence, snapshotSequence, limit)
+func (s *SQLiteStore) ListThreads(ctx context.Context, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	return s.listThreads(ctx, threadFilter{}, before, snapshotSequence, limit)
 }
 
-func (s *SQLiteStore) ListThreadsForPrincipal(ctx context.Context, principalID string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
+func (s *SQLiteStore) ListThreadsForPrincipal(ctx context.Context, principalID string, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
 		return ThreadPage{}, err
 	}
-	return s.listThreads(ctx, threadFilter{submitter: principalID}, beforeSequence, snapshotSequence, limit)
+	return s.listThreads(ctx, threadFilter{submitter: principalID}, before, snapshotSequence, limit)
 }
 
 // ListThreadsForRepositories filters Threads to the given project aliases before paging.
-func (s *SQLiteStore) ListThreadsForRepositories(ctx context.Context, repositories []string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	return s.listThreads(ctx, threadFilter{projects: projectSet(repositories)}, beforeSequence, snapshotSequence, limit)
+func (s *SQLiteStore) ListThreadsForRepositories(ctx context.Context, repositories []string, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	return s.listThreads(ctx, threadFilter{projects: projectSet(repositories)}, before, snapshotSequence, limit)
 }
 
 // GetThreadForRepositories returns a Thread only when its first Job names one of
@@ -59,8 +59,8 @@ func (s *SQLiteStore) GetThreadForRepositories(id string, repositories []string)
 	return snapshot, nil
 }
 
-func (s *SQLiteStore) listThreads(ctx context.Context, filter threadFilter, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	if err := validateThreadPageRequest(ctx, beforeSequence, snapshotSequence, limit); err != nil {
+func (s *SQLiteStore) listThreads(ctx context.Context, filter threadFilter, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	if err := validateThreadPageRequest(ctx, before, snapshotSequence, limit); err != nil {
 		return ThreadPage{}, err
 	}
 	if err := s.checkOpen(); err != nil {
@@ -76,12 +76,13 @@ func (s *SQLiteStore) listThreads(ctx context.Context, filter threadFilter, befo
 			return ThreadPage{}, errors.New("read SQLite Thread listing snapshot")
 		}
 	}
-	// A Thread created without a run keeps its own listing position; any other Thread takes its first Job's.
-	query := `SELECT t.id,COALESCE(t.list_sequence,j.queue_sequence) AS list_position FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=?`
+	// Rows are ordered by board position. The admission position, which a Thread created without a run keeps
+	// itself and any other Thread takes from its first Job, only decides what the snapshot includes.
+	query := `SELECT t.id,t.position FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=?`
 	args := []any{snapshotSequence}
-	if beforeSequence != 0 {
-		query += ` AND COALESCE(t.list_sequence,j.queue_sequence)<?`
-		args = append(args, beforeSequence)
+	if before != 0 {
+		query += ` AND t.position<?`
+		args = append(args, before)
 	}
 	if filter.submitter != "" {
 		query += ` AND t.submitter=?`
@@ -99,7 +100,7 @@ func (s *SQLiteStore) listThreads(ctx context.Context, filter threadFilter, befo
 			query += ` AND COALESCE(json_extract(j.request_json,'$.repository'),NULLIF(t.repository,'')) IN (` + strings.Join(marks, ",") + `)`
 		}
 	}
-	query += ` ORDER BY list_position DESC LIMIT ?`
+	query += ` ORDER BY t.position DESC LIMIT ?`
 	args = append(args, limit+1)
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -107,12 +108,12 @@ func (s *SQLiteStore) listThreads(ctx context.Context, filter threadFilter, befo
 	}
 	type item struct {
 		id       string
-		sequence uint64
+		position uint64
 	}
 	items := make([]item, 0, limit+1)
 	for rows.Next() {
 		var value item
-		if err := rows.Scan(&value.id, &value.sequence); err != nil {
+		if err := rows.Scan(&value.id, &value.position); err != nil {
 			rows.Close()
 			return ThreadPage{}, errors.New("decode SQLite Thread listing")
 		}
@@ -135,7 +136,7 @@ func (s *SQLiteStore) listThreads(ctx context.Context, filter threadFilter, befo
 			return ThreadPage{}, err
 		}
 		page.Threads = append(page.Threads, threadSummary(snapshot))
-		page.NextSequence = item.sequence
+		page.NextSequence = item.position
 	}
 	if !page.HasMore {
 		page.NextSequence = 0
@@ -154,7 +155,7 @@ func (s *SQLiteStore) AdmitThreadJobAs(threadID, key, principalID string, reques
 }
 
 func (s *SQLiteStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
-	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent FROM factory_threads WHERE id=?`
+	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent,priority,labels,position FROM factory_threads WHERE id=?`
 	args := []any{id}
 	if principalID != "" {
 		query += ` AND submitter=?`
@@ -163,7 +164,7 @@ func (s *SQLiteStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, prin
 	var thread Thread
 	var createdAt string
 	var completedAt, completedBy, ownerBy, ownerAt sql.NullString
-	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate, &thread.Task, &thread.Repository, &thread.Agent); errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate, &thread.Task, &thread.Repository, &thread.Agent, &thread.Priority, (*threadLabelsColumn)(&thread.Labels), &thread.Position); errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("read SQLite Thread record")

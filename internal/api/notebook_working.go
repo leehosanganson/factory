@@ -87,7 +87,7 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request, pr
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), workingScanTimeout)
 	defer cancel()
-	// Every Thread page is read from one snapshot, so a Thread that moves between pages is not skipped.
+	// Every Thread page is read from one snapshot, so a Thread created meanwhile does not shift the pages.
 	var summaries []restjobs.ThreadSummary
 	more := false
 	var before, snapshot uint64
