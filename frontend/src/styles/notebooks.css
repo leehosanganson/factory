@@ -92,6 +92,13 @@
 .old-version-note p { margin: 0; overflow-wrap: anywhere; }
 .old-version .actions { margin: 4px 0 12px; }
 .old-version-text { margin-top: 8px; }
+.workbench .old-version .board-scope button { min-height: 44px; }
+.page-changes { grid-template-columns: minmax(0, 1fr); }
+.page-changes > p { white-space: pre-wrap; }
+.page-changes > button { justify-self: start; }
+.page-changes ins { text-decoration: underline; text-underline-offset: .15em; }
+.page-changes del { text-decoration: line-through; }
+.page-changes del + ins { margin-inline-start: .25em; }
 .hand-quick { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: center; font-size: .875rem; }
 .hand-quick button { min-height: 44px; }
 .hand-quick p { margin: 0; }

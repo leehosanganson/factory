@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { IconLink } from './icons';
 import { Markdown } from './markdown';
 import { LoadedPageLinks } from './page-links';
-import { useAnnounce } from './announcer';
+import { announce, useAnnounce } from './announcer';
+import { pageChanges, type Piece } from './page-changes';
 import { Page } from './page';
 import { messageOf, notebookCall, NotebookError, type PageRead, type VersionList, type VersionRead } from './notebook-api';
 import { historyHref, pageHref, versionHref } from './notebook-links';
@@ -73,12 +74,81 @@ export function PageHistory({ name, file }: { name: string; file: string }) {
   );
 }
 
+async function earlierVersion(path: string, version: string): Promise<VersionRead | string> {
+  try {
+    const { versions, truncated } = await notebookCall<VersionList>(path);
+    const index = versions.findIndex(entry => entry.id === version);
+    if (index < 0) return 'The previous version is not listed.';
+    const previous = versions[index + 1];
+    if (!previous) return truncated ? 'The previous version is not listed.' : '';
+    return await notebookCall<VersionRead>(`${path}/${encodeURIComponent(previous.id)}`);
+  } catch {
+    return 'Factory could not read the previous version.';
+  }
+}
+
+function Unchanged({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  if (open) return <Markdown source={text} shift={1} />;
+  return <button type="button" className="secondary" onClick={() => { setOpen(true); announce('Showing unchanged text.'); }}>Show unchanged text</button>;
+}
+
+function EditedBlock({ pieces }: { pieces: Piece[] }) {
+  const first = pieces[0];
+  const marker = first.kind === 'same' || pieces.length === 1 ? /^(#{1,6}|[-*+]|\d{1,9}[.)]) /.exec(first.text) : null;
+  const content = pieces.map(({ kind, text }, i) => {
+    const value = i === 0 && marker ? text.slice(marker[0].length) : text;
+    if (kind === 'same') return value;
+    const Tag = kind === 'added' ? 'ins' : 'del';
+    return <Tag key={i} className={kind === 'added' ? 'diff-added' : 'diff-deleted'}><span className="sr-only">{kind === 'added' ? 'Added: ' : 'Removed: '}</span>{value}</Tag>;
+  });
+  if (!marker) return <p>{content}</p>;
+  if (marker[1] === '#') return <h2>{content}</h2>;
+  if (marker[1].startsWith('#')) return <h3>{content}</h3>;
+  if (/^\d/.test(marker[1])) return <ol start={parseInt(marker[1], 10)}><li>{content}</li></ol>;
+  return <ul><li>{content}</li></ul>;
+}
+
+function VersionText({ name, title, old, previous }: { name: string; title: string; old: VersionRead; previous?: VersionRead | string }) {
+  const [whole, setWhole] = useState(false);
+  const earlier = typeof previous === 'object' ? previous : undefined;
+  const comparing = earlier && !whole;
+  const same = comparing && earlier.content === old.content;
+  const note = typeof previous === 'string' ? previous : '';
+  useAnnounce(previous === undefined && 'Loading changes', 'polite', 1000);
+  useAnnounce(note, 'assertive');
+  useAnnounce(same ? 'Both versions have the same text.' : comparing && `Changes since the previous version, saved ${whenText(earlier.version.time)}.`);
+  if (previous === undefined) return <p className="muted" data-message="note">Loading changes…</p>;
+  return <>
+    {earlier && <div><div className="board-scope" role="group" aria-label="Version view">
+      <button type="button" aria-pressed={!whole} onClick={() => setWhole(false)}>Changes</button>
+      <button type="button" aria-pressed={whole} onClick={() => setWhole(true)}>Whole page</button>
+    </div></div>}
+    {note && <p className="muted" data-message="note">{note}</p>}
+    <article className="page-body old-version-text" aria-label={comparing ? 'Page changes' : 'Old version text'}>
+      <PageBoundary>
+        {comparing ? <>
+          <p className="muted">Changes since the previous version, saved <time dateTime={earlier.version.time}>{whenText(earlier.version.time)}</time>.</p>
+          {same ? <p>Both versions have the same text.</p> : <div className="markdown page-changes">
+            {pageChanges(earlier.content, old.content).map((change, i) => {
+              if (change.kind === 'edit') return <EditedBlock key={i} pieces={change.pieces} />;
+              if (change.kind === 'hidden') return <Unchanged key={i} text={change.text} />;
+              return <Markdown key={i} source={change.text} shift={1} />;
+            })}
+          </div>}
+        </> : <LoadedPageLinks name={name} text={old.content}><Markdown source={old.content} shift={1} skipTitle={title} /></LoadedPageLinks>}
+      </PageBoundary>
+    </article>
+  </>;
+}
+
 // OldVersion shows one saved version of a page, read-only. Restore asks first, then saves this version as the
 // person's new save. The base hash is the page's hash as it was when this screen opened, so a page changed since
 // is refused and nothing is written.
 export function OldVersion({ csrf, name, file, version }: { csrf: string; name: string; file: string; version: string }) {
   const [page, setPage] = useState<PageRead>();
   const [old, setOld] = useState<VersionRead>();
+  const [previous, setPrevious] = useState<VersionRead | string>();
   const [failed, setFailed] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -88,6 +158,7 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
   const versionPath = `${pagePath}/history/${encodeURIComponent(version)}`;
   useEffect(() => {
     let active = true;
+    void earlierVersion(`${pagePath}/history`, version).then(result => { if (active) setPrevious(result); });
     Promise.all([notebookCall<PageRead>(pagePath), notebookCall<VersionRead>(versionPath)])
       .then(([loaded, read]) => {
         if (!active) return;
@@ -97,7 +168,7 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
       })
       .catch((caught) => { if (active) setFailed(messageOf(caught)); });
     return () => { active = false; };
-  }, [pagePath, versionPath]);
+  }, [pagePath, versionPath, version]);
 
   async function restore() {
     if (!page) return;
@@ -155,11 +226,7 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
           </div>
         </section>
       )}
-      <article className="page-body old-version-text" aria-label="Old version text">
-        <PageBoundary>
-          <LoadedPageLinks name={name} text={old.content}><Markdown source={old.content} shift={1} skipTitle={page.page.title} /></LoadedPageLinks>
-        </PageBoundary>
-      </article>
+      <VersionText name={name} title={page.page.title} old={old} previous={previous} />
     </section>
   );
 }

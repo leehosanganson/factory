@@ -1749,7 +1749,7 @@
       },
       "NotebookPageVersion": {
         "type": "object",
-        "description": "Dashboard only: GET /ui/api/v1/folder/notebooks/{notebook}/pages/{file}/history returns versions newest first. GET .../history/{version} returns one version and its content. A restore records the person who restored it.",
+        "description": "Dashboard only: GET /ui/api/v1/folder/notebooks/{notebook}/pages/{file}/history returns versions newest first. GET .../history/{version} returns one version and its content. The dashboard compares it with the next entry in the list when available. A restore records the person who restored it.",
         "properties": {
           "id": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
           "time": { "type": "string", "format": "date-time" },
