@@ -307,7 +307,7 @@ func Start(ctx context.Context, options Options) error {
 	if err := writeComposeFile(paths); err != nil {
 		return err
 	}
-	runner := compose{paths: paths, project: options.Project, tag: tag, port: port, out: out, session: session}
+	runner := compose{paths: paths, project: options.Project, registry: options.Registry, tag: tag, port: port, out: out, session: session}
 	if !options.SkipPull && (tag != devTag || !imagesPresent(ctx, imageRefs(options.Registry, tag))) {
 		options.progress.step(stepDownload)
 		fmt.Fprintln(out, "Downloading Factory images. The first start can take several minutes.")
@@ -319,7 +319,7 @@ func Start(ctx context.Context, options Options) error {
 	}
 	options.progress.step(stepStart)
 	fmt.Fprintln(out, "Starting Factory. This can take a minute.")
-	if err := runner.run(ctx, upTimeout, "up", "--detach", "--wait"); err != nil {
+	if err := runner.run(ctx, upTimeout, "up", "--detach", "--wait", "--no-build"); err != nil {
 		return failStep(ctx, session, problemNotReady, fmt.Errorf("Factory did not start; see %s", paths.log))
 	}
 	session.logf("start: stack healthy on port %d", port)
@@ -369,7 +369,7 @@ func Stop(ctx context.Context, options Options) error {
 		}
 	}
 	session.logf("stop: stopping project %s, keeping volumes", options.Project)
-	runner := compose{paths: paths, project: options.Project, tag: tag, port: port, out: out, session: session}
+	runner := compose{paths: paths, project: options.Project, registry: options.Registry, tag: tag, port: port, out: out, session: session}
 	if err := runner.run(ctx, downTimeout, "down"); err != nil {
 		return fmt.Errorf("stop Factory failed; see %s", paths.log)
 	}

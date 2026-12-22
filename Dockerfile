@@ -15,6 +15,7 @@ ARG VERSION=dev
 ARG GO_TAGS=
 WORKDIR /src
 COPY go.mod go.sum ./
+COPY compose.go docker-compose.yaml docker-compose.sandbox.yaml docker-compose.public.yaml ./
 COPY cmd ./cmd
 COPY internal ./internal
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -trimpath -tags "${GO_TAGS}" -ldflags="-s -w -X main.version=${VERSION}" -o /out/factory ./cmd/factory

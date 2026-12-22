@@ -15,7 +15,7 @@ services:
     restart: unless-stopped
 
   worker:
-    image: factory-agent-worker:local
+    image: ${FACTORY_WORKER_IMAGE:-factory-agent-worker:local}
     build:
       context: .
       target: agent-worker
@@ -72,8 +72,8 @@ services:
         read_only: false
         bind:
           create_host_path: false
-      # Claude Code's login. `make up` points this at ~/.claude/.credentials.json
-      # when it exists; read-write so a token refresh reaches the host's copy.
+      # Without a sandbox, `make up` mounts an existing Claude Code login
+      # read-write so refreshes reach the host. The launcher uses the placeholder.
       - type: bind
         source: ${CLAUDE_CREDENTIALS_FILE:-${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/claude/no-credentials.json}
         target: /var/lib/factory/claude/.credentials.json
@@ -83,7 +83,7 @@ services:
     restart: unless-stopped
 
   ui:
-    image: factory-static-web:local
+    image: ${FACTORY_UI_IMAGE:-factory-static-web:local}
     build:
       context: .
       target: web
@@ -104,7 +104,7 @@ services:
     restart: unless-stopped
 
   controller:
-    image: factory-controller:local
+    image: ${FACTORY_CONTROLLER_IMAGE:-factory-controller:local}
     build:
       context: .
       target: controller

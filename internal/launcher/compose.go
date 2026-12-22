@@ -2,19 +2,14 @@ package launcher
 
 import (
 	"context"
-	_ "embed"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 	"time"
-)
 
-// composeFile is the Compose file the launcher runs. It is rewritten on every
-// start, so an upgrade of the launcher takes effect on the next run.
-//
-//go:embed compose.yaml
-var composeFile []byte
+	"github.com/leehosanganson/factory"
+)
 
 const (
 	pullTimeout = 20 * time.Minute
@@ -25,12 +20,13 @@ const (
 // compose runs `docker compose` inside the state directory with the .env file
 // and no shell. Output goes to the terminal and, redacted, to the log.
 type compose struct {
-	paths   statePaths
-	project string
-	tag     string
-	port    int
-	out     io.Writer
-	session *session
+	paths    statePaths
+	project  string
+	registry string
+	tag      string
+	port     int
+	out      io.Writer
+	session  *session
 }
 
 func (c compose) run(parent context.Context, timeout time.Duration, args ...string) error {
@@ -63,14 +59,20 @@ func (c compose) environment() []string {
 	}
 	// Later entries win, so these override anything the shell exported.
 	return append(env,
-		"FACTORY_IMAGE_TAG="+c.tag,
+		"FACTORY_CONTROLLER_IMAGE="+imageRef(c.registry, "controller", c.tag),
+		"FACTORY_WORKER_IMAGE="+imageRef(c.registry, "worker", c.tag),
+		"FACTORY_UI_IMAGE="+imageRef(c.registry, "ui", c.tag),
 		fmt.Sprintf("FACTORY_UI_PORT=%d", c.port),
 	)
 }
 
 // writeComposeFile installs the embedded Compose file in the state directory.
 func writeComposeFile(paths statePaths) error {
-	if err := writeFileAtomic(paths.compose, composeFile, 0o600); err != nil {
+	data, err := composefiles.Files.ReadFile(composeFileName)
+	if err != nil {
+		return fmt.Errorf("read embedded Compose file: %w", err)
+	}
+	if err := writeFileAtomic(paths.compose, data, 0o600); err != nil {
 		return fmt.Errorf("write Compose file: %w", err)
 	}
 	return nil
