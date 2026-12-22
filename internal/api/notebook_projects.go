@@ -525,7 +525,7 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principa
 			writeError(w, http.StatusNotFound, "not_found", projectsfolder.ErrVersionNotFound.Error())
 			return
 		}
-		h.serveHistory(w, r, route, pagePath)
+		h.serveHistory(w, r, route, pagePath, principal)
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -533,7 +533,7 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principa
 		writePageAnswer(w, data, err)
 		return
 	}
-	h.savePage(w, r, route.name, pagePath)
+	h.savePage(w, r, route.name, pagePath, principal)
 }
 
 // serveNotebookResult answers the review of an agent result in a notebook, and its Keep,
@@ -566,6 +566,9 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 			return
 		}
 		keepArgs(job, args)
+		if job.ClaimedAgent != "" {
+			args["credits"] = h.pageCredits(principal, job.ClaimedAgent)
+		}
 		kind := "keep"
 		if skipProblems {
 			kind = notebookKeepSupportedKind
@@ -574,10 +577,14 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 	case "discard":
 		h.notebookCall(w, r, http.StatusOK, "discard", route.name, args)
 	case "restore-before":
+		args["credits"] = h.pageCredits(principal, "")
 		h.notebookCall(w, r, http.StatusOK, "restore_before", route.name, args)
 	case "combine":
 		h.combineResult(w, r, route.name, job, principal)
 	case "choose":
+		if job.ClaimedAgent != "" {
+			args["credits"] = h.pageCredits(principal, job.ClaimedAgent)
+		}
 		h.chooseResult(w, r, route.name, job, args, principal)
 	}
 }
@@ -679,21 +686,17 @@ func (h *Handler) downloadNotebook(w http.ResponseWriter, r *http.Request, name 
 
 // serveHistory answers the history routes of one page: the version list, one old version, and
 // restoring that version.
-func (h *Handler) serveHistory(w http.ResponseWriter, r *http.Request, route notebookRoute, pagePath string) {
+func (h *Handler) serveHistory(w http.ResponseWriter, r *http.Request, route notebookRoute, pagePath, principal string) {
 	if route.restore {
-		h.restoreVersion(w, r, route.name, pagePath, route.version)
+		h.restoreVersion(w, r, route.name, pagePath, route.version, principal)
 		return
 	}
-	kind, args := "history", map[string]string{"path": pagePath}
+	kind, args := "history", map[string]string{"path": pagePath, "include_credits": "yes"}
 	if route.version != "" {
 		kind, args["version"] = "read_version", route.version
 	}
 	data, ok := h.awaitNotebookCall(w, r, kind, route.name, args)
 	if !ok {
-		return
-	}
-	if !isDashboardSubmitter(r) {
-		writeNotebookAnswer(w, data)
 		return
 	}
 	// Keep commit subjects include private request text, even in existing notebooks.
@@ -708,19 +711,19 @@ func (h *Handler) serveHistory(w http.ResponseWriter, r *http.Request, route not
 		return
 	}
 	if route.version != "" {
-		history.Version.Description = "Saved version"
-		writeJSON(w, http.StatusOK, map[string]any{"version": history.Version, "content": history.Content})
+		writeJSON(w, http.StatusOK, map[string]any{"version": h.pageVersion(history.Version, principal, isDashboardSubmitter(r)), "content": history.Content})
 		return
 	}
-	for i := range history.Versions {
-		history.Versions[i].Description = "Saved version"
+	versions := make([]pageVersion, len(history.Versions))
+	for i, v := range history.Versions {
+		versions[i] = h.pageVersion(v, principal, isDashboardSubmitter(r))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"versions": history.Versions, "truncated": history.Truncated})
+	writeJSON(w, http.StatusOK, map[string]any{"versions": versions, "truncated": history.Truncated})
 }
 
 // restoreVersion saves an old version of a page as the person's new save. The base hash is the
 // hash of the page the person was looking at; a page that changed since is refused with 409.
-func (h *Handler) restoreVersion(w http.ResponseWriter, r *http.Request, name, pagePath, version string) {
+func (h *Handler) restoreVersion(w http.ResponseWriter, r *http.Request, name, pagePath, version, principal string) {
 	var input struct {
 		BaseHash string `json:"base_hash"`
 	}
@@ -731,7 +734,7 @@ func (h *Handler) restoreVersion(w http.ResponseWriter, r *http.Request, name, p
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	data, err := h.pages.Restore(r.Context(), name, pagePath, version, input.BaseHash)
+	data, err := h.pages.Restore(r.Context(), name, pagePath, version, input.BaseHash, h.pageCredits(principal, ""))
 	writePageAnswer(w, data, err)
 }
 
@@ -785,7 +788,7 @@ func (h *Handler) createNotebook(w http.ResponseWriter, r *http.Request) {
 	h.notebookCall(w, r, http.StatusCreated, "create", "", map[string]string{"title": title, "template": template})
 }
 
-func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePath string) {
+func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePath, principal string) {
 	var input struct {
 		Content  string `json:"content"`
 		BaseHash string `json:"base_hash"`
@@ -802,10 +805,10 @@ func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePat
 		return
 	}
 	if live := h.live.lookup(name, pagePath); live != nil {
-		h.saveLivePage(w, r, live, input.Content, input.BaseHash)
+		h.saveLivePage(w, r, live, input.Content, input.BaseHash, principal)
 		return
 	}
-	data, err := h.pages.Save(r.Context(), name, pagePath, input.Content, input.BaseHash)
+	data, err := h.pages.Save(r.Context(), name, pagePath, input.Content, input.BaseHash, h.pageCredits(principal, ""))
 	writePageAnswer(w, data, err)
 }
 

@@ -526,7 +526,7 @@ func pageTitle(pagePath, content string) string {
 // exist yet. Otherwise baseHash must match the page's current hash, or the save is refused
 // with ErrPageChanged. Content identical to the page's current content succeeds without a
 // commit, even when baseHash is stale, so a retry after a lost answer is not refused.
-func (f *Folder) SavePage(ctx context.Context, name, pagePath, content, baseHash string, actor Actor, summary string) (Page, error) {
+func (f *Folder) SavePage(ctx context.Context, name, pagePath, content, baseHash string, actor Actor, summary string, credits ...string) (Page, error) {
 	unlock := f.lockProject(name)
 	defer unlock()
 	dir, _, err := f.openNotebookLocked(ctx, name)
@@ -545,7 +545,7 @@ func (f *Folder) SavePage(ctx context.Context, name, pagePath, content, baseHash
 	if !utf8.ValidString(content) || strings.IndexByte(content, 0) >= 0 {
 		return Page{}, ErrPageUnsupported
 	}
-	return savePageLocked(ctx, dir, pagePath, content, baseHash, actor, summary, "", nil)
+	return savePageLocked(ctx, dir, pagePath, content, baseHash, actor, summary, "", contributorTrailers(credits))
 }
 
 // savePageLocked writes and commits a page. The caller holds the notebook's lock and has
@@ -614,11 +614,10 @@ func savePageLocked(ctx context.Context, dir, pagePath, content, baseHash string
 func pageSubject(actor Actor, summary, title string) string {
 	subject := strings.TrimSpace(strings.Join(strings.Fields(summary), " "))
 	if subject == "" {
-		who := "You"
+		subject = "Edited " + title
 		if actor == ActorFactory {
-			who = "Factory"
+			subject = "Factory edited " + title
 		}
-		subject = who + " edited " + title
 	}
 	if utf8.RuneCountInString(subject) > 72 {
 		subject = string([]rune(subject)[:72])
