@@ -18,6 +18,9 @@ const (
 	folderRescanInterval = 30 * time.Second
 )
 
+// errFolderAway is shown to the person who asked, who may not know what a Worker's folder is.
+var errFolderAway = errors.New("Factory cannot reach this project now. Ask an admin to check the Worker.")
+
 // remoteWorkerFolderProject is the claim's pointer to a projects folder project.
 // The Worker resolves it under its own folder; the claim carries no path.
 type remoteWorkerFolderProject struct {
@@ -140,7 +143,7 @@ const (
 func prepareFolderProject(ctx context.Context, root, alias string) (string, error) {
 	folder, err := openProjectsFolder(root)
 	if err != nil {
-		return "", errors.New("the projects folder is not available on this Worker")
+		return "", errFolderAway
 	}
 	return folder.Ready(ctx, alias)
 }
@@ -167,7 +170,7 @@ func scanProjectsFolder(ctx context.Context, root string) ([]folderReport, bool)
 func runFolderAction(ctx context.Context, root string, action folderActionDelivery) (string, error) {
 	folder, err := openProjectsFolder(root)
 	if err != nil {
-		return "", errors.New("the projects folder is not available on this Worker")
+		return "", errFolderAway
 	}
 	switch action.Kind {
 	case "setup":
@@ -203,7 +206,7 @@ func runFolderAction(ctx context.Context, root string, action folderActionDelive
 func publishFolderResult(ctx context.Context, root, alias, worktree, commit, jobID string) error {
 	folder, err := openProjectsFolder(root)
 	if err != nil {
-		return errors.New("the projects folder is not available on this Worker")
+		return errFolderAway
 	}
 	return folder.Publish(ctx, alias, worktree, commit, jobID[:8])
 }

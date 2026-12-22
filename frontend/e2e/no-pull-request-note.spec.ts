@@ -145,7 +145,7 @@ test('operator: a projects-folder change offers Approve, not to GitHub', { tag: 
   const folderResult = { project: 'site', branch: 'factory/folder1', can_approve: true, applied: false, undone: false };
   await openThread(page, [finished('folder', { folder_result: folderResult, download: true })]);
   const job = page.locator('.thread-job').first();
-  await expect(note(job)).toContainText('No pull request was opened, because this project is in your projects folder.');
+  await expect(note(job)).toContainText('No pull request was opened, because this project is kept on your Factory server.');
   await expect(note(job).getByRole('link')).toHaveCount(0);
   // Approve stays above the note.
   const apply = job.getByRole('button', { name: 'Approve' });
@@ -153,7 +153,7 @@ test('operator: a projects-folder change offers Approve, not to GitHub', { tag: 
   const applyBox = await apply.boundingBox();
   const noteBox = await note(job).boundingBox();
   expect(applyBox && noteBox && applyBox.y < noteBox.y).toBe(true);
-  await expect(job.locator('.decision-block .folder-result-line')).toContainText('Your changes are saved');
+  await expect(job.locator('.decision-block .folder-result-line')).toContainText('The changes are');
   await shot(page, 'operator-folder');
 });
 

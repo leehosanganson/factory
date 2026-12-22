@@ -118,8 +118,6 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .assignee-field { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .assignee-field-label { font-weight: 500; color: var(--muted); font-size: .875rem; }
 .assignee-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.assignee-empty { display: grid; place-items: center; flex: none; width: var(--face-size); height: var(--face-size); border: 1px dashed var(--muted); border-radius: 50%; color: var(--muted); }
-.assignee-empty svg { width: 16px; height: 16px; }
 /* No one has no face; its row keeps the place of one, so the names line up. */
 .assignee-no-face { flex: none; width: var(--face-size); }
 .assignee-menu { display: grid; gap: 2px; padding: 4px; }
@@ -159,6 +157,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 @media (width < 941px) {
   .assignee-trigger, .assignee-picker.is-compact .assignee-trigger { min-height: 44px; min-width: 44px; justify-content: center; }
   .assignee-picker.is-compact .assignee-trigger { margin-inline: -9px; }
+  .assignee-picker.is-compact.is-empty .assignee-trigger { margin-inline: -4px; }
 }
 .workbench .drag-grip { width: 16px; height: 12px; flex: none; background: radial-gradient(circle, var(--muted) 1px, transparent 1.5px) 0 0 / 4px 4px; }
 .workbench .ticket-open { display: block; width: 100%; min-height: var(--button-height); padding: 2px 0; color: var(--ink); font-weight: 500; font-size: .875rem; line-height: 1.4; letter-spacing: 0; }

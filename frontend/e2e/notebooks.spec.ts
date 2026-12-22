@@ -20,7 +20,7 @@ const widths = [
   { name: '390', width: 390, height: 844 },
 ];
 const staleText = 'This page changed while you were editing. Your text is kept below. Reload to see the newest version, then Save to replace it with your text.';
-const unavailableText = "Factory's helper (the Worker) isn't connected, so notebooks can't open yet. It normally connects a few seconds after Factory starts; if it doesn't, run make up in the Factory folder to start it with your projects folder mounted, then try again.";
+const unavailableText = 'Factory cannot reach its notebooks now. Ask an admin to check the Worker.';
 const leaveText = 'Your unsaved text stays in this tab until you save or discard it.';
 const discardText = 'The text you typed here is removed.';
 // Every confirm is a layer in the page, never a native browser dialog.

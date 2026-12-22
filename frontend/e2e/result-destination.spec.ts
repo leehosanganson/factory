@@ -17,7 +17,7 @@ const jobID = 'result-path-job';
 const repositories = ['local', 'shop', 'site', 'blog', 'notes'];
 const projectLabel = (name: string) => name === 'local' ? 'Practice project (empty)' : name;
 const pullRequestLine = 'Factory will open a pull request for you to review.';
-const folderLine = 'The result is saved in your projects folder. Choose Approve to copy the change into the project.';
+const folderLine = 'The result waits for your approval before anything in this project changes.';
 const downloadLine = "No pull request: you'll download the changed files from the result.";
 
 async function fixture(): Promise<Runtime> {
@@ -103,7 +103,7 @@ test('Project supports keyboard selection and submits the chosen alias', async (
   await expect(page.getByRole('option', { name: /site/ })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(project).toHaveText('site');
-  await form.getByLabel('Task', { exact: true }).fill('Review contact details');
+  await form.getByLabel('Request', { exact: true }).fill('Review contact details');
   await form.getByRole('button', { name: 'Save as draft' }).click();
   await page.locator('.drafts-tray summary').click();
   await expect(page.locator('.drafts-tray')).toContainText('site');
@@ -116,7 +116,7 @@ test('Saving without a Project opens the project list instead of saving', async 
   const form = draftForm(page);
   const project = form.getByRole('button', { name: 'Project', exact: true });
   await expect(project).toHaveText('Choose a project');
-  await form.getByLabel('Task', { exact: true }).fill('Review contact details');
+  await form.getByLabel('Request', { exact: true }).fill('Review contact details');
   await form.getByRole('button', { name: 'Save as draft' }).click();
   await expect(project).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('listbox', { name: 'Project' })).toBeVisible();

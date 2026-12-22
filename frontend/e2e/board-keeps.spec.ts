@@ -16,7 +16,7 @@ const rows = (): Row[] => [
 ];
 const order = (page: Page) => lane(page, 'todo').locator('.ticket-open').allTextContents();
 const field = (page: Page) => page.getByRole('textbox', { name: 'Title' });
-const failed = (page: Page) => page.getByRole('list', { name: 'Tickets not added' });
+const failed = (page: Page) => page.getByRole('list', { name: 'Requests not added' });
 const list = '**/ui/api/v1/threads?limit=50';
 
 async function open(page: Page, info: TestInfo, routes?: (page: Page) => Promise<unknown>) {

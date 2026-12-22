@@ -40,7 +40,7 @@ export function QuickAdd({ repositories, repository, onRepository, text, onText,
 // until a retry adds them or the person discards them.
 export function FailedTickets({ tickets, onRetry, onDiscard }: { tickets: FailedTicket[]; onRetry: (ticket: QuickTicket) => void; onDiscard: (key: string) => void }) {
   if (!tickets.length) return null;
-  return <ul className="failed-tickets" aria-label="Tickets not added">
+  return <ul className="failed-tickets" aria-label="Requests not added">
     {tickets.map((ticket) => <li key={ticket.key}>
       <p>{ticket.task}</p>
       <p className="draft-error" data-message="error">{ticket.message}</p>

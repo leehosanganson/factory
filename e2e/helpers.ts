@@ -37,7 +37,7 @@ export async function addDraft(page: Page, task: string, project = "local") {
   await dialog.getByRole("button", { name: "Project", exact: true }).click();
   const label = project === "local" ? "Practice project (empty)" : project;
   await page.getByRole("option", { name: label, exact: true }).click();
-  await dialog.getByLabel("Task").fill(task);
+  await dialog.getByLabel("Request", { exact: true }).fill(task);
   await dialog.getByRole("button", { name: "Save as draft" }).click();
   if (await page.locator(".drafts-tray:not([open])").count()) await page.locator(".drafts-tray summary").click();
   const drafts = page.getByRole("region", { name: "Drafts" });

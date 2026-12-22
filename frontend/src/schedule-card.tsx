@@ -129,7 +129,7 @@ export function ScheduleCard({ schedule, repositories, revision, csrf, onInspect
             value={edit.repository}
             onChange={(repository) => setEdit({ ...edit, repository })}
           />
-          <label htmlFor={`edit-task-${schedule.id}`}>Task</label>
+          <label htmlFor={`edit-task-${schedule.id}`}>Request</label>
           <textarea
             id={`edit-task-${schedule.id}`}
             name="task"
