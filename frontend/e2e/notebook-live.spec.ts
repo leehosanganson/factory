@@ -361,6 +361,21 @@ test('after Drop in the middle of a long page, Review one goes on to the change 
   await expect(offer(page)).toHaveAccessibleName(/New 52/);
 });
 
+test('a refused Keep leaves focus on Keep, so it can be tried again', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.suggest(at('Monday'), at('Monday') + 6, 'Tuesday');
+  const editor = await openPlan(page, mock);
+  await page.route('**/suggestions/*/keep', (route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Failed.' } } }), { times: 1 });
+  await suggestionBar(page).getByRole('button', { name: 'Review one' }).click();
+  const keep = offer(page).getByRole('button', { name: 'Keep' });
+  await keep.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.live-suggest-bar [role="alert"], .live-suggest-error, [role="alert"]').first()).toBeVisible();
+  await expect(keep).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expectPageValue(editor, 'Buy tiles on Tuesday.\nPaint the hall.');
+});
+
 test.describe('touch review', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
   test('keep a single change on a phone', async ({ page }) => {

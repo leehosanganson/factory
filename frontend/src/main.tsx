@@ -257,25 +257,32 @@ function App() {
   }, [session.csrf]);
   // Completion IDs are ordered, but the API has no read receipts.
   const seenKey = session.principal_id && 'factory.inbox.lastSeen.' + session.principal_id;
+  useLayoutEffect(() => { setOpened([]); setLastSeen(0); }, [seenKey]);
   useLayoutEffect(() => {
     if (!notifications) return;
     const newest = route === 'inbox' ? Math.max(0, ...notifications.map(item => item.id)) : 0;
     let seen = newest;
+    // The open ticket's latest notice counts as read, however the ticket was opened.
+    const read = notifications.find(item => item.thread_id === requestID)?.id;
+    const add = (ids: number[]) => read && !ids.includes(read) ? [...ids, read] : ids;
+    let saved: number[] = [];
     if (seenKey) {
       try {
         const value = Number(localStorage.getItem(seenKey));
         if (newest) localStorage.removeItem(seenKey + '.opened');
         else {
-          const saved = localStorage.getItem(seenKey + '.opened');
-          if (saved) setOpened(saved.split(',').map(Number));
+          const listed = new Set(notifications.map(item => item.id));
+          saved = (localStorage.getItem(seenKey + '.opened') ?? '').split(',').map(Number).filter(id => listed.has(id));
+          if (read && !saved.includes(read)) localStorage.setItem(seenKey + '.opened', add(saved).join(','));
         }
         const stored = Number.isSafeInteger(value) ? value : 0;
         seen = Math.max(stored, newest);
         if (newest > stored) localStorage.setItem(seenKey, String(newest));
       } catch { /* Keep tracking this tab when browser storage is blocked. */ }
     }
+    setOpened(previous => add([...new Set([...previous, ...saved])]));
     setLastSeen(previous => Math.max(previous, seen));
-  }, [route, notifications, seenKey]);
+  }, [route, requestID, notifications, seenKey]);
   // Newest first. A comment or assignment doesn't settle an earlier question.
   const notices = new Map<string, Notification>();
   const transitions = new Map<string, string>();
@@ -750,12 +757,6 @@ function App() {
   }
 
   function selectThread(id: string, action?: CardAction) {
-    const notice = notices.get(id);
-    if (notice && notice.id > lastSeen && !opened.includes(notice.id)) {
-      const ids = inboxRows.filter(item => item === notice || opened.includes(item.id)).map(item => item.id);
-      setOpened(ids);
-      try { if (seenKey) localStorage.setItem(seenKey + '.opened', ids.join(',')); } catch { /* This tab only. */ }
-    }
     cardAction.current = action ? { id, action } : null;
     const target = '#request/' + encodeURIComponent(id);
     if (window.location.hash === target) {
@@ -1100,7 +1101,7 @@ function App() {
     <ChangeRequestContext.Provider value={cr}>
     <ProjectUser.Provider value={session.principal_id}>
     <FolderProjectsContext.Provider value={folderNames}>
-    <ProjectSourceContext.Provider value={projectSource}>
+    <ProjectSourceContext.Provider value={session.role === 'operator' ? projectSource : null}>
       <div className="workbench">
         <AppShell
           pages={pages}

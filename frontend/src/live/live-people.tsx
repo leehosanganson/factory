@@ -248,8 +248,8 @@ export function SuggestionPopover({ session, people, container, reviewOne }: { r
       <p className="live-suggest-by"><Face name={suggestion.author.name} agent={suggestion.author.kind === 'agent'} className="live-face" captioned/><span>{suggestion.author.name}</span>{suggestion.outdated && <span className="live-suggest-tag">Outdated</span>}</p>
       {suggestion.outdated && <p className="live-suggest-why">{outdatedWords}. It can only be dropped.</p>}
       {people.canEdit && <div className="live-suggest-pop-actions">
-        {!suggestion.outdated && <button type="button" disabled={people.busy} onClick={() => void decide('keep')}>Keep</button>}
-        <button type="button" className="secondary" disabled={people.busy} onClick={() => void decide('drop')}>Drop</button>
+        {!suggestion.outdated && <button type="button" aria-disabled={people.busy} onClick={() => void decide('keep')}>Keep</button>}
+        <button type="button" className="secondary" aria-disabled={people.busy} onClick={() => void decide('drop')}>Drop</button>
       </div>}
     </div>
   );

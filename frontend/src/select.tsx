@@ -60,6 +60,11 @@ export function Select({ listboxLabel: label, searchable, id, ref, onChange, ...
   function move(event: KeyboardEvent) {
     const items = Array.from(list.current!.querySelectorAll<HTMLElement>('[role="option"]'));
     const index = items.indexOf(document.activeElement as HTMLElement);
+    if (event.key === 'ArrowUp' && index === 0 && canSearch) {
+      event.preventDefault();
+      list.current!.querySelector('input')?.focus();
+      return;
+    }
     let next: number;
     if (event.key === 'ArrowDown') next = Math.min(index + 1, items.length - 1);
     else if (event.key === 'ArrowUp') next = Math.max(index - 1, 0);
@@ -83,9 +88,9 @@ export function Select({ listboxLabel: label, searchable, id, ref, onChange, ...
     {canSearch && <input type="search" placeholder="Find a project" aria-label="Find a project" value={query}
       onChange={event => setQuery(event.target.value)} onKeyDown={event => {
         if (event.key === 'ArrowDown') move(event);
-        if (event.key === 'Enter') { event.preventDefault(); pick(0); }
+        if (event.key === 'Enter') { event.preventDefault(); if (query.trim()) pick(0); }
       }}/>}
-    {!choices.length && <p className="muted">No projects found.</p>}
+    {canSearch && <p role="status" className="muted">{choices.length ? '' : 'No projects found.'}</p>}
     <div id={`${id}-list`} role="listbox" aria-label={label} onKeyDown={move}>
     {choices.map((option, index) => <div role="option" key={String(option.value)} className="assignee-option" tabIndex={-1}
       aria-selected={option === selected} onFocus={event => event.currentTarget.scrollIntoView({ block: 'nearest' })} onClick={() => pick(index)}>

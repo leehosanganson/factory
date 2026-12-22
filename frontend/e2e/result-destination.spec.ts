@@ -66,6 +66,16 @@ test('search finds a project by its name and remembers the last choice', async (
   await search.fill('team');
   await expect(page.getByRole('option')).toHaveText(['team-site', 'team_site']);
   await search.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
+  await expect(search).toBeFocused();
+  await search.fill('zebra');
+  await expect(page.getByRole('status').filter({ hasText: 'No projects found.' })).toBeVisible();
+  await search.press('Enter');
+  await search.fill('');
+  await search.press('Enter');
+  await expect(form.locator('select[name="repository"]')).toHaveValue('');
+  await search.fill('team');
+  await search.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(form.locator('select[name="repository"]')).toHaveValue('team_site');
@@ -151,15 +161,17 @@ test('the request form on Tasks and schedules shows the same line', async ({ pag
   await expect(form.locator('.result-destination')).toHaveText(folderLine);
 });
 
-test('a submitter, who cannot read the project settings, sees no line', async ({ page }) => {
+test('a submitter reads that a folder result waits for approval, and sees no line for other projects', async ({ page }) => {
   await mockProjects(page);
   await signIn(page, (await fixture()).submitterToken);
   await page.getByRole('button', { name: 'New request' }).click();
   const form = draftForm(page);
-  for (const project of ['shop', 'site', 'blog']) {
+  for (const project of ['shop', 'blog']) {
     await chooseProject(page, projectLabel(project));
     await expect(destination(form)).toBeHidden();
   }
+  await chooseProject(page, 'site');
+  await expect(destination(form)).toHaveText('The result waits for your approval before anything in this project changes.');
 });
 
 test('screenshots of the form line for a GitHub and a projects-folder project', async ({ page }) => {
