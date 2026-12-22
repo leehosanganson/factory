@@ -2,7 +2,6 @@ package restapi
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -13,8 +12,6 @@ import (
 const (
 	// notebookCombineLimit is how many combine runs one original result may have.
 	notebookCombineLimit = 2
-	// notebookCombinePageSize is the page size used when counting a notebook's combine runs.
-	notebookCombinePageSize = restjobs.MaxJobListLimit
 	// notebookReplayTTL is how long a combine or choose answer is kept for a retry with the same key.
 	// It matches the submitter cursor TTL, so a retry within that window gets the same answer.
 	notebookReplayTTL       = 15 * time.Minute
@@ -57,16 +54,15 @@ func (h *Handler) combineResult(w http.ResponseWriter, r *http.Request, name str
 		h.writeCombineJob(w, replay.job, true)
 		return
 	}
-	original, since, requestText := result.ID, result.CreatedAt, result.Request.Task
+	original, requestText := result.ID, result.Request.Task
 	if combine := result.Request.Combine; combine != nil {
-		root, err := h.manager.Get(combine.Original)
-		if err != nil {
+		if _, err := h.manager.Get(combine.Original); err != nil {
 			h.writeManagerError(w, err)
 			return
 		}
-		original, since, requestText = combine.Original, root.CreatedAt, combine.Request
+		original, requestText = combine.Original, combine.Request
 	}
-	runs, err := h.combineRuns(r.Context(), name, original, since)
+	runs, err := h.manager.CombineRuns(r.Context(), name, original)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -111,69 +107,20 @@ func (h *Handler) writeCombineJob(w http.ResponseWriter, id string, replayed boo
 	}{snapshot, replayed, linksDTO{Self: "/v1/jobs/" + id, History: "/v1/jobs/" + id + "/history"}})
 }
 
-// combineRuns counts the combine jobs of one notebook that were admitted for an original result.
-// Only jobs admitted at or after the original result are read.
-func (h *Handler) combineRuns(ctx context.Context, name, original string, since time.Time) (int, error) {
-	runs := 0
-	var after, snapshot uint64
-	for {
-		page, err := h.manager.ListJobs(ctx, after, snapshot, notebookCombinePageSize)
-		if err != nil {
-			return 0, err
-		}
-		for _, summary := range page.Jobs {
-			if summary.CreatedAt.Before(since) {
-				continue
-			}
-			job, err := h.manager.Get(summary.ID)
-			if errors.Is(err, restjobs.ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return 0, err
-			}
-			if combine := job.Request.Combine; combine != nil && combine.Original == original && job.Request.Repository == name {
-				runs++
-			}
-		}
-		if !page.HasMore {
-			return runs, nil
-		}
-		after, snapshot = page.NextSequence, page.SnapshotSequence
-	}
-}
-
 // pendingCombine returns the newest combine job of one notebook that combines this result and is
-// still queued or running, or "" when there is none. Only jobs admitted at or after the result are
-// read, and only the pending ones are read in full, because a summary does not name the result.
+// still queued or running, or "" when there is none.
 func (h *Handler) pendingCombine(ctx context.Context, name string, result restjobs.Snapshot) (string, error) {
-	pending := ""
-	var after, snapshot uint64
-	for {
-		page, err := h.manager.ListJobs(ctx, after, snapshot, notebookCombinePageSize)
-		if err != nil {
-			return "", err
-		}
-		for _, summary := range page.Jobs {
-			if summary.CreatedAt.Before(result.CreatedAt) || (summary.Status != restjobs.StatusQueued && summary.Status != restjobs.StatusRunning) {
-				continue
-			}
-			job, err := h.manager.Get(summary.ID)
-			if errors.Is(err, restjobs.ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return "", err
-			}
-			if combine := job.Request.Combine; combine != nil && combine.Result == result.ID && job.Request.Repository == name {
-				pending = job.ID
-			}
-		}
-		if !page.HasMore {
-			return pending, nil
-		}
-		after, snapshot = page.NextSequence, page.SnapshotSequence
+	jobs, err := h.manager.UnfinishedJobs(ctx)
+	if err != nil {
+		return "", err
 	}
+	pending := ""
+	for _, job := range jobs {
+		if combine := job.Request.Combine; combine != nil && combine.Result == result.ID && job.Request.Repository == name {
+			pending = job.ID
+		}
+	}
+	return pending, nil
 }
 
 // combineReplay returns the job an earlier request with this key admitted, if one did.

@@ -94,15 +94,8 @@ func (s *PostgresStore) AdmitGitHubIssueWebhook(ctx context.Context, deliveryID,
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM factory_thread_idempotency WHERE principal_id=$1 AND key=$2`, principalID, key).Scan(&collision); err != nil || collision != 0 {
 		return ThreadSnapshot{}, false, ErrIdempotencyConflict
 	}
-	var retained, active int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(*) FILTER (WHERE status IN ('queued','running')) FROM factory_jobs`).Scan(&retained, &active); err != nil {
-		return ThreadSnapshot{}, false, errors.New("check PostgreSQL webhook admission capacity")
-	}
-	if retained >= s.config.MaxRecords {
-		return ThreadSnapshot{}, false, ErrRegistryFull
-	}
-	if active >= s.config.QueueCapacity+s.config.MaxConcurrentJobs {
-		return ThreadSnapshot{}, false, ErrQueueFull
+	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
+		return ThreadSnapshot{}, false, err
 	}
 	threadID, err := newJobID()
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -411,4 +412,30 @@ func TestOnlyTheAdminResetsATeammatesTwoStep(t *testing.T) {
 	if _, status, reply := signInAs(t, h, "dana", teammateNewPassword); status != http.StatusOK || reply["authenticated"] != true {
 		t.Fatalf("the teammate's password needs a code after the reset: %d %v", status, reply)
 	}
+}
+
+// A setup nobody confirms does not leave its secret in memory, even when no request follows.
+func TestUnconfirmedTwoStepSecretIsDroppedWhenItExpires(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &Handler{enrollments: make(map[string]enrollment)}
+		waiting := func(want bool, when string) {
+			t.Helper()
+			synctest.Wait()
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if _, ok := h.enrollments["session"]; ok != want {
+				t.Fatalf("%s: secret kept = %v, want %v", when, ok, want)
+			}
+		}
+		start := func() {
+			h.keepEnrollment("session", enrollment{secret: []byte("secret"), expires: time.Now().Add(enrollmentTTL)})
+		}
+		start()
+		time.Sleep(enrollmentTTL / 2)
+		start()
+		time.Sleep(enrollmentTTL / 2)
+		waiting(true, "the first setup's expiry after starting again")
+		time.Sleep(enrollmentTTL / 2)
+		waiting(false, "after expiry")
+	})
 }

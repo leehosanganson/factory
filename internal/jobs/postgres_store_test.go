@@ -1462,60 +1462,6 @@ func TestPostgresScheduleRunsAssociateOnlyRetainedAdmittedJobs(t *testing.T) {
 	}
 }
 
-func TestPostgresScheduleRegistryFullRetainsPendingOccurrence(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL schedule capacity tests")
-	}
-	admin, err := sqlOpenPGX(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db := scopedPostgresDB(t, admin, dsn)
-	config := testConfig()
-	config.QueueCapacity, config.MaxConcurrentJobs, config.MaxRecords = 4, 1, 4
-	store, err := NewPostgresStore(db, config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.CloseStore()
-	for i := range 4 {
-		job, _, err := store.AdmitAs("fill-"+string(rune('a'+i)), "alice", Request{Repository: "widget", Task: "fills retained registry"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		claim, err := store.ClaimNextAttempt()
-		if err != nil || claim.Job.ID != job.ID {
-			t.Fatalf("claim=%+v err=%v", claim, err)
-		}
-		if err := store.FinishAttempt(claim.Attempt, StatusSucceeded); err != nil {
-			t.Fatal(err)
-		}
-	}
-	schedule, _, err := store.CreateSchedule("alice", "registry-full", ScheduleInput{Cron: "* * * * *", Repository: "widget", Task: "scheduled Job"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	occurrence := schedule.NextOccurrence()
-	if _, err := db.Exec(`UPDATE factory_schedules SET next_occurrence_at=$1 WHERE id=$2`, occurrence, schedule.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.DispatchDueScheduleOccurrences(context.Background(), occurrence, 1); err != nil {
-		t.Fatal(err)
-	}
-	got, err := store.GetSchedule(schedule.ID)
-	if err != nil || got.PendingOccurrence() == nil || !got.PendingOccurrence().Equal(occurrence) {
-		t.Fatalf("pending occurrence=(%+v,%v); want %s", got.PendingOccurrence(), err, occurrence)
-	}
-	page, err := store.ListJobs(context.Background(), 0, 0, 8)
-	if err != nil || len(page.Jobs) != 4 {
-		t.Fatalf("retained Jobs=(%d,%v); want four capacity-filling records", len(page.Jobs), err)
-	}
-}
-
 func TestPostgresListRecentSchedulesIsBoundedAndStableOrdered(t *testing.T) {
 	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
 	if dsn == "" {

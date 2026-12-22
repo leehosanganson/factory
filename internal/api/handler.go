@@ -964,7 +964,12 @@ func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request, callerID stri
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	page, err := h.manager.ListJobs(ctx, query.after, query.snapshot, query.limit)
+	var page restjobs.JobPage
+	if query.newest {
+		page, err = h.manager.RecentJobs(ctx, query.limit)
+	} else {
+		page, err = h.manager.ListJobs(ctx, query.after, query.snapshot, query.limit)
+	}
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -980,6 +985,7 @@ type jobListQuery struct {
 	after    uint64
 	snapshot uint64
 	limit    int
+	newest   bool
 }
 
 func (h *Handler) listJobsForPrincipal(w http.ResponseWriter, r *http.Request, principalID string) {
@@ -1101,7 +1107,7 @@ func parseJobListQuery(r *http.Request) (jobListQuery, error) {
 		return jobListQuery{}, restjobs.ErrInvalidInput
 	}
 	for key, entries := range values {
-		if (key != "limit" && key != "after" && key != "snapshot") || len(entries) != 1 {
+		if (key != "limit" && key != "after" && key != "snapshot" && key != "newest") || len(entries) != 1 {
 			return jobListQuery{}, restjobs.ErrInvalidInput
 		}
 	}
@@ -1123,6 +1129,12 @@ func parseJobListQuery(r *http.Request) (jobListQuery, error) {
 	}
 	_, hasAfter := values["after"]
 	_, hasSnapshot := values["snapshot"]
+	if value, exists := values["newest"]; exists {
+		if value[0] != "true" || hasAfter || hasSnapshot {
+			return jobListQuery{}, restjobs.ErrInvalidInput
+		}
+		query.newest = true
+	}
 	if hasAfter != hasSnapshot || (hasAfter && query.after > query.snapshot) {
 		return jobListQuery{}, restjobs.ErrInvalidInput
 	}
@@ -1171,6 +1183,15 @@ func (h *Handler) AuthenticateDashboardOperator(token string) bool {
 func (h *Handler) ResolveDashboardSubmitter(token string) (restserver.Principal, bool) {
 	principal, ok := h.key.Resolve(token)
 	return principal, ok && principal.ID != "" && principal.Role == "submitter"
+}
+
+// DashboardTokenFingerprint identifies the token principal signs in to the dashboard with. It is
+// false once that token can no longer sign the principal in.
+func (h *Handler) DashboardTokenFingerprint(principal restserver.Principal) (string, bool) {
+	if principal.Role != "submitter" && (principal.Role != "operator" || h.config.DashboardOperatorID == "" || principal.ID != h.config.DashboardOperatorID) {
+		return "", false
+	}
+	return h.key.Fingerprint(principal)
 }
 
 func (h *Handler) authenticate(r *http.Request) (restserver.Principal, bool) {

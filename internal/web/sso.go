@@ -313,7 +313,7 @@ func (h *Handler) finishSignIn(w http.ResponseWriter, r *http.Request, flow *sig
 		finishFlow(w, r, flow, "code")
 		return
 	}
-	if _, err := h.startSession(w, account.Principal, account.Username, account.Credential(), func() bool { return h.accounts.Current(account) }); err != nil {
+	if _, err := h.startSession(w, r, accountSignIn(account), func() bool { return h.accounts.Current(account) }); err != nil {
 		finishFlow(w, r, flow, "failed")
 		return
 	}
@@ -327,14 +327,12 @@ func (h *Handler) finishSignIn(w http.ResponseWriter, r *http.Request, flow *sig
 // flow, if that session is still signed in and the account unchanged since its
 // password was checked.
 func (h *Handler) finishLink(w http.ResponseWriter, r *http.Request, flow *signInFlow, identity restserver.Identity) {
-	h.mu.Lock()
-	current, ok := h.sessions[flow.sessionID]
-	h.mu.Unlock()
-	if !ok || current.username != flow.username || !h.now().Before(current.expires) {
+	current, err := h.sessionFor(r.Context(), flow.sessionID)
+	if err != nil || current.username != flow.username {
 		finishFlow(w, r, flow, "failed")
 		return
 	}
-	err := h.accounts.LinkIdentity(flow.username, flow.credential, identity)
+	err = h.accounts.LinkIdentity(flow.username, flow.credential, identity)
 	switch {
 	case err == nil:
 		h.logf("%s sign-in linked: account %s", flow.provider.Name, h.accountDigest(flow.username))
@@ -374,7 +372,7 @@ func (h *Handler) finishInvite(w http.ResponseWriter, r *http.Request, flow *sig
 	h.forgetProviderStarts(client)
 	// The invite is used up now, so the browser goes to the dashboard rather
 	// than back to the invite page.
-	if _, err := h.startSession(w, account.Principal, account.Username, account.Credential(), nil); err != nil {
+	if _, err := h.startSession(w, r, accountSignIn(account), nil); err != nil {
 		finishFlow(w, r, nil, "failed")
 		return
 	}

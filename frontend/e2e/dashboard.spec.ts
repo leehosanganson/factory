@@ -895,7 +895,7 @@ for (const role of ['submitter', 'operator'] as const) {
     const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
     if (role === 'operator') {
       // Unrelated list updates above Threads can change the page height during this assertion.
-      await page.route('**/ui/api/v1/jobs?limit=100', (route) => route.fulfill({ json: { jobs: [] } }));
+      await page.route('**/ui/api/v1/jobs?newest=true&limit=50', (route) => route.fulfill({ json: { jobs: [] } }));
       await page.route('**/ui/api/v1/schedules', (route) => route.fulfill({ json: { schedules: [] } }));
     }
     await reopen(page);

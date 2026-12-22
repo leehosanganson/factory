@@ -102,7 +102,7 @@ type Account struct {
 	secondStep bool
 }
 
-// Credential fingerprints the password and enabled state the sign-in used. A
+// Credential fingerprints the account state the sign-in used, role included. A
 // session keeps it and ends once AccountStore.CredentialCurrent no longer matches.
 func (a Account) Credential() string { return a.credential }
 
@@ -215,7 +215,7 @@ func (s *AccountStore) Current(account Account) bool {
 }
 
 // CredentialCurrent reports whether username is still an enabled account whose
-// password and enabled state match credential. Sessions check it on every request,
+// identity, password and state match credential. Sessions check it on every request,
 // so a reset or removal ends them even when the handler's session sweep did not run.
 func (s *AccountStore) CredentialCurrent(username, credential string) bool {
 	s.mu.Lock()
@@ -500,11 +500,14 @@ func writeSynced(file *os.File, data []byte) error {
 	return err
 }
 
-// credential fingerprints the password, enabled state and two-step secret of
-// a stored account, so turning two-step sign-in on or off ends other sessions.
+// credential fingerprints the principal, role, password, enabled state and
+// two-step secret of a stored account. Sessions keep the principal and role they
+// began with, so a change to either must end them. Turning two-step sign-in on or
+// off ends other sessions.
 // Using a code or a recovery code does not change it.
 func (a storedAccount) credential() string {
-	state := append(slices.Clone(a.Salt), a.Hash...)
+	state := []byte(a.PrincipalID + "\x00" + a.Role + "\x00")
+	state = append(append(state, a.Salt...), a.Hash...)
 	if a.Enabled {
 		state = append(state, 1)
 	} else {

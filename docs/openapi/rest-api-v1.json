@@ -450,7 +450,7 @@
       "post": {
         "operationId": "createSchedule",
         "summary": "Create a recurring schedule",
-        "description": "Creates an active persistent schedule for a named submitter or named operator, using the authenticated principal ID as schedule owner, immutable creator, and create-audit actor. Scheduled Jobs are later attributed to that owner. The legacy shared operator credential cannot create schedules. Idempotency-Key is required and scoped to the caller's principal; matching retries return the original schedule and changed requests conflict. The body accepts only cron, repository, and task. Cron uses exactly five fields (minute hour day-of-month month day-of-week), UTC only, DOM/DOW OR when both are restricted, and one-minute minimum granularity. Occurrences start at the next matching UTC minute strictly after creation. A bounded server dispatcher admits due occurrences as standalone Jobs. The oldest due occurrence remains pending if queue or retained-record capacity is full, while later missed occurrences are summarized as skipped. Dispatch requires SQLite or PostgreSQL; memory mode returns 503 durable_store_required.",
+        "description": "Creates an active persistent schedule for a named submitter or named operator, using the authenticated principal ID as schedule owner, immutable creator, and create-audit actor. Scheduled Jobs are later attributed to that owner. The legacy shared operator credential cannot create schedules. Idempotency-Key is required and scoped to the caller's principal; matching retries return the original schedule and changed requests conflict. The body accepts only cron, repository, and task. Cron uses exactly five fields (minute hour day-of-month month day-of-week), UTC only, DOM/DOW OR when both are restricted, and one-minute minimum granularity. Occurrences start at the next matching UTC minute strictly after creation. A bounded server dispatcher admits due occurrences as standalone Jobs. The oldest due occurrence remains pending if queue capacity is full, while later missed occurrences are summarized as skipped. Dispatch requires SQLite or PostgreSQL; memory mode returns 503 durable_store_required.",
         "security": [
           {
             "bearerAuth": []
@@ -792,13 +792,14 @@
       "get": {
         "operationId": "listJobs",
         "summary": "List retained job summaries",
-        "description": "Read-only bearer-authenticated listing with role-dependent response and pagination. The legacy shared API key and named operator credentials receive the operator JobPage: jobs ordered by immutable admission sequence, oldest first, with snapshot_sequence and next_sequence; continue with the returned next_sequence as after and the same snapshot_sequence. Named submitter credentials receive only their own jobs in SubmitterJobPage and use the opaque next_cursor as cursor. Submitter cursors are held in process memory, bound to that principal, expire after 15 minutes, and become invalid on restart. Both page types are bounded to 1–100 items (default 50) and expose only id, status, created_at, and updated_at. The response omits request/task text, provider details, events, logs, paths, and admission sequence metadata for submitters. Status and updated_at are current per-page values; the snapshot boundary freezes membership, not lifecycle state.",
+        "description": "Read-only bearer-authenticated listing with role-dependent response and pagination. The legacy shared API key and named operator credentials receive the operator JobPage: jobs ordered by immutable admission sequence, oldest first, with snapshot_sequence and next_sequence; continue with the returned next_sequence as after and the same snapshot_sequence. Operators may instead send newest=true for the newest jobs, still oldest first within the page; has_more then says whether older jobs exist, and there is no next_sequence. Named submitter credentials receive only their own jobs in SubmitterJobPage and use the opaque next_cursor as cursor. Submitter cursors are held in process memory, bound to that principal, expire after 15 minutes, and become invalid on restart. Both page types are bounded to 1–100 items (default 50) and expose only id, status, created_at, and updated_at. The response omits request/task text, provider details, events, logs, paths, and admission sequence metadata for submitters. Status and updated_at are current per-page values; the snapshot boundary freezes membership, not lifecycle state.",
         "x-role-dependent-response": true,
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
           { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 } },
           { "name": "after", "in": "query", "required": false, "description": "Operator listing only: next_sequence returned by the preceding page; required with snapshot.", "schema": { "type": "integer", "format": "int64", "minimum": 1 } },
           { "name": "snapshot", "in": "query", "required": false, "description": "Operator listing only: snapshot_sequence returned by the first page; required with after and forbidden with cursor.", "schema": { "type": "integer", "format": "int64", "minimum": 1 }, "x-mutuallyExclusiveWith": [ "cursor" ] },
+          { "name": "newest", "in": "query", "required": false, "description": "Operator listing only: return the newest jobs instead of the oldest. Forbidden with after, snapshot and cursor.", "schema": { "type": "boolean", "enum": [ true ] } },
           { "name": "cursor", "in": "query", "required": false, "description": "Named submitter listing only: opaque next_cursor from the previous page; mutually exclusive with after and snapshot.", "schema": { "type": "string", "minLength": 1 }, "x-mutuallyExclusiveWith": [ "after", "snapshot" ] }
         ],
         "responses": {
@@ -2736,7 +2737,7 @@
           "pending_occurrence_at": {
             "type": "string",
             "format": "date-time",
-            "description": "Oldest occurrence retained for retry when queue or record capacity blocked admission. Omitted when no occurrence is pending."
+            "description": "Oldest occurrence retained for retry when queue capacity blocked admission. Omitted when no occurrence is pending."
           },
           "skipped_occurrences": {
             "$ref": "#/components/schemas/SkippedScheduleOccurrences"
@@ -3173,7 +3174,7 @@
         "required": [ "retained_records", "record_limit", "queue_capacity", "queued", "running", "succeeded", "failed", "canceled", "queue_saturated", "recovery_needed" ],
         "properties": {
           "retained_records": { "type": "integer", "format": "int64", "minimum": 0 },
-          "record_limit": { "type": "integer", "format": "int64", "minimum": 0 },
+          "record_limit": { "type": "integer", "format": "int64", "minimum": 0, "description": "Retained-record limit of the memory store. 0 means no limit, which SQLite and PostgreSQL always report." },
           "queue_capacity": { "type": "integer", "format": "int64", "minimum": 0 },
           "queued": { "type": "integer", "format": "int64", "minimum": 0 },
           "running": { "type": "integer", "format": "int64", "minimum": 0 },

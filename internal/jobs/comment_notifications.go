@@ -84,7 +84,7 @@ func notifyCommentTx(ctx context.Context, tx *sql.Tx, thread Thread, entry Threa
 			return err
 		}
 	}
-	return boundNotificationsTx(ctx, tx)
+	return nil
 }
 
 // notifyReplyTx runs after a Job's terminal update and ignores other Jobs.
@@ -105,10 +105,7 @@ func notifyReplyTx(ctx context.Context, tx *sql.Tx, jobID string, postgres bool)
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=completed_at WHERE id=$1`, threadID); err != nil {
 		return err
 	}
-	if err := groupCommentNoticeTx(ctx, tx, owner, threadID, at, postgres); err != nil {
-		return err
-	}
-	return boundNotificationsTx(ctx, tx)
+	return groupCommentNoticeTx(ctx, tx, owner, threadID, at, postgres)
 }
 
 func groupCommentNoticeTx(ctx context.Context, tx *sql.Tx, owner, threadID string, at time.Time, postgres bool) error {
@@ -132,10 +129,5 @@ func groupCommentNoticeTx(ctx context.Context, tx *sql.Tx, owner, threadID strin
 		created = at
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO factory_thread_notifications(thread_id,owner,status,count,first_id,created_at) VALUES($1,$2,'comment',$3,$4,$5)`, threadID, owner, n.Count, n.FirstID, created)
-	return err
-}
-
-func boundNotificationsTx(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `DELETE FROM factory_thread_notifications WHERE id NOT IN (SELECT id FROM factory_thread_notifications ORDER BY id DESC LIMIT $1)`, maxRecordsLimit)
 	return err
 }

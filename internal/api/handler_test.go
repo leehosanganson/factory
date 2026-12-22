@@ -2862,7 +2862,15 @@ func TestListJobsIsAuthenticatedBoundedAndReadOnly(t *testing.T) {
 			t.Errorf("invalid limit %q status=%d body=%s", invalid, got.Code, got.Body.String())
 		}
 	}
-	for _, query := range []string{"after=1", "limit=1&after=2&snapshot=1", "limit=1&unknown=x", "limit=1&limit=2"} {
+	response = request(handler, http.MethodGet, "/v1/jobs?newest=true&limit=2", "", true)
+	page = restjobs.JobPage{}
+	if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil || response.Code != http.StatusOK {
+		t.Fatalf("newest list status=%d body=%s err=%v", response.Code, response.Body.String(), err)
+	}
+	if len(page.Jobs) != 2 || page.Jobs[0].ID != second.ID || page.Jobs[1].ID != third.ID || !page.HasMore || page.NextSequence != 0 {
+		t.Fatalf("newest page=%+v, want the two newest jobs and no cursor", page)
+	}
+	for _, query := range []string{"newest=false", "newest=true&after=1&snapshot=3", "newest=true&newest=true", "after=1", "limit=1&after=2&snapshot=1", "limit=1&unknown=x", "limit=1&limit=2"} {
 		if got := request(handler, http.MethodGet, "/v1/jobs?"+query, "", true); got.Code != http.StatusBadRequest {
 			t.Errorf("invalid query %q status=%d body=%s", query, got.Code, got.Body.String())
 		}

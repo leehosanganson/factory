@@ -273,7 +273,7 @@ func dispatchSQLiteSchedule(ctx context.Context, tx *sql.Tx, config Config, sche
 		return err
 	}
 	_, admitErr := admitSQLiteScheduleJob(ctx, tx, config, schedule, occurrence, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence))
-	if admitErr != nil && !errors.Is(admitErr, ErrQueueFull) && !errors.Is(admitErr, ErrRegistryFull) {
+	if admitErr != nil && !errors.Is(admitErr, ErrQueueFull) {
 		return admitErr
 	}
 	pending := ""
@@ -373,7 +373,7 @@ func dispatchPostgresSchedule(ctx context.Context, tx *sql.Tx, config Config, sc
 		return err
 	}
 	_, admitErr := admitPostgresScheduleJob(ctx, tx, config, schedule, occurrence, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence))
-	if admitErr != nil && !errors.Is(admitErr, ErrQueueFull) && !errors.Is(admitErr, ErrRegistryFull) {
+	if admitErr != nil && !errors.Is(admitErr, ErrQueueFull) {
 		return admitErr
 	}
 	var pending any
@@ -450,15 +450,8 @@ func admitSQLiteScheduleJob(ctx context.Context, tx *sql.Tx, config Config, sche
 	if err != nil {
 		return "", ErrInvalidInput
 	}
-	var retained, active int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(*) FILTER (WHERE status IN ('queued','running')) FROM factory_jobs`).Scan(&retained, &active); err != nil {
-		return "", errors.New("check SQLite schedule Job capacity")
-	}
-	if retained >= config.MaxRecords {
-		return "", ErrRegistryFull
-	}
-	if active >= config.QueueCapacity+config.MaxConcurrentJobs {
-		return "", ErrQueueFull
+	if err := checkQueueCapacityTx(ctx, tx, config); err != nil {
+		return "", err
 	}
 	var sequence int64
 	if err := tx.QueryRowContext(ctx, sqliteNextSequenceSQL).Scan(&sequence); err != nil {
@@ -493,15 +486,8 @@ func admitPostgresScheduleJob(ctx context.Context, tx *sql.Tx, config Config, sc
 	if err != nil {
 		return "", ErrInvalidInput
 	}
-	var retained, active int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(*) FILTER (WHERE status IN ('queued','running')) FROM factory_jobs`).Scan(&retained, &active); err != nil {
-		return "", errors.New("check PostgreSQL schedule Job capacity")
-	}
-	if retained >= config.MaxRecords {
-		return "", ErrRegistryFull
-	}
-	if active >= config.QueueCapacity+config.MaxConcurrentJobs {
-		return "", ErrQueueFull
+	if err := checkQueueCapacityTx(ctx, tx, config); err != nil {
+		return "", err
 	}
 	var sequence int64
 	if err := tx.QueryRowContext(ctx, `SELECT nextval('factory_rest_job_sequence')`).Scan(&sequence); err != nil {

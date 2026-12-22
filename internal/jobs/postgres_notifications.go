@@ -68,9 +68,6 @@ func insertPostgresThreadNotification(ctx context.Context, tx *sql.Tx, threadID 
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_notifications(thread_id,done_cycle,owner,status) VALUES($1,$2,$3,$4)`, threadID, cycle, owner, string(status)); err != nil {
 		return errors.New("persist PostgreSQL Thread notification")
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_thread_notifications WHERE id NOT IN (SELECT id FROM factory_thread_notifications ORDER BY id DESC LIMIT $1)`, maxRecordsLimit); err != nil {
-		return errors.New("bound PostgreSQL Thread notification retention")
-	}
 	return nil
 }
 

@@ -484,43 +484,6 @@ func TestSQLiteScheduleDispatchFirstAllowsMutationWithCurrentUserRevision(t *tes
 	}
 }
 
-func TestSQLiteScheduleRegistryFullRetainsPendingOccurrence(t *testing.T) {
-	store, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "schedule-registry-full.db"), Config{QueueCapacity: 4, MaxConcurrentJobs: 1, MaxRecords: 4, MaxEventsPerJob: 8, MaxTaskBytes: 128})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.CloseStore()
-	for i := range 4 {
-		job, _, err := store.Admit("fill-"+string(rune('a'+i)), Request{Repository: "widget", Task: "fills retained registry"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		claim, err := store.ClaimNextAttempt()
-		if err != nil || claim.Job.ID != job.ID {
-			t.Fatalf("claim=%+v err=%v", claim, err)
-		}
-		if err := store.FinishAttempt(claim.Attempt, StatusSucceeded); err != nil {
-			t.Fatal(err)
-		}
-	}
-	schedule, _, err := store.CreateSchedule("alice", "registry-full", ScheduleInput{Cron: "* * * * *", Repository: "widget", Task: "scheduled task"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	occurrence := schedule.NextOccurrence()
-	if err := store.DispatchScheduleOccurrences(context.Background(), occurrence, 1); err != nil {
-		t.Fatal(err)
-	}
-	got, err := store.GetSchedule(schedule.ID)
-	if err != nil || got.PendingOccurrence() == nil || !got.PendingOccurrence().Equal(occurrence) {
-		t.Fatalf("pending occurrence=(%+v,%v), want retained occurrence %s", got.PendingOccurrence(), err, occurrence)
-	}
-	page, err := store.ListJobs(context.Background(), 0, 0, 10)
-	if err != nil || len(page.Jobs) != 4 {
-		t.Fatalf("jobs=(%+v,%v), want only four retained capacity-filling Jobs", page.Jobs, err)
-	}
-}
-
 func TestSQLiteScheduleMutationFirstExcludesOldOccurrence(t *testing.T) {
 	store, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "schedule-revision-race.db"), Config{QueueCapacity: 2, MaxConcurrentJobs: 1, MaxRecords: 8, MaxEventsPerJob: 8, MaxTaskBytes: 128})
 	if err != nil {

@@ -261,7 +261,7 @@ func TestSQLiteThreadNotificationsAtomicDoneCyclesAndRestart(t *testing.T) {
 	}
 }
 
-func TestSQLiteThreadNotificationPaginationAndRetentionAreBounded(t *testing.T) {
+func TestSQLiteThreadNotificationsArePagedAndNeverDropped(t *testing.T) {
 	path := filepath.Join(privateSQLiteDir(t), "notifications-bounded.db")
 	store, err := OpenSQLiteStore(path, Config{QueueCapacity: 1000, MaxConcurrentJobs: 2, MaxRecords: 1000})
 	if err != nil {
@@ -272,7 +272,8 @@ func TestSQLiteThreadNotificationPaginationAndRetentionAreBounded(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < maxRecordsLimit; i++ {
+	const finished = maxRecordsLimit + 2
+	for i := range finished {
 		if i > 0 {
 			_, job, _, err := store.AdmitThreadJobAs(thread.Thread.ID, fmt.Sprintf("member-%d", i), "alice", Request{Repository: "widget", Task: "follow-up"})
 			if err != nil {
@@ -296,8 +297,8 @@ func TestSQLiteThreadNotificationPaginationAndRetentionAreBounded(t *testing.T) 
 		t.Fatalf("older page=(%+v,%v)", older, err)
 	}
 	var retained int
-	if err := store.db.QueryRow(`SELECT COUNT(*) FROM factory_thread_notifications`).Scan(&retained); err != nil || retained != maxRecordsLimit {
-		t.Fatalf("retained notifications=%d err=%v want cap %d", retained, err, maxRecordsLimit)
+	if err := store.db.QueryRow(`SELECT COUNT(*) FROM factory_thread_notifications`).Scan(&retained); err != nil || retained != finished {
+		t.Fatalf("retained notifications=%d err=%v want all %d", retained, err, finished)
 	}
 }
 

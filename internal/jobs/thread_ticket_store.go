@@ -42,13 +42,6 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	if !errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, false, errors.New("read SQLite Thread idempotency record")
 	}
-	var retained int
-	if err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM factory_jobs)+(SELECT COUNT(*) FROM factory_threads WHERE initial_job_id IS NULL)`).Scan(&retained); err != nil {
-		return ThreadSnapshot{}, false, errors.New("check SQLite retained-record capacity")
-	}
-	if retained >= s.config.MaxRecords {
-		return ThreadSnapshot{}, false, ErrRegistryFull
-	}
 	threadID, err = newJobID()
 	if err != nil {
 		return ThreadSnapshot{}, false, errors.New("create SQLite Thread identifier")
@@ -168,16 +161,8 @@ func (s *SQLiteStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, s
 }
 
 func (s *SQLiteStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, submitter string, request Request) (string, error) {
-	var retained, active int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(status IN ('queued','running')),0) FROM factory_jobs`).Scan(&retained, &active); err != nil {
-		return "", errors.New("check SQLite job capacity")
-	}
-	// The ticket's own record becomes this Job, so only retained Jobs count here.
-	if retained >= s.config.MaxRecords {
-		return "", ErrRegistryFull
-	}
-	if active >= s.config.QueueCapacity+s.config.MaxConcurrentJobs {
-		return "", ErrQueueFull
+	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
+		return "", err
 	}
 	jobID, err := newJobID()
 	if err != nil {
@@ -282,13 +267,6 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, false, errors.New("read PostgreSQL Thread idempotency record")
-	}
-	var retained int
-	if err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM factory_jobs)+(SELECT COUNT(*) FROM factory_threads WHERE initial_job_id IS NULL)`).Scan(&retained); err != nil {
-		return ThreadSnapshot{}, false, errors.New("check PostgreSQL retained-record capacity")
-	}
-	if retained >= s.config.MaxRecords {
-		return ThreadSnapshot{}, false, ErrRegistryFull
 	}
 	threadID, err = newJobID()
 	if err != nil {
@@ -420,15 +398,8 @@ func (s *PostgresStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID,
 }
 
 func (s *PostgresStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, submitter string, request Request) (string, error) {
-	var retained, active int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(*) FILTER (WHERE status IN ('queued','running')) FROM factory_jobs`).Scan(&retained, &active); err != nil {
-		return "", errors.New("check PostgreSQL job capacity")
-	}
-	if retained >= s.config.MaxRecords {
-		return "", ErrRegistryFull
-	}
-	if active >= s.config.QueueCapacity+s.config.MaxConcurrentJobs {
-		return "", ErrQueueFull
+	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
+		return "", err
 	}
 	jobID, err := newJobID()
 	if err != nil {

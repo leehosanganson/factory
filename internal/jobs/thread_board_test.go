@@ -13,11 +13,21 @@ import (
 	"testing"
 )
 
+// latestVersion is the schema version a store has once every embedded migration ran.
+func latestVersion(t *testing.T, names func() ([]string, error)) int {
+	t.Helper()
+	files, err := names()
+	if err != nil || len(files) == 0 {
+		t.Fatalf("embedded migrations=(%d,%v)", len(files), err)
+	}
+	return len(files)
+}
+
 // rewindBoardMigration removes everything the board migration and the later ones added, so a test can write
 // rows as an older version did and migrate them again.
 func rewindBoardMigration(t *testing.T, db *sql.DB, postgres bool) {
 	t.Helper()
-	statements := []string{`DROP TABLE factory_live_page_comments`}
+	statements := []string{`DROP TABLE factory_dashboard_sessions`, `DROP INDEX factory_threads_list_sequence_idx`, `DROP TABLE factory_live_page_comments`}
 	collect := func(query, format string) {
 		rows, err := db.Query(query)
 		if err != nil {

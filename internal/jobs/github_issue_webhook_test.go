@@ -162,11 +162,13 @@ func TestPostgresGitHubWebhookAdmissionIsAtomicAndDeliveryIdempotent(t *testing.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = bounded.CloseStore() })
-	if _, _, err := bounded.Admit("fill-capacity", Request{Repository: "widget", Task: "fills capacity"}); err != nil {
-		t.Fatal(err)
+	for _, key := range []string{"fill-queue", "fill-worker"} {
+		if _, _, err := bounded.Admit(key, Request{Repository: "widget", Task: "fills capacity"}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	other := sha256.Sum256([]byte("must roll back"))
-	if _, _, err := bounded.AdmitGitHubIssueWebhook(context.Background(), "pg-rollback", fmt.Sprintf("%x", other), "issue-owner", Request{Repository: "widget", Task: "over capacity"}, webhookOwner); !errors.Is(err, ErrRegistryFull) {
+	if _, _, err := bounded.AdmitGitHubIssueWebhook(context.Background(), "pg-rollback", fmt.Sprintf("%x", other), "issue-owner", Request{Repository: "widget", Task: "over capacity"}, webhookOwner); !errors.Is(err, ErrQueueFull) {
 		t.Fatalf("PostgreSQL rollback admission error=%v", err)
 	}
 	var rollbackDeliveries, rollbackThreads, rollbackJobs int
@@ -179,7 +181,7 @@ func TestPostgresGitHubWebhookAdmissionIsAtomicAndDeliveryIdempotent(t *testing.
 			t.Fatal(err)
 		}
 	}
-	if rollbackDeliveries != 0 || rollbackThreads != 0 || rollbackJobs != 1 {
+	if rollbackDeliveries != 0 || rollbackThreads != 0 || rollbackJobs != 2 {
 		t.Fatalf("PostgreSQL failed admission left partial state: deliveries=%d threads=%d jobs=%d", rollbackDeliveries, rollbackThreads, rollbackJobs)
 	}
 }
