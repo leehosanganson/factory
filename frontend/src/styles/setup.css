@@ -1,0 +1,86 @@
+/* Phone forms and links: a phone browser zooms the page in when a field with text under 16px gets focus, so fields use 16px there. Links that stand on their own line, the page links and the brand are at least 44px to tap. */
+@media (width < 941px) {
+  .workbench :is(input, textarea, select), input.two-step-code.is-recovery, input, textarea, select { font-size: 16px; }
+}
+@media (max-width: 760px) {
+  .goal-link, .delivery-line a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
+/* A wide table on a phone keeps each column wide enough for a few words and scrolls sideways inside its box, instead of squeezing every column to one word a line. */
+@media (max-width: 760px) {
+  .markdown th, .markdown td { min-width: 14ch; }
+}
+
+/* Setup checklist: at the top of Settings for the operator. Each step says Done or Not done in words, and the mark repeats it. Folded, it is one line that opens again. */
+.workbench .setup-checklist { margin-bottom: 24px; }
+.setup-checklist > details > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 44px; cursor: pointer; list-style: none; }
+.setup-checklist > details > summary::-webkit-details-marker { display: none; }
+.setup-checklist > details > summary:focus-visible { border-radius: var(--radius); }
+.setup-checklist-title { font-size: .875rem; font-weight: 500; }
+.setup-checklist-count { color: var(--ink-soft); font-weight: 500; }
+.setup-checklist-toggle { margin-left: auto; color: var(--accent); font-weight: 500; text-decoration: underline; text-underline-offset: .2em; }
+.setup-checklist-note { margin: 8px 0 0; }
+.setup-steps { list-style: none; padding: 0; margin: 12px 0 0; }
+.setup-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); }
+.setup-step-mark { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line-strong); font-weight: 500; }
+.setup-step.is-done .setup-step-mark { border-color: var(--ok); background: var(--ok-tint); color: var(--ok); }
+.setup-step-body { min-width: 0; }
+.setup-step-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 2px 0 0; }
+.setup-step-name { overflow-wrap: anywhere; }
+.setup-step-need { font-size: .875rem; color: var(--muted); }
+.setup-step-status { font-size: .875rem; font-weight: 500; border-radius: 999px; padding: 2px 9px; background: var(--hover); color: var(--ink); }
+.setup-step.is-done .setup-step-status { background: var(--ok-tint); color: var(--ok); }
+.setup-step.is-todo .setup-step-status { background: var(--warn-tint); color: var(--warn); }
+.setup-step.is-todo.is-optional .setup-step-status { background: var(--hover); color: var(--ink); }
+.setup-step.is-required .setup-step-need { color: var(--ink); font-weight: 500; }
+.setup-step-detail { margin: 4px 0 0; overflow-wrap: anywhere; }
+.setup-step-link, .setup-summary a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
+
+/* Setup, settings, goals and weekly summary */
+.setup-home:empty { display: none; }
+.setup-home:not(:empty) { max-width: 36rem; margin: 0 auto var(--space-6); background: var(--panel); border-radius: var(--radius); padding: var(--space-4); }
+.setup-summary { display: grid; gap: var(--space-3); text-align: center; }
+.setup-summary a { justify-content: center; gap: var(--space-2); text-decoration: none; }
+.setup-summary a:first-child { color: var(--muted); font-size: .875rem; }
+.setup-summary a:first-child::before { content: ''; width: 3rem; height: 2px; background: var(--line-strong); }
+.setup-summary a span:first-child { order: -1; }
+.setup-summary .done, .setting-state[data-tone=ok], .model-state:is([data-state='In use'], [data-state=Passed]) { color: var(--ok); }
+/* A finished step is crossed off, so the colour is not its only sign. */
+.setup-summary .done { text-decoration: line-through; }
+.setup-summary .next, .model-state[data-state=Testing] { color: var(--accent); }
+.setup-summary .next { text-decoration: underline; text-underline-offset: .2em; }
+.icon-action.filtered, .page-actions [aria-pressed=true] { background: var(--accent-tint); color: var(--accent); }
+.setup-summary .setup-primary { background: var(--action); color: var(--on-action); padding: var(--space-3); border-radius: var(--radius); }
+.setup-summary .setup-primary:hover { background: var(--action-strong); }
+.setup-home .start-choice-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.setup-home .start-choice-card { align-items: center; text-align: center; padding: var(--space-2); background: var(--sunk); box-shadow: none; border: none; color: var(--ink); font-weight: 500; }
+.setup-home .first-request { padding: 0; border: none; background: none; margin: var(--space-4) 0; }
+.label-hint, .digest-counts, .digest-counts > span { display: flex; align-items: center; gap: var(--space-2); }
+.label-hint > :is(label, h2, h1) { margin: 0; }
+.label-hint > .icon-action { margin: -6px; }
+.label-hint small { color: var(--muted); }
+.field-hint, .goal-filters, .team-actions { width: min(18rem, 100vw - 32px); padding: var(--space-4); max-height: 70dvh; font: 400 .875rem/1.5 var(--font-ui); text-align: left; white-space: normal; }
+@supports (top: anchor(bottom)) {
+  :is(.field-hint, .goal-filters, .team-actions):popover-open { inset: auto; margin: 0; top: anchor(bottom); left: clamp(16px, anchor(center) - min(9rem, 50vw - 16px), 100vw - min(18rem, 100vw - 32px) - 16px); position-try-fallbacks: flip-block; }
+}
+.goal-filters:not(:popover-open) { display: none; }
+.team-actions:popover-open, .goal-filters:popover-open { display: grid; gap: var(--space-2); }
+.team-actions button { min-height: 44px; }
+.project-checks-choices .project-checks-choice { border: none; flex: 1; }
+.setting-state, .model-state { color: var(--muted); }
+.setting-state[data-tone=todo], .model-state[data-state=Blocked], .teammates-reach.label-hint { color: var(--warn); }
+.model-state[data-state=Failed] { color: var(--bad); }
+.github-settings .teammates-list:not(.teammates-invites) li { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+.team-avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; font-weight: 500; background: var(--hover); color: var(--ink-soft); }
+.teammate-identity { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); overflow-wrap: anywhere; }
+.teammate-identity .teammate-status, .goal-requests .status { display: inline-flex; align-items: center; gap: var(--space-1); margin: 0; }
+.teammates-confirm { grid-column: 1 / -1; }
+.goal-requests { grid-template-columns: minmax(0, 1fr) auto; }
+.goal-requests li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; overflow-wrap: anywhere; }
+.goal-requests .status { justify-self: end; }
+.digest-counts > span { font-variant-numeric: tabular-nums; gap: var(--space-1); background: var(--sunk); color: var(--muted); padding: var(--space-1) var(--space-2); border-radius: 999px; font-weight: 500; font-size: .875rem; }
+.digest-counts [data-lane=finished] { background: var(--ok-tint); color: var(--ok); }
+.digest-counts [data-lane=needs_attention] { background: var(--warn-tint); color: var(--warn); }
+.digest-counts [data-lane=in_progress] { background: var(--accent-tint); color: var(--accent); }
+.workbench .digest-list [data-reminder] { position: relative; padding-right: 48px; }
+.workbench .digest-list .icon-action { position: absolute; top: var(--space-2); right: 0; margin: 0; justify-content: center; }

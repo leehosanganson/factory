@@ -1,0 +1,180 @@
+/* One page layout for every main page: a header row (back link, title, count, tools), one message slot, then the body. */
+.workbench main:has(> .page-frame) { max-width: calc(var(--page-max) + 2 * var(--space-6)); }
+.workbench .page-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); width: 100%; max-width: var(--page-max); min-width: 0; margin: 0 auto; padding: 0; border: 0; }
+/* Title row: back link, title (with its count), tools. The tools never wrap under the title; the title cell keeps at
+   least its longest word, so a title never breaks inside a word, and the tools wrap within their own cell when the row
+   is short. A long title wraps between words and shortens on a phone. The subtitle spans the row below. The back
+   arrow's glyph lines up with the page's left edge, so its 44px target reaches into the left gutter on every page. */
+.page-head { container: page-head / inline-size; display: grid; grid-template-columns: auto minmax(auto, 1fr) minmax(0, max-content); align-items: center; gap: var(--space-2) 0; min-height: 44px; }
+.page-head > .icon-action { grid-area: 1 / 1; margin: 0 var(--space-1) 0 max(-12px, (16px - var(--icon-size)) / 2); }
+/* The cap leaves the tools room beside a title made of one very long word, which alone may break. */
+.page-title { grid-area: 1 / 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: auto; max-width: max(8rem, 100cqi - 9rem); }
+.page-head h1 { min-width: 0; max-width: 100%; margin: 0; line-height: 1.25; overflow-wrap: break-word; }
+.page-count { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
+.page-actions { grid-area: 1 / 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; margin-left: var(--space-3); }
+.page-actions > *, .board-tools > * { flex: none; }
+:is(.page-actions, .board-tools) > button:not(.icon-action, .answer-jump) { min-height: var(--button-height); }
+/* The Requests tools sit in one wrapper that lays out as part of the tools row, or as its own line on a phone. */
+.board-tools { display: contents; }
+.page-subtitle { grid-column: 1 / -1; margin: 0; color: var(--ink-soft); font-size: .875rem; }
+.page-messages { display: grid; gap: var(--space-2); }
+.page-messages > * { margin: 0; }
+/* A message with an action (such as Try again) centres its button on the text beside it. */
+.page-messages > p:has(> button) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.page-messages:not(:has(> :not(:empty))) { display: none; }
+.page-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; }
+.page-content > * { margin-block: 0; }
+.filter-on { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 88px; max-width: 100%; border-radius: var(--radius); background: var(--accent-tint); }
+:is(.page-actions, .board-tools) > .filter-on { flex: 0 1 auto; }
+.workbench .filter-on .filter-button { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 56px; max-width: 320px; overflow: hidden; white-space: nowrap; border: 0; background: transparent; color: var(--accent); box-shadow: none; }
+.filter-on .filter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The active filter is one surface: hovering its words shades the whole chip, not only the words' half. */
+.workbench .filter-on .filter-button:hover { background: transparent; }
+.filter-on:has(> .filter-button:hover) { background: var(--accent-tint-strong); }
+.workbench .filter-off .filter-button { display: inline-grid; place-items: center; width: var(--button-height); padding: 0; }
+.workbench .filter-off .filter-button:not([aria-expanded="true"]) { border-color: transparent; background: transparent; }
+.workbench .filter-off .filter-button:not([aria-expanded="true"]):hover { background: var(--hover); }
+.workbench .filter-button[aria-expanded="true"] { background: var(--accent-tint); color: var(--accent); }
+@media (width < 941px) {
+  /* A long title wraps to a second line rather than losing its end. */
+  .page-head h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  /* The count keeps its own line under the title, so the header keeps one height whatever the tools show; a help button stays beside the title. */
+  [data-page="requests"] .page-title { min-height: 48px; align-content: center; }
+  .page-count { flex-basis: 100%; }
+  .page-count:has(> button) { flex-basis: auto; }
+  .page-actions { gap: var(--space-1); margin-left: var(--space-2); }
+  .workbench .filter-off .filter-button { width: 44px; }
+  .workbench .filter-off .filter-button:not([aria-expanded="true"]) { border-color: var(--control-line); background: var(--panel); }
+  /* A page's icon tools, such as Refresh, get the same soft edge and 44px target as Filter beside them. */
+  .workbench :is(.page-actions, .board-tools) > .icon-action, .workbench .threads-panel .section-heading > .icon-action { width: 44px; min-width: 44px; max-width: 44px; min-height: 44px; border: 1px solid var(--control-line); background: var(--panel); }
+  .answer-jump .jump-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* One ··· menu holds a page's less-used tools on a phone, so the tools stay on the title row. */
+.page-more { position: relative; }
+.page-more-menu { position: absolute; z-index: 4; top: calc(100% + 4px); right: 0; display: grid; width: max-content; min-width: 11rem; padding: 4px; }
+.workbench .page-more-menu > button { display: flex; align-items: center; min-height: 44px; padding: var(--space-2) var(--space-3); border: 0; background: transparent; color: var(--ink); text-align: left; font-weight: 500; }
+.workbench .page-more-menu > button:is(:hover, :focus-visible) { background: var(--hover); }
+.workbench .page-more-menu > .danger-text { color: var(--bad); }
+/* Filter is an icon alone until a filter is on. The active filter then shows its words alone when the header has room
+   for them (360px, or 440px beside the Needs you jump), and its icon alone otherwise; its name stays in the button's
+   accessible name. */
+.filter-on .filter-button > svg { display: none; }
+@container page-head (width < 440px) {
+  .page-actions:has(.board-tools > .answer-jump) .filter-on .filter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .page-actions:has(.board-tools > .answer-jump) .filter-on .filter-button > svg { display: block; }
+}
+@container page-head (width < 360px) {
+  .filter-on .filter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .filter-on .filter-button > svg { display: block; }
+}
+.workbench .eyebrow { color: var(--muted); font: 500 .875rem var(--font-ui); }
+.workbench .panel { min-width: 0; }
+.panel.narrow {
+  padding: clamp(16px, 3vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+
+}
+.workbench .narrow { max-width: 680px; font-size: .875rem; }
+body:has(#login-title) { min-height: 100vh; background: var(--paper); }
+.panel:has(#login-title) { margin-block: clamp(32px, 12vh, 144px); }
+.panel:has(#login-title) .error:empty { margin: 0; min-height: 0; }
+
+.workbench button { font-size: .875rem; border-radius: var(--radius); }
+.workbench .secondary { background: var(--panel); color: var(--ink-soft); border: 1px solid var(--control-line); }
+button.secondary { appearance: none; min-height: var(--button-height); }
+button.secondary:disabled { box-shadow: none; }
+.workbench .secondary:hover:where(:not(:disabled)) { background: var(--hover); border-color: var(--control-hover); }
+.workbench input, .workbench textarea { min-width: 0; border-color: var(--control-line); border-radius: var(--radius); font-size: .875rem; }
+.workbench input { min-height: var(--button-height); }
+.workbench .owner-board { padding: 0; border: 0; }
+.workbench .thread-result > h2 { margin-top: 0; font-size: .875rem; }
+.request-context, .decision-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.request-context, .thread-meta-line { color: var(--muted); font-size: .875rem; }
+.request-context { margin-top: 10px; }
+.request-context .status { margin: 0; color: var(--ink-soft); }
+.workbench .thread-review :is(button, input, select, summary, .goal-link) { max-width: 100%; }
+.workbench .thread-review :is(summary, .goal-link, .stop-trigger) { min-height: 44px; }
+.thread-review .goal-link { display: inline-flex; align-items: center; }
+.thread-review summary { cursor: pointer; padding-block: 10px; }
+.workbench .thread-review :is(summary, .thread-goal label) { font-size: .875rem; font-weight: 500; }
+.thread-meta-fold > summary[hidden] { display: none; }
+.thread-meta-fold > summary { color: var(--accent); font-size: .875rem; }
+.workbench .thread-job { gap: var(--space-2); }
+.workbench .thread-job .safe-outcome { padding: 0; margin: 0; background: none; border: 0; }
+.decision-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.decision-block > p, .decision-block .thread-form, .decision-block .stop-request, .decision-block .actions, .decision-block .start-again { margin: 0; }
+.outcome-sentence { font-weight: 500; }
+.outcome-sentence .merged { color: var(--ok); }
+.decision-block .check-next { font-size: .875rem; }
+.decision-actions:empty { display: none; }
+.thread-review .earlier-attempts, .thread-review .submitted-specification { border-top: 1px solid var(--line); }
+@media (max-width: 760px) {
+  .decision-actions > *, .decision-actions button { width: 100%; justify-content: center; text-align: center; }
+}
+.workbench .draft-form > button[type="submit"] { background: var(--action); color: var(--on-action); border-color: transparent; }
+.workbench .draft-form > button[type="submit"]:hover { background: var(--action-strong); }
+.workbench .owner-board .section-heading { flex-wrap: wrap; }
+.workbench .thread-review { min-width: 0; padding: 16px; background: var(--panel); overflow-wrap: anywhere; }
+.request-peek { position: fixed; inset: 0 0 0 auto; z-index: 11; width: var(--peek-width); background: var(--panel); border-radius: var(--radius-lg) 0 0 var(--radius-lg); border-left: 1px solid var(--line); box-shadow: var(--shadow); overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 64px; }
+.request-peek:focus { outline: none; }
+.peek-shade { position: fixed; inset: 0; z-index: 11; background: var(--scrim); }
+.confirm-layer { width: min(420px, calc(100vw - 32px)); padding: 24px; color: var(--ink); }
+.confirm-layer::backdrop { background: var(--scrim); }
+.confirm-layer h2 { margin: 0 0 8px; font-size: .875rem; overflow-wrap: anywhere; }
+.confirm-layer p { margin: 0 0 20px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.confirm-layer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.confirm-layer-actions button { min-height: var(--button-height); }
+.draft-kept { margin: 4px 0 0; color: var(--ok); font-size: .875rem; font-weight: 500; }
+.peek-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; position: sticky; top: 0; z-index: 2; padding: 4px 12px 4px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.request-back { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; color: var(--accent); font-size: .875rem; font-weight: 500; }
+.request-back { text-decoration: none; }
+@media (hover: hover) {
+  .request-back:hover { text-decoration: underline; }
+}
+.request-back { margin-bottom: 12px; }
+.request-back, .workbench .thread-review .download-link.icon-action { width: var(--icon-size); padding: 0; justify-content: center; }
+.workbench main > .thread-review :is(h2, h3, h4, p, .task-reply) { max-width: 720px; }
+@media (min-width: 1200px) {
+  .workbench { transition: none; }
+  .workbench:has(.request-peek) { margin-right: var(--peek-width); }
+}
+@media (width < 941px) {
+  .request-peek { width: 100%; border: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+  .peek-actions { padding: calc(4px + env(safe-area-inset-top)) 8px 4px 16px; }
+}
+.workbench .thread-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.workbench .thread-pagination:has(button), .workbench .thread-pagination:has([data-message="note"]:not(:empty)) { margin-top: 16px; }
+.workbench .thread-pagination button[aria-disabled="true"] { opacity: .8; cursor: default; }
+.workbench .thread-pagination [data-message="note"] { font-size: .875rem; }
+.workbench .owner-board .thread-result:empty { display: none; }
+.workbench .thread-result:not(:empty) { border-top: 1px solid var(--line); padding-top: 20px; }
+.workbench .thread-review .thread-result { margin-top: 0; padding-top: 0; border-top: 0; }
+.workbench .thread-result h2, .workbench .notice { overflow-wrap: anywhere; }
+.workbench .thread-job { grid-template-columns: minmax(0, 1fr); padding-block: var(--space-4); }
+.workbench .thread-job > .status { justify-self: start; }
+.workbench .thread-job > p { margin: 0; font-size: .875rem; }
+.workbench .thread-job h3:not(.markdown *), .workbench .thread-controls h3 { margin: 0 0 var(--space-2); }
+.workbench .submitted-specification { min-width: 0; }
+.workbench .submitted-specification .muted { font-size: .875rem; }
+.workbench .specification-text { margin-bottom: 0; font-size: .875rem; line-height: 1.7; }
+.workbench .safe-outcome { margin-top: 4px; padding: 14px; background: var(--info); font-size: .875rem; }
+.workbench .thread-controls { margin-top: 18px; background: var(--sunk); padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); }
+.workbench .thread-controls .thread-form { margin-top: 12px; }
+.workbench .thread-controls + .thread-controls { margin-top: 14px; }
+.workbench .board-search { display: flex; align-items: center; gap: 10px; font-size: .875rem; color: var(--muted); }
+.workbench .board-search input { flex: 1; margin: 0; }
+.workbench .board-owner { display: flex; align-items: center; gap: 8px; padding-inline: 8px; border-radius: var(--radius); }
+.board-owner label { cursor: pointer; }
+.board-owner:has(label:hover, .select-trigger:hover, .select-trigger:focus-visible) { background: var(--hover); }
+.workbench .board-owner-note { display: block; margin: 8px 0 0; font-size: .875rem; }
+.workbench .board-filter-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.page-frame:has(.board-filters) { position: relative; }
+.workbench .board-filters { position: absolute; z-index: 10; top: 48px; right: 0; width: min(100%, 360px); padding: 12px; }
+.board-owner .select-picker { flex: 1; }
+.filter-count { display: grid; place-items: center; flex: none; border-radius: 50%; width: 20px; height: 20px; background: var(--action); color: var(--on-action); font-variant-numeric: tabular-nums; }
+.workbench .board-owner .select-picker .select-trigger { min-height: 44px; padding-inline: 0; text-align: right; background: transparent; border: 0; box-shadow: none; }
+.board-owner .select-trigger .assignee-option-name { white-space: normal; overflow-wrap: anywhere; }
+.workbench .board-search { border-top: 1px solid var(--line); padding: 12px 8px 4px; margin-top: 4px; }
+.workbench .ticket-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); margin-top: var(--space-2); }

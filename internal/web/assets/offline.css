@@ -1,5 +1,5 @@
 /* The "can't reach Factory" page. It stands alone, so it repeats the few theme
-   values it needs from the dashboard's style.css instead of loading it. */
+   values it needs from the dashboard's styles/base.css instead of loading it. */
 @font-face {
   font-family: Inter;
   src: url('InterVariable.woff2') format('woff2');

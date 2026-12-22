@@ -1,0 +1,97 @@
+/* ===== Project check presets (project-checks.tsx) — start ===== */
+.check-headline.chosen { color: var(--ink, inherit); font-weight: 500; }
+.project-checks-choice-wrap { margin: 8px 0; }
+.project-checks-open { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.project-checks-panel { margin-top: 8px; max-width: 100%; box-sizing: border-box; }
+.project-checks-form { display: grid; gap: 8px; min-width: 0; }
+.project-checks-choices { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; min-width: 0; }
+.project-checks-choices legend { font-weight: 500; margin-bottom: 8px; padding: 0; }
+.project-checks-choice { display: flex; gap: 8px; align-items: flex-start; min-height: 44px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); box-sizing: border-box; cursor: pointer; overflow-wrap: anywhere; }
+.project-checks-choice { font-weight: 400; }
+.project-checks-choice strong { font-weight: 500; }
+.project-checks-choice input[type="radio"] { appearance: none; -webkit-appearance: none; display: grid; place-content: center; flex: none; align-self: flex-start; box-sizing: border-box; width: 22px; min-width: 22px; max-width: 22px; height: 22px; min-height: 22px; max-height: 22px; aspect-ratio: 1; margin: 2px 0 0; padding: 0; border: 2px solid var(--muted); border-radius: 50%; background: var(--panel); cursor: pointer; }
+.project-checks-choice input[type="radio"]::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); transform: scale(0); }
+.project-checks-choice input[type="radio"]:checked { border-color: var(--accent); }
+.project-checks-choice input[type="radio"]:checked::before { transform: scale(1); }
+.project-checks-current { font-size: .875rem; }
+.project-checks-choice > span { display: grid; gap: 4px; min-width: 0; }
+.project-checks-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.project-checks-save, .workbench .project-checks-save { min-height: 44px; min-width: 96px; }
+.project-checks-settings .project-checks-form { margin: 0; }
+.project-checks-settings .project-checks-choice-wrap { margin: 8px 0 0; flex-basis: 100%; min-width: 0; }
+@media (forced-colors: active) { .project-checks-choice input[type="radio"]:checked { border-width: 6px; } .project-checks-choice input[type="radio"]::before { forced-color-adjust: none; background: CanvasText; } }
+.project-checks-status { margin: 12px 0 0; font-size: .875rem; color: var(--accent-strong); overflow-wrap: anywhere; }
+.project-checks-status:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+.project-checks-settings .project-checks-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.project-checks-settings .project-checks-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
+.project-checks-settings .project-checks-name { font-weight: 500; overflow-wrap: anywhere; min-width: 0; }
+@media (max-width: 480px) { .project-checks-save { width: 100%; } }
+.project-setup-checks { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); min-width: 0; }
+.project-setup-checks h3 { margin: 0 0 6px; }
+.project-setup-checks .project-checks-form { margin: 0; }
+/* ===== Project check presets (project-checks.tsx) — end ===== */
+/* Next-step controls on the GitHub and issue intake cards: buttons that move to the field that fixes a problem. */
+.github-settings .github-help { margin: 12px 0 0; }
+.github-settings .github-field-error + .actions,
+.github-settings .github-field-error + .issue-intake-actions,
+.github-settings .github-field-error + .github-help { margin-top: 12px; }
+.github-settings .github-help > p { margin: 4px 0; }
+.github-settings .github-help small { display: block; margin: 8px 0 0; }
+.github-settings .issue-intake-help > .github-field-error { margin-top: 14px; }
+.github-settings .github-other-ways { margin-top: 12px; }
+/* Applies to every settings card, not only GitHub: the 44px floor is the touch-target rule for this page. */
+.github-settings button { min-height: 44px; }
+.github-settings .github-other-ways .actions,
+.github-settings .issue-intake-help .actions { margin-top: 8px; }
+.github-settings .issue-intake-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.github-settings a.github-token-button.secondary { background: var(--sunk); color: var(--ink-soft); border: 1px solid var(--control-line); }
+.github-settings a.github-token-button.secondary:hover { background: var(--hover); }
+@media (max-width: 480px) {
+  .github-settings .issue-intake-actions > button { width: 100%; }
+  .github-settings #github-title { line-height: 1.2; }
+}
+/* The Inbox's Notification settings link sits at the right end of its heading row, after any unread count. */
+.threads-panel .section-heading > .icon-action { margin-left: auto; }
+/* Notifications on the Requests board: "On this device" and "On your phone" side by side. */
+.notify { display: grid; gap: var(--space-4); }
+.notify-choices { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); gap: var(--space-4); }
+/* On Settings › Notifications each card is only as tall as its own content. */
+.notifications-page .notify-choices { align-items: start; }
+.notify-fallback { margin-top: 10px; }
+.notify-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; color: var(--ink-soft); font-size: .875rem; }
+.notify-status p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.notify .phone-alerts, .notify .phone-alerts-form { max-width: none; }
+.notify-choice { min-width: 0; color: var(--ink-soft); font-size: .875rem; }
+.notify-choice .alerts-panel { background: transparent; }
+.notify-choice > h2, .notify-choice h3 { margin: 0 0 2px; font-size: .875rem; }
+.notify-choice p { margin: 4px 0 0; }
+.notify-choice .alerts-control { margin-top: 6px; max-width: none; }
+.notify-choice .alerts-panel { margin-top: 0; max-width: none; padding: 0; border: 0; }
+.notify-choice .alerts-title { display: none; }
+.notify-choice .phone-alerts { margin-top: 8px; max-width: none; }
+.notify-choice .phone-alerts-form { max-width: none; margin-top: 8px; padding: 12px 14px; }
+.notify-choice a { color: var(--ink); text-decoration: underline; white-space: nowrap; }
+.notify button { min-height: 44px; }
+.notebook-page, .notify, .github-settings { --icon-size: 44px; --button-height: 44px; }
+.notify-choice .notify-app-row { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.notify code { white-space: nowrap; padding: 1px 6px; border-radius: var(--radius); background: var(--sunk); }
+.phone-alerts .phone-alerts-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.phone-alerts .phone-alerts-links button { min-height: 44px; }
+.notify-address { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.notify-address code { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border-radius: var(--radius); background: var(--sunk); white-space: nowrap; overflow-x: auto; }
+.notify-solo { max-width: none; }
+.notify-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.notify-app-helper { margin: 6px 0 0; }
+@media (max-width: 760px) {
+  .notify-choices { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---- Batch 9: reasons for disabled actions ---- */
+/* A short line names what is missing. In a wide action row it takes its own line below the buttons, so the buttons stay in one row. On a phone the row is a column and the line sits directly under the primary button. */
+.disabled-reason { margin: 6px 0 0; font-size: 14px; line-height: 1.5; }
+.actions:has(> .disabled-reason), .goal-actions:has(> .disabled-reason), .thread-goal:has(> .disabled-reason), .thread-owner-actions:has(> .disabled-reason), .ticket-actions:has(> .disabled-reason) { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason, .ticket-actions > .disabled-reason { order: 1; flex: 0 0 100%; margin: 0; }
+/* In a narrow column the buttons wrap, so the line sits directly under the primary button rather than after the secondary one. */
+.actions.reason-after-primary > .disabled-reason { order: 0; }
+@media (max-width: 640px) { .actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason, .ticket-actions > .disabled-reason { order: 0; flex: 0 0 auto; width: 100%; } .actions:has(> .disabled-reason) { flex-wrap: nowrap; } }
+/* ---- end Batch 9 ---- */

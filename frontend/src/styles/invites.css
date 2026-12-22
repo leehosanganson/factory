@@ -1,0 +1,26 @@
+.invite-page input, .invite-page button, .invite-page .invite-sign-in { min-height: 44px; }
+.invite-page .invite-hint { margin: 0 0 6px; font-size: .875rem; }
+.invite-page .invite-expiry { margin: 4px 0 0; padding: 8px 12px; background: var(--accent-tint); border-radius: var(--radius); color: var(--ink-soft); }
+.invite-page .invite-error { margin: 4px 0 0; font-weight: 500; }
+.invite-page .invite-submit { margin-top: 14px; }
+.invite-page .invite-submit[aria-disabled="true"] { background: var(--sunk); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-strong); cursor: not-allowed; }
+.invite-page h1:focus { outline: none; }
+.invite-page .invite-sign-in { display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
+.teammates-link .teammates-password code { font-family: var(--font-mono); font-size: .875rem; flex: 1 1 260px; min-width: 0; }
+.teammates-link .teammates-password button { min-width: 44px; min-height: 44px; }
+.teammates-link .teammates-link-once { margin: 12px 0 4px; padding: 10px 12px; border-radius: var(--radius); background: var(--warn-tint); color: var(--warn); font-size: .875rem; }
+.teammates-settings .select-picker { max-width: 220px; }
+.teammates-settings select { min-height: 44px; }
+.teammates-invite-box { margin: 24px 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.teammates-invite-box .teammates-invite-form { margin: 0; }
+.teammates-invite-box .teammates-invite-form .github-subheading { margin-top: 0; }
+.teammates-invite-box .teammates-invites-title { margin: 28px 0 0; padding-top: 20px; border-top: 1px solid var(--line); }
+.teammates-invite-box .teammates-invites { margin: 8px 0 0; gap: 0; }
+.teammates-settings .teammates-invites .teammates-invite-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 0; }
+.teammates-settings .teammates-invites .teammates-invite-row:first-child { border-top: 0; }
+.teammates-invite-identity { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.teammates-invite-identity .muted { font-size: .875rem; }
+.teammates-invite-row .github-danger { justify-self: end; min-width: 44px; min-height: 44px; }
+@media (max-width: 640px) { .teammates-settings .select-picker { max-width: 100%; } }
+.invite-page input[aria-invalid="true"] { border-color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
+.invite-page .invite-field-error { margin: 0; color: var(--bad); font-size: .875rem; font-weight: 500; }

@@ -1,0 +1,35 @@
+import type { Thread } from './thread-card';
+
+export type ThreadPage = { threads?: Thread[]; has_more?: boolean; next_cursor?: string; next_sequence?: number; snapshot_sequence?: number };
+export type ThreadPagination = { page: Omit<ThreadPage, 'threads'>; extended?: boolean; expired?: boolean };
+export type ThreadRead = { thread: Thread; order: number };
+export type ThreadReadMode = 'reset' | 'older' | 'quiet';
+
+export function newestThreadRead(previous: ThreadRead | undefined, incoming: ThreadRead) {
+  if (!previous) return incoming;
+  if (Boolean(incoming.thread.completed_at) !== Boolean(previous.thread.completed_at)) {
+    return incoming.thread.completed_at ? incoming : previous;
+  }
+  const a = incoming.thread.updated_at;
+  const b = previous.thread.updated_at;
+  // Date.parse drops the sub-millisecond part of the server's timestamps.
+  const fraction = (timestamp: string) => (timestamp.match(/\.(\d+)/)?.[1] ?? '').padEnd(9, '0');
+  const comparison = Date.parse(a) - Date.parse(b) || fraction(a).localeCompare(fraction(b)) || incoming.order - previous.order;
+  return comparison >= 0 ? incoming : previous;
+}
+
+export function mergeThreadReads(previous: ThreadRead[], incoming: ThreadRead[], mode: ThreadReadMode) {
+  const seen = new Map(previous.map((row) => [row.thread.id, row]));
+  const page = new Map(incoming.map((row) => [row.thread.id, newestThreadRead(seen.get(row.thread.id), row)]));
+  if (mode === 'older') return [...new Map([...seen, ...page]).values()];
+  if (mode === 'reset') return [...page.values()];
+  return [...page.values(), ...previous.filter((row) => !page.has(row.thread.id))];
+}
+
+// A saved priority, label list or place holds over every read that started before it was saved, so a slow refresh never
+// puts the old value back for a moment.
+export type SavedFields = Map<string, { fields: Partial<Thread>; order: number }>;
+export function withSaved(saved: SavedFields, thread: Thread, order: number) {
+  const row = saved.get(thread.id);
+  return row && order < row.order ? { ...thread, ...row.fields } : thread;
+}

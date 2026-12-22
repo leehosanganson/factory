@@ -1,0 +1,299 @@
+/* Notebook writing surface, menus and inline review */
+.notebook-list { gap: 0; }
+.notebook-list .notebook-link, .notebook-page .working-on { background: none; padding: var(--space-2) 0; border: 0; border-radius: 0; box-shadow: none; }
+.notebook-list .notebook-link { border-bottom: 1px solid var(--line); }
+.working-on .working-list li { flex-wrap: nowrap; padding: var(--space-2) 0; }
+.working-list .status { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; }
+.writing-page { grid-template-columns: minmax(0, 1fr); align-content: start; }
+.writing-page .page-tools { position: sticky; top: 0; z-index: 5; flex-wrap: nowrap; gap: var(--space-1); padding: var(--space-1); border-bottom: 1px solid var(--line); background: var(--paper); }
+
+.workbench .page-tools h1 { flex: 1; min-width: 0; margin: 0; font-size: 28px; font-weight: 600; line-height: 1.2; }
+.writing-page textarea, .writing-page input { font-size: 16px; }
+.writing-page .page-editor { align-content: start; }
+.writing-page #page-text { min-height: 65dvh; outline: none; }
+.markdown-editor { min-width: 0; }
+.markdown-editor .cm-editor { position: relative; display: flex; flex-direction: column; box-sizing: border-box; color: var(--ink); font-size: 15px; }
+.markdown-editor .cm-scroller { position: relative; z-index: 0; display: flex; align-items: flex-start; height: 100%; overflow: visible; overflow-anchor: none; font-family: var(--font-ui); line-height: 1.75; }
+.markdown-editor .cm-content { display: block; flex-grow: 2; flex-shrink: 0; box-sizing: border-box; min-height: 100%; margin: 0; padding: 0; white-space: pre; overflow-wrap: normal; outline: none; caret-color: var(--accent); }
+.markdown-editor .cm-content[contenteditable="true"] { -webkit-user-modify: read-write-plaintext-only; }
+.markdown-editor .cm-lineWrapping { flex-shrink: 1; white-space: pre-wrap; white-space: break-spaces; word-break: break-word; overflow-wrap: anywhere; }
+.markdown-editor .cm-line { display: block; padding: 0 var(--space-2); }
+.markdown-editor .cm-widgetBuffer { display: inline; width: 0; height: 1em; vertical-align: baseline; }
+.markdown-editor .cm-iso { unicode-bidi: isolate; }
+.markdown-editor .cm-announced { position: fixed; top: -10000px; }
+.markdown-editor .cm-md-strong { font-weight: 500; }
+.markdown-editor .cm-md-em { font-style: italic; }
+.markdown-editor .cm-md-strike { text-decoration: line-through; }
+.markdown-editor .cm-md-link { color: var(--accent); text-decoration: underline; text-underline-offset: .2em; }
+/* The grip beside the block under the mouse, the outline that fades a dragged block, and the line where it will go. A phone has no hover: there the
+   Formatting toolbar moves a block. */
+.block-grip { position: absolute; left: -18px; z-index: 2; display: none; width: 22px; height: 26px; cursor: grab; touch-action: none; }
+.block-grip::before { content: ''; position: absolute; inset: 5px 6px; background: radial-gradient(circle, var(--muted) 1.5px, transparent 2px) 0 0 / 5px 5.4px; }
+.block-grip:hover::before { background-image: radial-gradient(circle, var(--accent) 1.5px, transparent 2px); }
+.block-drop { position: absolute; left: -3px; right: var(--space-2); z-index: 2; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+/* The round end sits in the margin with the grips, so the line does not read as a heading's underline or a divider. */
+.block-drop::before { content: ''; position: absolute; top: -4px; left: -9px; box-sizing: border-box; width: 10px; height: 10px; border: 2px solid var(--accent); border-radius: 50%; background: var(--paper); }
+/* The held block's own words ride on the line. */
+.block-drop::after { content: attr(data-words); position: absolute; right: 0; top: 50%; transform: translateY(-50%); box-sizing: border-box; max-width: 45%; padding: 1px var(--space-2); overflow: hidden; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel); color: var(--ink); font-size: .875rem; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.block-veil { position: absolute; left: 0; right: 0; z-index: 1; border: 1px dashed var(--control-line); border-radius: var(--radius); background: color-mix(in srgb, var(--paper) 55%, transparent); pointer-events: none; }
+.block-grip[hidden], .block-drop[hidden], .block-veil[hidden] { display: none; }
+.is-moving-block .block-grip { cursor: grabbing; }
+@media (hover: hover) and (width >= 941px) {
+  .block-grip:not([hidden]) { display: block; }
+  .page-format :is(.page-move-up, .page-move-down) { display: none; }
+}
+/* A click opens a link off the cursor line. A link to a page the notebook does not have is dashed and red. */
+.markdown-editor .cm-md-open-link.is-idle { cursor: pointer; }
+.markdown-editor .cm-md-open-link.is-missing-page .cm-md-link, .markdown a.is-missing-page { color: var(--bad); text-decoration: underline dashed; }
+.markdown-editor .cm-md-mark { color: var(--muted); text-decoration: none; }
+.markdown-editor .cm-md-mono { font-family: var(--font-mono); font-size: 14px; }
+.markdown-editor .cm-md-h1, .markdown-editor .cm-md-h2, .markdown-editor .cm-md-h3, .markdown-editor .cm-md-h4, .markdown-editor .cm-md-h5, .markdown-editor .cm-md-h6 { font-weight: 600; line-height: 1.4; padding-top: var(--space-2); padding-bottom: 2px; }
+.markdown-editor .cm-md-h1 { font-size: 28px; padding-top: var(--space-4); }
+.markdown-editor .cm-md-h2 { font-size: 21px; padding-top: var(--space-3); }
+.markdown-editor .cm-md-h3 { font-size: 17px; }
+.markdown-editor .cm-md-quote { border-left: 2px solid var(--control-line); color: var(--ink-soft); }
+.markdown-editor .cm-md-fence { background: var(--sunk); font-family: var(--font-mono); font-size: 14px; line-height: 1.6; }
+/* One gap between blocks: a blank line, and a fence line whose marks are hidden, shrink instead of taking a full line. */
+.markdown-editor .cm-md-gap { height: .75em; overflow: hidden; }
+/* A divider is a thin line off the cursor line. */
+.markdown-editor .cm-md-rule { background: linear-gradient(var(--line-strong), var(--line-strong)) center / calc(100% - 2 * var(--space-2)) 1px no-repeat; }
+.markdown hr { width: 100%; height: 1px; margin: var(--space-2) 0; border: 0; background: var(--line-strong); }
+.markdown-editor .cm-md-fence-edge { height: var(--space-2); overflow: hidden; }
+.markdown-editor .cm-md-code { padding: 1px 4px; border-radius: var(--radius); background: var(--sunk); }
+.markdown-editor .cm-md-list-mark, .markdown-editor .cm-md-task-mark { color: var(--muted); }
+.markdown-editor .cm-md-task-done { color: var(--muted); text-decoration: line-through; }
+/* A list line hangs its mark in the indent, so wrapped lines start under the text; each nesting level adds 24 px. */
+.markdown-editor .cm-md-li { --list-level: 0px; padding-block: 1px; padding-left: calc(var(--space-2) + var(--list-level) + 28px); text-indent: -28px; }
+.markdown-editor .cm-md-li-2 { --list-level: 24px; }
+.markdown-editor .cm-md-li-3 { --list-level: 48px; }
+.markdown-editor .cm-md-li-4 { --list-level: 72px; }
+.markdown-editor .cm-md-li-5 { --list-level: 96px; }
+.markdown-editor .cm-md-li-6 { --list-level: 120px; }
+.markdown-editor .cm-md-bullet { display: inline-block; width: 28px; text-indent: 0; color: var(--muted); }
+/* On the cursor line the raw marks take the bullet's place, so the words do not move. */
+.markdown-editor .cm-md-list-prefix { display: inline-block; min-width: 28px; text-indent: 0; white-space: pre; }
+.markdown-editor input.cm-md-task-box { appearance: none; position: relative; display: inline-block; box-sizing: border-box; width: 24px; height: 24px; min-width: 0; max-width: 24px; min-height: 0; margin: 0 4px 0 0; padding: 0; vertical-align: -6px; text-indent: 0; border: 1.5px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); cursor: pointer; }
+.markdown-editor input.cm-md-task-box:checked { border-color: var(--accent); background: var(--accent); }
+.markdown-editor input.cm-md-task-box:checked::before { content: ""; position: absolute; left: 7px; top: 3px; width: 6px; height: 11px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.markdown-editor input.cm-md-task-box:disabled { cursor: default; opacity: .6; }
+@media (max-width: 760px) {
+  /* On a phone the checkbox takes taps across 44 px around it. */
+  .markdown-editor input.cm-md-task-box::after { content: ""; position: absolute; inset: -11px; }
+}
+/* The editor draws its own cursor and selection: a 2 px cursor in the accent ink. */
+.markdown-editor .cm-content, .markdown-editor .cm-line { caret-color: transparent; }
+.markdown-editor .cm-line ::selection, .markdown-editor .cm-line::selection { background: transparent; }
+.markdown-editor .cm-layer { position: absolute; top: 0; left: 0; contain: size style; user-select: none; }
+.markdown-editor .cm-layer > * { position: absolute; }
+.markdown-editor .cm-cursorLayer { pointer-events: none; }
+.markdown-editor .cm-editor.cm-focused > .cm-scroller > .cm-cursorLayer { animation: steps(1) cm-blink 1.2s infinite; }
+@keyframes cm-blink { 50% { opacity: 0; } }
+@keyframes cm-blink2 { 50% { opacity: 0; } }
+.markdown-editor .cm-cursor { display: none; margin-left: -1px; border-left: 2px solid var(--accent); pointer-events: none; }
+.markdown-editor .cm-editor.cm-focused > .cm-scroller > .cm-cursorLayer .cm-cursor { display: block; }
+.markdown-editor .cm-selectionBackground { background: var(--hover); }
+.markdown-editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: var(--focus-soft); }
+.writing-page .page-format { position: sticky; bottom: calc(var(--space-2) + env(safe-area-inset-bottom)); display: flex; flex-wrap: nowrap; gap: var(--space-1); padding: var(--space-1); background: var(--panel); border-radius: var(--radius-lg); box-shadow: var(--shadow); z-index: 3; }
+.page-format button { flex: none; white-space: nowrap; }
+.page-format-hand { order: -1; }
+.page-format-hand > svg { display: none; }
+/* A phone shows every tool at once in two rows, with Move up over Move down in the last column. */
+@media (max-width: 640px) {
+  .writing-page .page-format { display: grid; grid-template-columns: repeat(5, minmax(44px, 1fr)); }
+  .page-format .icon-action { width: 100%; }
+  .page-format .page-move-up { grid-area: 1 / 5; }
+  .page-format .page-move-down { grid-area: 2 / 5; }
+  .page-format .page-format-hand { grid-area: 2 / 4; min-height: 44px; padding: 0; }
+  .page-format-hand > span { display: none; }
+  .page-format .page-format-hand > svg[aria-hidden] { display: inline; margin: 0; }
+}
+.page-tools .download-options, .review-actions .download-options { right: 0; left: auto; transform: none; max-height: 65dvh; overflow-y: auto; }
+.download-options :is(a, button) { display: flex; align-items: center; color: var(--ink); padding: var(--space-2) var(--space-3); min-height: 44px; text-decoration: none; font-size: .875rem; font-weight: 500; }
+.download-options a:hover { background: var(--hover); }
+.page-agent > svg { display: none; }
+.page-agent .agent-face { width: 30px; height: 30px; }
+.page-agent.live .agent-face { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .page-agent.live .agent-face { animation: notebook-pulse 1.8s ease-in-out infinite; }
+  @keyframes notebook-pulse { 50% { outline-offset: 5px; } }
+}
+.page-tools:has(> .hand-off) { flex-wrap: wrap; }
+.page-tools .hand-off { flex: 0 0 100%; max-height: calc(100dvh - 170px); overflow: auto; margin: 0; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
+.hand-off .notebook-form { grid-template-columns: minmax(0, 1fr); }
+.hand-off #hand-off-agent-hint { display: none; }
+.hand-status-link { display: inline-flex; align-items: center; min-height: 44px; }
+.writing-page .hand-status { display: flex; justify-content: flex-end; align-items: baseline; margin: 0; padding: 0; border: none; background: transparent; font-size: .875rem; }
+.hand-status summary { cursor: pointer; display: flex; align-items: center; min-height: 44px; }
+.hand-status .hand-more .page-textarea { min-height: 100px; }
+.writing-page .notebook-status { margin: 0; font-size: .875rem; font-weight: 500; }
+.live-status { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin: 0 0 0 var(--space-1); color: var(--muted); font-size: .875rem; white-space: nowrap; }
+.live-status-short { display: none; }
+@media (max-width: 640px) {
+  .live-status-words { display: none; }
+  .live-status-short { display: inline; }
+  .writing-page .page-tools h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+.live-status svg { flex: none; }
+.live-status[data-tone="ok"] { color: var(--ok); }
+.live-status[data-tone="warn"] { color: var(--warn); }
+.live-status[data-tone="error"] { color: var(--bad); }
+.live-gate .actions button { min-height: 44px; }
+.live-gate .actions .live-discard { color: var(--bad); border-color: var(--bad-line); }
+.live-gate .actions .live-discard:hover { background: var(--bad-tint); color: var(--bad-strong); }
+.live-waiting-review { display: grid; gap: var(--space-2); margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.live-waiting-label { color: var(--muted); font-size: .875rem; font-weight: 500; }
+.live-waiting { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; color: var(--ink-soft); overflow-wrap: anywhere; white-space: pre-wrap; }
+.live-waiting del { color: var(--muted); text-decoration: line-through; }
+/* Text not sent yet: an amber tint with a dotted underline, unlike a link, a selection, or saved (green) text. */
+.live-waiting ins, .markdown-editor .live-waiting-text { border-radius: 2px; background: var(--waiting-tint); color: var(--ink); text-decoration: underline dotted var(--waiting-line); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+/* Live pages: other participants' colours (the server's palette), drawn as soft tints with ink text so every label
+   meets AA; their faces, cursors and selections; and suggestions drawn as tracked changes: new text underlined in the
+   accent colour after a small gap, the text it replaces struck through, an outdated one dashed with an Outdated tag. */
+/* Eight presence marks for people, all grey because indigo means an agent: solid and soft faces alternate, so people side by side differ by more than a shade. --who also colours the caret and selection. */
+.live-who-0 { --who: var(--ink); --who-fill: var(--ink); --who-ink: var(--panel); }
+.live-who-1 { --who: var(--ink-soft); --who-fill: var(--hover); }
+.live-who-2 { --who: var(--muted); --who-fill: var(--muted); --who-ink: var(--panel); }
+.live-who-3 { --who: var(--ink); --who-fill: var(--panel); }
+.live-who-4 { --who: var(--ink-soft); --who-fill: var(--ink-soft); --who-ink: var(--panel); }
+.live-who-5 { --who: var(--muted); --who-fill: var(--control-line); }
+.live-who-6 { --who: color-mix(in srgb, var(--ink) 75%, var(--panel)); --who-fill: var(--who); --who-ink: var(--panel); }
+.live-who-7 { --who: var(--muted); --who-fill: var(--sunk); }
+.live-face { --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--who, var(--line-strong)) 60%, transparent); display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--who-fill, var(--hover)); color: var(--who-ink, var(--ink)); box-shadow: var(--face-ring); font-size: .875rem; font-weight: 500; line-height: 1; }
+.live-face[data-kind="agent"] { --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); }
+.live-face-more { --face-ring: inset 0 0 0 1px var(--line); background: var(--hover); color: var(--ink-soft); }
+.live-people { display: flex; flex: none; align-items: center; margin: 0; padding: 0 var(--space-1); list-style: none; }
+.live-people li { display: flex; margin-left: var(--space-1); }
+.live-people li:first-child { margin-left: 0; }
+.live-people .live-people-narrow { display: none; }
+.live-agents { display: grid; gap: var(--space-1); margin: 0; padding: var(--space-1) var(--space-2); list-style: none; font-size: .875rem; }
+.live-agents li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.live-agent-name { font-weight: 500; }
+.live-agent-activity { display: inline-flex; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+/* The agent area eases in, so the text below moves down smoothly rather than jumping. Its rows keep room around them for
+   focus rings while they are clipped. */
+.live-agent-area { display: grid; grid-template-rows: 1fr; animation: live-area-in .18s ease-out; }
+.live-agent-rows { display: grid; gap: var(--space-1); min-height: 0; margin: -6px; padding: 6px; overflow: hidden; }
+@keyframes live-area-in { from { grid-template-rows: 0fr; } to { grid-template-rows: 1fr; } }
+.live-agent-area .notebook-error { margin: 0 var(--space-2); }
+/* An agent at work is one line: what it is doing, about which words, cut short to fit. */
+.live-agents.is-working li { flex-wrap: nowrap; }
+.live-agents.is-working .live-agent-activity { flex: 0 1 auto; }
+.live-agent-words { min-width: 0; }
+.live-agents.is-working .live-agent-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-agents button { display: inline-flex; align-items: center; min-height: 30px; padding: 0 var(--space-2); border-radius: var(--radius); font-size: .875rem; font-weight: 500; }
+.live-agents .live-ghost { border: 0; background: transparent; color: var(--ink-soft); }
+.live-agents .live-ghost:hover { background: var(--hover); color: var(--ink); }
+.live-agents li[data-status="failed"] .live-agent-activity { color: var(--bad); }
+.live-agent-tools { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
+.live-agents .live-agent-dismiss, .live-suggest-bar .live-agent-dismiss { width: 30px; min-height: 30px; justify-content: center; padding: 0; }
+/* The menu at the cursor for "/" and "[[": what to insert, or which page to link to. */
+.editor-menu { position: absolute; z-index: 20; box-sizing: border-box; width: max-content; min-width: 200px; max-width: min(320px, 100%); padding: var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow); font-size: .875rem; }
+/* The list always rests on whole rows, and the chevron under them points to where there are more. */
+.editor-menu ul { position: relative; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; list-style: none; }
+.editor-menu-more { display: grid; place-items: center; height: 20px; color: var(--muted); }
+.editor-menu-more[data-end] > svg { transform: rotate(180deg); }
+.editor-menu li { scroll-snap-align: start; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 32px; padding: 0 var(--space-2); border-radius: var(--radius); cursor: pointer; }
+.editor-menu li > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor-menu li > .muted { flex: none; }
+.editor-menu li[aria-selected="true"] { background: var(--accent-tint); color: var(--ink); }
+@media (width < 941px) {
+  .editor-menu li { min-height: 44px; }
+}
+/* An instruction for an agent: a slim field under the selected text, like a note in the margin, with room made for it
+   in the text's flow; and the same field as a reply note on finished work. */
+.live-instruct { position: absolute; z-index: 6; width: min(440px, 100%); font-size: .875rem; }
+.page-editor[data-instructing] .cm-selectionBackground { background: var(--focus-soft); }
+.live-instruct.is-reply { position: static; flex: 1 1 auto; width: auto; min-width: 0; max-width: 480px; }
+.live-instruct-box { display: grid; gap: var(--space-1); }
+.live-instruct-row { display: flex; align-items: flex-end; gap: var(--space-1); min-height: 32px; padding: 0 1px 0 var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); }
+.live-instruct-row:focus-within { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: 0 0 0 3px var(--focus-soft); }
+.live-instruct-row textarea { flex: 1; min-width: 0; min-height: 0; height: 30px; margin: 0; padding: 6px 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); font: inherit; font-size: .875rem; line-height: 18px; resize: none; overflow-y: hidden; }
+.live-instruct-row textarea:focus { outline: none; }
+.live-instruct-row textarea::placeholder { color: var(--muted); }
+.live-instruct-chip { display: inline-flex; flex: none; align-self: flex-start; align-items: center; max-width: 45%; margin-top: 4px; padding: 2px 6px; overflow: hidden; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.live-instruct .live-instruct-send { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; min-height: 0; margin-bottom: 1px; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--accent); }
+.live-instruct .live-instruct-send:hover { background: var(--hover); }
+.live-instruct-send svg { width: 16px; height: 16px; }
+.live-instruct-agents { margin: 0; padding: var(--space-1); list-style: none; }
+.live-instruct-agents li { padding: 6px var(--space-2); border-radius: var(--radius-lg); cursor: pointer; }
+.live-instruct-agents li[aria-selected="true"] { background: var(--accent-tint); color: var(--ink); }
+.live-instruct-count { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+.live-instruct-count[data-over] { color: var(--bad); }
+.live-instruct .notebook-error { margin: 0; }
+/* A reply note sits under the line it answers, lined up with its words, with Dismiss beside it. */
+.live-agents li .live-instruct.is-reply { flex: 1 0 calc(100% - 32px); margin-left: 32px; }
+.live-suggest-reply { display: flex; flex: 1 0 100%; align-items: flex-start; gap: var(--space-1); padding-left: 32px; }
+.live-suggest-reply .live-agent-dismiss { margin-top: 1px; }
+.live-suggest-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line); font-size: .875rem; }
+.live-suggest-bar .notebook-error { flex: 1 0 100%; margin: 0; }
+.live-suggest-count { display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; font-weight: 500; }
+.live-suggest-actions, .live-suggest-pop-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.live-suggest-bar button, .live-suggest-pop button { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; padding: 0 var(--space-3); border-radius: var(--radius); font-size: .875rem; font-weight: 500; }
+.live-suggest-bar .live-ghost { border: 0; background: transparent; color: var(--ink-soft); }
+.live-suggest-bar .live-ghost:hover { background: var(--hover); color: var(--ink); }
+.writing-page .page-editor { position: relative; }
+.live-suggest-pop { position: absolute; z-index: 6; display: grid; gap: var(--space-2); width: max-content; max-width: min(320px, 100%); padding: var(--space-2) var(--space-3); font-size: .875rem; }
+.live-suggest-pop p { margin: 0; }
+.live-suggest-by { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-weight: 500; }
+.live-suggest-why { color: var(--ink-soft); }
+.live-suggest-tag { display: inline-block; padding: 0 6px; border-radius: 999px; background: var(--warn-tint); color: var(--warn); font-size: .875rem; font-weight: 500; line-height: 1.4; white-space: nowrap; }
+.markdown-editor .live-suggest-mark { text-indent: 0; display: inline-flex; align-items: center; gap: 3px; margin: 0 3px 0 1px; vertical-align: text-bottom; cursor: pointer; user-select: none; }
+.markdown-editor .live-suggest-deleted { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--muted); text-decoration-thickness: 1.5px; }
+.markdown-editor .live-suggest-insert { margin-left: 3px; border-radius: 2px; background: var(--accent-tint); color: var(--accent); text-decoration: underline var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; cursor: pointer; }
+.markdown-editor .live-suggest-insert.is-outdated { background: transparent; color: var(--ink-soft); text-decoration-style: dashed; text-decoration-color: var(--muted); }
+.markdown-editor .live-suggest-deleted.is-outdated { text-decoration-style: dashed; }
+.markdown-editor .live-suggest-insert.is-active, .markdown-editor .live-suggest-deleted.is-active { background: var(--accent-tint-strong); }
+.markdown-editor .live-suggest-chip { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--hover); color: var(--ink-soft); font-size: .875rem; font-weight: 500; line-height: 1; }
+.markdown-editor .live-suggest-chip[data-kind="agent"] { border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
+.markdown-editor .live-suggest-chip.is-outdated { background: var(--hover); color: var(--ink-soft); box-shadow: none; }
+.markdown-editor .live-suggest-chip.is-active { box-shadow: 0 0 0 2px var(--accent); }
+.markdown-editor .live-remote-selection { background: color-mix(in srgb, var(--who) 16%, transparent); }
+/* A cursor is a thin caret with a small flag. Its name shows above for a moment after it moves, or while the pointer is
+   on the flag, so it never sits over the text for long. */
+.markdown-editor .live-caret { position: relative; display: inline-block; width: 0; height: 1.2em; margin: 0 -1px; border-left: 2px solid color-mix(in srgb, var(--who) 85%, var(--paper)); vertical-align: text-bottom; pointer-events: none; }
+.markdown-editor .live-caret-flag { position: absolute; top: -3px; left: -2px; width: 6px; height: 5px; border-radius: 0 2px 2px 0; background: color-mix(in srgb, var(--who) 85%, var(--paper)); pointer-events: auto; }
+.markdown-editor .live-caret-name { position: absolute; bottom: calc(100% + 1px); left: -3px; padding: 0 6px; border: 1px solid color-mix(in srgb, var(--who) 50%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--who) 16%, var(--panel)); color: var(--ink); font-size: .875rem; font-weight: 500; line-height: 1.25; white-space: nowrap; animation: live-caret-name 1.8s forwards; }
+.markdown-editor .live-caret:hover .live-caret-name { animation: none; opacity: 1; visibility: visible; }
+.markdown-editor .live-caret.is-flipped .live-caret-name { left: auto; right: -3px; }
+@keyframes live-caret-name { 0%, 80% { opacity: 1; visibility: visible; } 100% { opacity: 0; visibility: hidden; } }
+@media (width < 941px) {
+  .live-suggest-bar button, .live-suggest-pop button { min-height: 44px; min-width: 44px; }
+  .live-agents button { min-height: 44px; }
+  .live-instruct-row { min-height: 44px; }
+  .live-instruct-row textarea { min-height: 44px; padding: 10px 0; font-size: 16px; line-height: 22px; }
+  .live-instruct-chip { margin-top: 9px; }
+  .live-instruct .live-instruct-send { width: 44px; height: 44px; margin-bottom: -1px; }
+  .live-agents .live-agent-dismiss, .live-suggest-bar .live-agent-dismiss { width: 44px; min-height: 44px; }
+}
+@media (max-width: 640px) {
+  .live-people .live-people-wide { display: none; }
+  .live-people .live-people-narrow { display: flex; }
+  /* Saved shows as its tick alone, so the title keeps its room; the word stays for screen readers. */
+  .live-status[data-tone="ok"] .live-status-short { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* A phone shows a suggestion's Keep and Drop as a sheet at the bottom of the screen, clear of the text. */
+  .live-suggest-pop.is-sheet { position: fixed; z-index: 20; inset: auto 0 0 0; width: auto; max-width: none; padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow); }
+  .live-suggest-pop.is-sheet .live-suggest-pop-actions button { flex: 1 1 0; }
+  /* A phone docks the field at the bottom of the screen, above the keyboard, as it shows Keep and Drop. */
+  .live-instruct.is-dock { position: fixed; z-index: 40; left: 0; right: 0; width: auto; padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--panel); box-shadow: var(--shadow); }
+  .live-agents li .live-instruct.is-reply { flex-basis: 100%; margin-left: 0; }
+  .live-suggest-reply { padding-left: 0; }
+  .live-instruct-agents li { padding: 12px var(--space-2); }
+}
+.writing-page .review { position: relative; gap: var(--space-2); margin: 0; padding: var(--space-3); border: 0; }
+.writing-page .review-page:first-child { padding-top: 0; border: 0; }
+.writing-page .review-page h3 { padding-right: var(--space-12); }
+.writing-page .review-page:only-child .review-status { margin-top: 0; }
+.writing-page .inline-review-link { position: absolute; top: 0; right: 0; }
+.writing-page .review > :first-child:not(.sr-only), .writing-page .review > .sr-only + *:not(.review-pages) { padding-right: var(--space-12); }
+.review-actions .download-options { bottom: 100%; top: auto; }
+.review-actions .page-download .icon-action { width: 44px; }
+.review-actions:has([data-action="keep"]) { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; }
+.review-block:not(.review-after) { color: var(--muted); }
+.review-block:not(.review-after) .review-text { text-decoration: line-through; }
+.review-block.review-after { color: var(--accent); }
+.review-after .review-text :is(p, li) { width: fit-content; background: var(--accent-tint); text-decoration: underline; }
+.review-block .review-text, .review-block .markdown { color: inherit; }
+@media screen and (max-width: 640px) {
+  .writing-page .page-tools { top: env(safe-area-inset-top); }
+  .notebook-page .markdown td { max-width: 36ch; overflow-wrap: anywhere; }
+}

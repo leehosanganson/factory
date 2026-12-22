@@ -13,7 +13,7 @@ const markdownLanguage = new Language(defineLanguageFacet(), markdownParser.conf
 // external marks a change that came from the value prop, so it is not reported back through onChange.
 const external = Annotation.define<boolean>();
 
-// The editor is styled by plain classes in style.css. The server's Content-Security-Policy blocks the style element
+// The editor is styled by plain classes in styles/notebook-editor.css. The server's Content-Security-Policy blocks the style element
 // CodeMirror would otherwise inject, so no CodeMirror theme or highlight style is used.
 const highlight = tagHighlighter([
   { tag: tags.strong, class: 'cm-md-strong' },
@@ -253,7 +253,7 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
             keydown: (event, view) => callbacks.current.onKeyDown?.(event, view) ?? false,
           })),
           history(),
-          // The cursor is drawn by the editor so it can use the accent ink at 2 px; its style is in style.css.
+          // The cursor is drawn by the editor so it can use the accent ink at 2 px; its style is in styles/notebook-editor.css.
           drawSelection(),
           keymap.of([...defaultKeymap, ...historyKeymap]),
           EditorView.lineWrapping,
