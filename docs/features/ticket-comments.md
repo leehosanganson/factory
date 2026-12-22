@@ -12,6 +12,12 @@ Use the box below the timeline. Press Ctrl+Enter or Command+Enter to send. The b
 
 The submitter, assigned owner and teammates with project access can read and comment. The assigned person can start a Job with a comment, and that Job is theirs. Teammates see the questions, answers, follow-ups and replies, plus the read-only pull request link, **What changed** and **How it was checked**. They do not see the original specification. The assigned person sees the first request too, because it says what to do. Write comments and replies for this shared audience.
 
+## Stop and send new instructions
+
+Factory saves the instruction with the stop. You can leave the page once the instruction appears in the discussion. When the run ends, Factory starts the follow-up in your name on the same project with the usual follow-up agent. If you send several instructions while the agent stops, the first is the task and the rest are notes for that run.
+
+If the ticket closes, you lose access as its holder, the project becomes unavailable or a limit prevents the follow-up, the old run still ends. The discussion says the new work has not started. The instruction stays as a note for the next run.
+
 ## Steer notes
 
 While a Job runs, only the ticket submitter, or the assigned person on a run they started, can select **Steer on next run** below the comment box and press **Steer**. The note appears in the shared discussion. It does not stop, restart or create a Job. Mentions still identify people and agents, but do not request a separate agent reply.
@@ -64,6 +70,10 @@ The body must contain 1 to 4,000 Unicode characters after cleaning. Factory stri
 
 To steer, post `{"body":"Keep both versions.","steer_job_id":"<running Job ID>"}`. Steer notes must also fit in 8,192 UTF-8 bytes. A reader who is not the submitter gets 403. A new note targeting a Job that is not running on this ticket gets 409, never a follow-up Job. Retry with the same key, text and target, even after that Job ends. Changing the target or dropping it with the same key returns 409.
 
-The returned `steer_note` keeps its original `steer_job_id`. Its delivery starts at `next_run`. The claim that includes it sets `delivered` and `delivered_job_id` together. Replaying that claim returns the same context; later Jobs cannot claim the note again. The `pending` state is reserved for live delivery.
+The returned `steer_note` keeps its original `steer_job_id`. Its delivery starts at `next_run`. The claim that includes it sets `delivered` and `delivered_job_id` together. Replaying that claim returns the same context; later Jobs cannot claim the note again. Only stop instructions use `pending`.
+
+To stop and send, post `{"body":"Keep both versions.","steer_job_id":"<Job ID>","stop":true}`. You must be able to steer and stop that Job and start work: the submitter of the ticket cannot stop a run that the assigned person started (403). Supplying `stop` without a target returns 400. Omitting it is equivalent to false. Changing it on retry returns 409. The entry has `stop: true` and stays `pending` until the Job ends. Factory records the outcome and queues the follow-up together, even if the Job succeeded or failed, or an operator resolved an interrupted Job. A queued Job stops immediately. SQLite and PostgreSQL keep the instruction across restarts.
+
+When the target has already ended, the response includes `already_finished: true`. An idle ticket starts the follow-up immediately. If another run is active, Factory saves the instruction for the next run instead. An entry that started work has `job_id` and delivery `none`; the comment response also includes `started_job_id`. Instructions saved as notes instead have delivery `next_run` until claimed.
 
 SQLite and PostgreSQL keep comments with their Thread. The in-memory controller retains the latest comments up to its record limit. The existing `POST /v1/threads/{id}/jobs` endpoint still adds a Job directly.

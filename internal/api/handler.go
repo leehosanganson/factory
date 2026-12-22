@@ -278,6 +278,9 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 	if err := h.restoreLiveDelegations(); err != nil {
 		return nil, err
 	}
+	if store, ok := manager.(interface{ SetStopRepositoryAllowed(func(string) bool) }); ok {
+		store.SetStopRepositoryAllowed(h.repositoryAllowed)
+	}
 	return h, nil
 }
 

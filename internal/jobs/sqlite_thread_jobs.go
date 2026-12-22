@@ -129,6 +129,14 @@ func (s *SQLiteStore) AdmitThreadJobAs(threadID, key, principalID string, reques
 }
 
 func (s *SQLiteStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
+	snapshot, err := s.threadMembersTx(ctx, tx, id, principalID)
+	if err == nil {
+		snapshot.Thread.Status = DeriveThreadStatus(snapshot.Jobs, s.RecoveryNeeded)
+	}
+	return snapshot, err
+}
+
+func (s *SQLiteStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
 	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent,priority,labels,position FROM factory_threads WHERE id=?`
 	args := []any{id}
 	if principalID != "" {
@@ -214,6 +222,5 @@ func (s *SQLiteStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, prin
 			thread.UpdatedAt = job.UpdatedAt
 		}
 	}
-	thread.Status = DeriveThreadStatus(jobs, s.RecoveryNeeded)
 	return ThreadSnapshot{Thread: thread, Jobs: jobs}, nil
 }

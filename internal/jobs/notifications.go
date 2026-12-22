@@ -141,7 +141,11 @@ func (m *LocalManager) finishThreadTransitionLocked(entry *job, status Status, n
 	entry.snapshot.UpdatedAt = now
 	m.touchJobLocked(entry)
 	m.notifyReplyLocked(entry.snapshot.ID, now)
-	if thread == nil || thread.completedAt != nil {
+	if thread == nil {
+		return
+	}
+	m.startStoppedLocked(thread, entry.snapshot.ID)
+	if thread.completedAt != nil {
 		return
 	}
 	if after := m.threadSnapshotLocked(thread).Thread.Status; after != prior && threadNotifies(after) {

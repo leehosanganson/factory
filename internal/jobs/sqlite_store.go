@@ -30,6 +30,7 @@ const sqliteBusyTimeout = 5 * time.Second
 // jobs remain running and require operator reconciliation; they are never
 // blindly re-queued because external effects may already have happened.
 type SQLiteStore struct {
+	stopPolicy
 	db             *sql.DB
 	dbPath         string
 	config         Config
@@ -1932,47 +1933,8 @@ func (s *SQLiteStore) Cancel(id string) (Snapshot, error) {
 		return Snapshot{}, errors.New("SQLite job store unavailable")
 	}
 	defer tx.Rollback()
-	var status string
-	var requested int
-	if err := tx.QueryRowContext(ctx, `SELECT status,cancellation_requested FROM factory_jobs WHERE id=?`, id).Scan(&status, &requested); errors.Is(err, sql.ErrNoRows) {
-		return Snapshot{}, ErrNotFound
-	} else if err != nil {
-		return Snapshot{}, errors.New("read SQLite job state")
-	}
-	now := time.Now().UTC()
-	stamp := now.Format(time.RFC3339Nano)
-	switch Status(status) {
-	case StatusQueued:
-		threadID, priorStatus, transitionErr := s.sqliteThreadDoneTransition(ctx, tx, id)
-		if transitionErr != nil {
-			return Snapshot{}, transitionErr
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_jobs SET status='canceled',updated_at=? WHERE id=? AND status='queued'`, stamp, id); err != nil {
-			return Snapshot{}, errors.New("cancel queued SQLite job")
-		}
-		if err := insertEvent(ctx, tx, id, string(StatusCanceled), "Job canceled before start", now, s.config.MaxEventsPerJob); err != nil {
-			return Snapshot{}, errors.New("record SQLite queued cancellation")
-		}
-		if err := s.recordSQLiteDoneTransition(ctx, tx, id, threadID, priorStatus, now); err != nil {
-			return Snapshot{}, err
-		}
-	case StatusRunning:
-		s.recoveryMu.RLock()
-		_, interrupted := s.recoveryNeeded[id]
-		s.recoveryMu.RUnlock()
-		if interrupted {
-			return Snapshot{}, ErrInvalidTransition
-		}
-		if requested == 0 {
-			if _, err := tx.ExecContext(ctx, `UPDATE factory_jobs SET cancellation_requested=1,updated_at=? WHERE id=? AND status='running'`, stamp, id); err != nil {
-				return Snapshot{}, errors.New("request SQLite job cancellation")
-			}
-			if err := insertEvent(ctx, tx, id, "cancel_requested", "Cancellation requested", now, s.config.MaxEventsPerJob); err != nil {
-				return Snapshot{}, errors.New("record SQLite cancellation request")
-			}
-		}
-	default:
-		return Snapshot{}, ErrInvalidTransition
+	if err := s.cancelTx(ctx, tx, id); err != nil {
+		return Snapshot{}, err
 	}
 	snapshot, err := scanSnapshot(tx.QueryRowContext(ctx, `SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id) FROM factory_jobs j WHERE j.id=?`, id))
 	if err != nil {
@@ -1982,6 +1944,52 @@ func (s *SQLiteStore) Cancel(id string) (Snapshot, error) {
 		return Snapshot{}, errors.New("commit SQLite job cancellation")
 	}
 	return snapshot, nil
+}
+
+func (s *SQLiteStore) cancelTx(ctx context.Context, tx *sql.Tx, id string) error {
+	var status string
+	var requested int
+	if err := tx.QueryRowContext(ctx, `SELECT status,cancellation_requested FROM factory_jobs WHERE id=?`, id).Scan(&status, &requested); errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	} else if err != nil {
+		return errors.New("read SQLite job state")
+	}
+	now := time.Now().UTC()
+	stamp := now.Format(time.RFC3339Nano)
+	switch Status(status) {
+	case StatusQueued:
+		threadID, priorStatus, transitionErr := s.sqliteThreadDoneTransition(ctx, tx, id)
+		if transitionErr != nil {
+			return transitionErr
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_jobs SET status='canceled',updated_at=? WHERE id=? AND status='queued'`, stamp, id); err != nil {
+			return errors.New("cancel queued SQLite job")
+		}
+		if err := insertEvent(ctx, tx, id, string(StatusCanceled), "Job canceled before start", now, s.config.MaxEventsPerJob); err != nil {
+			return errors.New("record SQLite queued cancellation")
+		}
+		if err := s.recordSQLiteDoneTransition(ctx, tx, id, threadID, priorStatus, now); err != nil {
+			return err
+		}
+	case StatusRunning:
+		s.recoveryMu.RLock()
+		_, interrupted := s.recoveryNeeded[id]
+		s.recoveryMu.RUnlock()
+		if interrupted {
+			return ErrInvalidTransition
+		}
+		if requested == 0 {
+			if _, err := tx.ExecContext(ctx, `UPDATE factory_jobs SET cancellation_requested=1,updated_at=? WHERE id=? AND status='running'`, stamp, id); err != nil {
+				return errors.New("request SQLite job cancellation")
+			}
+			if err := insertEvent(ctx, tx, id, "cancel_requested", "Cancellation requested", now, s.config.MaxEventsPerJob); err != nil {
+				return errors.New("record SQLite cancellation request")
+			}
+		}
+	default:
+		return ErrInvalidTransition
+	}
+	return nil
 }
 
 func (s *SQLiteStore) Finish(id string, status Status) error {

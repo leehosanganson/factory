@@ -27,6 +27,7 @@ const postgresStoreMigrationLock int64 = 0x464143544F5253 // "FACTORS"
 // PostgresStore is the canonical durable REST job store. It shares one job
 // status authority for admission, lifecycle, history, and worker fencing.
 type PostgresStore struct {
+	stopPolicy
 	db                  *sql.DB
 	config              Config
 	workerID            string
@@ -851,7 +852,7 @@ func (s *PostgresStore) Close() {
 			if err := insertPostgresEvent(ctx, tx, id, "canceled", "Manager closed before job started", s.config.MaxEventsPerJob); err != nil {
 				return
 			}
-			if transitionErr := recordPostgresDoneTransition(ctx, tx, id, threadID, priorStatus); transitionErr != nil {
+			if transitionErr := s.recordPostgresDoneTransition(ctx, tx, id, threadID, priorStatus); transitionErr != nil {
 				return
 			}
 		}
@@ -1579,7 +1580,15 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		return ErrStaleAttempt
 	}
 	if cancellationRequested && status != StatusCanceled && (publication == nil || status != StatusFailed || !publication.Uncertain) {
-		return ErrCancellationPending
+		// Stop and send also accepts a result that won the race with the stop.
+		// Plain cancellation still requires the Worker to acknowledge it.
+		var redirect bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_thread_entries WHERE steer_job_id=$1 AND delivery='pending')`, a.JobID).Scan(&redirect); err != nil {
+			return err
+		}
+		if !redirect {
+			return ErrCancellationPending
+		}
 	}
 	if status == StatusCanceled && !cancellationRequested {
 		return ErrCancellationNotRequested
@@ -1652,7 +1661,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if _, err = tx.ExecContext(ctx, `UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp() WHERE job_id=$1 AND generation=$2 AND owner_token=$3`, a.JobID, a.Generation, a.OwnerToken); err != nil {
 		return errors.New("release PostgreSQL remote worker ownership")
 	}
-	if err := recordPostgresDoneTransition(ctx, tx, a.JobID, threadID, priorStatus); err != nil {
+	if err := s.recordPostgresDoneTransition(ctx, tx, a.JobID, threadID, priorStatus); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -1776,7 +1785,7 @@ func (s *PostgresStore) finish(id string, a *AttemptHandle, status Status) error
 			return errors.New("release PostgreSQL worker ownership")
 		}
 	}
-	if err := recordPostgresDoneTransition(ctx, tx, id, threadID, priorStatus); err != nil {
+	if err := s.recordPostgresDoneTransition(ctx, tx, id, threadID, priorStatus); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -1793,56 +1802,8 @@ func (s *PostgresStore) Cancel(id string) (Snapshot, error) {
 		return Snapshot{}, errors.New("PostgreSQL job store unavailable")
 	}
 	defer tx.Rollback()
-	var status string
-	var requested bool
-	err = tx.QueryRowContext(ctx, `SELECT status,cancellation_requested FROM factory_jobs WHERE id=$1 FOR UPDATE`, id).Scan(&status, &requested)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Snapshot{}, ErrNotFound
-	}
-	if err != nil {
-		return Snapshot{}, errors.New("read PostgreSQL job state")
-	}
-	switch Status(status) {
-	case StatusQueued:
-		threadID, priorStatus, transitionErr := postgresThreadDoneTransition(ctx, tx, id)
-		if transitionErr != nil {
-			return Snapshot{}, transitionErr
-		}
-		if _, err = tx.ExecContext(ctx, `UPDATE factory_jobs SET status='canceled',updated_at=clock_timestamp() WHERE id=$1`, id); err != nil {
-			return Snapshot{}, errors.New("cancel PostgreSQL queued job")
-		}
-		if err = insertPostgresEvent(ctx, tx, id, "canceled", "Job canceled before start", s.config.MaxEventsPerJob); err != nil {
-			return Snapshot{}, errors.New("record PostgreSQL cancellation")
-		}
-		if err := recordPostgresDoneTransition(ctx, tx, id, threadID, priorStatus); err != nil {
-			return Snapshot{}, err
-		}
-	case StatusRunning:
-		s.recoveryMu.Lock()
-		_, interrupted := s.recoveryNeeded[id]
-		var owned, activeLease bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_rest_worker_ownership WHERE job_id=$1), EXISTS(SELECT 1 FROM factory_rest_worker_ownership WHERE job_id=$1 AND lease_until>clock_timestamp())`, id).Scan(&owned, &activeLease); err != nil {
-			s.recoveryMu.Unlock()
-			return Snapshot{}, errors.New("check PostgreSQL worker lease")
-		}
-		if owned && !activeLease {
-			interrupted = true
-			s.recoveryNeeded[id] = struct{}{}
-		}
-		s.recoveryMu.Unlock()
-		if interrupted {
-			return Snapshot{}, ErrInvalidTransition
-		}
-		if !requested {
-			if _, err = tx.ExecContext(ctx, `UPDATE factory_jobs SET cancellation_requested=true,updated_at=clock_timestamp() WHERE id=$1`, id); err != nil {
-				return Snapshot{}, errors.New("request PostgreSQL cancellation")
-			}
-			if err = insertPostgresEvent(ctx, tx, id, "cancel_requested", "Cancellation requested", s.config.MaxEventsPerJob); err != nil {
-				return Snapshot{}, errors.New("record PostgreSQL cancellation request")
-			}
-		}
-	default:
-		return Snapshot{}, ErrInvalidTransition
+	if err := s.cancelTx(ctx, tx, id); err != nil {
+		return Snapshot{}, err
 	}
 	snap, err := scanPostgresSnapshot(tx.QueryRowContext(ctx, pgSnapshotQuery()+`WHERE j.id=$1`, id))
 	if err != nil {
@@ -1852,6 +1813,61 @@ func (s *PostgresStore) Cancel(id string) (Snapshot, error) {
 		return Snapshot{}, errors.New("commit PostgreSQL cancellation")
 	}
 	return snap, nil
+}
+
+func (s *PostgresStore) cancelTx(ctx context.Context, tx *sql.Tx, id string) error {
+	var status string
+	var requested bool
+	err := tx.QueryRowContext(ctx, `SELECT status,cancellation_requested FROM factory_jobs WHERE id=$1 FOR UPDATE`, id).Scan(&status, &requested)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return errors.New("read PostgreSQL job state")
+	}
+	switch Status(status) {
+	case StatusQueued:
+		threadID, priorStatus, transitionErr := postgresThreadDoneTransition(ctx, tx, id)
+		if transitionErr != nil {
+			return transitionErr
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE factory_jobs SET status='canceled',updated_at=clock_timestamp() WHERE id=$1`, id); err != nil {
+			return errors.New("cancel PostgreSQL queued job")
+		}
+		if err = insertPostgresEvent(ctx, tx, id, "canceled", "Job canceled before start", s.config.MaxEventsPerJob); err != nil {
+			return errors.New("record PostgreSQL cancellation")
+		}
+		if err := s.recordPostgresDoneTransition(ctx, tx, id, threadID, priorStatus); err != nil {
+			return err
+		}
+	case StatusRunning:
+		s.recoveryMu.Lock()
+		_, interrupted := s.recoveryNeeded[id]
+		var owned, activeLease bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_rest_worker_ownership WHERE job_id=$1), EXISTS(SELECT 1 FROM factory_rest_worker_ownership WHERE job_id=$1 AND lease_until>clock_timestamp())`, id).Scan(&owned, &activeLease); err != nil {
+			s.recoveryMu.Unlock()
+			return errors.New("check PostgreSQL worker lease")
+		}
+		if owned && !activeLease {
+			interrupted = true
+			s.recoveryNeeded[id] = struct{}{}
+		}
+		s.recoveryMu.Unlock()
+		if interrupted {
+			return ErrInvalidTransition
+		}
+		if !requested {
+			if _, err = tx.ExecContext(ctx, `UPDATE factory_jobs SET cancellation_requested=true,updated_at=clock_timestamp() WHERE id=$1`, id); err != nil {
+				return errors.New("request PostgreSQL cancellation")
+			}
+			if err = insertPostgresEvent(ctx, tx, id, "cancel_requested", "Cancellation requested", s.config.MaxEventsPerJob); err != nil {
+				return errors.New("record PostgreSQL cancellation request")
+			}
+		}
+	default:
+		return ErrInvalidTransition
+	}
+	return nil
 }
 
 func (s *PostgresStore) ResolveInterrupted(id string, d InterruptedDisposition) error {
@@ -1930,7 +1946,7 @@ func (s *PostgresStore) ResolveInterrupted(id string, d InterruptedDisposition) 
 	if _, err = tx.ExecContext(ctx, `INSERT INTO factory_job_operator_dispositions(job_id,disposition,updated_at) VALUES($1,$2,clock_timestamp())`, id, d); err != nil {
 		return errors.New("persist PostgreSQL disposition")
 	}
-	if err := recordPostgresDoneTransition(ctx, tx, id, threadID, priorStatus); err != nil {
+	if err := s.recordPostgresDoneTransition(ctx, tx, id, threadID, priorStatus); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {

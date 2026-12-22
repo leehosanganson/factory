@@ -128,6 +128,14 @@ func (s *PostgresStore) AdmitThreadJobAs(threadID, key, principalID string, requ
 }
 
 func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
+	snapshot, err := s.threadMembersTx(ctx, tx, id, principalID)
+	if err == nil {
+		snapshot.Thread.Status = DeriveThreadStatus(snapshot.Jobs, func(jobID string) bool { return s.recoveryNeededWithQuery(ctx, tx, jobID) })
+	}
+	return snapshot, err
+}
+
+func (s *PostgresStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
 	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent,priority,labels,position FROM factory_threads WHERE id=$1`
 	args := []any{id}
 	if principalID != "" {
@@ -186,6 +194,5 @@ func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, pr
 			thread.UpdatedAt = job.UpdatedAt
 		}
 	}
-	thread.Status = DeriveThreadStatus(jobs, func(jobID string) bool { return s.recoveryNeededWithQuery(ctx, tx, jobID) })
 	return ThreadSnapshot{Thread: thread, Jobs: jobs}, nil
 }
