@@ -212,6 +212,11 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
   return nodes;
 }
 
+// plainInline is one line of Markdown as the words a reader sees, without its marks or link addresses.
+export function plainInline(text: string): string {
+  return text.replace(inlinePattern, (_, code, label, _address, ...rest) => code ?? plainInline(label ?? rest.slice(0, 4).find((words) => words !== undefined)));
+}
+
 const headingTags = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
 
 // TableDownload saves one rendered table. number counts the tables from 1 in page order.

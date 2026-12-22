@@ -58,7 +58,7 @@ test('Start sends the chosen available agent from the request dialog', async ({ 
   const dialog = page.getByRole('dialog', { name: 'New request' });
   const picker = dialog.getByRole('button', { name: /^Assignee:/ });
   await expect(picker).toHaveAccessibleName('Assignee: Any agent');
-  await dialog.getByLabel('Task', { exact: true }).fill('Review the navigation.');
+  await dialog.getByLabel('Request', { exact: true }).fill('Review the navigation.');
   const pick = async (name: string) => { await picker.click(); await page.getByRole('menuitemradio', { name, exact: true }).click(); };
   await pick('Claude Code (not ready)');
   const assign = dialog.getByRole('button', { name: 'Start', exact: true });
@@ -84,7 +84,7 @@ test('the agent choice appears with two agents and sends the picked agent', asyn
   await expect(nativeField(select).locator('option', { hasText: 'Codex (not ready)' })).toHaveCount(0);
   await shot(page, 'agent-select-desktop');
   await chooseOption(select, 'codex');
-  await page.getByLabel('Task', { exact: true }).first().fill('Tidy the notes.');
+  await page.getByLabel('Request', { exact: true }).first().fill('Tidy the notes.');
   await page.getByRole('button', { name: 'Send request' }).click();
   await expect.poll(() => submitted.body).not.toBeNull();
   expect(submitted.body).toMatchObject({ task: 'Tidy the notes.', agent: 'codex' });
@@ -93,7 +93,7 @@ test('the agent choice appears with two agents and sends the picked agent', asyn
 test('an automatic request sends no agent field', async ({ page }) => {
   const submitted: Submitted = { body: null };
   await openDashboard(page, agents, submitted);
-  await page.getByLabel('Task', { exact: true }).first().fill('Use whichever agent is free.');
+  await page.getByLabel('Request', { exact: true }).first().fill('Use whichever agent is free.');
   await page.getByRole('button', { name: 'Send request' }).click();
   await expect.poll(() => submitted.body).not.toBeNull();
   expect(submitted.body).not.toHaveProperty('agent');
@@ -120,7 +120,7 @@ test('without agents the request dialog has no recipient or picker', async ({ pa
   await visitPage(page, 'Requests');
   await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByLabel('Task', { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel('Request', { exact: true })).toBeVisible();
   await expect(dialog.locator('.agent-single, .agent-picker')).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Start', exact: true })).toHaveAccessibleDescription(/AI model setup is not finished/);
 });

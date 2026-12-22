@@ -644,7 +644,7 @@ function App() {
     // Quick add shows the card right under its field, so it only reads the result out.
     if (attached && quiet) announce(`Added: ${shorten(ticket.task)}`);
     else if (attached) notify(`Added: ${shorten(ticket.task)}`);
-    else notify('Your ticket was added, but it could not be added to the goal. Try again from its page.', 'error');
+    else notify('Your request was added, but it could not be added to the goal. Try again from its page.', 'error');
     setThreadReads((rows) => rows.some((row) => row.thread.id === result.thread.id) ? rows : [{ thread: result.thread, order: ++threadReadOrder.current }, ...rows]);
     void refreshThreads('quiet');
     if (boardScope === 'project') void loadProjectThreads(false, true);
@@ -844,7 +844,7 @@ function App() {
           if (result.started_job_id && result.already_finished) return 'It had already finished, so your message was sent as a follow-up.';
           if (result.started_job_id) return answerPending(thread) ? 'Answer sent. The agent is working on it.' : 'Follow-up sent. It appears below.';
           if (stop) return 'Instructions saved.';
-          return steerJob ? 'Steer note saved.' : 'Comment added.';
+          return steerJob ? 'Note saved. The agent will read it now if it can.' : 'Comment added.';
         },
         run: () => api<{ started_job_id?: string; already_finished?: boolean }>('/v1/threads/' + encodeURIComponent(id) + '/comments', {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text, steer_job_id: steerJob, stop }),
@@ -1340,7 +1340,7 @@ function App() {
             <ResultDestination />
             <StartFromTemplate id="template" />
             <AgentField id="agent" agents={session.agents} />
-            <label htmlFor="task">Task</label>
+            <label htmlFor="task">Request</label>
             <textarea id="task" name="task" rows={6} maxLength={262144} required aria-describedby="task-security" />
             <small id="task-security">Never include passwords or API keys.</small>
             <button
@@ -1380,7 +1380,7 @@ function App() {
           </span>
         </div>
         <p className="muted">
-          A schedule sends the same task again and again, for example every weekday morning. Each run appears under Recent runs.
+          A schedule sends the same request again and again, for example every weekday morning. Each run appears under Recent runs.
         </p>
         {schedulePrefill && (
           <p className="schedule-prefill" data-message="note">
@@ -1395,7 +1395,7 @@ function App() {
             repositories={session.repositories}
             defaultValue={schedulePrefill?.repository}
           />
-          <label htmlFor="schedule-task">Task</label>
+          <label htmlFor="schedule-task">Request</label>
           <textarea id="schedule-task" name="task" rows={4} maxLength={262144} required defaultValue={schedulePrefill?.task} />
           <button id="schedule-submit" type="submit" disabled={schedulePending}>
             Create schedule

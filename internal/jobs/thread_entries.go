@@ -63,6 +63,7 @@ type EntryStore interface {
 	ThreadReplies(context.Context, string) ([]ThreadReply, error)
 	ThreadComments(context.Context, string) ([]ThreadEntry, error)
 	AddComment(context.Context, Comment) (ThreadEntry, error)
+	LiveSteerReady(context.Context, string) (bool, error)
 }
 
 func (c *Comment) normalize() error {

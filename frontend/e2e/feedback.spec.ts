@@ -66,7 +66,7 @@ for (const [title, path] of [['Requests', threads], ['Inbox', notices], ['Notebo
       await expect(extras).toHaveCount(0);
       expect((await scope.boundingBox())!.y).toBe(position!.y);
       await page.locator('.empty-requests').getByRole('button', { name: 'New request' }).click();
-      await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Task', { exact: true })).toBeFocused();
+      await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Request', { exact: true })).toBeFocused();
     }
   });
 }

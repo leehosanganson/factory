@@ -438,3 +438,37 @@ func TestOnlyTheEntriesRouteAcceptsAQuery(t *testing.T) {
 		}
 	}
 }
+
+// steerable_now says a note can reach the running agent now: only once its attempt has announced live notes.
+func TestSteerableNowFollowsAnnouncement(t *testing.T) {
+	h, m := ticketHandler(t)
+	id := finishedTeammateThread(t, m, "alice", "widget", "first", restjobs.StatusSucceeded)
+	_, job, _, err := m.AdmitThreadJobAs(id, "second", "alice", restjobs.Request{Repository: "widget", Task: "second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := m.ClaimNextAttempt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(who string) string {
+		t.Helper()
+		res := keyedRequest(h, "GET", "/v1/threads/"+id+"/entries", "", namedPrincipalToken(who), "")
+		if res.Code != 200 {
+			t.Fatalf("GET %s: %d %s", who, res.Code, res.Body)
+		}
+		return res.Body.String()
+	}
+	if got := get("alice"); !strings.Contains(got, `"steerable_job_id":"`+job.ID+`"`) || strings.Contains(got, "steerable_now") {
+		t.Fatalf("unannounced run: %s", got)
+	}
+	if err := m.AnnounceLiveNotes(claim.Attempt); err != nil {
+		t.Fatal(err)
+	}
+	if got := get("alice"); !strings.Contains(got, `"steerable_now":true`) {
+		t.Fatalf("announced run: %s", got)
+	}
+	if got := get("bob"); strings.Contains(got, "steerable_now") {
+		t.Fatalf("teammate sees steering: %s", got)
+	}
+}

@@ -2186,6 +2186,7 @@
         ],
         "properties": {
           "steerable_job_id": { "type": "string", "format": "uuid", "description": "Running Job the caller can steer. Omitted otherwise." },
+          "steerable_now": { "type": "boolean", "description": "True only with steerable_job_id when a note to that Job can reach its agent before the next run: the current attempt announced live notes, its lease is valid, no stop is requested, and fewer than 3 interruption batches have been taken. Omitted otherwise." },
           "mention_choices": {
             "type": "array",
             "description": "Available mentions on the first page, omitted when empty.",

@@ -118,12 +118,12 @@ func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjo
 	}
 	view := h.folderStatus()
 	if !view.Available {
-		writeError(w, 503, "folder_unavailable", "The projects folder is unavailable. Ask an admin to check the Worker.")
+		writeError(w, 503, "folder_unavailable", "Factory cannot reach this project now. Ask an admin to check the Worker.")
 		return
 	}
 	i := slices.IndexFunc(view.Projects, func(p folderProjectView) bool { return p.Name == name })
 	if i < 0 {
-		writeError(w, 503, "folder_unavailable", "The project is missing. Ask an admin to check the projects folder.")
+		writeError(w, 503, "folder_unavailable", "Factory cannot find this project. Ask an admin to check it in Settings.")
 		return
 	}
 	project := view.Projects[i]
@@ -132,7 +132,7 @@ func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjo
 		return
 	}
 	if project.State != string(projectsfolder.StateReady) {
-		writeError(w, 409, "folder_state", "The project is not ready. "+project.Reason+" Ask an admin to check the folder.")
+		writeError(w, 409, "folder_state", "The project is not ready. "+project.Reason+" Ask an admin to check it in Settings.")
 		return
 	}
 	a := &folderApproval{h: h, store: store, threadID: s.Thread.ID, jobID: job.ID, latestID: s.Jobs[len(s.Jobs)-1].ID, caller: caller}
@@ -146,7 +146,7 @@ func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjo
 	action, ok := f.queueLocked("apply", name, job.ID[:8])
 	if !ok {
 		f.mu.Unlock()
-		writeError(w, 409, "folder_busy", "Factory is working on the projects folder. Try again in a moment.")
+		writeError(w, 409, "folder_busy", "Factory is busy with other changes. Try again in a moment.")
 		return
 	}
 	action.approval = a
@@ -156,7 +156,7 @@ func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjo
 	_, err := store.AddComment(r.Context(), restjobs.Comment{
 		ThreadID: a.threadID, Author: caller.ID, RecordOnly: true, RequireHolder: caller.Role != "operator",
 		Key:  "approve-" + action.ID,
-		Body: "Requested approval of factory/" + action.ShortID + ". If the server restarts before confirmation, check the project before retrying.",
+		Body: "Approved these changes. If Factory restarts before it adds them to the project, check the project before you approve again.",
 	})
 	f.mu.Lock()
 	if err != nil {

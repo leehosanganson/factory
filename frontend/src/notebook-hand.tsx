@@ -28,7 +28,7 @@ const highlightLimit = 4000;
 const highlightBytes = 12 << 10;
 const excerptLimit = 240;
 const quoteLimit = 120;
-export const selectionAnnounced = 'Hand this to an agent is available below.';
+export const selectionAnnounced = 'Assign this to an agent is available below.';
 // compareInstruction fills an empty hand-off box for a comparison table. The person still sends it themselves.
 const compareInstruction = 'Compare the options in this notebook against what matters in the question. Put the result in a Markdown table with one row per option and a Source column that links where each fact came from. Then add a short recommendation under the table, and say what you could not check.';
 // Several questions in one hand-off: at least 2 filled-in questions, and at most 8 question fields.
@@ -495,7 +495,7 @@ export function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSen
   return (
     <section className="hand-off" aria-labelledby="hand-off-title" ref={handOff}>
       <form className="notebook-form" onSubmit={submit} aria-labelledby="hand-off-title">
-        <h2 id="hand-off-title" className="sr-only">{highlight ? 'Hand this to an agent' : 'Assign to an agent'}</h2>
+        <h2 id="hand-off-title" className="sr-only">{highlight ? 'Assign this to an agent' : 'Assign to an agent'}</h2>
         {highlight && (
           <div className="hand-excerpt">
             <p id="hand-excerpt-label" className="muted">Highlighted words</p>
