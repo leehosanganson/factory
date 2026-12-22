@@ -199,14 +199,28 @@ for (const viewport of [wide, phone]) {
       await expect(face).toBeVisible();
       expect((await box(face)).width).toBe(24);
       await expectRoom(face);
-      // The title has little room beside the faces. An ordinary word still stays on one line.
-      const lines = await page.getByRole('heading', { level: 1, name: 'Renovation plan' }).evaluate((heading) => {
+    });
+
+    test('people on a notebook page never squeeze its title', async ({ page }) => {
+      const mock = new LiveMock('# Renovation plan\n\nBuy tiles.');
+      mock.join('c-1', { id: 'u-1', name: 'Mona Wm', kind: 'person' });
+      mock.join('c-2', { id: 'u-2', name: 'Will Mw', kind: 'person' });
+      if (viewport === phone) await page.setViewportSize({ width: 360, height: 800 });
+      await openEditor(page, 'Buy tiles.', mock);
+      await expect(page.locator('.live-face', { hasText: 'WM' }).first()).toBeVisible();
+      const heading = page.getByRole('heading', { level: 1, name: 'Renovation plan', exact: true });
+      const title = await heading.evaluate((element) => {
         const range = document.createRange();
-        range.setStart(heading.firstChild!, 0);
-        range.setEnd(heading.firstChild!, 'Renovation'.length);
-        return range.getClientRects().length;
+        range.selectNodeContents(element);
+        return { lines: range.getClientRects().length, right: range.getBoundingClientRect().right, screen: innerWidth };
       });
-      expect(lines).toBe(1);
+      expect(title.lines).toBe(1);
+      expect(title.right).toBeLessThanOrEqual(title.screen);
+      const [back, assign, name] = [await box(page.getByRole('link', { name: 'Back to pages' })), await box(page.getByRole('button', { name: 'Assign', exact: true })), await box(heading)];
+      // The buttons share one line. On a phone the title is under them, and otherwise it is between them.
+      expect(Math.abs(back.y + back.height / 2 - assign.y - assign.height / 2)).toBeLessThanOrEqual(1);
+      if (viewport === phone) expect(name.y).toBeGreaterThanOrEqual(assign.y + assign.height - 1);
+      else expect(name.x + name.width).toBeLessThanOrEqual(assign.x);
     });
 
     test('a long notebook page title takes two lines before it is cut', async ({ page }) => {
