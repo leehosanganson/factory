@@ -14,6 +14,12 @@ import (
 const composeInitUsage = "usage: factory compose init [--runtime-dir DIR] [--env-file FILE] [--harness claude|pi|codex|opencode|gemini|LIST|all] [--claude-credentials FILE] [--pi-dir DIR] [--sandbox-image NAME@sha256:DIGEST --docker-gid GID [--gateway-upstream URL]]"
 
 func runCompose(args []string, out io.Writer) error {
+	if len(args) > 0 && args[0] == "backup" {
+		return runComposeBackup(args[1:], out)
+	}
+	if len(args) > 0 && args[0] == "restore" {
+		return runComposeRestore(args[1:], out)
+	}
 	if len(args) == 0 || args[0] != "init" {
 		return fmt.Errorf("%s", composeInitUsage)
 	}

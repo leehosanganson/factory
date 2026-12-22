@@ -26,6 +26,10 @@ USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/factory", "server", "--config", "/etc/factory/server.json"]
 
+# The CLI alone, for make backup and make restore on a host without Go.
+FROM scratch AS cli
+COPY --from=build /out/factory /factory
+
 FROM alpine:3.24 AS worker
 RUN apk add --no-cache git && addgroup -S -g 65532 factory && adduser -S -D -H -u 65532 -G factory factory
 COPY --from=build /out/factory /factory

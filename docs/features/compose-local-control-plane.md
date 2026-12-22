@@ -52,6 +52,8 @@ Settings can also add a public `https` repository link without a GitHub connecti
 | `make watch` | Rebuild Controller/Worker on Go changes and hot-reload the UI. |
 | `make logs` | Follow all service logs. |
 | `make down` | Stop the stack and keep all data. |
+| `make backup` | Save everything in one private file. See [Back up and restore](compose-backup-restore.md). |
+| `make restore BACKUP=<file>` | Put a backup back, here or on a new computer. |
 
 Set `FACTORY_UI_PORT` to use another port and `COMPOSE_PROJECT_NAME` to run a second, isolated stack. `docker compose down --volumes` deletes the database. For a completely fresh installation, run `docker compose down --volumes` and then delete `.env` and `.local/factory-runtime`; the database volume keeps the old password, so delete all three together. They hold your account and credentials.
 
