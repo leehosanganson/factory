@@ -254,7 +254,7 @@ export function JobDetail({ job, history, csrf, onRefresh, onError }: { job: Job
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const field = (label: string, value?: string) => <div key={label}><span className="detail-label">{label}</span><span className="detail-value">{value || 'Not available'}</span></div>;
-  const recoveryLabel = job.recovery_state === 'needs_operator' ? 'Needs operator attention' : job.recovery_state === 'not_needed' ? 'Not needed' : 'Unavailable';
+  const recoveryLabel = job.recovery_state === 'needs_operator' ? 'Needs an admin' : job.recovery_state === 'not_needed' ? 'Not needed' : 'Unavailable';
   async function cancel() {
     setBusy(true);
     try {

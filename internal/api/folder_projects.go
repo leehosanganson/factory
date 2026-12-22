@@ -331,12 +331,12 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 					if result.OK {
 						action.Status = "finishing"
 						f.mu.Unlock()
-						_, err := a.store.CompleteLatestThreadAs(a.threadID, a.caller.ID, a.caller.Role == "operator", a.jobID)
+						_, err := a.store.CompleteLatestThreadAs(a.threadID, a.caller.ID, a.caller.Role == "operator", a.latestID)
 						f.mu.Lock()
 						action.Status = "done"
 						if err != nil {
 							action.Status = "failed"
-							action.Message = "The change was applied, but the request could not close. Ask an operator to check the latest run."
+							action.Message = "The change was applied, but the request could not close. Ask an admin to check the latest run."
 						}
 					} else {
 						if action.Message == "" {

@@ -181,6 +181,9 @@ test('the request and Send fit on the first phone screen', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Send to the agent', exact: true })).toBeInViewport({ ratio: 1 });
   // The page stays readable below the request, so the person still sees what they are asking about.
   const panel = await page.locator('.hand-off').boundingBox();
+  // The title stays above the request, next to its buttons.
+  const title = await page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 }).boundingBox();
+  expect(title!.y + title!.height).toBeLessThanOrEqual(panel!.y);
   const text = page.getByLabel('Page text');
   await expectPageValue(text, /kitchen/);
   await expect(text).toBeInViewport();
@@ -194,6 +197,8 @@ test('on a wide screen the request opens below the title bar and the page text s
   const title = page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 });
   const before = await title.boundingBox();
   await openHandOff(page);
+  // openHandOff takes screenshots, which leaves the window at a phone's size.
+  await page.setViewportSize({ width: 1280, height: 900 });
   expect((await title.boundingBox())!.height).toBe(before!.height);
   const panel = await page.locator('.hand-off').boundingBox();
   expect(panel!.y).toBeGreaterThanOrEqual(before!.y + before!.height);

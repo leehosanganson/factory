@@ -3,7 +3,7 @@
 .ticket-discussion time { color: var(--muted); font-weight: 400; margin-left: auto; white-space: nowrap; }
 .discussion-byline, .ticket-discussion .discussion-event { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .discussion-byline { font-weight: 500; }
-.comment-avatar { display: grid; place-items: center; width: var(--face-size); height: var(--face-size); color: var(--ink-soft); background: var(--hover); border-radius: 50%; font-size: .875rem; letter-spacing: -.04em; white-space: nowrap; }
+.comment-avatar { display: grid; place-items: center; width: var(--face-size); height: var(--face-size); color: var(--ink-soft); background: var(--hover); border-radius: 50%; font-size: var(--face-text); font-weight: 500; white-space: nowrap; }
 .comment-avatar.agent { border-radius: var(--radius); color: var(--accent); background: var(--accent-tint); }
 .ticket-discussion .discussion-event { padding: 5px 0; color: var(--muted); text-transform: capitalize; }
 .discussion-event time { text-transform: none; }
@@ -24,11 +24,12 @@
 .mention-list [aria-selected=true] { background: var(--accent-tint); color: var(--accent-strong); }
 .comment-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; padding: 12px 0 max(12px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
 .comment-composer:focus-within { position: sticky; bottom: 0; z-index: 1; }
-.comment-composer textarea { min-height: 44px; max-height: 28dvh; font-size: .875rem; line-height: 1.5; }
-/* An enabled Comment or Send back is tinted, so it reads as ready next to the box; while the box is empty it keeps the shared disabled look. */
-.workbench .comment-composer button.secondary:enabled { background: var(--accent-tint); color: var(--accent-strong); border-color: var(--accent); }
-.workbench .comment-composer button.secondary:enabled:hover { background: var(--accent-tint-strong); border-color: var(--accent-strong); }
-.comment-composer button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; font-size: .875rem; }
+/* One line of text makes the box exactly as tall as the button beside it; longer text grows it (CommentField). */
+.comment-composer textarea { min-height: var(--button-height); max-height: 28dvh; padding-block: calc((var(--button-height) - 1.5em - 2px) / 2); font-size: .875rem; line-height: 1.5; }
+/* Answering a question is the page's main action, so its box and button stay tall at every width. */
+.comment-composer:has(> button:not(.secondary)) { --button-height: 44px; }
+/* While the box is empty the button is off, with the same light edge as when it is on. */
+.workbench .comment-composer button.secondary:disabled:not(.icon-action) { border-color: var(--control-line); box-shadow: none; }
 .comment-composer .steer-option { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); min-height: 44px; font-size: .875rem; color: var(--ink-soft); cursor: pointer; }
 .comment-composer p { margin: 0; grid-column: 1 / -1; }
 .request-peek:has(.comment-composer) { scroll-padding-bottom: 100px; }
@@ -39,6 +40,3 @@
 }
 .comment-composer .steer-option input { width: 18px; height: 18px; margin: 0; }
 .discussion-delivery.steer-state { color: var(--accent-strong); }
-/* Approve is the sheet's one primary action while it shows, so Send back drops its tint and reads as secondary. */
-.workbench .thread-result:has(.approve-button) .comment-composer button.secondary:enabled { background: var(--panel); color: var(--ink-soft); border-color: var(--control-line); }
-.workbench .thread-result:has(.approve-button) .comment-composer button.secondary:enabled:hover { background: var(--hover); border-color: var(--control-hover); }

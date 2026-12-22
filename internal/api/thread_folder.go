@@ -14,10 +14,12 @@ type approvalStore interface {
 	restjobs.EntryStore
 }
 
+// folderApproval applies the change of jobID while latestID is still the Thread's latest run.
 type folderApproval struct {
-	store           restjobs.ThreadStore
-	threadID, jobID string
-	caller          restserver.Principal
+	h                         *Handler
+	store                     restjobs.ThreadStore
+	threadID, jobID, latestID string
+	caller                    restserver.Principal
 }
 
 func (f *folderRegistry) approving(threadID string) bool {
@@ -34,9 +36,52 @@ func (f *folderRegistry) approving(threadID string) bool {
 
 func (a *folderApproval) current() bool {
 	s, err := a.store.GetThread(a.threadID)
-	return err == nil && mayApprove(s.Thread, a.caller) &&
-		len(s.Jobs) > 0 && s.Jobs[len(s.Jobs)-1].ID == a.jobID &&
-		restjobs.DeriveThreadState(restjobs.SummarizeThread(s)) == restjobs.ThreadStateReview
+	if err != nil || !mayApprove(s.Thread, a.caller) || len(s.Jobs) == 0 || s.Jobs[len(s.Jobs)-1].ID != a.latestID {
+		return false
+	}
+	change := a.h.waitingFolderChange(s)
+	return change != nil && change.ID == a.jobID
+}
+
+// newestFolderChange is the newest run whose change the Worker saved in the projects folder, applied or not. It is nil
+// until the latest run ends, because that run may replace the change. A later run that failed, was stopped, was cut off
+// by a restart or changed nothing saved nothing, and a saved change is a branch of its own that no later run rewrites.
+func (h *Handler) newestFolderChange(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
+	if len(s.Jobs) == 0 || !s.Jobs[len(s.Jobs)-1].Status.Terminal() {
+		return nil
+	}
+	for i := len(s.Jobs) - 1; i >= 0; i-- {
+		job := s.Jobs[i]
+		if job.Provider != nil {
+			return nil
+		}
+		if job.Status != restjobs.StatusSucceeded || job.Verification == nil || len(job.Verification.Changes) == 0 {
+			continue
+		}
+		if h.notebookResult(job) || !h.needsFolderApply(job) {
+			return nil
+		}
+		return &job
+	}
+	return nil
+}
+
+// waitingFolderChange is the saved change that Approve applies now, or nil. Every view and the approval itself use it.
+// An open question comes first: the answer may change the work.
+func (h *Handler) waitingFolderChange(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
+	switch restjobs.DeriveThreadState(restjobs.SummarizeThread(s)) {
+	case restjobs.ThreadStateReview, restjobs.ThreadStateFailed, restjobs.ThreadStateStopped:
+	default:
+		return nil
+	}
+	change := h.newestFolderChange(s)
+	if change == nil {
+		return nil
+	}
+	if result := h.folderResultFor(*change); result != nil && result.Applied {
+		return nil
+	}
+	return change
 }
 
 func folderChange(job restjobs.Snapshot) bool {
@@ -65,8 +110,7 @@ func (h *Handler) notebookResult(job restjobs.Snapshot) bool {
 	})
 }
 
-func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjobs.ThreadSnapshot, caller restserver.Principal, store approvalStore) {
-	job := s.Jobs[len(s.Jobs)-1]
+func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjobs.ThreadSnapshot, job restjobs.Snapshot, caller restserver.Principal, store approvalStore) {
 	name := job.Request.Repository
 	if !folderChange(job) || !projectsfolder.ValidName(name) {
 		writeError(w, 422, "not_available", "There is no project change to approve.")
@@ -74,12 +118,12 @@ func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjo
 	}
 	view := h.folderStatus()
 	if !view.Available {
-		writeError(w, 503, "folder_unavailable", "The projects folder is unavailable. Ask an operator to check the Worker.")
+		writeError(w, 503, "folder_unavailable", "The projects folder is unavailable. Ask an admin to check the Worker.")
 		return
 	}
 	i := slices.IndexFunc(view.Projects, func(p folderProjectView) bool { return p.Name == name })
 	if i < 0 {
-		writeError(w, 503, "folder_unavailable", "The project is missing. Ask an operator to check the projects folder.")
+		writeError(w, 503, "folder_unavailable", "The project is missing. Ask an admin to check the projects folder.")
 		return
 	}
 	project := view.Projects[i]
@@ -88,10 +132,10 @@ func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjo
 		return
 	}
 	if project.State != string(projectsfolder.StateReady) {
-		writeError(w, 409, "folder_state", "The project is not ready. "+project.Reason+" Ask an operator to check the folder.")
+		writeError(w, 409, "folder_state", "The project is not ready. "+project.Reason+" Ask an admin to check the folder.")
 		return
 	}
-	a := &folderApproval{store: store, threadID: s.Thread.ID, jobID: job.ID, caller: caller}
+	a := &folderApproval{h: h, store: store, threadID: s.Thread.ID, jobID: job.ID, latestID: s.Jobs[len(s.Jobs)-1].ID, caller: caller}
 	f := h.folders
 	f.mu.Lock()
 	if result := f.results[job.ID[:8]]; result != nil && (result.Applied || result.Project != name) {
@@ -126,24 +170,20 @@ func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjo
 	writeJSON(w, http.StatusAccepted, map[string]bool{"applying": true})
 }
 
-// threadFolderResult exposes the action only on the latest run, never on a board card.
-func (h *Handler) threadFolderResult(job restjobs.Snapshot, latest bool) *FolderResult {
-	if !latest || !folderChange(job) {
-		return nil
+// threadFolderResult is the Thread's newest saved change and the run it belongs to. A board card never shows it.
+func (h *Handler) threadFolderResult(s restjobs.ThreadSnapshot) (string, *FolderResult) {
+	job := h.newestFolderChange(s)
+	if job == nil || !folderChange(*job) {
+		return "", nil
 	}
-	result := h.folderResultFor(job)
+	result := h.folderResultFor(*job)
 	if result == nil || result.Project != job.Request.Repository || h.folderTaken()(result.Project) {
-		return nil
+		return "", nil
 	}
+	result.CanApprove = h.waitingFolderChange(s) != nil
 	f := h.folders
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for _, p := range f.projects {
-		if p.Name == result.Project && p.Kind == projectsfolder.NotebookKind {
-			return nil
-		}
-	}
-	result.CanApprove = !result.Applied
 	f.expireLocked(f.now())
 	for i := len(f.actions) - 1; i >= 0; i-- {
 		action := f.actions[i]
@@ -159,5 +199,5 @@ func (h *Handler) threadFolderResult(job restjobs.Snapshot, latest bool) *Folder
 		}
 		break
 	}
-	return result
+	return job.ID, result
 }

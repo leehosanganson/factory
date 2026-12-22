@@ -1,5 +1,5 @@
 {
-  description = "Factory: the factory CLI and service modules for standalone HTTP Workers";
+  description = "Factory: the factory CLI and service modules for servers and standalone HTTP Workers";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -44,6 +44,7 @@
       overlays.default = final: _prev: { factory = factoryFor final; };
 
       nixosModules = rec {
+        factory-server = import ./nix/server.nix { inherit self; };
         factory-worker = import ./nix/nixos-module.nix { inherit self; };
         default = factory-worker;
       };
@@ -61,6 +62,7 @@
         {
           factory = self.packages.${system}.factory;
           factory-worker = import ./nix/tests/nixos-worker.nix { inherit self pkgs; };
+          factory-server = import ./nix/tests/nixos-server.nix { inherit self pkgs; };
           module-eval = import ./nix/tests/module-eval.nix { inherit self pkgs nix-darwin; };
         }
       );

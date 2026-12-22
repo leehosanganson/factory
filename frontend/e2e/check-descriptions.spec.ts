@@ -89,8 +89,8 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(byline.locator('.agent-face')).toBeVisible();
   });
 
-  // The comment box's button (Send back or Comment) is disabled while the box is empty. Once there is text it is a filled, tinted button that stands out
-  // from the panel, not an outline that looks like the disabled one.
+  // The comment box's button (Send back or Comment) is disabled while the box is empty. Once there is text its words turn
+  // dark, as on every other secondary button.
   test('the comment button looks enabled once there is text, in ' + scheme, async ({ page }, testInfo) => {
     // Buttons ease between colours; reduced motion reads the settled ones.
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
@@ -101,17 +101,16 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(send).toHaveText(/^(Send back|Comment)$/);
     const look = () => send.evaluate((button) => {
       const style = getComputedStyle(button);
-      return { background: style.backgroundColor, color: style.color, border: style.borderTopColor, panel: getComputedStyle(button.parentElement!).backgroundColor };
+      return { background: style.backgroundColor, color: style.color };
     });
     await expect(send).toBeDisabled();
     const disabled = await look();
     await composer.getByRole('textbox').fill('Use the old refund fixture.');
     await expect(send).toBeEnabled();
     const enabled = await look();
-    expect(enabled.background).not.toBe(enabled.panel);
     expect(enabled.background).not.toBe(disabled.background);
     expect(enabled.color).not.toBe(disabled.color);
-    expect(enabled.color).toBe(await colourOf(page, '--accent-strong'));
+    expect(enabled.color).toBe(await colourOf(page, '--ink-soft'));
   });
 }
 
