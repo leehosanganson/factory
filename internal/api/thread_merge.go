@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/jobs"
@@ -253,6 +254,12 @@ func (h *Handler) acceptResult(w http.ResponseWriter, r *http.Request, store app
 		log.Printf("approve: completed Thread %s but could not record it: %v", threadID, err)
 	}
 	writeJSON(w, http.StatusOK, mergeThreadResponse{Thread: h.completedThreadView(r, completed, caller)})
+}
+
+// reservedCommentKey reports a key that only Factory uses, to record an approval.
+func reservedCommentKey(key string) bool {
+	key = strings.TrimSpace(key)
+	return strings.HasPrefix(key, "merge-pr-") || strings.HasPrefix(key, "accept-") || strings.HasPrefix(key, "approve-")
 }
 
 // Older merge-pr-N keys also recorded merges already made on GitHub.

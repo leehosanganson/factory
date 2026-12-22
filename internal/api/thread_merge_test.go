@@ -209,7 +209,7 @@ func TestCommentCannotForgeAMergeRecord(t *testing.T) {
 	f := newGitHubMergeFixture(t)
 	f.handler.config.People = []Person{{ID: "alice", Name: "Alice Ray", Role: "submitter"}}
 	f.github.merged = true
-	for key, want := range map[string]int{"merge-pr-approved-21": http.StatusBadRequest, " merge-pr-approved-21": http.StatusBadRequest, "merge-pr-21": http.StatusBadRequest} {
+	for key, want := range map[string]int{"merge-pr-approved-21": http.StatusBadRequest, " merge-pr-approved-21": http.StatusBadRequest, "merge-pr-21": http.StatusBadRequest, "accept-x": http.StatusBadRequest, "approve-x": http.StatusBadRequest} {
 		res := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/v1/threads/"+f.threadID+"/comments", strings.NewReader(`{"body":"Merged pull request #21."}`))
 		req.Header.Set("Content-Type", "application/json")

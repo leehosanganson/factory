@@ -821,7 +821,7 @@ export function RequestReview(props: ReviewProps) {
         <OwnerApprove job={latest} key={latest.id} approve={props.approveThread} />
       )}
       {threadReadOnly && approvalFirst && metadata}
-      {threadReadOnly && !thread.owner_mine && status.key === 'review' && latest?.status === 'succeeded' && !isNotebookJob(latest) && <p className="muted">The submitter, owner or an operator can approve.</p>}
+      {threadReadOnly && !thread.owner_mine && status.key === 'review' && latest?.status === 'succeeded' && !isNotebookJob(latest) && <p className="muted">The person who asked, the owner or an admin can approve.</p>}
       {threadReadOnly ? <TeammateJobs jobs={threadJobs} status={status} /> : todo ? <TodoTicket review={props}/> : (
         <article className="thread-job current-attempt" data-status={latest?.status}>
           <Decision review={review} job={latest} />

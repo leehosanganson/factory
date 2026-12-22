@@ -54,7 +54,6 @@ type teammateThreadPage struct {
 type teammateThreadJobResponse struct {
 	CanAccept        bool                           `json:"can_accept,omitempty"`
 	FolderResult     *FolderResult                  `json:"folder_result,omitempty"`
-	FolderReview     bool                           `json:"folder_review,omitempty"`
 	ID               string                         `json:"id"`
 	Status           restjobs.Status                `json:"status"`
 	CreatedAt        time.Time                      `json:"created_at"`
@@ -104,12 +103,8 @@ func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, 
 	for index, job := range snapshot.Jobs {
 		projected := projectTeammateThreadJob(job, index == len(snapshot.Jobs)-1)
 		projected.Interrupted = h.interrupted(job)
-		if result := h.threadFolderResult(job, index == len(snapshot.Jobs)-1); result != nil {
-			if restjobs.HoldsThread(callerID, snapshot.Thread.Submitter, snapshot.Thread.Owner) {
-				projected.FolderResult = result
-			} else {
-				projected.FolderReview = result.CanApprove
-			}
+		if restjobs.HoldsThread(callerID, snapshot.Thread.Submitter, snapshot.Thread.Owner) {
+			projected.FolderResult = h.threadFolderResult(job, index == len(snapshot.Jobs)-1)
 		}
 		jobs = append(jobs, projected)
 	}
