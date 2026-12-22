@@ -25,6 +25,8 @@ type Mock = {
   pending: string;
   refusal: string;
   actions: string[];
+  // A later run that left the saved change waiting: it only answered, or it failed.
+  later?: 'answered' | 'failed';
 };
 
 async function fixture(): Promise<Runtime> {
@@ -63,6 +65,14 @@ function job(mock: Mock) {
     changes: [{ path: 'contact.html', added: 3, deleted: 0 }],
     folder_result: { project: 'site', branch, applied: mock.applied, undone: mock.pending === 'undo', can_approve: !mock.applied, applying: mock.pending === 'approve', approval_error: mock.pending === 'failed' ? mock.refusal : '' },
   };
+}
+
+const laterID = '66666666-7777-4888-8999-000000000000';
+function laterJob(mock: Mock) {
+  const base = { id: laterID, created_at: baseTime, updated_at: baseTime, specification: { repository: 'site', task: 'What colour is the button?' } };
+  return mock.later === 'failed'
+    ? { ...base, status: 'failed' }
+    : { ...base, status: 'succeeded', reply: 'It is blue.', verification: { checks: [], limitations: [] } };
 }
 
 async function open(page: Page, options: { repositories: string[]; folderProjects: string[]; mock: Mock; withThread?: boolean; teammate?: boolean }) {
@@ -105,14 +115,15 @@ async function open(page: Page, options: { repositories: string[]; folderProject
       if (path === '/ui/api/v1/threads') return route.fulfill({ json: { threads: [thread], has_more: false } });
       const { mock } = options;
       if (path.endsWith('/merge')) {
-        expect(route.request().headers()['if-match']).toBe('"' + jobID + '"');
+        expect(route.request().headers()['if-match']).toBe('"' + (mock.later ? laterID : jobID) + '"');
         expect(route.request().postData()).toBeNull();
         mock.actions.push('approve');
         mock.pending = 'approve';
         return route.fulfill({ status: 202, json: { applying: true } });
       }
       const completed_at = mock.applied || mock.pending === 'undo' ? baseTime : undefined;
-      return route.fulfill({ json: { thread: { ...thread, completed_at }, jobs: [job(mock)], read_only: false, goal: null } });
+      const outcome = mock.later === 'failed' ? { outcome: 'failed', failure_reason: 'Factory could not finish this request.' } : {};
+      return route.fulfill({ json: { thread: { ...thread, ...outcome, completed_at }, jobs: mock.later ? [job(mock), laterJob(mock)] : [job(mock)], read_only: false, goal: null } });
     });
   }
   await page.goto(runtime.url);
@@ -240,6 +251,33 @@ for (const teammate of [true, false]) {
       await expect(sheet.locator('.request-context')).toContainText('Done');
     }
     expect(mock.actions).toEqual(teammate ? ['approve'] : ['approve', 'undo:site']);
+  });
+}
+
+for (const later of ['answered', 'failed'] as const) {
+  test(`a saved change stays approvable after a follow-up that ${later}`, async ({ page }) => {
+    const mock: Mock = { ...freshMock(), later };
+    await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock, withThread: true, teammate: true });
+    await page.locator('[data-thread-id="thread-1"]').click();
+    const outcome = page.getByRole('region', { name: 'Outcome and next action' });
+    const approve = outcome.getByRole('button', { name: 'Approve', exact: true });
+    await expect(approve).toBeVisible();
+    await expect(outcome.getByText('Approve applies the change from an earlier run.')).toBeVisible();
+    await expect(outcome.getByText('contact.html', { exact: true })).toBeVisible();
+    await expect(outcome.getByText(branch)).toBeVisible();
+    for (const size of widths) {
+      await page.setViewportSize({ width: size.width, height: size.height });
+      await expectNoHorizontalScroll(page);
+      await shot(page, `later-${later}-${size.name}`);
+    }
+    await approve.click();
+    await expect(outcome.getByText('Applying…')).toBeVisible();
+    mock.pending = '';
+    mock.applied = true;
+    await expect(page.locator('.request-context')).toContainText('Done', { timeout: 10000 });
+    await expect(outcome.getByText('The changes are now in site.')).toBeVisible();
+    await expect(approve).toHaveCount(0);
+    expect(mock.actions).toEqual(['approve']);
   });
 }
 

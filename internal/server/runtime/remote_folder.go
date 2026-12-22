@@ -181,7 +181,12 @@ func runFolderAction(ctx context.Context, root string, action folderActionDelive
 		}
 		return "Created " + action.Name + " with version control.", nil
 	case "apply":
-		if err := folder.Apply(ctx, action.Name, action.ShortID); err != nil {
+		err := folder.Apply(ctx, action.Name, action.ShortID)
+		if errors.Is(err, projectsfolder.ErrAlreadyApplied) {
+			// The Controller can lose track of an applied change, so asking again succeeds and changes nothing.
+			return "These changes are already in " + action.Name + ".", nil
+		}
+		if err != nil {
 			return "", err
 		}
 		return "Applied the result to " + action.Name + ".", nil

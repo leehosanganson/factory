@@ -14,12 +14,17 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
-// remoteChangedFiles lists the paths the attempt changed relative to HEAD. Git runs
+// remoteChangedFiles lists the paths the attempt changed relative to HEAD.
+func remoteChangedFiles(ctx context.Context, worktree string) ([]restjobs.ChangedFile, bool, error) {
+	return remoteChangedFilesSince(ctx, worktree, "HEAD")
+}
+
+// remoteChangedFilesSince lists the paths that differ from the since commit. Git runs
 // against a throwaway git directory so that repository-local config, attributes,
 // filters, fsmonitor hooks, and textconv drivers never execute, and the worktree,
 // the real index, and the real object store are left unchanged.
-func remoteChangedFiles(ctx context.Context, worktree string) ([]restjobs.ChangedFile, bool, error) {
-	base, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--verify", "HEAD^{commit}"))
+func remoteChangedFilesSince(ctx context.Context, worktree, since string) ([]restjobs.ChangedFile, bool, error) {
+	base, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--verify", since+"^{commit}"))
 	if err != nil {
 		return nil, false, errors.New("compute changed files")
 	}
@@ -240,4 +245,24 @@ func remoteChangesEvidence(ctx context.Context, worktree string) ([]restjobs.Cha
 		return nil, false
 	}
 	return changes, truncated
+}
+
+// folderChangesEvidence is the change list of a follow-up whose result was just published to its project. The saved
+// branch builds on the ticket's earlier changes, so the list names what Approve would bring in now: the earlier
+// changes that are not in the project's history yet, and the run's own.
+func folderChangesEvidence(ctx context.Context, root, alias, worktree, jobID string, own []restjobs.ChangedFile, ownTruncated bool) ([]restjobs.ChangedFile, bool) {
+	folder, err := openProjectsFolder(root)
+	if err != nil {
+		return own, ownTruncated
+	}
+	base, err := folder.ApplyBase(ctx, alias, jobID[:8])
+	if err != nil {
+		return own, ownTruncated
+	}
+	all, truncated, err := remoteChangedFilesSince(ctx, worktree, base)
+	if err != nil || len(all) == 0 {
+		// The run took back every earlier change, so its own list is the one that says so.
+		return own, ownTruncated
+	}
+	return all, truncated
 }

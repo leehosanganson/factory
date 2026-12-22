@@ -101,11 +101,12 @@ func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, caller
 
 func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, callerID string) teammateThreadDetailResponse {
 	jobs := make([]teammateThreadJobResponse, 0, len(snapshot.Jobs))
+	folderJob, folder := h.threadFolderResult(snapshot)
 	for index, job := range snapshot.Jobs {
 		projected := projectTeammateThreadJob(job, index == len(snapshot.Jobs)-1)
 		projected.Interrupted = h.interrupted(job)
-		if restjobs.HoldsThread(callerID, snapshot.Thread.Submitter, snapshot.Thread.Owner) {
-			projected.FolderResult = h.threadFolderResult(job, index == len(snapshot.Jobs)-1)
+		if job.ID == folderJob && restjobs.HoldsThread(callerID, snapshot.Thread.Submitter, snapshot.Thread.Owner) {
+			projected.FolderResult = folder
 		}
 		jobs = append(jobs, projected)
 	}

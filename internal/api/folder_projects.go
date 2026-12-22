@@ -331,7 +331,7 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 					if result.OK {
 						action.Status = "finishing"
 						f.mu.Unlock()
-						_, err := a.store.CompleteLatestThreadAs(a.threadID, a.caller.ID, a.caller.Role == "operator", a.jobID)
+						_, err := a.store.CompleteLatestThreadAs(a.threadID, a.caller.ID, a.caller.Role == "operator", a.latestID)
 						f.mu.Lock()
 						action.Status = "done"
 						if err != nil {
