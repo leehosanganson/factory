@@ -5,7 +5,7 @@ import { visitPage } from './navigation.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Every screen names a request's state from one table: the board card, the review sheet and the Goal page show the
-// same word and icon. A card's lane says its state, so a card carries a chip only when its state differs from the lane's
+// same word, and the chip is words alone. A card's lane says its state, so a card carries a chip only when its state differs from the lane's
 // (Queued in Working); a lane never repeats it on each card. Threads and the Goal are mocked; the sign-in is
 // the real runtime.
 const created = '2026-12-10T09:00:00Z';
@@ -53,17 +53,13 @@ async function signIn(page: Page) {
 
 const card = (page: Page, id: string) => page.locator('article.ticket', { has: page.locator(`[data-thread-id="${id}"]`) });
 
-// glyph is the drawn path of a chip's icon, so two chips can be compared by shape as well as by word.
-const glyph = (chip: ReturnType<Page['locator']>) => chip.locator('svg path').getAttribute('d');
-
 // laneWords is the heading of the lane or row group each state sits in; Queued waits in Working.
 const laneWords: Record<string, string> = { needs_you: 'Needs you', queued: 'Working', working: 'Working', review: 'Ready to review', done: 'Done', stopped: 'Stopped', failed: 'Run failed' };
 
-test('every request state is said once on the board, with the same word and icon on the review sheet and Goals', async ({ page }) => {
+test('every request state is said once on the board, with the same word on the review sheet and Goals', async ({ page }) => {
   await mockStates(page);
   await signIn(page);
 
-  const glyphs = new Map<string, string | null>();
   for (const state of states) {
     const chips = card(page, state.id).locator('.status-chip');
     const section = page.locator('section', { has: card(page, state.id) }).last();
@@ -81,15 +77,10 @@ test('every request state is said once on the board, with the same word and icon
     const header = review.locator('.request-context .status-chip');
     await expect(header).toHaveText(state.word);
     await expect(header).toHaveAttribute('data-status', state.key);
-    const shape = await glyph(header);
-    if (glyphs.has(state.key)) expect(shape, `${state.key} icon`).toBe(glyphs.get(state.key));
-    glyphs.set(state.key, shape);
-    if (laneWords[state.key] !== state.word) expect(await glyph(chips), `${state.id} card icon`).toBe(shape);
+    await expect(page.locator('.status-chip svg')).toHaveCount(0);
     await review.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(review).toHaveCount(0);
   }
-  // Seven states, seven different icons.
-  expect(new Set(glyphs.values()).size).toBe(7);
 
   // Check results are a small named icon, never a second chip.
   await expect(card(page, 'words-review').getByRole('img', { name: 'All 3 checks passed', exact: true })).toBeVisible();
@@ -103,8 +94,8 @@ test('every request state is said once on the board, with the same word and icon
     const chip = rows.nth(index).locator('.status-chip');
     await expect(chip).toHaveText(state.word);
     await expect(chip).toHaveAttribute('data-status', state.key);
-    expect(await glyph(chip), `${state.id} goal icon`).toBe(glyphs.get(state.key));
   }
+  await expect(page.locator('.status-chip svg')).toHaveCount(0);
 });
 
 test('an Inbox notice shows the same status label as the review sheet, once per row', async ({ page }) => {
@@ -112,12 +103,10 @@ test('an Inbox notice shows the same status label as the review sheet, once per 
   const listed = states.filter((state) => ['words-answer', 'words-review', 'words-failed', 'words-stopped', 'words-done'].includes(state.id));
   await page.route('**/ui/api/v1/notifications?limit=50', (route) => route.fulfill({ json: { notifications: listed.map((state, index) => ({ id: 9 - index, thread_id: state.id, status: state.thread.status === 'needs_answer' ? 'needs_answer' : 'done', created_at: created })) } }));
   await signIn(page);
-  const glyphs: (string | null)[] = [];
   for (const state of listed) {
     await card(page, state.id).locator('[data-thread-id]').click();
     const header = page.locator('.request-context .status-chip');
     await expect(header).toHaveText(state.word);
-    glyphs.push(await glyph(header));
     await page.getByRole('button', { name: 'Close', exact: true }).click();
   }
   await visitPage(page, 'Inbox');
@@ -125,15 +114,14 @@ test('an Inbox notice shows the same status label as the review sheet, once per 
   await expect(rows).toHaveCount(listed.length);
   for (const [index, state] of listed.entries()) {
     await expect(rows.nth(index).locator('.status-chip')).toHaveText(state.word);
-    await expect(rows.nth(index).locator('svg')).toHaveCount(1);
-    expect(await glyph(rows.nth(index).locator('.status-chip')), `${state.id} notice icon`).toBe(glyphs[index]);
+    await expect(rows.nth(index).locator('svg')).toHaveCount(0);
   }
 });
 
 test('lane titles use the status words', async ({ page }) => {
   await mockStates(page);
   await signIn(page);
-  await expect(page.locator('.ticket-lanes .lane-heading h2')).toHaveText(['Needs you', 'Ready to review', 'Working']);
+  await expect(page.locator('.ticket-lanes .lane-heading h2')).toHaveText(['Todo', 'Needs you', 'Ready to review', 'Working']);
   await expect(page.locator('.ticket-rows h2')).toHaveText([/^Done/, /^Stopped/]);
 });
 

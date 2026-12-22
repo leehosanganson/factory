@@ -1,6 +1,6 @@
 import { changeRequest, ChangeRequestContext, useChangeRequest } from './change-request';
 import { Icon, IconButton, IconLink } from './icons';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -14,7 +14,8 @@ import { threadLabel, updatedAgo, type CardAction, type Thread } from './thread-
 import { jobStatus, requestStatus, StatusChip } from './status';
 import { usePeople } from './thread-owner';
 import type { TicketRequest } from './request-composer';
-import type { DueFields } from './thread-due-date';
+import { boardLabels, dropQueuedWrites } from './ticket-fields';
+import { useThreadEvents } from './thread-events';
 import { focusCardAction, RequestReview, checkRequestTask, agentNotVerdictLimitation, checkSentence, plural, type Session, type Job, type ApproveOutcome } from './request-review';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
@@ -149,6 +150,14 @@ function mergeThreadReads(previous: ThreadRead[], incoming: ThreadRead[], mode: 
   return [...page.values(), ...previous.filter((row) => !page.has(row.thread.id))];
 }
 
+// A saved priority, label list or place holds over every read that started before it was saved, so a slow refresh never
+// puts the old value back for a moment.
+type SavedFields = Map<string, { fields: Partial<Thread>; order: number }>;
+function withSaved(saved: SavedFields, thread: Thread, order: number) {
+  const row = saved.get(thread.id);
+  return row && order < row.order ? { ...thread, ...row.fields } : thread;
+}
+
 type Route = 'inbox' | 'workbench' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook' | 'account';
 
 function decodeRequestID(value: string) {
@@ -173,6 +182,7 @@ function routeFromHash(hash: string): Route {
 const scrollTargets: Record<string, string[]> = { '#setup': ['setup-checklist'], '#ai-model': ['harness-title'], '#add-project': ['add-project'], '#github': ['github-connection', 'github-title'], '#teammates': ['teammates-title'] };
 
 const landingWaitMs = 1500;
+const noFolders: string[] = [];
 
 const themeKey = 'factory.theme';
 
@@ -356,14 +366,18 @@ function App() {
   const [projectStatus, setProjectStatus] = useState('');
   const [projectError, setProjectError] = useState('');
   const projectRead = useRef(0);
+  // projectBusy is true while a read that shows its status runs. A quiet read asked for meanwhile is owed until it ends.
+  const projectBusy = useRef(false);
+  const projectOwed = useRef(false);
   const [threadReads, setThreadReads] = useState<ThreadRead[]>([]);
-  const threads = threadReads.map((row) => row.thread);
+  const threads = useMemo(() => threadReads.map((row) => row.thread), [threadReads]);
   const [threadPagination, setThreadPagination] = useState<ThreadPagination>({ page: {} });
   // The request sent from the first-request offer; set, it hides the offer and confirms the send on that request.
   const [firstRequestID, setFirstRequestID] = useState('');
   const threadPaginationRef = useRef(threadPagination);
   const threadListRead = useRef<{ mode: ThreadReadMode; controller: AbortController } | null>(null);
   const threadReadOrder = useRef(0);
+  const savedFields = useRef<SavedFields>(new Map());
   const threadDetailForeground = useRef(0);
   const threadDetailApplied = useRef(0);
   const [threadLoading, setThreadLoading] = useState('');
@@ -490,7 +504,7 @@ function App() {
       if (!current()) return;
       // Keep the continuation tied to the original snapshot once history is open.
       const keepHistory = quiet && (pagination.extended || pagination.expired);
-      const incoming = (summaries ?? []).map((thread) => ({ thread, order }));
+      const incoming = (summaries ?? []).map((thread) => ({ thread: withSaved(savedFields.current, thread, order), order }));
       setThreadReads((rows) => mergeThreadReads(rows, incoming, keepHistory ? 'quiet' : older ? 'older' : 'reset'));
       setThreadPageError('');
       if (!keepHistory) updatePagination({ page, extended: older });
@@ -586,6 +600,7 @@ function App() {
     window.addEventListener(passwordChangeRequiredEvent, requireChange);
     return () => window.removeEventListener(passwordChangeRequiredEvent, requireChange);
   }, []);
+  const { live: threadsLive, refresh: readBoardAgain } = useThreadEvents(session.authenticated && !session.must_change_password, refreshFromEvents);
   useEffect(() => {
     if (!session.authenticated || session.must_change_password) return;
     if (session.role === 'operator') { void refreshJobs(); void refreshSchedules(); }
@@ -612,11 +627,14 @@ function App() {
     const checkOnFocus = () => { void checkSubmitterSession(); };
     if (session.role === 'submitter') window.addEventListener('focus', checkOnFocus);
     else if (session.role === 'operator') window.addEventListener('focus', refreshReadiness);
+    let ticks = 0;
     const timer = window.setInterval(async () => {
+      // While the server sends ticket events, the timed read of the list is only a slow safety net.
+      const listDue = ++ticks % 6 === 0 || !threadsLive.current;
       if (session.role === 'submitter') {
         if (!await checkSubmitterSession()) return;
-        void refreshThreads('quiet');
-      } else if (session.role === 'operator') { void refreshJobs(); void refreshSchedules(); void refreshThreads('quiet'); void refreshReadiness(); }
+        if (listDue) void refreshThreads('quiet');
+      } else if (session.role === 'operator') { void refreshJobs(); void refreshSchedules(); if (listDue) void refreshThreads('quiet'); void refreshReadiness(); }
       void refreshInbox();
       if (activeThreadID.current) void inspectThread(activeThreadID.current, undefined, true);
     }, 5000);
@@ -642,6 +660,16 @@ function App() {
       window.clearTimeout(refreshTimer.current);
     };
   }, []);
+
+  // refreshFromEvents reads what a ticket event says changed. It answers false while the list is already being read, so
+  // the event is not lost.
+  function refreshFromEvents(ids?: string[]) {
+    if (threadListRead.current) return false;
+    void refreshThreads('quiet');
+    if (boardScope === 'project') void loadProjectThreads(false, true);
+    if (activeThreadID.current && (!ids || ids.includes(activeThreadID.current))) void inspectThread(activeThreadID.current, undefined, true);
+    return true;
+  }
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (loginPending) return; const generation = ++loginGeneration.current; mounted.current = true; setLoginPending(true); setLoginError(''); setSignInNotice(''); const value = token; setToken('');
@@ -675,13 +703,14 @@ function App() {
   }
   async function logout() {
     mounted.current = false;
+    dropQueuedWrites();
     const read = threadListRead.current;
     threadListRead.current = null;
     read?.controller.abort();
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++; scheduleGeneration.current++;
-      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setNotebookFirst(false); setDetail(null); setNotifications(undefined); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice(''); setFirstRequestID('');
+      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setNotebookFirst(false); setDetail(null); setNotifications(undefined); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice(''); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null; scheduleAttempt.current = null; scheduleKey.current = ''; admissionAttempt.current = null; setAdmissionPending(false);
     }
@@ -723,7 +752,7 @@ function App() {
     return result.thread.id;
   }
   // addTicket adds a ticket that no agent works on yet. It stays on the board, in Todo, until someone assigns an agent or completes it.
-  async function addTicket(ticket: TicketRequest, key: string, goalID?: string) {
+  async function addTicket(ticket: TicketRequest, key: string, goalID?: string, quiet = false) {
     const generation = loginGeneration.current;
     const result = await api<{ thread: Thread }>('/v1/threads', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ ...ticket, start: false }),
@@ -737,28 +766,52 @@ function App() {
         attached = false;
       }
     }
-    if (attached) notify(`Added: ${shorten(ticket.task)}`);
+    // Quick add shows the card right under its field, so it only reads the result out.
+    if (attached && quiet) announce(`Added: ${shorten(ticket.task)}`);
+    else if (attached) notify(`Added: ${shorten(ticket.task)}`);
     else notify('Your ticket was added, but it could not be added to the goal. Try again from its page.', 'error');
     setThreadReads((rows) => rows.some((row) => row.thread.id === result.thread.id) ? rows : [{ thread: result.thread, order: ++threadReadOrder.current }, ...rows]);
     void refreshThreads('quiet');
+    if (boardScope === 'project') void loadProjectThreads(false, true);
   }
   // loadProjectThreads reads the teammate-visible listing of every request in the projects this submitter may read.
-  async function loadProjectThreads(older = false) {
+  // quiet reads the newest page after a change by someone else: it shows no status and keeps older rows already loaded.
+  async function loadProjectThreads(older = false, quiet = false) {
+    if (quiet && projectBusy.current) { projectOwed.current = true; return; }
     const read = ++projectRead.current;
-    setProjectError('');
-    setProjectStatus(older ? 'Loading older requests…' : 'Loading requests…');
+    const order = ++threadReadOrder.current;
+    if (!quiet) {
+      projectBusy.current = true;
+      setProjectError('');
+      setProjectStatus(older ? 'Loading older requests…' : 'Loading requests…');
+    }
     try {
       const cursor = older && projectCursor ? `&cursor=${encodeURIComponent(projectCursor)}` : '';
       const page = await api<{ threads: Thread[]; has_more: boolean; next_cursor?: string }>(`/v1/threads?scope=project${cursor}`, {}, session.csrf);
       if (read !== projectRead.current || !mounted.current) return;
-      setProjectThreads((rows) => older ? [...rows, ...(page.threads ?? []).filter((row) => !rows.some((known) => known.id === row.id))] : page.threads ?? []);
+      const incoming = (page.threads ?? []).map((row) => withSaved(savedFields.current, row, order));
+      if (quiet) {
+        if (projectThreads.length > incoming.length && page.has_more) {
+          setProjectThreads((rows) => [...incoming, ...rows.filter((row) => !incoming.some((known) => known.id === row.id))]);
+          return;
+        }
+      }
+      setProjectThreads((rows) => older ? [...rows, ...incoming.filter((row) => !rows.some((known) => known.id === row.id))] : incoming);
       setProjectCursor(page.next_cursor ?? '');
       setProjectHasMore(page.has_more);
+      projectBusy.current = false;
       setProjectStatus('');
     } catch (error) {
-      if (read === projectRead.current) { setProjectStatus(''); setProjectError((error as Error).message); }
+      if (read === projectRead.current && !quiet) { projectBusy.current = false; setProjectStatus(''); setProjectError((error as Error).message); }
     }
   }
+  useEffect(() => {
+    if (projectStatus || !projectOwed.current) return;
+    projectOwed.current = false;
+    if (boardScope === 'project') void loadProjectThreads(false, true);
+    // Only the end of a read that showed its status pays the owed one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectStatus]);
   useEffect(() => {
     if (!newRequest || fullPage || route !== 'workbench') return;
     document.getElementById('board-new-request')?.click();
@@ -782,12 +835,13 @@ function App() {
       if (!current()) return;
       if (result.thread.id !== id) throw new Error('Request details did not match the requested request.');
       threadDetailApplied.current = order;
+      const read = withSaved(savedFields.current, result.thread, order);
       setUnavailable('');
-      setThread(result.thread);
+      setThread(read);
       setThreadGoal(result.goal ?? null);
       setThreadReadOnly(result.read_only === true);
       setThreadJobs(result.jobs || []);
-      const incoming = { thread: result.thread, order };
+      const incoming = { thread: read, order };
       setThreadReads((rows) => rows.map((row) => row.thread.id === id ? newestThreadRead(row, incoming) : row));
       const pending = threadSelection.current;
       if (pending?.id === id) setThreadFocus(pending);
@@ -811,12 +865,18 @@ function App() {
     void refreshThreads('quiet');
     if (boardScope === 'project') void loadProjectThreads(false);
   }
-  const assign = { people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee };
+  const assign = { people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee, saved: applySaved, refused: readBoardAgain, labels: boardLabels([...threads, ...projectThreads]) };
   // applyDueDate shows a saved due date on the open request and on its board cards.
-  function applyDueDate(id: string, fields: DueFields) {
+  function applyDueDate(id: string, fields: Partial<Thread>) {
     setThread((current) => current && current.id === id ? { ...current, ...fields } : current);
     setThreadReads((rows) => rows.map((row) => row.thread.id === id ? { ...row, thread: { ...row.thread, ...fields } } : row));
     setProjectThreads((rows) => rows.map((row) => row.id === id ? { ...row, ...fields } : row));
+  }
+
+  // applySaved shows a saved priority, label list or place, and keeps it over reads that started earlier.
+  function applySaved(id: string, fields: Partial<Thread>) {
+    savedFields.current.set(id, { fields: { ...savedFields.current.get(id)?.fields, ...fields }, order: ++threadReadOrder.current });
+    applyDueDate(id, fields);
   }
 
   function selectThread(id: string, action?: CardAction) {
@@ -1152,7 +1212,7 @@ function App() {
     : [['workbench', 'Requests'], ['inbox', 'Inbox', 'inbox-title'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']];
   // Every signed-in page shares one frame so navigation and styling stay consistent.
   const cr = changeRequest(session.provider);
-  const folderNames = session.folder_projects ?? [];
+  const folderNames = session.folder_projects ?? noFolders;
   function openNewRequest() {
     chooseScope('mine');
     setNewRequest(true);
@@ -1315,6 +1375,7 @@ function App() {
       onSelect={selectThread}
       onQueue={async (request, key, goalID) => { await queueDraft(request, key, goalID); }}
       onAddTicket={addTicket}
+      onQuickAdd={(ticket, key) => addTicket(ticket, key, undefined, true)}
       assign={assign}
       onAskCheck={(id) => followupFromBoard(id, 'check')}
       onRestart={(id) => followupFromBoard(id, 'restart')}

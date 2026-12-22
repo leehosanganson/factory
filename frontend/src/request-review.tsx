@@ -1,3 +1,4 @@
+import { TicketMarks } from './ticket-marks';
 import { Fragment, useId, useRef, useState, type Ref } from 'react';
 import { IconButton, IconLink } from './icons';
 import { useChangeRequest, changeRequest, type PublishingProvider } from './change-request';
@@ -779,6 +780,7 @@ export function RequestReview(props: ReviewProps) {
           <span className="agent-byline"><AgentChip name={agent}/></span>
         )}
       </div>
+      <TicketMarks thread={thread} assign={assign} canEdit={threadMetaEditable}/>
       {(threadGoal || thread.due_date) && <div className="thread-meta-line">
         {threadGoal && (
           <span>
@@ -804,6 +806,8 @@ export function RequestReview(props: ReviewProps) {
       {!threadReadOnly && !todo && !answering && <OwnerOptions {...review} />}
       <details className="request-details technical-details">
         <summary>Details</summary>
+        {/* A card leaves the time out when its row is full, so it is always here. */}
+        <p>Updated {date(thread.updated_at)}</p>
         {!canAssign && <p>Owner: {ownerLabel(thread)}</p>}
         {/* While an agent is assigned, the owner is the person who approves its work. */}
         {canAssign && thread.assigned_agent && <span className="assignee-field is-quiet">
@@ -853,10 +857,13 @@ export function RequestReview(props: ReviewProps) {
 // agent in the Assignee picker above starts the work instead.
 function TodoTicket({ review }: { review: ReviewProps }) {
   const { thread, threadPending, completeThread } = review;
+  // The sheet's title is often the text's own first line, so the text below it starts after that line.
+  const [first, ...rest] = (thread.task ?? '').trim().split('\n');
+  const text = first.trim() === threadLabel(thread).trim() ? rest.join('\n').trim() : thread.task;
   return (
     <article className="thread-job current-attempt todo-ticket">
       <section className="decision-block" aria-label="Ticket">
-        {thread.task ? <p className="specification-text ticket-task">{thread.task}</p> : <p className="muted">No description.</p>}
+        {text ? <p className="specification-text ticket-task">{text}</p> : !thread.task && <p className="muted">No description.</p>}
         {!thread.completed_at && <div className="decision-actions">
           <button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>
         </div>}

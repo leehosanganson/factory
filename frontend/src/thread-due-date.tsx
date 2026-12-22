@@ -50,11 +50,21 @@ export function compareDue(a: string | undefined, b: string | undefined) {
   return a < b ? -1 : 1;
 }
 
+// DueParts marks the parts of the due words that a narrow card may leave out: the weekday first, then the word
+// Due or, on an overdue card, the day itself, so the word Overdue always stays.
+function DueParts({ text }: { text: string }) {
+  const parts = /^(.*?)( · )?([^\d\s·]+ )(\d.*)$/.exec(text);
+  if (!parts) return <>{text}</>;
+  const [, lead, dot, weekday, day] = parts;
+  if (!dot) return <><span className="due-word">{lead}</span><span className="due-weekday">{weekday}</span>{day}</>;
+  return <>{lead}<span className="due-day">{dot}<span className="due-weekday">{weekday}</span>{day}</span></>;
+}
+
 // DueLine shows a request's due date on its board card. It renders nothing when no date is set.
 export function DueLine({ due, done }: { due?: string; done: boolean }) {
   const words = dueWords(due, done);
   if (!words) return null;
-  return <span className={`ticket-meta ticket-due${words.overdue ? ' is-overdue' : ''}`}>{words.text}</span>;
+  return <span className={`ticket-meta ticket-due${words.overdue ? ' is-overdue' : ''}`}><DueParts text={words.text}/></span>;
 }
 
 // DueSummary is the request page's due line: the day, with an overdue warning on an open request past it.

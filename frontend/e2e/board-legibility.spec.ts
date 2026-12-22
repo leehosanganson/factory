@@ -4,8 +4,7 @@ import { card, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
 // The Requests board stays legible where earlier visual reviews found it faint or cramped: the Needs you jump reads as
 // an amber chip with a clear edge in light mode, a phone's active filter shows its words rather than a stub, and at
-// about 1000px a Needs you card keeps its face, project and time on one line with at least eight characters of
-// the project showing. Thread routes are mocked
+// about 1000px a Needs you card keeps its details on one line with the project whole or left out. Thread routes are mocked
 // (tickets-mock.ts); the sign-in is the real runtime.
 
 const head = (page: Page) => page.locator('[data-page="requests"] .page-head');
@@ -96,10 +95,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       }
     });
 
-    test('at 1000px Needs you cards keep their meta on one line when eight characters of the project fit', async ({ page }, testInfo) => {
+    test('at 1000px Needs you cards keep their details on one line and show a project whole or not at all', async ({ page }, testInfo) => {
       await page.setViewportSize({ width: 1000, height: 900 });
-      // A picked agent (its face is the assignee picker), a run's named agent chip beside the picker, and a short project
-      // name; the todo keeps every lane on screen, so the cards are as narrow as they get at this width.
+      // The todo keeps every lane on screen, so the cards are as narrow as they get at this width.
       await mockTickets(page, [
         todoRow('m-todo', 'Tidy the backlog'),
         todoRow('m-picked', 'Pick a colour for the release banner', { status: 'needs_answer', assigned_agent: 'codex', agent: 'Codex', project: 'billing-api-service' }),
@@ -107,32 +105,24 @@ for (const colorScheme of ['light', 'dark'] as const) {
         todoRow('m-short', 'Confirm the banner copy', { status: 'needs_answer', assigned_agent: 'codex', agent: 'Codex', project: 'web' }),
       ]);
       await signIn(page, testInfo);
-      await expect(card(page, 'm-named').locator('.ticket-agent')).toBeVisible();
-      const top = async (item: Locator) => (await item.boundingBox())!.y;
-      // The named chip and the empty assignee picker leave too little room for eight characters beside them, so that card's
-      // project and time wrap together to a second line, as on a dated card, rather than cut the project shorter.
-      for (const [id, project, oneLine] of [['m-picked', 'billing-api-service', true], ['m-named', 'billing-api-service', false], ['m-short', 'web', true]] as const) {
+      const middle = async (item: Locator) => { const box = (await item.boundingBox())!; return box.y + box.height / 2; };
+      for (const [id, project] of [['m-picked', 'billing-api-service'], ['m-named', 'billing-api-service'], ['m-short', 'web']] as const) {
         const meta = card(page, id).locator('.ticket-label');
         await expect(meta.locator('.agent-face')).toBeVisible();
         const name = meta.locator('.ticket-project');
-        await expect(name).toHaveText(project);
-        // The project shows whole, or at least eight characters before its ellipsis.
-        expect(await shown(name)).toBeGreaterThanOrEqual(Math.min(8, project.length));
-        if (project.length <= 8) expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-        // The time sits on the project's line, inside the card, as the short 2d; the whole 2d ago stays for screen readers and in its title.
+        // A project left out stays in the page for a screen reader, one pixel wide.
+        if ((await name.boundingBox())!.width > 1) expect(await shown(name)).toBe(project.length);
+        else await expect(card(page, id).locator('.ticket-open')).toHaveAttribute('title', new RegExp(`Project: ${project}`));
+        // The time sits on the same line, inside the card; the whole 2d ago stays for screen readers and in its title.
         const when = meta.locator('.ticket-when');
-        expect(Math.abs(await top(when) - await top(meta.locator('.ticket-project')))).toBeLessThanOrEqual(1);
-        const faceTop = await top(meta.locator('.ticket-progress'));
-        const projectBox = (await meta.locator('.ticket-project').boundingBox())!;
-        if (oneLine) expect(projectBox.y).toBeLessThan(faceTop + 32);
-        else expect(projectBox.y).toBeGreaterThanOrEqual(faceTop + 24);
+        expect(Math.abs(await middle(when) - await middle(meta.locator('.ticket-progress')))).toBeLessThanOrEqual(2);
         const metaBox = (await meta.boundingBox())!;
         const whenBox = (await when.boundingBox())!;
         expect(whenBox.x + whenBox.width).toBeLessThanOrEqual(metaBox.x + metaBox.width + 0.5);
-        expect((await when.locator('.when-tail').boundingBox())!.width).toBeLessThanOrEqual(1);
         await expect(when).toHaveText('2d ago');
         await expect(when).toHaveAttribute('title', /^2d ago, /);
       }
+      expect((await card(page, 'm-short').locator('.ticket-project').boundingBox())!.width).toBeGreaterThan(1);
       expect(await noSideScroll(page)).toBe(true);
       await page.locator('[data-lane="attention"]').screenshot({ path: testInfo.outputPath(`desktop-1000-needs-you-card-${colorScheme}.png`) });
     });

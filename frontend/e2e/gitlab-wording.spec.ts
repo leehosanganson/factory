@@ -28,7 +28,7 @@ for (const provider of ['gitlab', 'github']) {
       await expect(card).toHaveText(label);
       await expect(card).toHaveAttribute('href', link);
       await expect(page.locator('body')).not.toContainText(gitlab ? /pull request/i : /merge request/i);
-      await card.scrollIntoViewIfNeeded();
+      await page.locator('[data-thread-id="footer"]').scrollIntoViewIfNeeded();
       const path = `../.local/gitlab-ui/${provider}-${width}`;
       await page.screenshot({ path: `${path}-card.png` });
       await page.locator('[data-thread-id="footer"]').click();

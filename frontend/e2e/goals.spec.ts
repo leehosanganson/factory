@@ -252,7 +252,7 @@ async function draftFlow(page: Page, width: number, height: number, suffix: stri
   });
   // The request detail carries the Goal the server reports for it.
   await page.route('**/ui/api/v1/threads/*', async (route: Route) => {
-    if (route.request().method() !== 'GET') return route.fallback();
+    if (route.request().method() !== 'GET' || route.request().url().endsWith('/events')) return route.fallback();
     const response = await route.fetch();
     const body = await response.json();
     return route.fulfill({ response, json: { ...body, goal: { id: 'goal_launch', name: 'Launch the spring menu' } } });

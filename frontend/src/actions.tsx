@@ -142,9 +142,10 @@ export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: unkno
 // made on ('thread:<id>', 'review:<job id>'), for its Undo chip. scope sends the toast to a slot of the same
 // scope, such as a review that shows its own result in place. inlineFailure leaves a failure to the caller,
 // for a screen that shows it beside the control with more to do; otherwise the toast says why it failed.
+// quiet leaves out the toast for a change the board itself shows at once, such as a moved card; Z still undoes it.
 // undoButton renames Undo for a result, such as Stop for an assignment that started work. fleeting, for a result,
 // ends its toast when the person opens another request or the composer (leaveToast).
-export async function runAction<T>({ label, run, undo, undoButton, target, scope, inlineFailure = false, fleeting }: {
+export async function runAction<T>({ label, run, undo, undoButton, target, scope, inlineFailure = false, quiet = false, fleeting }: {
   label: string | ((value: T) => string);
   run: () => Promise<T>;
   undo?: (value: T) => Promise<unknown>;
@@ -152,6 +153,7 @@ export async function runAction<T>({ label, run, undo, undoButton, target, scope
   target?: string;
   scope?: string;
   inlineFailure?: boolean;
+  quiet?: boolean;
   fleeting?: (value: T) => boolean;
 }): Promise<ActionResult<T>> {
   try {
@@ -166,7 +168,8 @@ export async function runAction<T>({ label, run, undo, undoButton, target, scope
     const record = undo ? { label: text, undo: () => undo(value), button: undoButton?.(value), target, scope, at: Date.now(), done: false } : undefined;
     if (record) latest = record;
     if (record && onCard(record)) placeChip(record);
-    showToast(text, 'note', record, scope, fleeting?.(value));
+    if (quiet) changed();
+    else showToast(text, 'note', record, scope, fleeting?.(value));
     announce(text);
     return { ok: true, value };
   } catch (error) {
@@ -282,19 +285,18 @@ function shownChip(target: string) {
 
 // useCardTakeBack tells a card whether it shows a named take-back such as Stop, so it leaves out its own Stop.
 export function useCardTakeBack(target: string) {
-  useVersion();
-  return shownChip(target)?.button;
+  return useSyncExternalStore(subscribe, () => shownChip(target))?.button;
 }
 
 // UndoChip shows Undo on the card or line named by target once that change's toast has ended, and a named
 // take-back such as Stop at once.
 export function UndoChip({ target }: { target: string }) {
-  useVersion();
-  const record = shownChip(target);
+  const record = useSyncExternalStore(subscribe, () => shownChip(target));
+  const undoneByKey = useSyncExternalStore(subscribe, () => !!record && latest === record);
   if (!record) return null;
   return (
     <button type="button" className="undo-chip" ref={(element) => { if (onCard(record)) showChip(element, record); }} aria-label={`${record.button?.text ?? 'Undo'}: ${record.label.replace(/[.!?]$/, '')}`} title={`${record.button?.text ?? 'Undo'} (Z)`}
-      aria-keyshortcuts={latest === record ? 'z' : undefined} onClick={() => void undoRecord(record)}>
+      aria-keyshortcuts={undoneByKey ? 'z' : undefined} onClick={() => void undoRecord(record)}>
       {record.button?.text ?? 'Undo'}
     </button>
   );
