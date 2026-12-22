@@ -380,6 +380,12 @@ func (f *Folder) ExportPages(ctx context.Context, name string) ([]PageText, erro
 
 // scanPages lists the valid pages of a notebook. When keep is set, it also returns each listed page's text.
 func (f *Folder) scanPages(ctx context.Context, name string, keep bool) (PageList, map[string]string, error) {
+	return f.scanPagesWithin(ctx, name, keep, nil)
+}
+
+// scanPagesWithin is scanPages with a limit on the bytes it reads, shared between calls. It counts each page
+// against remaining, and stops with a truncated list and remaining at zero at the first page that does not fit.
+func (f *Folder) scanPagesWithin(ctx context.Context, name string, keep bool, remaining *int64) (PageList, map[string]string, error) {
 	unlock := f.lockProject(name)
 	defer unlock()
 	dir, _, err := f.openNotebookLocked(ctx, name)
@@ -401,6 +407,9 @@ func (f *Folder) scanPages(ctx context.Context, name string, keep bool) (PageLis
 		return PageList{}, nil, ErrUnsupportedLayout
 	}
 	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return PageList{}, nil, err
+		}
 		if isSaveTemp(entry.Name()) {
 			continue
 		}
@@ -415,6 +424,18 @@ func (f *Folder) scanPages(ctx context.Context, name string, keep bool) (PageLis
 		case !ValidPagePath(rel):
 			list.Skipped = append(list.Skipped, SkippedPage{File: entry.Name(), Problem: problemPageName})
 			continue
+		}
+		if remaining != nil {
+			info, err := entry.Info()
+			if err != nil || !info.Mode().IsRegular() || info.Size() > MaxPageBytes {
+				continue
+			}
+			if info.Size() > *remaining {
+				*remaining = 0
+				list.Truncated = true
+				break
+			}
+			*remaining -= info.Size()
 		}
 		page, content, err := readPageFile(dir, rel)
 		if err != nil {

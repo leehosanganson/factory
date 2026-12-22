@@ -19,8 +19,8 @@ import { notify } from './actions';
 import { announce, useAnnounce } from './announcer';
 import { MarkdownEditor } from './markdown-editor';
 import type { EditorView } from '@codemirror/view';
-import { downloadFailure, messageOf, notebookCall, NotebookError, notebookWord, saveFile, type JobStatus, type PageInfo, type PageRead } from './notebook-api';
-import { historyHref, notebookHref } from './notebook-links';
+import { downloadFailure, findPages, messageOf, notebookCall, NotebookError, notebookWord, saveFile, type JobStatus, type PageInfo, type PageMatch, type PageRead } from './notebook-api';
+import { historyHref, notebookHref, pageHref } from './notebook-links';
 import { HandStatus, HandToAgent, readHighlight, sameHighlight, selectionAnnounced, shortened, type HandSetup, type Highlight, type PageFacts } from './notebook-hand';
 import { NotebookReview, PageMenu } from './notebook-review';
 import { LiveSession, type FinishedDelegation } from './live/session';
@@ -129,6 +129,26 @@ function readPageText(pagePath: string): Promise<PageRead> {
 
 function savePageText(pagePath: string, csrf: string, content: string, baseHash: string): Promise<{ page: PageInfo }> {
   return notebookCall<{ page: PageInfo }>(pagePath, 'PUT', csrf, { content, base_hash: baseHash });
+}
+
+// LinkedFrom lists the pages that link to this one, under its text. It is a help beside the page, so it shows nothing
+// while it loads, when no page links here and when the list cannot be read.
+function LinkedFrom({ name, path }: { name: string; path: string }) {
+  const [links, setLinks] = useState<PageMatch[]>();
+  useEffect(() => {
+    const controller = new AbortController();
+    findPages<{ links: PageMatch[] }>(path + '/links', controller.signal)
+      .then(data => { if (!controller.signal.aborted) setLinks(data.links); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [path]);
+  if (!links?.length) return null;
+  return <section className="linked-from" aria-labelledby="linked-title">
+    <h2 id="linked-title">Linked from</h2>
+    {links.map(link => <a key={link.file} href={pageHref(name, link.file)}>
+      {link.title}<span className="muted">{link.snippet}</span>
+    </a>)}
+  </section>;
 }
 
 // NotebookPage shows one page rendered from Markdown, and edits it in a Markdown editor.
@@ -856,6 +876,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           </div>
         </section>
       )}
+      <LinkedFrom name={name} path={pagePath} />
     </section>
   );
 }

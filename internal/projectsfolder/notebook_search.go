@@ -1,0 +1,283 @@
+package projectsfolder
+
+import (
+	"context"
+	"errors"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	// maxSearchBytes is the most page text one search reads, over all notebooks.
+	maxSearchBytes   = 8 << 20
+	maxSearchResults = 20
+)
+
+// ValidPageQuery reports whether a search has 1 to 200 characters, not counting spaces around it.
+func ValidPageQuery(q string) bool {
+	q = strings.TrimSpace(q)
+	return q != "" && utf8.ValidString(q) && utf8.RuneCountInString(q) <= 200
+}
+
+// PageMatch names a page and shows a short piece of its text without Markdown marks.
+type PageMatch struct {
+	File    string `json:"file"`
+	Title   string `json:"title"`
+	Snippet string `json:"snippet"`
+}
+
+// SearchResult is a page found by a search, with its notebook.
+type SearchResult struct {
+	PageMatch
+	Notebook      string `json:"notebook"`
+	NotebookTitle string `json:"notebook_title"`
+	content       string
+	titleMatch    bool
+	updated       time.Time
+}
+
+// PageSearch is a search's answer. Truncated says that more pages may match than it returns.
+type PageSearch struct {
+	Results   []SearchResult `json:"results"`
+	Truncated bool           `json:"truncated"`
+}
+
+// SearchPages finds the pages that hold every word of q in their title or text, in any case. Pages with every
+// word in the title come first, then the newest change. When ctx's deadline passes, or enough text has been
+// read, it returns what it found so far as truncated.
+func (f *Folder) SearchPages(ctx context.Context, q string) (PageSearch, error) {
+	if !ValidPageQuery(q) {
+		return PageSearch{}, ErrBadInput
+	}
+	words := strings.Fields(strings.ToLower(q))
+	answer := PageSearch{Results: []SearchResult{}}
+	entries, err := os.ReadDir(f.root)
+	if err != nil {
+		return PageSearch{}, ErrRootInvalid
+	}
+	remaining := int64(maxSearchBytes)
+	notebooks := 0
+	for _, entry := range entries {
+		if ctx.Err() != nil {
+			break
+		}
+		name := entry.Name()
+		if !entry.IsDir() || !ValidName(name) {
+			continue
+		}
+		// Don't run the project's readiness checks for unrelated code folders.
+		meta, ok, _ := f.ReadNotebookMeta(name)
+		if !ok {
+			continue
+		}
+		if notebooks == f.limits.MaxProjects || remaining == 0 {
+			answer.Truncated = true
+			break
+		}
+		notebooks++
+		list, contents, err := f.scanPagesWithin(ctx, name, true, &remaining)
+		if err != nil {
+			continue
+		}
+		answer.Truncated = answer.Truncated || list.Truncated
+		for _, page := range list.Pages {
+			content := contents[page.Path]
+			found, titleMatch := matchWords(strings.ToLower(page.Title), strings.ToLower(content), words)
+			if found {
+				answer.Results = append(answer.Results, SearchResult{PageMatch: pageMatch(page), Notebook: name, NotebookTitle: meta.Title, content: content, titleMatch: titleMatch, updated: page.UpdatedAt})
+			}
+		}
+	}
+	if err := ctx.Err(); errors.Is(err, context.DeadlineExceeded) {
+		answer.Truncated = true
+	} else if err != nil {
+		return PageSearch{}, err
+	}
+	slices.SortStableFunc(answer.Results, func(a, b SearchResult) int {
+		if a.titleMatch != b.titleMatch {
+			if a.titleMatch {
+				return -1
+			}
+			return 1
+		}
+		return b.updated.Compare(a.updated)
+	})
+	if len(answer.Results) > maxSearchResults {
+		answer.Results = answer.Results[:maxSearchResults]
+		answer.Truncated = true
+	}
+	for i := range answer.Results {
+		result := &answer.Results[i]
+		// The title is shown beside the snippet, so the snippet does not repeat it.
+		result.Snippet = pageSnippet(titleLine.ReplaceAllString(result.content, "$1"), words)
+	}
+	return answer, nil
+}
+
+// matchWords reports whether every word is in a page's title or text, and whether the title alone has them all.
+func matchWords(title, body string, words []string) (found, inTitle bool) {
+	inTitle = true
+	for _, word := range words {
+		if strings.Contains(title, word) {
+			continue
+		}
+		inTitle = false
+		if !strings.Contains(body, word) {
+			return false, false
+		}
+	}
+	return true, inTitle
+}
+
+// Bound headings too: a single Markdown heading can be as large as the page.
+func pageMatch(page Page) PageMatch {
+	title := page.Title
+	if utf8.RuneCountInString(title) > 200 {
+		title = string([]rune(title)[:199]) + "…"
+	}
+	return PageMatch{File: strings.TrimPrefix(page.Path, "pages/"), Title: title}
+}
+
+var (
+	// titleLine is the start of a page up to the end of a title on its first line of text.
+	titleLine    = regexp.MustCompile(`^(\s*)# [^\n]*`)
+	markdownLink = regexp.MustCompile(`!?\[([^\]\n]*)\]\(([^)\n]*)\)|\[\[([^\]\n]+)\]\]`)
+	// ruleLine is a divider, or the row of dashes under a table's header.
+	ruleLine   = regexp.MustCompile(`(?m)^[ \t|:]*-[ \t|:-]*$`)
+	fenceLine  = regexp.MustCompile("(?m)^[ \t]*(?:```|~~~)[^`\n]*$")
+	blockMarks = regexp.MustCompile(`(?m)^[ \t]*(?:(?:#{1,6}|>|[-*+]|[0-9]+[.)])[ \t]+)+(?:\[[ xX]\][ \t]+)?`)
+	// An underscore inside a word, as in due_date, is text.
+	underscores = regexp.MustCompile(`(^|[^\pL\pN_])_+|_+([^\pL\pN_]|$)`)
+	inlineMarks = strings.NewReplacer("*", "", "~~", "", "`", "", "|", " ")
+)
+
+// pageSnippet is a short piece of Markdown as plain text, around the first of the words it holds. It counts in
+// characters, so it never cuts one in half.
+func pageSnippet(content string, words []string) string {
+	plain := markdownLink.ReplaceAllString(content, "$1$3")
+	plain = fenceLine.ReplaceAllString(ruleLine.ReplaceAllString(plain, ""), "")
+	plain = underscores.ReplaceAllString(blockMarks.ReplaceAllString(plain, ""), "$1$2")
+	plain = inlineMarks.Replace(plain)
+	plain = strings.Join(strings.Fields(plain), " ")
+	lower := strings.ToLower(plain)
+	first := len(lower)
+	for _, word := range words {
+		if at := strings.Index(lower, word); at >= 0 && at < first {
+			first = at
+		}
+	}
+	start := 0
+	if first < len(lower) {
+		start = max(0, utf8.RuneCountInString(lower[:first])-48)
+	}
+	runes := []rune(plain)
+	end := min(len(runes), start+160)
+	snippet := string(runes[start:end])
+	if start > 0 {
+		snippet = "…" + snippet
+	}
+	if end < len(runes) {
+		snippet += "…"
+	}
+	return snippet
+}
+
+// PageLinks lists the other pages of a notebook that link to target, once each and in name order, with the first
+// line that does.
+func (f *Folder) PageLinks(ctx context.Context, name, target string) ([]PageMatch, error) {
+	if !ValidPagePath(target) {
+		return nil, ErrBadPageName
+	}
+	list, contents, err := f.scanPages(ctx, name, true)
+	if err != nil {
+		return nil, err
+	}
+	text, found := contents[target]
+	if !found {
+		return nil, ErrPageNotFound
+	}
+	file := strings.TrimPrefix(target, "pages/")
+	title := pageTitle(target, text)
+	links := []PageMatch{}
+	for _, page := range list.Pages {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if page.Path == target {
+			continue
+		}
+		if line := linkLine(contents[page.Path], file, title); line != "" {
+			match := pageMatch(page)
+			match.Snippet = pageSnippet(line, []string{strings.ToLower(title), strings.TrimSuffix(file, ".md")})
+			links = append(links, match)
+		}
+	}
+	return links, nil
+}
+
+var (
+	codeSpan   = regexp.MustCompile("``[^`]*``|`[^`]*`")
+	fenceStart = regexp.MustCompile("^[ \t>]*(?:(?:[-*+]|[0-9]+[.)])[ \t]+)?(`{3,}|~{3,})[^`]*$")
+	listItem   = regexp.MustCompile(`^[ \t>]*(?:[-*+]|[0-9]+[.)])[ \t]`)
+)
+
+// linkLine is the first line of a page that links to file, outside code, or empty when none does.
+func linkLine(content, file, title string) string {
+	fence := ""
+	inList, afterBlank, inCode := false, true, false
+	for line := range strings.SplitSeq(content, "\n") {
+		if fence != "" {
+			rest := strings.Trim(line, " \t\r>")
+			if strings.HasPrefix(rest, fence) && strings.Trim(rest, fence[:1]) == "" {
+				fence, afterBlank = "", true
+			}
+			continue
+		}
+		if strings.TrimSpace(line) == "" {
+			afterBlank = true
+			continue
+		}
+		// Four spaces are code only outside a list, where they nest an item, and not right after a line of text.
+		indented := strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t")
+		inCode = indented && !inList && (afterBlank || inCode)
+		afterBlank = strings.HasPrefix(line, "#")
+		if inCode {
+			continue
+		}
+		if listItem.MatchString(line) {
+			inList = true
+		} else if line[0] != ' ' && line[0] != '\t' {
+			inList = false
+		}
+		if start := fenceStart.FindStringSubmatch(line); start != nil {
+			fence = start[1]
+			continue
+		}
+		if !strings.Contains(line, "[") {
+			continue
+		}
+		for _, parts := range markdownLink.FindAllStringSubmatch(codeSpan.ReplaceAllString(line, ""), -1) {
+			if !strings.HasPrefix(parts[0], "!") && linksTo(parts[2], parts[3], file, title) {
+				return line
+			}
+		}
+	}
+	return ""
+}
+
+// linksTo reports whether a link's address, or the name in [[name]], is the page file with this title.
+func linksTo(address, name, file, title string) bool {
+	address, _, _ = strings.Cut(strings.TrimSpace(address), " ")
+	address, _, _ = strings.Cut(address, "#")
+	if strings.TrimPrefix(address, "./") == file {
+		return true
+	}
+	name, _, _ = strings.Cut(name, "|")
+	name, _, _ = strings.Cut(name, "#")
+	name = strings.TrimSpace(name)
+	return name != "" && (strings.EqualFold(name, title) || strings.EqualFold(name, strings.TrimSuffix(file, ".md")))
+}
