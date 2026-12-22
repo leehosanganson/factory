@@ -365,7 +365,8 @@ func TestRemoteFailedFinishVersionsAndRetries(t *testing.T) {
 			body := `{"generation":1,"owner_token":"` + remoteTestToken + `","worker_id":"worker-1","boot_id":"boot-1","status":"failed","evidence":{"checks":[],"limitations":[]` + suffix + `}}`
 			return remoteRequest(handler, "/v1/worker/attempts/"+remoteTestJobID+"/finish", body, remoteTestSecret).Code
 		}
-		if send(extra) != 200 || send(extra) != 200 || send(`,"reply":"changed"`) != 409 {
+		first, retry := send(extra), send(extra)
+		if first != 200 || retry != 200 || send(`,"reply":"changed"`) != 409 {
 			t.Fatal("retry did not match exactly")
 		}
 		if extra == "" {
