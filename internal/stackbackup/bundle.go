@@ -50,6 +50,8 @@ var (
 // Manifest is the first entry, so a restore can refuse a bundle it does not
 // understand before reading the rest. It holds no secret.
 type Manifest struct {
+	Installed      bool      `json:"installed,omitempty"`
+	Harness        string    `json:"harness,omitempty"`
 	Format         string    `json:"format"`
 	Version        int       `json:"version"`
 	CreatedAt      time.Time `json:"created_at"`
@@ -337,6 +339,12 @@ func extractBundle(ctx context.Context, file, dir string, maxSchema int) (Manife
 	}
 	// Links come last, so no file is ever written through one.
 	for _, link := range links {
+		// Adoption edits these files after extraction. Neither their parents
+		// nor temporary replacement paths may point outside the staging area.
+		switch path.Clean(link.Name) {
+		case "runtime/worker", "runtime/worker/remote-worker.json", "runtime/worker/remote-worker.json.tmp", "runtime/setup":
+			return manifest, errDamaged
+		}
 		if err := os.Symlink(link.Linkname, link.path); err != nil {
 			return manifest, err
 		}

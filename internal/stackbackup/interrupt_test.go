@@ -26,6 +26,7 @@ import (
 type killedRestore struct {
 	Dir, File, State string
 	Replace, Recover bool
+	Installed        bool
 	// KillAt counts steps and Docker commands; KillStep names one step.
 	KillAt   int
 	KillStep string
@@ -91,6 +92,9 @@ func TestKilledRestoreChild(t *testing.T) {
 			point("")
 			return err
 		}}
+	if plan.Installed {
+		options.Installed = testInstallation(plan.Dir)
+	}
 	if err := Restore(context.Background(), options); err != nil {
 		t.Fatal(err)
 	}

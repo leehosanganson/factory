@@ -170,7 +170,13 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 			if len(args) > 1 && args[1] == "bundle" {
 				return runServerBundle(args[2:], out)
 			}
+			if len(args) > 1 && args[1] == "restore" {
+				return runStackRestore("server", args[2:], out)
+			}
 			if len(args) > 1 && args[1] == "backup" {
+				if !slices.Contains(args[2:], "--config") {
+					return runStackBackup("server", args[2:], out)
+				}
 				configPath, destination, err := parseServerBackupOptions(args[2:])
 				if err != nil {
 					return err
@@ -357,7 +363,7 @@ func validateNestedCommand(args []string) error {
 			return nil
 		}
 		switch args[1] {
-		case "doctor", "backup", "bundle", "help", "status", "stop", "logs", "uninstall":
+		case "doctor", "backup", "restore", "bundle", "help", "status", "stop", "logs", "uninstall":
 			return nil
 		default:
 			return fmt.Errorf("unknown server subcommand %q (try factory server help)", args[1])
@@ -409,7 +415,7 @@ func commandHelpRequested(args []string) bool {
 		if len(args) == 2 && (args[1] == "-h" || args[1] == "--help" || args[1] == "help") {
 			return true
 		}
-		if len(args) == 3 && (installedAction(args[1]) || args[1] == "doctor" || args[1] == "backup" || args[1] == "bundle") && (args[2] == "-h" || args[2] == "--help" || args[2] == "help") {
+		if len(args) == 3 && (installedAction(args[1]) || args[1] == "doctor" || args[1] == "backup" || args[1] == "restore" || args[1] == "bundle") && (args[2] == "-h" || args[2] == "--help" || args[2] == "help") {
 			return true
 		}
 		return len(args) == 4 && args[1] == "bundle" && (args[2] == "create" || args[2] == "verify" || args[2] == "inspect" || args[2] == "restore") && (args[3] == "-h" || args[3] == "--help" || args[3] == "help")
@@ -510,9 +516,15 @@ func printCommandHelp(out io.Writer, args []string) {
 			break
 		}
 		if subcommand == "backup" {
-			title = "SQLite online backup"
-			commands = []helpCommand{{"factory server backup --config <absolute-path> --destination <absolute-path>", "Create a consistent online SQLite database backup."}}
-			paragraphs = []string{"SQLite-only. The server may remain running; the backup contains the database, not separate retained workspaces. The destination directory must already exist and be private."}
+			title = "Server backup"
+			commands = []helpCommand{{"factory server backup [--destination DIR] [--wait DURATION]", "Save the installed server in one private file. Default: ~/factory-backups, wait up to 10 minutes."}, {"factory server backup --config <absolute-path> --destination <absolute-path>", "Create a consistent online SQLite database backup."}}
+			paragraphs = []string{"The installed server stops briefly. Keep the file private: it holds passwords and keys and is not encrypted.", "With --config: SQLite-only. The server may remain running; the backup contains the database, not separate retained workspaces. The destination directory must already exist and be private."}
+			break
+		}
+		if subcommand == "restore" {
+			title = "Restore an installed server"
+			commands = []helpCommand{{"factory server restore [--replace] FILE", "Restore a server backup. --replace sets existing data aside."}, {"factory server restore --recover", "Undo or finish an interrupted restore."}}
+			paragraphs = []string{"Use only trusted backups. Run factory install afterwards. A new server starts on this computer only."}
 			break
 		}
 		if subcommand == "bundle" || strings.HasPrefix(subcommand, "bundle/") {
@@ -537,6 +549,8 @@ func printCommandHelp(out io.Writer, args []string) {
 		}
 		title = "REST API server"
 		commands = []helpCommand{
+			{"factory server backup [--destination DIR] [--wait DURATION]", "Save the installed server in a private file."},
+			{"factory server restore [--replace] FILE | --recover", "Restore an installed server or recover an interrupted restore."},
 			{"factory server status|stop|logs|uninstall", "Manage a Docker server created by factory install. Uninstall keeps data."},
 			{"factory server --config <absolute-path>", "Start the local REST job service using a server-only JSON config."},
 			{"factory server doctor --config <absolute-path>", "Check local config and prerequisites without starting the server."},
@@ -1057,6 +1071,7 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 		{"factory work <command>", "Queue and inspect issue work requests; does not start engineering."},
 		{"factory job <command>", "Manage detached jobs."},
 		{"factory run <command>", "Manage gated runs."},
+		{"factory server backup|restore", "Save or restore a server created by factory install."},
 		{"factory install", "Install or start a Docker server with sign-in and sandboxed agents."},
 		{"factory server --config <absolute-path>", "Start the REST API server."},
 		{"factory worker --config <absolute-path>", "Start a PostgreSQL-backed worker without an HTTP listener."},
