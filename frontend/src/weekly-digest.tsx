@@ -149,7 +149,8 @@ function Line({ title, meta }: { title: string; meta: ReactNode[] }) {
 // Regroup by owner, with unassigned requests last.
 function digestOwnerGroups(digest: Digest) {
   const entries = lanes.flatMap(([key]) => (digest[key] ?? []).map(item => ({
-    item, status: requestStatus({ queued: key === 'waiting', ...item }).word,
+    // An older server sends no state, so its group says what the row alone cannot.
+    item, status: requestStatus({ queued: key === 'waiting', completed_at: key === 'finished' ? item.finished_at ?? item.created_at : undefined, ...item }).word,
   })));
   const groups = new Map<string, { name: string; entries: { item: DigestItem; status: string }[] }>();
   for (const entry of entries) {

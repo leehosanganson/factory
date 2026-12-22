@@ -15,7 +15,7 @@ type State = { id: string; title: string; word: string; key: string; thread: Rec
 const states: State[] = [
   { id: 'words-todo', title: 'Plan the launch', word: 'Todo', key: 'todo', thread: { status: 'todo', state: 'todo' }, job: {} },
   { id: 'words-closed-question', title: 'Choose a headline', word: 'Done', key: 'done', thread: { status: 'needs_answer', completed_at: created }, job: { status: 'succeeded', awaiting_answer: { question: 'Which headline?' } } },
-  { id: 'words-closed-failure', title: 'Replace the photo', word: 'Done', key: 'done', thread: { status: 'done', outcome: 'failed', completed_at: created, state: 'unknown' }, job: { status: 'failed' } },
+  { id: 'words-closed-failure', title: 'Replace the photo', word: 'Done', key: 'done', thread: { status: 'done', outcome: 'failed', failure_reason: 'The photo was too large', completed_at: created, state: 'unknown' }, job: { status: 'failed' } },
   { id: 'words-stopping', title: 'Check the timetable', word: 'Stopped', key: 'stopped', thread: { status: 'in_progress', stopping: true }, job: { status: 'running', stopping: true } },
   { id: 'words-answer', title: 'Pick the grammar', word: 'Needs you', key: 'needs_you', thread: { status: 'needs_answer' }, job: { status: 'running', awaiting_answer: { question: 'Old or new grammar?' } } },
   { id: 'words-attention', title: 'Look at the parser', word: 'Needs you', key: 'needs_you', thread: { status: 'need_attention' }, job: { status: 'succeeded' } },
@@ -94,6 +94,7 @@ test('every request state is said once on the board, with the same word on the r
       await expect(review.locator('.thread-meta-line')).toContainText('Overdue');
       await expect(review.locator('.outcome-sentence')).toHaveCount(0);
     }
+    if (state.id === 'words-closed-failure') await expect(review.locator('.outcome-sentence')).toHaveText('The photo was too large.');
     if (state.key === 'done') await expect(review.getByRole('button', { name: /^(Answer|Start again|Stop)$/ })).toHaveCount(0);
     await expect(page.locator('.status-chip svg')).toHaveCount(0);
     await review.getByRole('button', { name: 'Close', exact: true }).click();

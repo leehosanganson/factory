@@ -1021,13 +1021,14 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
       body.thread.title = 'Updated on poll';
       body.thread.status = 'done';
       body.thread.outcome = 'failed';
-      body.thread.failure_reason = 'Old run failed';
+      body.thread.failure_reason = 'The build broke';
+      body.jobs.at(-1).status = 'failed';
       await route.fulfill({ response, json: body });
     }, { times: 1 });
     await page.clock.runFor(6000);
     await expect(heading).toHaveText('Updated on poll');
     await expect(threads.locator('.request-context .status-chip')).toHaveText('Done');
-    await expect(threads.locator('.decision-block')).not.toContainText('Old run failed');
+    await expect(threads.locator('.decision-block .outcome-sentence')).toHaveText('The build broke.');
     await expect(selection).toBeFocused();
   });
 }

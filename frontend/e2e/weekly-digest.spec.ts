@@ -149,6 +149,15 @@ test.describe('weekly digest', () => {
     await shoot(page, 'digest-empty-week.png');
   });
 
+  test('an older server that sends no state still says finished work is done when grouped by owner', async ({ page }) => {
+    await openDigest(page, () => thisWeek);
+    await page.getByRole('button', { name: 'Group by owner' }).click();
+    for (const [rows, word] of [[thisWeek.finished, 'Done'], [thisWeek.in_progress, 'Working'], [thisWeek.waiting, 'Queued']] as const) {
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows) await expect(page.locator(`[data-digest-id="${row.id}"] .digest-meta`)).toContainText(word);
+    }
+  });
+
   test('a week with only review and stopped work includes both groups in the page and copy', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openDigest(page, () => ({

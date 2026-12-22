@@ -675,11 +675,13 @@ function OwnerApprove({ approve }: { approve: () => Promise<ApproveOutcome> }) {
 // The server supplies a safe, owner-only failure reason. Never derive one from a reply or diagnostics.
 function outcomeSentence(thread: Thread, job: Job | undefined, provider?: PublishingProvider) {
   const { key } = requestStatus(thread);
+  // Finishing a request does not hide how its last run ended.
+  const ended = key === 'done' && job?.status !== 'succeeded';
+  if (job?.interrupted && (key === 'needs_you' || ended)) return interruptedWords;
   if (key === 'needs_you') {
-    if (job?.interrupted) return interruptedWords;
     return answerPending(thread) ? 'Waiting for your answer.' : 'This request needs attention.';
   }
-  if (key === 'failed') {
+  if (key === 'failed' || (ended && (job?.status === 'failed' || thread.outcome === 'failed'))) {
     const reason = thread.failure_reason?.trim();
     return reason ? reason + (/[.!?]$/.test(reason) ? '' : '.') : 'Factory could not finish this request.';
   }
