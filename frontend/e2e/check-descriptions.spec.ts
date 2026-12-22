@@ -48,13 +48,13 @@ for (const scheme of ['light', 'dark'] as const) {
     const fixture = await runtime(testInfo);
     await openRequest(page, fixture, fixture.submitterToken, {
       ...checkedJob(['tests', 'vet', 'build'].map((name) => ({ name, outcome: 'passed' }))),
-      agent: 'Codex', run: { service_label: 'OpenAI', isolation: 'sandbox' },
+      agent: 'Codex', run: { service_label: 'OpenAI', isolation: 'sandbox', model: 'gpt-5.6-sol' },
     });
     const line = page.locator('.trust-line');
     const byline = line.locator('.agent-byline');
     await expect(byline).toHaveText(/^Done by\s*CX\s*Codex$/);
     await expect(byline.getByRole('img', { name: 'Codex', exact: true }).locator('.agent-face')).toHaveText('CX');
-    await expect(line).toContainText('OpenAI');
+    await expect(line.getByText('OpenAI', { exact: true }).locator('+ span')).toHaveText('gpt-5.6-sol');
     await expect(line).toContainText('Sandboxed on your server');
     await expect(line).toContainText('3 checks passed');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
