@@ -69,7 +69,7 @@ test('Agent reads it defaults to Next run, and Now sends a steer note', async ({
   await page.getByRole('button', { name: 'Send now', exact: true }).click();
   await expect(input).toHaveValue('');
   expect(sent[1]).toEqual({ body: 'Use the blue copy', steer_job_id: 'notes' });
-  await expect(page.locator('[data-kind=steer_note]').last()).toContainText('Waiting for the agent');
+  await expect(page.locator('[data-kind=steer_note]').last()).toContainText('Waiting for the agent to read this');
   await expect(group.getByRole('radio', { name: 'Next run' })).toBeChecked();
 });
 
@@ -99,10 +99,10 @@ test('timeline says what happened to each steer note', async ({ page }) => {
   ];
   await discussion(page, undefined, false, { notes: () => notes });
   await expect(page.locator('.steer-state')).toHaveText([
-    'Waiting for the agent',
-    'The agent has this',
-    'We could not confirm this reached the agent. It goes to the next run.',
-    'We could not confirm this reached the agent. The next run has it.',
+    'Waiting for the agent to read this',
+    'Seen by the agent',
+    'The agent may have missed this. It also goes to the next run.',
+    'The agent may have missed this. The next run got it too.',
     'The agent will see this on its next run',
   ]);
 });
@@ -110,19 +110,19 @@ test('timeline says what happened to each steer note', async ({ page }) => {
 test('a waiting note becomes live within a few seconds and is announced', async ({ page }) => {
   const notes: unknown[] = [noteEntry('n-wait', 'Waiting note', { delivery: 'next_run', live_state: 'waiting' })];
   await discussion(page, undefined, false, { notes: () => notes });
-  await expect(page.locator('.steer-state')).toHaveText('Waiting for the agent');
+  await expect(page.locator('.steer-state')).toHaveText('Waiting for the agent to read this');
   notes[0] = noteEntry('n-wait', 'Waiting note', { delivery: 'delivered', live_state: 'live' });
-  await expect(page.locator('.steer-state')).toHaveText('The agent has this', { timeout: 8000 });
+  await expect(page.locator('.steer-state')).toHaveText('Seen by the agent', { timeout: 8000 });
   await expect(page.locator('[data-announcer="polite"]')).toContainText('The agent has your note.');
 });
 
 test('a waiting note that is not confirmed says so and is announced', async ({ page }) => {
   const notes: unknown[] = [noteEntry('n-wait', 'Waiting note', { delivery: 'next_run', live_state: 'waiting' })];
   await discussion(page, undefined, false, { notes: () => notes });
-  await expect(page.locator('.steer-state')).toHaveText('Waiting for the agent');
+  await expect(page.locator('.steer-state')).toHaveText('Waiting for the agent to read this');
   notes[0] = noteEntry('n-wait', 'Waiting note', { delivery: 'next_run', live_state: 'uncertain' });
-  await expect(page.locator('.steer-state')).toHaveText('We could not confirm this reached the agent. It goes to the next run.', { timeout: 8000 });
-  await expect(page.locator('[data-announcer="polite"]')).toContainText('We could not confirm this reached the agent.');
+  await expect(page.locator('.steer-state')).toHaveText('The agent may have missed this. It also goes to the next run.', { timeout: 8000 });
+  await expect(page.locator('[data-announcer="polite"]')).toContainText('The agent may have missed this.');
 });
 
 test('the run ending while Now is chosen keeps the text and falls back to Next run', async ({ page }) => {

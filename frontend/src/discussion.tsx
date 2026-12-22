@@ -53,9 +53,9 @@ function skippedNote(entry: Entry) {
 function steerWords(entry: Entry) {
   if (entry.stop) return entry.delivery === 'pending' ? 'Starts when the agent has stopped.' : entry.delivery === 'delivered' ? 'Seen by the agent' : 'Not started. Saved for the next run.';
   switch (entry.live_state) {
-    case 'waiting': return 'Waiting for the agent';
-    case 'live': return 'The agent has this';
-    case 'uncertain': return entry.delivery === 'delivered' ? 'We could not confirm this reached the agent. The next run has it.' : 'We could not confirm this reached the agent. It goes to the next run.';
+    case 'waiting': return 'Waiting for the agent to read this';
+    case 'live': return 'Seen by the agent';
+    case 'uncertain': return entry.delivery === 'delivered' ? 'The agent may have missed this. The next run got it too.' : 'The agent may have missed this. It also goes to the next run.';
   }
   return entry.delivery === 'delivered' ? 'Seen by the agent' : 'The agent will see this on its next run';
 }
@@ -131,7 +131,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
         seen.set(row.id, row.live_state);
         const before = liveSeen.current.get(row.id);
         if (before === 'waiting' && row.live_state === 'live') setNotice('The agent has your note.');
-        if (before === 'waiting' && row.live_state === 'uncertain') setNotice('We could not confirm this reached the agent. It goes to the next run.');
+        if (before === 'waiting' && row.live_state === 'uncertain') setNotice('The agent may have missed this. It also goes to the next run.');
       }
       liveSeen.current = seen;
       pending = rows.some(row => row.reply_state === 'pending' || row.live_state === 'waiting');
@@ -218,7 +218,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
             <p className="discussion-text muted">{entry.reply_state === 'pending' ? 'Replying…' : `Couldn't reply. Mention ${person} again to retry.`}</p> :
             reply || entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :
             <p className="discussion-text">{mentionText(entry.body, entry.mentions)}</p>}
-          {entry.kind === 'steer_note' && !entry.job_id && <small className="discussion-delivery steer-state">{steerWords(entry)}</small>}
+          {entry.kind === 'steer_note' && !entry.job_id && <small className="discussion-delivery steer-state" data-unsure={entry.live_state === 'uncertain' || undefined}>{steerWords(entry)}</small>}
           {note && <small className="discussion-delivery">{note}</small>}
           {entry.kind === 'comment' && !entry.job_id && (entry.delivery === 'delivered' || waiting) &&
             <small className="discussion-delivery">{waiting ? 'The agent will see this on its next run' : 'Seen by the agent'}</small>}
@@ -241,7 +241,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
             </label>
           ))}
         </div>
-        {readNow === 'now' && <p className="muted read-choice-note">The agent pauses, reads this note and carries on with its work kept.</p>}
+        {(readNow === 'now' || !fallback) && <p className="muted read-choice-note">{readNow === 'now' ? 'The agent pauses, reads this note and carries on with its work kept.' : 'The agent keeps working and reads this when it next starts.'}</p>}
       </div>}
       {running && !canReadNow && !fallback && <p className="muted read-choice-note">The agent sees this on its next run.</p>}
       {fallback && readNow === 'next' && <p className="muted read-choice-note">{fallback}</p>}
