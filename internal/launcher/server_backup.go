@@ -3,6 +3,7 @@ package launcher
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -51,7 +52,7 @@ func serverStack(ctx context.Context, home, version string, create bool) stackba
 		}
 		if exists && create {
 			if tag, err := s.targetTag(version); err != nil || tag != s.Tag {
-				return target, errors.New("use the installed version to restore, or run factory server upgrade first")
+				return target, fmt.Errorf("this server uses Factory %s; restore with the factory program of that version, or run factory server upgrade first", s.Tag)
 			}
 		}
 		if !exists {

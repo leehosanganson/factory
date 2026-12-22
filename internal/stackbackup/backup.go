@@ -351,11 +351,14 @@ func skipWorkerState(rel string) bool {
 	return false
 }
 
-func withoutAgentKeys(env []byte) []byte {
+func withoutAgentKeys(env []byte) []byte { return filterAgentKeys(env, false) }
+func onlyAgentKeys(env []byte) []byte    { return filterAgentKeys(env, true) }
+
+func filterAgentKeys(env []byte, want bool) []byte {
 	var kept []string
 	for _, line := range strings.SplitAfter(string(env), "\n") {
 		name, _, _ := strings.Cut(line, "=")
-		if !slices.Contains(agentKeys, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(name), "export "))) {
+		if want == slices.Contains(agentKeys, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(name), "export "))) {
 			kept = append(kept, line)
 		}
 	}

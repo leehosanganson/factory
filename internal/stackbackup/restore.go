@@ -214,12 +214,8 @@ func restore(ctx context.Context, options RestoreOptions) (err error) {
 		return fmt.Errorf("prepare the pages: %w", err)
 	}
 	if options.rollback {
-		// Agent logins are never archived, but Compose needs these bind mounts.
-		if err := os.Mkdir(filepath.Join(stagedRuntime, "pi"), 0700); err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(stagedRuntime, "claude", "no-credentials.json"), []byte("{}\n"), 0600); err != nil {
-			return err
+		if err := keepLogins(runtimeDir, stagedRuntime, s.envFile, stagedEnv); err != nil {
+			return fmt.Errorf("keep the coding agent logins: %w", err)
 		}
 	} else if err := localstack.AdoptRestored(localstack.Restored{
 		EnvFile: stagedEnv, RuntimeDir: stagedRuntime, FinalRuntimeDir: runtimeDir,
@@ -429,4 +425,74 @@ func present(name string) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// keepLogins carries over what a backup leaves out. The server stays on this
+// computer, so going back must not sign its coding agents out.
+func keepLogins(runtimeDir, stagedRuntime, env, stagedEnv string) error {
+	for _, name := range []string{"pi", "claude"} {
+		if err := os.MkdirAll(filepath.Join(stagedRuntime, name), 0700); err != nil {
+			return err
+		}
+		from := filepath.Join(runtimeDir, name)
+		if found, err := present(from); err != nil || !found {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		err := filepath.WalkDir(from, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(from, path)
+			if err != nil {
+				return err
+			}
+			target := filepath.Join(stagedRuntime, name, rel)
+			if entry.IsDir() {
+				// The backup has the conversations that match its database.
+				if name == "claude" && rel == "projects" {
+					return filepath.SkipDir
+				}
+				return os.MkdirAll(target, 0700)
+			}
+			if !entry.Type().IsRegular() {
+				return nil
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(target, data, 0600)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	// Compose mounts this file, even without a login.
+	placeholder := filepath.Join(stagedRuntime, "claude", "no-credentials.json")
+	if found, err := present(placeholder); err != nil {
+		return err
+	} else if !found {
+		if err := os.WriteFile(placeholder, []byte("{}\n"), 0600); err != nil {
+			return err
+		}
+	}
+	current, err := os.ReadFile(env)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	keys := onlyAgentKeys(current)
+	if len(keys) == 0 {
+		return nil
+	}
+	saved, err := os.ReadFile(stagedEnv)
+	if err != nil {
+		return err
+	}
+	if len(saved) > 0 && saved[len(saved)-1] != '\n' {
+		saved = append(saved, '\n')
+	}
+	return os.WriteFile(stagedEnv, append(saved, keys...), 0600)
 }

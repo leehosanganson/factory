@@ -31,7 +31,7 @@ If a change fails halfway, the earlier settings may still be running. `factory s
 
 ## Upgrade
 
-Use the new binary and run `factory server upgrade`. For local builds, build the images with a new tag and set `FACTORY_IMAGE_TAG` to it. Keep the old images and tags for rollback. A plain `factory install` starts the saved version. Use that version of the binary to change settings.
+Use the new binary and run `factory server upgrade`. For local builds, build the images with a new tag and set `FACTORY_IMAGE_TAG` to it. Keep the old images and tags for rollback. A plain `factory install` starts the saved version. Use that version of the binary to change settings or restore a backup.
 
 Factory checks the images, waits up to 10 minutes for jobs and pauses the server to save a private backup under `upgrades` in the server folder. It prints the path. Keep these files private. Factory keeps the newest two upgrade backups and always protects the one needed for rollback. It does not remove your own backups.
 

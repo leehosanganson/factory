@@ -31,7 +31,7 @@ type checkpoint struct {
 	Old         installation
 	Definitions map[string][]byte
 	Running     []string
-	Backup      string
+	Dir, Backup string
 	Saved       time.Time
 }
 
@@ -117,7 +117,11 @@ func (s installation) runSaved(ctx context.Context, out io.Writer) error {
 
 func (s installation) running(ctx context.Context) ([]string, error) {
 	var out bytes.Buffer
-	c := s.runner(&session{home: s.Home, dockerEnv: serverEnv()}, &out)
+	session := &session{home: s.Home, dockerEnv: serverEnv()}
+	if readEnv(session.paths().env)["FACTORY_SANDBOX"] != "1" {
+		s.Sandbox = "off"
+	}
+	c := s.runner(session, &out)
 	if err := c.run(ctx, downTimeout, "ps", "--services", "--status", "running"); err != nil {
 		return nil, errors.New("cannot see whether the server is running; check Docker")
 	}
@@ -139,6 +143,16 @@ func (s installation) changeVersion(ctx context.Context, action, version string,
 		fmt.Fprintf(out, "Going back to %s removes all changes since %s from the server. The newer data will be kept separately.\n", u.Last.Old.Tag, u.Last.Saved.Format(time.RFC3339))
 		if !yes {
 			return errors.New("to go back, run factory server rollback --yes")
+		}
+		old := u.Last.Old
+		needed := imageRefs(old.Registry, old.Tag)
+		if old.Sandbox == "on" {
+			needed = append(needed, imageRef(old.Registry, "sandbox-agent", old.Tag))
+		}
+		for _, ref := range needed {
+			if _, err := dockerValue(ctx, "image", "inspect", "--format", "{{.Id}}", ref); err != nil {
+				return fmt.Errorf("cannot find the old image %s, so nothing was changed; check Docker, pull or build the image, then try again", ref)
+			}
 		}
 		running, err := s.running(ctx)
 		if err != nil {
@@ -208,6 +222,7 @@ func (s installation) changeVersion(ctx context.Context, action, version string,
 		return err
 	}
 	defer os.Remove(dir)
+	p.Dir = dir
 	opts := stackbackup.BackupOptions{Dir: s.Home, Destination: dir, Wait: 10 * time.Minute, Version: s.Tag, Out: out, Installed: s.loadStack}
 	file, err := stackbackup.BackupForUpgrade(ctx, opts, func(running []string) error {
 		p.Running = running
@@ -305,6 +320,7 @@ func (u *upgradeRecord) recover(ctx context.Context, home string, out io.Writer)
 		if stackbackup.ResumeBackup(ctx, home, s.loadStack, p.Running) != nil {
 			return errors.New("could not end the backup; check Docker and run factory server rollback")
 		}
+		p.dropBackup(home)
 		fmt.Fprintf(out, "Nothing was changed. This server still uses %s.\n", s.Tag)
 	} else {
 		if err := u.putBack(ctx, home, out); err != nil {
@@ -357,6 +373,18 @@ func (u *upgradeRecord) putBack(ctx context.Context, home string, out io.Writer)
 	}
 	fmt.Fprintln(out, "The server is stopped. To start it, run factory install.")
 	return nil
+}
+
+// dropBackup removes the unused backup of an upgrade that never began.
+func (p *checkpoint) dropBackup(home string) {
+	if filepath.Dir(p.Dir) != filepath.Join(home, "upgrades") || !strings.HasPrefix(filepath.Base(p.Dir), "backup-") {
+		return
+	}
+	files, _ := filepath.Glob(filepath.Join(p.Dir, "*factory-backup-*"))
+	for _, file := range files {
+		_ = os.RemoveAll(file)
+	}
+	_ = os.Remove(p.Dir)
 }
 
 // Only prune named bundles we created. Never walk or empty a backup folder.

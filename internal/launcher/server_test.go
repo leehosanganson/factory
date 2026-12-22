@@ -50,6 +50,7 @@ case "$*" in
    esac;;
  'image inspect'*)
    test ! -e "$bin/noimages"
+   test ! -e "$bin/noimages"
    case "$*" in *sandbox-agent*) test ! -e "$bin/missing";; esac
    printf 'sha256:%064d\n' 123;;
  run*stat*) test ! -e "$bin/socket"; echo 987;;
@@ -589,11 +590,33 @@ func TestUpgradeRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("after")
+	// Logins are not in the backup, so going back must keep the current ones.
+	login := filepath.Join(s.home, "runtime/pi/auth.json")
+	if err := os.WriteFile(login, []byte("login"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	env := filepath.Join(s.home, ".env")
+	if err := os.WriteFile(env, []byte(serverRead(t, s.home, ".env")+"OPENAI_API_KEY=kept-key\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.change(t, "rollback", "v1.10.0", false); err == nil || !strings.Contains(err.Error(), "--yes") || !strings.Contains(s.out.String(), "changes since") || serverRead(t, s.bin, "calls") != calls {
 		t.Fatal(err, s.out.String())
 	}
+	s.mark(t, "noimages")
+	if err := s.change(t, "rollback", "v1.10.0", true); err == nil || !strings.Contains(err.Error(), "nothing was changed") || strings.Contains(serverRead(t, s.bin, "calls"), "pg_restore") {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(s.bin, "noimages")); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.change(t, "rollback", "v1.10.0", true); err != nil {
 		t.Fatal(err, s.out.String())
+	}
+	if serverRead(t, s.home, "runtime/pi/auth.json") != "login" || strings.Count(serverRead(t, s.home, ".env"), "OPENAI_API_KEY=kept-key\n") != 1 {
+		t.Fatal("lost the agent logins")
+	}
+	if err := RestoreServer(t.Context(), "v1.10.0", stackbackup.RestoreOptions{Bundle: "unused", Replace: true, Out: &s.out}); err == nil {
+		t.Fatal("restored with another version")
 	}
 	aside, _ := filepath.Glob(filepath.Join(s.home, "runtime.before-restore-*/projects/page"))
 	if len(aside) != 1 || serverRead(t, filepath.Dir(aside[0]), "page") != "after" || serverRead(t, s.home, "runtime/projects/page") != "before" {
@@ -734,6 +757,9 @@ func TestKilledUpgrade(t *testing.T) {
 			_ = s.change(t, retry, "v2.0.0", false)
 			if serverRead(t, s.bin, "calls") != calls {
 				t.Fatal("retry changed server twice")
+			}
+			if left, _ := os.ReadDir(filepath.Join(s.home, "upgrades")); phase == "saving" && len(left) != 0 {
+				t.Fatal("left an unused backup", left)
 			}
 			installed, _, err := loadInstallation(s.home)
 			if err != nil || (installed.Tag == "v2.0.0") != (phase == "opening") {
