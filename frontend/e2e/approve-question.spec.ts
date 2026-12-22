@@ -45,7 +45,7 @@ test('the question offers the check first and Approve anyway last, and says the 
   const ask = review(page).getByRole('button', { name: 'Ask Factory to check this work', exact: true });
   await expect(block.locator('.check-headline')).toHaveText('Finished, but not every check passed.');
   await expect(block.locator('.check-next')).toHaveCount(1);
-  await expect(block.getByText(/No person has reviewed/)).toHaveCount(0);
+  await expect(block.getByText(/The agent can still be wrong/)).toHaveCount(0);
   await expect(ask).toHaveCount(1);
 
   await approve(page).click();
@@ -154,7 +154,7 @@ test('up to five checks stand beside Approve by name; more fold, problems first'
 for (const operator of [true, false]) {
   test(`without checks the page says so once${operator ? ' and links an admin to Settings' : ''}`, async ({ page }) => {
     await openReview(page, { operator, jobs: [result({ verification: { checks: [], limitations: [agentOnly, 'No operator-configured verification checks were run.'] } })] });
-    await expect(review(page).getByText(/not checked|did not run|No person has reviewed/)).toHaveCount(1);
+    await expect(review(page).getByText(/not checked|did not run|The agent can still be wrong/)).toHaveCount(1);
     const link = review(page).getByRole('link', { name: 'Set up checks in Settings', exact: true });
     if (!operator) return expect(link).toHaveCount(0);
     await link.click();
@@ -170,11 +170,11 @@ test('on a phone the buttons beside Approve keep their words on one line', async
   for (const control of [approve(page), link]) expect((await control.boundingBox())!.height).toBeLessThan(50);
 });
 
-test('passed checks read as good news and say only that a person has not looked yet', async ({ page }) => {
+test('passed checks read as good news and still say to read the change', async ({ page }) => {
   await openReview(page, { jobs: [result({ verification: { checks: [{ name: 'tests', outcome: 'passed' }], limitations: [agentOnly] } })] });
   const row = review(page).locator('.check-results > li');
   await expect(row).toHaveText('Project tests passed.');
-  await expect(review(page).getByText('No person has reviewed this work yet. Read the change before you use it.')).toBeVisible();
+  await expect(review(page).getByText('The agent can still be wrong, so read the change before you use it.')).toBeVisible();
   const ink = await page.locator('body').evaluate((body) => getComputedStyle(body).color);
   await expect(row.locator('p')).toHaveCSS('color', ink);
 });

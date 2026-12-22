@@ -7,7 +7,7 @@ import { agentNotVerdictLimitation } from './request-review';
 // The Worker records this when its sandbox, not the agent, failed. It must match LimitationSandboxUnavailable in internal/jobs/manager.go.
 const sandboxUnavailableLimitation = 'The sandbox or model gateway on the Worker failed, not the agent.';
 export const limitationWords: Record<string, string> = {
-  [agentNotVerdictLimitation]: 'No person has reviewed this work yet. Read the change before you use it.',
+  [agentNotVerdictLimitation]: 'The agent can still be wrong, so read the change before you use it.',
   'No operator-configured verification checks were run.': 'No automatic checks are set up for this project.',
   'Factory found no tests or checks to run in this project.': 'Factory found no tests or checks to run in this project.',
   [noWebPagesLimitation]: noWebPagesLimitation,
