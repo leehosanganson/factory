@@ -49,7 +49,7 @@ func TestThreadCardProjection(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				detail := h.projectDashboardThread(snapshot, "", viewer)
+				detail := h.projectDashboardThread(snapshot, viewer)
 				for _, row := range []dashboardThreadResponse{h.projectDashboardThreadSummaries(page.Threads, viewer)[0], h.projectTeammateThreadRow(page.Threads[0], viewer).dashboardThreadResponse, detail} {
 					if row.Outcome != tc.outcome {
 						t.Errorf("outcome = %q, want %q", row.Outcome, tc.outcome)
@@ -58,7 +58,7 @@ func TestThreadCardProjection(t *testing.T) {
 						if row.Agent != tc.agent || row.FailureReason != tc.reason || row.Project != "widget" {
 							t.Errorf("owner row: %+v", row)
 						}
-					} else if row.Agent != tc.label || row.FailureReason != "" || row.Title != "" {
+					} else if row.Agent != tc.label || row.FailureReason != "" || row.Title != "private task" {
 						t.Errorf("redacted row: %+v", row)
 					}
 				}

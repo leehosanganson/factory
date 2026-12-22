@@ -67,7 +67,7 @@ func TestGoalAwaitingAnswerHasNoPullRequestLink(t *testing.T) {
 	handler, manager := goalTestHandler(t)
 	goal := createGoalForTest(t, handler, namedPrincipalToken("alice"), goalTestBody)
 	asked := finishedTeammateThread(t, manager, "alice", "widget", "asks a question", restjobs.StatusSucceeded)
-	if err := manager.SetThreadGoal("alice", asked, goal.ID, "widget"); err != nil {
+	if err := manager.SetThreadGoal("alice", asked, goal.ID, "widget", false); err != nil {
 		t.Fatal(err)
 	}
 	response := principalRequest(handler, http.MethodGet, "/v1/goals/"+goal.ID, "", namedPrincipalToken("alice"))

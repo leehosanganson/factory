@@ -221,7 +221,7 @@ func (s *SQLiteStore) ThreadGoalID(threadID string) (string, error) {
 
 // SetThreadGoal runs the Goal checks and the membership write in one transaction,
 // under the store lock, so a Goal cannot close or fill between check and write.
-func (s *SQLiteStore) SetThreadGoal(actor, threadID, goalID, repository string) error {
+func (s *SQLiteStore) SetThreadGoal(actor, threadID, goalID, repository string, operator bool) error {
 	actor, err := normalizePrincipalID(actor)
 	if err != nil || actor == legacySharedPrincipalID {
 		return ErrInvalidInput
@@ -236,8 +236,8 @@ func (s *SQLiteStore) SetThreadGoal(actor, threadID, goalID, repository string) 
 		return errors.New("begin SQLite request goal change")
 	}
 	defer tx.Rollback()
-	var exists int
-	if err := tx.QueryRow(`SELECT 1 FROM factory_threads WHERE id=?`, threadID).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+	var submitter, owner string
+	if err := tx.QueryRow(`SELECT submitter, COALESCE(owner,'') FROM factory_threads WHERE id=?`, threadID).Scan(&submitter, &owner); errors.Is(err, sql.ErrNoRows) || err == nil && !threadOwnerMayChange(actor, operator, submitter, owner) {
 		return ErrNotFound
 	} else if err != nil {
 		return errors.New("read SQLite request")

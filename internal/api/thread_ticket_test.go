@@ -159,13 +159,13 @@ func TestAssignAgentStartsExactlyOneJobAndReplays(t *testing.T) {
 	id := created.Thread.ID
 
 	assigned := assignAgent(t, handler, id, "codex", namedPrincipalToken("bob"), "assign-1", http.StatusOK)
-	// bob owns the ticket but did not submit it, so he sees the agent's label, not its name.
-	if assigned.Job == nil || assigned.Replayed || assigned.Thread.Status != restjobs.ThreadStatusInProgress || assigned.Thread.AssignedAgent != HarnessAgentLabel("codex") || assigned.Thread.Task != "" {
+	// bob holds the ticket, so he sees its task and the agent he chose.
+	if assigned.Job == nil || assigned.Replayed || assigned.Thread.Status != restjobs.ThreadStatusInProgress || assigned.Thread.AssignedAgent != "codex" || assigned.Thread.Task != "Fix the login page" {
 		t.Fatalf("assign=%+v, want one started Job", assigned)
 	}
 	stored, err := manager.Get(assigned.Job.ID)
-	if err != nil || stored.Submitter != "alice" || stored.Request.Task != "Fix the login page" || stored.Request.Agent != "codex" {
-		t.Fatalf("started Job=(%+v,%v), want alice's ticket task on codex", stored, err)
+	if err != nil || stored.Submitter != "bob" || stored.Request.Task != "Fix the login page" || stored.Request.Agent != "codex" {
+		t.Fatalf("started Job=(%+v,%v), want the ticket's task on codex, started by bob", stored, err)
 	}
 	replay := assignAgent(t, handler, id, "codex", namedPrincipalToken("bob"), "assign-1", http.StatusOK)
 	if !replay.Replayed || replay.Job == nil || replay.Job.ID != assigned.Job.ID {
@@ -254,8 +254,15 @@ func TestAssignAgentOperatorAndAutomatic(t *testing.T) {
 		t.Fatalf("operator automatic=%+v, want a started Job", assigned)
 	}
 	stored, err := manager.Get(assigned.Job.ID)
-	if err != nil || stored.Request.Agent != "" || stored.Submitter != "alice" {
-		t.Fatalf("automatic Job=(%+v,%v), want no named agent, submitted as alice", stored, err)
+	if err != nil || stored.Request.Agent != "" || stored.Submitter != "admin" {
+		t.Fatalf("automatic Job=(%+v,%v), want no named agent, started by the operator", stored, err)
+	}
+	if _, err := handler.jobForDownload(stored.ID, restserver.Principal{ID: "admin", Role: "operator"}); err != nil {
+		t.Fatalf("operator lost their own run: %v", err)
+	}
+	res := keyedRequest(handler, "POST", "/v1/threads/"+created.Thread.ID+"/jobs", `{"repository":"widget","task":"Again"}`, namedPrincipalToken("admin"), "again")
+	if res.Code != http.StatusNotFound {
+		t.Fatalf("operator follow-up: %d %s", res.Code, res.Body)
 	}
 }
 

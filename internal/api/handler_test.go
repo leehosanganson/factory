@@ -98,7 +98,7 @@ func TestThreadListPaginationAuthOwnershipAndRedaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	completed, err := manager.CompleteThreadAs(first.Thread.ID, "alice")
+	completed, err := manager.CompleteThreadAs(first.Thread.ID, "alice", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,11 +437,8 @@ func TestCompleteThreadRequiresOwnershipAndIsBodylessIdempotent(t *testing.T) {
 	if got := request(handler, http.MethodPost, path, "", false); got.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated completion status=%d body=%s, want 401", got.Code, got.Body.String())
 	}
-	for _, token := range []string{namedPrincipalToken("bob"), namedPrincipalToken("operator")} {
-		got := principalRequest(handler, http.MethodPost, path, "", token)
-		if got.Code != http.StatusNotFound {
-			t.Fatalf("non-owner completion status=%d body=%s, want non-disclosing 404", got.Code, got.Body.String())
-		}
+	if got := principalRequest(handler, http.MethodPost, path, "", namedPrincipalToken("bob")); got.Code != http.StatusNotFound {
+		t.Fatalf("unrelated completion status=%d body=%s, want non-disclosing 404", got.Code, got.Body.String())
 	}
 	operatorOwned, _, err := manager.AdmitThreadAs("operator-owned", "operator", restjobs.Request{Repository: "widget", Task: "operator's own Thread"})
 	if err != nil {
@@ -498,7 +495,7 @@ func TestThreadDoneNotificationsAreOwnerFilteredAndSafe(t *testing.T) {
 		restserver.PrincipalConfig{ID: "bob", Role: "submitter", Enabled: true},
 		restserver.PrincipalConfig{ID: "admin", Role: "operator", Enabled: true},
 	)
-	created, _, err := manager.AdmitThreadAs("notify", "alice", restjobs.Request{Repository: "widget", Task: "private request secret text"})
+	created, _, err := manager.AdmitThreadAs("notify", "alice", restjobs.Request{Repository: "widget", Task: "Public title\nprivate request secret text"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -776,7 +773,7 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 			if err := json.Unmarshal(root["thread"], &thread); err != nil {
 				t.Fatalf("decode %s Thread: %v", label, err)
 			}
-			threadKeys := []string{"id", "status", "created_at", "updated_at", "position", "title", "owner_mine", "project"}
+			threadKeys := []string{"id", "status", "created_at", "updated_at", "position", "title", "owner_mine", "mine", "project"}
 			if terminal {
 				// A finished Thread whose only check passed names that pass and its count, never the check itself.
 				threadKeys = append(threadKeys, "check", "check_count")
@@ -861,12 +858,12 @@ func TestDashboardSubmitterBridgeRequiresSubmitterAndUsesOwnerSafeRoutes(t *test
 		restserver.PrincipalConfig{ID: "bob", Role: "submitter", Enabled: true},
 	)
 
-	create := httptest.NewRequest(http.MethodPost, "/v1/threads", strings.NewReader(`{"repository":"widget","task":"private request that must not enter the browser summary"}`))
+	create := httptest.NewRequest(http.MethodPost, "/v1/threads", strings.NewReader(`{"repository":"widget","task":"Public title\nprivate request that must not enter the browser summary"}`))
 	create.Header.Set("Content-Type", "application/json")
 	create.Header.Set("Idempotency-Key", "trusted-submitter-thread")
 	created := httptest.NewRecorder()
 	handler.ServeAsDashboardSubmitter(created, create, restserver.Principal{ID: "alice", Role: "submitter"})
-	if created.Code != http.StatusAccepted || strings.Contains(created.Body.String(), "private request") || strings.Contains(created.Body.String(), `"request"`) {
+	if created.Code != http.StatusAccepted || strings.Contains(created.Body.String(), "private request") || strings.Contains(created.Body.String(), `"specification"`) || strings.Contains(created.Body.String(), `"request"`) {
 		t.Fatalf("submitter create status=%d body=%s", created.Code, created.Body.String())
 	}
 	var response struct {
@@ -912,14 +909,14 @@ func TestDashboardSubmitterBridgeRequiresSubmitterAndUsesOwnerSafeRoutes(t *test
 			t.Errorf("submitter bridge accepted operator/path %s status=%d", tc.path, blocked.Code)
 		}
 	}
-	for _, tc := range []struct{ path, method string }{{"/v1/jobs", http.MethodGet}, {"/v1/jobs", http.MethodPost}, {"/v1/jobs/job/history", http.MethodGet}, {"/v1/threads/id/complete", http.MethodPost}} {
+	for _, tc := range []struct{ path, method string }{{"/v1/jobs", http.MethodGet}, {"/v1/jobs", http.MethodPost}, {"/v1/jobs/job/history", http.MethodGet}} {
 		blocked := httptest.NewRecorder()
 		handler.ServeAsDashboardSubmitter(blocked, httptest.NewRequest(tc.method, tc.path, nil), restserver.Principal{ID: "alice", Role: "submitter"})
 		if blocked.Code != http.StatusNotFound {
 			t.Errorf("submitter bridge accepted unapproved route %s %s status=%d", tc.method, tc.path, blocked.Code)
 		}
 	}
-	foreign, _, err := manager.AdmitThreadAs("foreign-submit-thread", "bob", restjobs.Request{Repository: "widget", Task: "another user's private work"})
+	foreign, _, err := manager.AdmitThreadAs("foreign-submit-thread", "bob", restjobs.Request{Repository: "widget", Task: "Another title\nanother user's private work"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -999,32 +996,32 @@ func TestDashboardPrincipalIsBoundToConfiguredOperatorAndSafeRoutes(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, suffix := range []string{"jobs", "complete"} {
-		method := http.MethodPost
+	// The operator may complete anyone's Thread, but never adds work to it in that person's place.
+	for suffix, want := range map[string]int{"jobs": http.StatusNotFound, "complete": http.StatusOK} {
 		body := ""
 		if suffix == "jobs" {
 			body = `{"repository":"widget","task":"foreign append"}`
 		}
-		foreignRequest := httptest.NewRequest(method, "/v1/threads/"+foreign.Thread.ID+"/"+suffix, strings.NewReader(body))
+		foreignRequest := httptest.NewRequest(http.MethodPost, "/v1/threads/"+foreign.Thread.ID+"/"+suffix, strings.NewReader(body))
 		if suffix == "jobs" {
 			foreignRequest.Header.Set("Content-Type", "application/json")
 			foreignRequest.Header.Set("Idempotency-Key", "foreign-dashboard-append")
 		}
 		foreignResponse := httptest.NewRecorder()
 		handler.ServeAsDashboardOperator(foreignResponse, foreignRequest)
-		if foreignResponse.Code != http.StatusNotFound {
-			t.Errorf("dashboard operator %s foreign Thread status=%d body=%s, want non-disclosing 404", suffix, foreignResponse.Code, foreignResponse.Body.String())
+		if foreignResponse.Code != want {
+			t.Errorf("dashboard operator %s foreign Thread status=%d body=%s, want %d", suffix, foreignResponse.Code, foreignResponse.Body.String(), want)
 		}
 	}
-	appendRequest := httptest.NewRequest(http.MethodPost, "/v1/threads/"+created.Thread.ID+"/jobs", strings.NewReader(`{"repository":"widget","task":"private append task"}`))
+	appendRequest := httptest.NewRequest(http.MethodPost, "/v1/threads/"+created.Thread.ID+"/jobs", strings.NewReader(`{"repository":"widget","task":"Public title\nprivate append task"}`))
 	appendRequest.Header.Set("Content-Type", "application/json")
 	appendRequest.Header.Set("Idempotency-Key", "dashboard-append")
 	appendResponse := httptest.NewRecorder()
 	handler.ServeAsDashboardOperator(appendResponse, appendRequest)
-	if appendResponse.Code != http.StatusAccepted || strings.Contains(appendResponse.Body.String(), "private append task") || strings.Contains(appendResponse.Body.String(), `"request"`) || strings.Contains(appendResponse.Body.String(), `"provider"`) {
+	if appendResponse.Code != http.StatusAccepted || strings.Contains(appendResponse.Body.String(), "private append task") || strings.Contains(appendResponse.Body.String(), `"specification"`) || strings.Contains(appendResponse.Body.String(), `"request"`) || strings.Contains(appendResponse.Body.String(), `"provider"`) {
 		t.Fatalf("dashboard append status=%d body=%s", appendResponse.Code, appendResponse.Body.String())
 	}
-	appendReplay := httptest.NewRequest(http.MethodPost, "/v1/threads/"+created.Thread.ID+"/jobs", strings.NewReader(`{"repository":"widget","task":"private append task"}`))
+	appendReplay := httptest.NewRequest(http.MethodPost, "/v1/threads/"+created.Thread.ID+"/jobs", strings.NewReader(`{"repository":"widget","task":"Public title\nprivate append task"}`))
 	appendReplay.Header.Set("Content-Type", "application/json")
 	appendReplay.Header.Set("Idempotency-Key", "dashboard-append")
 	appendReplayResponse := httptest.NewRecorder()
@@ -1085,7 +1082,7 @@ func TestDashboardThreadCreateAndInspectUseSafeProjection(t *testing.T) {
 	handler.config.DashboardOperatorID = "admin"
 
 	create := func(key string) *httptest.ResponseRecorder {
-		request := httptest.NewRequest(http.MethodPost, "/v1/threads", strings.NewReader(`{"repository":"widget","task":"sentinel private task"}`))
+		request := httptest.NewRequest(http.MethodPost, "/v1/threads", strings.NewReader(`{"repository":"widget","task":"Public title\nsentinel private task"}`))
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Idempotency-Key", key)
 		response := httptest.NewRecorder()
@@ -1107,7 +1104,7 @@ func TestDashboardThreadCreateAndInspectUseSafeProjection(t *testing.T) {
 	if created.Thread.ID == "" || created.Job.ID == "" || created.Replay {
 		t.Fatalf("dashboard Thread create response=%+v", created)
 	}
-	for _, forbidden := range []string{"sentinel private task", "request", "provider", "submitted_by", "job_ids", "completed_by", "links"} {
+	for _, forbidden := range []string{"sentinel private task", "specification", "request", "provider", "submitted_by", "job_ids", "completed_by", "links"} {
 		if strings.Contains(first.Body.String(), forbidden) {
 			t.Errorf("dashboard Thread create exposed %q: %s", forbidden, first.Body.String())
 		}
@@ -1116,7 +1113,7 @@ func TestDashboardThreadCreateAndInspectUseSafeProjection(t *testing.T) {
 	if replay.Code != http.StatusAccepted || !strings.Contains(replay.Body.String(), `"replayed":true`) || !strings.Contains(replay.Body.String(), created.Thread.ID) {
 		t.Fatalf("dashboard Thread idempotent replay status=%d body=%s", replay.Code, replay.Body.String())
 	}
-	for _, forbidden := range []string{"sentinel private task", "sentinel provider", "sentinel repository", "sentinel.invalid"} {
+	for _, forbidden := range []string{"sentinel private task", "specification", "sentinel provider", "sentinel repository", "sentinel.invalid"} {
 		if strings.Contains(replay.Body.String(), forbidden) {
 			t.Errorf("dashboard Thread idempotent replay exposed %q: %s", forbidden, replay.Body.String())
 		}
@@ -1140,7 +1137,7 @@ func TestDashboardThreadCreateAndInspectUseSafeProjection(t *testing.T) {
 	if !strings.Contains(inspect.Body.String(), "sentinel private task") {
 		t.Errorf("dashboard operator did not receive its own Thread specification: %s", inspect.Body.String())
 	}
-	other, _, err := manager.AdmitThreadAs("submitted-thread", "alice", restjobs.Request{Repository: "widget", Task: "another private sentinel"})
+	other, _, err := manager.AdmitThreadAs("submitted-thread", "alice", restjobs.Request{Repository: "widget", Task: "Another title\nanother private sentinel"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1164,18 +1161,18 @@ func TestDashboardOperatorThreadListUsesSafeProjectionAndPagination(t *testing.T
 
 	completed, _, err := manager.AdmitThreadAs("dashboard-list-completed", "alice", restjobs.Request{
 		Repository: "widget",
-		Task:       "private completed task",
+		Task:       "Completed title\nprivate completed task",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	completed, err = manager.CompleteThreadAs(completed.Thread.ID, "alice")
+	completed, err = manager.CompleteThreadAs(completed.Thread.ID, "alice", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	current, _, err := manager.AdmitThreadAs("dashboard-list-current", "bob", restjobs.Request{
 		Repository: "widget",
-		Task:       "private current task",
+		Task:       "Current title\nprivate current task",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1218,7 +1215,7 @@ func TestDashboardOperatorThreadListUsesSafeProjectionAndPagination(t *testing.T
 	if err := json.Unmarshal(pageFields["threads"], &firstSummaries); err != nil || len(firstSummaries) != 1 {
 		t.Fatalf("decode first-page summaries: count=%d err=%v", len(firstSummaries), err)
 	}
-	currentFields := assertKeys("current summary", firstSummaries[0], "id", "status", "created_at", "updated_at", "position", "owner_mine")
+	currentFields := assertKeys("current summary", firstSummaries[0], "id", "title", "status", "created_at", "updated_at", "position", "owner_mine")
 	var currentID, currentStatus string
 	var currentCreatedAt, currentUpdatedAt time.Time
 	if err := json.Unmarshal(currentFields["id"], &currentID); err != nil {
@@ -1260,7 +1257,7 @@ func TestDashboardOperatorThreadListUsesSafeProjectionAndPagination(t *testing.T
 	if err := json.Unmarshal(olderFields["threads"], &olderSummaries); err != nil || len(olderSummaries) != 1 {
 		t.Fatalf("decode continuation summaries: count=%d err=%v", len(olderSummaries), err)
 	}
-	completedFields := assertKeys("completed summary", olderSummaries[0], "id", "status", "created_at", "updated_at", "position", "completed_at", "owner_mine")
+	completedFields := assertKeys("completed summary", olderSummaries[0], "id", "title", "status", "created_at", "updated_at", "position", "completed_at", "owner_mine")
 	var completedID, completedStatus string
 	var completedCreatedAt, completedUpdatedAt, completedAt time.Time
 	for key, target := range map[string]*time.Time{

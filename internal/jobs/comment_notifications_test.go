@@ -52,6 +52,8 @@ func checkCommentNotifications(t *testing.T, s interface {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Assignment notices are checked in runThreadAssignee.
+		page.Notifications = slices.DeleteFunc(page.Notifications, func(n ThreadNotification) bool { return n.Status == NotificationAssigned })
 		if count == 0 && len(page.Notifications) == 0 {
 			return ThreadNotification{}
 		}

@@ -38,10 +38,11 @@ type Comment struct {
 	ThreadID, Author, Key, Body string
 	SteerJobID                  string
 	// The controller supplies a validated inherited agent and checks project access.
-	Agent     string
-	CanStart  bool
-	Directory MentionDirectory
-	Reply     *ReplyPolicy
+	Agent         string
+	CanStart      bool
+	RequireHolder bool // No independent project or operator access.
+	Directory     MentionDirectory
+	Reply         *ReplyPolicy
 }
 
 type EntryStore interface {
@@ -85,18 +86,25 @@ func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request,
 	}
 	entry := ThreadEntry{ID: id, Kind: "comment", AuthorKind: "person", Author: c.Author, Body: c.Body, Mentions: resolveMentions(c.Body, c.Directory.Visible(s.Thread)), Delivery: "none", CreatedAt: time.Now().UTC()}
 	if c.SteerJobID != "" {
-		if c.Author != s.Thread.Submitter || len(c.Body) > maxPromptCommentBytes {
+		if !HoldsThread(c.Author, s.Thread.Submitter, s.Thread.Owner) || len(c.Body) > maxPromptCommentBytes {
 			return ThreadEntry{}, nil, ErrInvalidInput
 		}
 		for _, job := range s.Jobs {
-			if job.ID == c.SteerJobID && job.Status == StatusRunning && s.Thread.CompletedAt == nil {
+			if job.ID != c.SteerJobID {
+				continue
+			}
+			// An assignee steers only a run they started; the submitter steers any.
+			if c.Author != s.Thread.Submitter && c.Author != job.Submitter {
+				return ThreadEntry{}, nil, ErrInvalidInput
+			}
+			if job.Status == StatusRunning && s.Thread.CompletedAt == nil {
 				entry.Kind, entry.SteerJobID, entry.Delivery = "steer_note", job.ID, "next_run"
 				return entry, nil, nil
 			}
 		}
 		return ThreadEntry{}, nil, ErrInvalidTransition
 	}
-	if c.Author != s.Thread.Submitter || s.Thread.CompletedAt != nil || len(s.Jobs) == 0 && s.Thread.Agent == "" {
+	if !HoldsThread(c.Author, s.Thread.Submitter, s.Thread.Owner) || s.Thread.CompletedAt != nil || len(s.Jobs) == 0 && s.Thread.Agent == "" {
 		return entry, nil, nil
 	}
 	for _, job := range s.Jobs {
@@ -147,7 +155,7 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 		return ThreadEntry{}, ErrManagerClosed
 	}
 	thread := m.threads[c.ThreadID]
-	if thread == nil {
+	if thread == nil || c.RequireHolder && !HoldsThread(c.Author, thread.submitter, thread.owner) {
 		return ThreadEntry{}, ErrNotFound
 	}
 	for _, record := range m.comments {
@@ -161,7 +169,7 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 		return ThreadEntry{}, err
 	}
 	if request != nil {
-		job, err := m.admitMemberLocked(thread, *request)
+		job, err := m.admitMemberLocked(thread, c.Author, *request)
 		if err != nil {
 			return ThreadEntry{}, err
 		}
@@ -273,15 +281,18 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if _, err = tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=completed_at WHERE id=$1`, c.ThreadID); err != nil {
 		return ThreadEntry{}, err
 	}
+	snapshot, err := store.threadSnapshotTx(ctx, tx, c.ThreadID, "")
+	if err != nil {
+		return ThreadEntry{}, err
+	}
+	if c.RequireHolder && !HoldsThread(c.Author, snapshot.Thread.Submitter, snapshot.Thread.Owner) {
+		return ThreadEntry{}, ErrNotFound
+	}
 	prior, err := scanComment(tx.QueryRowContext(ctx, commentSelect+` AND author=$2 AND idempotency_key=$3`, c.ThreadID, c.Author, c.Key))
 	if err == nil {
 		return c.replay(prior)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return ThreadEntry{}, err
-	}
-	snapshot, err := store.threadSnapshotTx(ctx, tx, c.ThreadID, "")
-	if err != nil {
 		return ThreadEntry{}, err
 	}
 	entry, request, err := c.prepare(snapshot, config.MaxTaskBytes)

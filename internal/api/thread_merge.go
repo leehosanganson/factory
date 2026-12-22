@@ -55,7 +55,7 @@ func writeMergeError(w http.ResponseWriter, err error) {
 // mayApprove reports whether caller may approve, and so merge, a Thread's pull
 // request: its submitter, its owner, or an operator.
 func mayApprove(thread restjobs.Thread, caller restserver.Principal) bool {
-	return caller.ID != "" && (caller.ID == thread.Submitter || caller.ID == thread.Owner || caller.Role == "operator")
+	return caller.Role == "operator" || restjobs.HoldsThread(caller.ID, thread.Submitter, thread.Owner)
 }
 
 // markCanMerge sets can_merge on the latest Job's pull request after its review
@@ -167,18 +167,30 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	if restprovider.ValidHeadSHA(job.Provider.Commit) {
 		head = job.Provider.Commit
 	}
-	result, err := publisher.Merge(ctx, repository, number, head)
+	// An assignment may still change between this last read and GitHub accepting the PUT.
+	authorize := func() error {
+		if caller.Role == "operator" {
+			return nil
+		}
+		_, err := store.GetThreadForPrincipal(threadID, caller.ID)
+		return err
+	}
+	result, err := publisher.MergeIf(ctx, repository, number, head, authorize)
 	if errors.Is(err, restprovider.ErrMergeUnavailable) {
 		// The first call may have merged before GitHub failed to answer; a
 		// second call then reports AlreadyMerged.
-		result, err = publisher.Merge(ctx, repository, number, head)
+		result, err = publisher.MergeIf(ctx, repository, number, head, authorize)
+	}
+	if errors.Is(err, restjobs.ErrNotFound) {
+		h.writeManagerError(w, err)
+		return
 	}
 	if err != nil {
 		writeMergeError(w, err)
 		return
 	}
 
-	completed, err := store.CompleteMergedThreadAs(threadID, caller.ID, caller.Role == "operator")
+	completed, err := store.CompleteThreadAs(threadID, caller.ID, caller.Role == "operator")
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -192,7 +204,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 			log.Printf("approve: merged pull request #%d of Thread %s but could not record it: %v", number, threadID, err)
 		}
 	}
-	writeJSON(w, http.StatusOK, mergeThreadResponse{Thread: h.mergedThreadView(r, completed, caller), Merged: true, AlreadyMerged: result.AlreadyMerged})
+	writeJSON(w, http.StatusOK, mergeThreadResponse{Thread: h.completedThreadView(r, completed, caller), Merged: true, AlreadyMerged: result.AlreadyMerged})
 }
 
 // recordMerge adds the Thread entry naming the merged pull request and its method.
@@ -205,12 +217,11 @@ func (h *Handler) recordMerge(ctx context.Context, store restjobs.EntryStore, th
 	return err
 }
 
-// mergedThreadView answers with the Thread in the shape POST /complete uses for
-// the same caller. A caller who did not submit the Thread gets the card
+// completedThreadView is the Thread as POST /complete and /merge answer it. A caller who did not submit the Thread gets the card
 // projection, never the submitter's private Job details.
-func (h *Handler) mergedThreadView(r *http.Request, snapshot restjobs.ThreadSnapshot, caller restserver.Principal) any {
+func (h *Handler) completedThreadView(r *http.Request, snapshot restjobs.ThreadSnapshot, caller restserver.Principal) any {
 	if !isDashboardOperator(r) && !isDashboardSubmitter(r) && (caller.ID == snapshot.Thread.Submitter || caller.Role == "operator") {
 		return snapshot
 	}
-	return h.projectDashboardThread(snapshot, threadTitleFor(snapshot, caller.ID), caller.ID)
+	return h.projectDashboardThread(snapshot, caller.ID)
 }

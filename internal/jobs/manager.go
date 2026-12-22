@@ -1267,8 +1267,19 @@ func (m *LocalManager) ReadProviderRecovery(id string) (ProviderRecoveryRead, er
 	return ProviderRecoveryRead{Snapshot: cloneSnapshot(entry.snapshot), Attempt: *entry.providerAttempt}, nil
 }
 
-// GetForPrincipal returns only a job attributed to principalID. Missing and
-// differently attributed jobs have the same store-level result.
+func (m *LocalManager) readsJobLocked(entry *job, principal string) bool {
+	if reply := entry.snapshot.Request.Reply; reply != nil {
+		thread := m.threads[reply.ThreadID]
+		return entry.snapshot.Submitter == principal && thread != nil && HoldsThread(principal, thread.submitter, thread.owner)
+	}
+	if entry.threadID == "" {
+		return entry.snapshot.Submitter == principal
+	}
+	thread := m.threads[entry.threadID]
+	return thread != nil && ReadsThreadJob(principal, thread.submitter, thread.owner, entry.snapshot.Submitter)
+}
+
+// GetForPrincipal hides inaccessible Jobs as missing.
 func (m *LocalManager) GetForPrincipal(id, principalID string) (Snapshot, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
@@ -1277,7 +1288,10 @@ func (m *LocalManager) GetForPrincipal(id, principalID string) (Snapshot, error)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	entry := m.jobs[id]
-	if entry == nil || entry.snapshot.Submitter != principalID {
+	if entry == nil {
+		return Snapshot{}, ErrNotFound
+	}
+	if !m.readsJobLocked(entry, principalID) {
 		return Snapshot{}, ErrNotFound
 	}
 	return cloneSnapshot(entry.snapshot), nil
@@ -1312,7 +1326,7 @@ func (m *LocalManager) listJobs(ctx context.Context, principalID string, afterSe
 	}
 	ordered := make([]*job, 0, limit+1)
 	for _, entry := range m.jobs {
-		if entry.snapshot.Request.Reply != nil || (principalID != "" && entry.snapshot.Submitter != principalID) || entry.sequence <= afterSequence || entry.sequence > snapshotSequence {
+		if entry.snapshot.Request.Reply != nil || (principalID != "" && (entry.snapshot.Submitter != principalID || !m.readsJobLocked(entry, principalID))) || entry.sequence <= afterSequence || entry.sequence > snapshotSequence {
 			continue
 		}
 		index := sort.Search(len(ordered), func(i int) bool { return ordered[i].sequence >= entry.sequence })

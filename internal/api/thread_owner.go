@@ -24,8 +24,7 @@ type Person struct {
 }
 
 // threadOwnerFields is the owner label a Thread projection carries. The owner is
-// the person responsible for a request; it grants no control, so every control
-// still checks the submitter.
+// the person the request is assigned to; while it is, they may read and work on it as its submitter does.
 type threadOwnerFields struct {
 	Owner     string `json:"owner,omitempty"`
 	OwnerName string `json:"owner_name,omitempty"`
@@ -116,7 +115,7 @@ type threadOwnerResponse struct {
 
 // assignThreadOwner changes a Thread's owner label; an empty owner clears it.
 // Only the submitter, the current owner, or an operator may change it; anyone
-// else gets 404.
+// else gets 404. The former owner loses what the assignment gave them.
 func (h *Handler) assignThreadOwner(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
 	threadStore, ok := h.manager.(restjobs.ThreadStore)
 	if !ok {

@@ -103,19 +103,19 @@ func runGoalContract(t *testing.T, store interface {
 	first := goalTestThread(t, store, "goal-first", "widget")
 	second := goalTestThread(t, store, "goal-second", "widget")
 	foreign := goalTestThread(t, store, "goal-foreign", "gadget")
-	if err := store.SetThreadGoal("alice", first, goal.ID, "gadget"); !errors.Is(err, ErrGoalProjectMismatch) {
+	if err := store.SetThreadGoal("alice", first, goal.ID, "gadget", false); !errors.Is(err, ErrGoalProjectMismatch) {
 		t.Fatalf("cross-project attach error = %v, want ErrGoalProjectMismatch", err)
 	}
-	if err := store.SetThreadGoal("alice", foreign, goal.ID, "gadget"); !errors.Is(err, ErrGoalProjectMismatch) {
+	if err := store.SetThreadGoal("alice", foreign, goal.ID, "gadget", false); !errors.Is(err, ErrGoalProjectMismatch) {
 		t.Fatalf("foreign request attach error = %v, want ErrGoalProjectMismatch", err)
 	}
-	if err := store.SetThreadGoal("alice", "thread_missing", goal.ID, "widget"); !errors.Is(err, ErrNotFound) {
+	if err := store.SetThreadGoal("alice", "thread_missing", goal.ID, "widget", false); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing request attach error = %v, want ErrNotFound", err)
 	}
-	if err := store.SetThreadGoal("alice", first, goal.ID, "widget"); err != nil {
+	if err := store.SetThreadGoal("alice", first, goal.ID, "widget", false); err != nil {
 		t.Fatalf("attach first = %v", err)
 	}
-	if err := store.SetThreadGoal("alice", second, goal.ID, "widget"); err != nil {
+	if err := store.SetThreadGoal("alice", second, goal.ID, "widget", false); err != nil {
 		t.Fatalf("attach second = %v", err)
 	}
 	if goalID, err := store.ThreadGoalID(first); err != nil || goalID != goal.ID {
@@ -128,13 +128,13 @@ func runGoalContract(t *testing.T, store interface {
 	if _, err := store.UpdateGoal(goal.ID, "alice", false, GoalUpdate{Name: "Spring menu", Closed: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetThreadGoal("alice", foreign, other.ID, "gadget"); err != nil {
+	if err := store.SetThreadGoal("alice", foreign, other.ID, "gadget", false); err != nil {
 		t.Fatalf("attach to open gadget goal = %v", err)
 	}
-	if err := store.SetThreadGoal("alice", goalTestThread(t, store, "goal-closed", "widget"), goal.ID, "widget"); !errors.Is(err, ErrGoalClosed) {
+	if err := store.SetThreadGoal("alice", goalTestThread(t, store, "goal-closed", "widget"), goal.ID, "widget", false); !errors.Is(err, ErrGoalClosed) {
 		t.Fatalf("closed goal attach error = %v, want ErrGoalClosed", err)
 	}
-	if err := store.SetThreadGoal("alice", first, "", "widget"); err != nil {
+	if err := store.SetThreadGoal("alice", first, "", "widget", false); err != nil {
 		t.Fatalf("detach while closed = %v", err)
 	}
 	if goalID, err := store.ThreadGoalID(first); err != nil || goalID != "" {
@@ -143,7 +143,7 @@ func runGoalContract(t *testing.T, store interface {
 	if _, err := store.UpdateGoal(goal.ID, "alice", false, GoalUpdate{Name: "Spring menu", Closed: false}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetThreadGoal("alice", first, goal.ID, "widget"); err != nil {
+	if err := store.SetThreadGoal("alice", first, goal.ID, "widget", false); err != nil {
 		t.Fatalf("re-attach after reopen = %v", err)
 	}
 
@@ -181,12 +181,12 @@ func runGoalLimits(t *testing.T, store interface {
 	target := full[0].ID
 	for i := 0; i < MaxGoalRequests; i++ {
 		id := goalTestThread(t, store, fmt.Sprintf("cap-%d", i), "widget")
-		if err := store.SetThreadGoal("alice", id, target, "widget"); err != nil {
+		if err := store.SetThreadGoal("alice", id, target, "widget", false); err != nil {
 			t.Fatalf("attach %d: %v", i, err)
 		}
 	}
 	overflow := goalTestThread(t, store, "cap-overflow", "widget")
-	if err := store.SetThreadGoal("alice", overflow, target, "widget"); !errors.Is(err, ErrGoalLimit) {
+	if err := store.SetThreadGoal("alice", overflow, target, "widget", false); !errors.Is(err, ErrGoalLimit) {
 		t.Fatalf("request cap error = %v, want ErrGoalLimit", err)
 	}
 }
@@ -204,7 +204,7 @@ func TestGoalMembershipEndsWhenRequestIsRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	removed := goalTestThread(t, manager, "goal-removed", "widget")
-	if err := manager.SetThreadGoal("alice", removed, goal.ID, "widget"); err != nil {
+	if err := manager.SetThreadGoal("alice", removed, goal.ID, "widget", false); err != nil {
 		t.Fatalf("attach error = %v", err)
 	}
 	manager.mu.Lock()

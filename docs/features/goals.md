@@ -13,7 +13,7 @@ A goal is a named group of related requests in one project. It shows how many of
 
 Progress is computed from the goal's requests each time it is read; no counters are stored. The totals are the number of requests, the number to do (`todo`), the number done, the number in progress, and the number that need attention. A ticket nobody has started yet (a request with no run) counts only as to do, never as in progress or done, and its row has status `todo` for every viewer. A request waiting for an answer from its owner counts as in progress, so every viewer sees the same counts.
 
-Pull requests are listed for requests that finished successfully. Teammates see a request's title only when it differs from the whole task; otherwise the title is blank. The goal page shows the same progress and pull requests to every viewer who can read the goal.
+Pull requests are listed for requests that finished successfully. Teammates see each request's title; otherwise the title is blank. The goal page shows the same progress and pull requests to every viewer who can read the goal.
 
 ## Endpoints
 

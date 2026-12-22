@@ -44,7 +44,7 @@ func (s *SQLiteStore) ListNotificationsForPrincipal(ctx context.Context, princip
 			page.HasMore = true
 			break
 		}
-		item.NeedsAnswer = item.Status == ThreadStatusNeedsAnswer
+		item.decode()
 		page.Notifications = append(page.Notifications, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -57,10 +57,10 @@ func (s *SQLiteStore) ListNotificationsForPrincipal(ctx context.Context, princip
 }
 
 func insertSQLiteThreadNotification(ctx context.Context, tx *sql.Tx, threadID string, status ThreadStatus, now time.Time) error {
-	var owner string
+	var submitter, owner string
 	var closed sql.NullString
 	var cycle int64
-	if err := tx.QueryRowContext(ctx, `SELECT submitter,completed_at,done_cycle FROM factory_threads WHERE id=?`, threadID).Scan(&owner, &closed, &cycle); errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,''),completed_at,done_cycle FROM factory_threads WHERE id=?`, threadID).Scan(&submitter, &owner, &closed, &cycle); errors.Is(err, sql.ErrNoRows) {
 		return nil
 	} else if err != nil {
 		return errors.New("read SQLite Thread notification owner")
@@ -68,12 +68,14 @@ func insertSQLiteThreadNotification(ctx context.Context, tx *sql.Tx, threadID st
 	if closed.Valid {
 		return nil
 	}
-	cycle++
+	for _, holder := range threadHolders(submitter, owner) {
+		cycle++
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_notifications(thread_id,done_cycle,owner,status,created_at) VALUES(?,?,?,?,?)`, threadID, cycle, holder, string(status), now.UTC().Format(time.RFC3339Nano)); err != nil {
+			return errors.New("persist SQLite Thread notification")
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET done_cycle=? WHERE id=?`, cycle, threadID); err != nil {
 		return errors.New("advance SQLite Thread Done cycle")
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_notifications(thread_id,done_cycle,owner,status,created_at) VALUES(?,?,?,?,?)`, threadID, cycle, owner, string(status), now.UTC().Format(time.RFC3339Nano)); err != nil {
-		return errors.New("persist SQLite Thread notification")
 	}
 	return nil
 }

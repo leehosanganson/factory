@@ -1,23 +1,61 @@
 package restjobs
 
-// threadOwnerMayChange reports whether actorID may change a Thread's owner: its
-// submitter, its current owner, or an operator. The owner is a label only, so
-// this check grants no other control.
-func threadOwnerMayChange(actorID string, operator bool, submitter, owner string) bool {
-	return operator || actorID == submitter || actorID == owner
+// HoldsThread reports whether a Thread is principalID's: they created it, or it is assigned to them now.
+// It decides who may list, read and run it. Being assigned gives that Thread only, and ends with the
+// assignment. holdsThreadSQL is the same rule for the stores.
+func HoldsThread(principalID, submitter, owner string) bool {
+	return principalID != "" && (principalID == submitter || principalID == owner)
 }
 
-// completionRule reports whether actorID may complete a Thread with the given
-// submitter and owner.
-type completionRule func(actorID, submitter, owner string) bool
+// holdsThreadSQL is HoldsThread for one factory_threads row. table names the row and placeholder the principal.
+func holdsThreadSQL(table, placeholder string) string {
+	return placeholder + ` IN (` + table + `.submitter,` + table + `.owner)`
+}
 
-// completedBySubmitter lets only the submitter complete a Thread.
-func completedBySubmitter(actorID, submitter, _ string) bool { return actorID == submitter }
+// threadOwnerMayChange reports whether actorID may change or complete a Thread:
+// whoever holds it, or an operator.
+func threadOwnerMayChange(actorID string, operator bool, submitter, owner string) bool {
+	return operator || HoldsThread(actorID, submitter, owner)
+}
 
-// completedByApprover lets whoever may approve a merge complete the Thread: its
-// submitter, its current owner, or an operator.
-func completedByApprover(operator bool) completionRule {
-	return func(actorID, submitter, owner string) bool {
-		return threadOwnerMayChange(actorID, operator, submitter, owner)
+// ReadsThreadJob grants the creator every run and the current owner only their own.
+func ReadsThreadJob(principal, creator, owner, startedBy string) bool {
+	return HoldsThread(principal, creator, owner) && (principal == creator || principal == startedBy)
+}
+
+func (m *LocalManager) IsInitialThreadJob(jobID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry := m.jobs[jobID]
+	if entry == nil {
+		return false
 	}
+	thread := m.threads[entry.threadID]
+	return thread != nil && thread.initialJobID == jobID
+}
+
+const initialThreadJobSQL = `SELECT EXISTS(SELECT 1 FROM factory_threads WHERE initial_job_id=$1)`
+
+func (s *SQLiteStore) IsInitialThreadJob(jobID string) bool {
+	var first bool
+	return s.db.QueryRow(initialThreadJobSQL, jobID).Scan(&first) == nil && first
+}
+
+func (s *PostgresStore) IsInitialThreadJob(jobID string) bool {
+	var first bool
+	return s.db.QueryRow(initialThreadJobSQL, jobID).Scan(&first) == nil && first
+}
+
+// A reply belongs to its requester only while they hold the ticket. The API checks
+// independent project access. The request marker survives deletion of the ticket.
+func readsJobByIDSQL(p, request string) string {
+	return `CASE WHEN ` + request + `->>'reply' IS NOT NULL THEN j.submitter=` + p + ` AND EXISTS (
+ SELECT 1 FROM factory_agent_replies r JOIN factory_threads t ON t.id=r.thread_id
+ WHERE r.job_id=j.id AND ` + holdsThreadSQL("t", p) + `) ELSE ` + readsJobSQL(p) + ` END`
+}
+
+// readsJobSQL is for non-reply Jobs; listings exclude replies entirely.
+func readsJobSQL(p string) string {
+	return `COALESCE((SELECT t.submitter=` + p + ` OR (COALESCE(t.owner,'')=` + p + ` AND j.submitter=` + p + `)
+ FROM factory_thread_jobs m JOIN factory_threads t ON t.id=m.thread_id WHERE m.job_id=j.id), j.submitter=` + p + `)`
 }

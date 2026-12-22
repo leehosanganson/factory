@@ -17,7 +17,7 @@ func TestLocalThreadCompletionIsExplicitIdempotentAndDoesNotChangeJobs(t *testin
 	}
 	before := created.Jobs[0]
 
-	completed, err := manager.CompleteThreadAs(created.Thread.ID, "alice")
+	completed, err := manager.CompleteThreadAs(created.Thread.ID, "alice", false)
 	if err != nil {
 		t.Fatalf("complete open Thread: %v", err)
 	}
@@ -28,7 +28,7 @@ func TestLocalThreadCompletionIsExplicitIdempotentAndDoesNotChangeJobs(t *testin
 		t.Fatalf("completion mutated member Job: before=%+v after=%+v", before, completed.Jobs)
 	}
 
-	replayed, err := manager.CompleteThreadAs(created.Thread.ID, "alice")
+	replayed, err := manager.CompleteThreadAs(created.Thread.ID, "alice", false)
 	if err != nil || replayed.Thread.CompletedAt == nil || !replayed.Thread.CompletedAt.Equal(*completed.Thread.CompletedAt) {
 		t.Fatalf("repeated completion=(%+v,%v), want same completion timestamp", replayed.Thread, err)
 	}
@@ -38,7 +38,7 @@ func TestLocalThreadCompletionIsExplicitIdempotentAndDoesNotChangeJobs(t *testin
 	if _, err := manager.Get(before.ID); err != nil {
 		t.Fatalf("original Job no longer inspectable: %v", err)
 	}
-	if _, err := manager.CompleteThreadAs(created.Thread.ID, "bob"); !errors.Is(err, ErrNotFound) {
+	if _, err := manager.CompleteThreadAs(created.Thread.ID, "bob", false); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("foreign completion error=%v, want non-disclosing not found", err)
 	}
 }
@@ -52,7 +52,7 @@ func TestLocalThreadCompletionSerializesAgainstMemberAdmission(t *testing.T) {
 				t.Fatal(err)
 			}
 			if closeFirst {
-				if _, err := manager.CompleteThreadAs(created.Thread.ID, "alice"); err != nil {
+				if _, err := manager.CompleteThreadAs(created.Thread.ID, "alice", false); err != nil {
 					t.Fatal(err)
 				}
 				if _, _, _, err := manager.AdmitThreadJobAs(created.Thread.ID, "member", "alice", Request{Repository: "widget", Task: "follow-up"}); !errors.Is(err, ErrThreadClosed) {
@@ -63,7 +63,7 @@ func TestLocalThreadCompletionSerializesAgainstMemberAdmission(t *testing.T) {
 			if _, _, _, err := manager.AdmitThreadJobAs(created.Thread.ID, "member", "alice", Request{Repository: "widget", Task: "follow-up"}); err != nil {
 				t.Fatal(err)
 			}
-			completed, err := manager.CompleteThreadAs(created.Thread.ID, "alice")
+			completed, err := manager.CompleteThreadAs(created.Thread.ID, "alice", false)
 			if err != nil || completed.Thread.CompletedAt == nil || len(completed.Jobs) != 2 {
 				t.Fatalf("append-first completion=(%+v,%v), want closed Thread with both Jobs", completed, err)
 			}
@@ -88,7 +88,7 @@ func TestLocalThreadCompletionRaceWithMemberAdmission(t *testing.T) {
 		addResult := make(chan outcome, 1)
 		go func() {
 			<-start
-			snapshot, err := manager.CompleteThreadAs(created.Thread.ID, "alice")
+			snapshot, err := manager.CompleteThreadAs(created.Thread.ID, "alice", false)
 			completeResult <- outcome{completed: snapshot, err: err}
 		}()
 		go func() {

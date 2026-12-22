@@ -65,6 +65,9 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_idempotency(principal_id,key,thread_id,request_json) VALUES(?,?,?,?)`, principalID, key, threadID, encoded); err != nil {
 		return ThreadSnapshot{}, false, errors.New("persist SQLite Thread idempotency key")
 	}
+	if err := notifyAssignedTx(ctx, tx, threadID, principalID, ticket.Owner, false); err != nil {
+		return ThreadSnapshot{}, false, errors.New("persist SQLite Thread assignment notice")
+	}
 	snapshot, err := s.threadSnapshotTx(ctx, tx, threadID, "")
 	if err != nil {
 		return ThreadSnapshot{}, false, err
@@ -123,7 +126,7 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 	}
 	jobID := ""
 	if agent != "" && members == 0 && !initialJob.Valid {
-		if jobID, err = s.admitMemberTx(ctx, tx, id, submitter, ticketRequest(repository, task, agent), 1); err != nil {
+		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, ticketRequest(repository, task, agent), 1); err != nil {
 			return AgentAssignment{}, err
 		}
 	}
@@ -286,6 +289,9 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_idempotency(principal_id,key,thread_id,request_json) VALUES($1,$2,$3,$4)`, principalID, key, threadID, encoded); err != nil {
 		return ThreadSnapshot{}, false, errors.New("persist PostgreSQL Thread idempotency key")
 	}
+	if err := notifyAssignedTx(ctx, tx, threadID, principalID, ticket.Owner, true); err != nil {
+		return ThreadSnapshot{}, false, errors.New("persist PostgreSQL Thread assignment notice")
+	}
 	snapshot, err := s.threadSnapshotTx(ctx, tx, threadID, "")
 	if err != nil {
 		return ThreadSnapshot{}, false, err
@@ -360,7 +366,7 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 	}
 	jobID := ""
 	if agent != "" && members == 0 && !initialJob.Valid {
-		if jobID, err = s.admitMemberTx(ctx, tx, id, submitter, ticketRequest(repository, task, agent), 1); err != nil {
+		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, ticketRequest(repository, task, agent), 1); err != nil {
 			return AgentAssignment{}, err
 		}
 	}

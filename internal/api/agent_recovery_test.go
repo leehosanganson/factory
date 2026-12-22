@@ -168,7 +168,7 @@ func TestQueuedTicketSaysTheAgentIsNotAvailable(t *testing.T) {
 		if got := h.projectDashboardThreadSummaries(summaries, "alice")[0].Waiting; got != tc.want {
 			t.Errorf("%s: board row = %q, want %q", key, got, tc.want)
 		}
-		if got := h.projectDashboardThread(snapshot, "", "alice").Waiting; got != tc.want {
+		if got := h.projectDashboardThread(snapshot, "alice").Waiting; got != tc.want {
 			t.Errorf("%s: detail row = %q, want %q", key, got, tc.want)
 		}
 		if got := projectSubmitterDashboardJob(snapshot.Jobs[0], h.agentStatuses()).Waiting; got != tc.want {

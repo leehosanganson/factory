@@ -196,7 +196,7 @@ func TestDigestExposesOwnerOnlyFieldsOnlyToOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(operator.Finished) != 1 || operator.Finished[0].Title != "" || operator.Finished[0].Project != "" || operator.Finished[0].PullRequest != nil {
+	if len(operator.Finished) != 1 || operator.Finished[0].Title != "Alice work" || operator.Finished[0].Project != "" || operator.Finished[0].PullRequest != nil {
 		t.Errorf("operator saw owner-only fields: %+v", operator.Finished)
 	}
 	if operator.Counts.Waiting != 0 || operator.Counts.InProgress != 1 {
@@ -232,7 +232,7 @@ func TestDigestEmptyWeekHasEmptyLists(t *testing.T) {
 
 func TestDigestEndpointFollowsBoardVisibility(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
-	thread, _, err := manager.AdmitThreadAs("digest-alice", "alice", restjobs.Request{Repository: "widget", Task: "Ship the digest"})
+	thread, _, err := manager.AdmitThreadAs("digest-alice", "alice", restjobs.Request{Repository: "widget", Task: "Ship the digest\nprivate digest details"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestDigestEndpointFollowsBoardVisibility(t *testing.T) {
 		t.Errorf("other submitter digest = %d %s", code, body)
 	}
 	code, body = get(func(w http.ResponseWriter, r *http.Request) { handler.ServeAsDashboardOperator(w, r) }, "/v1/digest?tz=UTC")
-	if code != http.StatusOK || !strings.Contains(body, thread.Thread.ID) || strings.Contains(body, "Ship the digest") {
+	if code != http.StatusOK || !strings.Contains(body, thread.Thread.ID) || !strings.Contains(body, "Ship the digest") || strings.Contains(body, "private digest details") {
 		t.Errorf("operator digest = %d %s", code, body)
 	}
 	code, body = get(submitter("alice"), "/v1/digest?week_start=2001-01-01&tz=UTC")

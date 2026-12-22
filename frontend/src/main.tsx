@@ -80,7 +80,7 @@ type ThreadReadMode = 'reset' | 'older' | 'quiet';
 // BoardFollowup is a follow-up a board card sends without opening its request: a check, or Start again.
 type BoardFollowup = 'check' | 'restart';
 const threadListTimeoutMs = 10_000;
-type Notification = { id: number; thread_id: string; status: string; count?: number; created_at: string };
+type Notification = { id: number; thread_id: string; title?: string; status: string; count?: number; created_at: string };
 type WorkerSession = { id: string; principal_id: string; status: string; created_at: string; retired_at: string | null; heartbeat_at: string | null };
 type WorkerSessionPage = { sessions?: WorkerSession[]; has_more?: boolean; next_created_at?: string; next_id?: string };
 type ApiError = Error & { code?: string; status?: number };
@@ -1100,7 +1100,7 @@ function App() {
     finally { if (mounted.current && scheduleKey.current === key) setSchedulePending(false); }
   }
 
-  const notificationLabel = (item: Notification) => { const match = threads.find((row) => row.id === item.thread_id); return match ? threadLabel(match) : `Request from ${date(item.created_at)}`; };
+  const notificationLabel = (item: Notification) => { const match = threads.find((row) => row.id === item.thread_id); return match ? threadLabel(match) : item.title || `Request from ${date(item.created_at)}`; };
 
   // A new operator with a ready AI model and no requests is offered one ready-made request to the practice project.
   // threadPagination gains extended after the first list read, so the offer never shows before the list is known.
@@ -1256,13 +1256,14 @@ function App() {
         notifications.map((item) => {
           const comment = item.status === 'comment';
           const comments = item.count && item.count > 1 ? `${item.count} new comments` : 'New comment';
+          const event = comment ? comments : item.status === 'assigned' ? 'Assigned to you' : '';
           return (
             <article className="thread-row notice-row" key={item.id}>
-              <button className="thread-select" type="button" title={item.thread_id} aria-label={comment ? `${comments} on ${notificationLabel(item)}` : undefined} onClick={() => selectThread(item.thread_id)}>
+              <button className="thread-select" type="button" title={item.thread_id} aria-label={event ? `${event}${comment ? ' on' : ':'} ${notificationLabel(item)}` : undefined} onClick={() => selectThread(item.thread_id)}>
                 {notificationLabel(item)}
               </button>
-              {comment ? <span className="notice-comments" aria-hidden="true">{comments}</span> : <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>}
-              <time dateTime={item.created_at} title={(({ comment: 'Commented ', needs_answer: 'Asked ' } as Record<string, string>)[item.status] ?? 'Completed ') + date(item.created_at)}>{shortDate(item.created_at)}</time>
+              {event ? <span className="notice-comments" aria-hidden="true">{event}</span> : <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>}
+              <time dateTime={item.created_at} title={(({ comment: 'Commented ', assigned: 'Assigned ', needs_answer: 'Asked ' } as Record<string, string>)[item.status] ?? 'Completed ') + date(item.created_at)}>{shortDate(item.created_at)}</time>
             </article>
           );
         })
