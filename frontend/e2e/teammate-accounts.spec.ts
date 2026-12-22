@@ -188,11 +188,11 @@ test('on a phone a teammate changes the name other people see', async ({ page })
   const { url, operatorPassword } = await runtime();
   await signInOperator(page, url, operatorPassword!);
   await openTeammates(page);
-  const starting = await addTeammate(page, 'Noor K', 'noor');
+  const starting = await addTeammate(page, 'Noor K', 'noork');
   await page.context().clearCookies();
   await page.setViewportSize({ width: 390, height: 844 });
-  await signIn(page, url, 'noor', starting);
-  await chooseOwnPassword(page, starting, 'noor keeps a longer phrase');
+  await signIn(page, url, 'noork', starting);
+  await chooseOwnPassword(page, starting, 'noork keeps a longer phrase');
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
 
   await page.goto(`${url}/#account`);
