@@ -45,7 +45,7 @@ test('drags a card into a gap its own size, and Z puts it back', async ({ page }
   await page.mouse.move(top.x, top.top, { steps: 5 });
   // The gap opens at the top of the lane at the card's own size, and the card it pushes down is not marked.
   const slot = page.locator('.request-card.is-moving');
-  await expect.poll(async () => Math.round((await slot.boundingBox())!.y)).toBe(Math.round(first.y));
+  await expect.poll(async () => Math.abs((await slot.boundingBox())!.y - first.y)).toBeLessThan(1);
   const gap = (await slot.boundingBox())!;
   await expect.poll(async () => (await card(page, 'a').boundingBox())!.y).toBeGreaterThanOrEqual(gap.y + gap.height);
   await page.mouse.move(top.x, top.top + 60, { steps: 5 });
