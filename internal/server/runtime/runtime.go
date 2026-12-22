@@ -620,6 +620,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    maxHeaderBytes,
 	}
+	server.RegisterOnShutdown(apiHandler.EndThreadEvents)
 	listen := options.Listen
 	if listen == nil {
 		listen = net.Listen

@@ -30,7 +30,8 @@ func checkReplyMigration(t *testing.T, s replyContractStore, db *sql.DB, ledger 
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, stmt := range []string{"DROP TABLE factory_dashboard_sessions", "DROP TABLE factory_agent_replies", "ALTER TABLE factory_thread_entries DROP COLUMN steer_job_id", "ALTER TABLE factory_thread_entries DROP COLUMN skipped_replies", fmt.Sprintf("DELETE FROM %s WHERE version>=%d", ledger, version)} {
+	rewindBoardMigration(t, db, strings.Contains(ledger, "rest"))
+	for _, stmt := range []string{"DROP TABLE factory_agent_replies", "ALTER TABLE factory_thread_entries DROP COLUMN steer_job_id", "ALTER TABLE factory_thread_entries DROP COLUMN skipped_replies", fmt.Sprintf("DELETE FROM %s WHERE version>=%d", ledger, version)} {
 		if _, err := db.Exec(stmt); err != nil {
 			t.Fatal(err)
 		}

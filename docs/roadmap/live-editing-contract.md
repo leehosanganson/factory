@@ -8,9 +8,9 @@ Machine-checked examples of every request, response, error and stream event are 
 
 ## Model
 
-The API process keeps each page that someone has open as a **live session**: the page text, a revision number `rev`, a capped log of the steps that produced each revision, the open suggestions, and who is on the page. It works in the style of `@codemirror/collab`: a client sends a change made against the revision it last saw (`base_rev`); the server applies changes one at a time, in order, and sends each accepted step to everyone on the page. The server is authoritative; there is no CRDT and no Yjs.
+The API process keeps each page that someone has open as a **live session**: the page text, a revision number `rev`, a capped log of the steps that produced each revision, the open suggestions, the page comments, and who is on the page. It works in the style of `@codemirror/collab`: a client sends a change made against the revision it last saw (`base_rev`); the server applies changes one at a time, in order, and sends each accepted step to everyone on the page. The server is authoritative; there is no CRDT and no Yjs.
 
-`rev` counts text steps only. Every accepted step adds exactly one to `rev`. A separate counter, `seq`, counts every durable event on the page (steps, suggestion changes, saves and delegation changes) and is what the stream resumes from. Clients use `rev` for text and `seq` for the stream.
+`rev` counts text steps only. Every accepted step adds exactly one to `rev`. A separate counter, `seq`, counts every durable event on the page (steps, suggestion changes, comment changes, saves and delegation changes) and is what the stream resumes from. Clients use `rev` for text and `seq` for the stream.
 
 `epoch` is an opaque string naming one incarnation of a page's session. It changes only when the server cannot continue the old step log: for example, after an API restart that found no persisted log, or after the page was deleted and created again. A client that sees a new `epoch` discards its local revision state and opens the page again.
 
@@ -44,16 +44,21 @@ Let **P** be `/v1/folder/notebooks/{nb}/pages/{file}/live`. The dashboard reache
 | POST | P/suggestions/{id}/drop | Drop one suggestion | 200 `SuggestionDecisionResponse` |
 | POST | P/suggestions/keep-all | Keep the listed suggestions | 200 `SuggestionDecisionResponse` |
 | POST | P/suggestions/drop-all | Drop the listed suggestions | 200 `SuggestionDecisionResponse` |
+| POST | P/comments | Comment on a passage | 201 `PageComment` |
+| POST | P/comments/{id}/replies | Reply in a comment thread | 201 `PageComment` |
+| POST | P/comments/{id}/resolve | Resolve a comment | 200 `PageComment` |
+| POST | P/comments/{id}/reopen | Reopen a comment | 200 `PageComment` |
+| DELETE | P/comments/{id}/messages/{mid} | Delete my own message | 204 |
 | POST | P/save | Save checkpoint now | 200 `SaveResponse` |
 | POST | /v1/folder/notebooks/{nb}/delegations | Hand work to an agent | 201 `Delegation` |
 | GET | /v1/folder/notebooks/{nb}/delegations/{id} | Delegation status | 200 `Delegation` |
 | POST | /v1/folder/notebooks/{nb}/delegations/{id}/cancel | Cancel a delegation | 200 `Delegation` |
 
-Every POST except presence and cancel needs an `Idempotency-Key` header (1 to 128 characters of `[A-Za-z0-9_-]`). A retry with the same key and the same body returns the first answer; the same key with a different body is refused with `idempotency_conflict`. Keys are remembered for at least 15 minutes per page and person. For steps, the key must equal `step_id`.
+Every POST except presence and cancel needs an `Idempotency-Key` header (1 to 128 characters of `[A-Za-z0-9_-]`). A retry with the same key and the same body returns the first answer (for a page comment, the comment as it is now); the same key with a different body is refused with `idempotency_conflict`. Keys are remembered for at least 15 minutes per page and person. For steps, the key must equal `step_id`.
 
 ### Open
 
-`GET P` creates the page's session if none exists (reading the file through the Worker), registers a new client for the caller, and returns a `Snapshot`: `epoch`, `rev`, `seq`, `text`, `hash` (SHA-256 hex of the UTF-8 text), `saved_rev` (the last revision written to disk), `participants`, open and outdated `suggestions`, the page's active `delegations`, `you` (`client_id`, `user`, `can_edit`) and `limits`. The `client_id` is assigned by the server and names this tab's connection in every later call. A client that has not opened its stream within 30 seconds is forgotten.
+`GET P` creates the page's session if none exists (reading the file through the Worker), registers a new client for the caller, and returns a `Snapshot`: `epoch`, `rev`, `seq`, `text`, `hash` (SHA-256 hex of the UTF-8 text), `saved_rev` (the last revision written to disk), `participants`, open and outdated `suggestions`, the page's active `delegations`, its `comments` (open and resolved), `you` (`client_id`, `user`, `can_edit`) and `limits`. The `client_id` is assigned by the server and names this tab's connection in every later call. A client that has not opened its stream within 30 seconds is forgotten.
 
 ### Stream
 
@@ -91,6 +96,22 @@ Statuses are `open`, `outdated`, `kept` and `dropped`. Anyone who can edit the p
 
 `POST P/suggestions/{id}/keep` and `.../drop` take `{epoch}`. `POST P/suggestions/keep-all` and `.../drop-all` take `{epoch, ids}`: the client lists the suggestions it showed, so one that arrived after the click is not decided by accident (at most 500 ids). All four answer `{rev, seq, suggestions}` with the decided suggestions. In a batch, an id that is already decided or outdated is skipped and returned with its current status; a single keep of an outdated suggestion is `suggestion_outdated`, and a keep of a dropped one (or a drop of a kept one) is `suggestion_resolved`. Keeping one that is already kept, or dropping one already dropped, succeeds unchanged.
 
+### Page comments
+
+A **page comment** is a thread of messages tied to a passage of the page. Comments are stored in Factory's job store (memory, SQLite or PostgreSQL), never written into the Markdown, and stay when everyone leaves the page. Creating, replying, resolving, reopening and deleting never change the text or `rev`.
+
+`POST P/comments` takes `{epoch, rev, from, to, body}`: a range that is not empty, at a revision the client saw. The server maps it to the current revision; if the passage was deleted meanwhile the answer is `target_changed`, and if `rev` is older than the kept step log it is `resync_required`. `POST P/comments/{id}/replies` takes `{body}`. Resolve and reopen take `{}` or no body, and succeed unchanged when there is nothing to change. A `body` is plain text of 1 to 4000 characters (Unicode code points) after control characters and surrounding space are removed. These POSTs answer with the `PageComment` but not with the `rev` its positions are at, so a client that is mid-edit takes positions from the `comment` event.
+
+`DELETE P/comments/{id}/messages/{mid}` needs no `Idempotency-Key`. Only the author may delete a message; anyone else gets `forbidden`. Deleting the first message deletes the whole comment. Deleting a message that is already gone is `not_found`.
+
+`from` and `to` are at the `rev` of the snapshot or event that carried them. Clients map them through every later step as they do a suggestion's: `from` with `assoc` 1 and `to` with `assoc` -1. When the server's result differs from that, it sends a `comment` event with the new range at the same `rev`, right after the step. This happens in three cases:
+
+- **The passage was deleted.** The comment becomes `detached`: `from` and `to` are left out, and the thread and its `quote` stay. Detached is final: an undo that brings the text back does not attach it again. Text typed over the whole passage in one step replaces it, and the comment stays on the replacement.
+- **A suggestion over the passage was kept.** The comment moves to the replacement, or to the same words inside it when they occur once in both the replaced and the new text. It detaches only when nothing is left. A dropped suggestion changes nothing.
+- **The file changed on disk.** The comment follows the change when its place is certain: the change is outside or strictly inside the passage. Otherwise the passage is looked for by its text, and is attached only when that text occurs exactly once both before and after the change. When it is missing or repeated, the comment detaches rather than being placed on the wrong copy.
+
+A page with comments keeps its session state in the store when everyone leaves, so the next open resumes the same `epoch` and maps the comments through any change made to the file meanwhile. If that state is missing or cannot be read, the page starts with a new `epoch`, and each comment is found again by its text under the same exactly-once rule or detaches.
+
 ### Save checkpoint
 
 `POST P/save` takes `{epoch}`, flushes the current text to the Worker and makes a checkpoint commit. It answers `{rev, hash, committed, commit}`; `committed` is false when nothing changed since the last commit. Everyone receives a `saved` event. If the Worker cannot be reached, the answer is `notebook_unavailable` or `notebook_timeout`, and the session keeps the text.
@@ -122,6 +143,8 @@ Each event is one SSE frame, `event: {type}`, an optional `id: {epoch}:{seq}`, a
 | `suggestion.create` | yes | `{seq, rev, suggestion}` |
 | `suggestion.update` | yes | `{seq, rev, suggestion}`: for example, now `outdated` |
 | `suggestion.resolve` | yes | `{seq, rev, suggestion}`: now `kept` or `dropped`, with `decided_by` |
+| `comment` | yes | `{rev, comment}`: a comment that is new, changed, moved or detached; `mine` is worked out for each receiver |
+| `comment_removed` | yes | `{id}`: a comment that was deleted |
 | `saved` | yes | `{seq, rev, hash, committed, commit?, at}` |
 | `delegation.status` | yes | `{seq, delegation}` |
 | `delegation.done` | yes | `{seq, delegation}` |
@@ -138,6 +161,8 @@ A step's `author` is the person or agent that made it, or the user `{id: "disk",
 - **Participant**: `{client_id, user, color, can_edit, cursor}`. One person with two tabs is two participants with the same `user`. `color` is a CSS hex colour from the dashboard's participant palette, stable per user on the page.
 - **Suggestion**: `{id, author, delegation_id?, from, to, insert, deleted, status, created_rev, created_at, decided_by?, decided_at?}`. `deleted` is the text the suggestion replaces, as it was when created.
 - **Delegation**: `{id, notebook, page?, target, agent, instruction, result, status, activity?, parent_id?, requested_by, created_at, updated_at, outcome?}`, where `agent` and `requested_by` are users and `outcome` is `{suggestion_ids?, pull_request_url?, message?}`.
+- **PageComment**: `{id, from?, to?, quote, detached, resolved, resolved_by_name?, created_at, messages}`. `from` and `to` are left out only when `detached` is true. `quote` is the text commented on when the comment was made, cut to 500 UTF-16 units.
+- **CommentMessage**: `{id, author, author_name, body, created_at, edited_at?, mine}`. `author` is the author's user id and `author_name` their name when they wrote it. `mine` is true for the person receiving it. Nothing sets `edited_at` yet: there is no route to edit a message.
 - **Error**: `{error: {code, message}}`, as for every other API route. `stale_rev` adds `epoch`, `rev` and `steps`; `epoch_changed` and `resync_required` add `epoch` and `rev`.
 
 Times are RFC 3339 UTC strings. Fields marked `?` are left out when empty; every other field is always present, and `cursor` is present as `null` when there is none.
@@ -150,15 +175,17 @@ Times are RFC 3339 UTC strings. Fields marked `?` are left out when empty; every
 | 400 | `invalid_changes` | Lengths do not match the document at `base_rev`, `base_rev` is in the future, or a boundary splits a surrogate pair |
 | 401 | `unauthorized` | No valid session or token |
 | 403 | `read_only` | The caller may read the page but not edit it |
-| 403 | (plain text) | The dashboard proxy refused a POST without the CSRF header or from another origin |
-| 404 | `not_found` | Unknown notebook, page, client, suggestion or delegation |
+| 403 | `forbidden` | Deleting a comment message someone else wrote |
+| 403 | (plain text) | The dashboard proxy refused a POST or DELETE without the CSRF header or from another origin |
+| 404 | `not_found` | Unknown notebook, page, client, suggestion, delegation, comment or comment message |
 | 409 | `stale_rev` | `base_rev` is behind; the body carries the missed steps |
 | 409 | `epoch_changed` | The page's session restarted; open it again |
 | 409 | `resync_required` | A step POST's `base_rev` is older than the kept log; open it again. A stream GET that cannot resume gets a `resync` event instead (see the stream) |
 | 409 | `idempotency_conflict` | The same key was used with a different body |
 | 409 | `suggestion_outdated` | Keep of a suggestion whose range was edited |
 | 409 | `suggestion_resolved` | Keep of a dropped suggestion, or drop of a kept one |
-| 409 | `target_changed` | A selection target's `quote` no longer matches the page |
+| 409 | `target_changed` | A selection target's `quote` no longer matches the page, or the passage for a new comment was deleted |
+| 409 | `comment_limit` | The page has 200 open comments, or the comment has 100 messages |
 | 409 | `delegation_finished` | Cancel of a delegation that already finished |
 | 409 | `page_live` | `PUT` of the page while a live session holds it |
 | 413 | `step_too_large` | The request body or the inserted text is over the step limit |
@@ -166,7 +193,7 @@ Times are RFC 3339 UTC strings. Fields marked `?` are left out when empty; every
 | 429 | `rate_limited` | Too many steps; `Retry-After` gives the seconds to wait |
 | 501 | `not_supported` | A delegation this server cannot run yet: a `pr` result or a `card` target |
 | 503 | `stream_capacity` | The live stream cap is full; retry with back-off |
-| 503 | `notebook_unavailable` | The Worker cannot be reached for open or save, or the API store cannot keep a step, a dropped suggestion, new suggestions or a delegation |
+| 503 | `notebook_unavailable` | The Worker cannot be reached for open or save, or the API store cannot keep a step, a dropped suggestion, new suggestions, a comment or a delegation |
 | 504 | `notebook_timeout` | The Worker did not answer in time |
 
 ## Limits
@@ -186,6 +213,9 @@ Times are RFC 3339 UTC strings. Fields marked `?` are left out when empty; every
 | Ping interval | 15 seconds |
 | Step log kept per page | the last 1000 steps or 2 MiB, whichever is smaller |
 | Open suggestions per page | 500; an agent result that would pass it is not added, and its delegation fails with the activity text "Too many changes waiting — keep or drop some first" |
+| Open comments per page | 200, counting open comments that are detached; resolved ones do not count |
+| Messages per comment | 100 |
+| Comment message | 4000 characters; the kept `quote` 500 |
 | Ids in one keep-all or drop-all | 500 |
 | Delegation instruction | 4 KiB; a selection `quote` 16 KiB |
 
@@ -193,9 +223,9 @@ The snapshot's `limits` repeats the values a client needs: `max_step_bytes`, `ma
 
 ## Authentication and permission
 
-The dashboard uses the existing cookie session through `/ui/api`. Every POST needs the existing `X-CSRF-Token` header and a same-origin request; the SSE GET needs neither, because `EventSource` sends the cookie and cannot send headers. Direct API callers use their usual credentials. No Content Security Policy change is needed: the stream is same-origin, which `connect-src 'self'` already allows.
+The dashboard uses the existing cookie session through `/ui/api`. Every POST and DELETE needs the existing `X-CSRF-Token` header and a same-origin request; the SSE GET needs neither, because `EventSource` sends the cookie and cannot send headers. Direct API callers use their usual credentials. No Content Security Policy change is needed: the stream is same-origin, which `connect-src 'self'` already allows.
 
-The permission to write live is the permission to edit the page today (the same principals that may `PUT` it). A person who may read but not edit gets a snapshot with `can_edit` false and a read-only stream: they appear as a participant, may send presence, and receive every event, but steps, suggestion decisions, save and delegation are refused with `read_only`. Agents act through delegations, not through these routes.
+The permission to write live is the permission to edit the page today (the same principals that may `PUT` it). A person who may read but not edit gets a snapshot with `can_edit` false and a read-only stream: they appear as a participant, may send presence, and receive every event, but steps, suggestion decisions, comment writes, save and delegation are refused with `read_only`. Agents act through delegations, not through these routes.
 
 ## Flush and commit policy
 
@@ -203,7 +233,7 @@ The session writes text to disk through the Worker's existing `save_page` operat
 
 A **checkpoint** commits what has been flushed. A checkpoint happens after 60 seconds without steps, when the last participant leaves, on an explicit save (`POST P/save`), and before an agent's result is applied to the page. Commit authorship stays human only: the commit is authored by the person behind the most recent person-authored step in the checkpoint, never `disk` and never an agent. If the checkpoint holds only `disk` steps, no commit is made, because the change on disk already has its own history. Agents and other editors are named only in the message body. Each `saved` event says whether a commit was made.
 
-While the Worker cannot be reached, steps are still accepted and the session keeps the text; `saved` events stop until a flush succeeds. The step log and suggestions are persisted in the API store, so an API restart resumes the session with the same `epoch`. Every step is persisted before it is accepted, so the restored session holds every revision a client saw; its clients are new, and its events are numbered past every `seq` used before, so a stream that resumes from before the restart gets `resync`. With the memory store nothing is persisted, and a restart starts the page with a new `epoch`.
+While the Worker cannot be reached, steps are still accepted and the session keeps the text; `saved` events stop until a flush succeeds. The step log, suggestions and comments are persisted in the API store, so an API restart resumes the session with the same `epoch`. Every step and every comment change is persisted before it is accepted, so the restored session holds every revision a client saw; its clients are new, and its events are numbered past every `seq` used before, so a stream that resumes from before the restart gets `resync`. With the memory store nothing is persisted, and a restart starts the page with a new `epoch`.
 
 `PUT` of a page that has a live session is refused with `page_live`, so an older client cannot overwrite live text.
 
@@ -232,6 +262,6 @@ Each local change moves through these states. The page stays typeable in every s
 - CRDTs, Yjs or peer-to-peer editing; the server keeps each page.
 - Several API replicas serving one page's session.
 - Live agent typing before a harness can stream edits (finished suggestions ship first).
-- Comments, per-character authorship history, and live editing of anything other than Markdown pages.
+- Editing a comment message, mentions and notifications from comments, per-character authorship history, and live editing of anything other than Markdown pages.
 - Automatic sending of offline edits.
 - Changes to the Content Security Policy or the job event stream.

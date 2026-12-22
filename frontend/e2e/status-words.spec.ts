@@ -107,6 +107,29 @@ test('every request state is said once on the board, with the same word and icon
   }
 });
 
+test('an Inbox notice leads with the icon the review sheet uses for its state, once per row', async ({ page }) => {
+  await mockStates(page);
+  const listed = states.filter((state) => ['words-answer', 'words-review', 'words-failed', 'words-stopped', 'words-done'].includes(state.id));
+  await page.route('**/ui/api/v1/notifications?limit=50', (route) => route.fulfill({ json: { notifications: listed.map((state, index) => ({ id: 9 - index, thread_id: state.id, status: state.thread.status === 'needs_answer' ? 'needs_answer' : 'done', created_at: created })) } }));
+  await signIn(page);
+  const glyphs: (string | null)[] = [];
+  for (const state of listed) {
+    await card(page, state.id).locator('[data-thread-id]').click();
+    const header = page.locator('.request-context .status-chip');
+    await expect(header).toHaveText(state.word);
+    glyphs.push(await glyph(header));
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+  }
+  await visitPage(page, 'Inbox');
+  const rows = page.locator('.notice-row');
+  await expect(rows).toHaveCount(listed.length);
+  for (const [index, state] of listed.entries()) {
+    await expect(rows.nth(index).locator('.status-chip')).toHaveText(state.word);
+    await expect(rows.nth(index).locator('svg')).toHaveCount(1);
+    expect(await glyph(rows.nth(index)), `${state.id} notice icon`).toBe(glyphs[index]);
+  }
+});
+
 test('lane titles use the status words', async ({ page }) => {
   await mockStates(page);
   await signIn(page);

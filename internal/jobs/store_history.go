@@ -199,42 +199,35 @@ func combineRuns(ctx context.Context, db *sql.DB, checkOpen func() error, query,
 	return runs, nil
 }
 
-// threadListQuery selects one page of Thread IDs, newest first. A Thread created
-// without a run keeps its own listing position; any other Thread takes its first
-// Job's. The two kinds are read apart so the first Job's unique position index
-// serves the page instead of a sort over every Thread. jobRepository is the
-// store's expression for the first Job's project alias.
-func threadListQuery(jobRepository string, filter threadFilter, beforeSequence, snapshotSequence uint64, limit int) (string, []any) {
-	highest := snapshotSequence
-	if beforeSequence != 0 {
-		highest = min(highest, beforeSequence-1)
-	}
+// threadListQuery selects one page of Thread IDs, by board position from the top.
+// The position index serves the order, so a page does not sort every Thread. The
+// admission position, which a Thread created without a run keeps itself and any
+// other Thread takes from its first Job, only decides what the snapshot includes.
+// jobRepository is the store's expression for the first Job's project alias.
+func threadListQuery(jobRepository string, filter threadFilter, before, snapshotSequence uint64, limit int) (string, []any) {
 	// SQLite numbers parameters by first appearance, so args follow the query text.
-	args := []any{highest}
-	where := ``
+	query := `SELECT t.id,t.position FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=$1`
+	args := []any{snapshotSequence}
+	if before != 0 {
+		args = append(args, before)
+		query += ` AND t.position<$` + fmt.Sprint(len(args))
+	}
 	if filter.submitter != "" {
 		args = append(args, filter.submitter)
-		where += ` AND t.submitter=$` + fmt.Sprint(len(args))
+		query += ` AND t.submitter=$` + fmt.Sprint(len(args))
 	}
 	if filter.projects != nil {
 		if len(filter.projects) == 0 {
-			where += ` AND 1=0`
+			query += ` AND 1=0`
 		} else {
 			marks := make([]string, 0, len(filter.projects))
 			for alias := range filter.projects {
 				args = append(args, alias)
 				marks = append(marks, "$"+fmt.Sprint(len(args)))
 			}
-			where += ` AND COALESCE(` + jobRepository + `,NULLIF(t.repository,'')) IN (` + strings.Join(marks, ",") + `)`
+			query += ` AND COALESCE(` + jobRepository + `,NULLIF(t.repository,'')) IN (` + strings.Join(marks, ",") + `)`
 		}
 	}
 	args = append(args, limit+1)
-	last := ` LIMIT $` + fmt.Sprint(len(args))
-	return `SELECT id,list_position FROM (
-		SELECT * FROM (SELECT t.id,j.queue_sequence AS list_position FROM factory_jobs j JOIN factory_threads t ON t.initial_job_id=j.id
-			WHERE t.list_sequence IS NULL AND j.queue_sequence<=$1` + where + ` ORDER BY j.queue_sequence DESC` + last + `) started
-		UNION ALL
-		SELECT * FROM (SELECT t.id,t.list_sequence AS list_position FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id
-			WHERE t.list_sequence IS NOT NULL AND t.list_sequence<=$1` + where + ` ORDER BY t.list_sequence DESC` + last + `) tickets
-	) page ORDER BY list_position DESC` + last, args
+	return query + ` ORDER BY t.position DESC LIMIT $` + fmt.Sprint(len(args)), args
 }

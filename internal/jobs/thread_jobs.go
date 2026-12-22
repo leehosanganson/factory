@@ -65,6 +65,7 @@ func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 	m.nextSequence++
 	m.jobs[jobID] = entry
 	thread.jobIDs = append(thread.jobIDs, jobID)
+	m.touchThreadLocked(thread.id)
 	// The first Job of a Thread created without a run becomes its initial Job.
 	first := thread.initialJobID == ""
 	if first {
@@ -372,15 +373,15 @@ func readThreadSnapshot(ctx context.Context, tx *sql.Tx, threadID, principalID s
 		}
 		jobs = append(jobs, job)
 	}
-	threadQuery := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent FROM factory_threads WHERE id=?`
+	threadQuery := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent,priority,labels,position FROM factory_threads WHERE id=?`
 	if postgres {
-		threadQuery = `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent FROM factory_threads WHERE id=$1`
+		threadQuery = `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent,priority,labels,position FROM factory_threads WHERE id=$1`
 	}
 	var thread Thread
 	if postgres {
 		var ownerAt sql.NullTime
 		var ownerBy sql.NullString
-		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &thread.CompletedAt, &thread.CompletedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate, &thread.Task, &thread.Repository, &thread.Agent); errors.Is(err, sql.ErrNoRows) {
+		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &thread.CompletedAt, &thread.CompletedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate, &thread.Task, &thread.Repository, &thread.Agent, &thread.Priority, (*threadLabelsColumn)(&thread.Labels), &thread.Position); errors.Is(err, sql.ErrNoRows) {
 			return ThreadSnapshot{}, Snapshot{}, ErrNotFound
 		} else if err != nil {
 			return ThreadSnapshot{}, Snapshot{}, errors.New("read Thread record")
@@ -392,7 +393,7 @@ func readThreadSnapshot(ctx context.Context, tx *sql.Tx, threadID, principalID s
 	} else {
 		var createdAt string
 		var completedAt, completedBy, ownerBy, ownerAt sql.NullString
-		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate, &thread.Task, &thread.Repository, &thread.Agent); errors.Is(err, sql.ErrNoRows) {
+		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate, &thread.Task, &thread.Repository, &thread.Agent, &thread.Priority, (*threadLabelsColumn)(&thread.Labels), &thread.Position); errors.Is(err, sql.ErrNoRows) {
 			return ThreadSnapshot{}, Snapshot{}, ErrNotFound
 		} else if err != nil {
 			return ThreadSnapshot{}, Snapshot{}, errors.New("read SQLite Thread record")

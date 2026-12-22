@@ -123,8 +123,61 @@ func runLivePageContract(t *testing.T, store LivePageStore) {
 	}
 }
 
+// runLivePageCommentContract holds every store backend to the same page comment rules. It leaves one
+// comment on pages/c.md.
+func runLivePageCommentContract(t *testing.T, store LivePageStore) {
+	t.Helper()
+	list := func(page string) string {
+		t.Helper()
+		comments, err := store.ListLivePageComments("plan", page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%s", comments)
+	}
+	if got := list("pages/a.md"); got != "[]" {
+		t.Fatalf("empty list %s", got)
+	}
+	for _, bad := range []error{
+		store.SaveLivePageComment("", "pages/a.md", "pc-1", json.RawMessage(`{}`)),
+		store.SaveLivePageComment("plan", "pages/a.md", "", json.RawMessage(`{}`)),
+		store.SaveLivePageComment("plan", "pages/a.md", "pc-1", json.RawMessage(`{`)),
+	} {
+		if !errors.Is(bad, ErrInvalidInput) {
+			t.Fatalf("bad comment error = %v", bad)
+		}
+	}
+	for _, row := range []struct{ page, id, comment string }{
+		{"pages/a.md", "pc-2", `{"n":2}`}, {"pages/a.md", "pc-1", `{"n":1}`}, {"pages/b.md", "pc-1", `{"n":3}`}, {"pages/a.md", "pc-1", `{"n":"é😀"}`}, {"pages/c.md", "pc-1", `{"n":4}`},
+	} {
+		if err := store.SaveLivePageComment("plan", row.page, row.id, json.RawMessage(row.comment)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := list("pages/a.md"); got != `[{"n":"é😀"} {"n":2}]` {
+		t.Fatalf("listed %s", got)
+	}
+	// The comments need no kept page state, and outlive one that is deleted.
+	if err := store.SaveLivePageState("plan", "pages/a.md", 0, json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteLivePage("plan", "pages/a.md"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := store.DeleteLivePageComment("plan", "pages/a.md", "pc-1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a, b := list("pages/a.md"), list("pages/b.md"); a != `[{"n":2}]` || b != `[{"n":3}]` {
+		t.Fatalf("after deletes %s %s", a, b)
+	}
+}
+
 func TestLivePageStoreMemory(t *testing.T) {
-	runLivePageContract(t, testManager(t, testConfig()))
+	store := testManager(t, testConfig())
+	runLivePageContract(t, store)
+	runLivePageCommentContract(t, store)
 }
 
 func TestLivePageStoreSQLiteSurvivesReopening(t *testing.T) {
@@ -134,6 +187,7 @@ func TestLivePageStoreSQLiteSurvivesReopening(t *testing.T) {
 		t.Fatal(err)
 	}
 	runLivePageContract(t, store)
+	runLivePageCommentContract(t, store)
 	if err := store.SaveLivePageState("plan", "pages/c.md", 4, json.RawMessage(`{"text":"kept"}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -144,6 +198,9 @@ func TestLivePageStoreSQLiteSurvivesReopening(t *testing.T) {
 	if err := store.SaveLivePageState("plan", "pages/c.md", 5, json.RawMessage(`{}`)); !errors.Is(err, ErrManagerClosed) {
 		t.Fatalf("closed store error = %v", err)
 	}
+	if err := store.SaveLivePageComment("plan", "pages/c.md", "pc-1", json.RawMessage(`{}`)); !errors.Is(err, ErrManagerClosed) {
+		t.Fatalf("closed store comment error = %v", err)
+	}
 
 	reopened, err := OpenSQLiteServerStore(path, testConfig())
 	if err != nil {
@@ -153,6 +210,9 @@ func TestLivePageStoreSQLiteSurvivesReopening(t *testing.T) {
 	page, found, err := reopened.LoadLivePage("plan", "pages/c.md")
 	if err != nil || !found || page.Rev != 4 || string(page.State) != `{"text":"kept"}` || fmt.Sprint(liveStepRevs(t, page)) != "[5]" {
 		t.Fatalf("reopened %+v found=%v err=%v", page, found, err)
+	}
+	if comments, err := reopened.ListLivePageComments("plan", "pages/c.md"); err != nil || len(comments) != 1 || string(comments[0]) != `{"n":4}` {
+		t.Fatalf("reopened comments %s err=%v", comments, err)
 	}
 	if listed, err := reopened.ListLiveDelegations(); err != nil || len(listed) != 1 || listed[0].ID != "d-1" {
 		t.Fatalf("reopened delegations %+v err=%v", listed, err)
@@ -178,4 +238,5 @@ func TestLivePageStorePostgres(t *testing.T) {
 	}
 	defer store.CloseStore()
 	runLivePageContract(t, store)
+	runLivePageCommentContract(t, store)
 }
