@@ -347,7 +347,10 @@ test('after Drop in the middle of a long page, Review one goes on to the change 
   await review.click();
   await review.click();
   await expect(offer(page)).toHaveAccessibleName(/New 50/);
-  const spot = () => page.locator('.cm-line', { hasText: 'Line 51 here.' }).evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const line = page.locator('.cm-line', { hasText: 'Line 51 here.' });
+  // The offer shows before the editor has scrolled to it.
+  await expect(line).toBeInViewport();
+  const spot = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().top));
   const before = await spot();
   await offer(page).getByRole('button', { name: 'Drop' }).click();
   await expect(offer(page)).toHaveCount(0);
@@ -365,12 +368,16 @@ test('a refused Keep leaves focus on Keep, so it can be tried again', async ({ p
   const mock = new LiveMock(planText);
   mock.suggest(at('Monday'), at('Monday') + 6, 'Tuesday');
   const editor = await openPlan(page, mock);
-  await page.route('**/suggestions/*/keep', (route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Failed.' } } }), { times: 1 });
+  await page.route('**/suggestions/*/keep', async (route) => {
+    await new Promise((done) => setTimeout(done, 300));
+    await route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Failed.' } } });
+  }, { times: 1 });
   await suggestionBar(page).getByRole('button', { name: 'Review one' }).click();
   const keep = offer(page).getByRole('button', { name: 'Keep' });
   await keep.focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.live-suggest-bar [role="alert"], .live-suggest-error, [role="alert"]').first()).toBeVisible();
+  await expect(suggestionBar(page).locator('[data-message="error"]')).toBeVisible();
+  await expect(keep).toBeEnabled();
   await expect(keep).toBeFocused();
   await page.keyboard.press('Enter');
   await expectPageValue(editor, 'Buy tiles on Tuesday.\nPaint the hall.');
