@@ -2,7 +2,7 @@ import { Select } from './select';
 import { Hint } from './hint';
 import { useChangeRequest } from './change-request';
 import { IconButton, IconLink } from './icons';
-import { Page } from './page';
+import { ListError, LoadingRows, Page } from './page';
 import { useEffect, useRef, useState } from 'react';
 import { confirmLayer, MenuButton, useLayer } from './layer';
 import { useNarrowScreen } from './phone-fold';
@@ -23,7 +23,7 @@ type GoalPullRequest = { thread_id: string; title: string; url: string; number: 
 type GoalDetail = { goal: Goal; progress: Progress; requests: GoalRequest[]; pull_requests: GoalPullRequest[] };
 
 const base = '/ui/api/v1';
-const loadFailure = 'Factory could not load your goals. Try again.';
+const loadFailure = 'Factory could not load your goals.';
 
 async function goalCall<T>(path: string, method = 'GET', csrf = '', body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
@@ -45,18 +45,21 @@ export function goalIDFromHash(hash: string): string {
 function GoalProgress({ progress }: { progress: Progress }) {
   if (progress.total === 0) return <div className="goal-progress"><span className="muted">No requests yet</span></div>;
   const summary = `${progress.done} of ${progress.total} done`;
+  const attention = progress.needs_attention && progress.needs_attention + (progress.needs_attention === 1 ? ' needs' : ' need') + ' attention';
   const counts = [
     progress.todo && progress.todo + ' to do',
-    progress.in_progress + ' in progress',
-    progress.needs_attention && progress.needs_attention + (progress.needs_attention === 1 ? ' needs' : ' need') + ' attention',
+    progress.in_progress && progress.in_progress + ' in progress',
+    attention,
     progress.review && progress.review + ' ' + statuses.review.word.toLowerCase(),
     progress.stopped && progress.stopped + ' ' + statuses.stopped.word.toLowerCase(),
   ].filter(Boolean);
   return (
     <div className="goal-progress">
-      <span>{summary}</span>
+      <span className="goal-total">{summary}</span>
       <progress value={progress.done} max={progress.total} aria-label={summary}/>
-      <span className="muted">{counts.join(' · ')}</span>
+      {counts.length > 0 && <span className="muted">{counts.map((value, index) => (
+        <span key={index}>{index > 0 && ' · '}{value === attention ? <strong className="goal-attention">{value}</strong> : value}</span>
+      ))}</span>}
     </div>
   );
 }
@@ -72,6 +75,7 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
   const [pending, setPending] = useState(false);
   useEffect(() => {
     let active = true;
+    setGoals(undefined);
     setPending(true);
     goalCall<{ goals: GoalListItem[] }>(`/goals${project ? `?project=${encodeURIComponent(project)}` : ''}`)
       .then((value) => { if (active) { setGoals(value.goals); setFailed(false); } })
@@ -87,8 +91,8 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
   useAnnounce(failed && loadFailure, 'assertive');
   useAnnounce(!failed && !goals && 'Loading goals', 'polite', 1000);
   return (
-    <Page id="goals" className="goals-page" title="Goals"
-      count={<Hint id="goal-definition" label="About goals">A goal groups related requests in one project so you can follow their progress together.</Hint>}
+    <Page id="goals" className="goals-page" title={creating ? 'New goal' : 'Goals'}
+      count={!creating && <Hint id="goal-definition" label="About goals">A goal groups related requests in one project so you can follow their progress together.</Hint>}
       tools={!creating && <>
         <IconButton icon="filter" label="Filter goals" title="Filter goals" popoverTarget="goal-filters" className={project || showClosed ? 'filtered' : ''} aria-describedby={project || showClosed ? 'goal-filters-on' : undefined}/>
         {(project || showClosed) && <span id="goal-filters-on" className="visually-hidden">Filters on</span>}
@@ -102,20 +106,23 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
         </div>
         <button type="button" onClick={() => setCreating(true)}>New goal</button>
       </>}
-      messages={!creating && failed && <p className="notice" data-message="note">{loadFailure} <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}>
+      messages={!creating && failed && <ListError message={loadFailure} pending={pending} retry={() => setAttempt((value) => value + 1)}/>}>
       {creating && <GoalForm csrf={csrf} repositories={repositories} cancel={() => setCreating(false)}/>}
       {!creating && <>
-        {!failed && !goals && <p className="muted" data-message="note">Loading goals…</p>}
+        {!failed && !goals && <LoadingRows/>}
         {goals && goals.length === 0 && <div className="empty">
           <p>{project ? 'No goals in this project.' : 'No goals yet.'}</p>
+          <p className="muted">Group requests around an outcome, like launching a new menu.</p>
         </div>}
         {goals && goals.length > 0 && shown?.length === 0 && <p className="muted">Every goal here is closed. Turn on Show closed goals to see them.</p>}
         {shown && shown.length > 0 && (
           <ul className="goal-list">
             {shown.map((goal) => (
               <li key={goal.id} className="goal-card">
-                <a className="goal-link" href={`#goal/${encodeURIComponent(goal.id)}`}>{goal.name}</a>
-                <span className="muted">{goal.project} · {goal.closed ? 'Closed' : 'Open'}</span>
+                <div className="goal-identity">
+                  <a className="goal-link" href={`#goal/${encodeURIComponent(goal.id)}`}>{goal.name}</a>
+                  <span className="muted">{goal.project}{goal.closed && ' · Closed'}</span>
+                </div>
                 <GoalProgress progress={goal.progress}/>
               </li>
             ))}
@@ -152,7 +159,7 @@ export function GoalForm({ csrf, repositories, cancel }: { csrf: string; reposit
     <form className="goal-form" onSubmit={create} aria-label="New goal">
       <RepositoryField id="goal-project" label="Project" repositories={repositories} onChange={setProject}/>
       <div className="label-hint"><label htmlFor="goal-name">Goal name</label><Hint id="goal-example" label="Goal example">Name the outcome, like “Launch the spring menu”.</Hint></div>
-      <input id="goal-name" name="name" maxLength={80} required autoComplete="off" aria-describedby="goal-visibility goal-example" value={name} onChange={(event) => setName(event.target.value)}/>
+      <input id="goal-name" autoFocus={!!project} name="name" maxLength={80} required autoComplete="off" aria-describedby="goal-visibility goal-example" value={name} onChange={(event) => setName(event.target.value)}/>
       <p id="goal-visibility" className="muted">Everyone on this project can see this.</p>
       <label htmlFor="goal-description">What does done look like? (optional)</label>
       <textarea id="goal-description" name="description" rows={3} maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)}/>
@@ -235,48 +242,43 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
         </>}
       </>}
       messages={<>
-        {failed && <p className="notice error" data-message="error">Factory could not open this goal. It may not exist, or you may not be able to see it.</p>}
-        {!failed && !detail && <p className="muted" data-message="note">Loading goal…</p>}
+        {failed && <ListError message="Factory could not open this goal. It may not exist, or you may not be able to see it." retry={() => void load()}/>}
         {notice && <p className="notice error" data-message="error">{notice}</p>}
       </>}>
+      {!failed && !detail && <LoadingRows/>}
       {detail && (
         <>
-          {detail.goal.description && <p className="goal-description">{detail.goal.description}</p>}
+          {!editing && detail.goal.description && <p className="goal-description">{detail.goal.description}</p>}
           {editing && detail.goal.can_edit && <section className="goal-owner" aria-label="Edit goal">
             <GoalEditor csrf={csrf} goal={detail.goal} saved={() => { setEditing(false); void load(); }} fail={setNotice}/>
           </section>}
-          <section aria-labelledby="goal-progress-title">
-            <h2 id="goal-progress-title">Progress</h2>
-            <GoalProgress progress={detail.progress}/>
-          </section>
-          <section aria-labelledby="goal-requests-title">
+          {detail.progress.total > 0 && <GoalProgress progress={detail.progress}/>}
+          {detail.requests.length === 0 ? <div className="empty">
+            <p>No requests yet.</p>
+            {!detail.goal.closed && <p className="muted">Choose this goal when you create or edit a request in {detail.goal.project}.</p>}
+          </div> : <section aria-labelledby="goal-requests-title">
             <h2 id="goal-requests-title">Requests</h2>
-            {detail.requests.length === 0 && <p className="muted">No requests yet.</p>}
-            {detail.requests.length > 0 && (
-              <ul className="goal-requests">
-                {detail.requests.map((request) => (
-                  <li key={request.id}>
-                    <span>{request.title || (request.mine ? 'Untitled request' : 'Teammate request')}</span>
-                    <StatusChip status={requestStatus(request)} className="status"/>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-          <section aria-labelledby="goal-pr-title">
+            <ul className="goal-requests">
+              {detail.requests.map((request) => (
+                <li key={request.id}>
+                  {request.mine ? <a href={'#request/' + encodeURIComponent(request.id)}><span className="visually-hidden">Open request: </span>{request.title || 'Untitled request'}</a>
+                    : <span>{request.title || 'Teammate request'}</span>}
+                  <StatusChip status={requestStatus(request)} className="status"/>
+                </li>
+              ))}
+            </ul>
+          </section>}
+          {detail.pull_requests.length > 0 && <section aria-labelledby="goal-pr-title">
             <h2 id="goal-pr-title">{cr.title}s</h2>
-            {detail.pull_requests.length === 0 && <p className="muted">No {cr.noun}s yet.</p>}
-            {detail.pull_requests.length > 0 && (
-              <ul className="goal-pulls">
-                {detail.pull_requests.map((pull) => (
-                  <li key={pull.thread_id + pull.url}>
-                    <a className="goal-link" href={pull.url} target="_blank" rel="noreferrer">{pull.title || cr.label(pull.number)}</a>
-                    {pull.title && <span className="muted">{cr.prefix}{pull.number}</span>}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+            <ul className="goal-pulls">
+              {detail.pull_requests.map((pull) => (
+                <li key={pull.thread_id + pull.url}>
+                  <a className="goal-link" href={pull.url} target="_blank" rel="noreferrer">{pull.title || cr.label(pull.number)}</a>
+                  {pull.title && <span className="muted">{cr.prefix}{pull.number}</span>}
+                </li>
+              ))}
+            </ul>
+          </section>}
         </>
       )}
     </Page>
@@ -303,7 +305,7 @@ function GoalEditor({ csrf, goal, saved, fail }: { csrf: string; goal: Goal; sav
   return (
     <form className="goal-form" onSubmit={save} aria-label="Goal details">
       <label htmlFor="edit-goal-name">Goal name</label>
-      <input id="edit-goal-name" name="name" maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)}/>
+      <input id="edit-goal-name" autoFocus name="name" maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)}/>
       <label htmlFor="edit-goal-description">What does done look like? (optional)</label>
       <textarea id="edit-goal-description" name="description" rows={3} maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)}/>
       <button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save goal'}</button>

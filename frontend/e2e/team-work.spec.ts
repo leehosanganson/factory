@@ -63,6 +63,8 @@ test('a new teammate sees the latest notebooks and requests of the team, and eac
   await expect(group(page, 'Notebooks').getByRole('link')).toHaveText([/^Launch plan5m ago$/, /^Hiring notes3h ago$/, /^Team offsite2d ago$/]);
   await expect(group(page, 'Latest requests').getByRole('link')).toHaveText([/^Write the welcome emailWorking/, /^Fix the menu on phonesReady to review/, /^Choose a colour for the bannerTodo/]);
   await expect(group(page, 'Latest requests').getByRole('img')).toHaveCount(2);
+  await expect(group(page, 'Latest requests').getByText('Bob Lee')).toBeVisible();
+  await expect(group(page, 'Latest requests').getByText('Claude Code')).toBeVisible();
   await expect(group(page, 'Latest requests').getByRole('link').first().getByRole('img', { name: 'Bob Lee' })).toBeVisible();
   await expect(section(page).getByRole('button')).toHaveCount(0);
 

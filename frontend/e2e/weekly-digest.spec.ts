@@ -129,7 +129,7 @@ test.describe('weekly digest', () => {
     await expect(page.locator('.digest-week')).toContainText('Nov 30');
     await expect(page.locator('.digest-week')).toHaveText(/Nov 30.*Dec 6, 2026/);
     await expect(page.locator('.digest-panel h1')).toHaveCount(1);
-    await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '0 need you', '0 in progress', '0 waiting to start']);
+    await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished']);
     await expect(page.getByText('Write the release notes')).toBeVisible();
     await expect(page.locator('.digest-group')).toHaveCount(1);
     await expect(page.getByText('Ship the login page')).toHaveCount(0);
@@ -138,14 +138,14 @@ test.describe('weekly digest', () => {
     expect(requests.slice(-1)[0]).toBe('2026-11-30');
   });
 
-  test('an older empty week shows zero counts and one empty state', async ({ page }) => {
+  test('an older empty week hides counts and shows one empty state', async ({ page }) => {
     await openDigest(page, currentWeek);
     await page.getByRole('button', { name: 'Previous week' }).click();
     await expect(page.locator('.digest-week')).toContainText('Nov 30');
     await page.getByRole('button', { name: 'Previous week' }).click();
     await expect(page.locator('.digest-week')).toContainText('Nov 23');
     await expect(page.locator('.digest-week')).toHaveText(/Nov 23.*29, 2026/);
-    await expect(page.locator('.digest-counts > span')).toHaveText(['0 finished', '0 need you', '0 in progress', '0 waiting to start']);
+    await expect(page.locator('.digest-counts > span')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'No requests that week' })).toBeVisible();
     await expect(page.locator('.digest-empty')).toHaveText('No requests that week');
     await expect(page.locator('.digest-list')).toHaveCount(0);
@@ -161,6 +161,19 @@ test.describe('weekly digest', () => {
     }
   });
 
+  test('the owner is visible before grouping and the result stays available afterwards', async ({ page }) => {
+    const owner = 'LongTeamName'.repeat(6);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openDigest(page, () => ({ ...thisWeek, finished: [{ ...thisWeek.finished[0], owner: 'pat', owner_name: owner }] }));
+    await expect(page.locator('[data-digest-id="req-done"]')).toContainText(owner);
+    await page.getByRole('button', { name: 'More week actions' }).click();
+    await page.getByRole('button', { name: 'Group by owner' }).click();
+    const group = page.getByRole('region', { name: owner });
+    await expect(group.getByRole('link', { name: 'Pull request #42' })).toHaveAttribute('href', thisWeek.finished[0].pull_request.url);
+    await expect(group).toContainText('Dec 9, 2026');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+
   test('a week with only review and stopped work includes both groups in the page and copy', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openDigest(page, () => ({
@@ -168,7 +181,7 @@ test.describe('weekly digest', () => {
       review: [{ ...thisWeek.finished[0], state: 'review', finished_at: undefined }],
       stopped: [{ ...thisWeek.in_progress[0], state: 'stopped', status: 'done' }],
     }));
-    await expect(page.locator('.digest-counts > span')).toHaveText(['0 finished', '0 need you', '1 ready to review', '0 in progress', '0 waiting to start', '1 stopped']);
+    await expect(page.locator('.digest-counts > span')).toHaveText(['1 ready to review', '1 stopped']);
     await expect(page.locator('.digest-group h2')).toHaveText(['Ready to review 1', 'Stopped 1']);
     await page.getByRole('button', { name: 'Copy as text' }).click();
     await expect(page.locator('.digest-copied')).toBeVisible();
@@ -233,7 +246,7 @@ test.describe('weekly digest on a phone', () => {
 
   test('stacks without horizontal scroll and keeps every tap target at least 44px tall', async ({ page }) => {
     await openDigest(page, () => ({ ...thisWeek, counts: { ...thisWeek.counts, review: 0, stopped: 0 }, review: [], stopped: [] }));
-    await expect(page.locator('.digest-counts > span')).toHaveCount(6);
+    await expect(page.locator('.digest-counts > span')).toHaveCount(4);
     await page.evaluate(() => document.fonts.ready);
     const counts = (await page.locator('.digest-counts').boundingBox())!;
     const actions = (await page.locator('.page-actions').boundingBox())!;

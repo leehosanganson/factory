@@ -6,7 +6,7 @@ import { requestStatus, statuses, type RequestFields } from './status';
 import { threadLabel } from './thread-card';
 import { notebookPageHref, notebookResultHref } from './notebook-links';
 import { announce, useAnnounce } from './announcer';
-import { Page } from './page';
+import { ListError, LoadingRows, Page } from './page';
 import { MenuButton } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { phoneLayout } from './app-shell';
@@ -141,12 +141,12 @@ export function digestText(digest: Digest, cr: ReturnType<typeof useChangeReques
   return lines.join('\n').trimEnd() + '\n';
 }
 
-// Line shows a request's title on its own line and its metadata, separated by dots, on the line below.
+// Let each detail wrap as a unit without leaving separators at line breaks.
 function Line({ title, meta }: { title: string; meta: ReactNode[] }) {
   const parts = meta.filter(Boolean);
   return <>
     <span className="digest-title">{title}</span>
-    {parts.length > 0 && <span className="digest-meta">{parts.map((part, index) => <span key={index} className={typeof part === 'string' ? undefined : 'digest-keep'}>{index > 0 && <>{' '}<span aria-hidden="true">{'· '}</span></>}{part}</span>)}</span>}
+    {parts.length > 0 && <span className="digest-meta">{parts.map((part, index) => <span key={index}>{part}</span>)}</span>}
   </>;
 }
 
@@ -196,6 +196,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
     const params = new URLSearchParams({ tz: timeZone });
     if (weekStart) params.set('week_start', weekStart);
     setLoading(true);
+    setCopied('');
     fetch(`/ui/api/v1/digest?${params}`, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error(String(response.status));
@@ -205,7 +206,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return;
         // A 404 here does not mean the account lacks access: the digest handler never answers 404 for the account, only for a missing request or a refused route.
-        setError(failure instanceof Error && failure.message === '404' ? 'Factory could not find this week\'s summary. Try again. If it keeps happening, reload the page.' : 'Factory could not load this week\'s summary. Try again.');
+        setError(failure instanceof Error && failure.message === '404' ? 'Factory could not find this week\'s summary.' : 'Factory could not load this week\'s summary.');
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -228,19 +229,23 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   // After the person moves to another week, the new week's name is read once it loads.
   useAnnounce(moved && digest && !loading ? weekLabel(digest, true) : '');
   const empty = !!digest && lanes.every(([key]) => !digest.counts[key]);
-  const result = (item: DigestItem) => <Line title={threadLabel(item)} meta={[
+  const result = (item: DigestItem, status?: string) => <Line title={threadLabel(item)} meta={[
+    status,
+    !groupByOwner && item.owner && (item.owner_name || item.owner),
+    !status && requestStatus(item).key === 'failed' && statuses.failed.word,
+    !status && item.needs_answer && 'Needs your answer',
     item.notebook && `Notebook ${item.notebook}`,
     !item.notebook && item.project && `Project ${item.project}`,
-    item.review_job_id && item.notebook && <>Waiting for your review: <a href={notebookResultHref(item.notebook, item.review_job_id)}>Review changes</a></>,
-    item.finished_at && <span className="digest-date">Finished {finishedWords(item.finished_at)}</span>,
+    item.review_job_id && item.notebook && <a href={notebookResultHref(item.notebook, item.review_job_id)}>Review changes</a>,
+    item.finished_at && <span className="digest-date">{!status && 'Finished '}{finishedWords(item.finished_at)}</span>,
     item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">{cr.label(item.pull_request.number)}</a>,
   ]} />;
   const viewingCurrent = !!digest && digest.week_start === digest.current_week_start;
   // Next week is offered only up to the current week; a later week has nothing yet to show.
   const nextIsFuture = !!digest && digest.next_week_start > digest.current_week_start;
   return <Page id="digest" className="digest-panel" label="Weekly summary" title={<span className="digest-week">{digest ? weekLabel(digest, true) : 'This week'}</span>}
-    count={digest && <span className="digest-counts">
-      {countedLanes(digest.counts).map(([key, label]) => <span key={key} data-lane={key}>{laneCount(key, label, digest.counts[key] ?? 0)}</span>)}
+    count={digest && !empty && <span className="digest-counts">
+      {countedLanes(digest.counts).filter(([key]) => digest.counts[key]).map(([key, label]) => <span key={key} data-lane={key}>{laneCount(key, label, digest.counts[key] ?? 0)}</span>)}
     </span>}
     tools={<>
       <IconButton icon="previous" label="Previous week" title="Previous week" disabled={!digest} onClick={() => digest && setWeekStart(digest.previous_week_start)} />
@@ -257,9 +262,9 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
     </>}
     messages={<>
       {copied && <p className="digest-copied" data-message="note">{copied}</p>}
-      {loading && !digest && <p className="muted" data-message="note">Loading this week…</p>}
-      {error && <p className="error" data-message="error">{error} <button type="button" className="secondary" disabled={loading} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
+      {error && <ListError message={error} pending={loading} retry={() => setAttempt((value) => value + 1)}/>}
     </>}>
+    {loading && !digest && <LoadingRows/>}
     {digest && <>
       {digest.truncated && <p className="muted">{truncatedNote}</p>}
       {!!digest.reminders?.length && <section className="digest-group" aria-labelledby="digest-coming-up">
@@ -278,16 +283,16 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
       {empty ? <div className="digest-empty">{digest.truncated
         ? <><h2>Nothing found among the most recent requests</h2><p className="muted">Older requests were not checked, so one may still belong to {weekPhrase(digest)}. Use Previous week to look back.</p></>
         : <h2>{`No requests ${weekPhrase(digest)}`}</h2>}</div> : <>
-        {groupByOwner ? digestOwnerGroups(digest).map((group, index) => <section className="digest-group" key={group.key || 'none'} aria-labelledby={`digest-owner-${index}`}>
+        {groupByOwner ? digestOwnerGroups(digest).map((group, index) => <section className="digest-group" key={group.key} aria-labelledby={`digest-owner-${index}`}>
           <h2 id={`digest-owner-${index}`}>{group.name} <span className="digest-count">{group.entries.length}</span></h2>
-          <ul className="digest-list">{group.entries.map(({ item, status }) => <li key={`${status}-${item.id}`} data-digest-id={item.id}><Line title={threadLabel(item)} meta={[status]}/></li>)}</ul>
+          <ul className="digest-list">{group.entries.map(({ item, status }) => <li key={`${status}-${item.id}`} data-digest-id={item.id}>{result(item, status)}</li>)}</ul>
         </section>) : <>
         <DigestRows items={digest.finished} heading="Finished" describe={result}/>
-        <DigestRows items={digest.needs_attention} heading="Needs attention" describe={(item) => <Line title={threadLabel(item)} meta={[item.notebook && `Notebook ${item.notebook}`, requestStatus(item).key === 'failed' ? statuses.failed.word : item.needs_answer ? 'Needs your answer' : 'Needs your attention']} />}/>
+        <DigestRows items={digest.needs_attention} heading="Needs attention" describe={result}/>
         <DigestRows items={digest.review ?? []} heading={statuses.review.word} describe={result}/>
-        <DigestRows items={digest.in_progress} heading="In progress" describe={(item) => <Line title={threadLabel(item)} meta={[item.notebook && `Notebook ${item.notebook}`, requestStatus(item).word]} />}/>
-        <DigestRows items={digest.waiting} heading="Waiting to start" describe={(item) => <Line title={threadLabel(item)} meta={[requestStatus({ queued: true, ...item }).word]} />}/>
-        <DigestRows items={digest.stopped ?? []} heading={statuses.stopped.word} describe={(item) => <Line title={threadLabel(item)} meta={[]}/>}/>
+        <DigestRows items={digest.in_progress} heading="In progress" describe={result}/>
+        <DigestRows items={digest.waiting} heading="Waiting to start" describe={result}/>
+        <DigestRows items={digest.stopped ?? []} heading={statuses.stopped.word} describe={result}/>
         </>}
       </>}
     </>}

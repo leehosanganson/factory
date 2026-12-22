@@ -89,7 +89,9 @@ function Changed({ at }: { at: string }) {
 
 // RequestFace is the face of the person assigned to the request, or else of the agent that ran it.
 function RequestFace({ thread }: { thread: Thread }) {
-  if (thread.owner) return <Face name={thread.owner_name || thread.owner}/>;
-  const agent = threadAgentLabel(undefined, thread);
-  return agent ? <Face name={agent} agent/> : null;
+  const name = thread.owner ? thread.owner_name || thread.owner : threadAgentLabel(undefined, thread);
+  return name ? <span className="team-work-person">
+    <Face name={name} agent={!thread.owner}/>
+    <span aria-hidden="true">{name}</span>
+  </span> : null;
 }

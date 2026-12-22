@@ -95,8 +95,8 @@ test.describe('weekly digest reminders', () => {
     const section = comingUp(page);
     await expect(section.getByRole('heading', { name: 'Coming up' })).toBeVisible();
     await expect(section.getByText('Plumber arrives')).toBeVisible();
-    await expect(section).toContainText('Fri 18 Dec, 14:30 · Home plan, Plan');
-    await expect(section).toContainText('Thu 3 Dec · Home plan, Bathroom');
+    await expect(section.getByRole('listitem').filter({ hasText: 'Plumber arrives' }).locator('.digest-meta > span')).toHaveText(['Fri 18 Dec, 14:30', 'Home plan, Plan']);
+    await expect(section.getByRole('listitem').filter({ hasText: 'Pay the tiler deposit' }).locator('.digest-meta > span')).toHaveText(['Thu 3 Dec', 'Home plan, Bathroom', 'Overdue']);
     await shoot(page, 'digest-desktop-light.png');
   });
 
@@ -135,7 +135,7 @@ test.describe('weekly digest reminders', () => {
       await page.setViewportSize(viewport);
       await openDigest(page, currentWeek, 'submitter');
       const row = comingUp(page).locator('li', { hasText: 'Plumber arrives' });
-      await expect(row).toContainText('Fri 18 Dec, 14:30 · Home plan, Plan');
+      await expect(row.locator('.digest-meta > span')).toHaveText(['Fri 18 Dec, 14:30', 'Home plan, Plan']);
       await expect(row.getByRole('link', { name: 'Open page' })).toHaveAttribute('href', '#notebook/home-plan/plan.md');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     });

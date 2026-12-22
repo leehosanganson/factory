@@ -2328,7 +2328,10 @@
           "project": { "type": "string", "description": "Repository alias. Only for the Thread's submitter and current owner." },
           "pull_request": { "type": "object", "description": "Only for the Thread's submitter and current owner, on finished or review Threads.", "required": [ "url", "number" ], "properties": { "url": { "type": "string" }, "number": { "type": "integer" } } },
           "notebook": { "type": "string", "description": "Notebook name, for a hand-off to a notebook. Only for the operator who submitted it; project is then empty." },
-          "review_job_id": { "type": "string", "description": "The hand-off whose changes wait for the operator's review. Only for the operator who submitted it." }
+          "review_job_id": { "type": "string", "description": "The hand-off whose changes wait for the operator's review. Only for the operator who submitted it." },
+          "owner": { "type": "string", "description": "Request owner ID, when assigned." },
+          "owner_name": { "type": "string", "description": "Public name of the request owner, when assigned." },
+          "owner_mine": { "type": "boolean", "description": "True when the caller is the owner." }
         }
       },
       "DigestReminder": {

@@ -158,6 +158,22 @@ test('a GitLab server names the goal results as merge requests', async ({ page }
   await expect(pulls).not.toContainText('#7');
 });
 
+test('a long goal fits a phone and a failed detail load can be retried', async ({ page }) => {
+  const name = 'SpringMenu'.repeat(8);
+  await mockGoals(page, [{ ...launch, goal: { ...launch.goal, name } }]);
+  await page.route('**/ui/api/v1/goals/goal_launch', route => route.fulfill({ status: 500, json: {} }), { times: 1 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, 'submitter');
+  await openGoals(page);
+  const link = page.getByRole('link', { name, exact: true });
+  await expect(link).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await link.press('Enter');
+  await page.getByRole('button', { name: 'Try again' }).press('Enter');
+  await expect(page.getByRole('link', { name: 'Open request: Update the menu page' })).toHaveAttribute('href', '#request/req-menu');
+  await expect(page.getByRole('link', { name: /Order the new badges/ })).toHaveCount(0);
+});
+
 test('a teammate reads the goal without edit controls and sees their own request in progress', async ({ page }) => {
   await mockGoals(page, [readOnly(launch)]);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -234,6 +250,7 @@ test('an empty goals list invites a first goal, and creating one opens it', asyn
   await expect(page.getByRole('form', { name: 'New goal' })).toBeVisible();
   await shot(page, 'goal-new-form-desktop');
   await expect(page.getByText('Everyone on this project can see this.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'New goal' })).toBeVisible();
   await page.getByLabel('Goal name', { exact: true }).fill('Spring menu');
   await page.getByLabel('What does done look like? (optional)').fill('Get the menu live.');
   await page.getByRole('button', { name: 'Create goal', exact: true }).click();
@@ -380,7 +397,7 @@ test('a failed goals page says so, and Try again loads the goals', async ({ page
   await signIn(page, 'submitter');
   failing = true;
   await openGoals(page);
-  const notice = page.locator('[data-message="note"]').filter({ hasText: 'Factory could not load your goals. Try again.' });
+  const notice = page.locator('[data-message="error"]').filter({ hasText: 'Factory could not load your goals.' });
   await expect(notice).toBeVisible();
   failing = false;
   await notice.getByRole('button', { name: 'Try again', exact: true }).click();
