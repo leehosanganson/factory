@@ -59,7 +59,8 @@ func mayApprove(thread restjobs.Thread, caller restserver.Principal) bool {
 }
 
 // pullRequestJob selects the newest published GitHub change, even for a retry
-// after completion. A later change or pending question takes precedence.
+// after completion. A later finished change or pending question takes precedence;
+// the unfinished files of a failed or stopped run do not.
 func (h *Handler) pullRequestJob(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
 	result := restjobs.SummarizeThread(s).Result
 	if result == nil || result.Provider == nil || result.Provider.Provider != restjobs.ProviderGitHub {
@@ -69,7 +70,7 @@ func (h *Handler) pullRequestJob(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
 	if !latest.Status.Terminal() || latest.AwaitingAnswer() || h.notebookResult(latest) || result.Request.Repository != latest.Request.Repository {
 		return nil
 	}
-	if latest.ID != result.ID && (latest.Provider != nil || latest.Verification != nil && len(latest.Verification.Changes) > 0) {
+	if latest.ID != result.ID && latest.Provider != nil {
 		return nil
 	}
 	return result

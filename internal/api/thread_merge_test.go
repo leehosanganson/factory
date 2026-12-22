@@ -227,20 +227,25 @@ func (f *mergeFixture) wantOffer(t *testing.T, want bool) {
 
 func TestMergeEarlierPullRequest(t *testing.T) {
 	for _, tc := range []struct {
-		status  restjobs.Status
-		failure restjobs.Failure
+		name     string
+		status   restjobs.Status
+		evidence restjobs.VerificationEvidence
 	}{
-		{restjobs.StatusFailed, restjobs.FailureNoChanges}, {restjobs.StatusFailed, ""},
-		{restjobs.StatusCanceled, ""}, {restjobs.StatusSucceeded, ""},
+		{"no changes", restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureNoChanges}},
+		{"failed", restjobs.StatusFailed, restjobs.VerificationEvidence{}},
+		{"failed with unfinished files", restjobs.StatusFailed, changed("half.txt")},
+		{"stopped", restjobs.StatusCanceled, restjobs.VerificationEvidence{}},
+		{"stopped with unfinished files", restjobs.StatusCanceled, changed("half.txt")},
+		{"answered", restjobs.StatusSucceeded, restjobs.VerificationEvidence{}},
 	} {
-		t.Run(string(tc.status)+string(tc.failure), func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newGitHubMergeFixture(t)
 			attempt := f.followUp(t, "question")
 			f.github.onRead = func() { t.Error("read GitHub while working") }
 			f.wantOffer(t, false)
 			wantMergeError(t, f.merge(t, alice, false), 409, "run_in_progress")
 			f.github.onRead = nil
-			f.finish(t, attempt, tc.status, restjobs.VerificationEvidence{Failure: tc.failure})
+			f.finish(t, attempt, tc.status, tc.evidence)
 			f.wantOffer(t, true)
 			wantMergeError(t, f.merge(t, mallory, false), 404, "not_found")
 			for _, retry := range []bool{false, true} {
