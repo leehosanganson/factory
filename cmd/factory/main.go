@@ -27,6 +27,11 @@ import (
 
 var version = "dev"
 
+var versionCommands = []helpCommand{
+	{"factory server upgrade", "Back up the server and check this version before opening it."},
+	{"factory server rollback [--yes]", "Go back to the previous version and data. Confirm with --yes to set later changes aside."},
+}
+
 func main() {
 	if err := run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "factory:", err)
@@ -96,6 +101,10 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 			return runDoctor(out)
 		case "worker":
 			if len(args) > 1 && args[1] == "remote" {
+				check := len(args) == 5 && args[4] == "--check"
+				if check {
+					args = args[:4]
+				}
 				configPath, err := parseWorkerOptions(args[2:])
 				if err != nil {
 					return err
@@ -106,6 +115,9 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 				}
 				ctx, stop := foregroundContext()
 				defer stop()
+				if check {
+					return serverruntime.CheckRemoteWorker(ctx, config)
+				}
 				return serverruntime.RunRemoteWorker(ctx, config)
 			}
 			configPath, err := parseWorkerOptions(args[1:])
@@ -333,7 +345,7 @@ func validateImageRoleArgs(role string, args []string) error {
 		return nil
 	}
 	if role == "remote-worker" {
-		if len(args) == 1 && args[0] == "version" || slices.Equal(args, []string{"worker", "remote", "--config", "/etc/factory/remote-worker.json"}) {
+		if len(args) == 1 && args[0] == "version" || slices.Equal(args, []string{"worker", "remote", "--config", "/etc/factory/remote-worker.json"}) || slices.Equal(args, []string{"worker", "remote", "--config", "/etc/factory/remote-worker.json", "--check"}) {
 			return nil
 		}
 		return errors.New("remote worker image only supports the configured HTTP Worker")
@@ -363,7 +375,7 @@ func validateNestedCommand(args []string) error {
 			return nil
 		}
 		switch args[1] {
-		case "doctor", "backup", "restore", "bundle", "help", "status", "stop", "logs", "uninstall":
+		case "doctor", "backup", "restore", "bundle", "help", "status", "stop", "logs", "uninstall", "upgrade", "rollback":
 			return nil
 		default:
 			return fmt.Errorf("unknown server subcommand %q (try factory server help)", args[1])
@@ -509,6 +521,11 @@ func printCommandHelp(out io.Writer, args []string) {
 		commands = []helpCommand{{"factory issue-poller --config <absolute-path>", "Start a dedicated allowlisted GitHub issue admission process."}, {"factory issue-poller list --config <absolute-path> [--limit <1..100>]", "List safe unresolved quarantine/operator outcomes."}, {"factory issue-poller resolve --config <absolute-path> --source <owner/repo> --issue <number> --version <sha256>", "Record explicit handling of one unresolved issue-poller outcome."}}
 		paragraphs = []string{"Requires PostgreSQL shared with factory server/worker. Issue work enters the ordinary durable job queue; issue state and job delivery status remain distinct. Ledger queries expose identity/version/reason class only, not issue text or secrets."}
 	case "server":
+		if subcommand == "upgrade" || subcommand == "rollback" {
+			title = "Change the installed server version"
+			commands = versionCommands
+			break
+		}
 		if subcommand == "doctor" {
 			title = "REST server preflight"
 			commands = []helpCommand{{"factory server doctor --config <absolute-path>", "Check strict config and local prerequisites without starting the server."}}
@@ -551,6 +568,7 @@ func printCommandHelp(out io.Writer, args []string) {
 		commands = []helpCommand{
 			{"factory server backup [--destination DIR] [--wait DURATION]", "Save the installed server in a private file."},
 			{"factory server restore [--replace] FILE | --recover", "Restore an installed server or recover an interrupted restore."},
+			versionCommands[0], versionCommands[1],
 			{"factory server status|stop|logs|uninstall", "Manage a Docker server created by factory install. Uninstall keeps data."},
 			{"factory server --config <absolute-path>", "Start the local REST job service using a server-only JSON config."},
 			{"factory server doctor --config <absolute-path>", "Check local config and prerequisites without starting the server."},
@@ -1071,6 +1089,7 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 		{"factory work <command>", "Queue and inspect issue work requests; does not start engineering."},
 		{"factory job <command>", "Manage detached jobs."},
 		{"factory run <command>", "Manage gated runs."},
+		versionCommands[0], versionCommands[1],
 		{"factory server backup|restore", "Save or restore a server created by factory install."},
 		{"factory install", "Install or start a Docker server with sign-in and sandboxed agents."},
 		{"factory server --config <absolute-path>", "Start the REST API server."},
