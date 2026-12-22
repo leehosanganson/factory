@@ -152,7 +152,14 @@ func TestSharePublicAndOff(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Setenv("FACTORY_PUBLIC", "")
+	if notice, env = shareInit(t, o); !strings.Contains(notice, "https://factory.example.com/ui") || env["FACTORY_PUBLIC"] != "1" {
+		t.Fatal("sharing again left public mode")
+	}
 	t.Setenv("FACTORY_PUBLIC", "0")
+	if notice, env = shareInit(t, o); !strings.Contains(notice, ":8443/ui") || env["FACTORY_PUBLIC"] != "" {
+		t.Fatal("FACTORY_PUBLIC=0 did not return to private sharing")
+	}
 	o.Share = "off"
 	_, env = shareInit(t, o)
 	for _, key := range []string{"FACTORY_UI_HOSTNAME", "FACTORY_UI_BIND", "FACTORY_PUBLIC"} {

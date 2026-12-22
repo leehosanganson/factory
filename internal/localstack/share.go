@@ -49,9 +49,6 @@ func planShare(options Options) (sharePlan, error) {
 	if _, set := os.LookupEnv("FACTORY_UI_HOSTNAME"); set && name != options.Share {
 		return p, errors.New("unset FACTORY_UI_HOSTNAME in your shell because it differs from SHARE")
 	}
-	if public != "" && public != "0" && public != "1" {
-		return p, errors.New("set FACTORY_PUBLIC to 0 or 1")
-	}
 	env, err := readEnvFile(options.EnvFile)
 	if err != nil {
 		return p, err
@@ -60,6 +57,13 @@ func planShare(options Options) (sharePlan, error) {
 		if strings.HasPrefix(key, "export ") {
 			env[strings.TrimSpace(strings.TrimPrefix(key, "export "))] = v
 		}
+	}
+	// A server that is already public stays public until FACTORY_PUBLIC=0 or SHARE=off.
+	if public == "" {
+		public = env["FACTORY_PUBLIC"]
+	}
+	if public != "" && public != "0" && public != "1" {
+		return p, errors.New("set FACTORY_PUBLIC to 0 or 1")
 	}
 	value := func(key string) string {
 		if v, ok := os.LookupEnv(key); ok {
