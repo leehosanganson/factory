@@ -2,12 +2,27 @@ package localstack
 
 import (
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"regexp"
 	"strconv"
 )
 
 var generatedWorkerID = regexp.MustCompile(`^` + defaultWorkerID + `-[0-9a-f]{8}$`)
+
+// RestoreJournal is the file beside the env file that exists while a restore
+// changes the stack, and after one was killed doing so.
+func RestoreJournal(envFile string) string {
+	return filepath.Join(filepath.Dir(envFile), ".factory-restore.json")
+}
+
+// CheckNoRestore refuses to go on with a stack that is only partly restored.
+func CheckNoRestore(envFile string) error {
+	if exists(RestoreJournal(envFile)) {
+		return errors.New("a restore of this Factory is still running or was interrupted part way, so nothing was started. If none is running, undo or finish it with: make restore RECOVER=1 (or ./bin/factory compose restore --recover)")
+	}
+	return nil
+}
 
 // Restored describes where a backup's runtime files are going.
 type Restored struct {

@@ -165,6 +165,7 @@ logs:
 DESTINATION ?=
 BACKUP ?=
 REPLACE ?=
+RECOVER ?=
 .PHONY: backup restore host-cli
 host-cli:
 	@if command -v go >/dev/null; then $(MAKE) --no-print-directory build; else \
@@ -175,9 +176,9 @@ backup: host-cli
 	@./bin/factory compose backup $(if $(DESTINATION),--destination "$(patsubst ~%,$(HOME)%,$(DESTINATION))")
 
 restore:
-	@[ -n "$(BACKUP)" ] || { echo 'Name the backup file: make restore BACKUP=~/factory-backups/<file>.tar.gz' >&2; exit 2; }
+	@[ -n "$(BACKUP)$(filter 1,$(RECOVER))" ] || { echo 'Name the backup file: make restore BACKUP=~/factory-backups/<file>.tar.gz' >&2; exit 2; }
 	@$(MAKE) --no-print-directory host-cli
-	@./bin/factory compose restore $(if $(filter 1,$(REPLACE)),--replace) "$(patsubst ~%,$(HOME)%,$(BACKUP))"
+	@./bin/factory compose restore $(if $(filter 1,$(RECOVER)),--recover,$(if $(filter 1,$(REPLACE)),--replace) "$(patsubst ~%,$(HOME)%,$(BACKUP))")
 
 container-build:
 	version=$$(git describe --tags --always --dirty 2>/dev/null || echo dev); \
@@ -423,7 +424,7 @@ help:
 		down 'Stop the stack and keep its data' \
 		logs 'Follow service logs' \
 		backup 'Save the whole stack in one private file in ~/factory-backups; DESTINATION=folder picks another place' \
-		restore 'Restore a backup: BACKUP=file; REPLACE=1 sets an existing stack aside first' \
+		restore 'Restore a backup: BACKUP=file; REPLACE=1 sets an existing stack aside first; RECOVER=1 undoes or finishes an interrupted restore' \
 		build 'Compile the Factory CLI' \
 		frontend-dev 'Watch UI source and reload at https://127.0.0.1:5173 (requires local TLS files)' \
 		frontend-build 'Compile React dashboard assets into the embedded Go asset directory' \

@@ -221,6 +221,21 @@ func (s *stack) running(ctx context.Context) ([]string, error) {
 	return strings.Fields(out.String()), nil
 }
 
+// down stops the stack. A sandboxed one is stopped with its overlay, as make
+// down does, because only then does Compose remove the gateway's network.
+func (s *stack) down(ctx context.Context) error {
+	if _, err := os.Stat(filepath.Join(s.dir, sandboxComposeFile)); err == nil && s.env["FACTORY_SANDBOX"] == "1" {
+		overlay := *s
+		overlay.files = []string{composeFile, sandboxComposeFile}
+		// It fails before make up has filled in the overlay's settings, when
+		// there is no gateway to stop either.
+		if overlay.compose(ctx, nil, io.Discard, "down", "--remove-orphans") == nil {
+			return nil
+		}
+	}
+	return s.compose(ctx, nil, io.Discard, "down", "--remove-orphans")
+}
+
 func (s *stack) startPostgres(ctx context.Context) error {
 	if err := s.compose(ctx, nil, io.Discard, "up", "--detach", "--wait", "postgres"); err != nil {
 		return fmt.Errorf("start the database: %w", err)
@@ -251,8 +266,10 @@ func (s *stack) query(ctx context.Context, database, sql string) (string, error)
 	return strings.TrimSpace(out.String()), nil
 }
 
+const factoryTables = `SELECT to_regclass('factory_rest_schema_migrations') IS NOT NULL;`
+
 func (s *stack) schemaVersion(ctx context.Context, database string) (int, error) {
-	found, err := s.query(ctx, database, `SELECT to_regclass('factory_rest_schema_migrations') IS NOT NULL;`)
+	found, err := s.query(ctx, database, factoryTables)
 	if err != nil {
 		return 0, fmt.Errorf("read the database: %w", err)
 	}
@@ -270,7 +287,8 @@ func (s *stack) schemaVersion(ctx context.Context, database string) (int, error)
 	return version, nil
 }
 
-// lockFolder keeps two backups, or a backup and a restore, from running at once.
+// lockFolder keeps two commands from working in one folder at once. The lock
+// ends with the process, however it ends.
 func lockFolder(dir string) (func(), error) {
 	file, err := os.Open(dir)
 	if err != nil {

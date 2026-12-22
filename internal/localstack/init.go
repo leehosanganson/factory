@@ -78,6 +78,9 @@ func Init(options Options) (Report, error) {
 	if options.EnvFile == "" {
 		return Report{}, errors.New("env file is required")
 	}
+	if err := CheckNoRestore(options.EnvFile); err != nil {
+		return Report{}, err
+	}
 	if options.Harness == "" {
 		options.Harness = "claude"
 	}

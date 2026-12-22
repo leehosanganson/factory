@@ -15,7 +15,7 @@ import (
 
 const (
 	composeBackupUsage  = "usage: factory compose backup [--destination DIR] [--wait DURATION]"
-	composeRestoreUsage = "usage: factory compose restore [--replace] BACKUP-FILE"
+	composeRestoreUsage = "usage: factory compose restore [--replace] BACKUP-FILE | --recover"
 )
 
 func runComposeBackup(args []string, out io.Writer) error {
@@ -43,7 +43,7 @@ func runComposeBackup(args []string, out io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(out, `Backup saved: %s
-It holds passwords, saved AI keys and everything your team wrote. Only you can read it. Keep every copy private.
+It holds passwords, saved AI keys and everything your team wrote. The file is NOT encrypted; only its permissions keep other people out. Keep every copy private.
 Not saved: the coding agent's own login (Claude, Pi, Codex, OpenCode or Gemini). Sign in to it again after a restore.
 `, file)
 	return nil
@@ -53,15 +53,16 @@ func runComposeRestore(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("compose restore", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	replace := flags.Bool("replace", false, "restore over an existing Factory, whose data is set aside")
-	if err := flags.Parse(args); err != nil || flags.NArg() != 1 {
+	recoverOnly := flags.Bool("recover", false, "undo or finish a restore that was interrupted")
+	if err := flags.Parse(args); err != nil || *recoverOnly && (*replace || flags.NArg() != 0) || !*recoverOnly && flags.NArg() != 1 {
 		return errors.New(composeRestoreUsage)
 	}
 	ctx, stop := foregroundContext()
 	defer stop()
-	if err := stackbackup.Restore(ctx, stackbackup.RestoreOptions{Dir: ".", Bundle: flags.Arg(0), Replace: *replace, Out: out}); err != nil {
+	if err := stackbackup.Restore(ctx, stackbackup.RestoreOptions{Dir: ".", Bundle: flags.Arg(0), Replace: *replace, RecoverOnly: *recoverOnly, Out: out}); err != nil || *recoverOnly {
 		return err
 	}
-	fmt.Fprintln(out, `Restored. Start Factory the way you usually do, for example: make up
+	fmt.Fprintln(out, `Restored. Start Factory with make up, and the options you usually give it. Plain docker compose up does not work until make up has run once.
 Then sign in to your coding agent again (Claude, Pi, Codex, OpenCode or Gemini); its login is never in a backup.`)
 	return nil
 }

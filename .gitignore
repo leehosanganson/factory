@@ -32,6 +32,9 @@ go.work.sum
 # Python bytecode
 __pycache__/
 /.env
+# What an interrupted restore leaves for the next one
+/.env-*.partial
+/.factory-restore.json
 /e2e/node_modules/
 /e2e/report/
 /e2e/results/

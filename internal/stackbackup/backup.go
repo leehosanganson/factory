@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/leehosanganson/factory/internal/localstack"
 )
 
 // BackupOptions selects the stack and where its backup goes.
@@ -52,6 +54,14 @@ func Backup(ctx context.Context, options BackupOptions) (file string, err error)
 	if err != nil {
 		return "", err
 	}
+	unlock, err := lockFolder(s.dir)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	if err := localstack.CheckNoRestore(s.envFile); err != nil {
+		return "", err
+	}
 	if s.env["POSTGRES_PASSWORD"] == "" {
 		return "", fmt.Errorf("there is no Factory to back up in %s: %s is missing or has no POSTGRES_PASSWORD", s.dir, envFile)
 	}
@@ -61,11 +71,6 @@ func Backup(ctx context.Context, options BackupOptions) (file string, err error)
 			return "", fmt.Errorf("the folder %s is missing", dir)
 		}
 	}
-	unlock, err := lockFolder(runtimeDir)
-	if err != nil {
-		return "", err
-	}
-	defer unlock()
 	destination, err := prepareDestination(options.Destination, runtimeDir, projectsDir)
 	if err != nil {
 		return "", err
@@ -98,14 +103,36 @@ func Backup(ctx context.Context, options BackupOptions) (file string, err error)
 		return "", err
 	}
 	file = filepath.Join(destination, fmt.Sprintf("factory-backup-%s-%s.tar.gz", s.project, manifest.CreatedAt.Format("20060102T150405Z")))
-	// A link, unlike a rename, never replaces an earlier backup.
-	if err := os.Link(partial, file); err != nil {
+	if err := publish(partial, file, os.Link); err != nil {
 		return "", fmt.Errorf("save the finished backup: %w", err)
 	}
 	if err := syncFolder(destination); err != nil {
 		return "", err
 	}
 	return file, nil
+}
+
+// publish gives a finished backup its name and never replaces an earlier one.
+// A link cannot replace a file. Some disks, such as exFAT and many network
+// shares, have no links; there a claim, which only one backup can make, stands
+// between the look and the rename.
+func publish(partial, file string, link func(old, new string) error) error {
+	err := link(partial, file)
+	if err == nil || errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	// The name lets removeAbandoned clear a claim that was left behind.
+	claim := filepath.Join(filepath.Dir(file), ".factory-backup-"+filepath.Base(file)+".partial")
+	if err := os.Mkdir(claim, 0o700); err != nil {
+		return err
+	}
+	defer os.Remove(claim)
+	if exists, err := present(file); err != nil {
+		return err
+	} else if exists {
+		return &fs.PathError{Op: "create", Path: file, Err: fs.ErrExist}
+	}
+	return os.Rename(partial, file)
 }
 
 // capture stops the Controller and Worker, saves everything, and starts them
@@ -157,15 +184,7 @@ func capture(ctx context.Context, s *stack, options BackupOptions, staging, part
 
 	fmt.Fprintln(options.Out, "Saving pages, results, accounts, keys and settings.")
 	manifest = Manifest{Format: bundleFormat, Version: bundleVersion, CreatedAt: time.Now().UTC().Truncate(time.Second), FactoryVersion: options.Version, SchemaVersion: version}
-	err = writePrivate(partial, func(out io.Writer) error {
-		w := newBundleWriter(ctx, out)
-		encoded, err := json.Marshal(manifest)
-		if err != nil {
-			return err
-		}
-		if err := w.addBytes(entryManifest, encoded); err != nil {
-			return err
-		}
+	fill := func(w *bundleWriter, out io.Writer) error {
 		env, err := os.ReadFile(s.envFile)
 		if err != nil {
 			return err
@@ -181,25 +200,65 @@ func capture(ctx context.Context, s *stack, options BackupOptions, staging, part
 				return err
 			}
 		}
-		if err := addRuntime(w, runtimeDir, options.Out); err != nil {
+		if err := addRuntime(w, runtimeDir, out); err != nil {
 			return err
 		}
 		root, err := filepath.EvalSymlinks(projectsDir)
 		if err != nil {
 			return err
 		}
-		if err := w.addTree(entryProjects, root, nil); err != nil {
-			return err
-		}
-		if w.skipped > 0 {
-			fmt.Fprintf(options.Out, "Skipped %d socket or other special file(s), which hold no data.\n", w.skipped)
-		}
-		return w.close()
-	})
-	if err != nil {
+		return w.addTree(entryProjects, root, nil)
+	}
+	if err := writeStable(ctx, &manifest, partial, options.Out, options.poll/5, fill); err != nil {
 		return Manifest{}, fmt.Errorf("write the backup: %w", err)
 	}
 	return manifest, nil
+}
+
+// writeStable tries again when a file changes under it. Factory is stopped by
+// then, but a person or program may still save something in the projects folder.
+func writeStable(ctx context.Context, manifest *Manifest, partial string, notes io.Writer, pause time.Duration, fill func(*bundleWriter, io.Writer) error) error {
+	for attempt := 1; ; attempt++ {
+		err := writeBundle(ctx, manifest, partial, notes, fill)
+		if err == nil || attempt == 3 || !errors.Is(err, errChanged) && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		notes = io.Discard
+		if err := errors.Join(os.Remove(partial), sleep(ctx, pause)); err != nil {
+			return err
+		}
+	}
+}
+
+// writeBundle measures everything first, because the manifest states the size
+// and comes before the rest.
+func writeBundle(ctx context.Context, manifest *Manifest, partial string, notes io.Writer, fill func(*bundleWriter, io.Writer) error) error {
+	return writePrivate(partial, func(out io.Writer) error {
+		size := newBundleWriter(ctx, io.Discard)
+		size.measure = true
+		if err := fill(size, notes); err != nil {
+			return err
+		}
+		manifest.Entries, manifest.Bytes = size.entries, size.bytes
+		encoded, err := json.Marshal(manifest)
+		if err != nil {
+			return err
+		}
+		w := newBundleWriter(ctx, out)
+		if err := w.addBytes(entryManifest, encoded); err != nil {
+			return err
+		}
+		if err := fill(w, io.Discard); err != nil {
+			return err
+		}
+		if w.entries != size.entries || w.bytes != size.bytes {
+			return errChanged
+		}
+		if w.skipped > 0 {
+			fmt.Fprintf(notes, "Skipped %d socket or other special file(s), which hold no data.\n", w.skipped)
+		}
+		return w.close()
+	})
 }
 
 // addRuntime saves the known folders and names anything it leaves out, so a new

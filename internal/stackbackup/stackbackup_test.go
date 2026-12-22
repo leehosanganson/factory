@@ -48,6 +48,9 @@ func (f *fakeDocker) run(ctx context.Context, call dockerCall) error {
 				break
 			}
 		}
+		for args[0] == "-f" {
+			args = args[2:]
+		}
 	}
 	command := strings.Join(args, " ")
 	var stdin string
@@ -100,6 +103,9 @@ func (f *fakeDocker) run(ctx context.Context, call dockerCall) error {
 		f.volumes[args[len(args)-1]] = ""
 	case args[0] == "volume" && args[1] == "rm":
 		delete(f.volumes, args[len(args)-1])
+		if args[len(args)-1] == "mine_postgres-data" {
+			f.databases = nil
+		}
 	case args[0] == "run" && strings.Contains(command, "-cf"):
 		out = f.volumes["mine_task-board-tls"]
 	case args[0] == "run" && strings.Contains(command, "-xpf"):
@@ -124,6 +130,9 @@ func (f *fakeDocker) run(ctx context.Context, call dockerCall) error {
 		delete(f.databases, restored)
 	case strings.Contains(stdin, "to_regclass"):
 		out = "t"
+		if args[len(args)-1] == "" && f.databases["factory"] == "" {
+			out = "f"
+		}
 	case strings.Contains(stdin, "max(version)"):
 		out = fmt.Sprint(f.schema)
 	case strings.Contains(stdin, "lease_until"):
@@ -131,8 +140,12 @@ func (f *fakeDocker) run(ctx context.Context, call dockerCall) error {
 		if len(f.busy) > 0 {
 			out, f.busy = f.busy[0], f.busy[1:]
 		}
+	case strings.Contains(stdin, "pg_terminate_backend"):
 	case strings.Contains(stdin, "pg_database"):
 		out = "0"
+		if _, ok := f.databases[strings.Split(stdin, "'")[1]]; ok {
+			out = "1"
+		}
 	default:
 		f.t.Errorf("unexpected docker command: %s", command)
 	}
@@ -671,9 +684,27 @@ func TestRestoreRefusesABadBundleAndChangesNothing(t *testing.T) {
 			}
 			return header, data
 		}), "damaged"},
-		"newer schema": {rewrite(t, file, setManifest(t, func(m *Manifest) { m.SchemaVersion++ })), "newer Factory: its database schema"},
-		"newer format": {rewrite(t, file, setManifest(t, func(m *Manifest) { m.Version++ })), "newer Factory"},
-		"other kind":   {rewrite(t, file, setManifest(t, func(m *Manifest) { m.Format = "factory-recovery-bundle" })), "not a Factory Compose backup"},
+		"hard link": {rewrite(t, file, func(header *tar.Header, data []byte) (*tar.Header, []byte) {
+			if header.Name == "projects/notes/page.md" {
+				header.Typeflag, header.Linkname, data = tar.TypeLink, "/etc/passwd", nil
+			}
+			return header, data
+		}), "damaged"},
+		"oversized entry": {rewrite(t, file, func(header *tar.Header, data []byte) (*tar.Header, []byte) {
+			if header.Name == "projects/notes/page.md" {
+				data = make([]byte, 8<<20)
+			}
+			return header, data
+		}), "holds more than it says"},
+		"larger than stated":       {rewrite(t, file, setManifest(t, func(m *Manifest) { m.Bytes-- })), "holds more than it says"},
+		"more entries than stated": {rewrite(t, file, setManifest(t, func(m *Manifest) { m.Entries-- })), "holds more than it says"},
+		"smaller than stated":      {rewrite(t, file, setManifest(t, func(m *Manifest) { m.Bytes++ })), "damaged"},
+		"no size":                  {rewrite(t, file, setManifest(t, func(m *Manifest) { m.Bytes = 0 })), "damaged"},
+		"absurd size":              {rewrite(t, file, setManifest(t, func(m *Manifest) { m.Bytes = 1 << 62 })), "damaged"},
+		"more than the disk holds": {rewrite(t, file, setManifest(t, func(m *Manifest) { m.Bytes = 1 << 49 })), "free disk space"},
+		"newer schema":             {rewrite(t, file, setManifest(t, func(m *Manifest) { m.SchemaVersion++ })), "newer Factory: its database schema"},
+		"newer format":             {rewrite(t, file, setManifest(t, func(m *Manifest) { m.Version++ })), "newer Factory"},
+		"other kind":               {rewrite(t, file, setManifest(t, func(m *Manifest) { m.Format = "factory-recovery-bundle" })), "not a Factory Compose backup"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, docker := emptyTarget(t)
@@ -698,7 +729,7 @@ func TestExtractNeverWritesThroughASymbolicLink(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "links.tar.gz")
 	if err := writePrivate(file, func(out io.Writer) error {
 		w := newBundleWriter(context.Background(), out)
-		manifest, _ := json.Marshal(Manifest{Format: bundleFormat, Version: 1, SchemaVersion: 1})
+		manifest, _ := json.Marshal(Manifest{Format: bundleFormat, Version: 1, SchemaVersion: 1, Entries: 6, Bytes: 7})
 		return errors.Join(
 			w.addBytes(entryManifest, manifest), w.addBytes(entryEnv, nil), w.addBytes(entryDatabase, nil),
 			w.add(&tar.Header{Name: "runtime/", Typeflag: tar.TypeDir, Mode: 0o700}, nil),

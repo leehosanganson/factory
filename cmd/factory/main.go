@@ -449,7 +449,8 @@ func printCommandHelp(out io.Writer, args []string) {
 		title = "Local Compose stack"
 		commands = []helpCommand{{"factory compose init [--runtime-dir <dir>] [--env-file <file>] [--harness claude|pi|codex|opencode|gemini|LIST|all] [--claude-credentials <file>] [--pi-dir <dir>] [--sandbox-image <name@sha256:digest> --docker-gid <gid> [--gateway-upstream <url>]]", "Create the private files the local Compose stack needs; --sandbox-image runs agents in the per-job Docker sandbox."},
 			{"factory compose backup [--destination <dir>] [--wait <duration>]", "Save everything the stack keeps in one private file, ~/factory-backups by default."},
-			{"factory compose restore [--replace] <backup-file>", "Check a backup and restore it; --replace sets an existing Factory's data aside first."}}
+			{"factory compose restore [--replace] <backup-file>", "Check a backup and restore it; --replace sets an existing Factory's data aside first."},
+			{"factory compose restore --recover", "Undo or finish a restore that was interrupted."}}
 		paragraphs = []string{"Writes .env (PostgreSQL password, runtime directory, user and group IDs) and .local/factory-runtime with Controller and Worker configuration, random secrets, and an initial Git checkout. Existing files are kept, never overwritten. --pi-dir copies only auth.json and models.json. make up runs init for you.", "Run backup and restore in the folder that holds docker-compose.yaml. A backup waits for running jobs, then stops the Controller and Worker while it copies. It holds secrets, but not the coding agent's login. See docs/features/compose-backup-restore.md."}
 	case "doctor":
 		title = "Setup diagnostics"

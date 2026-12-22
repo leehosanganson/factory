@@ -37,9 +37,15 @@ const (
 	entryDigest = "bundle.sha256"
 
 	maxManifestBytes = 1 << 20
+	// maxDeclared keeps sums of declared sizes far from overflowing.
+	maxDeclared = 1 << 50
 )
 
-var errDamaged = errors.New("the backup file is damaged or incomplete")
+var (
+	errDamaged   = errors.New("the backup file is damaged or incomplete")
+	errOversized = errors.New("the backup file is damaged: it holds more than it says")
+	errChanged   = errors.New("a file changed while it was being saved; run the backup again")
+)
 
 // Manifest is the first entry, so a restore can refuse a bundle it does not
 // understand before reading the rest. It holds no secret.
@@ -49,6 +55,10 @@ type Manifest struct {
 	CreatedAt      time.Time `json:"created_at"`
 	FactoryVersion string    `json:"factory_version"`
 	SchemaVersion  int       `json:"schema_version"`
+	// Entries and Bytes are what the bundle unpacks to, without the manifest
+	// and digest. A restore needs that much room and accepts no more.
+	Entries int64 `json:"entries"`
+	Bytes   int64 `json:"bytes"`
 }
 
 // bundleWriter writes a gzipped tar and hashes each entry's header and content.
@@ -58,6 +68,9 @@ type bundleWriter struct {
 	tar     *tar.Writer
 	digest  hash.Hash
 	skipped int
+	// measure counts entries and bytes without writing them.
+	measure        bool
+	entries, bytes int64
 }
 
 func newBundleWriter(ctx context.Context, out io.Writer) *bundleWriter {
@@ -73,6 +86,13 @@ func (w *bundleWriter) add(header *tar.Header, content io.Reader) error {
 	if err := w.ctx.Err(); err != nil {
 		return err
 	}
+	if header.Name != entryManifest && header.Name != entryDigest {
+		w.entries++
+		w.bytes += header.Size
+	}
+	if w.measure {
+		return nil
+	}
 	header.Format = tar.FormatPAX
 	if err := w.tar.WriteHeader(header); err != nil {
 		return err
@@ -83,7 +103,7 @@ func (w *bundleWriter) add(header *tar.Header, content io.Reader) error {
 	}
 	_, err := io.CopyN(io.MultiWriter(w.tar, w.digest), contextReader{w.ctx, content}, header.Size)
 	if errors.Is(err, io.EOF) {
-		return errors.New("a file changed while it was being saved; run the backup again")
+		return errChanged
 	}
 	return err
 }
@@ -103,7 +123,7 @@ func (w *bundleWriter) addFile(name, source string) error {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s changed while it was being saved; run the backup again", source)
+		return errChanged
 	}
 	return w.add(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: int64(info.Mode().Perm()), Size: info.Size(), ModTime: info.ModTime()}, file)
 }
@@ -193,9 +213,13 @@ func readBundle(ctx context.Context, file string, maxSchema int, visit func(*tar
 	if manifest.SchemaVersion > maxSchema {
 		return manifest, fmt.Errorf("this backup was made by a newer Factory: its database schema is version %d and this Factory knows up to %d; update Factory, then restore again", manifest.SchemaVersion, maxSchema)
 	}
+	if manifest.Entries < 1 || manifest.Bytes < 1 || manifest.Entries > maxDeclared>>12 || manifest.Bytes > maxDeclared {
+		return manifest, errDamaged
+	}
 	digest := sha256.New()
 	hashHeader(digest, header)
 	digest.Write(data)
+	entriesLeft, bytesLeft := manifest.Entries, manifest.Bytes
 
 	seen := map[string]bool{entryManifest: true}
 	for {
@@ -214,6 +238,10 @@ func readBundle(ctx context.Context, file string, maxSchema int, visit func(*tar
 		if seen[name] || !allowedEntry(header, name) {
 			return manifest, errDamaged
 		}
+		if entriesLeft--; entriesLeft < 0 || header.Size > bytesLeft {
+			return manifest, errOversized
+		}
+		bytesLeft -= header.Size
 		seen[name] = true
 		hashHeader(digest, header)
 		content := &trackingReader{source: io.TeeReader(entries, digest)}
@@ -226,6 +254,9 @@ func readBundle(ctx context.Context, file string, maxSchema int, visit func(*tar
 		if _, err := io.Copy(io.Discard, content); err != nil {
 			return manifest, readError(ctx, errDamaged.Error())
 		}
+	}
+	if entriesLeft != 0 || bytesLeft != 0 {
+		return manifest, errDamaged
 	}
 	// Reading to the end checks the gzip checksum too.
 	if _, err := entries.Next(); err != io.EOF {
