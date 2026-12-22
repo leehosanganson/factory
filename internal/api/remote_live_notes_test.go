@@ -18,6 +18,8 @@ type liveNotesFake struct {
 	closed    int
 	batch     restjobs.LiveNoteBatch
 	ackErr    error
+	// handles records the attempt handle of each take, ack and close, as the store received it.
+	handles []restjobs.AttemptHandle
 }
 
 func (f *liveNotesFake) AnnounceLiveNotes(attempt restjobs.AttemptHandle) error {
@@ -25,17 +27,20 @@ func (f *liveNotesFake) AnnounceLiveNotes(attempt restjobs.AttemptHandle) error 
 	return nil
 }
 
-func (f *liveNotesFake) TakeLiveNotes(restjobs.AttemptHandle) (restjobs.LiveNoteBatch, error) {
+func (f *liveNotesFake) TakeLiveNotes(handle restjobs.AttemptHandle, _ bool) (restjobs.LiveNoteBatch, error) {
+	f.handles = append(f.handles, handle)
 	f.taken++
 	return f.batch, nil
 }
 
-func (f *liveNotesFake) AckLiveNotes(_ restjobs.AttemptHandle, batch int64, _ bool) error {
+func (f *liveNotesFake) AckLiveNotes(handle restjobs.AttemptHandle, batch int64, _ bool) error {
+	f.handles = append(f.handles, handle)
 	f.acked = append(f.acked, batch)
 	return f.ackErr
 }
 
-func (f *liveNotesFake) CloseLiveNotes(restjobs.AttemptHandle) error {
+func (f *liveNotesFake) CloseLiveNotes(handle restjobs.AttemptHandle) error {
+	f.handles = append(f.handles, handle)
 	f.closed++
 	return nil
 }
@@ -45,6 +50,31 @@ func liveClaimFake(request restjobs.Request) *liveNotesFake {
 		Job:     restjobs.Snapshot{ID: remoteTestJobID, Request: request},
 		Attempt: restjobs.AttemptHandle{JobID: remoteTestJobID, Generation: 3, OwnerToken: remoteTestToken, WorkerID: "worker-1", BootID: "boot-1"},
 	}}}
+}
+
+// The uncertain marker is a field only live-notes Workers decode, so older Workers never receive it.
+func TestRemoteClaimMarksUncertainNotesOnlyForLiveNotesWorkers(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, want string
+	}{
+		{"older Worker", `"repositories":["widget"]`, ""},
+		{"capable Worker", `"repositories":["widget"],"live_notes":true`, `"uncertain":true`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := liveClaimFake(restjobs.Request{Repository: "widget", Task: "inspect"})
+			store.claim.Job.Comments = &restjobs.TicketComments{Notes: []restjobs.PromptComment{{Author: "alice", Role: "owner", At: time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC), Body: "maybe", Uncertain: true}}}
+			handler := newRemoteWorkerHandler(t, store)
+			body := `{"claim_id":"claim-1","worker_id":"worker-1","boot_id":"boot-1",` + tc.body + `}`
+			response := remoteRequest(handler, "/v1/worker/claims", body, remoteTestSecret)
+			if response.Code != http.StatusOK {
+				t.Fatalf("claim status=%d body=%s", response.Code, response.Body.String())
+			}
+			got := strings.Contains(response.Body.String(), `"uncertain":true`)
+			if got != (tc.want != "") {
+				t.Fatalf("uncertain marker present=%v in %s", got, response.Body.String())
+			}
+		})
+	}
 }
 
 // Only a Worker that sends live_notes is announced. Older Workers keep notes for the next claim.
@@ -129,6 +159,22 @@ func TestRemoteLiveNotesEndpoints(t *testing.T) {
 					t.Fatalf("status=%d body=%s, want %d", response.Code, response.Body.String(), tc.want)
 				}
 			})
+		}
+	})
+
+	t.Run("take, ack and close carry the worker and boot identity to the store", func(t *testing.T) {
+		store := &liveNotesFake{}
+		handler := newRemoteWorkerHandler(t, store)
+		remoteRequest(handler, path+"take", attemptBody, remoteTestSecret)
+		remoteRequest(handler, path+"ack", `{"generation":3,"owner_token":"`+remoteTestToken+`","worker_id":"worker-1","boot_id":"boot-1","batch":2,"delivered":true}`, remoteTestSecret)
+		remoteRequest(handler, path+"close", attemptBody, remoteTestSecret)
+		if len(store.handles) != 3 {
+			t.Fatalf("store received %d handles, want 3", len(store.handles))
+		}
+		for _, handle := range store.handles {
+			if handle.JobID != remoteTestJobID || handle.Generation != 3 || handle.OwnerToken != remoteTestToken || handle.WorkerID != "worker-1" || handle.BootID != "boot-1" {
+				t.Fatalf("handle = %+v", handle)
+			}
 		}
 	})
 

@@ -69,7 +69,7 @@ type remoteClaimRequest struct {
 // liveNotesStore is optional: a store without it keeps every steer note for the next claim.
 type liveNotesStore interface {
 	AnnounceLiveNotes(restjobs.AttemptHandle) error
-	TakeLiveNotes(restjobs.AttemptHandle) (restjobs.LiveNoteBatch, error)
+	TakeLiveNotes(restjobs.AttemptHandle, bool) (restjobs.LiveNoteBatch, error)
 	AckLiveNotes(restjobs.AttemptHandle, int64, bool) error
 	CloseLiveNotes(restjobs.AttemptHandle) error
 }
@@ -465,6 +465,12 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	} else {
 		err = restjobs.ErrNoQueuedJobs
 	}
+	// A Worker without live notes cannot decode the uncertain marker, so it is left out for that Worker.
+	if err == nil && !request.LiveNotes && claim.Job.Comments != nil {
+		for i := range claim.Job.Comments.Notes {
+			claim.Job.Comments.Notes[i].Uncertain = false
+		}
+	}
 	if err == nil && request.LiveNotes && h.liveNotesEligible(claim.Job) {
 		if live, ok := store.(liveNotesStore); ok {
 			// Best effort: when the announcement fails, the notes wait for the next claim.
@@ -731,11 +737,15 @@ func (h *Handler) remoteLiveNotes(w http.ResponseWriter, r *http.Request, store 
 	}
 	switch action {
 	case "take", "close":
-		var request remoteAttemptRequest
+		var request struct {
+			remoteAttemptRequest
+			// Final is set when the agent's turn has ended, so waiting notes are taken without the settle time.
+			Final bool `json:"final,omitempty"`
+		}
 		if !decodeRemoteWorkerJSON(w, r, &request, maxRemoteWorkerRequestBytes) {
 			return
 		}
-		attempt, ok := remoteAttemptHandle(jobID, request)
+		attempt, ok := remoteAttemptHandle(jobID, request.remoteAttemptRequest)
 		if !ok {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
@@ -748,7 +758,7 @@ func (h *Handler) remoteLiveNotes(w http.ResponseWriter, r *http.Request, store 
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		batch, err := live.TakeLiveNotes(attempt)
+		batch, err := live.TakeLiveNotes(attempt, request.Final)
 		if err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return
