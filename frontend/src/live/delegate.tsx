@@ -236,11 +236,13 @@ function useKeyboardInset(enabled: boolean) {
 // make room for it, and it lines up with where the selection starts. It stays quiet until it is used: Enter sends, and
 // Escape dismisses it and leaves the selection as it was. A phone docks it at the bottom of the screen, above the
 // keyboard.
-export function InstructField({ session, file, agents, at, text, onText, onDismiss, onSent, container, onNotReady }: {
+export function InstructField({ session, file, agents, at, agent = null, text, onText, onDismiss, onSent, container, onNotReady }: {
   session: LiveSession;
   file: string;
   agents: AgentChoice[];
   at: string;
+  // agent is who the instruction goes to from the start, when the page named one.
+  agent?: Agent | null;
   text: string;
   onText: (text: string) => void;
   onDismiss: () => void;
@@ -298,7 +300,7 @@ export function InstructField({ session, file, agents, at, text, onText, onDismi
   return (
     <div ref={ref} className={`live-instruct${docked ? ' is-dock' : ''}`} role="group" aria-label="Instruction for an agent" style={style}>
       <InstructInput id="live-instruct" label="Tell an agent what to do with the selected text" placeholder="Tell an agent what to do…" agents={agents}
-        text={text} onText={onText} send={send} closeList={closeList} />
+        initialAgent={agent} text={text} onText={onText} send={send} closeList={closeList} />
     </div>
   );
 }

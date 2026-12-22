@@ -141,6 +141,21 @@ test('an old version opens read-only, labelled as an old version', async ({ page
   await checkScreen(page, 'old-version');
 });
 
+test('a page link in an old version opens the page, and one to a missing page says so', async ({ page }) => {
+  const mock = freshMock();
+  mock.history[0].content = '# Renovation plan\n\nSee [the plan](plan.md) and [the garden](garden.md).';
+  await open(page, mock);
+  await openHistory(page);
+  await openVersion(page, 'You edited Renovation plan');
+  const text = page.getByRole('article', { name: 'Old version text' });
+  const missing = text.getByRole('link', { name: 'the garden (missing page)', exact: true });
+  await expect(missing).toHaveAttribute('title', 'Missing page');
+  await expect(missing).toHaveCSS('text-decoration-style', 'dashed');
+  await text.getByRole('link', { name: 'the plan', exact: true }).click();
+  await expect(page).toHaveURL(/#notebook\/house-plan\/plan\.md$/);
+  await expectPageValue(page.getByLabel('Page text'), 'The kitchen needs new **cabinets**.');
+});
+
 test('Restore asks first, and Cancel writes nothing', async ({ page }) => {
   const mock = freshMock();
   await open(page, mock);
