@@ -72,7 +72,7 @@ func TestInvitesSurviveReloadAndExpireOnTheirDay(t *testing.T) {
 	if got := reopened.PendingInvites(); len(got) != 0 {
 		t.Fatalf("expired invite still pending: %+v", got)
 	}
-	if _, err := reopened.AcceptInvite(token, "dana", inviteePassword); accountCode(err) != "invite_invalid" {
+	if _, err := reopened.AcceptInvite(token, nil, "dana", inviteePassword); accountCode(err) != "invite_invalid" {
 		t.Fatalf("expired invite accepted: %v", err)
 	}
 }
@@ -99,7 +99,7 @@ func TestInviteExpiryAndNameAreChecked(t *testing.T) {
 func TestAcceptingAnInviteCreatesASignedInTeammateOnce(t *testing.T) {
 	store, path := newAccountStore(t, nil)
 	_, token := createInvite(t, store, "Dana Lee", 7)
-	account, err := store.AcceptInvite(token, "dana", inviteePassword)
+	account, err := store.AcceptInvite(token, nil, "dana", inviteePassword)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,11 +119,11 @@ func TestAcceptingAnInviteCreatesASignedInTeammateOnce(t *testing.T) {
 	if got := store.PendingInvites(); len(got) != 0 {
 		t.Fatalf("used invite still pending: %+v", got)
 	}
-	if _, err := store.AcceptInvite(token, "dana2", inviteePassword); accountCode(err) != "invite_invalid" {
+	if _, err := store.AcceptInvite(token, nil, "dana2", inviteePassword); accountCode(err) != "invite_invalid" {
 		t.Fatalf("second accept: %v", err)
 	}
 	reopened := OpenAccountStore(path, "admin", nil)
-	if _, err := reopened.AcceptInvite(token, "dana3", inviteePassword); accountCode(err) != "invite_invalid" {
+	if _, err := reopened.AcceptInvite(token, nil, "dana3", inviteePassword); accountCode(err) != "invite_invalid" {
 		t.Fatalf("accept after reload: %v", err)
 	}
 	if _, ok := reopened.Authenticate("dana", inviteePassword); !ok {
@@ -134,11 +134,76 @@ func TestAcceptingAnInviteCreatesASignedInTeammateOnce(t *testing.T) {
 func TestInviteWithoutNameUsesTheUsername(t *testing.T) {
 	store, _ := newAccountStore(t, nil)
 	_, token := createInvite(t, store, "", 7)
-	if _, err := store.AcceptInvite(token, "riley", inviteePassword); err != nil {
+	if _, err := store.AcceptInvite(token, nil, "riley", inviteePassword); err != nil {
 		t.Fatal(err)
 	}
 	if got := store.Teammates(); len(got) != 1 || got[0].Name != "riley" {
 		t.Fatalf("teammates = %+v", got)
+	}
+}
+
+// inviteJoins are the two ways to join: with a password, or through a sign-in provider.
+var inviteJoins = map[string]func(store *AccountStore, token string, name *string) error{
+	"password": func(store *AccountStore, token string, name *string) error {
+		_, err := store.AcceptInvite(token, name, "dana", inviteePassword)
+		return err
+	},
+	"provider": func(store *AccountStore, token string, name *string) error {
+		_, err := store.AcceptInviteWithIdentity(token, name, "dana", danaGoogle)
+		return err
+	},
+}
+
+func TestTheInvitedPersonChoosesTheirName(t *testing.T) {
+	chosen, longest := "  Dana Q. Lee ", strings.Repeat("é", 80)
+	cases := map[string]struct {
+		invite string
+		name   *string
+		want   string
+	}{
+		"chosen over the invite's name": {"Dana Lee", &chosen, "Dana Q. Lee"},
+		"chosen without an invite name": {"", &chosen, "Dana Q. Lee"},
+		"80 characters":                 {"", &longest, longest},
+		"missing with an invite name":   {"Dana Lee", nil, "Dana Lee"},
+		"missing without one":           {"", nil, "dana"},
+	}
+	for route, join := range inviteJoins {
+		for name, c := range cases {
+			t.Run(route+" "+name, func(t *testing.T) {
+				store, path := newAccountStore(t, nil)
+				_, token := createInvite(t, store, c.invite, 7)
+				if err := join(store, token, c.name); err != nil {
+					t.Fatal(err)
+				}
+				// A fresh read of the file shows the name was saved with the account.
+				if got := OpenAccountStore(path, "admin", nil).Teammates(); len(got) != 1 || got[0].Name != c.want {
+					t.Fatalf("teammates = %+v, want the name %q", got, c.want)
+				}
+			})
+		}
+	}
+}
+
+func TestAnInvalidChosenNameKeepsTheInvite(t *testing.T) {
+	for route, join := range inviteJoins {
+		t.Run(route, func(t *testing.T) {
+			store, _ := newAccountStore(t, nil)
+			_, token := createInvite(t, store, "Dana Lee", 7)
+			for _, name := range []string{"", "   ", strings.Repeat("n", 81), "bad\nname"} {
+				if err := join(store, token, &name); accountCode(err) != "invalid_name" {
+					t.Fatalf("name %q: %v", name, err)
+				}
+				if err := store.CheckInviteChoices(token, &name, "dana"); accountCode(err) != "invalid_name" {
+					t.Fatalf("check of name %q: %v", name, err)
+				}
+			}
+			if len(store.PendingInvites()) != 1 || len(store.Teammates()) != 0 {
+				t.Fatal("a refused name changed the accounts")
+			}
+			if err := join(store, token, nil); err != nil {
+				t.Fatalf("join after refusals: %v", err)
+			}
+		})
 	}
 }
 
@@ -148,7 +213,7 @@ func TestUnusableInvitesAllGetTheSameRefusal(t *testing.T) {
 	store.clock = func() time.Time { return now }
 	_, expired := createInvite(t, store, "", 1)
 	_, used := createInvite(t, store, "", 7)
-	if _, err := store.AcceptInvite(used, "first", inviteePassword); err != nil {
+	if _, err := store.AcceptInvite(used, nil, "first", inviteePassword); err != nil {
 		t.Fatal(err)
 	}
 	revokedInvite, revoked := createInvite(t, store, "", 7)
@@ -159,7 +224,7 @@ func TestUnusableInvitesAllGetTheSameRefusal(t *testing.T) {
 	unknown := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
 	var messages []string
 	for name, token := range map[string]string{"expired": expired, "used": used, "revoked": revoked, "unknown": unknown, "empty": "", "oversized": strings.Repeat("a", 5000)} {
-		_, err := store.AcceptInvite(token, "second", inviteePassword)
+		_, err := store.AcceptInvite(token, nil, "second", inviteePassword)
 		if accountCode(err) != "invite_invalid" {
 			t.Fatalf("%s invite: %v", name, err)
 		}
@@ -193,14 +258,14 @@ func TestRefusedChoicesKeepTheInvite(t *testing.T) {
 		{"taken", inviteePassword, "username_taken"},
 	}
 	for _, c := range cases {
-		if _, err := store.AcceptInvite(token, c.username, c.password); accountCode(err) != c.code {
+		if _, err := store.AcceptInvite(token, nil, c.username, c.password); accountCode(err) != c.code {
 			t.Fatalf("accept %q: %v, want %s", c.username, err, c.code)
 		}
 	}
 	if got := store.PendingInvites(); len(got) != 1 {
 		t.Fatalf("refused choices used the invite: %+v", got)
 	}
-	if _, err := store.AcceptInvite(token, "dana", strings.Repeat("p", 1024)); err != nil {
+	if _, err := store.AcceptInvite(token, nil, "dana", strings.Repeat("p", 1024)); err != nil {
 		t.Fatalf("accept after refusals: %v", err)
 	}
 }
@@ -208,7 +273,7 @@ func TestRefusedChoicesKeepTheInvite(t *testing.T) {
 func TestConfiguredPrincipalUsernameIsTaken(t *testing.T) {
 	store, _ := newAccountStore(t, []PrincipalConfig{{ID: "tm-ci", Role: "submitter", Enabled: true}})
 	_, token := createInvite(t, store, "", 7)
-	if _, err := store.AcceptInvite(token, "ci", inviteePassword); accountCode(err) != "username_taken" {
+	if _, err := store.AcceptInvite(token, nil, "ci", inviteePassword); accountCode(err) != "username_taken" {
 		t.Fatalf("configured principal reused: %v", err)
 	}
 }
@@ -223,7 +288,7 @@ func TestConcurrentAcceptsCreateOneAccount(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := store.AcceptInvite(token, fmt.Sprintf("person%d", i), inviteePassword)
+			_, err := store.AcceptInvite(token, nil, fmt.Sprintf("person%d", i), inviteePassword)
 			results <- err
 		}()
 	}
@@ -303,7 +368,7 @@ func TestFinishedInvitesAreDroppedAfterTheirExpiry(t *testing.T) {
 	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 	store.clock = func() time.Time { return now }
 	_, used := createInvite(t, store, "", 1)
-	if _, err := store.AcceptInvite(used, "dana", inviteePassword); err != nil {
+	if _, err := store.AcceptInvite(used, nil, "dana", inviteePassword); err != nil {
 		t.Fatal(err)
 	}
 	store.clock = func() time.Time { return now.Add(48 * time.Hour) }

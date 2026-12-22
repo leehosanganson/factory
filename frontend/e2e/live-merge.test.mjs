@@ -171,7 +171,7 @@ async function run(LiveSession, seed) {
   const tail = `\n\n${suggested}`;
   const server = new Server(title + start + tail, clock, chance);
   Stream.server = server;
-  globalThis.window = { setTimeout: clock.set, clearTimeout: clock.clear };
+  globalThis.window = { setTimeout: clock.set, clearTimeout: clock.clear, addEventListener() {}, removeEventListener() {} };
   globalThis.EventSource = Stream;
   globalThis.fetch = (path, options) => new Promise((done) => {
     clock.set(() => {
@@ -209,7 +209,7 @@ async function remade(LiveSession) {
   const clock = new Clock();
   const server = new Server(title + 'Buy tiles today', clock, () => 0);
   Stream.server = server;
-  globalThis.window = { setTimeout: clock.set, clearTimeout: clock.clear };
+  globalThis.window = { setTimeout: clock.set, clearTimeout: clock.clear, addEventListener() {}, removeEventListener() {} };
   globalThis.EventSource = Stream;
   globalThis.fetch = () => new Promise(() => {});
   const session = new LiveSession('/v1/folder/notebooks/n/pages/p.md/live', () => 'csrf', server.snapshot('c-0'));

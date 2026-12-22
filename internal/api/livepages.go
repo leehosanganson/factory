@@ -36,6 +36,9 @@ const (
 	// liveLeaveAfter is how long a client may go without a stream before it leaves the page, so a
 	// stream that ends at its lifetime can reconnect.
 	liveLeaveAfter = livepage.StreamOpenTimeout
+	// liveSaveAfterLast is how long after the last stream ends the page is saved, so its file and This
+	// week have the text soon after everyone left. A stream that only reconnects is back by then.
+	liveSaveAfterLast = time.Second
 	// liveDropAfter is how long a session with no participants and nothing unsaved is kept.
 	liveDropAfter = 30 * time.Second
 
@@ -706,14 +709,44 @@ func (h *Handler) saveLivePage(w http.ResponseWriter, r *http.Request, live *liv
 	}
 	data, err := h.pages.Save(r.Context(), live.notebook, live.page, content, baseHash, h.pageCredits(principal, ""))
 	if err == nil {
-		if _, _, importErr := live.session.ImportDisk(content); importErr == nil {
-			live.diskHash = textHash(content)
-			if state := live.session.State(); state.Hash == live.diskHash {
-				_, _ = live.session.MarkSaved(state.Rev, state.Text, false, "")
-			}
+		live.importSaved(content)
+	}
+	writePageAnswer(w, data, err)
+}
+
+// restoreLivePage restores an old version of a page that has a live session, and brings the old text
+// into the session, so everyone on the page sees it at once. Steps not yet saved are saved first:
+// they are then in the page's History, and the restore is refused because the page changed.
+func (h *Handler) restoreLivePage(w http.ResponseWriter, r *http.Request, live *liveSession, version, baseHash, principal string) {
+	if _, err := h.checkpointLive(r.Context(), live, false); err != nil {
+		writePageAnswer(w, nil, err)
+		return
+	}
+	live.saveMu.Lock()
+	defer live.saveMu.Unlock()
+	if state := live.session.State(); state.Rev != state.SavedRev {
+		writePageAnswer(w, nil, projectsfolder.ErrPageChanged)
+		return
+	}
+	data, err := h.pages.Restore(r.Context(), live.notebook, live.page, version, baseHash, h.pageCredits(principal, ""))
+	if err == nil {
+		// Best effort: text that cannot be brought in now is brought in at the next save.
+		if text, _, readErr := readLivePage(r.Context(), h.pages, live.notebook, live.page); readErr == nil {
+			live.importSaved(text)
 		}
 	}
 	writePageAnswer(w, data, err)
+}
+
+// importSaved brings text just saved to the page's file into the session. The caller holds saveMu.
+func (live *liveSession) importSaved(text string) {
+	if _, _, err := live.session.ImportDisk(text); err != nil {
+		return
+	}
+	live.diskHash = textHash(text)
+	if state := live.session.State(); state.Hash == live.diskHash {
+		_, _ = live.session.MarkSaved(state.Rev, state.Text, false, "")
+	}
 }
 
 // streamLivePage sends the page's events as Server-Sent Events: the durable events after the resume
@@ -840,13 +873,22 @@ func (h *Handler) liveStreamStarted(live *liveSession, clientID string) {
 }
 
 // liveStreamEnded lets the client leave the page when it does not reconnect within liveLeaveAfter.
-// When the last participant leaves, the page is saved and later dropped.
+// The page is saved soon after its last stream ends, and dropped some time after the last participant
+// left.
 func (h *Handler) liveStreamEnded(live *liveSession, clientID string) {
 	live.mu.Lock()
 	if live.streams[clientID]--; live.streams[clientID] <= 0 {
 		delete(live.streams, clientID)
 	}
 	live.mu.Unlock()
+	h.live.clock.AfterFunc(liveSaveAfterLast, func() {
+		live.mu.Lock()
+		empty := len(live.streams) == 0
+		live.mu.Unlock()
+		if empty {
+			_, _ = h.checkpointLive(context.Background(), live, false)
+		}
+	})
 	h.live.clock.AfterFunc(liveLeaveAfter, func() {
 		live.mu.Lock()
 		streaming := live.streams[clientID] > 0

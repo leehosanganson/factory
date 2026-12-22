@@ -65,6 +65,8 @@ export class LiveMock {
   presence = 0;
   // presenceFrom lists the client of each presence POST the mock accepted, in order.
   readonly presenceFrom: string[] = [];
+  // cursorSent is the cursor in the last accepted presence POST, null when it took the cursor off the page.
+  cursorSent: unknown;
   // canEdit is what each new client may do; false opens the page read-only, and decisions are refused with read_only.
   canEdit = true;
   // failDecisions makes the next N keep and drop POSTs fail as a lost network would, after they are recorded.
@@ -101,9 +103,10 @@ export class LiveMock {
     await page.route((url) => url.pathname === delegations || url.pathname.startsWith(delegations + '/'), (route) => this.delegation(route, delegations, notebook, user));
     await page.route(at('/presence'), (route) => {
       if (this.offline) return route.abort('internetdisconnected');
-      const client = (route.request().postDataJSON() as { client_id: string }).client_id;
+      const { client_id: client, cursor } = route.request().postDataJSON() as { client_id: string; cursor: unknown };
       if (!this.known.has(client)) return this.error(route, 404, 'not_found');
       this.presence++;
+      this.cursorSent = cursor;
       this.presenceFrom.push(client);
       return route.fulfill({ status: 204 });
     });

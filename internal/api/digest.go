@@ -83,7 +83,7 @@ type digestResponse struct {
 	NeedsAttention []digestItem `json:"needs_attention"`
 	InProgress     []digestItem `json:"in_progress"`
 	Waiting        []digestItem `json:"waiting"`
-	// Reminders are the operator's dated notebook lines for the viewed week, and overdue ones on the current week. Operator-only.
+	// Reminders are the dated notebook lines for the viewed week, and overdue ones on the current week. Everyone who can open notebooks sees them.
 	Reminders          []digestReminder `json:"reminders,omitempty"`
 	RemindersTruncated bool             `json:"reminders_truncated,omitempty"`
 }
@@ -101,7 +101,7 @@ const digestMaxReminders = 50
 var digestRemindersBudget = 3 * time.Second
 
 // digestReminder is a dated line of a notebook page that falls in the viewed week, or that is overdue on the
-// current week. Operator-only.
+// current week.
 type digestReminder struct {
 	Notebook      string `json:"notebook"`
 	NotebookTitle string `json:"notebook_title"`
@@ -433,7 +433,8 @@ func (h *Handler) getDigest(w http.ResponseWriter, r *http.Request, caller rests
 	}
 	digest.Truncated = truncated
 	digest.CurrentWeek = startOfDigestWeek(now, window.location).Format(digestDateLayout)
-	if caller.Role == "operator" {
+	// A submitter with an API token cannot read notebooks, so only a signed-in one gets their dated lines.
+	if caller.Role == "operator" || isDashboardSubmitter(r) {
 		digest.Reminders, digest.RemindersTruncated = h.digestRemindersFor(r, window, startOfDigestWeek(now, window.location))
 	}
 	writeJSON(w, http.StatusOK, digest)

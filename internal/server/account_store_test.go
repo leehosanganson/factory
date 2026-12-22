@@ -225,6 +225,30 @@ func TestResetIssuesNewStartingPasswordAndRequiresChange(t *testing.T) {
 	}
 }
 
+func TestSetTeammateNameChangesOnlyAnEnabledTeammate(t *testing.T) {
+	store, path := newAccountStore(t, nil)
+	if _, _, err := store.AddTeammate("Dana", "dana"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetTeammateName("dana", "Dana Diaz"); err != nil {
+		t.Fatal(err)
+	}
+	for username, code := range map[string]string{"owner": "not_teammate", "nobody": "not_found"} {
+		if err := store.SetTeammateName(username, "Eve"); accountCode(err) != code {
+			t.Fatalf("%s: %v", username, err)
+		}
+	}
+	if _, err := store.RemoveTeammate("dana"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetTeammateName("dana", "Eve"); accountCode(err) != "removed" {
+		t.Fatalf("removed teammate: %v", err)
+	}
+	if got := OpenAccountStore(path, "admin", nil).Teammates(); len(got) != 1 || got[0].Name != "Dana Diaz" {
+		t.Fatalf("saved teammates: %+v", got)
+	}
+}
+
 func TestDuplicateAndReservedUsernamesRefused(t *testing.T) {
 	store, _ := newAccountStore(t, []PrincipalConfig{{ID: "tm-ops", Role: "submitter", Enabled: true}})
 	if code := accountCode(func() error { _, _, err := store.AddTeammate("Owner", "owner"); return err }()); code != "username_taken" {
@@ -422,6 +446,9 @@ func TestFailedWriteChangesNothing(t *testing.T) {
 	}
 	if _, _, err := store.ResetTeammate("dana"); accountCode(err) != "unavailable" {
 		t.Fatalf("reset in read-only directory: %v", err)
+	}
+	if err := store.SetTeammateName("dana", "Dana Diaz"); accountCode(err) != "unavailable" {
+		t.Fatalf("name change in read-only directory: %v", err)
 	}
 	if _, err := store.RemoveTeammate("dana"); accountCode(err) != "unavailable" {
 		t.Fatalf("remove in read-only directory: %v", err)
