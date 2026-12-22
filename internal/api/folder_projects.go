@@ -336,7 +336,7 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 						action.Status = "done"
 						if err != nil {
 							action.Status = "failed"
-							action.Message = "The change was applied, but the request could not close. Ask an operator to check the latest run."
+							action.Message = "The change was applied, but the request could not close. Ask an admin to check the latest run."
 						}
 					} else {
 						if action.Message == "" {

@@ -74,12 +74,12 @@ func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjo
 	}
 	view := h.folderStatus()
 	if !view.Available {
-		writeError(w, 503, "folder_unavailable", "The projects folder is unavailable. Ask an operator to check the Worker.")
+		writeError(w, 503, "folder_unavailable", "The projects folder is unavailable. Ask an admin to check the Worker.")
 		return
 	}
 	i := slices.IndexFunc(view.Projects, func(p folderProjectView) bool { return p.Name == name })
 	if i < 0 {
-		writeError(w, 503, "folder_unavailable", "The project is missing. Ask an operator to check the projects folder.")
+		writeError(w, 503, "folder_unavailable", "The project is missing. Ask an admin to check the projects folder.")
 		return
 	}
 	project := view.Projects[i]
@@ -88,7 +88,7 @@ func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjo
 		return
 	}
 	if project.State != string(projectsfolder.StateReady) {
-		writeError(w, 409, "folder_state", "The project is not ready. "+project.Reason+" Ask an operator to check the folder.")
+		writeError(w, 409, "folder_state", "The project is not ready. "+project.Reason+" Ask an admin to check the folder.")
 		return
 	}
 	a := &folderApproval{store: store, threadID: s.Thread.ID, jobID: job.ID, caller: caller}

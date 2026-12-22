@@ -155,7 +155,7 @@ func (h *setupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	complete := err == nil
 	if complete {
 		if err := restserver.OpenAccountStore(accountPath, h.principal, nil).Check(); err != nil {
-			http.Error(w, "existing account configuration is invalid; operator recovery is required", http.StatusServiceUnavailable)
+			http.Error(w, "existing account configuration is invalid; an admin must repair it", http.StatusServiceUnavailable)
 			return
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {

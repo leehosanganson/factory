@@ -1,13 +1,15 @@
 import { useEffect, useId, useSyncExternalStore } from 'react';
 import { announce } from './announcer';
 import { useShortcut } from './layer';
+import { pageOf } from './route';
 import { Kbd } from './shortcuts';
 
 // Every change a person makes goes through runAction, so each one leaves exactly one message: a toast in the
 // current page's message slot with the result in a few words and, for a change that can be taken back, Undo.
 // The toast stays 10 seconds (paused while it is hovered or the person has moved focus to its Undo). After it
 // ends, the card or line the change was made on shows a small Undo chip until the next action on it, a reload,
-// or 10 minutes. A take-back with its own name, such as Stop for work an assignment started, is never in the toast:
+// or 10 minutes. Going to another page ends a toast that has nothing left to do; a failure, or an Undo still
+// possible, stays its full time (leavePage). A take-back with its own name, such as Stop for work an assignment started, is never in the toast:
 // it shows on the card at once, so it has one place and stays beside the work it stops. Z undoes the latest change that can still be undone. Toasts sit in the page flow, never over cards or controls.
 export const toastTime = 10_000;
 export const chipTime = 10 * 60_000;
@@ -16,8 +18,9 @@ export const chipTime = 10 * 60_000;
 // take-back lives on its card only (onCard).
 type UndoButton = { text: string };
 type UndoRecord = { label: string; undo: () => Promise<unknown>; button?: UndoButton; target?: string; scope?: string; at: number; done: boolean };
-// fleeting marks a toast about one request that ends when the person opens another request or the composer.
-type Toast = { id: number; text: string; tone: 'note' | 'error'; record?: UndoRecord; scope?: string; fleeting?: boolean };
+// fleeting marks a toast about one request that ends when the person opens another request or the composer. page is the
+// page it belongs to (pageOf).
+type Toast = { id: number; text: string; tone: 'note' | 'error'; page: string; record?: UndoRecord; scope?: string; fleeting?: boolean };
 
 let toast: Toast | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -48,6 +51,8 @@ function subscribe(listener: () => void) {
 const useVersion = () => useSyncExternalStore(subscribe, () => version);
 
 const onCard = (record: UndoRecord) => !!record.button && !!record.target;
+// undoOf is the change a toast still offers to undo.
+const undoOf = ({ record }: Toast) => record && !record.done && !onCard(record) ? record : undefined;
 
 function sentence(text: string) {
   return /[.!?]$/.test(text) ? text : `${text}.`;
@@ -84,9 +89,9 @@ function startTimer() {
   toastTimer = setTimeout(endToast, toastLeft);
 }
 
-function showToast(text: string, tone: Toast['tone'], record?: UndoRecord, scope?: string, fleeting = false) {
+function showToast(text: string, tone: Toast['tone'], record?: UndoRecord, scope?: string, fleeting = false, page = pageOf(window.location.hash)) {
   if (toast?.record && toast.record !== record) placeChip(toast.record);
-  toast = { id: nextID++, text, tone, record, scope, fleeting };
+  toast = { id: nextID++, text, tone, page, record, scope, fleeting };
   toastLeft = toastTime;
   toastPaused = false;
   startTimer();
@@ -125,6 +130,14 @@ function pauseToast(paused: boolean) {
 // target. Its Undo (or Stop) stays on its card as the chip.
 export function leaveToast(target?: string) {
   if (toast?.fleeting && (!target || toast.record?.target !== target)) endToast();
+}
+
+// leavePage ends a finished action's toast once the person is on another page. One that stays may have been held open by
+// the pointer or focus on the page it left, which will not say it let go, so its time runs again.
+export function leavePage(page: string) {
+  if (!toast || toast.page === page) return;
+  if (toast.tone === 'error' || undoOf(toast)) pauseToast(false);
+  else endToast();
 }
 
 // PartlySaved is a failure after some of a change was saved and could not be taken back; its message says what was
@@ -183,9 +196,10 @@ export async function runAction<T>({ label, run, undo, undoButton, target, scope
 }
 
 // notify shows the result of a change that is reported without running it here, such as a schedule paused on
-// its own card. It follows the same rules as runAction's toast.
-export function notify(text: string, tone: Toast['tone'] = 'note') {
-  showToast(text, tone);
+// its own card. It follows the same rules as runAction's toast. page is where the toast belongs, for an action that
+// goes on to open another page itself.
+export function notify(text: string, tone: Toast['tone'] = 'note', page?: string) {
+  showToast(text, tone, undefined, undefined, false, page);
   announce(text, tone === 'error' ? 'assertive' : 'polite');
 }
 
@@ -254,7 +268,7 @@ export function ToastSlot({ rank, scope }: { rank: number; scope?: string }) {
   }, [key, rank, scope]);
   if (!toast || activeSlot(toast.scope)?.key !== key) return null;
   const shown = toast;
-  const record = shown.record && !shown.record.done && !onCard(shown.record) ? shown.record : undefined;
+  const record = undoOf(shown);
   return (
     <div className="action-toast" data-toast={shown.tone} key={shown.id} ref={(element) => reveal(element, shown.id, key)}
       onMouseEnter={() => pauseToast(true)}

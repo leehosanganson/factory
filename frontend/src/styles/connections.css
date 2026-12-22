@@ -28,7 +28,9 @@
 .thread-job > .check-next { grid-column: 1 / -1; margin: 8px 0 0; }
 .thread-job > .interrupted-note { grid-column: 1 / -1; margin: 8px 0 0; }
 .start-again { grid-column: 1 / -1; margin: 8px 0 0; }
-.start-again button { min-height: 44px; }
+@media (pointer: coarse) {
+  .start-again button { min-height: 44px; }
+}
 .start-again .error { margin: 8px 0 0; }
 /* Approve is the request's primary action: the shared indigo button, with the refusal in plain words below the row. */
 .decision-actions .approve-button { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }

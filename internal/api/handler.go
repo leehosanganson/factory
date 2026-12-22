@@ -2122,7 +2122,7 @@ func validProvenanceShape(raw json.RawMessage) bool {
 func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, restjobs.ErrGoalForbidden):
-		writeError(w, http.StatusForbidden, "goal_forbidden", "Only the person who created this goal, or an operator, can change it.")
+		writeError(w, http.StatusForbidden, "goal_forbidden", "Only the person who created this goal, or an admin, can change it.")
 	case errors.Is(err, restjobs.ErrGoalLimit):
 		writeError(w, http.StatusConflict, "goal_limit", "Factory already holds the most goals or requests it can keep here.")
 	case errors.Is(err, restjobs.ErrGoalClosed):
@@ -2130,7 +2130,7 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 	case errors.Is(err, restjobs.ErrGoalProjectMismatch):
 		writeError(w, http.StatusConflict, "goal_project_mismatch", "A request can only join a goal in its own project.")
 	case errors.Is(err, restjobs.ErrRequestTemplateForbidden):
-		writeError(w, http.StatusForbidden, "forbidden", "Only the person who saved this request, or an operator, can change it.")
+		writeError(w, http.StatusForbidden, "forbidden", "Only the person who saved this request, or an admin, can change it.")
 	case errors.Is(err, restjobs.ErrRequestTemplateLimit):
 		writeError(w, http.StatusConflict, "template_limit", "Factory already holds the most saved requests it can keep. Delete one you no longer need.")
 	case errors.Is(err, restjobs.ErrScheduleTransition):

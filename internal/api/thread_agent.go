@@ -61,7 +61,7 @@ func (h *Handler) ticketFields(w http.ResponseWriter, fields map[string]json.Raw
 			return nil, false
 		}
 		if input.owner != "" && !h.assignableOwner(input.owner) {
-			writeError(w, http.StatusBadRequest, "invalid_owner", "Owner must be an enabled submitter or operator on this server, or empty to clear the owner.")
+			writeError(w, http.StatusBadRequest, "invalid_owner", "Owner must be an enabled teammate or admin on this server, or empty to clear the owner.")
 			return nil, false
 		}
 	}
