@@ -3,7 +3,7 @@
 .ticket-discussion time { color: var(--muted); font-weight: 400; margin-left: auto; white-space: nowrap; }
 .discussion-byline, .ticket-discussion .discussion-event { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .discussion-byline { font-weight: 500; }
-.comment-avatar { display: grid; place-items: center; width: var(--face-size); height: var(--face-size); color: var(--ink-soft); background: var(--hover); border-radius: 50%; }
+.comment-avatar { display: grid; place-items: center; width: var(--face-size); height: var(--face-size); color: var(--ink-soft); background: var(--hover); border-radius: 50%; font-size: .875rem; letter-spacing: -.04em; white-space: nowrap; }
 .comment-avatar.agent { border-radius: var(--radius); color: var(--accent); background: var(--accent-tint); }
 .ticket-discussion .discussion-event { padding: 5px 0; color: var(--muted); text-transform: capitalize; }
 .discussion-event time { text-transform: none; }
@@ -38,8 +38,7 @@
   .comment-composer textarea { font-size: 16px; }
 }
 .comment-composer .steer-option input { width: 18px; height: 18px; margin: 0; }
-.discussion-delivery.steer-state { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--accent-strong); }
-.discussion-delivery.steer-state svg { width: 14px; height: 14px; }
+.discussion-delivery.steer-state { color: var(--accent-strong); }
 /* Approve is the sheet's one primary action while it shows, so Send back drops its tint and reads as secondary. */
 .workbench .thread-result:has(.approve-button) .comment-composer button.secondary:enabled { background: var(--panel); color: var(--ink-soft); border-color: var(--control-line); }
 .workbench .thread-result:has(.approve-button) .comment-composer button.secondary:enabled:hover { background: var(--hover); border-color: var(--control-hover); }

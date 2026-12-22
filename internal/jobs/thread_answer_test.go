@@ -142,3 +142,19 @@ func TestSQLiteAttemptNeedsAnswerNotifiesOnceAndPersistsStatus(t *testing.T) {
 		t.Fatalf("SQLite notification exposed the question: %s", encoded)
 	}
 }
+
+func TestThreadQuestionIsOneBoundedLine(t *testing.T) {
+	for _, tt := range []struct{ name, question, want string }{
+		{"whitespace collapses", "  Which\nbranch,\r\n\tmain or\u2003dev? ", "Which branch, main or dev?"},
+		{"exactly at the cap", strings.Repeat("界", 200), strings.Repeat("界", 200)},
+		{"over the cap", strings.Repeat("界", 201), strings.Repeat("界", 199) + "…"},
+		{"blank", " \n ", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			snapshot := ThreadSnapshot{Thread: Thread{Status: ThreadStatusNeedsAnswer}, Jobs: []Snapshot{askedSnapshot(StatusSucceeded, &AwaitingAnswer{Question: tt.question})}}
+			if got := SummarizeThread(snapshot).Question; got != tt.want {
+				t.Fatalf("Question = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

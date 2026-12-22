@@ -18,7 +18,7 @@ The [live editing and delegation contract](live-editing-contract.md) is the targ
 
 ## Hosting and LLM provider direction
 
-The [hosting and LLM provider model](hosting-and-llm-model.md) is future direction, not shipped behavior. Open-source self-hosting is the primary product. Managed hosting, where people sign up with no setup, comes second. Users either bring their own LLM provider or use a Factory-managed one. The document lists the gaps for managed hosting, the rules that keep current self-hosted work from blocking it, the open decisions, and a phased path.
+The [hosting and LLM provider model](hosting-and-llm-model.md) is future direction, not shipped behavior. Open-source self-hosting is the primary product, and making it robust comes first. Managed hosting, where people sign up with no setup, is not planned for the first release and may never be built unless there is demand. Users either bring their own LLM provider or use a Factory-managed one. The document lists the gaps for managed hosting, the rules that keep current self-hosted work from blocking it, the open decisions, and a phased path.
 
 ## MVP scope
 

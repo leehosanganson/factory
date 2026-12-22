@@ -10,7 +10,7 @@ import { Announcer, useAnnounce, announce } from './announcer';
 import { leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { ListError, LoadingRows, Page, PageNotices } from './page';
-import { threadLabel, type CardAction, type Thread } from './thread-card';
+import { threadLabel, updatedAgo, type CardAction, type Thread } from './thread-card';
 import { jobStatus, requestStatus, StatusChip } from './status';
 import { usePeople } from './thread-owner';
 import type { TicketRequest } from './request-composer';
@@ -1200,13 +1200,13 @@ function App() {
       {!notifications ? (!inboxError && <LoadingRows />) : notifications.length ? (
         notifications.map((item) => {
           const comment = item.status === 'comment';
+          const comments = item.count && item.count > 1 ? `${item.count} new comments` : 'New comment';
           return (
             <article className="thread-row notice-row" key={item.id}>
-              <Icon name={comment ? 'bubble' : 'check'} />
-              <button className="thread-select" type="button" title={item.thread_id} onClick={() => selectThread(item.thread_id)}>
-                {comment ? `${item.count && item.count > 1 ? `${item.count} new comments` : 'New comment'} on ${notificationLabel(item)}` : notificationLabel(item)}
+              <button className="thread-select" type="button" title={item.thread_id} aria-label={comment ? `${comments} on ${notificationLabel(item)}` : undefined} onClick={() => selectThread(item.thread_id)}>
+                {notificationLabel(item)}
               </button>
-              {!comment && <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>}
+              {comment ? <span className="notice-comments" aria-hidden="true">{comments}</span> : <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>}
               <time dateTime={item.created_at} title={(({ comment: 'Commented ', needs_answer: 'Asked ' } as Record<string, string>)[item.status] ?? 'Completed ') + date(item.created_at)}>{shortDate(item.created_at)}</time>
             </article>
           );
@@ -1472,7 +1472,7 @@ function App() {
       {detail && (
         <JobDetail
           key={detail.job.id}
-          job={detail.job}
+          job={{ ...jobs.find((row) => row.id === detail.job.id && row.status === detail.job.status), ...detail.job }}
           history={detail.history}
           csrf={session.csrf || ''}
           onRefresh={() => {
@@ -1855,7 +1855,7 @@ function ScheduleCard({ schedule, repositories, revision, csrf, onInspect, onRef
           />
           <div className="actions">
             <button type="submit" disabled={busy}>
-              <Icon name="save" />Save schedule
+              Save schedule
             </button>
             <button
               className="secondary"
@@ -2035,9 +2035,7 @@ function RecentRequests({ jobs, onOpen, onNewRequest }: { onNewRequest: () => vo
               {jobLabel(job)}
             </a>
             <StatusChip status={jobStatus(job)} className="status"/>
-            <span className="job-meta">
-              {date(job.created_at)} · Updated {date(job.updated_at)}
-            </span>
+            <time className="job-meta" dateTime={job.updated_at} title={`Sent ${date(job.created_at)} · Updated ${date(job.updated_at)}`}>{updatedAgo(new Date(job.updated_at))}</time>
           </article>
         ))
       ) : (

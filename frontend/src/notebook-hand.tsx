@@ -1,4 +1,4 @@
-import { Icon, IconButton } from './icons';
+import { IconButton } from './icons';
 import { useLayer } from './layer';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -525,7 +525,7 @@ export function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSen
         </div>
         <div hidden={!options}>
           <details className="hand-options">
-            <summary><Icon name="plus" />Add sources{sourceSummary && ' (' + sourceSummary + ')'}</summary>
+            <summary>Add sources{sourceSummary && ' (' + sourceSummary + ')'}</summary>
             <SourcePicker web={web} onWeb={setWeb} csrf={csrf} name={name} picked={sources} onPick={setSources} disabled={busy} />
           </details>
           {!highlight && (
@@ -615,7 +615,7 @@ export function HandStatus({ job, setJob, quote, csrf, name, threadID }: { job: 
         {quote !== null && !sentMore && <span className="sr-only">{' “' + quote + '”'}</span>}
       </a>
       {settled && <details>
-        <summary><Icon name="reply" />Send more instructions</summary>
+        <summary>Send more instructions</summary>
         <form className="notebook-form hand-more" onSubmit={sendMore} aria-labelledby="hand-more-title">
           <h3 id="hand-more-title">Send more instructions on this hand-off</h3>
           <p className="muted">Starts a new run with this notebook and the last result.</p>

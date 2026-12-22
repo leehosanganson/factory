@@ -1,7 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useAnnounce } from './announcer';
 import { leaveToast } from './actions';
-import { Icon } from './icons';
 import { Sheet, useShortcut } from './layer';
 import type { AgentChoice } from './agent-field';
 import { AssigneePicker, agentValue, anyAgent, assigneeOptions, parseAssignee } from './assignee-picker';
@@ -132,7 +131,7 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
           saveCompose(currentTarget.value);
           currentTarget.setCustomValidity(currentTarget.value.trim() ? '' : 'Enter a task.');
         }}/>
-        {restored && task.trim() !== '' && <p className="draft-kept" role="note"><Icon name="save" />Draft kept</p>}
+        {restored && task.trim() !== '' && <p className="draft-kept" role="note">Draft kept</p>}
         <p className="muted field-note" id="draft-task-warning">Never paste passwords or API keys.</p>
         <label htmlFor="draft-assignee">Assignee</label>
         <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={setAssignee}/>
@@ -141,9 +140,9 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
         {ticketError && <p className="draft-error" data-message="error">{ticketError}</p>}
         <div className="composer-actions">
           <button type="button" className="secondary" onClick={() => setOpen(false)}>Cancel</button>
-          <button type="submit" className="secondary"><Icon name="save" />Save as draft</button>
+          <button type="submit" className="secondary">Save as draft</button>
           <button type="submit" id="assign-request" aria-describedby={reason ? 'assign-reason' : undefined} disabled={!!reason}>
-            {starting ? <><Icon name="start" />Start</> : <><Icon name="plus" />{adding ? 'Adding…' : 'Add ticket'}</>}
+            {starting ? 'Start' : adding ? 'Adding…' : 'Add ticket'}
           </button>
         </div>
       </form>

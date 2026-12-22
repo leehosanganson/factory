@@ -125,13 +125,16 @@ test('a goal counts its todo tickets apart from the work in progress, and leaves
     requests: [],
     pull_requests: [],
   };
-  await mockGoals(page, [tickets, { ...launch, progress: { ...launch.progress, todo: 0 } }]);
+  const attention = (id: string, name: string, needs_attention: number): Detail => ({ ...tickets, goal: { ...tickets.goal, id, name }, progress: { ...tickets.progress, needs_attention } });
+  await mockGoals(page, [tickets, { ...launch, progress: { ...launch.progress, todo: 0 } }, attention('goal_one', 'Fix the till', 1), attention('goal_two', 'Paint the wall', 2)]);
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, 'submitter');
   await openGoals(page);
   const card = (name: string) => page.locator('.goal-card', { has: page.getByRole('link', { name, exact: true }) });
   await expect(card('Plan the offsite').locator('.goal-progress .muted')).toHaveText('2 to do · 1 in progress');
   await expect(card('Launch the spring menu').locator('.goal-progress .muted')).toHaveText('2 in progress');
+  await expect(card('Fix the till').locator('.goal-progress .muted')).toHaveText('2 to do · 1 in progress · 1 needs attention');
+  await expect(card('Paint the wall').locator('.goal-progress .muted')).toHaveText('2 to do · 1 in progress · 2 need attention');
   await page.getByRole('link', { name: 'Plan the offsite', exact: true }).click();
   await expect(page.getByText('2 to do · 1 in progress', { exact: true })).toBeVisible();
 });

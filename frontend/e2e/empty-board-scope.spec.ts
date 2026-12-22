@@ -47,7 +47,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         // A named region for screen readers, with no visible heading, icon or illustration.
         await expect(page.getByRole('region', { name: 'No requests yet', exact: true })).toBeVisible();
         await expect(empty.getByRole('heading')).toHaveCount(0);
-        await expect(empty.locator('svg')).toHaveCount(1);
+        await expect(empty.locator('svg')).toHaveCount(0);
         await expect(empty.locator(':scope > *')).toHaveCount(3);
         await expect(empty.getByText(promise, { exact: true })).toBeVisible();
         await expect(page.getByText(promise, { exact: true })).toHaveCount(1);
@@ -175,8 +175,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(head(page).locator('.page-actions .board-scope')).toBeVisible();
       await expect(group.getByRole('button', { name: 'Everyone on this project', exact: true })).toHaveText('Everyone on this project');
       const box = (await group.boundingBox())!;
-      // Where it was before this change: first of the tools in the title row, at x 1019, y 39, 269 by 30px.
-      expect(Math.round(box.x)).toBe(1019);
+      // First of the tools in the title row, at x 1069, y 39, 269 by 30px, beside Refresh and the 30px Filter icon.
+      expect(Math.round(box.x)).toBe(1069);
       expect(Math.round(box.y)).toBe(39);
       expect(Math.round(box.width)).toBe(269);
       expect(Math.round(box.height)).toBe(30);
