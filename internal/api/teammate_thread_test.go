@@ -342,6 +342,90 @@ func TestTeammateNeverLearnsOfAnOwnerQuestion(t *testing.T) {
 	}
 }
 
+// The listing's question preview follows the Thread detail: whoever reads the question in the
+// opened Thread gets it on the card, and nobody else does, not even the assigned owner.
+func TestThreadListingQuestionFollowsDetailVisibility(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	aliceThread := finishedTeammateThread(t, manager, "alice", "widget", "alice task", restjobs.StatusSucceeded)
+	adminThread := finishedTeammateThread(t, manager, "admin", "widget", "admin task", restjobs.StatusSucceeded)
+	if _, err := manager.AssignThreadOwnerAs(aliceThread, "alice", false, "carol"); err != nil {
+		t.Fatal(err)
+	}
+	handler := newTestHandler(t, manager, nil)
+	handler.config.DashboardOperatorID = "admin"
+	get := func(who, path string) string {
+		t.Helper()
+		res := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		if who == "admin" {
+			handler.ServeAsDashboardOperator(res, req)
+		} else {
+			handler.ServeAsDashboardSubmitter(res, req, restserver.Principal{ID: who, Role: "submitter"})
+		}
+		if res.Code != http.StatusOK {
+			t.Fatalf("%s %s = %d %s", who, path, res.Code, res.Body.String())
+		}
+		return res.Body.String()
+	}
+	question := func(who, list, id string) (string, bool) {
+		t.Helper()
+		var page struct{ Threads []map[string]any }
+		if err := json.Unmarshal([]byte(get(who, list)), &page); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range page.Threads {
+			if row["id"] == id {
+				value, present := row["question"]
+				text, _ := value.(string)
+				return text, present
+			}
+		}
+		t.Fatalf("%s does not list %s", who, id)
+		return "", false
+	}
+	for _, tc := range []struct {
+		name, who, list, thread string
+		reads                   bool
+	}{
+		{"submitter's own list", "alice", "/v1/threads", aliceThread, true},
+		{"submitter's project list", "alice", "/v1/threads?scope=project", aliceThread, true},
+		{"another submitter", "bob", "/v1/threads?scope=project", aliceThread, false},
+		{"assigned owner who did not submit", "carol", "/v1/threads?scope=project", aliceThread, false},
+		{"submitter on an operator's request", "alice", "/v1/threads?scope=project", adminThread, false},
+		{"operator on a submitter's request", "admin", "/v1/threads", aliceThread, false},
+		{"operator on their own request", "admin", "/v1/threads", adminThread, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			detail := get(tc.who, "/v1/threads/"+tc.thread)
+			if shown := strings.Contains(detail, `"awaiting_answer":{"question":"private question"}`); shown != tc.reads {
+				t.Fatalf("detail shows the question = %v, want %v", shown, tc.reads)
+			}
+			// The opened Thread repeats the card's preview, so opening a request never changes its card.
+			var opened struct{ Thread map[string]any }
+			if err := json.Unmarshal([]byte(detail), &opened); err != nil {
+				t.Fatal(err)
+			}
+			if preview := opened.Thread["question"] == "private question"; preview != tc.reads || !tc.reads && strings.Contains(detail, "private question") {
+				t.Fatalf("detail preview = %v, want %v: %s", preview, tc.reads, detail)
+			}
+			got, present := question(tc.who, tc.list, tc.thread)
+			if present != tc.reads || tc.reads && got != "private question" {
+				t.Fatalf("listing question = %q (present %v), want present %v", got, present, tc.reads)
+			}
+		})
+	}
+	if _, _, _, err := manager.AdmitThreadJobAs(aliceThread, "question-answered", "alice", restjobs.Request{Repository: "widget", Task: "use the new grammar"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, present := question("alice", "/v1/threads", aliceThread); present {
+		t.Fatalf("answered Thread still lists question %q", got)
+	}
+	// The shared API key's plain listing is the raw page; it never carried owner text.
+	if res := request(handler, http.MethodGet, "/v1/threads", "", true); strings.Contains(res.Body.String(), "private question") {
+		t.Fatalf("API key listing exposes the question: %s", res.Body.String())
+	}
+}
+
 // Routes that exist only for the owner, and job listings, answer 404 to a teammate
 // on the dashboard bridge and on the plain submitter API.
 func TestTeammateCannotReachOwnerOnlyRoutes(t *testing.T) {

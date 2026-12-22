@@ -502,6 +502,71 @@ func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 		}
 	})
 
+	t.Run("Thread listing carries a one-line question only while the Thread waits for the answer", func(t *testing.T) {
+		store := newStore(t)
+		threads := store.(ThreadStore)
+		ctx := context.Background()
+		listed := func(id string) ThreadSummary {
+			t.Helper()
+			page, err := threads.ListThreadsForPrincipal(ctx, "alice", 0, 0, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if encoded, err := json.Marshal(page); err != nil || strings.Contains(string(encoded), "Keep the") {
+				t.Fatalf("Thread summary serialized its question: %s %v", encoded, err)
+			}
+			for _, summary := range page.Threads {
+				if summary.ID == id {
+					return summary
+				}
+			}
+			t.Fatalf("Thread %s is not listed", id)
+			return ThreadSummary{}
+		}
+		finish := func(question *AwaitingAnswer) {
+			t.Helper()
+			claim, err := store.ClaimNextAttempt()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.RecordVerificationEvidenceForAttempt(claim.Attempt, VerificationEvidence{Limitations: []string{LimitationAgentNotVerdict}, AwaitingAnswer: question}); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.FinishAttempt(claim.Attempt, StatusSucceeded); err != nil {
+				t.Fatal(err)
+			}
+		}
+		request := Request{Repository: "widget", Task: "parser task"}
+		thread, _, err := threads.AdmitThreadAs("question-list", "alice", request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := thread.Thread.ID
+		if got := listed(id); got.Question != "" {
+			t.Fatalf("queued question = %q, want none", got.Question)
+		}
+		finish(&AwaitingAnswer{Question: "Keep the   old grammar?"})
+		if got := listed(id); got.Status != ThreadStatusNeedsAnswer || got.Question != "Keep the old grammar?" {
+			t.Fatalf("waiting summary = %s %q", got.Status, got.Question)
+		}
+		if _, _, _, err := threads.AdmitThreadJobAs(id, "question-answer", "alice", request); err != nil {
+			t.Fatal(err)
+		}
+		if got := listed(id); got.Question != "" {
+			t.Fatalf("answered question = %q, want none", got.Question)
+		}
+		finish(&AwaitingAnswer{Question: "Keep the " + strings.Repeat("é", 400)})
+		if got, want := listed(id).Question, "Keep the "+strings.Repeat("é", ThreadQuestionMaxRunes-10)+"…"; got != want {
+			t.Fatalf("replaced question = %q, want %q", got, want)
+		}
+		if _, err := threads.CompleteThreadAs(id, "alice"); err != nil {
+			t.Fatal(err)
+		}
+		if got := listed(id); got.Question != "" {
+			t.Fatalf("closed question = %q, want none", got.Question)
+		}
+	})
+
 	t.Run("Thread project listing and lookup are limited to the given projects", func(t *testing.T) {
 		store := newStore(t)
 		threadStore, ok := store.(ThreadStore)
