@@ -37,7 +37,7 @@ Factory checks the images, waits up to 10 minutes for jobs and pauses the server
 
 Factory checks the new Controller and Worker before opening the server. If a check fails, Factory puts the old version and data back. A stopped server stays stopped. Once the server can accept changes, Factory never goes back automatically. If interrupted, run the recovery command it prints.
 
-Run `factory server rollback` to see the time of the last upgrade. **Going back removes all changes since then from the live server.** Run `factory server rollback --yes` to confirm. Factory sets the newer files and database aside and prints their names. You may need to sign in to coding agents again. Going back cannot undo outside actions such as opening a pull request.
+Run `factory server rollback` to see the time of the last upgrade. **Going back removes all changes since then from the live server.** Run `factory server rollback --yes` to confirm. Factory sets the newer files and database aside and prints their names. Coding agents stay signed in, but people may need to sign in to Factory again. Going back cannot undo outside actions such as opening a pull request.
 
 ## Back up and restore
 
