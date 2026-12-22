@@ -1,0 +1,198 @@
+# Run Factory on Kubernetes
+
+Run Factory on your own Kubernetes cluster, such as k3s on a home server. You copy one folder, fill in a few values and apply it. You get one Controller, one Worker, one UI and one PostgreSQL.
+
+**Agents run inside the Worker's Pod, with no sandbox of their own.** An agent can read everything that Pod can read: every project, the coding agents' logins, the AI key it works with and the secret that connects the Worker to the Controller. Use only trusted teammates and repositories. The Docker sandbox needs the Docker socket, which would give agents the whole node, so it is not used here.
+
+## What you need
+
+- A cluster you control, and `kubectl` 1.27 or later on your computer.
+- An Ingress controller. k3s comes with Traefik.
+- A host name that points at the cluster, and a certificate for it. Factory needs `https`.
+- A default storage class. `kubectl get storageclass` shows it.
+- A network plugin that enforces NetworkPolicy, such as the one in k3s, Calico or Cilium. Without one, the rules that keep agents away from the database and your home network do nothing.
+- About 1 GB of free memory, and up to 4 GB more while an agent works.
+
+**No images have been released yet.** For now, build them from this repository on a computer with Docker, then copy them to every node. For k3s:
+
+```sh
+registry=ghcr.io/leehosanganson
+docker build --target controller -t "$registry/factory-controller:dev" .
+docker build --target agent-worker -t "$registry/factory-worker:dev" .
+docker build --target web -t "$registry/factory-ui:dev" .
+docker save "$registry/factory-controller:dev" "$registry/factory-worker:dev" "$registry/factory-ui:dev" -o factory-images.tar
+sudo k3s ctr images import factory-images.tar
+```
+
+## Install
+
+Copy the example. Git ignores your copy, so updates leave it alone.
+
+```sh
+cd deploy/kubernetes/overlays
+cp -r example my-factory
+cd my-factory
+```
+
+Then edit these files:
+
+| File | What to set |
+| --- | --- |
+| `settings.env` | Your host name, the Factory version, and the addresses your cluster gives to Pods |
+| `ingress.yaml` | Your Ingress class, and your certificate issuer if you use cert-manager |
+| `remote-worker.json` | The coding agent, if not Claude Code. See [Connect an agent](#connect-an-agent) |
+| `kustomization.yaml` | Volume sizes and storage class, if the defaults do not suit you |
+
+Make the secrets, once, in the same folder. This stops if they already exist:
+
+```sh
+(
+  set -eu
+  umask 077
+  mkdir secrets
+  cd secrets
+  random() { openssl rand -hex 32 | tr -d '\n'; }
+  printf admin > admin-username
+  random > admin-password
+  random > api-key
+  random > model-key-secret
+  random > remote-worker-secret
+  random > postgres-password
+  printf 'postgres://factory:%s@postgres:5432/factory?sslmode=disable' "$(cat postgres-password)" > database-url
+  printf '{"version":1,"principals":[{"id":"local-operator","token_sha256":"%s"}]}' "$(random | openssl dgst -sha256 -r | cut -d ' ' -f 1)" > operator-verifier.json
+)
+```
+
+Keep a private copy of this folder. Without `model-key-secret`, saved AI keys cannot be read again.
+
+Without cert-manager, add your own certificate:
+
+```sh
+kubectl create namespace factory
+kubectl -n factory create secret tls factory-tls --cert=fullchain.pem --key=privkey.pem
+```
+
+Start Factory and wait until it is ready. The first start can take a few minutes:
+
+```sh
+kubectl apply -k .
+kubectl -n factory rollout status deploy/controller --timeout=10m
+kubectl -n factory rollout status deploy/worker --timeout=10m
+```
+
+## Sign in
+
+Open `https://` and your host name. Sign in as `admin` with the password in `secrets/admin-password`. Invite people in **Settings > Teammate accounts**.
+
+Factory creates this account before it accepts any connection, so a stranger who finds the address first cannot claim it. Changing the file later does not change the password. Change it in Factory instead.
+
+## Connect an agent
+
+With Claude Code, open **AI model settings** and paste an Anthropic API key. To use your Claude subscription instead, sign in inside the Worker: run the command below, type `/login` and follow the steps. The login stays on the Worker's volume.
+
+```sh
+kubectl -n factory exec -it deploy/worker -- claude
+```
+
+For another agent, change `harness_profiles` in `remote-worker.json` and run `kubectl apply -k .` again. You can list more than one. Keep only the agents you will use:
+
+```json
+"harness_profiles": {
+  "claude": {"adapter": "claude", "executable": "/usr/local/bin/claude", "repositories": ["local"]},
+  "codex": {"adapter": "codex", "executable": "/usr/local/bin/codex", "repositories": ["local"]},
+  "gemini": {"adapter": "gemini", "executable": "/usr/local/bin/gemini", "repositories": ["local"]},
+  "opencode": {"adapter": "opencode", "executable": "/usr/local/bin/opencode", "repositories": ["local"]},
+  "pi": {"adapter": "a2a-pi", "executable": "/usr/local/bin/pi", "repositories": ["local"]}
+}
+```
+
+Then create a ticket for the `local` repository, for example "Add a Hello section to README.md", and assign it to the agent. Each task stops after five minutes. Raise `job_timeout` in the same file to allow more.
+
+## Back up
+
+Do this when no agent is working. Factory is not available until the last command. In your overlay folder:
+
+```sh
+umask 077
+kubectl -n factory scale deploy/controller deploy/worker --replicas=0
+kubectl -n factory wait --for=delete pod -l 'app.kubernetes.io/name in (controller, worker)' --timeout=5m
+kubectl -n factory exec postgres-0 -- pg_dump -U factory -Fc factory > database.dump
+kubectl -n factory apply -f ../../backup-pods.yaml
+kubectl -n factory wait --for=condition=Ready pod/backup-controller pod/backup-worker --timeout=5m
+kubectl -n factory exec backup-controller -- tar -C /data --exclude=./lost+found -cf - . > controller.tar
+kubectl -n factory exec backup-worker -- tar -C /data --exclude=./lost+found -cf - . > worker.tar
+kubectl -n factory delete -f ../../backup-pods.yaml
+kubectl -n factory scale deploy/controller deploy/worker --replicas=1
+```
+
+Check that no command failed, then copy the whole overlay folder somewhere safe. The three files and `secrets/` belong together. They hold passwords, agent logins and everything your team wrote, and they are not encrypted.
+
+## Restore
+
+Restoring replaces everything in Factory. Use the same Factory version as the backup, or a newer one. On a new cluster, put your overlay folder back, with its `secrets/`, and follow [Install](#install) from the certificate on. Then, in that folder:
+
+```sh
+kubectl -n factory scale deploy/controller deploy/worker --replicas=0
+kubectl -n factory wait --for=delete pod -l 'app.kubernetes.io/name in (controller, worker)' --timeout=5m
+kubectl -n factory exec postgres-0 -- dropdb -U factory --force factory
+kubectl -n factory exec postgres-0 -- createdb -U factory factory
+kubectl -n factory exec -i postgres-0 -- pg_restore -U factory -d factory --exit-on-error < database.dump
+kubectl -n factory apply -f ../../backup-pods.yaml
+kubectl -n factory wait --for=condition=Ready pod/backup-controller pod/backup-worker --timeout=5m
+for part in controller worker; do
+  kubectl -n factory exec "backup-$part" -- find /data -mindepth 1 -not -name lost+found -delete
+  kubectl -n factory exec -i "backup-$part" -- tar -C /data --no-overwrite-dir -xpf - < "$part.tar"
+done
+kubectl -n factory delete -f ../../backup-pods.yaml
+kubectl -n factory scale deploy/controller deploy/worker --replicas=1
+```
+
+## Upgrade
+
+1. [Back up](#back-up) first. A newer Factory changes the database, and an older one may not be able to read it.
+2. Get the new version of this repository, and the new images.
+3. Set `FACTORY_VERSION` in `settings.env`, and run `kubectl apply -k .`.
+
+To go back, set the old version, apply, and [restore](#restore) the backup you made with it.
+
+## Remove
+
+This deletes Factory **and all its data**, including the volumes:
+
+```sh
+kubectl delete namespace factory
+```
+
+`kubectl delete -k .` does the same. To stop Factory and keep the data, scale `deploy/controller` and `deploy/worker` to 0 as above.
+
+## Your own PostgreSQL
+
+Remove the `components` lines from `kustomization.yaml`, and write your database URL into `secrets/database-url`, for example `postgres://factory:PASSWORD@db.example.com:5432/factory?sslmode=verify-full`. If the database is not there yet, the Controller stops and Kubernetes starts it again until it is. Back up that database your usual way.
+
+## Something on your home network
+
+The Worker reaches the internet but no private address. To let agents use one, such as a model server, add this under `patches` in `kustomization.yaml`:
+
+```yaml
+  - target: {kind: NetworkPolicy, name: worker}
+    patch: |-
+      - op: add
+        path: /spec/egress/-
+        value: {to: [{ipBlock: {cidr: 192.168.1.20/32}}], ports: [{port: 11434}]}
+```
+
+If your Ingress controller uses the node's own network, the UI may refuse it. Add the nodes' addresses the same way: `name: ui`, `path: /spec/ingress/-` and `from` instead of `to`, with port 8080. Put them in `FACTORY_INGRESS_ADDRESSES` as well, separated by spaces.
+
+## If something is wrong
+
+- `kubectl -n factory get pods` shows what is not running, and `kubectl -n factory logs deploy/controller` says why.
+- **Sign-in never works, or the page says to open Factory at its own address:** the Ingress changed the `Host` header, or `FACTORY_UI_HOSTNAME` is not the address you typed.
+- **One person's wrong passwords lock everyone out:** `FACTORY_INGRESS_ADDRESSES` does not include the Ingress controller, or the cluster hides visitors' addresses before the Ingress sees them. For the second, set `externalTrafficPolicy: Local` on the Ingress controller's Service.
+
+## Limits
+
+- One of each Pod. Do not raise `replicas`. Factory is away for a short time during upgrades and when a node fails.
+- Traffic between the Pods is not encrypted: from the Ingress to the UI, and between the UI, the Controller, the Worker and PostgreSQL. Use a cluster whose network you trust, or a network plugin that encrypts it.
+- Agents can use the internet freely, so they can also open Factory's public address, as any stranger can. They still need an account to sign in.
+- Kubernetes Secrets are readable by anyone who can read Secrets in this namespace.
+- `factory server backup` and `make backup` do not work with this setup.

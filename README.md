@@ -17,7 +17,7 @@ Prefer a separate window? [Factory Desktop](docs/features/desktop-client.md) con
 
 ### For the person who runs the server
 
-For a separate, headless server with sign-in and sandboxed jobs, see [Install a Factory server](docs/features/server-install.md). See [upgrade and rollback](docs/features/server-install.md#upgrade). Use [factory server backup and restore](docs/features/server-install.md#back-up-and-restore) for that server. Until the images are released, build them locally first. The steps below run Factory from a checkout.
+For a separate, headless server with sign-in and sandboxed jobs, see [Install a Factory server](docs/features/server-install.md). See [upgrade and rollback](docs/features/server-install.md#upgrade). Use [factory server backup and restore](docs/features/server-install.md#back-up-and-restore) for that server. Until the images are released, build them locally first. On your own Kubernetes cluster, see [Run Factory on Kubernetes](docs/features/kubernetes.md). The steps below run Factory from a checkout.
 
 You need Docker with the Compose plugin, `make`, and an Anthropic API key for [Claude Code](https://docs.anthropic.com/en/docs/claude-code).
 
@@ -75,6 +75,7 @@ The binary is written to `./bin/factory`. `make e2e` needs only Docker; see [the
 
 - [Factory Worker MVP](docs/roadmap/factory-unit-mvp.md) — target product, architecture, and scope.
 - [Local Compose setup](docs/features/compose-local-control-plane.md) — start, first task, everyday commands.
+- [Kubernetes](docs/features/kubernetes.md) — install on your own cluster with Kustomize.
 - [Operator dashboard](docs/features/rest-web-ui.md) — browser Job inspection and read-only recovery visibility.
 - [REST server operations](docs/features/rest-server-operations.md) — current API, persistence, and recovery behavior.
 - [Implemented features](docs/features/README.md) — index of current CLI and service capabilities.
