@@ -245,7 +245,11 @@ func (s installation) start(ctx context.Context, session *session, old installat
 			return err
 		}
 	}
-	fmt.Fprintf(out, "Factory is running at %s\nSandbox: %s\nUsername: %s\nInitial password file: %s\n", s.address(), s.Sandbox, access.Username(), filepath.Join(c.paths.runtime, "setup", "admin-password"))
+	fmt.Fprintf(out, "Factory is running at %s\nSandbox: %s\nUsername: %s\n", s.address(), s.Sandbox, access.Username())
+	password := filepath.Join(c.paths.runtime, "setup", "admin-password")
+	if _, err := os.Lstat(password); err == nil {
+		fmt.Fprintf(out, "Initial password file: %s\n", password)
+	}
 	return nil
 }
 

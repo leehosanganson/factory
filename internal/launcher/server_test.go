@@ -36,10 +36,10 @@ case "$*" in
    while test "$1" != init; do shift; done; shift
    exec "$bin/setup" -test.run=^TestServerSetupProcess$ -- "$@";;
  compose*' up '*)
-   test -s runtime/setup/admin-password
+   test -s runtime/setup/admin-password || test -s runtime/setup/web-passwords.json
    grep -qx FACTORY_SIGN_IN=required .env
    grep -qx FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password .env
-   head -1 runtime/setup/admin-password
+   if test -e runtime/setup/admin-password; then head -1 runtime/setup/admin-password; fi
    test ! -e "$bin/interrupted";;
  compose*' cp '*) for dest do :; done; cp "$bin/ca" "$dest";;
  compose*' logs '*) head -1 runtime/setup/admin-password;;
@@ -211,6 +211,29 @@ func TestServerShare(t *testing.T) {
 	calls := serverRead(t, s.bin, "calls")
 	if strings.Count(calls, "docker-compose.public.yaml up") != 3 || strings.Count(calls, "root.crt") != 1 || strings.Contains(calls, "root.key") || strings.Contains(calls, "sandbox-agent") {
 		t.Fatal(calls)
+	}
+}
+
+func TestServerStartsAfterInitialPasswordIsDeleted(t *testing.T) {
+	s := serverFixture(t)
+	s.run(t, InstallFlags{})
+	password := filepath.Join(s.home, "runtime/setup/admin-password")
+	if err := os.Remove(password); err != nil {
+		t.Fatal(err)
+	}
+	if err := Server(t.Context(), "install", "dev", InstallFlags{}, &s.out); err == nil || !strings.Contains(err.Error(), "before the account was created") {
+		t.Fatalf("no account and no password: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(s.home, "runtime/setup/web-passwords.json"), []byte("existing"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.out.Reset()
+	s.run(t, InstallFlags{})
+	if _, err := os.Lstat(password); !os.IsNotExist(err) {
+		t.Fatal("wrote a password that does not match the account")
+	}
+	if out := s.out.String(); !strings.Contains(out, "Username: admin") || strings.Contains(out, "password file") {
+		t.Fatal(out)
 	}
 }
 

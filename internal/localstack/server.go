@@ -47,8 +47,17 @@ func PlanServerAccess(options Options, public bool) (ServerAccess, error) {
 		if p.username != saved || p.plain != "" || p.file != adminFile {
 			return a, errors.New("unset FACTORY_ADMIN_* to keep the installed owner")
 		}
-		if _, err := os.Lstat(filepath.Join(options.RuntimeDir, "setup", "admin-password")); err != nil {
-			return a, errors.New("initial password file missing; restore it before rerunning install")
+		setup := filepath.Join(options.RuntimeDir, "setup")
+		if _, err := os.Lstat(filepath.Join(setup, "admin-password")); errors.Is(err, os.ErrNotExist) {
+			// People may delete the initial password once the account exists.
+			if _, err := os.Lstat(filepath.Join(setup, "web-passwords.json")); err != nil {
+				return a, errors.New("initial password file missing before the account was created; restore it and retry")
+			}
+			p.createOwner = false
+			a.plan, a.options = p, options
+			return a, nil
+		} else if err != nil {
+			return a, errors.New("cannot check the initial password file; check its permissions")
 		}
 	} else if !p.createOwner {
 		password := p.plain

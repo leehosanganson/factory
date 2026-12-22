@@ -56,10 +56,10 @@ func planAccess(options Options, forcePublic bool) (sharePlan, error) {
 		return p, nil
 	}
 	if options.Share == "localhost" || restweb.ValidateUIHostname(options.Share) != nil {
-		return p, errors.New("use a lowercase DNS name for SHARE, such as factory.home.arpa, without a scheme, port or path")
+		return p, errors.New("use a lowercase DNS name, such as factory.home.arpa, without a scheme, port or path")
 	}
 	if _, set := os.LookupEnv("FACTORY_UI_HOSTNAME"); set && name != options.Share {
-		return p, errors.New("unset FACTORY_UI_HOSTNAME in your shell because it differs from SHARE")
+		return p, errors.New("unset FACTORY_UI_HOSTNAME in your shell because it differs from the sharing name")
 	}
 	env, err := readEnvFile(options.EnvFile)
 	if err != nil {
