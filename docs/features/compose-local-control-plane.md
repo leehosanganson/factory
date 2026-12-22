@@ -59,25 +59,38 @@ Set `FACTORY_UI_PORT` to use another port and `COMPOSE_PROJECT_NAME` to run a se
 
 ## Share Factory with teammates
 
-Teammates on other computers can open Factory at a private name on your own network. Do this only on a network you trust; see the cautions at the end of this section.
+On a network you trust, run this in the project folder:
 
-1. Choose a name for the UI. In `.env`, set `FACTORY_UI_HOSTNAME` to a name that will resolve to this computer on each teammate's computer, such as a name from your home router's DNS (for example `factory.home.arpa`) or a Tailscale MagicDNS name (for example `factory.<tailnet>.ts.net`). Factory does not run DNS; add the name to your router, or to each teammate's hosts file, yourself. The name must be lowercase letters, digits, hyphens and dots, at most 253 characters. An IP address, a scheme, a port, a path or a wildcard is refused. The Controller refuses to start with an invalid name, and the log says why. Leave `FACTORY_UI_HOSTNAME` empty or unset to serve only `localhost`, which is the default.
-2. Run `make up`, open `https://localhost:<port>/ui` on this computer, and sign in, or create your owner account if you have none yet. With a teammate name set, `FACTORY_SIGN_IN=off` is ignored even when the UI is bound to loopback, so everyone, including you, signs in. Browser account creation only works at `localhost` while the UI is bound to this computer, so create the owner account now, before step 4; otherwise create it with `FACTORY_ADMIN_USERNAME` and `FACTORY_ADMIN_PASSWORD_FILE` as described above.
-3. Invite teammates in **Settings > Teammate accounts**: create an invite link and send it to the teammate privately. The link works once, for up to 14 days; the teammate opens it, chooses their own username and password, and is signed in. Invite links use the address of the page you created them on, so create them at the shared name after step 4. You can instead add a teammate with a starting password, which they replace on their first sign-in.
-4. Publish the UI on an address teammates can reach. In `.env`, set `FACTORY_UI_BIND` to `0.0.0.0` (every interface) or to this computer's LAN or Tailscale address, then run `make up` again. Caddy then serves `https://<name>:<port>/ui` with the same pages and routes as `https://localhost:<port>/ui`.
-5. Keep sign-in required. Do not set `FACTORY_SIGN_IN=off` for a shared address; Factory ignores it anyway.
-6. Trust the certificate once on each teammate's computer. Caddy signs the UI certificate with its own local certificate authority (CA), which is public, so only the root certificate is copied out. Run this in the project folder, where `docker compose` runs:
+```sh
+make up SHARE=factory.home.arpa
+```
 
-   ```sh
-   docker compose cp ui:/data/caddy/pki/authorities/local/root.crt factory-root-ca.crt
-   ```
+Use a name that points to this computer from each teammate's computer, such as a home router's DNS name or a Tailscale MagicDNS name (`factory.<tailnet>.ts.net`). Factory does not run DNS. Add the name to the router or each teammate's hosts file yourself. Use lowercase letters, digits, hyphens and dots, at most 253 characters. Do not use `localhost`, an IP address, a scheme, a port, a path or a wildcard.
 
-   From the desktop launcher or another folder, find the UI container with `docker ps` and run `docker cp <ui-container>:/data/caddy/pki/authorities/local/root.crt factory-root-ca.crt`. Send the file to teammates through a channel you trust, so nobody can swap it for another CA. Only `root.crt` is needed; never copy the CA's private key, `root.key`, which sits beside it in the volume. The root certificate changes only if the `task-board-tls` volume is deleted, and then each teammate must trust the new file.
-   - macOS: run `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain factory-root-ca.crt`, or open the file in Keychain Access, add it to the System keychain, and set it to **Always Trust**.
-   - Windows: run `Import-Certificate -FilePath factory-root-ca.crt -CertStoreLocation Cert:\LocalMachine\Root` in an administrator PowerShell, or double-click the file and install it into **Trusted Root Certification Authorities**.
-   - Linux (Debian or Ubuntu): run `sudo cp factory-root-ca.crt /usr/local/share/ca-certificates/factory-root-ca.crt && sudo update-ca-certificates`. On Fedora or RHEL, copy it to `/etc/pki/ca-trust/source/anchors/` and run `sudo update-ca-trust`.
-   - Firefox keeps its own list: import the file under **Settings > Privacy & Security > Certificates > View Certificates > Authorities**, and tick **Trust this CA to identify websites**.
-7. Check the address. Teammates open `https://<name>:<port>/ui` and should see the sign-in page with no certificate warning.
+Factory saves the name and listens on every interface (`0.0.0.0`) unless `.env` already specifies a non-loopback address, such as a LAN or Tailscale address. Later `make up` runs keep these settings. Unset conflicting shell variables first: they override `.env`. Run `make up SHARE=off` to return to this computer only without deleting accounts or data.
+
+Sign in at the printed address, normally `https://factory.home.arpa:8443/ui`. If you have no account and haven't set admin credentials, Factory sets up `admin` with a random password in `.local/factory-runtime/setup/admin-password`. Keep this file private. Factory prints the path, not the password. Existing accounts and admin settings are not replaced. Keep sign-in required: `FACTORY_SIGN_IN=off` is ignored for a teammate name even on loopback.
+
+At the **shared address**, open **Settings > Teammate accounts** and send each teammate a private invite link. Links use the address where you create them. Each works once for up to 14 days. The teammate chooses a username and password and is signed in. You can instead set a starting password that they replace on first sign-in.
+
+**Manual alternative:** In `.env`, set `FACTORY_UI_HOSTNAME` and configure the owner with `FACTORY_ADMIN_USERNAME` and `FACTORY_ADMIN_PASSWORD_FILE` as described under [Start](#start). Alternatively, create the owner in the browser first: that works only at `localhost` while the UI is bound to this computer. Then set `FACTORY_UI_BIND` to the LAN address or `0.0.0.0` and run `make up`. The Controller rejects invalid names and logs why. Leave the name unset for `localhost` only.
+
+### Trust the certificate
+
+Caddy signs certificates with its local certificate authority (CA). The sharing command copies its public root certificate to `.local/factory-runtime/factory-root-ca.crt`. If the copy fails, Factory still starts. To copy it manually, run this in the project folder:
+
+```sh
+docker compose cp ui:/data/caddy/pki/authorities/local/root.crt .local/factory-runtime/factory-root-ca.crt
+```
+
+From the desktop launcher or another folder, find the UI container with `docker ps` and run `docker cp <ui-container>:/data/caddy/pki/authorities/local/root.crt factory-root-ca.crt`. Send the file to teammates through a channel you trust, so nobody can swap it for another CA. Only `root.crt` is needed; never copy the CA's private key, `root.key`, which sits beside it in the volume. The root certificate changes only if the `task-board-tls` volume is deleted, and then each teammate must trust the new file. Trust the certificate once on each computer:
+
+- macOS: run `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain factory-root-ca.crt`, or open the file in Keychain Access, add it to the System keychain, and set it to **Always Trust**.
+- Windows: run `Import-Certificate -FilePath factory-root-ca.crt -CertStoreLocation Cert:\LocalMachine\Root` in an administrator PowerShell, or double-click the file and install it into **Trusted Root Certification Authorities**.
+- Linux (Debian or Ubuntu): run `sudo cp factory-root-ca.crt /usr/local/share/ca-certificates/factory-root-ca.crt && sudo update-ca-certificates`. On Fedora or RHEL, copy it to `/etc/pki/ca-trust/source/anchors/` and run `sudo update-ca-trust`.
+- Firefox keeps its own list: import the file under **Settings > Privacy & Security > Certificates > View Certificates > Authorities**, and tick **Trust this CA to identify websites**.
+
+Check the address. Teammates open `https://<name>:<port>/ui` and should see the sign-in page with no certificate warning.
 
 The desktop launcher reads `FACTORY_UI_BIND` and `FACTORY_UI_HOSTNAME` from the environment it starts from and passes them to its `compose.yaml`, which carries the same settings as `docker-compose.yaml`. This path has not been run end to end on a desktop, so check it with `https://<name>:<port>/ui` before you rely on it.
 
@@ -90,14 +103,25 @@ Cautions:
 
 ## Put Factory on the internet
 
+On a public server with DNS and ports 80 and 443 ready, run:
+
+```sh
+FACTORY_PUBLIC=1 make up SHARE=factory.example.com
+```
+
 Public mode runs Factory as an internet service at your own domain, such as `https://factory.example.com`, so teammates and phones open it with a trusted certificate and no certificate steps. Caddy gets the certificate from Let's Encrypt automatically and renews it, serves Factory on port 443, and redirects `http://` on port 80 to `https://`. Run it on a server with a public address and Docker Compose 2.24.4 or later; in public mode `make up` checks the version and stops on an older one. Local mode, the default, is unchanged.
 
-1. Point your domain's DNS at this server and open ports 80 and 443. Add an `A` record (or `AAAA` for IPv6) for the name, such as `factory.example.com`, with the server's public address, and allow ports 80 and 443 in the server's firewall. Let's Encrypt checks the name over these ports before it issues the certificate.
-2. Set `FACTORY_UI_HOSTNAME`, `FACTORY_PUBLIC=1` and `FACTORY_UI_BIND=0.0.0.0` in `.env` in the project folder. Write `FACTORY_PUBLIC=1` exactly, without quotes or trailing spaces; `make up` stops with "FACTORY_PUBLIC must be 0 or 1 (no quotes)." for any other value except empty. A non-empty `FACTORY_PUBLIC` in the shell environment wins over `.env`, so `FACTORY_PUBLIC=0 make up` starts local mode for one run; an empty one falls back to `.env`. If `FACTORY_UI_BIND` is still a loopback address, `make up` warns that Factory is reachable only from this computer. `FACTORY_UI_HOSTNAME` takes the name alone, such as `factory.example.com`, under the same rules as in [Share Factory with teammates](#share-factory-with-teammates). Optionally set `FACTORY_ACME_EMAIL` to an address for certificate notices. If `.env` does not exist yet, run `make up` once first to create it; that start serves Factory on this computer only.
-3. Create the admin account with the env vars. Save a password of at least 16 characters in `.local/factory-runtime/setup/admin-password`, and set `FACTORY_ADMIN_USERNAME` and `FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password` in `.env`. Later starts leave the account unchanged.
-4. Run `make up`. With `FACTORY_PUBLIC=1` it adds `docker-compose.public.yaml`, which publishes ports 80 and 443 and starts Caddy with `scripts/web-service.public.Caddyfile`. Factory gets a trusted certificate automatically; the first start can take a minute while Let's Encrypt checks the name. `FACTORY_UI_PORT` is not used in public mode.
-5. Open it on your phone and sign in. To add teammates, create an invite link in **Settings > Teammate accounts** and send it to them privately; they open it, choose their own username and password, and are signed in at `https://<name>/ui`. Anyone, the admin included, can then turn on [two-step sign-in](rest-web-ui.md#two-step-sign-in) under **Account**.
-6. Optionally, let people sign in with Google or GitHub. Register Factory with Google, GitHub or both, with the callback address `https://<name>/ui/sign-in/google/callback` or `https://<name>/ui/sign-in/github/callback`. Save each client secret on one line in a file in `.local/factory-runtime/controller/`, such as `google-client-secret`, readable only by the user Factory runs as (`FACTORY_UID`, mode `0600`), and add `web_ui.sign_in_providers` to `.local/factory-runtime/controller/server.json` with each client ID and the secret file's path inside the container, such as `/etc/factory/google-client-secret`. Restart the Controller with `docker compose restart controller`, since `make up` does not restart it for a configuration change; it refuses to start with a missing or invalid setting or secret file, and the log says which setting. The sign-in and invite pages then offer **Continue with Google** or **Continue with GitHub**, and each person links their account under **Account**; nobody can join this way without an invite. See [Sign in with Google or GitHub](rest-web-ui.md#sign-in-with-google-or-github) for the details.
+Point your domain's DNS at this server and open ports 80 and 443. Add an `A` record (or `AAAA` for IPv6) for the name, such as `factory.example.com`, with the server's public address, and allow ports 80 and 443 in the server's firewall. Let's Encrypt checks the name over these ports before it issues the certificate.
+
+Factory saves public mode and the sharing settings in `.env`. Later `make up` runs stay public. If you specify `SHARE=<name>` again, include `FACTORY_PUBLIC=1` or the new start uses private mode. Owner setup works as for [private sharing](#share-factory-with-teammates), but public mode always requires admin settings with a password file, even if an account already exists. If you created the account in the browser, supply both settings below first. They do not reset your password.
+
+With `FACTORY_PUBLIC=1`, `make up` adds `docker-compose.public.yaml`, which publishes ports 80 and 443 and starts Caddy with `scripts/web-service.public.Caddyfile`. The first start can take a minute while Let's Encrypt checks the name. Public mode ignores `FACTORY_UI_PORT` and exports no local certificate. Optionally set `FACTORY_ACME_EMAIL` for certificate notices.
+
+**Manual alternative:** In an existing `.env` set `FACTORY_UI_HOSTNAME=factory.example.com`, `FACTORY_UI_BIND=0.0.0.0` and `FACTORY_PUBLIC=1`. Save a private password of 16 to 1024 characters in `.local/factory-runtime/setup/admin-password`, set `FACTORY_ADMIN_USERNAME` and `FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password`, then run `make up`. Without `SHARE`, a non-empty shell value for `FACTORY_PUBLIC` wins over `.env`; an empty value falls back to the file. Only empty, `0` or `1` are accepted, without quotes or trailing spaces. `FACTORY_PUBLIC=0 make up` uses private mode for one run, not necessarily loopback. Public mode warns if the bind address is still loopback.
+
+Open it on your phone and sign in. To add teammates, create an invite link in **Settings > Teammate accounts** and send it to them privately; they open it, choose their own username and password, and are signed in at `https://<name>/ui`. Anyone, the admin included, can then turn on [two-step sign-in](rest-web-ui.md#two-step-sign-in) under **Account**.
+
+Optionally, let people sign in with Google or GitHub. Register Factory with Google, GitHub or both, with the callback address `https://<name>/ui/sign-in/google/callback` or `https://<name>/ui/sign-in/github/callback`. Save each client secret on one line in a file in `.local/factory-runtime/controller/`, such as `google-client-secret`, readable only by the user Factory runs as (`FACTORY_UID`, mode `0600`), and add `web_ui.sign_in_providers` to `.local/factory-runtime/controller/server.json` with each client ID and the secret file's path inside the container, such as `/etc/factory/google-client-secret`. Restart the Controller with `docker compose restart controller`, since `make up` does not restart it for a configuration change; it refuses to start with a missing or invalid setting or secret file, and the log says which setting. The sign-in and invite pages then offer **Continue with Google** or **Continue with GitHub**, and each person links their account under **Account**; nobody can join this way without an invite. See [Sign in with Google or GitHub](rest-web-ui.md#sign-in-with-google-or-github) for the details.
 
 Public mode adds these protections:
 
@@ -113,7 +137,7 @@ Not yet protected:
 - The Worker runs agents with the projects folder mounted, so anyone with an account can read or change every project in it. Give accounts only to trusted teammates.
 - The desktop launcher does not offer public mode.
 
-To leave public mode, remove `FACTORY_PUBLIC` from `.env`, set `FACTORY_UI_BIND` back to `127.0.0.1` or remove it, and run `make up` again.
+To stop sharing, unset any conflicting shell variables and run `make up SHARE=off`. This removes `FACTORY_PUBLIC`, `FACTORY_UI_HOSTNAME` and `FACTORY_UI_BIND` from `.env` but keeps accounts and data.
 
 ## Run agents in a sandbox
 

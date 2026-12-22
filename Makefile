@@ -69,7 +69,12 @@ CLAUDE_LOGIN := $(if $(filter claude,$(HARNESS)),$(wildcard $(patsubst ~%,$(HOME
 # certificate, ports 80 and 443). A non-empty value in the environment wins;
 # otherwise the last FACTORY_PUBLIC line in .env counts. PUBLIC_CHECK refuses
 # any value other than empty, 0 or 1, so PUBLIC_MODE below only sees those.
+ifeq ($(value SHARE),)
 PUBLIC_MODE := $(or $(strip $(FACTORY_PUBLIC)),$(shell sed -n 's/^FACTORY_PUBLIC=//p' .env 2>/dev/null | tail -n 1))
+else
+# A new name is private unless public mode was explicitly requested.
+PUBLIC_MODE := $(if $(filter off,$(value SHARE)),0,$(strip $(FACTORY_PUBLIC)))
+endif
 # Sandbox mode runs each job's agent in its own Docker container
 # (docker-compose.sandbox.yaml) with SANDBOX_IMAGE, pinned by its image ID. It
 # is on for a new stack, one without .env. compose init records it in .env as
@@ -114,30 +119,64 @@ sandbox_init_args = $(PIN_IMAGE); sandbox_image="$$(pin '$(1)')"; \
 	  [ -n "$$docker_gid" ] || { echo '$(SANDBOX_NEEDS_DOCKER)' >&2; exit 2; }; \
 	  sandbox_args="--sandbox-image $$sandbox_image --docker-gid $$docker_gid$(2)"
 # docker-compose.public.yaml uses the !override tag, added in Compose 2.24.4.
-PUBLIC_CHECK = public="$${FACTORY_PUBLIC:-$$(sed -n 's/^FACTORY_PUBLIC=//p' .env 2>/dev/null | tail -n 1)}"; \
+PUBLIC_CHECK = public="$(if $(value SHARE),$${FACTORY_PUBLIC:-0},$${FACTORY_PUBLIC:-$$(sed -n 's/^FACTORY_PUBLIC=//p' .env 2>/dev/null | tail -n 1)})"; \
 	case "$$public" in \
 	""|0) ;; \
-	1) version="$$($(COMPOSE) version --short 2>/dev/null)"; version="$${version\#v}"; \
+	1) $(if $(filter off,$(value SHARE)),echo 'Unset FACTORY_PUBLIC before turning sharing off.' >&2; exit 2;) version="$$($(COMPOSE) version --short 2>/dev/null)"; version="$${version\#v}"; \
 	   if ! printf '2.24.4\n%s\n' "$$version" | sort -V -C; then echo "Public mode needs Docker Compose 2.24.4 or later; this is $${version:-an unknown version}." >&2; exit 2; fi; \
-	   bind="$${FACTORY_UI_BIND:-$$(sed -n 's/^FACTORY_UI_BIND=//p' .env 2>/dev/null | tail -n 1)}"; bind="$${bind:-127.0.0.1}"; \
+	   bind="$${FACTORY_UI_BIND:-$$(sed -n 's/^FACTORY_UI_BIND=//p' .env 2>/dev/null | tail -n 1)}"; bind="$(if $(value SHARE),0.0.0.0,$${bind:-127.0.0.1})"; \
 	   case "$$bind" in 127.*|localhost|::1) echo "Public mode with FACTORY_UI_BIND=$$bind is reachable only from this computer; set FACTORY_UI_BIND=0.0.0.0." >&2 ;; esac ;; \
 	*) echo 'FACTORY_PUBLIC must be 0 or 1 (no quotes).' >&2; exit 2 ;; \
 	esac
+
+# Share only the names of environment variables with docker run, not their
+# values on the command line. Validate before a sandbox switch can stop the stack.
+ifneq ($(value SHARE),)
+override SHARE := $(value SHARE)
+export SHARE
+SHARE_ENV := --env FACTORY_UI_HOSTNAME --env FACTORY_UI_BIND --env FACTORY_PUBLIC --env FACTORY_UI_PORT --env FACTORY_RUNTIME_DIR \
+	--env FACTORY_ADMIN_USERNAME --env FACTORY_ADMIN_PASSWORD_FILE --env FACTORY_ADMIN_PASSWORD
+endif
+COMPOSE_INIT = docker run --rm --user "$$(id -u):$$(id -g)" --env FACTORY_IMAGE_ROLE= --env HOME=/tmp$(if $(SHARE_ENV), $(SHARE_ENV)) \
+		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
+		$(if $(PI_SOURCE),--volume "$(PI_SOURCE):/pi-source:ro") \
+		--entrypoint /factory factory-agent-worker:local compose init$(if $(SHARE_ENV), --share="$$SHARE")
+INIT_STACK = $(if $(filter 1,$(SANDBOX_MODE)),set -e; $(call sandbox_init_args,$(SANDBOX_IMAGE));) $(COMPOSE_INIT) --harness $(HARNESS) \
+		$(if $(PI_SOURCE),--pi-dir /pi-source) $(if $(filter 1,$(SANDBOX_MODE)),,$(if $(CLAUDE_LOGIN),--claude-credentials "$(abspath $(CLAUDE_LOGIN))")) $$sandbox_args
+START_STACK = env -u POSTGRES_PASSWORD $(UP_COMPOSE) up --build --detach --wait$(if $(filter 1,$(SANDBOX_MODE)), || { echo 'The sandboxed stack did not start; see `make logs`. To run agents inside the Worker instead: make up SANDBOX=off' >&2; exit 1; })
+
+# Copy only the public certificate, and keep the last good copy if this fails.
+EXPORT_ROOT_CERT = cert=.local/factory-runtime/factory-root-ca.crt; src=ui:/data/caddy/pki/authorities/local/root.crt; \
+	if tmp="$$(mktemp "$$cert.XXXXXX")" && $(COMPOSE) cp "$$src" "$$tmp" && chmod 600 "$$tmp" && mv -f "$$tmp" "$$cert"; then \
+	    printf 'Root certificate: %s\n' "$$cert"; \
+	else rm -f "$$tmp"; printf 'Could not export the certificate. Run: docker compose cp %s %s\n' "$$src" "$$cert"; fi; \
+	printf 'To trust the certificate, see docs/features/compose-local-control-plane.md$(HASH)trust-the-certificate\n'
 
 up:
 	@if [ -n "$(PI_DIR)" ] && [ -z "$(PI_SOURCE)" ]; then echo "PI_DIR $(PI_DIR) is not a directory" >&2; exit 2; fi
 	@$(PUBLIC_CHECK)
 	@$(SANDBOX_CHECK)
 	@$(if $(filter 1,$(SANDBOX_MODE)),[ "$$(docker info --format '{{.OSType}}' 2>/dev/null)" = linux ] || { echo '$(SANDBOX_NEEDS_DOCKER)' >&2; exit 2; })
-	$(if $(SANDBOX_LEAVE),$(COMPOSE) -f docker-compose.yaml -f docker-compose.sandbox.yaml down)
+ifneq ($(SHARE_ENV),)
 	docker build --quiet --target agent-worker --tag factory-agent-worker:local . >/dev/null
+	@$(COMPOSE_INIT) --check-share
+endif
+	$(if $(SANDBOX_LEAVE),$(COMPOSE) -f docker-compose.yaml -f docker-compose.sandbox.yaml down)
+ifeq ($(SHARE_ENV),)
+	docker build --quiet --target agent-worker --tag factory-agent-worker:local . >/dev/null
+endif
 	$(if $(filter 1,$(SANDBOX_MODE)),$(MAKE) --no-print-directory sandbox-agent-image)
-	$(if $(filter 1,$(SANDBOX_MODE)),set -e; $(call sandbox_init_args,$(SANDBOX_IMAGE));) docker run --rm --user "$$(id -u):$$(id -g)" --env FACTORY_IMAGE_ROLE= --env HOME=/tmp \
-		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
-		$(if $(PI_SOURCE),--volume "$(PI_SOURCE):/pi-source:ro") \
-		--entrypoint /factory factory-agent-worker:local compose init --harness $(HARNESS) \
-		$(if $(PI_SOURCE),--pi-dir /pi-source) $(if $(filter 1,$(SANDBOX_MODE)),,$(if $(CLAUDE_LOGIN),--claude-credentials "$(abspath $(CLAUDE_LOGIN))")) $$sandbox_args
-	env -u POSTGRES_PASSWORD $(UP_COMPOSE) up --build --detach --wait$(if $(filter 1,$(SANDBOX_MODE)), || { echo 'The sandboxed stack did not start; see `make logs`. To run agents inside the Worker instead: make up SANDBOX=off' >&2; exit 1; })
+ifneq ($(SHARE_ENV),)
+	@set -e; notice="$$($(INIT_STACK))"; $(START_STACK); printf '\n%s\n' "$$notice"
+	@$(call unpin,$(SANDBOX_PINNED))
+ifneq ($(SHARE),off)
+ifneq ($(PUBLIC_MODE),1)
+	@$(EXPORT_ROOT_CERT)
+endif
+endif
+else
+	$(INIT_STACK)
+	$(START_STACK)
 	@$(call unpin,$(SANDBOX_PINNED))
 ifeq ($(PUBLIC_MODE),1)
 	@name="$${FACTORY_UI_HOSTNAME:-$$(sed -n 's/^FACTORY_UI_HOSTNAME=//p' .env)}"; printf '\nFactory is running at https://%s/ui\n' "$$name"
@@ -145,6 +184,7 @@ else
 	@port="$${FACTORY_UI_PORT:-$$(sed -n 's/^FACTORY_UI_PORT=//p' .env)}"; printf '\nFactory is running at https://localhost:%s/ui\n' "$${port:-8443}"
 endif
 	@if [ ! -e .local/factory-runtime/setup/web-passwords.json ]; then printf 'Open it to start.\n'; fi
+endif
 ifeq ($(SANDBOX_LEGACY),1)
 	@printf '\nThis stack runs agents inside the Worker, with no sandbox. `make up SANDBOX=on` switches it.\n'
 endif
@@ -222,6 +262,10 @@ compose-check:
 	      *) printf '%s\n' "$$out" | grep -qF -- "$$want" ;; \
 	    esac || { echo "make $$goal SANDBOX=$$sandbox with .env $$env: expected $$want" >&2; exit 1; }; done; }; \
 	  expect none '' up 'docker-compose.sandbox.yaml up --build' --sandbox-image 'docker info' 'Your Claude Code login' '!--claude-credentials' '!with no sandbox'; \
+	  expect none '' 'up SHARE=factory.home.arpa' --share --check-share 'root.crt' '!root.key' '!docker-compose.public.yaml'; \
+	  expect none '' 'up SHARE=factory.example.com FACTORY_PUBLIC=1' --share 'docker-compose.public.yaml' '!root.crt'; \
+	  expect FACTORY_PUBLIC=1 '' 'up SHARE=off' --share '!docker-compose.public.yaml' '!root.crt'; \
+	  expect FACTORY_PUBLIC=1 '' up 'docker-compose.public.yaml' '!--share' '!root.crt'; \
 	  expect none '' 'up HARNESS=codex' 'docker-compose.sandbox.yaml up --build' '!Your Claude Code login'; \
 	  expect FACTORY_UI_PORT=8443 '' up '!docker-compose.sandbox.yaml' '!--sandbox-image' '!docker info' 'with no sandbox' --claude-credentials '!Your Claude Code login'; \
 	  expect FACTORY_SANDBOX=0 '' up '!docker-compose.sandbox.yaml' '!with no sandbox' --claude-credentials; \
@@ -420,7 +464,7 @@ clean:
 
 help:
 	@printf '%-20s %s\n' \
-		up 'Build and start Factory locally with Claude Code; HARNESS=pi PI_DIR=~/.pi/agent uses Pi; HARNESS=codex uses OpenAI Codex; HARNESS=opencode uses OpenCode; HARNESS=gemini uses Gemini CLI; a new stack runs each job in a Docker sandbox (SANDBOX_IMAGE picks its image); SANDBOX=off runs agents inside the Worker, SANDBOX=on switches back' \
+		up 'Build and start Factory locally with Claude Code; SHARE=<name> shares it, SHARE=off stops sharing; HARNESS=pi PI_DIR=~/.pi/agent uses Pi; HARNESS=codex uses OpenAI Codex; HARNESS=opencode uses OpenCode; HARNESS=gemini uses Gemini CLI; a new stack runs each job in a Docker sandbox (SANDBOX_IMAGE picks its image); SANDBOX=off runs agents inside the Worker, SANDBOX=on switches back' \
 		watch 'Run the stack with rebuild-on-change (after make up)' \
 		down 'Stop the stack and keep its data' \
 		logs 'Follow service logs' \
