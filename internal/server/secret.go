@@ -446,6 +446,24 @@ func (key APIKey) Resolve(token string) (Principal, bool) {
 	return Principal{ID: "legacy-shared", Role: "operator"}, true
 }
 
+// Fingerprint identifies principal's current token without revealing it. It
+// changes when the token does, and is false once the principal is gone, disabled or has another role.
+func (key APIKey) Fingerprint(principal Principal) (string, bool) {
+	entries := []principalCredential{{id: "legacy-shared", role: "operator", digest: key.digest}}
+	if key.resolver != nil {
+		entries = key.resolver.entries
+	} else if !key.set {
+		return "", false
+	}
+	for _, entry := range entries {
+		if entry.id == principal.ID && entry.role == principal.Role {
+			sum := sha256.Sum256(append([]byte("factory dashboard token\x00"), entry.digest[:]...))
+			return hex.EncodeToString(sum[:]), true
+		}
+	}
+	return "", false
+}
+
 // Authenticate reports whether token matches the shared key or a configured principal.
 func (key APIKey) Authenticate(token string) bool {
 	_, ok := key.Resolve(token)
