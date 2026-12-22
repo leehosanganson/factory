@@ -21,6 +21,12 @@ var ErrTextOnlyUnsupported = errors.New("agent cannot run without tools")
 
 func SupportsTextOnly(adapter string) bool { return adapter == "pi" || adapter == "claude" }
 
+// SupportsLiveNotes reports whether an adapter can resume its session after a stop, so steer notes
+// can interrupt a running turn and continue it. Gemini cannot resume, so its runs take no live notes.
+func SupportsLiveNotes(adapter string) bool {
+	return adapter == "pi" || adapter == "claude" || adapter == "codex" || adapter == "opencode"
+}
+
 type Task struct {
 	// TextOnly requires a fresh, unsaved session without tools.
 	TextOnly   bool

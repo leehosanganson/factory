@@ -70,6 +70,8 @@ type remoteWorkerClient struct {
 	research            func(context.Context, string) ([]webresearch.Page, error)
 	webResearchRejected atomic.Bool
 	replyJobsRejected   atomic.Bool
+	// liveNotesRejected records that the Controller rejected live_notes, so later claims omit it.
+	liveNotesRejected atomic.Bool
 	// isolationRejected records that the Controller rejected isolation in an agent report, so later reports omit it.
 	isolationRejected atomic.Bool
 	// folderMu guards folderPublished, results stored in projects for the next folder sync.
@@ -305,11 +307,21 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	sendSources := c.folderProjects && !c.notebookSourcesRejected.Load()
 	sendResearch := c.offersWebResearch()
 	sendReplies := c.offersReplies()
-	status, err := c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, &claim)
+	sendLive := c.offersLiveNotes()
+	status, err := c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, sendLive, &claim)
+	if err != nil && sendLive && status == http.StatusBadRequest {
+		// An older Controller decodes claims strictly and rejects live_notes with a 400. Retry once
+		// without it; only a successful retry shows that this field was the one rejected.
+		claim = remoteWorkerClaim{}
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, false, &claim)
+		if err == nil {
+			c.liveNotesRejected.Store(true)
+		}
+	}
 	if err != nil && sendReplies && status == http.StatusBadRequest {
 		// Older Controllers reject unknown capability fields before claiming.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, false, false, &claim)
 		if err == nil {
 			c.replyJobsRejected.Store(true)
 		}
@@ -317,7 +329,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	if err != nil && sendResearch && status == http.StatusBadRequest {
 		// Keep sources available on Controllers that predate web research.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, false, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, false, false, false, &claim)
 		if err == nil {
 			c.webResearchRejected.Store(true)
 		}
@@ -326,7 +338,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		// A Controller from before notebook sources rejects notebook_sources the same way. Retry once
 		// without it; such a Controller never admits a hand-off with sources.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, false, false, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, false, false, false, false, &claim)
 		if err == nil {
 			c.notebookSourcesRejected.Store(true)
 		}
@@ -335,7 +347,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		// An older Controller decodes claims strictly and rejects checks_presets with a 400 before
 		// it makes any claim. Retry once without the field, and send no presets from now on.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, false, false, false, false, &claim)
+		status, err = c.postClaim(ctx, id, false, false, false, false, false, &claim)
 		if err == nil {
 			c.checksPresetsRejected.Store(true)
 		}
@@ -356,7 +368,7 @@ func (c *remoteWorkerClient) offersWebResearch() bool {
 	return c.folderProjects && c.research != nil && !c.webResearchRejected.Load()
 }
 
-func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPresets, notebookSources, webResearch, replyJobs bool, claim *remoteWorkerClaim) (int, error) {
+func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPresets, notebookSources, webResearch, replyJobs, liveNotes bool, claim *remoteWorkerClaim) (int, error) {
 	return c.do(ctx, http.MethodPost, "/v1/worker/claims", struct {
 		ClaimID         string    `json:"claim_id"`
 		WorkerID        string    `json:"worker_id"`
@@ -372,7 +384,8 @@ func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPre
 		NotebookSources bool      `json:"notebook_sources,omitempty"`
 		WebResearch     bool      `json:"web_research,omitempty"`
 		ReplyJobs       bool      `json:"reply_jobs,omitempty"`
-	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.executionReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents(), checksPresets, notebookSources, webResearch, replyJobs}, claim)
+		LiveNotes       bool      `json:"live_notes,omitempty"`
+	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.executionReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents(), checksPresets, notebookSources, webResearch, replyJobs, liveNotes}, claim)
 }
 
 // validateClaim checks a claim the Controller returned.
