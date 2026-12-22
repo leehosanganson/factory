@@ -735,7 +735,7 @@ test('the editor shows a formatted preview beside the text on a wide screen, and
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, freshMock());
   await openPlan(page);
-  await expect(page.getByLabel('Page text')).toHaveAccessibleDescription('Select text to format it. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week.');
+  await expect(page.getByLabel('Page text')).toHaveAccessibleDescription('Select text to format it. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type / to insert a heading, list or table.');
   await expect(page.getByRole('button', { name: 'Preview', exact: true })).toBeHidden();
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('button', { name: 'Preview', exact: true }).click();

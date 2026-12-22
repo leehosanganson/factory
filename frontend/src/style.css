@@ -1472,6 +1472,9 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .markdown-editor .cm-md-fence { background: var(--sunk); font-family: var(--font-mono); font-size: 14px; line-height: 1.6; }
 /* One gap between blocks: a blank line, and a fence line whose marks are hidden, shrink instead of taking a full line. */
 .markdown-editor .cm-md-gap { height: .75em; overflow: hidden; }
+/* A divider is a thin line off the cursor line. */
+.markdown-editor .cm-md-rule { background: linear-gradient(var(--line-strong), var(--line-strong)) center / calc(100% - 2 * var(--space-2)) 1px no-repeat; }
+.markdown hr { width: 100%; height: 1px; margin: var(--space-2) 0; border: 0; background: var(--line-strong); }
 .markdown-editor .cm-md-fence-edge { height: var(--space-2); overflow: hidden; }
 .markdown-editor .cm-md-code { padding: 1px 4px; border-radius: var(--radius); background: var(--sunk); }
 .markdown-editor .cm-md-list-mark, .markdown-editor .cm-md-task-mark { color: var(--muted); }
@@ -1588,6 +1591,16 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .live-agents li[data-status="failed"] .live-agent-activity { color: var(--bad); }
 .live-agent-tools { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
 .live-agents .live-agent-dismiss, .live-suggest-bar .live-agent-dismiss { width: 30px; min-height: 30px; justify-content: center; padding: 0; }
+/* The menu at the cursor for "/" and "[[": what to insert, or which page to link to. */
+.editor-menu { position: absolute; z-index: 20; box-sizing: border-box; width: max-content; min-width: 200px; max-width: min(320px, 100%); max-height: 340px; margin: 0; padding: var(--space-1); overflow-y: auto; overscroll-behavior: contain; list-style: none; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow); font-size: .875rem; }
+.editor-menu li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 32px; padding: 0 var(--space-2); border-radius: var(--radius); cursor: pointer; }
+.editor-menu li > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor-menu li > .muted { flex: none; }
+.editor-menu li:hover { background: var(--hover); }
+.editor-menu li[aria-selected="true"] { background: var(--accent-tint); color: var(--ink); }
+@media (width < 941px) {
+  .editor-menu li { min-height: 44px; }
+}
 /* An instruction for an agent: a slim field under the selected text, like a note in the margin, with room made for it
    in the text's flow; and the same field as a reply note on finished work. */
 .live-instruct { position: absolute; z-index: 6; width: min(440px, 100%); font-size: .875rem; }
