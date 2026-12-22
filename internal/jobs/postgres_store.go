@@ -1676,10 +1676,25 @@ func (s *PostgresStore) checkRemoteResultTx(ctx context.Context, tx *sql.Tx, a A
 	if storedPublication != encodedPublication {
 		return ErrInvalidTransition
 	}
-	if storedStatus != string(status) || storedEvidence != evidenceJSON {
+	if storedStatus != string(status) || storedEvidence != evidenceJSON && storedEvidence != withoutRunModel(evidenceJSON) {
 		return ErrInvalidTransition
 	}
 	return nil
+}
+
+// withoutRunModel is the evidence as a server from before the model was
+// recorded stored it, so a result it accepted still matches its retry.
+func withoutRunModel(evidenceJSON string) string {
+	var evidence VerificationEvidence
+	if json.Unmarshal([]byte(evidenceJSON), &evidence) != nil || evidence.Run == nil {
+		return evidenceJSON
+	}
+	evidence.Run.Model = ""
+	encoded, err := json.Marshal(evidence)
+	if err != nil {
+		return evidenceJSON
+	}
+	return string(encoded)
 }
 
 func (s *PostgresStore) FinishAttempt(a AttemptHandle, status Status) error {
