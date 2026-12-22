@@ -125,6 +125,7 @@ test('History names writers, keepers and restorers without guessing missing name
   await expect(rows.last()).not.toContainText('Made by');
   const full = 'Mira; Leo; Claude Code, kept by Mira; You';
   await expect(rows.nth(4)).toHaveAttribute('title', full);
+  await expect(rows.nth(0)).toHaveAttribute('title', mock.history[0].who);
   await expect(rows.nth(4).getByText('Made by ' + full, { exact: true })).toBeAttached();
   await openVersion(page, 'Updated the schedule');
   await expect(page.getByRole('region', { name: 'Old version notice' })).toContainText(full);
