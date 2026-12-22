@@ -3,6 +3,8 @@ import { expect, test } from './fixture.js';
 import { lane, signIn } from './tickets-mock.js';
 
 // The board against the real server and its SQLite store: no route is replaced, so the page and the API must agree.
+test.use({ liveBoard: true });
+
 const named = (page: Page, title: string) => page.locator('.request-card').filter({ has: page.locator('.ticket-open', { hasText: title }) });
 
 // elsewhere signs the same person in again in another browser and changes a ticket through the API alone.
@@ -57,7 +59,9 @@ test('adds, marks and moves tickets on the real server, and follows a change mad
   await page.keyboard.press('Escape');
   await expect(one.locator('.label-chip')).toHaveText([`Real ${run}`]);
 
-  // The first ticket goes to the top by dragging.
+  // The first ticket goes to the top by dragging. The page may have scrolled, and a card dropped on the top bar stays
+  // where it was, so the target is brought to the middle first.
+  await named(page, titles[2]).evaluate((card) => card.scrollIntoView({ block: 'center', behavior: 'instant' }));
   const from = (await one.boundingBox())!;
   const top = (await named(page, titles[2]).boundingBox())!;
   answer = saved('position');

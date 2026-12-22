@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixture.js';
 import { card, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
 // A Needs you card quotes the agent's question in at most two lines, as plain text, for the person who can answer it.
