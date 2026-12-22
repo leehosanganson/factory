@@ -76,7 +76,25 @@ If a restore is killed or the computer loses power, `make up` and `make backup` 
 make restore RECOVER=1
 ```
 
-The next `make restore BACKUP=<file>` does the same first. Until then `.env` may be missing. That is on purpose: Compose does not start without it, so nothing runs on half-restored data. Its earlier contents are next to the files that were set aside.
+The next `make restore BACKUP=<file>` does the same first. Until then `.env` may be missing. That is on purpose: Compose does not start without the database password in it, so nothing runs on half-restored data. Do not get around this by exporting `POSTGRES_PASSWORD` in your shell. Its earlier contents are next to the files that were set aside.
+
+### If the record of a restore is damaged
+
+A restore keeps a record of its progress in `.factory-restore.json`. In the rare case that this file is damaged, recovery cannot go on by itself, and says so. If `.env` is there, and you did not make it again yourself, nothing is half changed: delete `.factory-restore.json` and run `make up`.
+
+If `.env` is missing, look for `.local/factory-runtime.before-restore-<time>.env`. If there is none, this folder had no Factory before the restore. Restore the backup into a new copy of the code instead, with its own `COMPOSE_PROJECT_NAME`, as in [Test a restore](#test-a-restore). If there is one, first copy the whole `.local` folder somewhere safe, and then find out which database is in use:
+
+```sh
+OLD=.local/factory-runtime.before-restore-<time>
+docker compose --env-file $OLD.env up --detach --wait postgres
+docker compose --env-file $OLD.env exec postgres psql -U factory -d postgres -lqt
+docker compose --env-file $OLD.env down
+```
+
+- **If the list has a database named `factory_before_restore_<time>`,** the restored database is in use. Finish the restore: `cp .local/.factory-restore-*.partial/env .env`.
+- **If it does not,** the earlier database is in use. Go back: if the folder `$OLD` exists, move `.local/factory-runtime` out of the way and then run `mv $OLD .local/factory-runtime`. In both cases, run `cp $OLD.env .env`.
+
+Then run `chmod 600 .env`, delete `.factory-restore.json` and run `make up`. After a finished restore, your browser may ask you to trust Factory again.
 
 Pages and folder projects are always restored into `.local/factory-runtime/projects`, even if `FACTORY_PROJECTS_DIR` pointed somewhere else before.
 

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/localstack"
@@ -120,7 +121,7 @@ func (r *restoring) swap(ctx context.Context, password string) error {
 	}
 	r.step("settings aside")
 	if r.j.HadRuntime {
-		if err := os.Rename(r.j.RuntimeDir, r.j.Aside); err != nil {
+		if err := errors.Join(os.Rename(r.j.RuntimeDir, r.j.Aside), syncFolder(filepath.Dir(r.j.RuntimeDir))); err != nil {
 			return fmt.Errorf("set the old data aside: %w", err)
 		}
 	}
@@ -321,6 +322,30 @@ func (r *restoring) finish(ctx context.Context) error {
 	return nil
 }
 
+// valid tells whether the names are ones that a restore makes, as recovery
+// moves and deletes what they name.
+func (j restoreJournal) valid() bool {
+	stamp, ok := strings.CutPrefix(j.Aside, asideName(j.RuntimeDir, ""))
+	if _, err := time.Parse(stampLayout, stamp); !ok || err != nil {
+		return false
+	}
+	staging, err := filepath.Match(stagingPattern, filepath.Base(j.Staging))
+	return err == nil && staging && filepath.IsAbs(j.RuntimeDir) && filepath.Dir(j.Staging) == filepath.Dir(j.RuntimeDir) &&
+		j.Project != "" && j.DatabaseVolume != "" && j.RestoredDB == restoredName(stamp) && j.PreviousDB == previousName(stamp)
+}
+
+// damagedJournal says how to go on without the record. The swap removes .env
+// first and writes it last, so while it is there nothing is half changed.
+func damagedJournal(env string) error {
+	journal := localstack.RestoreJournal(env)
+	if ok, err := present(env); err != nil {
+		return err
+	} else if ok {
+		return fmt.Errorf("the record of an interrupted restore, %s, is damaged. Unless you made %s again yourself, your settings, files and database belong together: delete the record and run make up", journal, env)
+	}
+	return fmt.Errorf("the record of an interrupted restore, %s, is damaged, and %s is missing. Do not delete anything or start Factory yet; follow \"If the record of a restore is damaged\" in docs/features/compose-backup-restore.md", journal, env)
+}
+
 // recoverRestore undoes or finishes an earlier restore of this stack that was
 // killed. The caller holds the stack's lock.
 func recoverRestore(ctx context.Context, s *stack, out io.Writer, step func(string)) (found bool, err error) {
@@ -332,9 +357,8 @@ func recoverRestore(ctx context.Context, s *stack, out io.Writer, step func(stri
 		return true, err
 	}
 	r := &restoring{s: s, out: out, step: step}
-	if json.Unmarshal(data, &r.j) != nil || r.j.Project == "" || r.j.DatabaseVolume == "" || r.j.RestoredDB == "" || r.j.PreviousDB == "" ||
-		!filepath.IsAbs(r.j.Staging) || !filepath.IsAbs(r.j.RuntimeDir) || !filepath.IsAbs(r.j.Aside) {
-		return true, fmt.Errorf("the record of an interrupted restore, %s, cannot be read", localstack.RestoreJournal(filepath.Join(s.dir, envFile)))
+	if json.Unmarshal(data, &r.j) != nil || !r.j.valid() {
+		return true, damagedJournal(r.env())
 	}
 	if ok, err := present(r.j.Staging); err != nil {
 		return true, err
@@ -380,7 +404,7 @@ func recoverRestore(ctx context.Context, s *stack, out io.Writer, step func(stri
 // removeAbandonedRestores deletes unpacked backups that a killed restore left:
 // they hold secrets. A restore that is still running holds a lock on its own.
 func removeAbandonedRestores(dir, parent string) {
-	left, _ := filepath.Glob(filepath.Join(parent, ".factory-restore-*.partial"))
+	left, _ := filepath.Glob(filepath.Join(parent, stagingPattern))
 	for _, name := range left {
 		if info, err := os.Lstat(name); err != nil || !info.IsDir() {
 			continue
@@ -397,13 +421,21 @@ func removeAbandonedRestores(dir, parent string) {
 	}
 }
 
+const (
+	stagingPattern = ".factory-restore-*.partial"
+	stampLayout    = "20060102T150405Z"
+)
+
+func restoredName(stamp string) string { return "factory_restore_" + strings.ToLower(stamp) }
+func previousName(stamp string) string { return "factory_before_restore_" + strings.ToLower(stamp) }
+
 func asideName(runtimeDir, stamp string) string { return runtimeDir + ".before-restore-" + stamp }
 
 // restoreStamp names what this restore sets aside. An interrupted one that was
 // finished a moment ago may have used the current second already.
 func restoreStamp(now time.Time, runtimeDir string) (string, error) {
 	for {
-		stamp := now.UTC().Format("20060102T150405Z")
+		stamp := now.UTC().Format(stampLayout)
 		used := false
 		for _, suffix := range []string{"", ".env", ".tls.tar"} {
 			exists, err := present(asideName(runtimeDir, stamp) + suffix)

@@ -141,7 +141,7 @@ func Restore(ctx context.Context, options RestoreOptions) (err error) {
 		// Only removed when still empty, that is, after a failure.
 		defer os.Remove(parent)
 	}
-	staging, err := os.MkdirTemp(parent, ".factory-restore-*.partial")
+	staging, err := os.MkdirTemp(parent, stagingPattern)
 	if err != nil {
 		return fmt.Errorf("create a temporary folder: %w", err)
 	}
@@ -190,7 +190,7 @@ func Restore(ctx context.Context, options RestoreOptions) (err error) {
 	}
 	r.j = restoreJournal{
 		Project: s.project, DatabaseVolume: s.databaseVolume, Staging: staging, RuntimeDir: runtimeDir, Aside: asideName(runtimeDir, stamp),
-		RestoredDB: "factory_restore_" + strings.ToLower(stamp), PreviousDB: "factory_before_restore_" + strings.ToLower(stamp),
+		RestoredDB: restoredName(stamp), PreviousDB: previousName(stamp),
 		HadEnv: hasEnv, HadRuntime: hasRuntime, HadDatabase: hasDatabase, HadTLS: hasTLS, HadData: len(found) > 0, CreatedParent: !hasParent,
 	}
 	if err := r.save(); err != nil {

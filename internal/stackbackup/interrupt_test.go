@@ -474,3 +474,58 @@ func TestASandboxedStackIsStoppedWithItsOverlay(t *testing.T) {
 		t.Fatalf("stopped with the overlay: %v", downs)
 	}
 }
+
+func TestADamagedRecordIsNeverActedOn(t *testing.T) {
+	file, _, _ := backUp(t)
+	for name, damage := range map[string]func(j map[string]any) []byte{
+		"half written": func(map[string]any) []byte { return []byte(`{"project":"mi`) },
+		"empty":        func(map[string]any) []byte { return nil },
+		"no project":   func(j map[string]any) []byte { delete(j, "project"); return encode(j) },
+		"other staging": func(j map[string]any) []byte {
+			j["staging"] = filepath.Dir(j["staging"].(string))
+			return encode(j)
+		},
+		"other data":     func(j map[string]any) []byte { j["runtime_dir"] = "/home"; return encode(j) },
+		"other aside":    func(j map[string]any) []byte { j["aside"] = "/home"; return encode(j) },
+		"other database": func(j map[string]any) []byte { j["restored_database"] = `x"; DROP DATABASE "factory`; return encode(j) },
+	} {
+		for step, want := range map[string]string{"journal": "delete the record and run make up", "data aside": "If the record of a restore is damaged"} {
+			t.Run(name+" after "+step, func(t *testing.T) {
+				x := newTarget(t, true)
+				if !(killedRestore{Dir: x.dir, State: x.state, File: file, Replace: true, KillStep: step}).run(t) {
+					t.Fatal("the restore was not killed")
+				}
+				record := filepath.Join(x.dir, ".factory-restore.json")
+				data, err := os.ReadFile(record)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if info, err := os.Stat(record); err != nil || info.Mode().Perm() != 0o600 {
+					t.Fatalf("record: %v, %v", info, err)
+				}
+				var j map[string]any
+				if err := json.Unmarshal(data, &j); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(record, damage(j), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := x.docker.load(x.state); err != nil {
+					t.Fatal(err)
+				}
+				before := tree(t, x.dir)
+				if err := x.docker.restore(x.dir, file, true); err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("error = %v", err)
+				}
+				if after := tree(t, x.dir); after != before {
+					t.Fatalf("files changed:\n%s\nwere:\n%s", after, before)
+				}
+			})
+		}
+	}
+}
+
+func encode(j map[string]any) []byte {
+	data, _ := json.Marshal(j)
+	return data
+}
