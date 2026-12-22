@@ -1,0 +1,116 @@
+import { StateEffect, type EditorState, type Extension, type Range } from '@codemirror/state';
+import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { syntaxTree } from '@codemirror/language';
+import { safeHref } from '../markdown';
+import { isMissing, linkedPage, type PageTitles } from '../page-links';
+import { notebookPageHref } from '../notebook-links';
+import { activeLines } from './syntax';
+
+// Links in the page editor. Off the cursor line a link shows as its words and a click opens it; on the cursor line a
+// click places the cursor, and Ctrl or Cmd with a click or Enter opens it. A link to a page that is not in the
+// notebook looks different.
+
+const refreshLinks = StateEffect.define<null>();
+
+type Link = { from: number; to: number; address: string };
+
+// linksIn are the links between from and to that have an address Factory can open.
+function linksIn(state: EditorState, from: number, to: number): Link[] {
+  const links: Link[] = [];
+  syntaxTree(state).iterate({
+    from, to,
+    enter(node) {
+      if (node.name !== 'Link' && node.name !== 'Autolink') return;
+      const url = node.node.getChild('URL');
+      const address = url ? state.sliceDoc(url.from, url.to) : '';
+      if (linkedPage(address) || safeHref(address)) links.push({ from: node.from, to: node.to, address });
+    },
+  });
+  return links;
+}
+
+// EditorLinks draws and opens the links of one notebook page's editor.
+export class EditorLinks {
+  private pages: PageTitles | null = null;
+  private view: EditorView | null = null;
+  readonly extension: Extension;
+
+  constructor(private readonly name: string) {
+    const draw = (view: EditorView) => this.draw(view);
+    this.extension = [
+      ViewPlugin.define((view) => {
+        this.view = view;
+        const plugin = {
+          decorations: draw(view),
+          update(update: ViewUpdate) {
+            if (update.docChanged || update.selectionSet || update.focusChanged || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)
+              || update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(refreshLinks)))) plugin.decorations = draw(update.view);
+          },
+          destroy: () => { if (this.view === view) this.view = null; },
+        };
+        return plugin;
+      }, { decorations: (plugin) => plugin.decorations }),
+      EditorView.domEventHandlers({
+        mousedown: (event, view) => {
+          const link = event.button === 0 ? this.pressed(event, view) : null;
+          if (!link) return false;
+          // The cursor stays where it was, so the link's marks do not appear under the pointer.
+          event.preventDefault();
+          return true;
+        },
+        click: (event, view) => {
+          const link = event.button === 0 ? this.pressed(event, view) : null;
+          if (!link) return false;
+          event.preventDefault();
+          this.open(link);
+          return true;
+        },
+      }),
+    ];
+  }
+
+  // setPages marks links to pages that are not in the list.
+  setPages(pages: PageTitles | null) {
+    this.pages = pages;
+    this.view?.dispatch({ effects: refreshLinks.of(null) });
+  }
+
+  // openAtCursor opens the link the cursor is in, and is false when there is none.
+  openAtCursor(view: EditorView): boolean {
+    const { head } = view.state.selection.main;
+    const link = linksIn(view.state, head, head).find((found) => found.from <= head && head <= found.to);
+    if (link) this.open(link);
+    return !!link;
+  }
+
+  // pressed is the link a click opens: one off the cursor line, or any with Ctrl or Cmd held.
+  private pressed(event: MouseEvent, view: EditorView): Link | null {
+    const target = event.target instanceof Element ? event.target.closest('.cm-md-open-link') : null;
+    if (!target || (!target.classList.contains('is-idle') && !event.ctrlKey && !event.metaKey)) return null;
+    const from = view.posAtDOM(target);
+    return linksIn(view.state, from, from + 1).find((link) => link.from <= from && from < link.to) ?? null;
+  }
+
+  private open({ address }: Link) {
+    const file = linkedPage(address);
+    if (file) window.location.hash = notebookPageHref(this.name, file);
+    else window.open(address, '_blank', 'noopener,noreferrer');
+  }
+
+  private draw(view: EditorView): DecorationSet {
+    const active = activeLines(view);
+    const ranges: Range<Decoration>[] = [];
+    for (const { from, to } of view.visibleRanges) {
+      for (const link of linksIn(view.state, from, to)) {
+        const idle = !active.has(view.state.doc.lineAt(link.from).number);
+        const file = linkedPage(link.address);
+        const missing = !!file && isMissing(this.pages, file);
+        ranges.push(Decoration.mark({
+          class: `cm-md-open-link${idle ? ' is-idle' : ''}${missing ? ' is-missing-page' : ''}`,
+          ...(missing ? { attributes: { title: 'Missing page' } } : {}),
+        }).range(link.from, link.to));
+      }
+    }
+    return Decoration.set(ranges, true);
+  }
+}
