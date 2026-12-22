@@ -236,6 +236,7 @@ func ssoHandler(t *testing.T) (*Handler, *fakeProviders, *[]string) {
 	h := twoStepHandler(t)
 	fake := newFakeProviders(t)
 	h.providers = fake.providers()
+	h.bindIdentityChanges()
 	logged := &[]string{}
 	var mu sync.Mutex
 	h.logf = func(format string, args ...any) {
