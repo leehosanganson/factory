@@ -1040,7 +1040,7 @@
       "post": {
         "operationId": "finishWorkerAttempt",
         "summary": "Record a remote Worker attempt result",
-        "description": "Worker-only terminal result. The result and evidence are atomically persisted with the job outcome. An exact retry after commit succeeds; a different result or stale attempt conflicts. A canceled result requires a persisted cancellation request, while a non-canceled result is rejected while cancellation is pending. The Worker must report only confirmed cooperative cancellation; uncertainty leaves the job inspectable.",
+        "description": "Worker-only terminal result. The result and evidence are atomically persisted with the job outcome. An exact retry after commit succeeds; a different result or stale attempt conflicts. A canceled result requires a persisted cancellation request, while a non-canceled result is rejected during ordinary cancellation. Stop and send accepts a racing success or failure and queues the saved instruction in the same transaction. The Worker must report only confirmed cooperative cancellation; uncertainty leaves the job inspectable.",
         "security": [ { "remoteWorkerBearer": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerFinishRequest" } } } },
@@ -1277,7 +1277,7 @@
       "post": {
         "operationId": "addThreadComment",
         "summary": "Comment on a ticket",
-        "description": "Requires Idempotency-Key per person and Thread. A retained identical replay returns the original entry. A comment by the submitter or the current owner on an open idle Thread with Jobs starts a follow-up. During active work it is stored for the next run. Only the submitter, or the current owner for a Job they started, may specify steer_job_id for a running Job. This saves a steer_note for the next eligible claim without starting work or requesting an agent reply. Other teammates never start project work. Anyone with ticket access can request a read-only reply by mentioning a supported agent in a comment that does not start work. Dashboard sessions also require CSRF and same origin.",
+        "description": "Requires Idempotency-Key per person and Thread. A retained identical replay returns the original entry. A comment by the submitter or the current owner on an open idle Thread with Jobs starts a follow-up. During active work it is stored for the next run. Only the submitter, or the current owner for a Job they started, may specify steer_job_id for a running Job. By default this saves a steer_note for the next eligible claim without starting work or requesting an agent reply. With stop=true the caller must also be able to stop the Job and start work. The stop and instruction are saved together. At Job completion the first pending instruction starts a follow-up in the same transaction; additional instructions or a refused start remain next_run notes. A queued Job stops immediately. An already finished target starts a follow-up immediately if idle, otherwise the message becomes a next_run note. Changing stop on replay conflicts. Other teammates never start project work. Anyone with ticket access can request a read-only reply by mentioning a supported agent in a comment that does not start work. Dashboard sessions also require CSRF and same origin.",
         "x-allowed-roles": [
           "operator",
           "submitter (own, assigned or visible project)"
@@ -1328,7 +1328,7 @@
           },
           "405": { "description": "Method not allowed." },
           "409": {
-            "description": "Idempotency key conflict or steer target not running on this ticket"
+            "description": "Idempotency key conflict, ineligible target, or ordinary steer target not running on this ticket"
           },
           "413": {
             "description": "Body too large"
@@ -2151,7 +2151,8 @@
               }
             }
           },
-          "steer_job_id": { "type": "string", "format": "uuid", "description": "Job running when the steer note was posted." },
+          "steer_job_id": { "type": "string", "format": "uuid", "description": "Job targeted by the steer note or stop instruction." },
+          "stop": { "type": "boolean", "description": "True for a stop instruction. Delivery is pending while stopping, none with job_id when admitted, or next_run when saved as a note." },
           "delivered_job_id": {
             "type": "string",
             "format": "uuid",
@@ -2210,7 +2211,8 @@
           "body"
         ],
         "properties": {
-          "steer_job_id": { "type": "string", "format": "uuid", "description": "Target a running Job on this ticket. Limits the cleaned body to 8192 UTF-8 bytes." },
+          "steer_job_id": { "type": "string", "format": "uuid", "description": "Target a Job on this ticket. Without stop=true it must be running. Limits the cleaned body to 8192 UTF-8 bytes." },
+          "stop": { "type": "boolean", "default": false, "description": "Requires steer_job_id. Save the instruction and request a stop together." },
           "body": {
             "type": "string",
             "minLength": 1,
@@ -2228,6 +2230,7 @@
           "entry": {
             "$ref": "#/components/schemas/ThreadEntry"
           },
+          "already_finished": { "type": "boolean", "description": "The targeted Job had ended when the stop instruction arrived." },
           "started_job_id": {
             "type": "string"
           }

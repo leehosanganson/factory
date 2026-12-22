@@ -197,7 +197,7 @@ for (const [label, viewport] of viewports) {
       await expect(pill).toHaveCSS('color', grey);
       await expect(page.getByText('Working on it.')).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled();
-      await expect(page.getByText('You can send new instructions once the request has stopped.')).toBeVisible();
+      await expect(page.getByText('You can add more once the agent has stopped.')).toBeVisible();
       await capture(page, label, 'stopping');
       await noSideScroll(page, viewport.width);
     });
@@ -254,7 +254,7 @@ for (const [label, viewport] of viewports) {
       row.stopping = true;
       row.job = { ...row.job, stopping: true };
       await openRequest(page, threads, seen, 'queued-thread', 'Queued request');
-      await expect(page.getByText('You can send new instructions once the request has stopped.')).toBeVisible();
+      await expect(page.getByText('You can add more once the agent has stopped.')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled();
       await expect(page.getByRole('textbox', { name: 'Follow-up task', exact: true })).toHaveCount(0);
       await noSideScroll(page, viewport.width);

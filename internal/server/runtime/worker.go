@@ -62,6 +62,7 @@ func runWorker(ctx context.Context, config restserver.Config, bootIDReader io.Re
 		return err
 	}
 	defer store.CloseStore()
+	store.SetStopRepositoryAllowed(func(alias string) bool { _, ok := config.Repositories[alias]; return ok })
 	if err := store.Ping(ctx); err != nil {
 		return errors.New("PostgreSQL worker store is unavailable")
 	}

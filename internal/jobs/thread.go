@@ -295,6 +295,7 @@ func (f threadFilter) matchesProject(alias string) bool {
 }
 
 type threadRecord struct {
+	pendingStops int
 	id           string
 	submitter    string
 	createdAt    time.Time
@@ -719,7 +720,7 @@ func (m *LocalManager) makeThreadRoomLocked(needed uint64, protected *job) bool 
 	terminalCount := 0
 	var terminalBytes uint64
 	for _, entry := range m.jobs {
-		if entry.snapshot.Status.Terminal() && entry != protected {
+		if m.evictableLocked(entry) && entry != protected {
 			terminalCount++
 			terminalBytes += entry.accountedBytes
 		}
