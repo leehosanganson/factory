@@ -100,10 +100,11 @@ type submitterThreadPage struct {
 }
 
 type dashboardThreadJobResponse struct {
-	ID        string          `json:"id"`
-	Status    restjobs.Status `json:"status"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
+	FolderResult *FolderResult   `json:"folder_result,omitempty"`
+	ID           string          `json:"id"`
+	Status       restjobs.Status `json:"status"`
+	CreatedAt    time.Time       `json:"created_at"`
+	UpdatedAt    time.Time       `json:"updated_at"`
 	// PullRequest is set only on an operator's Thread detail, and only while that
 	// operator may approve the latest Job's pull request; see approvablePullRequest.
 	PullRequest *ownerPullRequest `json:"pull_request,omitempty"`
@@ -364,9 +365,11 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		latest := index == len(snapshot.Jobs)-1
 		var pullRequest *ownerPullRequest
 		var projected any
+		folder := h.threadFolderResult(job, latest)
 		switch {
 		case seesWholeJob(snapshot.Thread, job, caller.ID):
 			full := projectSubmitterThreadJob(job, statuses)
+			full.FolderResult = folder
 			if caller.Role == "operator" {
 				// An operator keeps the check descriptions that the submitter projection removes.
 				full.Verification = operatorTerminalVerification(job)
@@ -376,6 +379,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		case holds:
 			outcome := projectTeammateThreadJob(job, false)
 			outcome.Interrupted = h.interrupted(job)
+			outcome.FolderResult = folder
 			if job.AwaitingAnswer() {
 				outcome.AwaitingAnswer = job.Verification.AwaitingAnswer
 			}
@@ -384,6 +388,9 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			redacted := projectDashboardThreadJob(job)
 			if latest {
 				redacted.PullRequest = h.approvablePullRequest(ctx, snapshot, caller)
+				if mayApprove(snapshot.Thread, caller) {
+					redacted.FolderResult = folder
+				}
 			}
 			projected = redacted
 		}

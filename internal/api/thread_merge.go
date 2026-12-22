@@ -52,8 +52,7 @@ func writeMergeError(w http.ResponseWriter, err error) {
 	writeError(w, http.StatusServiceUnavailable, "provider_unavailable", "GitHub is not responding. Try again in a minute.")
 }
 
-// mayApprove reports whether caller may approve, and so merge, a Thread's pull
-// request: its submitter, its owner, or an operator.
+// mayApprove is shared by GitHub and projects-folder approvals.
 func mayApprove(thread restjobs.Thread, caller restserver.Principal) bool {
 	return caller.Role == "operator" || restjobs.HoldsThread(caller.ID, thread.Submitter, thread.Owner)
 }
@@ -106,18 +105,13 @@ func (h *Handler) beginMerge(threadID string) (func(), bool) {
 	}, true
 }
 
-// mergeThread approves a request: it merges the pull request of the Thread's
-// latest succeeded Job on GitHub, completes the Thread and records the merge in
-// the Thread once. Repeating it after a merge converges without a second entry.
+// mergeThread approves the latest run: queue a folder apply or merge a pull request.
 func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
 	if !bodyless(r) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	store, ok := h.manager.(interface {
-		restjobs.ThreadStore
-		restjobs.EntryStore
-	})
+	store, ok := h.manager.(approvalStore)
 	if !ok {
 		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 		return
@@ -135,6 +129,14 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		return
 	}
 	job := snapshot.Jobs[len(snapshot.Jobs)-1]
+	if job.Provider == nil && h.folders != nil && !h.folderTaken()(job.Request.Repository) {
+		if match := r.Header.Get("If-Match"); match != "" && match != `"`+job.ID+`"` {
+			writeError(w, http.StatusConflict, "newer_run", "A newer run is available. Review it before approving.")
+			return
+		}
+		h.approveFolder(w, r, snapshot, caller, store)
+		return
+	}
 	if job.Status != restjobs.StatusSucceeded || job.Provider == nil || job.Provider.Number < 1 {
 		writeError(w, http.StatusUnprocessableEntity, "not_available", "There is no pull request to approve yet.")
 		return

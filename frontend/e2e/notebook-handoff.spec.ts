@@ -358,7 +358,7 @@ async function expectNoCodeWording(review: Locator) {
   await expect(review.getByText('What to do next')).toHaveCount(0);
   await expect(review.getByText(notebookLimitation)).toHaveCount(0);
   await expect(review.getByRole('button', { name: 'Ask Factory to check this work', exact: true })).toHaveCount(0);
-  await expect(review.getByRole('button', { name: 'Apply to project', exact: true })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
   await expect(review.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
   await expect(review.getByText(/as a separate saved copy named factory\//)).toHaveCount(0);
 }

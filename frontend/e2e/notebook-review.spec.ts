@@ -501,29 +501,31 @@ test('an operator sees the review on the request, and can open it on its own pag
   await expectNoBannedNotebookWords(page);
 });
 
-test('a code project job still shows its folder result with Apply and Undo, and no notebook review', async ({ page }) => {
-  const mock = freshMock();
-  const runtime = await fixture();
-  const codeJob = {
-    id: 'code-job-1',
-    status: 'succeeded',
-    created_at: created,
-    updated_at: created,
-    specification: { repository: 'site', task: 'Fix the contact form.' },
-    reply: 'Fixed the contact form.',
-    download: false,
-    changes: [{ path: 'src/contact.js', added: 2, deleted: 1, preview: '@@ -1 +1,2 @@\n-old\n+new\n+more\n' }],
-    verification: { checks: [], limitations: [] },
-    folder_result: { project: 'site', branch: 'factory/code-job', applied: false, undone: false },
-  };
-  await openThread(page, runtime.token, mock, codeJob);
-  const thread = page.locator('.thread-result');
-  await expect(thread.getByText('Your changes are saved in site as a separate saved copy named factory/code-job (a branch).')).toBeVisible();
-  await expect(thread.getByRole('button', { name: 'Apply to project', exact: true })).toBeVisible();
-  await expect(thread.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
-  await expect(thread.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toHaveCount(0);
-  expect(mock.calls).toEqual([]);
-});
+for (const applied of [false, true]) {
+  test(`a code project job shows its folder result with ${applied ? 'Undo once applied' : 'Approve before it is applied'}, and no notebook review`, async ({ page }) => {
+    const mock = freshMock();
+    const runtime = await fixture();
+    const codeJob = {
+      id: 'code-job-1',
+      status: 'succeeded',
+      created_at: created,
+      updated_at: created,
+      specification: { repository: 'site', task: 'Fix the contact form.' },
+      reply: 'Fixed the contact form.',
+      download: false,
+      changes: [{ path: 'src/contact.js', added: 2, deleted: 1, preview: '@@ -1 +1,2 @@\n-old\n+new\n+more\n' }],
+      verification: { checks: [], limitations: [] },
+      folder_result: { project: 'site', branch: 'factory/code-job', can_approve: !applied, applied, undone: false },
+    };
+    await openThread(page, runtime.token, mock, codeJob);
+    const thread = page.locator('.thread-result');
+    await expect(thread.getByText(applied ? 'The changes are now in site.' : 'Your changes are saved in site as a separate saved copy named factory/code-job (a branch).')).toBeVisible();
+    await expect(thread.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(applied ? 0 : 1);
+    await expect(thread.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(applied ? 1 : 0);
+    await expect(thread.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toHaveCount(0);
+    expect(mock.calls).toEqual([]);
+  });
+}
 
 test('Keep refused because the result was restored shows the server message and keeps nothing', async ({ page }) => {
   const mock = keepableMock();

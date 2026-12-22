@@ -255,6 +255,16 @@ func (h *Handler) completeThread(w http.ResponseWriter, r *http.Request, threadI
 		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 		return
 	}
+	if h.folders != nil && h.folders.approving(threadID) {
+		if caller.Role != "operator" {
+			if _, err := threadStore.GetThreadForPrincipal(threadID, caller.ID); err != nil {
+				h.writeManagerError(w, err)
+				return
+			}
+		}
+		writeError(w, http.StatusConflict, "merge_in_progress", "Wait for the project change to finish before closing this request.")
+		return
+	}
 	snapshot, err := threadStore.CompleteThreadAs(threadID, caller.ID, caller.Role == "operator")
 	if err != nil {
 		if errors.Is(err, restjobs.ErrThreadClosed) {

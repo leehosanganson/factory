@@ -17,14 +17,17 @@ async function board(page: Page) {
   await expect(page.locator('[data-thread-id="menu"]')).toBeVisible();
 }
 
+// The browser can report 31.99998 for a 32px box.
+const hundredths = (value = 0) => Math.round(value * 100) / 100;
+
 async function checkControls(page: Page, size: number) {
   for (const control of await page.locator('button:visible, a[role=button]:visible, a.icon-action:visible').all()) {
     await expect(control).toHaveAccessibleName(/\S/);
   }
   for (const control of await page.locator('.icon-action:visible').all()) {
     const box = await control.boundingBox();
-    expect(box?.width).toBeGreaterThanOrEqual(size);
-    expect(box?.height).toBeGreaterThanOrEqual(size);
+    expect(hundredths(box?.width)).toBeGreaterThanOrEqual(size);
+    expect(hundredths(box?.height)).toBeGreaterThanOrEqual(size);
   }
 }
 
