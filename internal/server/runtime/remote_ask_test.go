@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -188,6 +189,26 @@ func TestFailedThreadKeepsBoundedReply(t *testing.T) {
 	e := finished.Evidence
 	if finished.Status != restjobs.StatusFailed || thread.publisher.calls != 0 || e.Failure != restjobs.FailureNoChanges || !strings.HasPrefix(e.Reply, "Nothing to fix. [redacted]\n") || !e.ReplyTruncated || len(e.Reply) > 4096 || !restjobs.ValidTaskReply(e.Reply, true) {
 		t.Fatalf("unexpected failure %s %s %d", finished.Status, e.Failure, len(e.Reply))
+	}
+}
+
+// Harnesses cut long replies before Factory sees them, so a secret can lose its end and gain a marker.
+func TestCleanTaskReplyHidesCutSecrets(t *testing.T) {
+	const worker, owner, key, token = "worker-secret-0123456789", "owner-token-0123456789", "sk-example-0123456789abcdef", "github_pat_0123456789abcdef"
+	client := &remoteWorkerClient{secret: worker}
+	claim := remoteWorkerClaim{Attempt: remoteWorkerAttempt{OwnerToken: owner}, Harness: &restapi.WorkerHarnessReply{APIKey: key}, GitHubProject: &remoteWorkerGitHubProject{Token: token}}
+	for _, secret := range []string{worker, owner, key, token} {
+		for _, shown := range []string{secret, secret[:len(secret)-1], secret[:minSecretPrefix]} {
+			for _, end := range []string{"", " and more", "\n[output truncated]"} {
+				want := "Done. [redacted]" + end
+				if got := cleanTaskReply(harness.Reply{Text: "Done. " + shown + end}, 4096, client, claim).Text; got != want {
+					t.Errorf("got %q, want %q", got, want)
+				}
+			}
+		}
+	}
+	if got := cleanTaskReply(harness.Reply{Text: "Create a github_pat_ token."}, 4096, client, claim).Text; got != "Create a github_pat_ token." {
+		t.Errorf("ordinary words were hidden: %q", got)
 	}
 }
 

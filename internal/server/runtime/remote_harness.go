@@ -240,7 +240,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			case harness.ReasonTimeout:
 				evidence.Failure = restjobs.FailureTimeout
 			}
-		case harnessSucceeded:
+		case errors.Is(err, errCheckNotPassed):
 			evidence.Failure = restjobs.FailureChecks
 		}
 	}
@@ -371,9 +371,7 @@ func cleanTaskReply(reply harness.Reply, limit int, client *remoteWorkerClient, 
 		secrets = append(secrets, claim.GitHubProject.Token)
 	}
 	for _, secret := range secrets {
-		if secret != "" {
-			text = strings.ReplaceAll(text, secret, "[redacted]")
-		}
+		text = redactSecret(text, secret)
 	}
 	if len(text) > limit {
 		text = text[:limit]
@@ -381,6 +379,32 @@ func cleanTaskReply(reply harness.Reply, limit int, client *remoteWorkerClient, 
 		reply.Truncated = true
 	}
 	return harness.Reply{Text: text, Truncated: reply.Truncated && text != ""}
+}
+
+// minSecretPrefix is long enough to skip ordinary words that share a token's public prefix, such as github_pat_.
+const minSecretPrefix = 12
+
+// redactSecret hides secret, and any long enough start of it: the harness cuts long replies, possibly inside a secret.
+func redactSecret(text, secret string) string {
+	if secret == "" {
+		return text
+	}
+	start := secret[:min(len(secret), minSecretPrefix)]
+	var clean strings.Builder
+	for {
+		at := strings.Index(text, start)
+		if at < 0 {
+			clean.WriteString(text)
+			return clean.String()
+		}
+		end := len(start)
+		for end < len(secret) && at+end < len(text) && text[at+end] == secret[end] {
+			end++
+		}
+		clean.WriteString(text[:at])
+		clean.WriteString("[redacted]")
+		text = text[at+end:]
+	}
 }
 
 // runHarnessTask runs task. When a resume finds no retained session, it starts

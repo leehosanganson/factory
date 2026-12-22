@@ -1905,7 +1905,7 @@ func (s *PostgresStore) ResolveInterrupted(id string, d InterruptedDisposition) 
 		return errors.New("record PostgreSQL disposition")
 	}
 	if d == InterruptedDispositionFailed {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_verification_evidence(job_id,evidence_json,updated_at) VALUES($1,jsonb_build_object('failure',$2::text)::text,clock_timestamp()) ON CONFLICT(job_id) DO UPDATE SET evidence_json=(factory_job_verification_evidence.evidence_json::jsonb || excluded.evidence_json::jsonb)::text,updated_at=excluded.updated_at`, id, FailureWorker); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_verification_evidence(job_id,evidence_json,updated_at) VALUES($1,jsonb_build_object('checks','[]'::jsonb,'limitations','[]'::jsonb,'failure',$2::text)::text,clock_timestamp()) ON CONFLICT(job_id) DO UPDATE SET evidence_json=(factory_job_verification_evidence.evidence_json::jsonb || jsonb_build_object('failure',$2::text))::text,updated_at=excluded.updated_at`, id, FailureWorker); err != nil {
 			return errors.New("record PostgreSQL interrupted reason")
 		}
 	}

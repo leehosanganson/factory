@@ -329,3 +329,33 @@ func interruptedSQLiteJobAt(t *testing.T, path string) *SQLiteStore {
 	})
 	return store
 }
+
+func TestSQLiteStoreResolvesInterruptedJobWithoutEvidence(t *testing.T) {
+	path := filepath.Join(privateSQLiteDir(t), "jobs.db")
+	seed, err := OpenSQLiteStore(path, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, _, err := seed.Admit("interrupted", Request{Repository: "widget", Task: "retain this task"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := seed.ClaimNext(); err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenSQLiteStore(path, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseStore()
+	if err := store.ResolveInterrupted(job.ID, InterruptedDispositionFailed); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Get(job.ID)
+	if err != nil || got.Failure() != FailureWorker || got.Verification.Checks == nil || got.Verification.Limitations == nil {
+		t.Fatalf("interrupted evidence: %+v, %v", got.Verification, err)
+	}
+}
