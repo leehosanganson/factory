@@ -121,10 +121,11 @@ for (const role of ['operator', 'submitter'] as const) {
     await signIn(page, role);
     await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
     await page.keyboard.press('Control+k');
+    await page.route('**/ui/api/v1/folder/notebooks/search?**', route => route.fulfill({ json: { results: [], truncated: false } }));
     const menu = page.getByRole('dialog', { name: 'Command menu' });
     await menu.getByRole('combobox').fill('notif');
     await expect(menu.getByRole('option', { name: 'Notifications', exact: true })).toHaveCount(0);
     await expect(menu.locator('[role="option"][data-navigation="true"]')).toHaveCount(0);
-    await expect(menu.getByText('No matching commands')).toBeVisible();
+    await expect(menu.getByText('No matches')).toBeVisible();
   });
 }

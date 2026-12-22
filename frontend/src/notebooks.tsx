@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { jobStatus, statusEntry, StatusChip } from './status';
 import { useAnnounce, useAnnounceChange } from './announcer';
+import { openCommandMenu } from './app-shell';
 import { ListError, LoadingRows, Page } from './page';
 import { decodePart, downloadFailure, messageOf, notebookCall, NotebookError, notebookZip, saveFile, type NotebookSummary, type PageList, type WorkingHandOff } from './notebook-api';
 import { notebookHref, notebookResultHref, pageHref } from './notebook-links';
@@ -144,6 +145,7 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
   return (
     <Page id="notebooks" className="notebook-page" title="Notebooks"
       tools={<>
+        <IconButton icon="search" label="Search pages" onClick={openCommandMenu} />
         <IconLink icon="workbench" label="See all requests" href="#workbench" />
         {!creating && <button type="button" onClick={() => setCreating(true)}>New notebook</button>}
       </>}

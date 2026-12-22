@@ -71,11 +71,13 @@ export function Tooltip({ label }: { label: string }) {
     const tip = ref.current!;
     const control = tip.parentElement!;
     let timer: number;
+    let moved = false;
     function hide() {
       clearTimeout(timer);
       if (tip.matches(':popover-open')) tip.hidePopover();
       window.removeEventListener('keydown', dismiss, true);
       window.removeEventListener('scroll', hide, true);
+      window.removeEventListener('resize', hide);
     }
     function dismiss(event: KeyboardEvent) {
       if (event.key === 'Escape') hide();
@@ -89,24 +91,32 @@ export function Tooltip({ label }: { label: string }) {
       tip.style.top = (box.bottom + tip.offsetHeight + 8 > innerHeight ? box.top - tip.offsetHeight - 6 : box.bottom + 6) + 'px';
       window.addEventListener('keydown', dismiss, true);
       window.addEventListener('scroll', hide, true);
+      window.addEventListener('resize', hide);
     }
+    // Waits for a real move: a control that slides under a still mouse is not being pointed at.
     function hover(event: PointerEvent) {
+      if (moved) return;
+      moved = true;
       if (event.pointerType === 'mouse' && matchMedia('(hover: hover) and (pointer: fine)').matches) timer = window.setTimeout(show, 400);
+    }
+    function leave() {
+      moved = false;
+      hide();
     }
     function focus() {
       clearTimeout(timer);
       if (control.matches(':focus-visible')) show();
     }
-    control.addEventListener('pointerenter', hover);
+    control.addEventListener('pointermove', hover);
     control.addEventListener('focus', focus);
-    control.addEventListener('pointerleave', hide);
+    control.addEventListener('pointerleave', leave);
     control.addEventListener('blur', hide);
     control.addEventListener('click', hide);
     return () => {
       hide();
-      control.removeEventListener('pointerenter', hover);
+      control.removeEventListener('pointermove', hover);
       control.removeEventListener('focus', focus);
-      control.removeEventListener('pointerleave', hide);
+      control.removeEventListener('pointerleave', leave);
       control.removeEventListener('blur', hide);
       control.removeEventListener('click', hide);
     };

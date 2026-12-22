@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
+	"time"
 )
 
 // Plain-words errors. The API layer shows these messages to people, so they
@@ -21,6 +22,7 @@ var (
 	ErrNotVersioned      = errors.New("this folder is not set up for version control yet")
 	ErrUnsupportedLayout = errors.New("this folder uses a version control layout Factory cannot use")
 	ErrTooLarge          = errors.New("this project is larger than 200 MB or 5000 files, so Factory cannot use it yet")
+	errInUse             = errors.New("this project is in use; try again in a moment")
 	ErrAlreadyExists     = errors.New("a folder with this name already exists")
 	ErrDirty             = errors.New("the project has changes that are not saved yet; save or discard them, then try again")
 	ErrDetached          = errors.New("the project is not on a branch; check out a branch, then try again")
@@ -70,6 +72,12 @@ func (f *Folder) checkUnsafe(ctx context.Context, name string) error {
 
 // lockProject takes the project's lock and returns the function that releases it.
 func (f *Folder) lockProject(name string) func() {
+	lock := f.projectLock(name)
+	lock.Lock()
+	return lock.Unlock
+}
+
+func (f *Folder) projectLock(name string) *sync.Mutex {
 	f.mu.Lock()
 	if f.busy == nil {
 		f.busy = map[string]*sync.Mutex{}
@@ -80,8 +88,21 @@ func (f *Folder) lockProject(name string) func() {
 		f.busy[name] = lock
 	}
 	f.mu.Unlock()
-	lock.Lock()
-	return lock.Unlock
+	return lock
+}
+
+// projectLockWait is how long tryLockProject waits for a project in use.
+const projectLockWait = 200 * time.Millisecond
+
+// tryLockProject is lockProject for reads that can do without a project: it reports false when the project stays in use.
+func (f *Folder) tryLockProject(name string) (func(), bool) {
+	lock := f.projectLock(name)
+	for deadline := time.Now().Add(projectLockWait); !lock.TryLock(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			return nil, false
+		}
+	}
+	return lock.Unlock, true
 }
 
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,38}$`)

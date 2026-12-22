@@ -29,6 +29,10 @@ const (
 	notebookCallMaxQueued = 15 * time.Second
 	// notebookCallTimeout bounds one call's work in the folder.
 	notebookCallTimeout = 10 * time.Second
+	// notebookSearchTimeout is shorter, because calls run one at a time and a search is asked for while someone
+	// types. A search that takes longer answers with what it has found. The list of links to a page has the same
+	// limit, because it is asked for each time a page opens.
+	notebookSearchTimeout = 2 * time.Second
 )
 
 var errNotebookKindUnknown = errors.New("that notebook action is not known")
@@ -198,6 +202,30 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 			return nil, err
 		}
 		return json.Marshal(map[string]string{"name": name, "title": strings.TrimSpace(args.Title)})
+	case "search_pages":
+		var args struct{ Q string }
+		if json.Unmarshal(call.Args, &args) != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		searchCtx, cancel := context.WithTimeout(ctx, notebookSearchTimeout)
+		defer cancel()
+		answer, err := folder.SearchPages(searchCtx, args.Q)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(answer)
+	case "page_links":
+		var args struct{ Path string }
+		if json.Unmarshal(call.Args, &args) != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		linksCtx, cancel := context.WithTimeout(ctx, notebookSearchTimeout)
+		defer cancel()
+		links, err := folder.PageLinks(linksCtx, call.Notebook, args.Path)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"links": links})
 	case "list_pages":
 		list, err := folder.ListPages(ctx, call.Notebook)
 		if err != nil {

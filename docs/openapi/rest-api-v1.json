@@ -1719,6 +1719,33 @@
           "provider": { "type": "string", "enum": ["github", "gitlab", ""], "description": "Configured publishing backend, or empty when none is configured. Only sent with full signed-in sessions." }
         }
       },
+      "NotebookPageSearch": {
+        "type": "object",
+        "description": "Dashboard only: GET /ui/api/v1/folder/notebooks/search?q=... finds pages in every notebook, for operators and submitters. q is 1 to 200 characters after trimming; every word must be in the page's title or text, in any case. Pages with every word in the title come first, then the newest change. One search reads at most 8 MB of pages for about 2 seconds. A Worker too old to search answers 409 worker_outdated.",
+        "required": ["results", "truncated"],
+        "properties": {
+          "results": { "type": "array", "maxItems": 20, "items": { "type": "object", "required": ["notebook", "notebook_title", "file", "title", "snippet"], "properties": {
+            "notebook": { "type": "string" },
+            "notebook_title": { "type": "string" },
+            "file": { "type": "string", "description": "The page's file name, such as plan.md." },
+            "title": { "type": "string" },
+            "snippet": { "type": "string", "description": "Plain text around the first match, without Markdown marks. Empty when the page has only its title." }
+          } } },
+          "truncated": { "type": "boolean", "description": "More pages may match: there were over 20 results, or the search stopped before it read every page." }
+        }
+      },
+      "NotebookPageLinks": {
+        "type": "object",
+        "description": "Dashboard only: GET /ui/api/v1/folder/notebooks/{notebook}/pages/{file}/links lists the other pages of the notebook that link to this one, for operators and submitters. Links in code are ignored. A Worker too old to know this answers 409 worker_outdated.",
+        "required": ["links"],
+        "properties": {
+          "links": { "type": "array", "description": "Each linking page once, in file name order.", "items": { "type": "object", "required": ["file", "title", "snippet"], "properties": {
+            "file": { "type": "string" },
+            "title": { "type": "string" },
+            "snippet": { "type": "string", "description": "The first line that links here, as plain text." }
+          } } }
+        }
+      },
       "NotebookPageVersion": {
         "type": "object",
         "description": "Dashboard only: GET /ui/api/v1/folder/notebooks/{notebook}/pages/{file}/history returns versions newest first. GET .../history/{version} returns one version and its content. A restore records the person who restored it.",

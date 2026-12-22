@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useAnnounce } from './announcer';
+import { findPages, NotebookError, type PageResult, type PageSearch } from './notebook-api';
+import { pageHref } from './notebook-links';
 import { InstallApp } from './install-app';
 import { Sheet, modalOpen, useLayer, useOutsidePointer, useShortcut } from './layer';
 import { useNarrowScreen } from './phone-fold';
@@ -48,22 +51,76 @@ function AccountMenu({ current, theme, passwordLogin, signInOff, onSignOut, show
   </div>;
 }
 
-type Command = { navigation?: boolean; name: string; run: () => void };
+// openCommandMenu opens the menu Ctrl+K opens, for a button on a screen.
+export function openCommandMenu() {
+  document.dispatchEvent(new Event('factory:commands'));
+}
+
+// highlight marks the words of a search in text.
+function highlight(text: string, query: string) {
+  const terms = query.split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return text.split(new RegExp('(' + terms.join('|') + ')', 'giu')).map((part, i) => i % 2 ? <mark key={i}>{part}</mark> : part);
+}
+
+type Command = { navigation?: boolean; page?: PageResult; name: string; run: () => void };
 
 function CommandMenu({ commands, close }: { commands: Command[]; close: () => void }) {
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
-  const matches = commands.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const term = query.trim();
+  const [answer, setAnswer] = useState<PageSearch>();
+  const [failure, setFailure] = useState('');
+  const tooLong = [...term].length > 200;
+  useEffect(() => {
+    if (!term || tooLong) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      findPages<PageSearch>('/search?' + new URLSearchParams({ q: term }), controller.signal)
+        .then(data => { if (!controller.signal.aborted) setAnswer(data); })
+        .catch(error => {
+          if (!controller.signal.aborted) setFailure(error instanceof NotebookError && error.code === 'worker_outdated'
+            ? error.message : 'Could not search pages. Try again.');
+        });
+    }, 200);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [term, tooLong]);
+  const matches = commands.filter(item => item.name.toLowerCase().includes(term.toLowerCase()));
+  const firstPage = matches.length;
+  const found = answer?.results ?? [];
+  for (const page of found) {
+    matches.push({ page, name: page.title, run: () => { location.hash = pageHref(page.notebook, page.file); } });
+  }
+  const searching = !!term && !tooLong && !failure && !answer;
+  const message = tooLong ? 'Use up to 200 characters to search pages.'
+    : failure || (searching ? !matches.length && 'Searching pages…'
+      : answer?.truncated ? (found.length ? 'More pages may match.' : 'No pages found yet. Some pages were not searched.')
+      : answer && !matches.length && 'No matches');
+  useAnnounce(!searching && message);
+  useAnnounce(found.length > 0 && (found.length === 1 ? '1 page found' : `${found.length} pages found`));
+  useAnnounce(searching && 'Searching pages…', 'polite', 1000);
   function run(item: Command) {
     close();
     item.run();
   }
+  const option = (item: Command, i: number) => (
+    <div role="option" id={'command-' + i} key={item.page ? pageHref(item.page.notebook, item.page.file) : item.name} data-navigation={item.navigation} aria-selected={index === i}
+      onMouseMove={() => setIndex(i)} onClick={() => run(item)}>
+      {item.page ? <div className="command-page">
+        {highlight(item.name, term)} <span className="muted">{item.page.notebook_title}</span>
+        <div className="muted">{highlight(item.page.snippet, term)}</div>
+      </div> : <>{item.name}<Kbd action={item.name} /></>}
+    </div>
+  );
   return <Sheet open label="Command menu" className="confirm-layer command-menu" onClose={close}>
     <div className="command-search">
       <Icon name="search" />
-      <input role="combobox" aria-label="Search commands" placeholder="Search commands…" autoComplete="off"
+      <input role="combobox" aria-label="Search commands and pages" placeholder="Search commands and pages…" autoComplete="off"
         aria-expanded="true" aria-controls="commands" aria-activedescendant={matches[index] ? 'command-' + index : undefined}
-        value={query} onChange={event => { setQuery(event.target.value); setIndex(0); }} onKeyDown={event => {
+        value={query} onChange={event => {
+          if (event.target.value.trim() !== term) { setAnswer(undefined); setFailure(''); }
+          setQuery(event.target.value);
+          setIndex(0);
+        }} onKeyDown={event => {
           if (event.nativeEvent.isComposing || !matches.length) return;
           if (event.key === 'Enter') run(matches[index]);
           else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -74,13 +131,14 @@ function CommandMenu({ commands, close }: { commands: Command[]; close: () => vo
           }
         }} />
     </div>
-    <div id="commands" role="listbox" aria-label="Commands">
-      {matches.map((item, i) => <div role="option" id={'command-' + i} key={item.name} data-navigation={item.navigation} aria-selected={index === i}
-        onMouseMove={() => setIndex(i)} onClick={() => run(item)}>
-        {item.name}<Kbd action={item.name} />
-      </div>)}
+    <div id="commands" role="listbox" aria-label="Commands and pages">
+      {matches.slice(0, firstPage).map(option)}
+      {found.length > 0 && <div role="group" aria-labelledby="command-pages">
+        <div id="command-pages" className="command-pages">Pages</div>
+        {matches.slice(firstPage).map((item, i) => option(item, firstPage + i))}
+      </div>}
     </div>
-    {!matches.length && <p>No matching commands</p>}
+    {message && <p className="muted" data-message="note">{message}</p>}
   </Sheet>;
 }
 
@@ -95,8 +153,13 @@ export function AppShell({ pages, unread, current, theme, passwordLogin, signInO
       event.preventDefault();
       setPanel('commands');
     }
+    const open = () => setPanel('commands');
+    document.addEventListener('factory:commands', open);
     document.addEventListener('keydown', command);
-    return () => document.removeEventListener('keydown', command);
+    return () => {
+      document.removeEventListener('factory:commands', open);
+      document.removeEventListener('keydown', command);
+    };
   }, []);
   const commands: Command[] = pages.map(([key, name, hash]) => ({ navigation: true, name, run: () => { location.hash = hash ?? key; } }));
   commands.push({ name: 'New request', run: onNewRequest },
@@ -141,7 +204,8 @@ export function AppShell({ pages, unread, current, theme, passwordLogin, signInO
       <AccountMenu {...{ current, theme, passwordLogin, signInOff, onSignOut }} showHelp={showHelp} closeDrawer={close} />
     </aside>
   );
-  if (!phone) return <>{sidebar}{panels}</>;
+  // The empty place keeps the panels third in both layouts, so words typed in the menu survive turning a phone or tablet.
+  if (!phone) return <>{sidebar}{null}{panels}</>;
   return <>
     <nav className="phone-bar" aria-label="Quick navigation">
       <a href="#workbench" aria-current={current === 'workbench' ? 'page' : undefined}>Requests</a>
