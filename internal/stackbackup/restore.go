@@ -30,9 +30,10 @@ type RestoreOptions struct {
 	RecoverOnly bool
 	Out         io.Writer
 
-	docker dockerRunner
-	now    func() time.Time
-	free   func(dir string) (uint64, error)
+	Installed LoadInstallation
+	docker    dockerRunner
+	now       func() time.Time
+	free      func(dir string) (uint64, error)
 	// step is called after each change, for tests that stop there.
 	step func(string)
 }
@@ -58,21 +59,38 @@ func Restore(ctx context.Context, options RestoreOptions) (err error) {
 	if err != nil {
 		return err
 	}
-	s, err := openStack(options.Dir, options.docker)
-	if err != nil {
-		return err
+	// Check the origin before touching a new installation or recovering a different stack.
+	var manifest Manifest
+	var manifestErr error
+	if !options.RecoverOnly {
+		manifest, manifestErr = readManifest(ctx, options.Bundle, maxSchema)
+		if manifestErr != nil && options.Installed != nil {
+			return manifestErr
+		}
+		if err := manifest.checkTarget(options.Installed != nil); manifestErr == nil && err != nil {
+			return err
+		}
 	}
-	unlock, err := lockFolder(s.dir)
+	if options.Installed != nil && !options.RecoverOnly {
+		if err := os.MkdirAll(options.Dir, 0700); err != nil {
+			return err
+		}
+	}
+	unlock, err := lockStack(options.Dir, options.Installed)
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	s, err := openStack(options.Dir, options.docker, options.Installed, manifest)
+	if err != nil {
+		return err
+	}
 	recovered, err := recoverRestore(ctx, s, options.Out, options.step)
 	if err != nil {
 		return err
 	}
 	if recovered {
-		if s, err = openStack(options.Dir, options.docker); err != nil {
+		if s, err = openStack(options.Dir, options.docker, options.Installed, manifest); err != nil {
 			return err
 		}
 	}
@@ -118,6 +136,9 @@ func Restore(ctx context.Context, options RestoreOptions) (err error) {
 		}
 	}
 	if len(found) > 0 && !options.Replace {
+		if s.installed != nil {
+			return errors.New("this server already has data; use factory server restore --replace FILE to set it aside first")
+		}
 		return fmt.Errorf("there is already a Factory here, so nothing was changed. Found: %s. To set it aside and restore over it, use --replace. If it belongs to another Factory in a folder with the same name, set COMPOSE_PROJECT_NAME to a new name and try again", strings.Join(found, "; "))
 	}
 
@@ -126,10 +147,9 @@ func Restore(ctx context.Context, options RestoreOptions) (err error) {
 	if err != nil {
 		return err
 	}
-	// Refuse what the manifest already rules out before writing anything.
-	manifest, err := readManifest(ctx, options.Bundle, maxSchema)
-	if err != nil {
-		return err
+	// Checkouts report folder and replacement errors before bad files.
+	if manifestErr != nil {
+		return manifestErr
 	}
 	if err := checkSpace(options.free, parent, manifest); err != nil {
 		return err
@@ -160,6 +180,9 @@ func Restore(ctx context.Context, options RestoreOptions) (err error) {
 	if manifest, err = extractBundle(ctx, options.Bundle, staging, maxSchema); err != nil {
 		return err
 	}
+	if err := manifest.checkTarget(s.installed != nil); err != nil {
+		return err
+	}
 	r.step("unpacked")
 
 	stagedEnv, stagedRuntime := filepath.Join(staging, entryEnv), filepath.Join(staging, entryRuntime)
@@ -178,7 +201,7 @@ func Restore(ctx context.Context, options RestoreOptions) (err error) {
 	}
 	if err := localstack.AdoptRestored(localstack.Restored{
 		EnvFile: stagedEnv, RuntimeDir: stagedRuntime, FinalRuntimeDir: runtimeDir,
-		Project: s.setting("COMPOSE_PROJECT_NAME"), UID: os.Getuid(), GID: os.Getgid(),
+		ServerEnv: s.serverSettings(), Project: s.setting("COMPOSE_PROJECT_NAME"), UID: os.Getuid(), GID: os.Getgid(),
 	}); err != nil {
 		return fmt.Errorf("fit the settings to this computer: %w", err)
 	}
@@ -208,16 +231,16 @@ func Restore(ctx context.Context, options RestoreOptions) (err error) {
 	if err != nil {
 		finished, settleErr := r.settle(settled, true)
 		if settleErr != nil {
-			return fmt.Errorf("%w; %w; %s", err, settleErr, recoverHint)
+			return fmt.Errorf("%w; %w; %s", err, settleErr, s.recoverHint())
 		}
 		if !finished && r.j.HadData {
-			return fmt.Errorf("nothing was restored, and your earlier Factory is as it was; start it with make up: %w", err)
+			return fmt.Errorf("nothing was restored, and your earlier Factory is as it was; start it with %s: %w", s.startCommand(), err)
 		}
 		if !finished {
 			return fmt.Errorf("nothing was restored: %w", err)
 		}
 	} else if err := r.finish(settled); err != nil {
-		return fmt.Errorf("%w; %s", err, recoverHint)
+		return fmt.Errorf("%w; %s", err, s.recoverHint())
 	}
 	if rel, err := filepath.Rel(runtimeDir, earlierProjects); err != nil || !filepath.IsLocal(rel) {
 		fmt.Fprintf(options.Out, "Pages and projects are now in %s. Your earlier folder %s was not touched.\n", filepath.Join(runtimeDir, entryProjects), earlierProjects)
@@ -290,6 +313,16 @@ func freeSpace(dir string) (uint64, error) {
 		return 0, err
 	}
 	return uint64(stat.Bavail) * uint64(stat.Bsize), nil
+}
+
+func (m Manifest) checkTarget(installed bool) error {
+	if m.Installed == installed {
+		return nil
+	}
+	if installed {
+		return errors.New("this backup is from a checkout, not an installed server; use factory compose restore FILE in the checkout")
+	}
+	return errors.New("this backup is from an installed server; use factory server restore FILE")
 }
 
 // readManifest checks only the start of a bundle.

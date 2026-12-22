@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/leehosanganson/factory/internal/localstack"
+	"github.com/leehosanganson/factory/internal/stackbackup"
 )
 
 // The fake Docker runs the real runtime setup in a test subprocess. Keep all
@@ -27,7 +28,18 @@ case "$*" in
  'compose version'*) if test -e "$bin/old"; then echo v2.24.3; else echo v2.24.4; fi;;
  info*) if test -e "$bin/windows"; then echo windows; else echo linux; fi;;
  ps*) if test -e "$bin/container"; then echo xyz; fi;;
- 'volume ls'*) if test -e "$bin/volume"; then echo xyz; fi;;
+ 'volume ls'*) if test -e "$bin/volume"; then echo xyz; fi
+   if test -e "$bin/data"; then echo test-server_postgres-data; fi;;
+ compose*' config --format json') echo '{"name":"test-server","volumes":{"postgres-data":{"name":"test-server_postgres-data"},"task-board-tls":{"name":"test-server_task-board-tls"}},"services":{"postgres":{"image":"postgres:18"}}}';;
+ compose*' up --detach --wait postgres') exit 0;;
+ compose*pg_dump*) echo dump;;
+ compose*pg_restore*) grep -q dump;;
+ compose*psql*)
+   case "$(cat)" in
+     *to_regclass*) echo t;;
+     *'max(version)'*) echo 1;;
+     *lease_until*) echo 0;;
+   esac;;
  'image inspect'*)
    test ! -e "$bin/noimages"
    case "$*" in *sandbox-agent*) test ! -e "$bin/missing";; esac
@@ -357,6 +369,119 @@ func TestServerOwnerAndImages(t *testing.T) {
 	}
 	if strings.Contains(calls+s.out.String()+serverRead(t, s.home, "launcher.log")+serverRead(t, s.home, ".env"), password) {
 		t.Fatal("owner password exposed")
+	}
+}
+
+func TestInstalledBackupRestore(t *testing.T) {
+	s := serverFixture(t)
+	old := waitPublic
+	waitPublic = func(context.Context, string) error { return nil }
+	defer func() { waitPublic = old }()
+	s.run(t, InstallFlags{Public: true, Share: "source.example.com", Harness: "codex"})
+	s.mark(t, "data")
+	for name, value := range map[string]string{"setup/web-passwords.json": "accounts", "setup/model-keys.json": "sealed", "projects/page": "content"} {
+		if err := os.WriteFile(filepath.Join(s.home, "runtime", name), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file, err := BackupServer(t.Context(), stackbackup.BackupOptions{Destination: t.TempDir(), Out: &s.out})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := serverRead(t, s.bin, "calls")
+	if !strings.Contains(calls, "-f docker-compose.public.yaml -f docker-compose.sandbox.yaml config --format json") || !strings.Contains(calls, "--project-name test-server") {
+		t.Fatal(calls)
+	}
+	options := stackbackup.RestoreOptions{Bundle: file, Out: &s.out}
+	if err := RestoreServer(t.Context(), "dev", options); err == nil || !strings.Contains(err.Error(), "--replace") {
+		t.Fatalf("existing: %v", err)
+	}
+	options.Replace = true
+	if err := RestoreServer(t.Context(), "dev", options); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(s.out.String(), "runtime.before-restore-") || !strings.Contains(s.out.String(), "factory_before_restore_") {
+		t.Fatal(s.out.String())
+	}
+	s.out.Reset()
+	s.run(t, InstallFlags{})
+	if !strings.Contains(s.out.String(), "https://source.example.com/ui") || strings.Contains(s.out.String(), "password file") {
+		t.Fatal(s.out.String())
+	}
+	target := serverFixture(t)
+	options.Replace = false
+	options.Out = &target.out
+	t.Setenv("FACTORY_IMAGE_TAG", "target")
+	// A damaged backup fails after the new installation is saved, and must not block the next try.
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	damaged := options
+	damaged.Bundle = filepath.Join(t.TempDir(), filepath.Base(file))
+	if err := os.WriteFile(damaged.Bundle, data[:len(data)-10], 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RestoreServer(t.Context(), "dev", damaged); err == nil {
+		t.Fatal("restored a damaged backup")
+	}
+	if _, exists, err := loadInstallation(target.home); !exists || err != nil {
+		t.Fatalf("the damaged backup was refused too early for this test: %v", err)
+	}
+	if err := RestoreServer(t.Context(), "dev", options); err != nil {
+		t.Fatal(err)
+	}
+	target.run(t, InstallFlags{})
+	if saved, _, err := loadInstallation(target.home); err != nil || saved.Harness != "codex" {
+		t.Fatalf("the new server lost its coding agent: %+v %v", saved, err)
+	}
+	env := readEnv(filepath.Join(target.home, ".env"))
+	if env["FACTORY_PUBLIC"] != "" || env["FACTORY_UI_BIND"] != "" || env["FACTORY_UI_HOSTNAME"] != "" || env["FACTORY_DOCKER_GID"] != "987" || !strings.Contains(target.out.String(), "https://localhost:") || strings.Contains(target.out.String(), "password file") || strings.Contains(target.out.String(), "make ") || !strings.Contains(serverRead(t, target.bin, "calls"), "factory-worker:target") {
+		t.Fatal(target.out.String())
+	}
+	for _, name := range []string{"setup/web-passwords.json", "setup/model-keys.json", "controller/model-key-secret", "projects/page"} {
+		if serverRead(t, target.home, "runtime/"+name) != serverRead(t, s.home, "runtime/"+name) {
+			t.Error(name)
+		}
+	}
+	// An existing server keeps its own coding agent.
+	target.run(t, InstallFlags{Harness: "claude"})
+	options.Replace = true
+	if err := RestoreServer(t.Context(), "dev", options); err != nil {
+		t.Fatal(err)
+	}
+	if saved, _, err := loadInstallation(target.home); err != nil || saved.Harness != "claude" {
+		t.Fatalf("the restore changed the coding agent: %+v %v", saved, err)
+	}
+}
+
+func TestInstalledLockAndRestoreGuard(t *testing.T) {
+	s := serverFixture(t)
+	s.run(t, InstallFlags{})
+	unlock, err := stackbackup.LockServer(s.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = Server(t.Context(), "install", "dev", InstallFlags{Sandbox: "off"}, &s.out)
+	unlock()
+	if err == nil || !strings.Contains(err.Error(), "lock") {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(localstack.RestoreJournal(filepath.Join(s.home, ".env")), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"install", "stop", "status", "uninstall", "backup", "start"} {
+		switch action {
+		case "backup":
+			_, err = BackupServer(t.Context(), stackbackup.BackupOptions{})
+		case "start":
+			err = Start(t.Context(), Options{Home: s.home})
+		default:
+			err = Server(t.Context(), action, "dev", InstallFlags{}, &s.out)
+		}
+		if err == nil || !strings.Contains(err.Error(), "factory server restore --recover") || strings.Contains(err.Error(), "make ") {
+			t.Fatalf("%s: %v", action, err)
+		}
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/leehosanganson/factory/internal/localstack"
+	"github.com/leehosanganson/factory/internal/stackbackup"
 )
 
 type InstallFlags struct {
@@ -104,11 +105,35 @@ func (s installation) address() string {
 	return fmt.Sprintf("https://%s:%d/ui", name, s.Port)
 }
 
+func newInstallation(home string) installation {
+	s := installation{Home: home, Project: "factory-server", Registry: DefaultRegistry, Tag: os.Getenv("FACTORY_IMAGE_TAG"), Share: "off", Harness: "claude", Sandbox: "on"}
+	if project := os.Getenv("FACTORY_PROJECT"); project != "" {
+		s.Project = project
+	}
+	if registry := os.Getenv("FACTORY_REGISTRY"); registry != "" {
+		s.Registry = registry
+	}
+	return s
+}
+
 // Server handles only installed stacks, never the desktop or a source checkout.
 func Server(ctx context.Context, action, version string, flags InstallFlags, out io.Writer) error {
 	home, err := serverHome()
 	if err != nil {
 		return err
+	}
+	// First installs create the folder only after preflight. Lock existing
+	// homes before reading any settings, including for stop and uninstall.
+	_, statErr := os.Lstat(home)
+	if !os.IsNotExist(statErr) {
+		unlock, err := stackbackup.LockServer(home)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		if err := localstack.CheckNoRestore(filepath.Join(home, envFileName)); err != nil {
+			return err
+		}
 	}
 	s, exists, err := loadInstallation(home)
 	if err != nil {
@@ -138,13 +163,7 @@ func Server(ctx context.Context, action, version string, flags InstallFlags, out
 	}
 	old := s
 	if !exists {
-		s = installation{Home: home, Project: "factory-server", Registry: DefaultRegistry, Tag: os.Getenv("FACTORY_IMAGE_TAG"), Share: "off", Harness: "claude", Sandbox: "on"}
-		if project := os.Getenv("FACTORY_PROJECT"); project != "" {
-			s.Project = project
-		}
-		if registry := os.Getenv("FACTORY_REGISTRY"); registry != "" {
-			s.Registry = registry
-		}
+		s = newInstallation(home)
 	}
 	options := Options{Home: home, Project: s.Project, Registry: s.Registry, ImageTag: s.Tag, Version: version, UIPort: os.Getenv("FACTORY_UI_PORT")}
 	s.Tag, err = resolveSettings(options)
@@ -184,6 +203,16 @@ func Server(ctx context.Context, action, version string, flags InstallFlags, out
 	}
 	if err := os.MkdirAll(home, 0700); err != nil {
 		return err
+	}
+	if os.IsNotExist(statErr) {
+		unlock, err := stackbackup.LockServer(home)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		if _, created, err := loadInstallation(home); err != nil || created {
+			return errors.New("the server folder changed during setup; run factory install again")
+		}
 	}
 	if err := os.Chmod(home, 0700); err != nil {
 		return err
@@ -314,6 +343,9 @@ func (s installation) manage(ctx context.Context, action string, out io.Writer) 
 		fmt.Fprintln(out, "The last factory install did not finish, so earlier settings, including sharing, may still be running. Run factory install again, or factory server stop. The PORTS column shows what is open now.")
 	}
 	session.serverOutput = out
+	if readEnv(session.paths().env)["FACTORY_SANDBOX"] != "1" {
+		s.Sandbox = "off"
+	}
 	c := s.runner(session, io.Discard)
 	if err := c.run(ctx, downTimeout, args...); err != nil {
 		return fmt.Errorf("could not run %s; check Docker and see %s", action, c.paths.log)

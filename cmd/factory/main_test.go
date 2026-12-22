@@ -650,9 +650,24 @@ func TestIssuePollerCommandRequiresAbsoluteStrictConfigPath(t *testing.T) {
 	}
 }
 
+func TestInstalledServerBackupCommands(t *testing.T) {
+	t.Setenv("FACTORY_HOME", t.TempDir())
+	for _, tc := range []struct{ args, want string }{
+		{"backup", "no server here"}, {"backup --wait 0s --destination backups", "no server here"}, {"backup --wait -1s", "usage: factory server backup"}, {"restore --recover", "no server here"}, {"restore --replace --recover", "usage: factory server restore"}, {"restore --replace missing", "open backup file"}, {"restore --help", "factory server restore --recover"}, {"backup --help", "factory server backup [--destination"},
+	} {
+		var out bytes.Buffer
+		err := run(strings.Fields("server "+tc.args), strings.NewReader(""), &out, &out)
+		if err != nil {
+			out.WriteString(err.Error())
+		}
+		if !strings.Contains(out.String(), tc.want) || strings.Contains(out.String(), "make ") {
+			t.Errorf("%s: %s", tc.args, out.String())
+		}
+	}
+}
+
 func TestServerBackupCommandRequiresExactConfigAndDestinationSyntax(t *testing.T) {
 	for _, args := range [][]string{
-		{"server", "backup"},
 		{"server", "backup", "--config"},
 		{"server", "backup", "--config", "relative.json", "--destination", "/tmp/backup.db"},
 		{"server", "backup", "--config", "/tmp/server.json", "--destination", "relative.db"},

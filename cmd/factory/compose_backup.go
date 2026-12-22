@@ -10,21 +10,17 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/leehosanganson/factory/internal/launcher"
 	"github.com/leehosanganson/factory/internal/stackbackup"
 )
 
-const (
-	composeBackupUsage  = "usage: factory compose backup [--destination DIR] [--wait DURATION]"
-	composeRestoreUsage = "usage: factory compose restore [--replace] BACKUP-FILE | --recover"
-)
-
-func runComposeBackup(args []string, out io.Writer) error {
-	flags := flag.NewFlagSet("compose backup", flag.ContinueOnError)
+func runStackBackup(command string, args []string, out io.Writer) error {
+	flags := flag.NewFlagSet(command+" backup", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	destination := flags.String("destination", "", "folder for the backup file; ~/factory-backups when not given")
 	wait := flags.Duration("wait", 10*time.Minute, "how long to wait for running jobs to finish")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || *wait < 0 {
-		return errors.New(composeBackupUsage)
+		return fmt.Errorf("usage: factory %s backup [--destination DIR] [--wait DURATION]", command)
 	}
 	if *destination == "" {
 		home, err := os.UserHomeDir()
@@ -35,7 +31,11 @@ func runComposeBackup(args []string, out io.Writer) error {
 	}
 	ctx, stop := foregroundContext()
 	defer stop()
-	file, err := stackbackup.Backup(ctx, stackbackup.BackupOptions{Dir: ".", Destination: *destination, Wait: *wait, Version: version, Out: out})
+	backup := stackbackup.Backup
+	if command == "server" {
+		backup = launcher.BackupServer
+	}
+	file, err := backup(ctx, stackbackup.BackupOptions{Dir: ".", Destination: *destination, Wait: *wait, Version: version, Out: out})
 	if errors.Is(err, context.Canceled) {
 		return fmt.Errorf("the backup was stopped before it finished, so nothing was saved: %w", err)
 	}
@@ -49,17 +49,29 @@ Not saved: the coding agent's own login (Claude, Pi, Codex, OpenCode or Gemini).
 	return nil
 }
 
-func runComposeRestore(args []string, out io.Writer) error {
-	flags := flag.NewFlagSet("compose restore", flag.ContinueOnError)
+func runStackRestore(command string, args []string, out io.Writer) error {
+	flags := flag.NewFlagSet(command+" restore", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	replace := flags.Bool("replace", false, "restore over an existing Factory, whose data is set aside")
 	recoverOnly := flags.Bool("recover", false, "undo or finish a restore that was interrupted")
 	if err := flags.Parse(args); err != nil || *recoverOnly && (*replace || flags.NArg() != 0) || !*recoverOnly && flags.NArg() != 1 {
-		return errors.New(composeRestoreUsage)
+		return fmt.Errorf("usage: factory %s restore [--replace] BACKUP-FILE | --recover", command)
 	}
 	ctx, stop := foregroundContext()
 	defer stop()
-	if err := stackbackup.Restore(ctx, stackbackup.RestoreOptions{Dir: ".", Bundle: flags.Arg(0), Replace: *replace, RecoverOnly: *recoverOnly, Out: out}); err != nil || *recoverOnly {
+	options := stackbackup.RestoreOptions{Dir: ".", Bundle: flags.Arg(0), Replace: *replace, RecoverOnly: *recoverOnly, Out: out}
+	if command == "server" {
+		if err := launcher.RestoreServer(ctx, version, options); err != nil {
+			return err
+		}
+		if *recoverOnly {
+			fmt.Fprintln(out, "To start the server, run factory install.")
+			return nil
+		}
+		fmt.Fprintln(out, "Run factory install to start with this computer's sharing settings. A new server is local only. To share it, run factory install --share NAME. Sign in to your coding agent again after a restore.")
+		return nil
+	}
+	if err := stackbackup.Restore(ctx, options); err != nil || *recoverOnly {
 		return err
 	}
 	fmt.Fprintln(out, `Restored. Start Factory with make up, and the options you usually give it. Plain docker compose up does not work until make up has run once.

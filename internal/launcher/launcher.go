@@ -230,6 +230,12 @@ func (o Options) portAttempts() int {
 // Start prepares the state directory, starts the stack, and opens the browser.
 // A healthy stack on the recorded port is not restarted; the browser just opens.
 func Start(ctx context.Context, options Options) error {
+	if err := localstack.CheckNoRestore(filepath.Join(options.Home, envFileName)); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(filepath.Join(options.Home, "installation.json")); !os.IsNotExist(err) {
+		return errors.New("this is an installed server; run factory install instead")
+	}
 	out := outputOf(options)
 	options.progress.step(stepDocker)
 	tag, err := resolveSettings(options)

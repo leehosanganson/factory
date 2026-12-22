@@ -14,7 +14,13 @@ import (
 	"github.com/leehosanganson/factory/internal/localstack"
 )
 
-const recoverHint = "the restore stopped part way; to undo or finish it, run: make restore RECOVER=1"
+func (s *stack) recoverHint() string {
+	command := "make restore RECOVER=1"
+	if s.installed != nil {
+		command = "factory server restore --recover"
+	}
+	return "the restore stopped part way; to undo or finish it, run: " + command
+}
 
 // restoreJournal records what a restore is about to change, so that the next
 // command can undo or finish one that was killed. It is written before the
@@ -357,7 +363,10 @@ func recoverRestore(ctx context.Context, s *stack, out io.Writer, step func(stri
 		return true, err
 	}
 	r := &restoring{s: s, out: out, step: step}
-	if json.Unmarshal(data, &r.j) != nil || !r.j.valid() {
+	if json.Unmarshal(data, &r.j) != nil || !r.j.valid() || s.installed != nil && (r.j.Project != s.project || r.j.RuntimeDir != s.runtimeDir() || r.j.DatabaseVolume != s.project+"_postgres-data") {
+		if s.installed != nil {
+			return true, errors.New("the interrupted restore record is damaged or belongs to a different server; keep the server stopped and check the installation folder")
+		}
 		return true, damagedJournal(r.env())
 	}
 	if ok, err := present(r.j.Staging); err != nil {
@@ -382,7 +391,7 @@ func recoverRestore(ctx context.Context, s *stack, out io.Writer, step func(stri
 	defer cancel()
 	finished, err := r.settle(settled, false)
 	if err != nil {
-		return true, fmt.Errorf("%w; %s", err, recoverHint)
+		return true, fmt.Errorf("%w; %s", err, s.recoverHint())
 	}
 	if err := removeTree(r.j.Staging); err != nil {
 		return true, err
