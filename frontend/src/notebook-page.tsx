@@ -7,6 +7,7 @@ import { AgentChip } from './thread-card';
 import { Markdown } from './markdown';
 import { PageLinks, usePages } from './page-links';
 import { EditorLinks } from './editor/links';
+import { tableKey } from './editor/tables';
 import { formatPage } from './page-format';
 import type { FormatAction } from './page-format';
 import { tableCsv } from './table-csv';
@@ -732,7 +733,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
             onSelectionChange={readSelection}
             onChange={(text) => { setDraft(prefix + text); setSelection(null); setNotice(''); }}
             onKeyDown={(event, view) => {
-              if (menu.key(event, view)) return true;
+              if (menu.key(event, view) || tableKey(event, view)) return true;
               if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && links.openAtCursor(view)) {
                 event.preventDefault();
                 return true;
