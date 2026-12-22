@@ -48,6 +48,10 @@ const (
 // An agent that fails still produces a result with its status and logs; only
 // a fault in the sandbox itself returns an error.
 //
+// When ctx ends, the job was stopped: the agent, or the check that is running,
+// is ended, and the result holds the changes and the state as they are, with
+// ReasonStopped and no check results.
+//
 // Its error goes to the helper's standard error, which the worker logs, so it
 // carries no secret: errors from before the secrets are known name no value,
 // and later ones have every secret removed.
@@ -165,7 +169,12 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	}
 	agentLog := &harness.BoundedCapture{Max: maxAgentLogBytes}
 	task := harness.Task{WorkDir: r.project, StateDir: r.state, Prompt: r.spec.Prompt, ReplyLimit: r.spec.ReplyLimit, TextOnly: r.spec.TextOnly, Resume: r.spec.Resume, Log: agentLog}
-	reply, runErr := agent.runner.Run(ctx, task)
+	// A runner names a new session before its agent starts, so a job stopped by
+	// now must not reach it: the next job would resume a session that never was.
+	reply, runErr := harness.Reply{}, ctx.Err()
+	if runErr == nil {
+		reply, runErr = agent.runner.Run(ctx, task)
+	}
 	if task.Resume && errors.Is(runErr, harness.ErrSessionUnavailable) {
 		// As on a worker: the files remain, only the conversation is lost.
 		task.Resume = false
@@ -183,7 +192,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		return out.write(resultDir)
 	}
 	out.text("logs/agent.txt", agentLog.String())
-	if runErr != nil {
+	if runErr != nil && ctx.Err() == nil {
 		fmt.Fprintf(os.Stderr, "factory-sandbox-helper: agent: %s\n", r.secrets.redact(runErr.Error()))
 		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonAgentFailed}
 		out.addState(r.state)
@@ -195,13 +204,14 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	// the changes are taken. Advisory checks may leave build output behind;
 	// their effects are not returned, so they run after the changes are read.
 	advisory := len(r.spec.Checks) > 0 && r.spec.Checks[0].Advisory
-	if !advisory {
+	if !advisory && ctx.Err() == nil {
 		results = runChecks(ctx, r.project, r.home, r.spec.Checks, checkLog)
 		if err := stopStrays(); err != nil {
 			return err
 		}
 	}
-	changes, err := changesSince(ctx, r.project, base)
+	// A stop ends the agent and the checks, not the collecting of the result.
+	changes, err := changesSince(context.WithoutCancel(ctx), r.project, base)
 	if err != nil {
 		return err
 	}
@@ -209,19 +219,23 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	if err != nil {
 		return err
 	}
-	if advisory {
+	if advisory && ctx.Err() == nil {
 		results = runChecks(ctx, r.project, r.home, r.spec.Checks, checkLog)
 		if err := stopStrays(); err != nil {
 			return err
 		}
 	}
-	if len(r.spec.Checks) > 0 {
+	stopped := ctx.Err() != nil
+	if len(r.spec.Checks) > 0 && !stopped {
 		if err := out.json(sandbox.EvidenceChecks, results); err != nil {
 			return err
 		}
 		out.text("logs/checks.txt", checkLog.String())
 	}
-	if failure != "" {
+	if stopped && failure == "" {
+		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonStopped}
+		out.status.Skipped, out.status.SkippedCapped = capSkipped(changes.skipped)
+	} else if failure != "" {
 		// Only a successful run has a reply, and a run whose changes carried
 		// a secret lists no project paths either.
 		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: failure}

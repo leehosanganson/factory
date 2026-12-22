@@ -8,6 +8,8 @@ import { useAnnounce } from './announcer';
 type StoppableJob = { id: string; status: string; stopping?: boolean };
 type StopRequestProps = {
   job: StoppableJob;
+  // notebook is true when the job works in a notebook, whose next run starts without this run's changes.
+  notebook: boolean;
   busy: boolean;
   // cancel rejects with an error whose code is job_not_cancelable when the job already ended.
   cancel: (id: string) => Promise<void>;
@@ -28,7 +30,7 @@ const longWait = 60_000;
 const maxWait = 10 * 60_000;
 const alreadyEndedNotice = 'It had already finished, so your message was sent as a follow-up.';
 
-export function StopRequest({ job, busy, cancel, readStatus, sendFollowup, refresh }: StopRequestProps) {
+export function StopRequest({ job, notebook, busy, cancel, readStatus, sendFollowup, refresh }: StopRequestProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
@@ -44,6 +46,9 @@ export function StopRequest({ job, busy, cancel, readStatus, sendFollowup, refre
     return () => { mounted.current = false; };
   }, []);
 
+  const keptWords = notebook
+    ? 'Changes it made in this run are not kept.'
+    : 'Factory keeps the changes it already made, or says on this request if it could not.';
   const stopping = starting || sending || !!job.stopping;
   useEffect(() => {
     if (job.stopping && startedAt === null) setStartedAt(Date.now());
@@ -171,7 +176,7 @@ export function StopRequest({ job, busy, cancel, readStatus, sendFollowup, refre
       {confirming ? (
         <div className="stop-confirm" tabIndex={-1} role="group" aria-label="Confirm stop">
           <p><strong>Stop now?</strong></p>
-          <p className="muted">{job.status === 'queued' ? 'The request will not start. Nothing is deleted, and you can send new instructions afterwards.' : 'The agent stops. Nothing is deleted, and you can send new instructions afterwards.'}</p>
+          <p className="muted">{job.status === 'queued' ? 'The request will not start. Nothing is deleted, and you can send new instructions afterwards.' : `The agent stops. ${keptWords} You can send new instructions afterwards.`}</p>
           <div className="actions">
             <button type="button" className="secondary" disabled={busy} onClick={() => void stopOnly()}>Stop</button>
             <button type="button" className="secondary" onClick={() => { setConfirming(false); requestAnimationFrame(() => trigger.current?.focus()); }}>Keep going</button>
@@ -187,7 +192,7 @@ export function StopRequest({ job, busy, cancel, readStatus, sendFollowup, refre
         <form className="stop-redirect" onSubmit={(event) => void stopAndSend(event)}>
           <label htmlFor={`stop-instructions-${job.id}`}>New instructions</label>
           <textarea id={`stop-instructions-${job.id}`} name="instructions" rows={3} maxLength={262144} required value={instructions} onChange={(event) => setInstructions(event.target.value)}/>
-          <p className="muted">The agent stops first. Then your new instructions are sent, and the changes it already made stay.</p>
+          <p className="muted">The agent stops first. Then your new instructions are sent. {keptWords}</p>
           <div className="actions">
             <button type="submit" disabled={busy || !instructions.trim()} aria-describedby={!busy && !instructions.trim() ? `stop-instructions-reason-${job.id}` : undefined}>Stop and send</button>
             {!busy && !instructions.trim() && <p className="muted disabled-reason" id={`stop-instructions-reason-${job.id}`}>Write new instructions to send them.</p>}

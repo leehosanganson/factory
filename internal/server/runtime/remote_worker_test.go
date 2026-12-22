@@ -376,9 +376,9 @@ func TestRemoteHeartbeatMonitorSeparatesCancellationAndTransportFailure(t *testi
 			}))
 			defer server.Close()
 			client := &remoteWorkerClient{baseURL: server.URL, secret: "secret", client: server.Client()}
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancelCause(context.Background())
 			result := <-monitorRemoteAttempt(ctx, cancel, client, remoteWorkerAttempt{JobID: "job", Generation: 1, OwnerToken: "token", WorkerID: "w", BootID: "b"}, time.Hour)
-			if result.cancellationRequested != tc.wantCancel || (result.err != nil) != tc.wantErr || ctx.Err() == nil {
+			if result.cancellationRequested != tc.wantCancel || (result.err != nil) != tc.wantErr || ctx.Err() == nil || stopRequested(ctx) != tc.wantCancel {
 				t.Fatalf("monitor result=%+v ctx err=%v", result, ctx.Err())
 			}
 		})

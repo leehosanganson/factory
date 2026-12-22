@@ -12,10 +12,22 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 )
 
 // ErrCanceled reports a run stopped by Cancel, Cleanup, or its context.
 var ErrCanceled = errors.New("sandbox run canceled")
+
+// ErrWorkLost reports a run that was asked to stop and handed back no usable
+// result, so whatever the agent did in it is gone.
+var ErrWorkLost = errors.New("stopped sandbox run handed back no result")
+
+// StopGrace is how long a run asked to stop has to hand back its result before
+// it is killed. The agent gets at most 3 seconds of it: its runner sends
+// SIGTERM, SIGKILL one second later, and waits two more for its output to
+// close. The rest, as long as a killed container gets to go, is for the helper
+// to collect the changes and send them.
+const StopGrace = 3*time.Second + killGrace
 
 // Job is the job context a sandbox receives. It never carries provider
 // credentials: the most it holds is an attempt-scoped gateway token and the
@@ -62,8 +74,13 @@ type Handle interface {
 	// frame, which is untrusted: pass it to ReadBundle. If ctx ends first, Wait
 	// stops the run as Cancel does and returns ctx's error.
 	Wait(ctx context.Context) (io.ReadCloser, error)
-	// Cancel asks the run to stop. It is safe to call more than once and from
-	// another goroutine. Wait then returns ErrCanceled.
+	// Stop asks the agent to end early and the run to hand back what it has,
+	// which Wait then returns. It does not wait and promises nothing: the
+	// caller sets a limit and calls Cancel when it runs out. It is safe to call
+	// more than once.
+	Stop()
+	// Cancel ends the run at once, without a result. It is safe to call more
+	// than once and from another goroutine. Wait then returns ErrCanceled.
 	Cancel()
 	// Cleanup stops the run if it is still going and removes everything the
 	// sandbox created. It is safe to call more than once.
@@ -74,7 +91,26 @@ type Handle interface {
 // extracts its validated result into a new directory under stagingParent.
 // The sandbox is always cleaned up; a cleanup failure fails the run and
 // removes the extracted result.
-func Run(ctx context.Context, sb Sandbox, job Job, snapshot []SourceFile, stagingParent string) (bundle Bundle, err error) {
+func Run(ctx context.Context, sb Sandbox, job Job, snapshot []SourceFile, stagingParent string) (Bundle, error) {
+	return RunStoppable(ctx, nil, StopGrace, sb, job, snapshot, stagingParent)
+}
+
+// RunStoppable is Run for a run that a person can end early. Once stop is
+// closed, a run that has started has grace to hand back its result, which is
+// read and validated like any other, and is then killed. The end of ctx kills
+// it at once, also within grace. A stop during the start ends the start: no
+// agent has run. If the stopped run hands back no valid result, the error is
+// ErrWorkLost.
+func RunStoppable(ctx context.Context, stop <-chan struct{}, grace time.Duration, sb Sandbox, job Job, snapshot []SourceFile, stagingParent string) (Bundle, error) {
+	started := false
+	bundle, err := run(ctx, stop, grace, sb, job, snapshot, stagingParent, &started)
+	if err != nil && started && closed(stop) {
+		err = fmt.Errorf("%w: %w", ErrWorkLost, err)
+	}
+	return bundle, err
+}
+
+func run(ctx context.Context, stop <-chan struct{}, grace time.Duration, sb Sandbox, job Job, snapshot []SourceFile, stagingParent string, started *bool) (bundle Bundle, err error) {
 	frame, writer := io.Pipe()
 	written := make(chan error, 1)
 	go func() {
@@ -82,7 +118,17 @@ func Run(ctx context.Context, sb Sandbox, job Job, snapshot []SourceFile, stagin
 		writer.CloseWithError(err)
 		written <- err
 	}()
-	handle, startErr := sb.Start(ctx, job, frame)
+	startCtx, cancelStart := context.WithCancel(ctx)
+	defer cancelStart()
+	go func() {
+		select {
+		case <-stop:
+			cancelStart()
+		case <-startCtx.Done():
+		}
+	}()
+	handle, startErr := sb.Start(startCtx, job, frame)
+	cancelStart()
 	// Start has read all it will read; closing ends a writer it left waiting.
 	frame.Close()
 	writeErr := <-written
@@ -108,10 +154,42 @@ func Run(ctx context.Context, sb Sandbox, job Job, snapshot []SourceFile, stagin
 	if writeErr != nil {
 		return Bundle{}, fmt.Errorf("sandbox did not read the whole snapshot: %w", writeErr)
 	}
+	*started = true
+	ended := make(chan struct{})
+	go stopRun(handle, stop, grace, ended)
 	result, err := handle.Wait(ctx)
+	close(ended)
 	if err != nil {
 		return Bundle{}, err
 	}
 	defer result.Close()
 	return ReadBundle(result, Header{Kind: FrameResult, JobID: job.ID, Generation: job.Generation}, ResultLimits(), stagingParent)
+}
+
+// stopRun asks the run to stop once stop is closed, and kills it when grace
+// runs out before ended is closed.
+func stopRun(handle Handle, stop <-chan struct{}, grace time.Duration, ended <-chan struct{}) {
+	select {
+	case <-ended:
+		return
+	case <-stop:
+	}
+	handle.Stop()
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	select {
+	case <-ended:
+	case <-timer.C:
+		handle.Cancel()
+	}
+}
+
+// closed reports whether c is closed. A nil channel never is.
+func closed(c <-chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
+	}
 }

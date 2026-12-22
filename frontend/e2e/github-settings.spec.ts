@@ -58,6 +58,8 @@ async function signInAsOperator(page: Page, fixture: Runtime) {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openSettings(page);
   await expect(githubRegion(page).getByRole('heading', { name: 'GitHub connection', exact: true })).toBeVisible();
+  // The first status is read by now, so an answer a test sets next cannot reach that read.
+  await expect(page.getByText('Loading GitHub settings...')).toHaveCount(0);
 }
 
 test('the operator sees the GitHub section on Settings', { tag: '@core' }, async ({ page }) => {
