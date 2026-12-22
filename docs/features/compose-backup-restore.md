@@ -19,12 +19,12 @@ The file holds passwords, saved AI keys together with the secret that unlocks th
 
 | Saved | Not saved |
 | --- | --- |
-| Tickets, comments, replies, history, goals and schedules | Your coding agent's own login (Claude, Pi, Codex, OpenCode or Gemini), including one set in `.env` |
+| Tickets, comments, replies, history, goals and schedules | Your coding agent's own login (Claude, Pi, Codex, OpenCode or Gemini), including one set in `.env`. For Pi this is the whole `pi` folder, so also any model settings you put there |
 | Pages, folder projects and their Git history | The Factory code, your own changes to it, and files such as `docker-compose.override.yaml` |
 | Accounts, invites and two-step sign-in | Docker images |
 | Finished results and their downloads | Caches, which Factory makes again |
 | Saved AI keys, GitHub connection, alerts and other settings | The logs of the containers |
-| Unfinished work in progress and the agents' conversations, so follow-up messages still work | |
+| Unfinished work in progress and the agents' conversations (Pi's too), so follow-up messages still work | |
 | The web certificate, so browsers keep trusting Factory | |
 
 ## Back up
@@ -52,7 +52,13 @@ Look at the log now and then. If it says `docker` or `go` was not found, add a `
 3. Run `make up` the way you usually do, with the same options, such as `HARNESS=codex`.
 4. Sign in to your coding agent again.
 
+Use `make up` the first time, not plain `docker compose up`, which fails right after a restore. A restore leaves out the coding agent's login files and the sandbox's network settings, because they belong to one computer, and `make up` creates them again. After that, plain `docker compose up` works as before.
+
+Restore only backup files you made yourself. A backup contains settings, accounts and secrets that Factory then trusts, and the check for damage does not show who made the file.
+
 Before it changes anything, a restore checks that the file is complete and undamaged, and that it does not come from a newer Factory. If it does, update Factory and try again. An older backup is fine: Factory updates its data when it starts.
+
+A restore also stops before changing anything if there is not enough free disk space to unpack the file. It cannot check the disk that Docker uses, which needs room for the database as well.
 
 A restore refuses to run where a Factory already has data. To restore over it, add `REPLACE=1`:
 
@@ -63,6 +69,14 @@ make restore BACKUP=<file> REPLACE=1
 This does not delete the old data. It sets it aside next to the restored files, in `.local/factory-runtime.before-restore-<time>`, and in a database named `factory_before_restore_<time>`. The command prints both names. Both hold secrets. Once you are happy with the restore, delete the files, and remove the database with `docker compose exec postgres dropdb -U factory <name>`.
 
 If a restore fails, the data that was there is unchanged. Run `make up` to start it again.
+
+If a restore is killed or the computer loses power, `make up` and `make backup` stop and name this command, which puts the earlier Factory back, or finishes the restore if the new database was already in place:
+
+```sh
+make restore RECOVER=1
+```
+
+The next `make restore BACKUP=<file>` does the same first. Until then `.env` may be missing. That is on purpose: Compose does not start without it, so nothing runs on half-restored data. Its earlier contents are next to the files that were set aside.
 
 Pages and folder projects are always restored into `.local/factory-runtime/projects`, even if `FACTORY_PROJECTS_DIR` pointed somewhere else before.
 
