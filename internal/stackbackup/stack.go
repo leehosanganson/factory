@@ -225,6 +225,13 @@ func (s *stack) startPostgres(ctx context.Context) error {
 	if err := s.compose(ctx, nil, io.Discard, "up", "--detach", "--wait", "postgres"); err != nil {
 		return fmt.Errorf("start the database: %w", err)
 	}
+	// A new database is first set up by a short-lived server that answers only
+	// inside the container and passes Compose's health check. The real one
+	// listens on the network too.
+	const ready = `for i in $(seq 120); do pg_isready -q -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" && exit 0; sleep 1; done; exit 1`
+	if err := s.inPostgres(ctx, nil, io.Discard, ready); err != nil {
+		return fmt.Errorf("the database did not start: %w", err)
+	}
 	return nil
 }
 

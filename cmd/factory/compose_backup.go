@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -35,6 +36,9 @@ func runComposeBackup(args []string, out io.Writer) error {
 	ctx, stop := foregroundContext()
 	defer stop()
 	file, err := stackbackup.Backup(ctx, stackbackup.BackupOptions{Dir: ".", Destination: *destination, Wait: *wait, Version: version, Out: out})
+	if errors.Is(err, context.Canceled) {
+		return fmt.Errorf("the backup was stopped before it finished, so nothing was saved: %w", err)
+	}
 	if err != nil {
 		return err
 	}

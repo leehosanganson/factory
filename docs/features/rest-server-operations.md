@@ -214,6 +214,8 @@ The service runs its configured local workflow with the server account's authori
 
 ## Backup and restore
 
+For the Docker Compose stack you start with `make up`, see [Back up and restore](compose-backup-restore.md). The commands in this section are for a server that uses SQLite.
+
 ### SQLite-only online backup
 
 Create a consistent online backup while the server is running. This operation contains SQLite only; it does not snapshot the separate retained workspace tree. The destination directory must already exist and be private (owner-only permissions). Do not use the configured database path as the destination.
@@ -386,4 +388,4 @@ For durable deployments, also verify status/history after a clean restart and pe
 
 This guide describes behavior available after the REST SQLite/PostgreSQL, separate worker, and provider changes. PostgreSQL supports a workers-disabled control plane and independently launched worker processes, but there is no fleet coordinator. Automatic recovery/replay of interrupted running work, and merge/release/deploy behavior, are not provided.
 
-The online backup and portable bundle commands described below are SQLite-only and reject PostgreSQL configs. PostgreSQL operators must use PostgreSQL-native backup and restore tooling and should validate restores in a disposable environment. For setup, including the PostgreSQL DSN field, see [REST server configuration](rest-server-config.md).
+The online backup and portable bundle commands described below are SQLite-only and reject PostgreSQL configs. For the Docker Compose stack, which uses PostgreSQL, use `make backup` and `make restore` instead; see [Back up and restore](compose-backup-restore.md). Other PostgreSQL operators must use PostgreSQL-native backup and restore tooling and should validate restores in a disposable environment. For setup, including the PostgreSQL DSN field, see [REST server configuration](rest-server-config.md).

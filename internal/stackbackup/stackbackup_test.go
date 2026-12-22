@@ -31,6 +31,7 @@ type fakeDocker struct {
 	volumes   map[string]string // name to content
 	databases map[string]string // name to content
 	busy      []string          // successive answers to "how many jobs run"
+	ready     bool              // the lasting database server was waited for
 	hook      func(command string) error
 	log       []string
 }
@@ -103,11 +104,16 @@ func (f *fakeDocker) run(ctx context.Context, call dockerCall) error {
 		out = f.volumes["mine_task-board-tls"]
 	case args[0] == "run" && strings.Contains(command, "-xpf"):
 		f.volumes["mine_task-board-tls"] = stdin
+	case strings.Contains(command, "pg_isready"):
+		f.ready = true
 	case strings.Contains(command, "pg_dump"):
 		out = fakeDump
 	case strings.Contains(command, "pg_restore"):
 		f.databases[args[len(args)-1]] = stdin
 	case strings.Contains(stdin, "CREATE DATABASE"):
+		if !f.ready {
+			return errors.New("the first-run database server is shutting down")
+		}
 		f.databases[strings.Split(stdin, `"`)[1]] = ""
 	case strings.Contains(stdin, "DROP DATABASE"):
 		delete(f.databases, strings.Split(stdin, `"`)[1])
