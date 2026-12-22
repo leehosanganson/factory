@@ -285,19 +285,18 @@ function shownChip(target: string) {
 
 // useCardTakeBack tells a card whether it shows a named take-back such as Stop, so it leaves out its own Stop.
 export function useCardTakeBack(target: string) {
-  useVersion();
-  return shownChip(target)?.button;
+  return useSyncExternalStore(subscribe, () => shownChip(target))?.button;
 }
 
 // UndoChip shows Undo on the card or line named by target once that change's toast has ended, and a named
 // take-back such as Stop at once.
 export function UndoChip({ target }: { target: string }) {
-  useVersion();
-  const record = shownChip(target);
+  const record = useSyncExternalStore(subscribe, () => shownChip(target));
+  const undoneByKey = useSyncExternalStore(subscribe, () => !!record && latest === record);
   if (!record) return null;
   return (
     <button type="button" className="undo-chip" ref={(element) => { if (onCard(record)) showChip(element, record); }} aria-label={`${record.button?.text ?? 'Undo'}: ${record.label.replace(/[.!?]$/, '')}`} title={`${record.button?.text ?? 'Undo'} (Z)`}
-      aria-keyshortcuts={latest === record ? 'z' : undefined} onClick={() => void undoRecord(record)}>
+      aria-keyshortcuts={undoneByKey ? 'z' : undefined} onClick={() => void undoRecord(record)}>
       {record.button?.text ?? 'Undo'}
     </button>
   );

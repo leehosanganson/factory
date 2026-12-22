@@ -148,7 +148,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
         element.removeAttribute('id');
         element.removeAttribute('data-thread-id');
       }
-      ghost.style.width = `${box.width}px`;
+      ghost.style.maxWidth = `${Math.min(box.width * .8, 240)}px`;
       card.closest('.workbench')?.append(ghost);
       document.documentElement.classList.add('is-moving-card');
       frame = requestAnimationFrame(follow);
@@ -158,9 +158,11 @@ export function useBoardMove(enabled: boolean, options: Options) {
       if (next.pointerId !== event.pointerId) return;
       point = { x: next.clientX, y: next.clientY };
       if (!ghost && (Math.hypot(point.x - start.x, point.y - start.y) < startDistance || !begin())) return;
-      // The copy is a little smaller and set aside, so the place it would land stays in view beside it.
-      ghost!.style.transform = `translate(${box.left + point.x - start.x + 24}px, ${box.top + point.y - start.y + 14}px) scale(.92)`;
       locate();
+      // The copy shows the title only and hangs under the pointer, inside the card's own lane while the pointer is there,
+      // so the place it would land and the cards beside it stay readable.
+      const edgeX = now?.over === from ? box.right : window.innerWidth;
+      ghost!.style.transform = `translate(${Math.min(point.x + 12, edgeX - ghost!.offsetWidth - 4)}px, ${point.y + 16}px)`;
     };
     const end = () => {
       const moved = !!ghost;

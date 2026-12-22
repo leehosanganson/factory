@@ -1,15 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 
 const busyWaitMs = 250;
 const retryMs = 60_000;
 
 // useThreadEvents listens to the server's ticket events and runs changed with the ids that changed, or with nothing
 // after a connection, when anything may have been missed. changed answers false while another read is running, and is
-// then asked again. The returned ref is true while the stream is up; a server without the stream leaves it false, and
-// the timed refresh carries on as before.
-export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => boolean): RefObject<boolean> {
+// then asked again. The returned live ref is true while the stream is up; a server without the stream leaves it false,
+// and the timed refresh carries on as before. refresh asks for the same read without an event.
+export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => boolean): { live: RefObject<boolean>; refresh: () => void } {
   const live = useRef(false);
   const latest = useRef(changed);
+  const read = useRef(() => {});
   useLayoutEffect(() => {
     latest.current = changed;
   });
@@ -22,6 +23,7 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
       window.clearTimeout(busy);
       if (!latest.current(ids)) busy = window.setTimeout(() => tell(), busyWaitMs);
     };
+    read.current = () => tell();
     const connect = () => {
       source = new EventSource('/ui/api/v1/threads/events');
       source.addEventListener('ready', () => {
@@ -42,10 +44,12 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
     connect();
     return () => {
       live.current = false;
+      read.current = () => {};
       source?.close();
       window.clearTimeout(busy);
       window.clearTimeout(retry);
     };
   }, [enabled]);
-  return live;
+  const refresh = useCallback(() => read.current(), []);
+  return { live, refresh };
 }

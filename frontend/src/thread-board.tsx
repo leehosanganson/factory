@@ -1,5 +1,6 @@
 import { Select } from './select';
 import { ThreadCard, threadLabel, threadLane, type BoardLane, type Priority, type SelectCard, type Thread } from './thread-card';
+import { flushSync } from 'react-dom';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FolderProjectsContext, RepositoryField, repositoryLabel } from './repository-field';
@@ -18,7 +19,9 @@ import { announce, useAnnounce } from './announcer';
 import { boardLabels, comparePosition, comparePriority, movable, priorities, priorityName, sameLabel, savePlace, useTicketFields } from './ticket-fields';
 import { useBoardMove } from './board-move';
 import { CardMenu, type CardMenuView, type Move } from './card-menu';
-import { FailedTickets, QuickAdd, type FailedTicket, type QuickTicket } from './quick-add';
+import { FailedTickets, QuickAdd } from './quick-add';
+import { discardQuickTicket, sendQuickTicket, setQuickTickets, useQuickTickets } from './quick-tickets';
+import { useLatestCallback } from './use-latest-callback';
 import { Page } from './page';
 
 export type ThreadRequest = { repository: string; task: string; agent?: string };
@@ -175,10 +178,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   // labelFilter is any, none, or is:<label>.
   const [labelFilter, setLabelFilter] = useState('any');
   const [cardMenu, setCardMenu] = useState<{ id: string; view: CardMenuView } | null>(null);
-  const [quickAdd, setQuickAdd] = useState(false);
-  const [quickText, setQuickText] = useState('');
-  const [quickRepository, setQuickRepository] = useState('');
-  const [quickFailed, setQuickFailed] = useState<FailedTicket[]>([]);
+  const quick = useQuickTickets();
   const quickButton = useRef<HTMLButtonElement>(null);
   const wide = !useNarrowScreen('(width < 1200px)');
   const [dueFilter, setDueFilter] = useState<DueFilter>('any');
@@ -280,17 +280,6 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     }
   }
 
-  // A refused ticket stays with the board, not the title field, so closing the field never loses it.
-  async function quickSend(ticket: QuickTicket) {
-    setQuickFailed((rows) => rows.filter((row) => row.key !== ticket.key));
-    try {
-      await onQuickAdd({ repository: ticket.repository, task: ticket.task }, ticket.key);
-    } catch (error) {
-      const message = error instanceof TypeError ? 'Could not reach Factory.' : (error as Error).message;
-      setQuickFailed((rows) => [...rows, { ...ticket, message }]);
-      announce(`Not added: ${ticket.task}. ${message}`, 'assertive');
-    }
-  }
   const quickFocus = () => (document.querySelector<HTMLElement>('.quick-add input') ?? quickButton.current)?.focus();
 
   const awaitingAnswer = threads.filter(answerPending);
@@ -446,28 +435,43 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   useShortcut('p', () => openMarks('priority'));
   useShortcut('l', () => openMarks('labels'));
   const menuThread = cardMenu ? rowOf(cardMenu.id) : undefined;
+  // A card draws again only when something it shows changed, so what it gets here stays the same between renders.
+  const selectCard = useLatestCallback(onSelect);
+  const checkCard = useLatestCallback((id: string) => { void cardFollowup(id, onAskCheck, setAsking); });
+  const restartCard = useLatestCallback((id: string) => { void cardFollowup(id, onRestart, setRestarting); });
+  const openMenu = useCallback((id: string) => setCardMenu({ id, view: 'menu' }), []);
+  const assigned = useLatestCallback((id: string, fields: Partial<Thread>) => assign?.changed(id, fields));
+  const canAssign = !!assign;
+  const assignPeople = assign?.people;
+  const assignAgents = assign?.agents;
+  const assignCSRF = assign?.csrf;
+  const cardAssign = useMemo<ThreadAssign | undefined>(() => canAssign ? { people: assignPeople ?? [], agents: assignAgents, csrf: assignCSRF ?? '', changed: assigned } : undefined, [canAssign, assignPeople, assignAgents, assignCSRF, assigned]);
   // Each lane or row group names its status, so its cards leave out that chip.
   const cards = (rows: Thread[], group: BoardLane) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
-    registerTicket={registerTicket} onSelect={onSelect} onCheck={onAskCheck && ((id) => void cardFollowup(id, onAskCheck, setAsking))} asking={asking}
-    onRestart={onRestart && ((id) => void cardFollowup(id, onRestart, setRestarting))} restarting={restarting} error={cardErrors[thread.id]}
-    showProject={showProject} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={assign} laneStatus={laneStatus[group]}
-    onMenu={(id) => setCardMenu({ id, view: 'menu' })} menuTools={!phone && group !== 'done' && group !== 'stopped'} canMark={editable(thread)} menuOpen={menuThread?.id === thread.id}
+    registerTicket={registerTicket} onSelect={selectCard} onCheck={onAskCheck && checkCard} asking={asking}
+    onRestart={onRestart && restartCard} restarting={restarting} error={cardErrors[thread.id]}
+    showProject={showProject} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={cardAssign} laneStatus={laneStatus[group]}
+    onMenu={openMenu} menuTools={!phone && group !== 'done' && group !== 'stopped'} canMark={editable(thread)} menuOpen={menuThread?.id === thread.id}
     moving={drag?.id === thread.id} shift={drag?.shifts?.[thread.id]}/>);
   const canAdd = !!repositories?.length;
   const heading = ({ id, word, icon, tone }: Group, count: number) => <div className="lane-heading" data-tone={tone}>
     <Icon name={icon}/><h2 id={`lane-${id}`}>{word}</h2><span className="lane-count">{count}</span>
-    {id === 'todo' && canAdd && <IconButton ref={quickButton} icon="plus" label="Add to Todo" className="lane-add" aria-expanded={quickAdd} onClick={() => setQuickAdd(!quickAdd)}/>}
+    {id === 'todo' && canAdd && <IconButton ref={quickButton} icon="plus" label="Add to Todo" className="lane-add" aria-expanded={quick.open} onClick={() => {
+      // The field takes focus when the person opens it, not when they come back to a board where it was open.
+      flushSync(() => setQuickTickets({ open: !quick.open }));
+      if (!quick.open) quickFocus();
+    }}/>}
   </div>;
   const lane = (group: Group) => {
     const rows = laneRows(group.id);
     const work = group.id === 'work';
     return <section className="ticket-lane" data-lane={group.id} data-drop={drag?.from === 'todo' && drag.over === 'work' && work ? 'assign' : undefined} key={group.id} aria-labelledby={`lane-${group.id}`}>
       {heading(group, rows.length)}
-      {group.id === 'todo' && quickAdd && repositories && <QuickAdd repositories={repositories} repository={[quickRepository, rows.find((row) => row.project)?.project, repositories[0]].find((name) => name && repositories.includes(name))!}
-        onRepository={setQuickRepository} text={quickText} onText={setQuickText} onAdd={(ticket) => void quickSend(ticket)}
-        onClose={() => { setQuickAdd(false); quickButton.current?.focus(); }}/>}
-      {group.id === 'todo' && <FailedTickets tickets={quickFailed} onRetry={(ticket) => { quickFocus(); void quickSend(ticket); }}
-        onDiscard={(key) => { quickFocus(); setQuickFailed((all) => all.filter((row) => row.key !== key)); }}/>}
+      {group.id === 'todo' && quick.open && repositories && <QuickAdd repositories={repositories} repository={[quick.repository, rows.find((row) => row.project)?.project, repositories[0]].find((name) => name && repositories.includes(name))!}
+        onRepository={(repository) => setQuickTickets({ repository })} text={quick.text} onText={(text) => setQuickTickets({ text })} onAdd={(ticket) => void sendQuickTicket(ticket, onQuickAdd)}
+        onClose={() => { setQuickTickets({ open: false }); quickButton.current?.focus(); }}/>}
+      {group.id === 'todo' && <FailedTickets tickets={quick.failed} onRetry={(ticket) => { quickFocus(); void sendQuickTicket(ticket, onQuickAdd); }}
+        onDiscard={(key) => { quickFocus(); discardQuickTicket(key); }}/>}
       {work && draftsTray}
       {work && draftsTray && (!rows.length || dragging) && <div role="region" aria-label="Working drop zone" className={`work-drop${dragging ? ' is-ready' : ''}${overWork ? ' is-over' : ''}`}
         onDragOver={(event) => {
@@ -508,7 +512,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   const hiddenNeedsYou = threads.filter(thread => threadLane(thread) === 'attention').length - needsYou;
   const clear = !needsYou;
   // An empty Todo shows where a fourth lane fits, so its add button is there; elsewhere it would only take room.
-  const showTodo = laneRows('todo').length > 0 || quickAdd || quickFailed.length > 0 || (canAdd && wide && !selectedID);
+  const showTodo = laneRows('todo').length > 0 || quick.open || quick.failed.length > 0 || (canAdd && wide && !selectedID);
   const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => !clear || group.id !== 'attention')];
   const clearFilters = () => { setOwnerFilter('any'); setDueFilter('any'); setPriorityFilter('any'); setLabelFilter('any'); setQuery(''); };
   const board = <>
@@ -591,10 +595,10 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     <div id="threads-title" className="owner-board">
       <div className="ticket-board" {...handlers}>
         {listError}
-        {threads.length || draftsTray || quickFailed.length ? board : emptyState}
+        {threads.length || draftsTray || quick.failed.length ? board : emptyState}
       </div>
       {cardMenu && menuThread && <CardMenu thread={menuThread} canMark={editable(menuThread)}
-        tools={{ submitter: !!onScope, asking, sending: asking !== null || restarting !== null, onSelect, onCheck: onAskCheck && ((id) => void cardFollowup(id, onAskCheck, setAsking)) }} view={cardMenu.view} onView={(view) => setCardMenu({ id: menuThread.id, view })} moves={editable(menuThread) ? movesFor(menuThread) : []}
+        tools={{ submitter: !!onScope, asking, sending: asking !== null || restarting !== null, onSelect, onCheck: onAskCheck && checkCard }} view={cardMenu.view} onView={(view) => setCardMenu({ id: menuThread.id, view })} moves={editable(menuThread) ? movesFor(menuThread) : []}
         onMove={(move) => moveCard(menuThread.id, move)} assign={assign} returnFocus={() => openButton(cardMenu.id)} onClose={() => setCardMenu(null)}/>}
       {footer}
     </div>

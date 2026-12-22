@@ -113,7 +113,7 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
       <p className="assignee-group-name" aria-hidden="true">{group.name}</p>
       {group.rows.map((option) => <button key={option.value} type="button" role="menuitemradio" aria-checked={option.value === selected.value}
         className="assignee-option" disabled={option.disabled} onClick={() => pick(option)}>
-        <AssigneeFace option={option}/><span className="assignee-option-name">{option.name}</span>
+        {option.value ? <AssigneeFace option={option}/> : <span className="assignee-no-face"/>}<span className="assignee-option-name">{option.name}</span>
         {option.value === selected.value && <Icon name="check"/>}
       </button>)}
     </div>)}
@@ -130,7 +130,7 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
         event.preventDefault();
         setOpen(true);
       }}>
-      <AssigneeFace option={selected}/>
+      {(compact || selected.value) && <AssigneeFace option={selected}/>}
       {!compact && <><span className="assignee-name">{selected.name}</span><span className="assignee-chevron" aria-hidden="true"><Icon name="chevronDown"/></span></>}
     </button>
     {open && !phone && list}
@@ -298,7 +298,9 @@ export function assignedAgentLabel(agents: AgentChoice[] | undefined, thread: Pi
 // ThreadAssign is what a request's Assignee picker needs: who can be picked, and where a saved pick goes.
 export type ThreadAssign = { people: Person[]; agents?: AgentChoice[]; csrf: string; changed: (id: string, fields: Partial<Thread>) => void;
   // saved shows a saved priority, label list or place; labels are the names already used on the board.
-  saved?: (id: string, fields: Partial<Thread>) => void; labels?: string[] };
+  saved?: (id: string, fields: Partial<Thread>) => void; labels?: string[];
+  // refused reads the board again after a change to one of those was not saved.
+  refused?: () => void };
 
 // ThreadAssigneePicker is a request's Assignee picker, on its card and its page. The current agent or owner is kept in
 // the list even when it is no longer offered, so the button always names it.

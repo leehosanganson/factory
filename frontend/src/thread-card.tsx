@@ -1,14 +1,15 @@
-import { useContext, useEffect, useRef, useState, type Ref } from 'react';
+import { memo, useContext, useEffect, useRef, useState, type ComponentProps, type Ref } from 'react';
 import { useChangeRequest } from './change-request';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
 import { Icon, IconButton, IconLink, type IconName } from './icons';
-import { DueLine } from './thread-due-date';
+import { DueLine, dueWords } from './thread-due-date';
 import { requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip, useCardTakeBack } from './actions';
 import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
 import { faceInitials } from './face-initials';
 import { CardLabels, CardPriority } from './ticket-marks';
 import { useCardFit } from './card-fit';
+import { useClockWords } from './card-clock';
 
 // Priority is a ticket's urgency; a ticket without one leaves the field out.
 export type Priority = 'urgent' | 'high' | 'medium' | 'low';
@@ -123,10 +124,17 @@ export function useCardTools(thread: Thread, { submitter, asking, sending, onSel
   return tools.filter((tool): tool is CardTool => !!tool);
 }
 
+// TitleWords keeps each word of a card's title in one piece, so a title cut after two lines ends with a whole word. A
+// very long word still breaks, because it may not fit on a line at all.
+const longestWhole = 14;
+function TitleWords({ text }: { text: string }) {
+  return text.split(/(\s+)/).map((part, index) => index % 2 || part.length > longestWhole ? part : <span className="title-word" key={index}>{part}</span>);
+}
+
 // laneStatus is the status the card's lane already names; the card then leaves out the same chip, so status is said once.
 // onRestart sends a stopped request's latest task again, as the request page's Start again does; restarting names the
 // card whose restart is being sent.
-export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, showProject, submitter, assign, laneStatus, onMenu, menuTools = false, canMark = false, menuOpen = false, shift, moving = false }: {
+function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, showProject, submitter, assign, laneStatus, onMenu, menuTools = false, canMark = false, menuOpen = false, shift, moving = false }: {
   thread: Thread; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
   onCheck?: (id: string) => void; asking: string | null; onRestart?: (id: string) => void; restarting?: string | null;
   error?: string; agentLabel?: string; showProject: boolean; submitter: boolean;
@@ -142,7 +150,9 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
   const owner = thread.owner && (thread.owner_name || thread.owner);
   const ownerLabel = owner + (thread.owner_mine ? ' (you)' : '');
   const updated = new Date(thread.updated_at);
-  const ago = updatedAgo(updated);
+  const ago = useClockWords(() => updatedAgo(updated));
+  // The due line words itself from today's date, so the card draws again when those words change.
+  useClockWords(() => dueWords(thread.due_date, thread.status === 'done')?.text ?? '');
   const lane = threadLane(thread);
   // Only a running request is live or can be stopped; an unknown code shares the Working lane but waits as Queued.
   const running = thread.status === 'in_progress' && !thread.outcome;
@@ -212,7 +222,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
       // A touch swipe can still produce a click on the title or newly revealed tray.
       if (swiped.current && event.detail) { event.preventDefault(); event.stopPropagation(); }
     }}>
-    <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => select()}><span>{threadLabel(thread)}</span></button>
+    <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => select()}><span><TitleWords text={threadLabel(thread)}/></span></button>
     {tools.length > 0 && <div className="card-tools" role="group" aria-label="Request actions">
       {canRestart && <button type="button" className="row-restart" aria-disabled={sending} aria-label={restarting === thread.id ? `Restarting ${threadLabel(thread)}…` : `Restart ${threadLabel(thread)}`} onClick={() => { if (!sending) onRestart(thread.id); }}>{restarting === thread.id ? 'Restarting…' : 'Restart'}</button>}
       {!menuTools && tools.map(({ icon, name, title = name, href, disabled, run }) => href
@@ -222,7 +232,6 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
         onClick={() => { if (menuTools && asking === thread.id) return; setRevealed(false); onMenu(thread.id); }}/>}
     </div>}
     <div className="ticket-label">
-      <CardPriority value={thread.priority}/>
       <span className="ticket-progress" data-live={live}>
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}
         {check && <span className="ticket-check" data-check={check.tone} role="img" aria-label={check.words} title={check.words}><Icon name={check.icon}/></span>}
@@ -232,16 +241,28 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
             : owner && <span className="ticket-owner" role="img" title={ownerLabel} aria-label={ownerLabel}><Face name={owner}/></span>}
         {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Saved in your projects folder' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}
       </span>
+      {/* The mark follows the face, so faces line up whether or not a card has a priority. */}
+      <CardPriority value={thread.priority}/>
       {project && <span className="ticket-project">{project}</span>}
       <CardLabels labels={thread.labels}/>
       <DueLine due={thread.due_date} done={thread.status === 'done'} />
       {/* After its toast ends, the latest owner or due date change on this card can still be undone here. */}
       <UndoChip target={`thread:${thread.id}`}/>
-      {/* The row never wraps: card-fit.ts leaves out what does not fit, such as the word ago, then the whole time. */}
-      <time className="ticket-when" dateTime={thread.updated_at} title={`${ago}, ${updated.toLocaleString()}`}>{ago.endsWith(' ago') ? <>{ago.slice(0, -4)}<span className="when-tail"> ago</span></> : ago}</time>
+      {/* The row never wraps: card-fit.ts leaves out whole items that do not fit. */}
+      <time className="ticket-when" dateTime={thread.updated_at} title={`${ago}, ${updated.toLocaleString()}`}>{ago}</time>
     </div>
     {reason && <p className="ticket-reason" title={reason}>{quoted && <span className="visually-hidden">Question for you: </span>}{reason}</p>}
+    {/* Answering is the one thing this card waits for, so on a computer it is always in view. */}
+    {menuTools && open && answer && submitter && <button type="button" className="secondary card-answer" aria-label={`Answer: ${threadLabel(thread)}`} onClick={() => select('answer')}>Answer</button>}
     {error && <p className="draft-error" data-message="error">{error}</p>}
   </article>;
 }
 
+// A refresh of the list makes new objects with the same content, and only a card whose content changed draws again.
+const sameContent = (a: unknown, b: unknown) => Object.is(a, b) || JSON.stringify(a) === JSON.stringify(b);
+type CardProps = ComponentProps<typeof Card>;
+function sameCard(before: CardProps, after: CardProps) {
+  const names = new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof CardProps>;
+  return [...names].every((name) => name === 'thread' || name === 'shift' ? sameContent(before[name], after[name]) : Object.is(before[name], after[name]));
+}
+export const ThreadCard = memo(Card, sameCard);

@@ -3,27 +3,25 @@
 /* One details row at every width. Items never shrink or wrap; card-fit.ts names in data-drop the ones that do not fit. */
 .workbench .request-card .ticket-label { min-width: 0; white-space: nowrap; }
 .workbench .ticket-label > * { flex: none; }
-.workbench .ticket-label[data-drop~="ago"] .when-tail,
-.ticket-label[data-drop~="day"] .due-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* What is left out stays in the page for a screen reader. */
 .workbench .ticket-label[data-drop~="time"] > .ticket-when,
 .workbench .ticket-label[data-drop~="project"] > .ticket-project,
-.workbench .ticket-label[data-drop~="count"] > .ticket-labels,
+.workbench .ticket-label[data-drop~="labels"] > .ticket-labels,
+.workbench .ticket-label[data-drop~="due"] > .ticket-due,
 .ticket-label[data-drop~="weekday"] .due-weekday,
-.ticket-label[data-drop~="day"] .due-day { display: none; }
+.ticket-label[data-drop~="day"] :is(.due-word, .due-day) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .ticket-label[data-drop~="label"] .ticket-labels > .label-chip:nth-child(2),
 .ticket-label[data-drop~="label"] .label-more[data-shown="2"],
-.ticket-label:not([data-drop~="label"]) .label-more[data-shown="1"],
-.ticket-label:not([data-drop~="labels"]) .label-more[data-shown="0"],
-.ticket-label[data-drop~="labels"] .ticket-labels > :not([data-shown="0"]) { display: none; }
+.ticket-label:not([data-drop~="label"]) .label-more[data-shown="1"] { display: none; }
+.ticket-label[data-drop~="pill"] .ticket-state { padding-inline: 0; background: none; }
+.workbench .ticket-progress:empty { display: none; }
 .workbench .ticket-progress > .ticket-check { margin: 0; }
-/* The status chip keeps its icon; its word is still read out. */
-.ticket-label[data-drop~="status"] .ticket-state { font-size: 0; gap: 0; }
 @media (width >= 941px) {
   .workbench .request-card .ticket-label { column-gap: 6px; }
 }
 
 .ticket-priority { display: inline-grid; place-items: center; color: var(--ink-soft); }
-.ticket-priority svg { width: 14px; height: 14px; }
+.ticket-priority[data-priority="urgent"] { color: var(--ink); }
 .ticket-priority[data-priority="low"] { color: var(--muted); }
 .ticket-labels { display: inline-flex; align-items: center; gap: 4px; }
 .label-chip { display: inline-block; max-width: 24ch; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink-soft); font-size: .875rem; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -37,7 +35,10 @@
 .is-moving-card .ticket-lanes { align-items: stretch !important; }
 .is-moving-card .request-card:not(.card-ghost) .card-tools { visibility: hidden !important; }
 .is-moving-card .workbench .request-card:not(.card-ghost, .is-moving, .is-selected) { border-color: var(--line); box-shadow: none; }
-.workbench .request-card.card-ghost { position: fixed; z-index: 60; top: 0; left: 0; margin: 0; translate: none; transform-origin: 0 0; pointer-events: none; border: 1px solid var(--control-hover); box-shadow: var(--shadow); }
+.workbench .request-card.card-ghost { width: max-content; padding: 6px 10px; opacity: .9; position: fixed; z-index: 60; top: 0; left: 0; margin: 0; translate: none; transform-origin: 0 0; pointer-events: none; border: 1px solid var(--control-hover); box-shadow: var(--shadow); }
+.workbench .request-card.card-ghost > .ticket-open { margin: 0; padding: 0; }
+.workbench .request-card.card-ghost .ticket-open > span { -webkit-line-clamp: 1; }
+.request-card.card-ghost > :not(.ticket-open) { display: none; }
 .workbench .request-card.is-moving { border: 2px dashed var(--accent); background: var(--accent-tint-strong); box-shadow: none; }
 .request-card.is-moving > * { visibility: hidden; }
 @media (prefers-reduced-motion: no-preference) {
@@ -57,21 +58,33 @@
 .card-sheet .label-picker .command-search input { min-height: 44px; font-size: 16px; }
 
 .ticket-marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block: var(--space-2); font-size: .875rem; color: var(--ink-soft); }
-.workbench .ticket-marks > button { margin: 0; }
-.ticket-marks .label-chip { line-height: 26px; }
-.workbench .ticket-marks > .mark-label { display: inline-grid; place-items: center; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; font-weight: 400; }
-.mark-label:hover .label-chip { border-color: var(--accent); }
+/* Priority and labels are one kind of chip, on a computer and on a phone. */
+.workbench .ticket-marks > .mark-chip { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; min-height: 28px; margin: 0; padding: 0 10px; border: 1px solid var(--control-line); border-radius: var(--radius); background: var(--panel); box-shadow: none; color: var(--ink-soft); font-size: .875rem; font-weight: 500; overflow-wrap: anywhere; }
+@media (width < 941px) {
+  .workbench .ticket-marks > button.mark-chip { min-width: 44px; min-height: 44px; }
+}
+.workbench .ticket-marks > button.mark-chip:is(:hover, [aria-expanded="true"]) { border-color: var(--control-hover); background: var(--hover); }
+.workbench .ticket-marks > .icon-action { margin: 0; }
 
 /* The card whose menu is open is the marked one, whatever the pointer is over. */
 .workbench .ticket.is-menu { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+/* While the sheet is open only its own card looks selected; another keeps its focus ring for the keyboard. */
+.owner-board:has(.request-peek) .request-card:not(.is-selected, .is-menu, :has(> .ticket-open:focus-visible)) { border-color: var(--line); box-shadow: none; }
+/* The sheet's title takes focus so it is read out; it is not a control, so it draws no box. */
+.request-peek [data-current-thread]:focus { outline: none; }
 .ticket-board:has(.is-menu) .request-card:not(.is-menu, .is-selected) { border-color: var(--line); }
 .ticket-board:has(.is-menu) .request-card:not(.is-menu) .card-tools { visibility: hidden; }
 /* While a check is being sent, its card's tool stays in view to say so. */
 .request-card .card-tools:has(> [aria-disabled="true"]) { visibility: visible; }
 
+/* Above the card-wide open target, on its own line, so it covers nothing. */
+.workbench .request-card > .card-answer { position: relative; z-index: 1; min-height: 28px; margin: var(--space-2) 0 0; padding: 0 10px; font-size: .875rem; }
+
 .workbench .lane-heading .lane-add { margin: -6px 0 -6px auto; min-width: 32px; width: 32px; min-height: 32px; }
 .quick-add { display: grid; gap: var(--space-2); margin-block: 8px; }
 .workbench .quick-add input { width: 100%; margin: 0; }
+/* The caret and the edge mark the focus; the field takes focus as it opens, so a ring around it would be too heavy. */
+body .workbench .quick-add input:focus { border-color: var(--focus); outline: none; box-shadow: none; }
 .failed-tickets { display: grid; gap: 8px; margin: 8px 0; padding: 0; list-style: none; }
 .failed-tickets li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 8px; padding: 10px 12px; border: 1px solid var(--bad-line); border-radius: var(--radius); background: var(--panel); }
 .failed-tickets p { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; }
@@ -80,6 +93,5 @@
 @media (width < 941px) {
   .workbench .lane-heading .lane-add { min-width: 44px; width: 44px; min-height: 44px; }
   .workbench .ticket-marks > button, .workbench .failed-tickets button { min-height: 44px; min-width: 44px; }
-  .workbench .ticket-marks > .mark-label { min-height: 44px; }
   .workbench .quick-add input { min-height: 44px; font-size: 16px; }
 }

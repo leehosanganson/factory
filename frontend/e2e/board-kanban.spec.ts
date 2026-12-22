@@ -52,10 +52,11 @@ test('drags a card into a gap its own size, and Z puts it back', async ({ page }
   await page.mouse.move(top.x, top.top, { steps: 5 });
   const edges = await page.evaluate(() => [...document.querySelectorAll('.ticket-board .request-card')].map((element) => getComputedStyle(element).borderColor));
   expect(new Set(edges).size).toBe(2);
-  // The copy under the pointer leaves the gap's top and left edges in view.
+  // The copy under the pointer is its title only: it leaves most of the gap, and the next lane, in view.
   const ghost = (await page.locator('.card-ghost').boundingBox())!;
-  expect(ghost.x - gap.x).toBeGreaterThan(8);
-  expect(ghost.width).toBeLessThan(gap.width);
+  const over = Math.max(0, Math.min(ghost.x + ghost.width, gap.x + gap.width) - Math.max(ghost.x, gap.x)) * Math.max(0, Math.min(ghost.y + ghost.height, gap.y + gap.height) - Math.max(ghost.y, gap.y));
+  expect(over / (gap.width * gap.height)).toBeLessThan(.35);
+  expect(ghost.x + ghost.width).toBeLessThanOrEqual(gap.x + gap.width);
   await page.mouse.up();
   await expect.poll(() => order(page)).toEqual(['Charlie', 'Alpha', 'Bravo']);
   await expect(page.locator('.request-peek')).toHaveCount(0);
@@ -163,12 +164,12 @@ test('sets priority and labels from the card menu, the shortcuts and the sheet',
   await expect(sheet.getByRole('button', { name: 'Set priority' })).toBeFocused();
   await sheet.getByRole('button', { name: 'Edit labels' }).click();
   await page.getByRole('option', { name: 'Ops' }).click();
-  await expect(sheet.locator('.label-chip')).toHaveText(['Brand new']);
+  await expect(sheet.locator('.mark-label')).toHaveText(['Brand new']);
   // A refused change goes back and says so.
   state.refuse = (write) => write === 'labels' ? { status: 403, code: 'forbidden' } : undefined;
   await page.getByRole('option', { name: 'Brand new' }).click();
   await expect(page.locator('.action-toast')).toContainText('The labels were not saved. Try again.');
-  await expect(sheet.locator('.label-chip')).toHaveText(['Brand new']);
+  await expect(sheet.locator('.mark-label')).toHaveText(['Brand new']);
 });
 
 test('sets a priority inside the modal sheet with the keyboard', async ({ page }, info) => {
@@ -406,8 +407,12 @@ test('a waiting card says why in whole words', async ({ page }, info) => {
   expect(await reason.evaluate((element) => element.scrollHeight <= element.clientHeight + 1 && element.scrollWidth <= element.clientWidth + 1)).toBe(true);
 });
 
-test('a finished row keeps its due date and time apart', async ({ page }, info) => {
+test('finished rows keep their due date and time apart and in line', async ({ page }, info) => {
   await open(page, info, crowded());
+  // The time and the due date stand in the same place on every row, with or without a due date.
+  const starts = async (part: string, ids: string[]) => new Set(await Promise.all(ids.map(async (id) => Math.round((await card(page, id).locator(part).boundingBox())!.x))));
+  expect((await starts('.ticket-when', ['done', 'done2', 'done3'])).size).toBe(1);
+  expect((await starts('.ticket-due', ['done', 'done3'])).size).toBe(1);
   const gaps = await card(page, 'done').locator('.ticket-label').evaluate((row) => {
     const boxes = [...row.children].map((item) => item.getBoundingClientRect()).filter((box) => box.width);
     return boxes.slice(1).map((box, index) => Math.round(box.left - boxes[index].right));
@@ -416,21 +421,30 @@ test('a finished row keeps its due date and time apart', async ({ page }, info) 
   for (const gap of gaps) expect(gap).toBe(16);
 });
 
-test('labels a narrow card leaves out show as a count', async ({ page }, info) => {
+test('a narrow card shows a label with its count or neither, and keeps both for a screen reader', async ({ page }, info) => {
   await open(page, info, crowded(), { width: 1000, height: 800 });
   const due = card(page, 'due');
-  await expect(due.locator('.label-chip:visible')).toHaveCount(0);
-  await expect(due.locator('.label-more:visible')).toContainText('+2');
+  const width = (part: string) => due.locator(part).evaluate((element) => element.getBoundingClientRect().width);
+  expect(await width('.ticket-labels')).toBeLessThanOrEqual(1);
+  expect(await width('.ticket-project')).toBeLessThanOrEqual(1);
+  await expect(due.getByRole('group', { name: 'Labels' })).toContainText('Documentation');
+  await expect(due).toContainText('marketing-site');
+  await expect(due).toContainText('1 Dec');
 });
 
 test('labels in the sheet are easy to press on a phone', async ({ page }, info) => {
   await open(page, info, boardRows(), phone);
   await card(page, 'b').click();
   const marks = page.locator('.request-peek .ticket-marks');
+  const looks = new Set<string>();
   for (const button of await marks.getByRole('button').all()) {
     const box = (await button.boundingBox())!;
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    if (await button.evaluate((element) => element.matches('.mark-chip'))) looks.add(`${Math.round(box.height)} ${await button.evaluate((element) => { const style = getComputedStyle(element); return [style.borderColor, style.backgroundColor, style.color, style.fontSize, style.padding].join(); })}`);
   }
+  // High priority and the labels are one kind of chip.
+  await expect(marks.locator('.mark-chip')).toHaveCount(4);
+  expect(looks.size).toBe(1);
   await marks.getByRole('button', { name: 'Launch' }).click();
   await expect(page.getByRole('combobox', { name: 'Find or create a label' })).toBeVisible();
 });
@@ -484,12 +498,69 @@ test.describe('phone', () => {
   });
 });
 
+// A cut title ends after a whole word.
+test('at 1000px a long title is cut after a whole word, and every lane shows the time', async ({ page }, info) => {
+  const title = 'Which plan should the pages name for returning customers this spring?';
+  await open(page, info, [...boardRows(), todoRow('ask', title, { position: 3, status: 'needs_answer', assigned_agent: 'codex' })], { width: 1000, height: 800 });
+  const words = await page.locator('[data-thread-id="ask"]').evaluate((button) => {
+    const box = button.querySelector(':scope > span')!.getBoundingClientRect();
+    const range = document.createRange();
+    const walker = document.createTreeWalker(button.querySelector(':scope > span')!, NodeFilter.SHOW_TEXT);
+    const lines = new Map<string, Set<number>>();
+    while (walker.nextNode()) {
+      const text = walker.currentNode.textContent!;
+      if (!text.trim()) continue;
+      range.selectNodeContents(walker.currentNode);
+      lines.set(text, new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))));
+    }
+    return { height: box.height, rows: [...lines].map(([text, tops]) => [text, tops.size] as const) };
+  });
+  // Each word is one box on one line, so the ellipsis can only stand between words.
+  expect(words.rows.map(([text]) => text)).toEqual(title.split(' '));
+  expect(words.rows.every(([, tops]) => tops === 1)).toBe(true);
+  expect(words.height).toBeLessThan(48);
+  await expect(page.locator('[data-thread-id="ask"]')).toHaveAccessibleName(new RegExp(title.replace('?', '\\?')));
+  for (const id of ['a', 'r', 'w', 'ask']) {
+    await expect(card(page, id).locator('.ticket-when')).toHaveText(/^\d+[a-z]+ ago$/);
+    expect((await card(page, id).locator('.ticket-when').boundingBox())!.width, id).toBeGreaterThan(20);
+  }
+});
+
+test('a question card shows Answer without hover, and it opens the answer box', async ({ page }, info) => {
+  await open(page, info, crowded());
+  await page.mouse.move(0, 0);
+  const answer = card(page, 'ask').getByRole('button', { name: 'Answer: Which plan should the page name?' });
+  await expect(answer).toHaveText('Answer');
+  await expect(answer).toBeVisible();
+  await expect(card(page, 'ask').locator('.card-tools')).toBeHidden();
+  await answer.click();
+  await expect(page.locator('.request-peek')).toBeVisible();
+});
+
+test('the sheet says the title once and only its own card looks selected', async ({ page }, info) => {
+  await open(page, info, [...boardRows(), todoRow('two', 'Book the venue', { position: 2, task: 'Book the venue\nTwo rooms for Friday.' })]);
+  await card(page, 'b').click();
+  const sheet = page.locator('.request-peek');
+  await expect(sheet.getByText('Bravo', { exact: true })).toHaveCount(1);
+  const edge = (id: string) => card(page, id).evaluate((element) => { const style = getComputedStyle(element); return `${style.borderColor} ${style.boxShadow} ${style.outlineStyle}`; });
+  expect(await edge('b')).not.toBe(await edge('a'));
+  // Another card in focus or under the pointer does not look selected beside it.
+  await page.locator('[data-thread-id="a"]').focus();
+  await card(page, 'c').hover();
+  expect((await edge('c')).split(' rgb')[0]).not.toBe((await edge('b')).split(' rgb')[0]);
+  await card(page, 'two').click();
+  await expect(sheet.getByText('Two rooms for Friday.')).toBeVisible();
+  await expect(sheet.getByText(/Book the venue/)).toHaveCount(1);
+});
+
 // Every card's details keep to one line; what is left out is in the card's tooltip.
 const crowded = (): Row[] => [
   ...boardRows(),
   todoRow('due', 'Write release notes', { position: 45, due_date: '2026-12-01', priority: 'urgent', labels: ['Documentation', 'Release train'], project: 'marketing-site' }),
   todoRow('q', 'Queued work', { position: 5, status: 'in_progress', queued: true, assigned_agent: 'codex', project: 'marketing-site', due_date: '2027-01-14' }),
   todoRow('done', 'Finished and checked', { position: 4, status: 'done', check: 'passed', check_count: 3, completed_at: '2026-12-20T09:00:00Z', project: 'marketing-site', labels: ['Documentation', 'Ops'], due_date: '2027-01-14' }),
+  todoRow('done2', 'Another finished one', { position: 3, status: 'done', completed_at: '2026-12-20T09:00:00Z', labels: ['Ops'] }),
+  todoRow('done3', 'Third finished one', { position: 2, status: 'done', completed_at: '2026-12-20T09:00:00Z', due_date: '2026-12-09', priority: 'urgent' }),
   todoRow('ask', 'Which plan should the page name?', { position: 3, status: 'needs_answer', assigned_agent: 'codex', project: 'marketing-site', due_date: '2027-01-14' }),
 ];
 for (const [name, size, sheet] of [['1440', laptop, false], ['1440 with the sheet', laptop, true], ['1000', { width: 1000, height: 800 }, false], ['1200 with the sheet', { width: 1200, height: 800 }, true], ['390', phone, false]] as const) {
@@ -507,13 +578,13 @@ for (const [name, size, sheet] of [['1440', laptop, false], ['1440 with the shee
       if (article.querySelector<HTMLElement>('.ticket-open')!.offsetWidth < 100) wrong.push('title squeezed');
       for (const item of [...row.children, ...row.querySelectorAll('.ticket-check')]) {
         const inner = item.getBoundingClientRect();
-        if (inner.width && (inner.right > box.right + 1 || Math.abs(inner.top + inner.height / 2 - box.top - box.height / 2) > 2)) wrong.push(`${item.className} out of line`);
+        if (inner.width > 1 && (inner.right > box.right + 1 || Math.abs(inner.top + inner.height / 2 - box.top - box.height / 2) > 2)) wrong.push(`${item.className} out of line`);
       }
       const project = row.querySelector<HTMLElement>('.ticket-project');
-      if (project?.offsetWidth && project.scrollWidth > project.clientWidth + 1) wrong.push('project cut');
+      if (project && project.offsetWidth > 1 && project.scrollWidth > project.clientWidth + 1) wrong.push('project cut');
       const title = article.querySelector<HTMLElement>('.ticket-open')!.title;
-      if (row.querySelector('.ticket-project') && !project?.offsetWidth && !title.includes('Project: ')) wrong.push('project not in tooltip');
-      if (!row.querySelector<HTMLElement>('.ticket-when')!.offsetWidth && !title.includes('Updated ')) wrong.push('time not in tooltip');
+      if (row.querySelector('.ticket-project') && project!.offsetWidth <= 1 && !title.includes('Project: ')) wrong.push('project not in tooltip');
+      if (row.querySelector<HTMLElement>('.ticket-when')!.offsetWidth <= 1 && !title.includes('Updated ')) wrong.push('time not in tooltip');
       return wrong.map((words) => `${article.querySelector('.ticket-open')!.textContent}: ${words} [${row.dataset.drop}]`);
     }));
     expect(problems).toEqual([]);

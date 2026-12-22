@@ -1,22 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { updatedAgo, type Thread } from './thread-card';
 import { dueWords } from './thread-due-date';
-import { requestStatus } from './status';
 
 // A card's details stay on one line at every width. When they do not fit, whole items are left out, the least useful
 // first, and named in the card's tooltip; the sheet shows them all. A project name is shown whole or not at all, so it
-// is never cut to something two projects share. board-kanban.css hides what data-drop names.
-const steps = (dated: boolean) => ['ago', ...(dated ? ['time'] : []), 'weekday', 'label', ...(dated ? [] : ['time']), 'status', 'project', 'labels', 'day', 'count'];
+// is never cut to something two projects share. board-kanban.css hides what data-drop names. The updated time gives way
+// first only where a lane card has a due date to show instead; everywhere else it goes nearly last, so cards side by side
+// all show it. Last, a status pill gives up its fill and padding, and then the due date goes.
+const steps = (dueFirst: boolean) => [...(dueFirst ? ['time'] : []), 'weekday', 'label', 'project', 'labels', ...(dueFirst ? [] : ['time']), 'day', 'pill', 'due'];
 
 function droppedWords(dropped: string[], thread: Thread, project?: string) {
   const has = (step: string) => dropped.includes(step);
   const labels = thread.labels ?? [];
   const due = dueWords(thread.due_date, thread.status === 'done');
   return [
-    has('status') && requestStatus(thread).word,
     has('project') && project && `Project: ${project}`,
-    (has('count') || has('labels') || has('label')) && labels.length > (has('count') || has('labels') ? 0 : 1) && `Labels: ${labels.join(', ')}`,
-    has('weekday') && due?.text,
+    (has('labels') || has('label')) && labels.length > (has('labels') ? 0 : 1) && `Labels: ${labels.join(', ')}`,
+    (has('weekday') || has('due')) && due?.text,
     has('time') && `Updated ${updatedAgo(new Date(thread.updated_at)).toLowerCase()}`,
   ].filter(Boolean).join(' · ');
 }
@@ -27,24 +27,27 @@ function fits(row: HTMLElement) {
   return Array.from(row.children).every((item) => item.getBoundingClientRect().right <= edge);
 }
 
-// useCardFit fits the details row after every render, and again when the card's width or the page's fonts change.
+// useCardFit fits the details row when what it shows changed, and again when the card's width or the page's fonts change.
 export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread, project: string | undefined) {
   const refit = useRef(() => {});
+  const fitted = useRef('');
   useLayoutEffect(() => {
     refit.current = () => {
       const row = card.current?.querySelector<HTMLElement>('.ticket-label');
       const button = card.current?.querySelector<HTMLElement>('.ticket-open');
       if (!row || !button || !row.clientWidth) return;
+      fitted.current = row.innerHTML;
+      const dueFirst = !!thread.due_date && !row.closest('.ticket-rows');
       const dropped: string[] = [];
       row.dataset.drop = '';
-      for (const step of steps(!!thread.due_date)) {
+      for (const step of steps(dueFirst)) {
         if (fits(row)) break;
         dropped.push(step);
         row.dataset.drop = dropped.join(' ');
       }
       // Leaving out a wide item can make room again for one dropped before it, but not for the updated time beside a due date.
       for (const step of [...dropped].reverse()) {
-        if (step === 'time' && thread.due_date) continue;
+        if (step === 'time' && dueFirst) continue;
         const rest = dropped.filter((other) => other !== step);
         row.dataset.drop = rest.join(' ');
         if (fits(row)) dropped.splice(dropped.indexOf(step), 1);
@@ -54,7 +57,8 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread, 
       if (words) button.title = words;
       else button.removeAttribute('title');
     };
-    refit.current();
+    // Measuring forces the browser to lay the page out, so a render that changed nothing in the row skips it.
+    if (card.current?.querySelector('.ticket-label')?.innerHTML !== fitted.current) refit.current();
   });
   useEffect(() => {
     const node = card.current!;

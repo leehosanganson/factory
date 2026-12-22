@@ -1,6 +1,6 @@
 import { changeRequest, ChangeRequestContext, useChangeRequest } from './change-request';
 import { Icon, IconButton, IconLink } from './icons';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -14,7 +14,7 @@ import { threadLabel, updatedAgo, type CardAction, type Thread } from './thread-
 import { jobStatus, requestStatus, StatusChip } from './status';
 import { usePeople } from './thread-owner';
 import type { TicketRequest } from './request-composer';
-import { boardLabels } from './ticket-fields';
+import { boardLabels, dropQueuedWrites } from './ticket-fields';
 import { useThreadEvents } from './thread-events';
 import { focusCardAction, RequestReview, checkRequestTask, agentNotVerdictLimitation, checkSentence, plural, type Session, type Job, type ApproveOutcome } from './request-review';
 import { SetupGate, setupOutcome } from './setup';
@@ -182,6 +182,7 @@ function routeFromHash(hash: string): Route {
 const scrollTargets: Record<string, string[]> = { '#setup': ['setup-checklist'], '#ai-model': ['harness-title'], '#add-project': ['add-project'], '#github': ['github-connection', 'github-title'], '#teammates': ['teammates-title'] };
 
 const landingWaitMs = 1500;
+const noFolders: string[] = [];
 
 const themeKey = 'factory.theme';
 
@@ -365,8 +366,11 @@ function App() {
   const [projectStatus, setProjectStatus] = useState('');
   const [projectError, setProjectError] = useState('');
   const projectRead = useRef(0);
+  // projectBusy is true while a read that shows its status runs. A quiet read asked for meanwhile is owed until it ends.
+  const projectBusy = useRef(false);
+  const projectOwed = useRef(false);
   const [threadReads, setThreadReads] = useState<ThreadRead[]>([]);
-  const threads = threadReads.map((row) => row.thread);
+  const threads = useMemo(() => threadReads.map((row) => row.thread), [threadReads]);
   const [threadPagination, setThreadPagination] = useState<ThreadPagination>({ page: {} });
   // The request sent from the first-request offer; set, it hides the offer and confirms the send on that request.
   const [firstRequestID, setFirstRequestID] = useState('');
@@ -596,7 +600,7 @@ function App() {
     window.addEventListener(passwordChangeRequiredEvent, requireChange);
     return () => window.removeEventListener(passwordChangeRequiredEvent, requireChange);
   }, []);
-  const threadsLive = useThreadEvents(session.authenticated && !session.must_change_password, refreshFromEvents);
+  const { live: threadsLive, refresh: readBoardAgain } = useThreadEvents(session.authenticated && !session.must_change_password, refreshFromEvents);
   useEffect(() => {
     if (!session.authenticated || session.must_change_password) return;
     if (session.role === 'operator') { void refreshJobs(); void refreshSchedules(); }
@@ -699,13 +703,14 @@ function App() {
   }
   async function logout() {
     mounted.current = false;
+    dropQueuedWrites();
     const read = threadListRead.current;
     threadListRead.current = null;
     read?.controller.abort();
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++; scheduleGeneration.current++;
-      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setNotebookFirst(false); setDetail(null); setNotifications(undefined); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice(''); setFirstRequestID('');
+      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setNotebookFirst(false); setDetail(null); setNotifications(undefined); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice(''); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null; scheduleAttempt.current = null; scheduleKey.current = ''; admissionAttempt.current = null; setAdmissionPending(false);
     }
@@ -772,10 +777,11 @@ function App() {
   // loadProjectThreads reads the teammate-visible listing of every request in the projects this submitter may read.
   // quiet reads the newest page after a change by someone else: it shows no status and keeps older rows already loaded.
   async function loadProjectThreads(older = false, quiet = false) {
-    if (quiet && projectStatus) return;
+    if (quiet && projectBusy.current) { projectOwed.current = true; return; }
     const read = ++projectRead.current;
     const order = ++threadReadOrder.current;
     if (!quiet) {
+      projectBusy.current = true;
       setProjectError('');
       setProjectStatus(older ? 'Loading older requests…' : 'Loading requests…');
     }
@@ -793,11 +799,19 @@ function App() {
       setProjectThreads((rows) => older ? [...rows, ...incoming.filter((row) => !rows.some((known) => known.id === row.id))] : incoming);
       setProjectCursor(page.next_cursor ?? '');
       setProjectHasMore(page.has_more);
+      projectBusy.current = false;
       setProjectStatus('');
     } catch (error) {
-      if (read === projectRead.current && !quiet) { setProjectStatus(''); setProjectError((error as Error).message); }
+      if (read === projectRead.current && !quiet) { projectBusy.current = false; setProjectStatus(''); setProjectError((error as Error).message); }
     }
   }
+  useEffect(() => {
+    if (projectStatus || !projectOwed.current) return;
+    projectOwed.current = false;
+    if (boardScope === 'project') void loadProjectThreads(false, true);
+    // Only the end of a read that showed its status pays the owed one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectStatus]);
   useEffect(() => {
     if (!newRequest || fullPage || route !== 'workbench') return;
     document.getElementById('board-new-request')?.click();
@@ -851,7 +865,7 @@ function App() {
     void refreshThreads('quiet');
     if (boardScope === 'project') void loadProjectThreads(false);
   }
-  const assign = { people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee, saved: applySaved, labels: boardLabels([...threads, ...projectThreads]) };
+  const assign = { people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee, saved: applySaved, refused: readBoardAgain, labels: boardLabels([...threads, ...projectThreads]) };
   // applyDueDate shows a saved due date on the open request and on its board cards.
   function applyDueDate(id: string, fields: Partial<Thread>) {
     setThread((current) => current && current.id === id ? { ...current, ...fields } : current);
@@ -1198,7 +1212,7 @@ function App() {
     : [['workbench', 'Requests'], ['inbox', 'Inbox', 'inbox-title'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']];
   // Every signed-in page shares one frame so navigation and styling stay consistent.
   const cr = changeRequest(session.provider);
-  const folderNames = session.folder_projects ?? [];
+  const folderNames = session.folder_projects ?? noFolders;
   function openNewRequest() {
     chooseScope('mine');
     setNewRequest(true);

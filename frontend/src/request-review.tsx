@@ -855,10 +855,13 @@ export function RequestReview(props: ReviewProps) {
 // agent in the Assignee picker above starts the work instead.
 function TodoTicket({ review }: { review: ReviewProps }) {
   const { thread, threadPending, completeThread } = review;
+  // The sheet's title is often the text's own first line, so the text below it starts after that line.
+  const [first, ...rest] = (thread.task ?? '').trim().split('\n');
+  const text = first.trim() === threadLabel(thread).trim() ? rest.join('\n').trim() : thread.task;
   return (
     <article className="thread-job current-attempt todo-ticket">
       <section className="decision-block" aria-label="Ticket">
-        {thread.task ? <p className="specification-text ticket-task">{thread.task}</p> : <p className="muted">No description.</p>}
+        {text ? <p className="specification-text ticket-task">{text}</p> : !thread.task && <p className="muted">No description.</p>}
         {!thread.completed_at && <div className="decision-actions">
           <button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>
         </div>}

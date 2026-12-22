@@ -2,14 +2,10 @@ import { useContext, useRef } from 'react';
 import { IconButton } from './icons';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
 import { Select } from './select';
-import type { TicketRequest } from './request-composer';
-
-// QuickTicket is a ticket sent from the title field. A retry keeps its key, so the server never adds it twice.
-export type QuickTicket = TicketRequest & { key: string };
-export type FailedTicket = QuickTicket & { message: string };
+import type { FailedTicket, QuickTicket } from './quick-tickets';
 
 // QuickAdd is the title field at the top of Todo: Enter adds a plain ticket and leaves the field ready for the next
-// one. The typed text and project live with the board, so closing the field keeps them.
+// one. The typed text and project live in quick-tickets.ts, so closing the field or leaving the board keeps them.
 export function QuickAdd({ repositories, repository, onRepository, text, onText, onAdd, onClose }: {
   repositories: string[];
   repository: string;
@@ -33,7 +29,7 @@ export function QuickAdd({ repositories, repository, onRepository, text, onText,
     event.preventDefault();
     onClose();
   }}>
-    <input ref={field} type="text" autoFocus aria-label="Title" placeholder="Title" maxLength={500} autoComplete="off" enterKeyHint="done" value={text} onChange={(event) => onText(event.target.value)}/>
+    <input ref={field} type="text" aria-label="Title" placeholder="Title" maxLength={500} autoComplete="off" enterKeyHint="done" value={text} onChange={(event) => onText(event.target.value)}/>
     {repositories.length > 1 && <Select id="quick-add-project" listboxLabel="Project" aria-label="Project" value={repository} onChange={(event) => onRepository(event.currentTarget.value)}>
       {repositories.map((name) => <option key={name} value={name}>{repositoryLabel(name, folders)}</option>)}
     </Select>}

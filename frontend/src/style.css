@@ -485,6 +485,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .ticket .assignee-picker { z-index: 2; }
 .ticket .assignee-picker:has([aria-expanded="true"]) { z-index: 5; }
 .assignee-trigger { display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 30px; margin: 0; padding: 0 8px 0 4px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--ink-soft); font-size: .875rem; font-weight: 500; box-shadow: none; }
+.assignee-trigger > .assignee-name:first-child { padding-left: 4px; }
 .assignee-trigger:hover { background: var(--hover); }
 .assignee-trigger[aria-expanded="true"] { border-color: var(--control-hover); background: var(--hover); }
 /* The invisible trigger edge hangs outside the card's text line, so the face starts under the title. */
@@ -499,6 +500,8 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .assignee-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assignee-empty { display: grid; place-items: center; flex: none; width: var(--face-size); height: var(--face-size); border: 1px dashed var(--muted); border-radius: 50%; color: var(--muted); }
 .assignee-empty svg { width: 16px; height: 16px; }
+/* No one has no face; its row keeps the place of one, so the names line up. */
+.assignee-no-face { flex: none; width: var(--face-size); }
 .assignee-menu { display: grid; gap: 2px; padding: 4px; }
 .assignee-picker > .assignee-menu, .select-picker > .select-list { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: max-content; min-width: 220px; max-width: min(320px, 90vw); max-height: min(360px, 60vh); overflow-y: auto; }
 .select-picker select[hidden] { display: none; }
@@ -537,7 +540,9 @@ body:has(.request-composer[open]) { overflow: hidden; }
 }
 .workbench .drag-grip { width: 16px; height: 12px; flex: none; background: radial-gradient(circle, var(--muted) 1px, transparent 1.5px) 0 0 / 4px 4px; }
 .workbench .ticket-open { display: block; width: 100%; min-height: var(--button-height); padding: 2px 0; color: var(--ink); font-weight: 500; font-size: .875rem; line-height: 1.4; letter-spacing: 0; }
-.workbench .ticket-open > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* The three dots leave out whole words: each word is one box (thread-card.tsx). */
+.workbench .ticket-open > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; }
+.title-word { display: inline-block; max-width: 100%; }
 .workbench .ticket-open:hover { text-decoration: none; }
 .workbench .ticket-meta { font-size: .875rem; display: block; color: var(--muted); overflow-wrap: anywhere; }
 .workbench .draft-task { margin: 10px 0 8px; font-size: .875rem; font-weight: 500; line-height: 1.6; white-space: pre-wrap; max-height: 7.5rem; overflow-y: auto; }
@@ -1947,9 +1952,11 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
   .workbench .ticket-rows .request-card { grid-template-columns: minmax(40%, 1fr) auto minmax(0, max-content); }
   .workbench .ticket-rows .request-card .card-tools { grid-area: 1 / 2; position: static; flex-wrap: nowrap; border: 0; background: transparent; box-shadow: none; }
   .workbench .ticket-rows .request-card > .ticket-open { grid-area: 1 / 1; }
-  /* A row's details are wider apart than a card's, and the time keeps its own column, so the due date and time read as two things. */
+  /* A row's details are wider apart than a card's, and the due date and the time keep their own columns, which start at the same place on every row. */
   .workbench .ticket-rows .request-card > .ticket-label { grid-area: 1 / 3; column-gap: var(--space-4); }
-  .workbench .ticket-rows .ticket-when { min-width: 4.5em; text-align: right; }
+  .workbench .ticket-rows .ticket-when { width: 4.5em; }
+  .workbench .ticket-rows .ticket-due { width: 7.5em; }
+  .workbench .ticket-rows .ticket-label:not(:has(> .ticket-due)) > .ticket-when { margin-left: calc(7.5em + var(--space-4)); }
   /* While a card's Assignee list is open, the list is the only tool shown. */
   .request-card:has(.assignee-trigger[aria-expanded="true"]) .card-tools { visibility: hidden; }
   .workbench .card-tools .icon-action { width: 32px; min-width: 32px; min-height: 32px; }
@@ -1988,8 +1995,8 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
   .request-card:not([data-revealed="true"]):not(:has(:focus-visible)) .card-tools:has(.row-restart) > :not(.row-restart) { display: none; }
 }
 
-/* One status chip for every request and run status: the table's icon and word, coloured by its tone (status.tsx). */
-.status-chip { display: inline-flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-2); border-radius: 999px; font-size: .875rem; font-weight: 500; }
+/* One status chip for every request and run status: the table's word, coloured by its tone (status.tsx). */
+.status-chip { display: inline-flex; align-items: center; padding: 2px var(--space-2); border-radius: 999px; font-size: .875rem; font-weight: 500; }
 .status-chip[data-tone="warn"] { color: var(--warn); background: var(--warn-tint); }
 .status-chip[data-tone="accent"] { color: var(--accent); background: var(--accent-tint); }
 .status-chip[data-tone="muted"] { color: var(--muted); background: var(--sunk); }

@@ -202,7 +202,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       const review = page.locator('.thread-result');
       await expect(review.getByRole('heading', { name: 'Book the venue' })).toBeVisible();
       await expect(review.locator('.request-context .status')).toHaveText('Todo');
-      await expect(review.locator('.ticket-task')).toHaveText('Book the venue\nTwo rooms for Friday.');
+      await expect(review.locator('.ticket-task')).toHaveText('Two rooms for Friday.');
       // The assignee sits beside the status, not in a fold.
       await expect(review.locator('.request-context').getByRole('button', { name: 'Assignee: Bob Lee' })).toBeVisible();
       await review.getByRole('button', { name: 'Complete', exact: true }).click();

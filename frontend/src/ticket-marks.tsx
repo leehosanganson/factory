@@ -7,9 +7,9 @@ import { maxLabelLength, maxLabels, movable, priorities, priorityName, sameLabel
 import './board-kanban.css';
 
 // Each priority has its own shape, so it never depends on colour: a filled diamond with a mark, a filled triangle
-// pointing up, a level bar, and an open triangle pointing down.
+// pointing up, a level bar, and an open triangle pointing down. The urgent mark is cut wide enough to read at 16px.
 const shapes: Record<Priority, { path: string; filled: boolean }> = {
-  urgent: { path: 'M12 1.5L22.5 12 12 22.5 1.5 12z M10.9 6.5v6.5h2.2V6.5z M10.9 15v2.2h2.2V15z', filled: true },
+  urgent: { path: 'M12 0L24 12 12 24 0 12z M10.5 5v8.5h3V5z M10.5 15.5v3h3v-3z', filled: true },
   high: { path: 'M12 4L21.5 20h-19z', filled: true },
   medium: { path: 'M3 9.5h18v5H3z', filled: true },
   low: { path: 'M4 5.5h16L12 19z', filled: false },
@@ -28,7 +28,7 @@ export function CardPriority({ value }: { value?: Priority }) {
 }
 
 // CardLabels shows at most two labels, then how many more there are. When a card is narrow, card-fit.ts hides the second
-// label and the count for one label takes its place, then both labels, and the count for none does.
+// label and the count takes its place, then all of them: a count alone would say nothing.
 export function CardLabels({ labels }: { labels?: string[] }) {
   if (!labels?.length) return null;
   const more = (shown: number) => labels.length > shown && <span className="label-more" data-shown={shown} title={labels.slice(shown).join(', ')}>
@@ -36,7 +36,6 @@ export function CardLabels({ labels }: { labels?: string[] }) {
   </span>;
   return <span className="ticket-labels" role="group" aria-label="Labels">
     {labels.slice(0, 2).map((label) => <span className="label-chip" key={label}>{label}</span>)}
-    {more(0)}
     {labels.length > 1 && more(1)}
     {more(2)}
   </span>;
@@ -106,14 +105,13 @@ export function TicketMarks({ thread: saved, assign, canEdit }: { thread: Thread
   const name = priorityName(thread.priority);
   if (!movable(saved)) return null;
   if (!canEdit && !name && !thread.labels?.length) return null;
-  const chip = (label: string) => <span className="label-chip" key={label}>{label}</span>;
-  if (!canEdit) return <div className="ticket-marks">{name && <span>{name} priority</span>}{thread.labels?.map(chip)}</div>;
+  if (!canEdit) return <div className="ticket-marks">{name && <span className="mark-chip">{name} priority</span>}{thread.labels?.map((label) => <span className="mark-chip" key={label}>{label}</span>)}</div>;
   const close = () => setOpen(null);
   const button = open === 'priority' ? priority : labels;
   return <div className="ticket-marks">
-    <button ref={priority} data-mark="priority" type="button" className="secondary" aria-haspopup="menu" aria-expanded={open === 'priority'} onClick={() => setOpen(open === 'priority' ? null : 'priority')}>{name ? `${name} priority` : 'Set priority'}</button>
+    <button ref={priority} data-mark="priority" type="button" className="mark-chip" aria-haspopup="menu" aria-expanded={open === 'priority'} onClick={() => setOpen(open === 'priority' ? null : 'priority')}>{name ? `${name} priority` : 'Set priority'}</button>
     {/* A label opens the same list as the button beside it, so it is as easy to press on a phone. */}
-    {thread.labels?.map((label) => <button key={label} type="button" className="mark-label" aria-haspopup="dialog" onClick={() => setOpen('labels')}>{chip(label)}</button>)}
+    {thread.labels?.map((label) => <button key={label} type="button" className="mark-chip mark-label" aria-haspopup="dialog" onClick={() => setOpen('labels')}>{label}</button>)}
     <IconButton ref={labels} data-mark="labels" icon="tag" label="Edit labels" aria-haspopup="dialog" aria-expanded={open === 'labels'} onClick={() => setOpen(open === 'labels' ? null : 'labels')}/>
     {open && <CardPopover key={open} label={open === 'priority' ? 'Priority' : 'Labels'} anchor={() => button.current} returnFocus={() => button.current} onClose={close}>
       {open === 'priority'

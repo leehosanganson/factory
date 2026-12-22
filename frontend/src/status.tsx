@@ -1,5 +1,3 @@
-import { Icon } from './icons';
-
 // statuses is the one vocabulary for a request's state: every screen that shows a request or job status uses these words, icons and tones.
 export const statuses = {
   todo: { word: 'Todo', icon: 'todo', tone: 'muted' },
@@ -50,9 +48,9 @@ export function jobStatus(job: JobFields): Status {
   return statusEntry('queued');
 }
 
-// StatusChip is the one status chip: the status icon, then its word, coloured by its tone.
+// StatusChip is the one status chip: the status word, coloured by its tone. The icon stands in lane headings only.
 export function StatusChip({ status, className, title, as: Tag = 'span' }: { status: Status; className?: string; title?: string; as?: 'span' | 'p' }) {
   return <Tag className={'status-chip' + (className ? ' ' + className : '')} data-status={status.key} data-tone={status.tone} title={title}>
-    <Icon name={status.icon}/>{status.word}
+    {status.word}
   </Tag>;
 }
