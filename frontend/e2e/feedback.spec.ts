@@ -78,6 +78,7 @@ test('Inbox counts grouped comments once and opens the request discussion', asyn
   await page.route('**/threads/article', route => route.fulfill({ json: { thread: row, jobs: [] } }));
   await page.route('**/threads/article/entries?*', route => route.fulfill({ json: { entries: [
     { id: 'note', author: 'Alice', author_kind: 'person', kind: 'comment', body: 'Check the introduction', created_at: created, delivery: 'none' },
+    { id: 'reply', author: 'mira', author_name: 'Mira Chen', author_kind: 'person', kind: 'comment', body: 'Done, thanks', created_at: created, delivery: 'none' },
   ], has_more: false } }));
   await signIn(page);
   const inbox = page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Inbox' });
@@ -86,6 +87,10 @@ test('Inbox counts grouped comments once and opens the request discussion', asyn
   await expect(inbox).toHaveAccessibleDescription('');
   await page.getByRole('button', { name: '2 new comments on Review the article' }).click();
   await expect(page.getByText('Check the introduction')).toBeVisible();
+  // Comment faces show the same two letters as the faces on cards, and the letters fit the circle.
+  const faces = page.locator('.comment-avatar');
+  await expect(faces).toHaveText(['AE', 'MC']);
+  for (const face of await faces.all()) expect(await face.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
 test('Inbox remembers the highest seen notice after reload until a newer one arrives', async ({ page }) => {

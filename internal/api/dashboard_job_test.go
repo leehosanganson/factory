@@ -232,3 +232,111 @@ func TestDashboardJobListNamesOwnRequestsByTask(t *testing.T) {
 		}
 	}
 }
+
+// Recent requests and the board must name one state for a request: the newest run carries the request's own
+// state, an older run is a plain finished run, and the agent's question never reaches the list.
+func TestDashboardJobListAgreesWithTheBoard(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	finish := func(jobID, question string) {
+		t.Helper()
+		claim, err := manager.ClaimNextAttempt()
+		if err != nil || claim.Attempt.JobID != jobID {
+			t.Fatalf("claim = %+v, %v; want %s", claim, err, jobID)
+		}
+		evidence := restjobs.VerificationEvidence{Limitations: []string{}}
+		if question != "" {
+			evidence.AwaitingAnswer = &restjobs.AwaitingAnswer{Question: question}
+		}
+		if err := manager.RecordVerificationEvidenceForAttempt(claim.Attempt, evidence); err != nil {
+			t.Fatal(err)
+		}
+		if err := manager.FinishAttempt(claim.Attempt, restjobs.StatusSucceeded); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asked, _, err := manager.AdmitThreadAs("asked", "alice", restjobs.Request{Repository: "widget", Task: "alice private task"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish(asked.Jobs[0].ID, "alice private question?")
+	review, _, err := manager.AdmitThreadAs("review", "ops", restjobs.Request{Repository: "widget", Task: "Tidy the footer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish(review.Jobs[0].ID, "Which footer?")
+	_, answer, _, err := manager.AdmitThreadJobAs(review.Thread.ID, "answer", "ops", restjobs.Request{Repository: "widget", Task: "the main one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish(answer.ID, "")
+
+	handler := newPrincipalTestHandlerWithPeople(t, manager, ownerTestPeople,
+		restserver.PrincipalConfig{ID: "ops", Role: "operator", Enabled: true},
+		restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true})
+	handler.config.DashboardOperatorID = "ops"
+	read := func(path string, into any) string {
+		t.Helper()
+		response := httptest.NewRecorder()
+		handler.ServeAsDashboardOperator(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if err := json.Unmarshal(response.Body.Bytes(), into); response.Code != http.StatusOK || err != nil {
+			t.Fatalf("GET %s status=%d err=%v body=%s", path, response.Code, err, response.Body.String())
+		}
+		return response.Body.String()
+	}
+	type jobRow struct {
+		ID            string `json:"id"`
+		RequestStatus string `json:"request_status"`
+		RequestClosed bool   `json:"request_closed"`
+	}
+	list := func() (map[string]jobRow, string) {
+		t.Helper()
+		var page struct {
+			Jobs []jobRow `json:"jobs"`
+		}
+		body := read("/v1/jobs?limit=100", &page)
+		rows := map[string]jobRow{}
+		for _, row := range page.Jobs {
+			rows[row.ID] = row
+		}
+		return rows, body
+	}
+	var board struct {
+		Threads []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"threads"`
+	}
+	read("/v1/threads?limit=100", &board)
+	statuses := map[string]string{}
+	for _, thread := range board.Threads {
+		statuses[thread.ID] = thread.Status
+	}
+	rows, body := list()
+	if got := rows[asked.Jobs[0].ID].RequestStatus; got != "needs_answer" || got != statuses[asked.Thread.ID] {
+		t.Fatalf("asked row = %q, board = %q; want needs_answer in both", got, statuses[asked.Thread.ID])
+	}
+	if got := rows[answer.ID].RequestStatus; got != "done" || got != statuses[review.Thread.ID] || rows[answer.ID].RequestClosed {
+		t.Fatalf("review row = %+v, board = %q; want done and open in both", rows[answer.ID], statuses[review.Thread.ID])
+	}
+	if got := rows[review.Jobs[0].ID].RequestStatus; got != "" {
+		t.Fatalf("older run carries request status %q", got)
+	}
+	for _, forbidden := range []string{"private", "Which footer", "awaiting_answer"} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("list exposed %q: %s", forbidden, body)
+		}
+	}
+	if _, err := manager.CompleteThreadAs(review.Thread.ID, "ops"); err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := list(); !rows[answer.ID].RequestClosed {
+		t.Fatalf("closed request row = %+v", rows[answer.ID])
+	}
+
+	// The REST list keeps its contract for every caller.
+	for _, token := range []string{namedPrincipalToken("ops"), namedPrincipalToken("alice")} {
+		if response := principalRequest(handler, http.MethodGet, "/v1/jobs", "", token); response.Code != http.StatusOK || strings.Contains(response.Body.String(), "request_") {
+			t.Fatalf("REST list status=%d body=%s", response.Code, response.Body.String())
+		}
+	}
+}

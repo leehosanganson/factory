@@ -431,7 +431,7 @@ test('owner activity shows recorded stages without claiming live harness visibil
   await expect(jobs.nth(3)).toContainText('Factory is working on this now. The result appears here when it finishes.');
   await expect(jobs.nth(3)).not.toContainText('Last recorded step');
   const byline = jobs.nth(3).locator('.trust-line .agent-byline');
-  await expect(byline).toHaveText(/^Done by\s*CX\s*Codex$/);
+  await expect(byline).toHaveText(/^Run by\s*CX\s*Codex$/);
   await expect(byline.getByRole('img', { name: 'Codex', exact: true }).locator('.agent-face')).toHaveText('CX');
   await expect(jobs.nth(0)).not.toContainText('Worker');
   await expect(jobs.nth(0)).not.toContainText('writing up');
