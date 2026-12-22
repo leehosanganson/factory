@@ -1,0 +1,79 @@
+# Copy this folder, then edit settings.env, ingress.yaml and, if you like, the
+# storage below. Guide: docs/features/kubernetes.md
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: factory
+resources:
+  - namespace.yaml
+  - ingress.yaml
+  - ../../base
+components:
+  # Remove this line to use a PostgreSQL you already run.
+  - ../../components/postgres
+
+patches:
+  - target: {kind: PersistentVolumeClaim, name: worker-data}
+    patch: |-
+      - op: replace
+        path: /spec/resources/requests/storage
+        value: 20Gi
+  - target: {kind: PersistentVolumeClaim, name: controller-data}
+    patch: |-
+      - op: replace
+        path: /spec/resources/requests/storage
+        value: 5Gi
+  - target: {kind: PersistentVolumeClaim, name: postgres-data}
+    patch: |-
+      - op: replace
+        path: /spec/resources/requests/storage
+        value: 10Gi
+  # Uncomment to use a storage class other than the cluster's default.
+  # - target: {kind: PersistentVolumeClaim}
+  #   patch: |-
+  #     - op: add
+  #       path: /spec/storageClassName
+  #       value: longhorn
+
+configMapGenerator:
+  - name: factory-settings
+    envs: [settings.env]
+  # Which coding agents the Worker runs.
+  - name: factory-agent
+    files: [remote-worker.json]
+
+# The files in secrets/ are yours alone. Git ignores them.
+secretGenerator:
+  - name: factory-controller
+    files:
+      - secrets/admin-username
+      - secrets/admin-password
+      - secrets/api-key
+      - secrets/database-url
+      - secrets/model-key-secret
+      - secrets/operator-verifier.json
+  - name: factory-worker
+    files: [secrets/remote-worker-secret]
+  - name: factory-postgres
+    files: [secrets/postgres-password]
+
+# Copies settings.env into the places Kubernetes cannot read it from.
+replacements:
+  - source: {kind: ConfigMap, name: factory-settings, fieldPath: data.FACTORY_VERSION}
+    targets:
+      - select: {kind: Deployment, name: controller}
+        fieldPaths: ["spec.template.spec.containers.[name=controller].image"]
+        options: {delimiter: ":", index: 1}
+      - select: {kind: Deployment, name: worker}
+        fieldPaths:
+          - "spec.template.spec.initContainers.[name=prepare].image"
+          - "spec.template.spec.containers.[name=worker].image"
+        options: {delimiter: ":", index: 1}
+      - select: {kind: Deployment, name: ui}
+        fieldPaths: ["spec.template.spec.containers.[name=ui].image"]
+        options: {delimiter: ":", index: 1}
+  - source: {kind: ConfigMap, name: factory-settings, fieldPath: data.FACTORY_UI_HOSTNAME}
+    targets:
+      - select: {kind: Ingress, name: factory}
+        fieldPaths:
+          - spec.rules.0.host
+          - spec.tls.0.hosts.0

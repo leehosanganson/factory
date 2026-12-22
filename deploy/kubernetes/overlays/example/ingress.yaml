@@ -1,0 +1,28 @@
+# The host name comes from settings.env. The Ingress controller must pass on the
+# Host header unchanged, which they do unless told otherwise.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: factory
+  annotations:
+    # For ingress-nginx: its default limit of 1 MB is below Factory's.
+    nginx.ingress.kubernetes.io/proxy-body-size: 2m
+    # For cert-manager: gets the certificate. Use the name of your issuer.
+    # cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  # What "kubectl get ingressclass" shows, such as traefik on k3s.
+  ingressClassName: traefik
+  tls:
+    - hosts: [set-from-settings]
+      secretName: factory-tls
+  rules:
+    - host: set-from-settings
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ui
+                port:
+                  name: http

@@ -1,0 +1,75 @@
+# Behind a Kubernetes Ingress (see deploy/kubernetes). The Ingress owns the
+# certificate and forwards plain HTTP to port 8080, so Caddy does no TLS here.
+# The routes and headers match web-service.public.Caddyfile; a Go test keeps
+# them in step.
+{
+	admin off
+	persist_config off
+	auto_https off
+	servers {
+		# Only the Ingress's own addresses may say who the visitor is. Strict
+		# reads X-Forwarded-For from the right, so an address the visitor made up
+		# is never used. Without the setting nobody is trusted, and all
+		# visitors share one limit on failed sign-ins.
+		trusted_proxies static {$FACTORY_INGRESS_ADDRESSES:127.0.0.1/32}
+		trusted_proxies_strict
+	}
+}
+
+# Any other host name. Every write needs an Origin equal to the Host header, so
+# say what is wrong here instead of failing at sign-in.
+http://:8080 {
+	respond "Open Factory at its own address. If you did, the Ingress must pass on the Host header unchanged." 421
+}
+
+http://{$FACTORY_UI_HOSTNAME}:8080 {
+	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Cache-Control no-store
+		Strict-Transport-Security "max-age=31536000"
+	}
+	route {
+		@controller path /ui/login /ui/login/code /ui/sign-in/* /ui/logout /ui/session /ui/setup /ui/api/* /ui/preview /ui/preview/*
+		handle @controller {
+			reverse_proxy controller:8080 {
+				# One address, the visitor's. The Controller counts failed sign-ins by it.
+				header_up X-Forwarded-For {client_ip}
+			}
+		}
+		@staticQuery {
+			expression `{http.request.uri.query} != ""`
+		}
+		respond @staticQuery 400
+		@notGet not method GET
+		respond @notGet 405
+		# The app lives at /ui/, the manifest's scope, so browsers offer to install it from there.
+		@entry path / /ui
+		redir @entry /ui/
+		@index path /ui/ /ui/invite
+		handle @index {
+			root * /srv/factory
+			rewrite * /index.html
+			file_server
+		}
+		# The service worker lives at /ui/ so browser push covers the whole dashboard.
+		@worker path /ui/sw.js
+		handle @worker {
+			root * /srv/factory
+			rewrite * /sw.js
+			file_server
+		}
+		@manifest path /ui/assets/manifest.webmanifest
+		header @manifest Content-Type application/manifest+json
+		@asset path /ui/assets/dashboard.js /ui/assets/dashboard.css /ui/assets/InterVariable.woff2 /ui/assets/Inter-LICENSE.txt /ui/assets/manifest.webmanifest /ui/assets/icon-192.png /ui/assets/icon-512.png /ui/assets/icon-maskable-192.png /ui/assets/icon-maskable-512.png /ui/assets/offline.html /ui/assets/offline.css /ui/assets/offline.js
+		handle @asset {
+			root * /srv/factory
+			uri strip_prefix /ui/assets
+			file_server
+		}
+		respond 404
+	}
+}

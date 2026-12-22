@@ -93,6 +93,9 @@ jobs:
       - name: Build
         run: make build
 
+      - name: Check Kubernetes manifests
+        run: make kubernetes-check
+
       - name: Test coverage gate
         run: make test-coverage
 
