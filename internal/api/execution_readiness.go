@@ -8,6 +8,7 @@ import (
 func (h *Handler) recordWorkerReadiness(ready bool) {
 	h.workerReadyMu.Lock()
 	defer h.workerReadyMu.Unlock()
+	h.workerReported = true
 	if ready {
 		h.workerReadyUntil = h.now().Add(15 * time.Second)
 	} else {
@@ -51,4 +52,36 @@ func (h *Handler) Repositories() []string {
 
 func (h *Handler) executionReady() bool {
 	return h.harnessReady() && (h.config.ExecutionReady == nil || h.config.ExecutionReady()) && (!h.config.RequireWorkerReadiness || h.ExecutionReady())
+}
+
+// AcceptsWork reports whether new work may be queued now. It is looser than
+// CanExecute: an operator-confirmed agent that is only being checked again, as
+// after a restart or one failed run, still takes work into the queue. Claims
+// keep requiring a passed check, so queued work never runs on an unchecked agent.
+func (h *Handler) AcceptsWork() bool {
+	if h.executionReady() {
+		return true
+	}
+	if h.config.ExecutionReady != nil && !h.config.ExecutionReady() || !h.agentReturning() {
+		return false
+	}
+	if !h.config.RequireWorkerReadiness {
+		return true
+	}
+	h.workerReadyMu.Lock()
+	defer h.workerReadyMu.Unlock()
+	// No Worker has reported since this server started, so it has not said it cannot run.
+	return !h.workerReported || h.now().Before(h.workerReadyUntil)
+}
+
+// agentReturning reports whether any offered agent still holds the operator's confirmation.
+func (h *Handler) agentReturning() bool {
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	for _, name := range h.visibleAgentsLocked() {
+		if h.harness.agents[name].standsConfirmed() {
+			return true
+		}
+	}
+	return false
 }

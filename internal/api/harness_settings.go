@@ -356,6 +356,8 @@ type agentStatus struct {
 	ServiceLabel  string
 	Label         string
 	Ready         bool
+	// Returning is true while an operator-confirmed agent is only being checked again.
+	Returning bool
 }
 
 // agentStatuses maps each named agent the Controller knows to its current status.
@@ -372,7 +374,7 @@ func (h *Handler) agentStatuses() map[string]agentStatus {
 			label = HarnessAgentLabel(agent.adapter)
 		}
 		statuses[name] = agentStatus{
-			Label: label, ServiceLabel: serviceLabel(agent.settings.Provider), Ready: h.agentReadyLocked(agent),
+			Label: label, ServiceLabel: serviceLabel(agent.settings.Provider), Ready: h.agentReadyLocked(agent), Returning: agent.standsConfirmed(),
 			supportsReply: agent.present && harness.SupportsTextOnly(agent.adapter),
 		}
 	}
