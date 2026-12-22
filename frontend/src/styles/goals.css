@@ -124,20 +124,3 @@
 .workbench .digest-list a { display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0; color: var(--accent); font-weight: 500; }
 .github-settings a.github-token-button { display: inline-flex; align-items: center; min-height: 44px; padding: 11px 16px; border-radius: var(--radius); background: var(--action); color: var(--on-action); font-weight: 500; text-decoration: none; }
 .github-settings a.github-token-button:hover { background: var(--action-strong); }
-
-.narrow > .brand { display: flex; align-items: center; gap: 10px; margin: 0; font-size: .875rem; letter-spacing: -.03em; }
-.login-promise { margin: 8px 0 24px; color: var(--ink); font-size: .875rem; line-height: 1.5; }
-
-/* One quiet empty state: the promise, the primary action and one muted hint. No box, icon or illustration. */
-.empty-requests { grid-column: 1 / -1; display: grid; justify-items: center; gap: var(--space-3); max-width: 40rem; margin: 0 auto; padding-block: var(--space-8); color: var(--ink-soft); text-align: center; }
-.empty-requests p { margin: 0; text-wrap: balance; }
-.empty-requests .empty-requests-hint { color: var(--muted); }
-.first-request { margin: 0 0 20px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
-.first-request-project { margin: 0; font-size: .875rem; }
-.first-request h2 { margin: .1rem 0 .3rem; font-size: .875rem; }
-.first-request form { display: grid; gap: 8px; margin-top: 12px; }
-.first-request textarea { min-height: 72px; }
-.first-request .actions { margin-top: 4px; }
-.first-request button { min-height: 44px; }
-@media (max-width: 480px) { .first-request .actions button { flex: 1 1 100%; } }
-.github-settings .git-link-form { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }

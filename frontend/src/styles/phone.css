@@ -22,31 +22,3 @@
   .brand, .topbar a:not(.brand), .thread-select, .job-link, .schedule-run-link, .download-link, .phone-alerts .quiet, .alerts-control .quiet { display: inline-flex; align-items: center; min-height: 44px; }
   .phone-alerts-links, .alerts-links { gap: 4px 12px; }
 }
-
-
-.workbench .ticket-pr-link { display: inline-flex; padding-inline: 7px; background: var(--accent-tint); border-radius: var(--radius); align-items: center; min-height: 32px; color: var(--accent); font-size: .875rem; font-weight: 500; text-underline-offset: .2em; overflow-wrap: anywhere; }
-.workbench .ticket-delivery { margin-block: 2px 4px; color: var(--ink-soft); font-weight: 500; }
-@media (width < 941px) { .workbench .ticket-pr-link { min-height: 44px; min-width: 44px; } }
-.job-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; }
-.job-more p { margin: 0; font-size: .875rem; }
-.answer-request { grid-column: 1/-1; }
-.answer-request h3 { margin: 0 0 6px; font-size: .875rem; }
-.answer-question { margin: 4px 0 12px; font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere; }
-.answer-form { display: grid; gap: 8px; max-width: none; }
-.answer-form textarea { min-height: 96px; }
-
-.thread-form input:disabled, .thread-form select:disabled, .thread-form textarea:disabled { background: var(--hover); color: var(--muted); border-color: var(--line-strong); cursor: not-allowed; }
-.issue-intake h1 { line-height: normal; }
-.issue-intake-points { margin: 8px 0 12px; padding-left: 20px; }
-.issue-intake-points li + li { margin-top: 4px; }
-.issue-intake-project { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
-.issue-intake .issue-intake-project h2 { margin: 0 0 6px; }
-.issue-intake-toggle { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; min-height: 44px; font-size: .875rem; cursor: pointer; }
-.issue-intake-switch { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 44px; height: 24px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 999px; background: var(--line-strong); cursor: pointer; transition: background .15s; }
-.issue-intake-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--panel);  transition: transform .15s; }
-.issue-intake-switch:checked { background: var(--accent); }
-.issue-intake-switch:checked::after { transform: translateX(20px); }
-.issue-intake-switch:disabled { opacity: .65; cursor: not-allowed; }
-.issue-intake-name { flex: 1; font-weight: 500; }
-.issue-intake-state { font-weight: 500; min-width: 2.5ch; text-align: right; }
-.issue-intake-note { margin: 0 0 6px; font-size: .875rem; }
