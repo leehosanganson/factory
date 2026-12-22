@@ -1470,6 +1470,8 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .block-drop { position: absolute; left: -3px; right: var(--space-2); z-index: 2; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; }
 /* The round end sits in the margin with the grips, so the line does not read as a heading's underline or a divider. */
 .block-drop::before { content: ''; position: absolute; top: -4px; left: -9px; box-sizing: border-box; width: 10px; height: 10px; border: 2px solid var(--accent); border-radius: 50%; background: var(--paper); }
+/* The held block's own words ride on the line. */
+.block-drop::after { content: attr(data-words); position: absolute; right: 0; top: 50%; transform: translateY(-50%); box-sizing: border-box; max-width: 45%; padding: 1px var(--space-2); overflow: hidden; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel); color: var(--ink); font-size: .875rem; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
 .block-veil { position: absolute; left: 0; right: 0; z-index: 1; border: 1px dashed var(--control-line); border-radius: var(--radius); background: color-mix(in srgb, var(--paper) 55%, transparent); pointer-events: none; }
 .block-grip[hidden], .block-drop[hidden], .block-veil[hidden] { display: none; }
 .is-moving-block .block-grip { cursor: grabbing; }
@@ -1627,7 +1629,6 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .editor-menu li { scroll-snap-align: start; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 32px; padding: 0 var(--space-2); border-radius: var(--radius); cursor: pointer; }
 .editor-menu li > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .editor-menu li > .muted { flex: none; }
-.editor-menu li:hover { background: var(--hover); }
 .editor-menu li[aria-selected="true"] { background: var(--accent-tint); color: var(--ink); }
 @media (width < 941px) {
   .editor-menu li { min-height: 44px; }

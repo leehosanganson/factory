@@ -2,6 +2,9 @@ import type { Extension } from '@codemirror/state';
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
 import { groupAt, runMove, spanOf, targets, type MoveOutcome, type Span } from './blocks';
 
+// What a line starts with that is not its words: a list mark, a checkbox, a heading or a quote.
+const marker = /^\s*(?:(?:[-*+]|\d+[.)]|#{1,6}|>)\s+)?(?:\[[ xX]\]\s+)?/;
+
 // The grip beside the block under the pointer. Dragging it fades and outlines the block, shows a line where it will go,
 // and letting go moves it as one edit. Another person's typing during the drag moves the block's place along. Keys and the Formatting
 // toolbar do the same, so the grip is left out of the tab order and hidden from screen readers.
@@ -151,7 +154,10 @@ class BlockDrag {
     const still = !best || (best.index >= group.first && best.index <= group.last + 1);
     this.drag.index = still ? null : best!.index;
     this.line.hidden = still;
-    if (!still) this.line.style.top = `${best!.at + this.offset()}px`;
+    if (still) return;
+    this.line.style.top = `${best!.at + this.offset()}px`;
+    const { from, text } = view.state.doc.lineAt(this.block.from);
+    this.line.dataset.words = (text.replace(marker, '') || view.state.sliceDoc(from, this.block.to)).trim();
   }
 
   private readonly drop = (event: PointerEvent) => {

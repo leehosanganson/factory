@@ -118,6 +118,11 @@ export class EditorMenu {
     if (this.shown || (this.view?.state.field(trigger, false) ?? null)) this.view?.dispatch({ effects: refreshMenu.of(null) });
   }
 
+  // point chooses the row under the mouse, so that only one row is ever marked.
+  point(index: number) {
+    if (this.shown && this.shown.active !== index) this.view?.dispatch({ effects: moveMenu.of(index) });
+  }
+
   pick(option: MenuOption) {
     const view = this.view;
     const open = view?.state.field(trigger, false);

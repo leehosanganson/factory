@@ -73,6 +73,20 @@ test('a choice keeps the words of its line, continues a numbered list and dates 
   await expectPageValue(editor, /\n@\d{4}-\d\d-\d\d $/);
 });
 
+test('the mouse and the arrows move one and the same mark', async ({ page }) => {
+  const { editor } = await openEditor(page, 'Kitchen\n');
+  await placePageCursor(editor);
+  await page.keyboard.type('/');
+  await menu(page).getByRole('option', { name: 'Quote' }).hover();
+  await expect(chosen(page)).toHaveText('Quote');
+  await page.keyboard.press('ArrowDown');
+  await expect(chosen(page)).toHaveText('Code');
+  const plain = await menu(page).getByRole('option', { name: 'Table' }).evaluate((row) => getComputedStyle(row).backgroundColor);
+  await expect(menu(page).getByRole('option', { name: 'Quote' })).toHaveCSS('background-color', plain);
+  await page.keyboard.press('Enter');
+  await expectPageValue(editor, /```/);
+});
+
 test('Escape closes the menu and leaves the typed text, and it stays shut where / is only a character', async ({ page }) => {
   const { editor } = await openEditor(page, 'Plan `a ` here\n\n```\n\n```\n');
   await placePageCursor(editor);

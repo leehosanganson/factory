@@ -93,6 +93,7 @@ test('the grip drags a block to the line that shows, and Escape cancels', async 
   await expectMarked(page, 'Call Ada', 'Call Ada');
   await dragTo(page, 'Kitchen', 'top');
   await expect(page.locator('.block-drop')).toBeVisible();
+  await expect(page.locator('.block-drop')).toHaveAttribute('data-words', 'Call Ada');
   await expectMarked(page, 'Call Ada', 'Call Ada');
   await page.keyboard.press('Escape');
   await expect(page.locator('.block-drop')).toBeHidden();

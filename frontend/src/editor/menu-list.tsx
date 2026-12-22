@@ -78,7 +78,9 @@ export function EditorMenuList({ menu, container }: { menu: EditorMenu; containe
     <div className="editor-menu" style={place ? { top: place.top, left: place.left } : { visibility: 'hidden' }} onMouseDown={(event) => event.preventDefault()}>
       <ul ref={list} id="page-menu" role="listbox" tabIndex={0} aria-label={labels[shown.kind]} style={place ? { height: place.height } : undefined} onScroll={readEnd}>
         {shown.options.map((option, index) => (
-          <li key={option.id} id={`page-menu-${index}`} role="option" aria-selected={index === shown.active} onClick={() => menu.pick(option)}>
+          <li key={option.id} id={`page-menu-${index}`} role="option" aria-selected={index === shown.active}
+            // A mouse that rests while the list moves under it does not choose.
+            onPointerMove={(event) => { if (event.pointerType === 'mouse' && (event.movementX || event.movementY)) menu.point(index); }} onClick={() => menu.pick(option)}>
             <span>{option.label}</span>{option.note && <span className="muted">{option.note}</span>}
           </li>
         ))}
