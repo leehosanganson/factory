@@ -52,6 +52,8 @@ export type Job = RunDetails & {
   request_status?: string;
   request_closed?: boolean;
   agent_name?: string;
+  // waiting says that a queued run's agent is not available.
+  waiting?: string;
   requested_agent?: string;
   recorded_progress?: { stage: string; state: string };
   specification?: { repository: string; task: string };
@@ -92,7 +94,7 @@ function progressLine(job: Job) {
   if (job.stopping) return null;
   // An interrupted Job is not being worked on, so it gets no progress line.
   if (job.interrupted) return null;
-  if (job.status === 'queued') return 'Waiting to start. Factory will pick this up shortly.';
+  if (job.status === 'queued') return job.waiting || 'Waiting to start. Factory will pick this up shortly.';
   if (job.status !== 'running') return null;
   const step = job.recorded_progress;
   const recorded = step ? ` Last recorded step: ${stageWords[step.stage] ?? step.stage}, ${stateWords[step.state] ?? step.state}.` : '';

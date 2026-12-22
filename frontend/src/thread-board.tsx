@@ -381,6 +381,8 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   const needsYou = laneRows('attention').length;
   const hiddenNeedsYou = threads.filter(thread => threadLane(thread) === 'attention').length - needsYou;
   const clear = !needsYou;
+  // Work that waits for an unavailable agent is not all clear, although no lane needs the person.
+  const waiting = threads.filter(thread => thread.waiting).length;
   const shownLanes = [...(laneRows('todo').length ? [todoGroup] : []), ...boardLanes.filter(group => !clear || group.id !== 'attention')];
   const clearFilters = () => { setOwnerFilter('any'); setDueFilter('any'); setQuery(''); };
   const board = <>
@@ -388,7 +390,8 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
       {heading(failedGroup, failedRows.length)}
       <div className="ticket-stack">{cards(failedRows, 'failed')}</div>
     </section>}
-    {clear && !hiddenNeedsYou && <p className="all-clear"><Icon name="checkCircle"/>All clear<span className="visually-hidden">: nothing needs you</span></p>}
+    {clear && !hiddenNeedsYou && waiting > 0 && <p className="all-clear agent-waiting"><Icon name={statuses.queued.icon}/>{waiting} {waiting === 1 ? 'request is' : 'requests are'} waiting for an agent</p>}
+    {clear && !hiddenNeedsYou && !waiting && <p className="all-clear"><Icon name="checkCircle"/>All clear<span className="visually-hidden">: nothing needs you</span></p>}
     {clear && hiddenNeedsYou > 0 && <p className="all-clear hidden-needs-you">
       <Icon name={statuses.needs_you.icon}/>{hiddenNeedsYou} {hiddenNeedsYou === 1 ? 'needs' : 'need'} you · hidden by filter
       <button type="button" className="secondary" onClick={clearFilters}>Show</button>

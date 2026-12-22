@@ -205,6 +205,16 @@ test('All clear stands in for Needs you, and the lanes stack in the same order o
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
+test('a request that waits for an unavailable agent says so instead of All clear', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const waiting = 'Claude Code is not available right now. This starts when it is back.';
+  await openBoard(page, [thread('review', 'done'), thread('queued', 'in_progress', { queued: true, waiting })]);
+  await expect(page.locator('.agent-waiting')).toHaveText('1 request is waiting for an agent');
+  await expect(page.getByText('All clear')).toHaveCount(0);
+  await expect(page.locator('article', { has: page.locator('[data-thread-id="queued"]') }).locator('.ticket-reason')).toHaveText(waiting);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test('Filter shows the active filter as its label and clears it', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openBoard(page, boardThreads);

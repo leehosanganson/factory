@@ -73,7 +73,29 @@ type agentHarness struct {
 	// validation passes, after a Controller restart or a new Worker boot.
 	reconfirm         bool
 	validationStarted time.Time
+	// recheckFailures counts failed checks since the last pass, and retryAt is
+	// when the next automatic check starts; zero means none is due.
+	recheckFailures int
+	retryAt         time.Time
 }
+
+// agentRecheckDelays are the pauses before each automatic check of a confirmed
+// agent whose check failed for a reason that can pass, such as a timeout or a
+// rate limit. They cover about seven hours, longer than a five-hour usage
+// limit; after the last one an operator must test the agent.
+var agentRecheckDelays = []time.Duration{
+	30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute, 15 * time.Minute, 30 * time.Minute,
+	time.Hour, time.Hour, time.Hour, time.Hour, time.Hour, time.Hour,
+}
+
+// passingFailureReasons are the check failures that can end by themselves. A
+// missing or rejected credential, an unknown provider or a missing model needs
+// a person, and so does a failure without a reason.
+var passingFailureReasons = map[string]bool{harness.ReasonTimeout: true, harness.ReasonProviderUnreachable: true, harness.ReasonUnknown: true}
+
+// standsConfirmed reports whether the operator's confirmation still holds. It
+// does while a confirmed agent is being checked again, although it runs no work then.
+func (a *agentHarness) standsConfirmed() bool { return a.settings.Confirmed || a.reconfirm }
 
 type harnessState struct {
 	mu sync.Mutex
@@ -432,6 +454,7 @@ func (h *Handler) startRevalidationLocked(agent *agentHarness) {
 	s.FailureReason = ""
 	agent.validationStarted = h.now()
 	agent.reconfirm = true
+	agent.retryAt = time.Time{}
 }
 
 func (h *Handler) confirmHarness(agentName string, revision, validation uint64) bool {
@@ -563,7 +586,7 @@ func (h *Handler) applyHarnessReport(report harnessReport) {
 
 // resetAgentForBootLocked re-checks an agent after a new Worker boot, restoring a confirmation that was held.
 func (h *Handler) resetAgentForBootLocked(agent *agentHarness) {
-	wasConfirmed := agent.settings.Confirmed || agent.reconfirm
+	wasConfirmed := agent.standsConfirmed()
 	agent.settings.Confirmed = false
 	agent.settings.Status = "unvalidated"
 	agent.settings.CheckedAt = nil
@@ -576,28 +599,58 @@ func (h *Handler) resetAgentForBootLocked(agent *agentHarness) {
 
 func (h *Handler) applyAgentResultLocked(agent *agentHarness, r harnessAgentReport, now time.Time) {
 	s := &agent.settings
-	if r.Result == "passed" || r.Result == "failed" || r.Result == "execution_failed" {
+	if s.Status == "failed" {
+		// The Worker repeats its last result; only a due retry changes a failed agent.
+		if !agent.retryAt.IsZero() && !now.Before(agent.retryAt) {
+			h.startRevalidationLocked(agent)
+		}
+		return
+	}
+	switch r.Result {
+	case "passed":
 		// A completed result is accepted once per validation request.
+		if s.Status != "pending" {
+			return
+		}
+		s.Status = "passed"
+		s.CheckedAt = &now
+		s.Confirmed = agent.reconfirm
+		agent.reconfirm = false
+		agent.recheckFailures = 0
+	case "execution_failed":
+		// A run that ended before the current check says nothing about it.
 		if s.Status == "pending" {
-			s.Status = r.Result
-			checked := now
-			s.CheckedAt = &checked
-			if r.Result == "passed" && agent.reconfirm {
-				s.Confirmed = true
-			}
-			agent.reconfirm = false
+			return
 		}
-		if r.Result == "failed" || r.Result == "execution_failed" {
-			s.Status = "failed"
-			s.Confirmed = false
-			// A failed check withdraws the saved confirmation, so a later
-			// restart does not re-confirm a model that stopped working.
-			_ = h.saveHarnessLocked()
-			s.FailureReason = ""
-			if r.Result == "failed" {
-				s.FailureReason = r.Reason
-			}
+		// One failed run does not say whether the agent or the task failed, so a
+		// confirmed agent is checked again before it takes more work.
+		if s.Confirmed {
+			h.startRevalidationLocked(agent)
+			return
 		}
+		h.failAgentLocked(agent, "", now)
+	case "failed":
+		h.failAgentLocked(agent, r.Reason, now)
+	}
+}
+
+// failAgentLocked takes an agent out of work. A confirmed agent whose failure
+// can pass keeps its confirmation and is checked again after a pause, a bounded
+// number of times. Any other failure withdraws the saved confirmation, so a
+// later restart does not re-confirm a model that stopped working.
+func (h *Handler) failAgentLocked(agent *agentHarness, reason string, now time.Time) {
+	stands := agent.standsConfirmed() && passingFailureReasons[reason] && agent.recheckFailures < len(agentRecheckDelays)
+	s := &agent.settings
+	s.Status, s.Confirmed, s.FailureReason, s.CheckedAt = "failed", false, reason, &now
+	agent.reconfirm = stands
+	if stands {
+		agent.retryAt = now.Add(agentRecheckDelays[agent.recheckFailures])
+		agent.recheckFailures++
+		return
+	}
+	agent.recheckFailures, agent.retryAt = 0, time.Time{}
+	if err := h.saveHarnessLocked(); err != nil {
+		log.Printf("harness: could not save the withdrawn confirmation: %v", err)
 	}
 }
 
@@ -652,7 +705,7 @@ func (h *Handler) saveHarnessLocked() error {
 			continue
 		}
 		names = append(names, name)
-		file.Agents[name] = harnessFileAgent{Revision: agent.settings.Revision, Provider: agent.settings.Provider, Model: agent.settings.Model, Confirmed: agent.settings.Confirmed}
+		file.Agents[name] = harnessFileAgent{Revision: agent.settings.Revision, Provider: agent.settings.Provider, Model: agent.settings.Model, Confirmed: agent.standsConfirmed()}
 	}
 	sortAgentNames(names)
 	if len(names) > 0 {
@@ -793,11 +846,13 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// commit persists next as this agent's choice, or restores the previous one.
+	// An operator's change ends any automatic check.
 	commit := func(next HarnessSettings) error {
-		previous := agent.settings
+		previous := *agent
 		agent.settings = next
+		agent.reconfirm, agent.recheckFailures, agent.retryAt = false, 0, time.Time{}
 		if err := h.saveHarnessLocked(); err != nil {
-			agent.settings = previous
+			*agent = previous
 			return err
 		}
 		return nil
@@ -823,7 +878,6 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, "invalid_request", "That does not look like an API key. Paste the whole key, with no spaces.")
 			return
 		}
-		agent.reconfirm = false
 		next := HarnessSettings{Revision: s.Revision + 1, Provider: input.Provider, Model: input.Model, Status: "unvalidated"}
 		if err := commit(next); err != nil {
 			h.harness.mu.Unlock()
@@ -864,8 +918,6 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		if next <= s.Validation {
 			next = s.Validation + 1
 		}
-		agent.validationStarted = h.now()
-		agent.reconfirm = false
 		pending := s
 		pending.Validation = next
 		pending.Status = "pending"
@@ -877,6 +929,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 503, "unavailable", "Settings could not be saved.")
 			return
 		}
+		agent.validationStarted = h.now()
 	case "confirm":
 		if input.Validation != s.Validation || s.Status != "passed" || h.now().Sub(h.harness.seen) >= 15*time.Second {
 			h.harness.mu.Unlock()
