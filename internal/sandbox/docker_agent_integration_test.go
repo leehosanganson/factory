@@ -125,7 +125,7 @@ func TestDockerIntegrationAgentRoundTrip(t *testing.T) {
 				Version: 1, Mode: sandbox.ModeAgent, Adapter: agent.adapter, Provider: agent.provider, Model: "test-model",
 				Prompt: "tidy the readme", ReplyLimit: 8 << 10,
 				Checks: []sandbox.CheckSpec{
-					{Name: "build", Argv: []string{"sh", "-c", "test -f new.txt && echo built > build.txt"}, TimeoutSeconds: 60},
+					{Name: "build", Argv: []string{"bash", "-c", "test -f new.txt && echo built > build.txt"}, TimeoutSeconds: 60},
 					{Name: "go-test", Argv: []string{"go", "test", "./..."}, TimeoutSeconds: 60},
 				},
 			}
