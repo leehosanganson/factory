@@ -317,6 +317,9 @@ test.describe('menus', () => {
     await search.click();
     await expect(page.locator('.draft-ticket').getByRole('button', { name: 'Discard', exact: true })).toHaveCount(0);
     await expect(search).toBeFocused();
+    // The open filters may lie over the draft.
+    await page.getByRole('button', { name: 'Filter', exact: true }).click();
+    await expect(search).toBeHidden();
     await more.click();
     await expect(page.locator('.draft-ticket').getByRole('button', { name: 'Discard', exact: true })).toBeVisible();
     await page.locator('main h1').click();

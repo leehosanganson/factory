@@ -104,6 +104,57 @@ func (s *SQLiteStore) DeleteLivePage(notebook, page string) error {
 	return nil
 }
 
+func (s *SQLiteStore) ListLivePageComments(notebook, page string) ([]json.RawMessage, error) {
+	if err := s.checkOpen(); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(`SELECT comment FROM factory_live_page_comments WHERE notebook=? AND page=? ORDER BY id`, notebook, page)
+	if err != nil {
+		return nil, errors.New("list SQLite live page comments")
+	}
+	defer rows.Close()
+	out := []json.RawMessage{}
+	for rows.Next() {
+		var comment string
+		if err := rows.Scan(&comment); err != nil {
+			return nil, errors.New("read SQLite live page comments")
+		}
+		out = append(out, json.RawMessage(comment))
+	}
+	if err := rows.Err(); err != nil {
+		return nil, errors.New("read SQLite live page comments")
+	}
+	return out, nil
+}
+
+func (s *SQLiteStore) SaveLivePageComment(notebook, page, id string, comment json.RawMessage) error {
+	if !validLivePageComment(notebook, page, id, comment) {
+		return ErrInvalidInput
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dbClosed {
+		return ErrManagerClosed
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := s.db.Exec(`INSERT INTO factory_live_page_comments(notebook,page,id,comment,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(notebook,page,id) DO UPDATE SET comment=excluded.comment,updated_at=excluded.updated_at`, notebook, page, id, string(comment), now); err != nil {
+		return errors.New("save SQLite live page comment")
+	}
+	return nil
+}
+
+func (s *SQLiteStore) DeleteLivePageComment(notebook, page, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dbClosed {
+		return ErrManagerClosed
+	}
+	if _, err := s.db.Exec(`DELETE FROM factory_live_page_comments WHERE notebook=? AND page=? AND id=?`, notebook, page, id); err != nil {
+		return errors.New("delete SQLite live page comment")
+	}
+	return nil
+}
+
 func (s *SQLiteStore) SaveLiveDelegation(delegation LiveDelegation) error {
 	if !validLiveDelegation(delegation) {
 		return ErrInvalidInput

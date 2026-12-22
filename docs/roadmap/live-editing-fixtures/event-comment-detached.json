@@ -1,0 +1,32 @@
+{
+  "event": "comment",
+  "id": "e1f9c2:114",
+  "data": {
+    "rev": 44,
+    "comment": {
+      "id": "pc-1",
+      "quote": "Hello team",
+      "detached": true,
+      "resolved": false,
+      "created_at": "2026-12-19T10:03:00Z",
+      "messages": [
+        {
+          "id": "cm-1",
+          "author": "u-ana",
+          "author_name": "Ana",
+          "body": "Say who this is for?",
+          "created_at": "2026-12-19T10:03:00Z",
+          "mine": true
+        },
+        {
+          "id": "cm-2",
+          "author": "u-ben",
+          "author_name": "Ben",
+          "body": "Everyone on the plan.",
+          "created_at": "2026-12-19T10:04:00Z",
+          "mine": false
+        }
+      ]
+    }
+  }
+}
