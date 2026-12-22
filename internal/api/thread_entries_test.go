@@ -109,6 +109,35 @@ func TestStopComment(t *testing.T) {
 	}
 }
 
+// The ticket's submitter may steer the assignee's run, but stops only their own, as with the Stop action.
+func TestStopCommentRefusesAnotherPersonsRun(t *testing.T) {
+	h, m := ticketHandler(t)
+	id := finishedTeammateThread(t, m, "alice", "widget", "first", restjobs.StatusSucceeded)
+	if _, err := m.AssignThreadOwnerAs(id, "alice", false, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	_, job, _, err := m.AdmitThreadJobAs(id, "again", "bob", restjobs.Request{Repository: "widget", Task: "second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.ClaimNext(); err != nil {
+		t.Fatal(err)
+	}
+	post := func(who, key string, stop bool, want int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"body":"instead","stop":%t,"steer_job_id":%q}`, stop, job.ID)
+		if r := keyedRequest(h, "POST", "/v1/threads/"+id+"/comments", body, namedPrincipalToken(who), key); r.Code != want {
+			t.Fatalf("%s stop=%t: got %d want %d: %s", who, stop, r.Code, want, r.Body)
+		}
+	}
+	post("alice", "stop", true, 403)
+	if kept, err := m.Get(job.ID); err != nil || kept.Status != restjobs.StatusRunning || kept.CancellationRequested {
+		t.Fatalf("refused stop changed the run: %+v %v", kept, err)
+	}
+	post("alice", "steer", false, 200)
+	post("bob", "own", true, 200)
+}
+
 func TestCommentPermissionsAndTimeline(t *testing.T) {
 	h, manager := ticketHandler(t)
 	id := finishedTeammateThread(t, manager, "alice", "widget", "secret request", restjobs.StatusSucceeded)
