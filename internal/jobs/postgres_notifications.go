@@ -37,7 +37,7 @@ func (s *PostgresStore) ListNotificationsForPrincipal(ctx context.Context, princ
 			page.HasMore = true
 			break
 		}
-		item.NeedsAnswer = item.Status == ThreadStatusNeedsAnswer
+		item.decode()
 		page.Notifications = append(page.Notifications, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -50,10 +50,10 @@ func (s *PostgresStore) ListNotificationsForPrincipal(ctx context.Context, princ
 }
 
 func insertPostgresThreadNotification(ctx context.Context, tx *sql.Tx, threadID string, status ThreadStatus) error {
-	var owner string
+	var submitter, owner string
 	var closed sql.NullTime
 	var cycle int64
-	if err := tx.QueryRowContext(ctx, `SELECT submitter,completed_at,done_cycle FROM factory_threads WHERE id=$1 FOR UPDATE`, threadID).Scan(&owner, &closed, &cycle); errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,''),completed_at,done_cycle FROM factory_threads WHERE id=$1 FOR UPDATE`, threadID).Scan(&submitter, &owner, &closed, &cycle); errors.Is(err, sql.ErrNoRows) {
 		return nil
 	} else if err != nil {
 		return errors.New("read PostgreSQL Thread notification owner")
@@ -61,12 +61,14 @@ func insertPostgresThreadNotification(ctx context.Context, tx *sql.Tx, threadID 
 	if closed.Valid {
 		return nil
 	}
-	cycle++
+	for _, holder := range threadHolders(submitter, owner) {
+		cycle++
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_notifications(thread_id,done_cycle,owner,status) VALUES($1,$2,$3,$4)`, threadID, cycle, holder, string(status)); err != nil {
+			return errors.New("persist PostgreSQL Thread notification")
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET done_cycle=$2 WHERE id=$1`, threadID, cycle); err != nil {
 		return errors.New("advance PostgreSQL Thread Done cycle")
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_notifications(thread_id,done_cycle,owner,status) VALUES($1,$2,$3,$4)`, threadID, cycle, owner, string(status)); err != nil {
-		return errors.New("persist PostgreSQL Thread notification")
 	}
 	return nil
 }

@@ -118,7 +118,7 @@ func TestSQLiteThreadCompletionPersistsAndRejectsConcurrentStoreAdmission(t *tes
 	addResult := make(chan raceResult, 1)
 	go func() {
 		<-start
-		snapshot, err := first.CompleteThreadAs(created.Thread.ID, "alice")
+		snapshot, err := first.CompleteThreadAs(created.Thread.ID, "alice", false)
 		completeResult <- raceResult{completed: snapshot, err: err}
 	}()
 	go func() {
@@ -145,11 +145,11 @@ func TestSQLiteThreadCompletionPersistsAndRejectsConcurrentStoreAdmission(t *tes
 	if appended.err == nil {
 		expectedMembers++
 	}
-	completed, err := first.CompleteThreadAs(created.Thread.ID, "alice")
+	completed, err := first.CompleteThreadAs(created.Thread.ID, "alice", false)
 	if err != nil || completed.Thread.CompletedAt == nil || len(completed.Jobs) != expectedMembers || completed.Jobs[0].Status != StatusSucceeded {
 		t.Fatalf("final Thread=(%+v,%v), want completed with exactly the admitted members", completed, err)
 	}
-	repeated, err := second.CompleteThreadAs(created.Thread.ID, "alice")
+	repeated, err := second.CompleteThreadAs(created.Thread.ID, "alice", false)
 	if err != nil || repeated.Thread.CompletedAt == nil || !repeated.Thread.CompletedAt.Equal(*completed.Thread.CompletedAt) {
 		t.Fatalf("cross-connection completion replay=(%+v,%v), want same timestamp", repeated, err)
 	}

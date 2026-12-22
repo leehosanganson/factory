@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -138,7 +139,7 @@ func TestOwnerSeesWhichAgentRanTheJob(t *testing.T) {
 	if run := projectSubmitterDashboardJob(ran, statuses).Run; run == nil || run.ServiceLabel != "the AI service set in Settings" {
 		t.Fatalf("unknown service: %+v", run)
 	}
-	redacted := projectDashboardOperatorThreadJobs([]restjobs.Snapshot{ran}, "someone-else", statuses)
+	redacted := (&Handler{}).projectThreadJobs(context.Background(), restjobs.ThreadSnapshot{Thread: restjobs.Thread{Submitter: "alice"}, Jobs: []restjobs.Snapshot{ran}}, restserver.Principal{ID: "someone-else", Role: "operator"})
 	encoded, err := json.Marshal(redacted)
 	if err != nil {
 		t.Fatal(err)

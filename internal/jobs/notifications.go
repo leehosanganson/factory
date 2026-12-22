@@ -100,12 +100,22 @@ func (m *LocalManager) ListNotificationsForPrincipal(ctx context.Context, princi
 	return page, nil
 }
 
+// threadHolders is everyone who holds a Thread; see HoldsThread.
+func threadHolders(submitter, owner string) []string {
+	if owner == "" || owner == submitter {
+		return []string{submitter}
+	}
+	return []string{submitter, owner}
+}
+
 func (m *LocalManager) addThreadNotificationLocked(thread *threadRecord, status ThreadStatus, now time.Time) {
 	if thread == nil || thread.completedAt != nil {
 		return
 	}
-	thread.doneCycle++
-	m.appendNotificationLocked(thread.submitter, notificationFor(thread.id, status, now))
+	for _, holder := range threadHolders(thread.submitter, thread.owner) {
+		thread.doneCycle++
+		m.appendNotificationLocked(holder, notificationFor(thread.id, status, now))
+	}
 }
 
 func (m *LocalManager) appendNotificationLocked(owner string, notice ThreadNotification) {

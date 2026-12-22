@@ -326,7 +326,7 @@ func TestDashboardJobListAgreesWithTheBoard(t *testing.T) {
 			t.Fatalf("list exposed %q: %s", forbidden, body)
 		}
 	}
-	if _, err := manager.CompleteThreadAs(review.Thread.ID, "ops"); err != nil {
+	if _, err := manager.CompleteThreadAs(review.Thread.ID, "ops", false); err != nil {
 		t.Fatal(err)
 	}
 	if rows, _ := list(); !rows[answer.ID].RequestClosed {

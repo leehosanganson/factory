@@ -22,7 +22,12 @@ export async function signIn(page: Page) {
   await page.getByLabel(/^Password/).fill(operator.password);
   await page.getByRole("button", { name: "Sign in" }).click();
   // On a phone, the account menu sits inside the Menu drawer, so the More button shows sign-in finished.
-  await expect(page.getByRole("button", { name: "Your account", exact: true }).or(page.getByRole("button", { name: "More", exact: true }))).toBeVisible();
+  await expect(page.getByRole("button", { name: "Your account", exact: true }).or(phoneMenu(page))).toBeVisible();
+}
+
+// The phone bar's own More button. Every ticket card has a button with the same name.
+export function phoneMenu(page: Page) {
+  return page.getByRole("navigation", { name: "Quick navigation" }).getByRole("button", { name: "More", exact: true });
 }
 
 // Drafts live only in the browser tab; queueing one starts a Thread.

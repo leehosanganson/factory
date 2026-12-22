@@ -179,8 +179,8 @@ func optionalThreadID(raw json.RawMessage) (string, bool) {
 	return id, ok && strings.TrimSpace(id) != ""
 }
 
-// readableThread reads a Thread the caller may open. teammate is true when the caller reads it from a
-// project it may submit to, with no controls. Missing and hidden Threads are both ErrNotFound.
+// readableThread reads a Thread the caller may open. A submitter opens what they created or are
+// assigned; teammate is true when they only read it from a project they may submit to, with no controls. Missing and hidden Threads are both ErrNotFound.
 func (h *Handler) readableThread(r *http.Request, store restjobs.ThreadStore, id string, caller restserver.Principal) (snapshot restjobs.ThreadSnapshot, teammate bool, err error) {
 	if caller.Role != "submitter" {
 		snapshot, err = store.GetThread(id)

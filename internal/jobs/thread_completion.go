@@ -7,16 +7,7 @@ import (
 	"time"
 )
 
-func (s *SQLiteStore) CompleteThreadAs(id, principalID string) (ThreadSnapshot, error) {
-	return s.completeThread(id, principalID, completedBySubmitter)
-}
-
-// CompleteMergedThreadAs closes a Thread whose pull request was merged; see LocalManager.CompleteMergedThreadAs.
-func (s *SQLiteStore) CompleteMergedThreadAs(id, actorID string, operator bool) (ThreadSnapshot, error) {
-	return s.completeThread(id, actorID, completedByApprover(operator))
-}
-
-func (s *SQLiteStore) completeThread(id, principalID string, allowed completionRule) (ThreadSnapshot, error) {
+func (s *SQLiteStore) CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -38,7 +29,7 @@ func (s *SQLiteStore) completeThread(id, principalID string, allowed completionR
 	}
 	var submitter, owner string
 	var completedAt sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,''),completed_at FROM factory_threads WHERE id=?`, id).Scan(&submitter, &owner, &completedAt); errors.Is(err, sql.ErrNoRows) || err == nil && !allowed(principalID, submitter, owner) {
+	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,''),completed_at FROM factory_threads WHERE id=?`, id).Scan(&submitter, &owner, &completedAt); errors.Is(err, sql.ErrNoRows) || err == nil && !threadOwnerMayChange(principalID, operator, submitter, owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("read SQLite Thread completion")
@@ -59,16 +50,7 @@ func (s *SQLiteStore) completeThread(id, principalID string, allowed completionR
 	return snapshot, nil
 }
 
-func (s *PostgresStore) CompleteThreadAs(id, principalID string) (ThreadSnapshot, error) {
-	return s.completeThread(id, principalID, completedBySubmitter)
-}
-
-// CompleteMergedThreadAs closes a Thread whose pull request was merged; see LocalManager.CompleteMergedThreadAs.
-func (s *PostgresStore) CompleteMergedThreadAs(id, actorID string, operator bool) (ThreadSnapshot, error) {
-	return s.completeThread(id, actorID, completedByApprover(operator))
-}
-
-func (s *PostgresStore) completeThread(id, principalID string, allowed completionRule) (ThreadSnapshot, error) {
+func (s *PostgresStore) CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -85,7 +67,7 @@ func (s *PostgresStore) completeThread(id, principalID string, allowed completio
 	defer tx.Rollback()
 	var submitter, owner string
 	var completedAt sql.NullTime
-	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,''),completed_at FROM factory_threads WHERE id=$1 FOR UPDATE`, id).Scan(&submitter, &owner, &completedAt); errors.Is(err, sql.ErrNoRows) || err == nil && !allowed(principalID, submitter, owner) {
+	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,''),completed_at FROM factory_threads WHERE id=$1 FOR UPDATE`, id).Scan(&submitter, &owner, &completedAt); errors.Is(err, sql.ErrNoRows) || err == nil && !threadOwnerMayChange(principalID, operator, submitter, owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("lock PostgreSQL Thread completion")

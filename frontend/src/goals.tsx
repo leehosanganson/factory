@@ -250,7 +250,7 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
               <ul className="goal-requests">
                 {detail.requests.map((request) => (
                   <li key={request.id}>
-                    <span>{request.mine ? (request.title || 'Untitled request') : 'Teammate request'}</span>
+                    <span>{request.title || (request.mine ? 'Untitled request' : 'Teammate request')}</span>
                     <StatusChip status={requestStatus(request)} className="status"/>
                   </li>
                 ))}

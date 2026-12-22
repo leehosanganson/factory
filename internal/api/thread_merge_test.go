@@ -20,6 +20,7 @@ const mergeToken = "ghp-merge-secret-token"
 
 // fakeGitHub answers the pull request, review and merge calls for example/widget#21.
 type fakeGitHub struct {
+	onRead    func()
 	mu        sync.Mutex
 	merged    bool
 	review    string // APPROVED, CHANGES_REQUESTED or empty for no review
@@ -37,6 +38,9 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21":
+		if f.onRead != nil {
+			f.onRead()
+		}
 		fmt.Fprintf(w, `{"state":"open","merged":%t,"merge_commit_sha":"feedbeef","mergeable_state":"clean"}`, f.merged)
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21/reviews":
 		if f.review == "" {
@@ -89,7 +93,7 @@ type mergeFixture struct {
 func newMergeFixture(t *testing.T, outcome restjobs.ProviderOutcome, status restjobs.Status) *mergeFixture {
 	t.Helper()
 	manager := newTestManager(t, managerConfig(4, 16, 8))
-	created, _, err := manager.AdmitThreadAs("merge-thread", "alice", restjobs.Request{Repository: "widget", Task: "ship it"})
+	created, _, err := manager.AdmitThreadAs("merge-thread", "alice", restjobs.Request{Repository: "widget", Task: "Ship title\nship it"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,6 +235,19 @@ func TestMergeThreadActors(t *testing.T) {
 				t.Fatalf("merge sha=%q, want the Job's head", f.github.shas[0])
 			}
 		})
+	}
+}
+
+func TestMergeThreadRechecksOwnerBeforePut(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.github.onRead = func() {
+		if _, err := f.manager.AssignThreadOwnerAs(f.threadID, "alice", false, ""); err != nil {
+			t.Error(err)
+		}
+	}
+	wantMergeError(t, f.merge(t, bob, false), http.StatusNotFound, "not_found")
+	if f.github.puts.Load() != 0 {
+		t.Fatal("former owner merged the pull request")
 	}
 }
 
@@ -476,7 +493,7 @@ func TestDashboardThreadCanMergeForOwnerAndOperator(t *testing.T) {
 
 	f = newGitHubMergeFixture(t)
 	path = "/v1/threads/" + f.threadID
-	if _, err := f.manager.CompleteThreadAs(f.threadID, "alice"); err != nil {
+	if _, err := f.manager.CompleteThreadAs(f.threadID, "alice", false); err != nil {
 		t.Fatal(err)
 	}
 	if body := teammateGet(t, f.handler, path, bob).Body.String(); strings.Contains(body, "can_merge") {
@@ -508,7 +525,7 @@ func TestDashboardThreadCannotMergeWhenMergedOrCompleted(t *testing.T) {
 	}
 
 	f = newGitHubMergeFixture(t)
-	if _, err := f.manager.CompleteThreadAs(f.threadID, "alice"); err != nil {
+	if _, err := f.manager.CompleteThreadAs(f.threadID, "alice", false); err != nil {
 		t.Fatal(err)
 	}
 	if res := teammateGet(t, f.handler, "/v1/threads/"+f.threadID, alice); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"review":`) || strings.Contains(res.Body.String(), "can_merge") {
@@ -538,7 +555,7 @@ func TestMergeThreadIgnoresLookalikeComments(t *testing.T) {
 	for _, mergedElsewhere := range []bool{false, true} {
 		f := newGitHubMergeFixture(t)
 		f.github.merged = mergedElsewhere
-		if _, err := f.manager.AddComment(context.Background(), restjobs.Comment{ThreadID: f.threadID, Author: "bob", Key: "fake", Body: "Merged pull request #21."}); err != nil {
+		if _, err := f.manager.AddComment(context.Background(), restjobs.Comment{ThreadID: f.threadID, Author: "carol", Key: "fake", Body: "Merged pull request #21."}); err != nil {
 			t.Fatal(err)
 		}
 		if res := f.merge(t, alice, false); res.Code != http.StatusOK {

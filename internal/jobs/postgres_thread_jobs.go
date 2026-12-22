@@ -16,7 +16,7 @@ func (s *PostgresStore) ListThreadsForPrincipal(ctx context.Context, principalID
 	if err != nil {
 		return ThreadPage{}, err
 	}
-	return s.listThreads(ctx, threadFilter{submitter: principalID}, before, snapshotSequence, limit)
+	return s.listThreads(ctx, threadFilter{holder: principalID}, before, snapshotSequence, limit)
 }
 
 // ListThreadsForRepositories filters Threads to the given project aliases before paging.
@@ -124,14 +124,14 @@ func (s *PostgresStore) AdmitThreadJobAs(threadID, key, principalID string, requ
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
-	return addThreadJobPostgres(context.Background(), s.db, s.config, threadID, key, principalID, request)
+	return s.addThreadJob(context.Background(), threadID, key, principalID, request)
 }
 
 func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
 	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent,priority,labels,position FROM factory_threads WHERE id=$1`
 	args := []any{id}
 	if principalID != "" {
-		query += ` AND submitter=$2`
+		query += ` AND ` + holdsThreadSQL("factory_threads", "$2")
 		args = append(args, principalID)
 	}
 	var thread Thread

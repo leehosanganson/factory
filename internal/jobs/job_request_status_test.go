@@ -90,7 +90,7 @@ func runJobListRequestStatus(t *testing.T, open func(Config) requestStatusStore)
 	expect("older run after the follow-up", first, "", false)
 	expect("ready to review", second.ID, ThreadStatusDone, false)
 
-	if _, err := store.CompleteThreadAs(thread.Thread.ID, "alice"); err != nil {
+	if _, err := store.CompleteThreadAs(thread.Thread.ID, "alice", false); err != nil {
 		t.Fatal(err)
 	}
 	expect("closed request", second.ID, ThreadStatusDone, true)

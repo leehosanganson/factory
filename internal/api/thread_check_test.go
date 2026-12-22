@@ -115,7 +115,7 @@ func TestThreadDetailCarriesCheckWarning(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := &Handler{}
-	if got := handler.projectDashboardThread(snapshot, "", "alice").Check; got != restjobs.ThreadCheckNotChecked {
+	if got := handler.projectDashboardThread(snapshot, "alice").Check; got != restjobs.ThreadCheckNotChecked {
 		t.Errorf("owner detail check = %q, want %q", got, restjobs.ThreadCheckNotChecked)
 	}
 	if got := handler.projectTeammateThreadDetail(snapshot, "bob").Thread.Check; got != restjobs.ThreadCheckNotChecked {
@@ -137,7 +137,7 @@ func TestThreadDetailCarriesPassedCheck(t *testing.T) {
 	}
 	handler := &Handler{}
 	want := threadCheckFields{Check: restjobs.ThreadCheckPassed, CheckCount: 2}
-	if got := handler.projectDashboardThread(snapshot, "", "alice").threadCheckFields; got != want {
+	if got := handler.projectDashboardThread(snapshot, "alice").threadCheckFields; got != want {
 		t.Errorf("owner detail check = %+v, want %+v", got, want)
 	}
 	if got := handler.projectTeammateThreadDetail(snapshot, "bob").Thread.threadCheckFields; got != want {

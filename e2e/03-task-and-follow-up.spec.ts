@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addDraft, shot, signIn } from "./helpers";
+import { addDraft, phoneMenu, shot, signIn } from "./helpers";
 
 // The fake model (e2e/fake-model.mjs) answers `create FILE containing "TEXT"`
 // by calling Pi's write tool, and answers "what did you create?" from the
@@ -25,7 +25,7 @@ test("Notifications offers alerts in this browser", async ({ page }) => {
 test("phone alerts are saved and a test alert arrives", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
-  await page.getByRole("button", { name: "More", exact: true }).click();
+  await phoneMenu(page).click();
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.locator('.settings-list a[href="#settings/notifications"]').click();
   await page.getByRole("button", { name: "Use a phone app instead" }).click();

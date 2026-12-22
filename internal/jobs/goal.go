@@ -71,7 +71,7 @@ type GoalStore interface {
 	// SetThreadGoal attaches a Thread to a Goal, or detaches it when goalID is
 	// empty. repository is the Thread's project; an attached Goal must be open
 	// and in that project.
-	SetThreadGoal(actor, threadID, goalID, repository string) error
+	SetThreadGoal(actor, threadID, goalID, repository string, operator bool) error
 }
 
 var _ GoalStore = (*LocalManager)(nil)
@@ -255,7 +255,7 @@ func (m *LocalManager) ThreadGoalID(threadID string) (string, error) {
 
 // SetThreadGoal attaches or detaches a request. Attaching checks, under the lock
 // that guards the write, that the Goal is open, in the same project and not full.
-func (m *LocalManager) SetThreadGoal(actor, threadID, goalID, repository string) error {
+func (m *LocalManager) SetThreadGoal(actor, threadID, goalID, repository string, operator bool) error {
 	actor, err := normalizePrincipalID(actor)
 	if err != nil || actor == legacySharedPrincipalID {
 		return ErrInvalidInput
@@ -265,7 +265,7 @@ func (m *LocalManager) SetThreadGoal(actor, threadID, goalID, repository string)
 	if m.closed {
 		return ErrManagerClosed
 	}
-	if _, ok := m.threads[threadID]; !ok {
+	if thread := m.threads[threadID]; thread == nil || !threadOwnerMayChange(actor, operator, thread.submitter, thread.owner) {
 		return ErrNotFound
 	}
 	if goalID == "" {

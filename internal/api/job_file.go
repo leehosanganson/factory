@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 // maxJobPreviewBytes caps the text of one changed file that a preview returns.
@@ -20,12 +21,12 @@ const maxJobPreviewBytes = 1 << 20
 // so its owner can preview the page before keeping it. The content comes from
 // the change zip the Worker sent, never from the filesystem, so a path can only
 // name an entry inside that zip, and only when the Job's change list names it.
-func (h *Handler) serveJobFile(w http.ResponseWriter, r *http.Request, jobID, principalID string) {
+func (h *Handler) serveJobFile(w http.ResponseWriter, r *http.Request, jobID string, caller restserver.Principal) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
-	job, err := h.manager.GetForPrincipal(jobID, principalID)
+	job, err := h.jobForDownload(jobID, caller)
 	if err != nil || !job.Status.Terminal() || !h.downloads.has(jobID) {
 		writeError(w, http.StatusNotFound, "not_found", "There is no file to preview for this request.")
 		return

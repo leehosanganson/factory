@@ -8,54 +8,56 @@ import (
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-// dashboardThreadResponse is the Thread projection for dashboard callers. Title is
-// set only when the caller owns the Thread's first Job; every other projection
-// leaves it empty so it is omitted.
+// dashboardThreadResponse is the Thread projection for dashboard callers. Everyone who may open the Thread
+// sees its title. "Holders" below are its submitter and the person it is assigned to; see restjobs.HoldsThread.
 type dashboardThreadResponse struct {
-	ID            string                `json:"id"`
-	Status        restjobs.ThreadStatus `json:"status"`
-	CreatedAt     time.Time             `json:"created_at"`
-	UpdatedAt     time.Time             `json:"updated_at"`
-	Completed     *time.Time            `json:"completed_at,omitempty"`
-	Title         string                `json:"title,omitempty"`
-	Project       string                `json:"project,omitempty"`
-	Outcome       string                `json:"outcome,omitempty"`
-	FailureReason string                `json:"failure_reason,omitempty"`
-	Agent         string                `json:"agent,omitempty"`
-	// Question previews the question a waiting Thread asks. Submitter only, like the question itself.
+	ID        string                `json:"id"`
+	Status    restjobs.ThreadStatus `json:"status"`
+	CreatedAt time.Time             `json:"created_at"`
+	UpdatedAt time.Time             `json:"updated_at"`
+	Completed *time.Time            `json:"completed_at,omitempty"`
+	Title     string                `json:"title,omitempty"`
+	// Mine is true for a Thread the caller created or is assigned; see restjobs.HoldsThread.
+	Mine          bool   `json:"mine,omitempty"`
+	Project       string `json:"project,omitempty"`
+	Outcome       string `json:"outcome,omitempty"`
+	FailureReason string `json:"failure_reason,omitempty"`
+	Agent         string `json:"agent,omitempty"`
+	// Question previews the question a waiting Thread asks. Holders only.
 	Question string `json:"question,omitempty"`
-	// Stopping is true while a stop the owner requested is still being applied.
+	// Stopping is true while a requested stop is still being applied. Holders only.
 	Stopping bool `json:"stopping,omitempty"`
-	// Queued is true while the owner's latest Job is still waiting for a Worker.
+	// Queued is true while the latest Job is still waiting for a Worker. Holders only.
 	Queued bool `json:"queued,omitempty"`
-	// Waiting says that a queued Thread's agent is not available. Submitter only; see waitingFor.
+	// Waiting says that a queued Thread's agent is not available. Holders only; see waitingFor.
 	Waiting string `json:"waiting,omitempty"`
-	// PullRequest is the pull request a succeeded Job published. Owners only.
+	// PullRequest is the pull request a succeeded Job published. Holders only.
 	PullRequest *ownerPullRequest `json:"pull_request,omitempty"`
 	// Delivery says where a finished Thread's newest change went when it has no pull request:
-	// "folder" or "download". Owners only; see threadDelivery.
+	// "folder" or "download". Submitter only; see threadDelivery.
 	Delivery string `json:"delivery,omitempty"`
 	// threadCheckFields is the check state of a finished Thread.
 	threadCheckFields
-	// threadOwnerFields names the person responsible for the request. It is a label only.
+	// threadOwnerFields names the person responsible for the request. See threadOwnerFields.
 	threadOwnerFields
 	// threadDueDateFields is the calendar due date, omitted while none is set.
 	threadDueDateFields
 	// threadBoardFields are the priority, the labels and the place on the board.
 	threadBoardFields
-	// Task is the ticket text of a Thread created without a run. Submitter only.
+	// Task is the ticket text of a Thread created without a run. Holders only.
 	Task string `json:"task,omitempty"`
 	// AssignedAgent is the agent assigned to the Thread, "automatic", or omitted when none is.
 	// Others see the agent's friendly label instead of its name. Agent is the latest run's agent.
 	AssignedAgent string `json:"assigned_agent,omitempty"`
 }
 
-// setTicketFields adds the ticket text and assigned agent; only the submitter sees the text or the agent's name.
-func (h *Handler) setTicketFields(row *dashboardThreadResponse, task, agent string, mine bool) {
+// setTicketFields adds the ticket text and assigned agent; only holders see the text or the agent's name.
+func (h *Handler) setTicketFields(row *dashboardThreadResponse, task, agent string, holds bool) {
 	switch {
-	case mine:
+	case holds:
 		row.Task, row.AssignedAgent = task, agent
 	case agent == restjobs.AgentAutomatic:
 		row.AssignedAgent = agent
@@ -113,8 +115,7 @@ type dashboardThreadCreateResponse struct {
 	Replayed bool                        `json:"replayed"`
 }
 
-// dashboardThreadDetailResponse carries either the redacted dashboardThreadJobResponse
-// or, for Jobs the calling operator owns, the submitterThreadJobResponse projection.
+// dashboardThreadDetailResponse carries one projection per Job; see projectThreadJobs.
 type dashboardThreadDetailResponse struct {
 	Thread dashboardThreadResponse `json:"thread"`
 	Jobs   []any                   `json:"jobs"`
@@ -221,20 +222,15 @@ type submitterThreadJobResponse struct {
 	Interrupted bool `json:"interrupted,omitempty"`
 }
 
-type submitterDashboardJobPageResponse struct {
-	Thread dashboardThreadResponse      `json:"thread"`
-	Jobs   []submitterThreadJobResponse `json:"jobs"`
-	Goal   *goalRef                     `json:"goal,omitempty"`
-}
-
 type dashboardThreadAppendResponse struct {
 	Thread   dashboardThreadResponse    `json:"thread"`
 	Job      dashboardThreadJobResponse `json:"job"`
 	Replayed bool                       `json:"replayed"`
 }
 
-// Redacted cards show the outcome and known agent label, never an agent ID, failure reason or question.
-func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.ThreadSummary, mine bool) {
+// Redacted cards show the outcome and known agent label. Holders also see the question; only the submitter sees
+// the agent ID and failure reason.
+func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.ThreadSummary, mine, holds bool) {
 	switch thread.LatestStatus {
 	case restjobs.StatusFailed:
 		row.Outcome = "failed"
@@ -246,12 +242,19 @@ func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.Thr
 	}
 	if mine {
 		row.Agent = thread.LatestAgent
-		row.Question = thread.Question
-		if thread.Queued && !thread.Stopping {
-			row.Waiting = waitingFor(thread.LatestAgent, h.agentStatuses())
-		}
 	} else {
 		row.Agent = h.sharedAgentLabel(thread.LatestAgent)
+	}
+	if holds {
+		row.Question = thread.Question
+		if thread.Queued && !thread.Stopping {
+			statuses := h.agentStatuses()
+			label := row.Agent
+			if mine {
+				label = agentWords(thread.LatestAgent, statuses)
+			}
+			row.Waiting = waitingFor(thread.LatestAgent, label, statuses)
+		}
 	}
 }
 
@@ -267,23 +270,25 @@ func (h *Handler) sharedAgentLabel(id string) string {
 	return ""
 }
 
-// projectDashboardThreadSummaries exposes a Thread title only to ownerID, the
-// principal whose Thread listing this is. Threads submitted by anyone else keep
-// the redacted card projection. Every row names its owner.
-func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSummary, ownerID string) []dashboardThreadResponse {
+// projectDashboardThreadSummaries projects a listing for callerID. A Thread the caller does not hold keeps the
+// redacted card projection. Every row names its owner.
+func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSummary, callerID string) []dashboardThreadResponse {
 	result := make([]dashboardThreadResponse, 0, len(threads))
 	for _, thread := range threads {
-		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, ownerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}, threadBoardFields: summaryBoardFields(thread)}
-		mine := ownerID != "" && thread.Submitter == ownerID
-		h.setLatestJob(&row, thread, mine)
-		h.setTicketFields(&row, thread.Task, thread.Agent, mine)
-		if mine {
+		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}, threadBoardFields: summaryBoardFields(thread)}
+		mine := callerID != "" && thread.Submitter == callerID
+		holds := restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner)
+		h.setLatestJob(&row, thread, mine, holds)
+		h.setTicketFields(&row, thread.Task, thread.Agent, holds)
+		if holds {
+			row.Mine = true
 			row.Project = thread.Repository
-			row.Title = thread.Title
 			row.Stopping, row.Queued = thread.Stopping, thread.Queued
 			if thread.PullRequest != nil {
 				row.PullRequest = &ownerPullRequest{URL: thread.PullRequest.URL, Number: thread.PullRequest.Number}
 			}
+		}
+		if mine {
 			row.Delivery = h.threadDelivery(thread)
 		}
 		result = append(result, row)
@@ -317,19 +322,11 @@ func (h *Handler) threadDelivery(thread restjobs.ThreadSummary) string {
 	return ""
 }
 
-// threadTitleFor returns the Thread title when ownerID submitted the Thread.
-func threadTitleFor(snapshot restjobs.ThreadSnapshot, ownerID string) string {
-	if ownerID == "" || snapshot.Thread.Submitter != ownerID {
-		return ""
-	}
-	return restjobs.SnapshotTitle(snapshot)
-}
-
-func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, title, callerID string) dashboardThreadResponse {
+func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, callerID string) dashboardThreadResponse {
 	thread := snapshot.Thread
 	row := dashboardThreadResponse{
 		ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt,
-		Completed: thread.CompletedAt, Title: title, threadCheckFields: threadCheck(snapshot.Jobs, thread.Status),
+		Completed: thread.CompletedAt, Title: restjobs.SnapshotTitle(snapshot), threadCheckFields: threadCheck(snapshot.Jobs, thread.Status),
 		threadOwnerFields:   h.threadOwner(thread.Owner, callerID),
 		threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate},
 		threadBoardFields:   boardFields(thread),
@@ -337,9 +334,11 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, title
 	// Keep the card fields the listing sends, so opening a request never moves its card to another lane.
 	summary := restjobs.SummarizeThread(snapshot)
 	mine := callerID != "" && summary.Submitter == callerID
-	h.setLatestJob(&row, summary, mine)
-	h.setTicketFields(&row, thread.Task, thread.Agent, mine)
-	if mine {
+	holds := restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner)
+	h.setLatestJob(&row, summary, mine, holds)
+	h.setTicketFields(&row, thread.Task, thread.Agent, holds)
+	if holds {
+		row.Mine = true
 		row.Project = summary.Repository
 	}
 	return row
@@ -349,22 +348,72 @@ func projectDashboardThreadJob(job restjobs.Snapshot) dashboardThreadJobResponse
 	return dashboardThreadJobResponse{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt}
 }
 
-// projectDashboardOperatorThreadJobs redacts Jobs that another principal submitted.
-// Jobs owned by operatorID get the same specification and reply projection that
-// a submitter receives for their own Thread.
-func projectDashboardOperatorThreadJobs(jobs []restjobs.Snapshot, operatorID string, statuses map[string]agentStatus) []any {
-	result := make([]any, 0, len(jobs))
-	for _, job := range jobs {
-		if operatorID != "" && job.Submitter == operatorID {
-			projected := projectSubmitterThreadJob(job, statuses)
-			// The operator's own Jobs keep the check descriptions that the submitter projection removes.
-			projected.Verification = operatorTerminalVerification(job)
-			result = append(result, projected)
-			continue
+// projectThreadJobs projects a Thread's Jobs for a caller who may open it with controls. The Thread's submitter
+// sees every Job in full, and anyone sees the Jobs they started in full. Of other people's Jobs, the person the
+// Thread is assigned to sees the outcome, as a teammate does, and an operator only the status.
+// The latest pull request also carries its review and whether the caller may merge it.
+func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.ThreadSnapshot, caller restserver.Principal) []any {
+	jobs := make([]any, 0, len(snapshot.Jobs))
+	statuses := h.agentStatuses()
+	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
+	for index, job := range snapshot.Jobs {
+		latest := index == len(snapshot.Jobs)-1
+		var pullRequest *ownerPullRequest
+		var projected any
+		switch {
+		case seesWholeJob(snapshot.Thread, job, caller.ID):
+			full := projectSubmitterThreadJob(job, statuses)
+			if caller.Role == "operator" {
+				// An operator keeps the check descriptions that the submitter projection removes.
+				full.Verification = operatorTerminalVerification(job)
+			}
+			full.Interrupted, full.Download = h.interrupted(job), h.jobHasDownload(job)
+			projected, pullRequest = full, full.PullRequest
+		case holds:
+			outcome := projectTeammateThreadJob(job, false)
+			outcome.Interrupted = h.interrupted(job)
+			if job.AwaitingAnswer() {
+				outcome.AwaitingAnswer = job.Verification.AwaitingAnswer
+			}
+			projected, pullRequest = outcome, outcome.PullRequest
+		default:
+			redacted := projectDashboardThreadJob(job)
+			if latest {
+				redacted.PullRequest = h.approvablePullRequest(ctx, snapshot, caller)
+			}
+			projected = redacted
 		}
-		result = append(result, projectDashboardThreadJob(job))
+		if latest && pullRequest != nil {
+			h.loadReview(ctx, job, pullRequest)
+			h.markCanMerge(snapshot, caller, pullRequest)
+		}
+		jobs = append(jobs, projected)
 	}
-	return result
+	return jobs
+}
+
+// seesWholeJob includes the request, reply and agent.
+func seesWholeJob(thread restjobs.Thread, job restjobs.Snapshot, callerID string) bool {
+	return restjobs.ReadsThreadJob(callerID, thread.Submitter, thread.Owner, job.Submitter)
+}
+
+// outcomesOnly is a Thread for an API token caller: other people's Jobs keep their status, checks and pull
+// request, without the request, worker, progress or errors.
+func outcomesOnly(snapshot restjobs.ThreadSnapshot, callerID string) restjobs.ThreadSnapshot {
+	jobs := make([]restjobs.Snapshot, len(snapshot.Jobs))
+	for i, job := range snapshot.Jobs {
+		if !seesWholeJob(snapshot.Thread, job, callerID) {
+			outcome := restjobs.Snapshot{ID: job.ID, Submitter: job.Submitter, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job)}
+			outcome.Request.Repository = job.Request.Repository
+			if job.Status == restjobs.StatusSucceeded {
+				outcome.Provider = job.Provider
+			}
+			job = outcome
+		}
+		jobs[i] = job
+	}
+	snapshot.Jobs = jobs
+	return snapshot
 }
 
 // interrupted reports whether job is still running only because a restart cut it
@@ -373,18 +422,6 @@ func projectDashboardOperatorThreadJobs(jobs []restjobs.Snapshot, operatorID str
 func (h *Handler) interrupted(job restjobs.Snapshot) bool {
 	classifier, ok := h.manager.(restjobs.RecoveryClassifier)
 	return ok && job.Status == restjobs.StatusRunning && classifier.RecoveryNeeded(job.ID)
-}
-
-// markInterrupted flags the owner's Jobs in an operator's thread detail; jobs
-// holds one projection per snapshot, in order.
-func (h *Handler) markInterrupted(jobs []any, snapshots []restjobs.Snapshot) []any {
-	for i, job := range jobs {
-		if owned, ok := job.(submitterThreadJobResponse); ok {
-			owned.Interrupted = h.interrupted(snapshots[i])
-			jobs[i] = owned
-		}
-	}
-	return jobs
 }
 
 func projectSubmitterThreadJob(job restjobs.Snapshot, statuses map[string]agentStatus) submitterThreadJobResponse {
@@ -405,7 +442,7 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]age
 		result.Agent = agentWords(job.ClaimedAgent, statuses)
 	}
 	if job.Status == restjobs.StatusQueued && !job.CancellationRequested {
-		result.Waiting = waitingFor(job.Request.Agent, statuses)
+		result.Waiting = waitingFor(job.Request.Agent, agentWords(job.Request.Agent, statuses), statuses)
 	}
 	if job.Progress != nil {
 		stage, state := job.Progress.Stage, job.Progress.State
@@ -432,12 +469,15 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]age
 
 // waitingFor says that queued work waits because its agent, or every agent when
 // it names none, is not available. It is empty when an agent can take the work.
-func waitingFor(agent string, statuses map[string]agentStatus) string {
+func waitingFor(agent, label string, statuses map[string]agentStatus) string {
 	if agent != "" {
 		if statuses[agent].Ready {
 			return ""
 		}
-		return agentWords(agent, statuses) + " is not available right now. This starts when it is back."
+		if label == "" {
+			label = "The agent"
+		}
+		return label + " is not available right now. This starts when it is back."
 	}
 	for _, status := range statuses {
 		if status.Ready {

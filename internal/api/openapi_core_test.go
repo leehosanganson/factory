@@ -403,7 +403,7 @@ func TestThreadOpenAPIContract(t *testing.T) {
 	if err := json.Unmarshal(document.Paths["/v1/threads/{id}/jobs"]["post"], &addMemberOperation); err != nil {
 		t.Fatal(err)
 	}
-	for _, required := range []string{"owned by the authenticated principal", "Operators may inspect any Thread but may append only to Threads attributed to their principal"} {
+	for _, required := range []string{"a Thread the authenticated principal created or currently owns", "Operators may inspect any Thread but may append only to those they created or own"} {
 		if !strings.Contains(addMemberOperation.Description, required) {
 			t.Errorf("member-add OpenAPI description must include %q", required)
 		}
@@ -414,7 +414,7 @@ func TestThreadOpenAPIContract(t *testing.T) {
 	if err := json.Unmarshal(document.Paths["/v1/threads/{id}/complete"]["post"], &completionOperation); err != nil {
 		t.Fatal(err)
 	}
-	for _, required := range []string{"Bodyless", "independently of its derived aggregate status", "idempotent", "serialize", "Missing and differently attributed IDs both return 404"} {
+	for _, required := range []string{"Bodyless", "independently of its derived aggregate status", "idempotent", "serialize", "anyone else gets the same 404 as a missing ID"} {
 		if !strings.Contains(completionOperation.Description, required) {
 			t.Errorf("completion OpenAPI description must include %q", required)
 		}

@@ -212,9 +212,9 @@ func threadListQuery(jobRepository string, filter threadFilter, before, snapshot
 		args = append(args, before)
 		query += ` AND t.position<$` + fmt.Sprint(len(args))
 	}
-	if filter.submitter != "" {
-		args = append(args, filter.submitter)
-		query += ` AND t.submitter=$` + fmt.Sprint(len(args))
+	if filter.holder != "" {
+		args = append(args, filter.holder)
+		query += ` AND ` + holdsThreadSQL("t", "$"+fmt.Sprint(len(args)))
 	}
 	if filter.projects != nil {
 		if len(filter.projects) == 0 {

@@ -18,7 +18,19 @@ import (
 	"github.com/leehosanganson/factory/internal/server"
 )
 
-func (h *Handler) listNotifications(w http.ResponseWriter, r *http.Request, principalID string) {
+// notificationResponse is a notice with the title of its Thread, while the caller may still open it.
+type notificationResponse struct {
+	restjobs.ThreadNotification
+	Title string `json:"title,omitempty"`
+}
+
+type notificationPageResponse struct {
+	Notifications []notificationResponse `json:"notifications"`
+	HasMore       bool                   `json:"has_more"`
+	NextCursor    int64                  `json:"next_cursor,omitempty"`
+}
+
+func (h *Handler) listNotifications(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
 	query := r.URL.Query()
 	for key, values := range query {
 		if (key != "limit" && key != "before") || len(values) != 1 {
@@ -49,12 +61,26 @@ func (h *Handler) listNotifications(w http.ResponseWriter, r *http.Request, prin
 		writeError(w, http.StatusServiceUnavailable, "notifications_unavailable", "Notifications are unavailable.")
 		return
 	}
-	page, err := store.ListNotificationsForPrincipal(r.Context(), principalID, before, limit)
+	page, err := store.ListNotificationsForPrincipal(r.Context(), caller.ID, before, limit)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, page)
+	response := notificationPageResponse{Notifications: make([]notificationResponse, 0, len(page.Notifications)), HasMore: page.HasMore, NextCursor: page.NextCursor}
+	threads, _ := h.manager.(restjobs.ThreadStore)
+	titles := make(map[string]string, len(page.Notifications))
+	for _, notice := range page.Notifications {
+		title, read := titles[notice.ThreadID]
+		if !read && threads != nil {
+			// A Thread the caller may not open, or that is gone, keeps its notice without a title.
+			if snapshot, _, err := h.readableThread(r, threads, notice.ThreadID, caller); err == nil {
+				title = restjobs.SnapshotTitle(snapshot)
+			}
+			titles[notice.ThreadID] = title
+		}
+		response.Notifications = append(response.Notifications, notificationResponse{ThreadNotification: notice, Title: title})
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (h *Handler) listThreads(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
@@ -226,7 +252,7 @@ func (h *Handler) completeThread(w http.ResponseWriter, r *http.Request, threadI
 		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 		return
 	}
-	snapshot, err := threadStore.CompleteThreadAs(threadID, caller.ID)
+	snapshot, err := threadStore.CompleteThreadAs(threadID, caller.ID, caller.Role == "operator")
 	if err != nil {
 		if errors.Is(err, restjobs.ErrThreadClosed) {
 			writeError(w, http.StatusConflict, "thread_closed", "Thread is already completed.")
@@ -235,11 +261,7 @@ func (h *Handler) completeThread(w http.ResponseWriter, r *http.Request, threadI
 		}
 		return
 	}
-	if isDashboardOperator(r) {
-		writeJSON(w, http.StatusOK, dashboardThreadResponse{ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt, Completed: snapshot.Thread.CompletedAt, threadCheckFields: threadCheck(snapshot.Jobs, snapshot.Thread.Status), threadOwnerFields: h.threadOwner(snapshot.Thread.Owner, caller.ID), threadDueDateFields: threadDueDateFields{DueDate: snapshot.Thread.DueDate}, threadBoardFields: boardFields(snapshot.Thread)})
-		return
-	}
-	writeJSON(w, http.StatusOK, snapshot)
+	writeJSON(w, http.StatusOK, h.completedThreadView(r, snapshot, caller))
 }
 
 type addThreadJobResponse struct {
@@ -356,7 +378,7 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		return
 	}
 	if isDashboardOperator(r) || isDashboardSubmitter(r) {
-		writeJSON(w, http.StatusAccepted, dashboardThreadAppendResponse{Thread: h.projectDashboardThread(snapshot, "", caller.ID), Job: projectDashboardThreadJob(job), Replayed: replayed})
+		writeJSON(w, http.StatusAccepted, dashboardThreadAppendResponse{Thread: h.projectDashboardThread(snapshot, caller.ID), Job: projectDashboardThreadJob(job), Replayed: replayed})
 		return
 	}
 	writeJSON(w, http.StatusAccepted, addThreadJobResponse{Thread: snapshot.Thread, Job: job, Replayed: replayed})

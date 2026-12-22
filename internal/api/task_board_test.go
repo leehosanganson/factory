@@ -34,7 +34,7 @@ func TestTaskBoardFollowUpRequiresOwner(t *testing.T) {
 
 func TestTaskBoardReplyIsOwnerOnly(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
-	thread, _, err := manager.AdmitThreadAs("reply", "alice", restjobs.Request{Repository: "widget", Task: "private prompt"})
+	thread, _, err := manager.AdmitThreadAs("reply", "alice", restjobs.Request{Repository: "widget", Task: "Public title\nprivate prompt"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestDashboardOperatorSeesOnlyOwnedSpecificationAndReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, _, err := manager.AdmitThreadAs("operator-other", "alice", restjobs.Request{Repository: "widget", Task: "alice private prompt"})
+	other, _, err := manager.AdmitThreadAs("operator-other", "alice", restjobs.Request{Repository: "widget", Task: "Alice title\nalice private prompt"})
 	if err != nil {
 		t.Fatal(err)
 	}

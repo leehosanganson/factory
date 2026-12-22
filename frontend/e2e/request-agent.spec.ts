@@ -145,7 +145,7 @@ async function openAgentThread(page: Page, jobs: ThreadJob[], submitted: Submitt
       await route.fulfill({ response, json: { ...body, agents: sessionAgents } });
     });
   }
-  const thread = { id: agentThreadID, status: 'in_progress', created_at: baseTime, updated_at: baseTime, title: 'Agent fixture request' };
+  const thread = { id: agentThreadID, status: 'in_progress', created_at: baseTime, updated_at: baseTime, title: 'Agent fixture request', mine: true };
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [thread], has_more: false } }));
   await page.route(`**/ui/api/v1/threads/${agentThreadID}`, (route) => route.fulfill({ json: { thread, jobs } }));
   await page.route(`**/ui/api/v1/threads/${agentThreadID}/comments`, (route: Route) => {
@@ -181,7 +181,7 @@ for (const [name, fields] of [['failed', { status: 'failed' }], ['stopped', { st
 
 test('one configured agent is not attributed to redacted or teammate requests', async ({ page }) => {
   const row = { status: 'done', created_at: baseTime, updated_at: baseTime };
-  const threads = [{ ...row, id: 'redacted' }, { ...row, id: 'other', mine: false, title: 'Another request' }];
+  const threads = [{ ...row, id: 'redacted', title: "A colleague's request" }, { ...row, id: 'other', mine: false, title: 'Another request' }];
   await page.route('**/ui/api/v1/threads?limit=50', route => route.fulfill({ json: { threads } }));
   await page.route('**/ui/api/v1/threads/redacted', route => route.fulfill({ json: { thread: threads[0], jobs: [{ ...row, id: 'job', status: 'succeeded' }] } }));
   await openDashboard(page, [agents[1]], { body: null });

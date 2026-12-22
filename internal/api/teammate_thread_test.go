@@ -74,7 +74,7 @@ func teammateGet(t *testing.T, handler *Handler, path string, principal restserv
 // opening a detail replaces its board card.
 func TestTeammateSeesPullRequestAndChangesButNotOwnerFields(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
-	threadID := answeredTeammateThread(t, manager, "alice", "widget", "private prompt", restjobs.StatusSucceeded)
+	threadID := answeredTeammateThread(t, manager, "alice", "widget", "Public title\nprivate prompt", restjobs.StatusSucceeded)
 	handler := newTestHandler(t, manager, nil)
 
 	res := teammateGet(t, handler, "/v1/threads/"+threadID, restserver.Principal{ID: "bob", Role: "submitter"})
@@ -82,12 +82,12 @@ func TestTeammateSeesPullRequestAndChangesButNotOwnerFields(t *testing.T) {
 		t.Fatalf("teammate status=%d body=%s", res.Code, res.Body.String())
 	}
 	body := res.Body.String()
-	for _, want := range []string{`"read_only":true`, `"pull_request":{"url":"` + teammateLink + `","number":21}`, `"changes":[{"path":"hello.txt"`, `"checks":[{"name":"tests","outcome":"passed"}]`} {
+	for _, want := range []string{`"read_only":true`, `"pull_request":{"url":"` + teammateLink + `","number":21}`, `"changes":[{"path":"hello.txt"`, `"checks":[{"name":"tests","outcome":"passed"}]`, `"title":"Public title"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("teammate view lacks %s: %s", want, body)
 		}
 	}
-	for _, hidden := range []string{"private reply", "private question", "awaiting_answer", "agent_name", "requested_agent", "failure_reason", "model", "service_label", `"task"`, "waiting", "submitted_by", "recorded_progress", "recovery_state", "download", "stopping", "cancellation", "specification", "private prompt", "worker", "provider", `"run"`, "openai", "OpenAI", "\"title\""} {
+	for _, hidden := range []string{"private reply", "private question", "awaiting_answer", "agent_name", "requested_agent", "failure_reason", "model", "service_label", `"task"`, "waiting", "submitted_by", "recorded_progress", "recovery_state", "download", "stopping", "cancellation", "specification", "private prompt", "worker", "provider", `"run"`, "openai", "OpenAI"} {
 		if strings.Contains(body, hidden) {
 			t.Errorf("teammate view exposes %q: %s", hidden, body)
 		}
@@ -142,8 +142,8 @@ func TestOwnerProjectionIsUnchangedByTeammateView(t *testing.T) {
 }
 
 // A teammate sees the first line of a multi-line task as the title, never the rest.
-// A one-line task is its own title, so the title is withheld.
-func TestTeammateTitleNeverCarriesTheWholeTask(t *testing.T) {
+// A one-line task is its own title, so the title is all there is to see.
+func TestTeammateSeesTheTitleButNotTheRestOfTheTask(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	multi := finishedTeammateThread(t, manager, "alice", "widget", "Fix the login page\nprivate details", restjobs.StatusSucceeded)
 	single := finishedTeammateThread(t, manager, "alice", "widget", "private prompt", restjobs.StatusSucceeded)
@@ -154,8 +154,8 @@ func TestTeammateTitleNeverCarriesTheWholeTask(t *testing.T) {
 		t.Errorf("multi-line teammate title: %s", body)
 	}
 	body = teammateGet(t, handler, "/v1/threads/"+single, restserver.Principal{ID: "bob", Role: "submitter"}).Body.String()
-	if strings.Contains(body, "private prompt") || strings.Contains(body, `"title"`) {
-		t.Errorf("single-line task leaked as teammate title: %s", body)
+	if !strings.Contains(body, `"title":"private prompt"`) || strings.Contains(body, "specification") || strings.Contains(body, `"task"`) {
+		t.Errorf("single-line teammate title: %s", body)
 	}
 }
 
@@ -189,7 +189,7 @@ func TestTeammateProjectListingIsPagedAndMarked(t *testing.T) {
 		t.Fatalf("first page = %+v", page)
 	}
 	for _, row := range page.Threads {
-		if row.Project != "widget" || row.Mine || row.Title != "" {
+		if row.Project != "widget" || row.Mine || !strings.HasPrefix(row.Title, "alice ") && row.Title != "carol task" {
 			t.Errorf("teammate row = %+v", row)
 		}
 	}
@@ -275,7 +275,7 @@ func TestRequestOutsideReadableProjectsIsInvisible(t *testing.T) {
 // pull request, no What changed, no reply.
 func TestOperatorViewOfTeammateThreadIsUnchanged(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
-	threadID := finishedTeammateThread(t, manager, "alice", "widget", "alice task", restjobs.StatusSucceeded)
+	threadID := finishedTeammateThread(t, manager, "alice", "widget", "Alice title\nalice task", restjobs.StatusSucceeded)
 	handler := newTestHandler(t, manager, nil)
 	handler.config.DashboardOperatorID = "admin"
 
@@ -343,7 +343,7 @@ func TestTeammateNeverLearnsOfAnOwnerQuestion(t *testing.T) {
 }
 
 // The listing's question preview follows the Thread detail: whoever reads the question in the
-// opened Thread gets it on the card, and nobody else does, not even the assigned owner.
+// opened Thread gets it on the card, and nobody else does. The assigned owner has to be able to answer it.
 func TestThreadListingQuestionFollowsDetailVisibility(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	aliceThread := finishedTeammateThread(t, manager, "alice", "widget", "alice task", restjobs.StatusSucceeded)
@@ -390,7 +390,8 @@ func TestThreadListingQuestionFollowsDetailVisibility(t *testing.T) {
 		{"submitter's own list", "alice", "/v1/threads", aliceThread, true},
 		{"submitter's project list", "alice", "/v1/threads?scope=project", aliceThread, true},
 		{"another submitter", "bob", "/v1/threads?scope=project", aliceThread, false},
-		{"assigned owner who did not submit", "carol", "/v1/threads?scope=project", aliceThread, false},
+		{"assigned owner who did not submit", "carol", "/v1/threads?scope=project", aliceThread, true},
+		{"assigned owner's own list", "carol", "/v1/threads", aliceThread, true},
 		{"submitter on an operator's request", "alice", "/v1/threads?scope=project", adminThread, false},
 		{"operator on a submitter's request", "admin", "/v1/threads", aliceThread, false},
 		{"operator on their own request", "admin", "/v1/threads", adminThread, true},

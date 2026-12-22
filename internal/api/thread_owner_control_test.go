@@ -34,8 +34,8 @@ func jsonRequest(handler http.Handler, method, path, body, token string) *httpte
 	return res
 }
 
-// An owner is a label only: the assigned owner gets no request control, and cannot read the request.
-func TestOwnerWhoIsNotTheSubmitterGetsNoControl(t *testing.T) {
+// The assigned owner reads the request, follows up and completes it, but another person's run stays theirs.
+func TestAssignedOwnerWorksTheRequestButNotAnothersRun(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	admitted, _, err := manager.AdmitThreadAs("owner-control", "alice", restjobs.Request{Repository: "widget", Task: "owned work"})
 	if err != nil {
@@ -54,27 +54,28 @@ func TestOwnerWhoIsNotTheSubmitterGetsNoControl(t *testing.T) {
 	}
 
 	bob := namedPrincipalToken("bob")
-	controls := []struct {
-		name, method, path, body string
-	}{
-		{"complete", http.MethodPost, threadPath + "/complete", ``},
-		{"follow-up", http.MethodPost, threadPath + "/jobs", `{"repository":"widget","task":"follow up"}`},
-		{"stop", http.MethodPost, "/v1/jobs/" + jobID + "/cancel", `{}`},
-		{"download", http.MethodGet, "/v1/jobs/" + jobID + "/download", ``},
+	if res := jsonRequest(handler, http.MethodGet, threadPath, ``, bob); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"title":"owned work"`) || strings.Contains(res.Body.String(), `"task":"o`) {
+		t.Errorf("assigned owner reads = %d %s, want 200 with the title and without the submitter's run", res.Code, res.Body.String())
 	}
-	for _, control := range controls {
-		if res := jsonRequest(handler, control.method, control.path, control.body, bob); res.Code != http.StatusNotFound {
-			t.Errorf("owner %s = %d %s, want 404", control.name, res.Code, res.Body.String())
+	for _, control := range []struct {
+		name, method, path, body string
+		want                     int
+	}{
+		{"stop", http.MethodPost, "/v1/jobs/" + jobID + "/cancel", `{}`, http.StatusNotFound},
+		{"download", http.MethodGet, "/v1/jobs/" + jobID + "/download", ``, http.StatusNotFound},
+		{"follow-up", http.MethodPost, threadPath + "/jobs", `{"repository":"widget","task":"follow up"}`, http.StatusAccepted},
+		{"complete", http.MethodPost, threadPath + "/complete", ``, http.StatusOK},
+	} {
+		if res := jsonRequest(handler, control.method, control.path, control.body, namedPrincipalToken("dana")); res.Code != http.StatusNotFound {
+			t.Errorf("unrelated %s = %d %s, want 404", control.name, res.Code, res.Body.String())
+		}
+		if res := jsonRequest(handler, control.method, control.path, control.body, bob); res.Code != control.want {
+			t.Errorf("assigned owner %s = %d %s, want %d", control.name, res.Code, res.Body.String(), control.want)
 		}
 	}
-
-	res := jsonRequest(handler, http.MethodGet, threadPath, ``, bob)
-	if res.Code == http.StatusOK || strings.Contains(res.Body.String(), "owned work") {
-		t.Errorf("owner read the request: %d %s", res.Code, res.Body.String())
-	}
-
-	if res := jsonRequest(handler, http.MethodPost, threadPath+"/complete", ``, namedPrincipalToken("alice")); res.Code != http.StatusOK {
-		t.Errorf("submitter complete after assignment = %d %s, want 200", res.Code, res.Body.String())
+	snapshot, err = manager.GetThread(admitted.Thread.ID)
+	if err != nil || len(snapshot.Jobs) != 2 || snapshot.Jobs[1].Submitter != "bob" || snapshot.Thread.CompletedBy != "bob" {
+		t.Errorf("stored Thread = %+v (%v), want bob's follow-up and completion under bob's name", snapshot, err)
 	}
 }
 

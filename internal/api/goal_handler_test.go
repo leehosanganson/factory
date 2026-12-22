@@ -171,7 +171,7 @@ func TestGoalProgressAndPullRequestsAreTheSameForEveryViewer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{asked, shipped, queued.Thread.ID} {
-		if err := manager.SetThreadGoal("alice", id, goal.ID, "widget"); err != nil {
+		if err := manager.SetThreadGoal("alice", id, goal.ID, "widget", false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -235,7 +235,7 @@ func TestGoalProgressCountsTodoTicketsSeparately(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{ticket.Thread.ID, running.Thread.ID} {
-		if err := manager.SetThreadGoal("alice", id, goal.ID, "widget"); err != nil {
+		if err := manager.SetThreadGoal("alice", id, goal.ID, "widget", false); err != nil {
 			t.Fatal(err)
 		}
 	}

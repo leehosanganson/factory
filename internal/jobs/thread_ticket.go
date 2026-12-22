@@ -150,6 +150,7 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	thread := &threadRecord{id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, sequence: m.nextSequence, ticket: &input, position: m.newThreadPositionLocked(now)}
 	if ticket.Owner != "" {
 		thread.owner, thread.ownerBy, thread.ownerAt = ticket.Owner, principalID, &now
+		m.notifyAssignedLocked(threadID, principalID, ticket.Owner, now)
 	}
 	m.threads[threadID] = thread
 	m.touchThreadLocked(threadID)
@@ -160,7 +161,7 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 // AssignThreadAgentAs sets a Thread's agent. The actor rules are those of the owner label:
 // the submitter, the current owner, or an operator; anyone else, or a missing Thread, gets
 // ErrNotFound. On a Thread with no Job, a non-empty agent atomically admits the first Job,
-// submitted as the Thread's submitter, with the ticket's task. On a Thread with Jobs it only
+// submitted by the actor, with the ticket's task. On a Thread with Jobs it only
 // pins the agent, and an empty agent never cancels a Job. A non-empty key replays the same
 // agent with the same answer and conflicts with another.
 func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (AgentAssignment, error) {
@@ -196,7 +197,7 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 	}
 	var started *Snapshot
 	if agent != "" && len(thread.jobIDs) == 0 {
-		job, err := m.admitMemberLocked(thread, ticketRequest(thread.repository, thread.task, agent))
+		job, err := m.admitMemberLocked(thread, actorID, ticketRequest(thread.repository, thread.task, agent))
 		if err != nil {
 			return AgentAssignment{}, err
 		}
@@ -216,12 +217,12 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 	return AgentAssignment{Thread: m.threadSnapshotLocked(thread), Job: started}, nil
 }
 
-func (m *LocalManager) admitMemberLocked(thread *threadRecord, request Request) (Snapshot, error) {
+func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string, request Request) (Snapshot, error) {
 	jobID, err := newJobID()
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("create job ID: %w", err)
 	}
-	created, err := m.enqueueTicketJobLocked(thread, jobID, thread.submitter, request)
+	created, err := m.enqueueTicketJobLocked(thread, jobID, submitter, request)
 	if err != nil {
 		return Snapshot{}, err
 	}

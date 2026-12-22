@@ -220,7 +220,7 @@ func TestJobFilePreviewIsReadOnly(t *testing.T) {
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
 		r := httptest.NewRequest(method, "/v1/jobs/"+job.ID+"/files?path=index.html", nil)
 		w := httptest.NewRecorder()
-		h.serveJobFile(w, r, job.ID, "alice")
+		h.serveJobFile(w, r, job.ID, restserver.Principal{ID: "alice", Role: "submitter"})
 		if w.Code != http.StatusMethodNotAllowed || strings.Contains(w.Body.String(), "page") {
 			t.Fatalf("%s: %d %s", method, w.Code, w.Body.String())
 		}

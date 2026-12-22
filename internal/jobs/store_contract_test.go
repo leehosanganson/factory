@@ -564,7 +564,7 @@ func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 		if got, want := listed(id).Question, "Keep the "+strings.Repeat("é", ThreadQuestionMaxRunes-10)+"…"; got != want {
 			t.Fatalf("replaced question = %q, want %q", got, want)
 		}
-		if _, err := threads.CompleteThreadAs(id, "alice"); err != nil {
+		if _, err := threads.CompleteThreadAs(id, "alice", false); err != nil {
 			t.Fatal(err)
 		}
 		if got := listed(id); got.Question != "" {
@@ -649,7 +649,7 @@ func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 		if _, _, _, err := threadStore.AdmitThreadJobAs(created.Thread.ID, "foreign-member", "bob", Request{Repository: "widget", Task: "foreign follow-up"}); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("foreign member admission error=%v, want ErrNotFound", err)
 		}
-		if _, err := threadStore.CompleteThreadAs(created.Thread.ID, "alice"); err != nil {
+		if _, err := threadStore.CompleteThreadAs(created.Thread.ID, "alice", false); err != nil {
 			t.Fatalf("complete Thread: %v", err)
 		}
 		if _, _, _, err := threadStore.AdmitThreadJobAs(created.Thread.ID, "after-completion", "alice", Request{Repository: "widget", Task: "late follow-up"}); !errors.Is(err, ErrThreadClosed) {

@@ -63,7 +63,7 @@ func TestDigestShowsNotebookHandOffsWithReviewStateOnlyToTheSender(t *testing.T)
 		t.Errorf("notebook working = %+v, want notebook plan", working)
 	}
 	// Another person's Thread, even one that names the notebook, is not labelled for the operator.
-	if other := digestFindItem(t, operator.Finished, "alice-thread"); other.Notebook != "" || other.ReviewJobID != "" || other.Title != "" {
+	if other := digestFindItem(t, operator.Finished, "alice-thread"); other.Notebook != "" || other.ReviewJobID != "" || other.Project != "" || other.Title != "Alice's plan" {
 		t.Errorf("another person's thread = %+v, want only the public fields", other)
 	}
 
@@ -74,7 +74,7 @@ func TestDigestShowsNotebookHandOffsWithReviewStateOnlyToTheSender(t *testing.T)
 	if own := digestFindItem(t, submitter.Finished, "alice-thread"); own.Notebook != "plan" {
 		t.Errorf("submitter's own hand-off = %+v", own)
 	}
-	if other := digestFindItem(t, submitter.Finished, "nb-waiting"); other.Notebook != "" || other.ReviewJobID != "" || other.Title != "" {
+	if other := digestFindItem(t, submitter.Finished, "nb-waiting"); other.Notebook != "" || other.ReviewJobID != "" || other.Project != "" || other.Title != "Plan the bathroom" {
 		t.Errorf("another person's hand-off shown to submitter = %+v", other)
 	}
 }

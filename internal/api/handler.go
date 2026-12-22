@@ -368,7 +368,7 @@ func dashboardSubmitterRoute(path, method string) bool {
 	if strings.HasPrefix(path, "/v1/threads/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
 		return len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
-			DiscussionRoute(parts, method) || len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "merge") && method == http.MethodPost ||
+			DiscussionRoute(parts, method) || len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete" || parts[1] == "merge") && method == http.MethodPost ||
 			ThreadSettingRoute(parts, method)
 	}
 	if strings.HasPrefix(path, "/v1/jobs/") {
@@ -575,7 +575,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			methodNotAllowed(w, http.MethodGet)
 			return
 		}
-		h.listNotifications(w, r, caller.ID)
+		h.listNotifications(w, r, caller)
 	case path == "/v1/operations":
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, http.MethodGet)
@@ -745,12 +745,12 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		}
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "download" {
 			// Only the person who asked for the change can download it.
-			h.serveJobDownload(w, r, parts[0], caller.ID)
+			h.serveJobDownload(w, r, parts[0], caller)
 			return
 		}
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "files" {
 			// Only the person who asked for the change can preview its files.
-			h.serveJobFile(w, r, parts[0], caller.ID)
+			h.serveJobFile(w, r, parts[0], caller)
 			return
 		}
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "provider-recovery" {
@@ -793,7 +793,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			if caller.Role == "submitter" {
 				h.streamEventsForPrincipal(w, r, parts[0], caller.ID)
 			} else {
-				h.streamEvents(w, r, parts[0])
+				h.streamEvents(w, r, parts[0], "")
 			}
 			return
 		}
@@ -1336,7 +1336,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 	if isDashboardOperator(r) || isDashboardSubmitter(r) {
 		job := projectDashboardThreadJob(snapshot.Jobs[0])
 		writeJSON(w, http.StatusAccepted, dashboardThreadCreateResponse{
-			Thread: h.projectDashboardThread(snapshot, "", caller.ID), Job: &job, Replayed: replayed,
+			Thread: h.projectDashboardThread(snapshot, caller.ID), Job: &job, Replayed: replayed,
 		})
 		return
 	}
@@ -1367,49 +1367,19 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	goal := h.threadGoalRef(caller, snapshot.Thread.ID)
 	if teammateView {
 		response := h.projectTeammateThreadDetail(snapshot, caller.ID)
-		// The Thread's owner reads it as a teammate does, and may still approve it.
-		if last := len(response.Jobs) - 1; last >= 0 && mayApprove(snapshot.Thread, caller) {
-			h.loadReview(r.Context(), snapshot.Jobs[last], response.Jobs[last].PullRequest)
-			h.markCanMerge(snapshot, caller, response.Jobs[last].PullRequest)
-		}
 		response.Goal = goal
 		writeJSON(w, http.StatusOK, response)
 		return
 	}
-	if isDashboardOperator(r) {
-		jobs := projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID, h.agentStatuses())
-		if last := len(jobs) - 1; last >= 0 {
-			switch projected := jobs[last].(type) {
-			case submitterThreadJobResponse:
-				h.loadReview(r.Context(), snapshot.Jobs[last], projected.PullRequest)
-				h.markCanMerge(snapshot, caller, projected.PullRequest)
-			case dashboardThreadJobResponse:
-				projected.PullRequest = h.approvablePullRequest(r.Context(), snapshot, caller)
-				jobs[last] = projected
-			}
-		}
-		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{
-			Thread: h.projectDashboardThread(snapshot, threadTitleFor(snapshot, caller.ID), caller.ID), Jobs: h.markDownloads(h.markInterrupted(jobs, snapshot.Jobs)), Goal: goal,
-		})
+	if isDashboardOperator(r) || isDashboardSubmitter(r) {
+		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{Thread: h.projectDashboardThread(snapshot, caller.ID), Jobs: h.projectThreadJobs(r.Context(), snapshot, caller), Goal: goal})
 		return
 	}
-	if isDashboardSubmitter(r) {
-		jobs := make([]submitterThreadJobResponse, 0, len(snapshot.Jobs))
-		statuses := h.agentStatuses()
-		for _, job := range snapshot.Jobs {
-			projected := projectSubmitterThreadJob(job, statuses)
-			projected.Download = h.jobHasDownload(job)
-			projected.Interrupted = h.interrupted(job)
-			jobs = append(jobs, projected)
-		}
-		if last := len(jobs) - 1; last >= 0 && snapshot.Jobs[last].Submitter == caller.ID {
-			h.loadReview(r.Context(), snapshot.Jobs[last], jobs[last].PullRequest)
-			h.markCanMerge(snapshot, caller, jobs[last].PullRequest)
-		}
-		writeJSON(w, http.StatusOK, submitterDashboardJobPageResponse{Thread: h.projectDashboardThread(snapshot, threadTitleFor(snapshot, caller.ID), caller.ID), Jobs: jobs, Goal: goal})
-		return
+	title := restjobs.SnapshotTitle(snapshot)
+	if caller.Role != "operator" {
+		snapshot = outcomesOnly(snapshot, caller.ID)
 	}
-	writeJSON(w, http.StatusOK, threadSnapshotWithGoal{ThreadSnapshot: snapshot, Goal: goal})
+	writeJSON(w, http.StatusOK, threadDetailResponse{ThreadSnapshot: snapshot, Title: title, Goal: goal})
 }
 
 func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
@@ -1556,7 +1526,7 @@ func (h *Handler) resolveInterrupted(w http.ResponseWriter, r *http.Request, id,
 // that submitter's own Jobs; another submitter's Job gets the same not-found as a read.
 func (h *Handler) cancelJob(w http.ResponseWriter, r *http.Request, id, submitterID string) {
 	if submitterID != "" {
-		if _, err := h.manager.GetForPrincipal(id, submitterID); err != nil {
+		if _, err := h.jobForSubmitter(id, submitterID); err != nil {
 			h.writeManagerError(w, err)
 			return
 		}
@@ -1624,8 +1594,32 @@ func bodyless(r *http.Request) bool {
 	return err == nil && len(body) == 0
 }
 
+// Only the API knows which projects a submitter can read. A requester who
+// still has discussion access through the project keeps their own reply Job.
+func (h *Handler) jobForSubmitter(id, principalID string) (restjobs.Snapshot, error) {
+	job, err := h.manager.GetForPrincipal(id, principalID)
+	if !errors.Is(err, restjobs.ErrNotFound) {
+		return job, err
+	}
+	store, ok := h.manager.(restjobs.ThreadStore)
+	if !ok {
+		return restjobs.Snapshot{}, err
+	}
+	job, err = h.manager.Get(id)
+	if err != nil {
+		return restjobs.Snapshot{}, err
+	}
+	if job.Submitter != principalID || job.Request.Reply == nil || !h.repositoryAllowed(job.Request.Repository) {
+		return restjobs.Snapshot{}, restjobs.ErrNotFound
+	}
+	if _, err := store.GetThreadForRepositories(job.Request.Reply.ThreadID, []string{job.Request.Repository}); err != nil {
+		return restjobs.Snapshot{}, err
+	}
+	return job, nil
+}
+
 func (h *Handler) getJobForPrincipal(w http.ResponseWriter, r *http.Request, id, principalID string) {
-	snapshot, err := h.manager.GetForPrincipal(id, principalID)
+	snapshot, err := h.jobForSubmitter(id, principalID)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -1774,7 +1768,7 @@ func safeProviderCommit(value string) bool {
 }
 
 func (h *Handler) getIssueProvenanceForPrincipal(w http.ResponseWriter, id, principalID string) {
-	snapshot, err := h.manager.GetForPrincipal(id, principalID)
+	snapshot, err := h.jobForSubmitter(id, principalID)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -1800,7 +1794,7 @@ func writeIssueProvenance(w http.ResponseWriter, snapshot restjobs.Snapshot) {
 }
 
 func (h *Handler) getHistoryForPrincipal(w http.ResponseWriter, id, principalID string) {
-	if _, err := h.manager.GetForPrincipal(id, principalID); err != nil {
+	if _, err := h.jobForSubmitter(id, principalID); err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
@@ -1873,14 +1867,14 @@ func (h *Handler) getHistory(w http.ResponseWriter, id string) {
 }
 
 func (h *Handler) streamEventsForPrincipal(w http.ResponseWriter, r *http.Request, id, principalID string) {
-	if _, err := h.manager.GetForPrincipal(id, principalID); err != nil {
+	if _, err := h.jobForSubmitter(id, principalID); err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
-	h.streamEvents(w, r, id)
+	h.streamEvents(w, r, id, principalID)
 }
 
-func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id string) {
+func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id, principalID string) {
 	if r.URL.RawQuery != "" {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -1992,6 +1986,11 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id string
 			cancel()
 			if err != nil {
 				return
+			}
+			if principalID != "" {
+				if _, err := h.jobForSubmitter(id, principalID); err != nil {
+					return
+				}
 			}
 			if (cursor != 0 && staleEventCursor(state.History, cursor) != "") || (cursor == 0 && state.History.Truncated && !state.Snapshot.Status.Terminal()) {
 				if writeStreamControl(w, controller, streamDeadline, "reset", `{"reason":"cursor_expired","fallback":"GET status and history"}`) != nil {

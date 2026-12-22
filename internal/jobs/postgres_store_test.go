@@ -618,11 +618,11 @@ func TestPostgresStoreIntegration(t *testing.T) {
 		if _, _, _, err := second.AdmitThreadJobAs(created.Thread.ID, "foreign-member", "bob", Request{Repository: "widget", Task: "foreign"}); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("foreign Thread member admission error=%v, want not found", err)
 		}
-		completed, err := first.CompleteThreadAs(created.Thread.ID, "alice")
+		completed, err := first.CompleteThreadAs(created.Thread.ID, "alice", false)
 		if err != nil || completed.Thread.CompletedAt == nil || completed.Thread.Status != ThreadStatusInProgress {
 			t.Fatalf("explicit completion=(%+v,%v), want completed metadata independent of aggregate status", completed.Thread, err)
 		}
-		repeatedCompletion, err := second.CompleteThreadAs(created.Thread.ID, "alice")
+		repeatedCompletion, err := second.CompleteThreadAs(created.Thread.ID, "alice", false)
 		if err != nil || repeatedCompletion.Thread.CompletedAt == nil || !repeatedCompletion.Thread.CompletedAt.Equal(*completed.Thread.CompletedAt) {
 			t.Fatalf("cross-connection completion replay=(%+v,%v), want same timestamp", repeatedCompletion.Thread, err)
 		}
@@ -646,7 +646,7 @@ func TestPostgresStoreIntegration(t *testing.T) {
 		addResult := make(chan raceResult, 1)
 		go func() {
 			<-startRace
-			snapshot, err := first.CompleteThreadAs(raceThread.Thread.ID, "alice")
+			snapshot, err := first.CompleteThreadAs(raceThread.Thread.ID, "alice", false)
 			completeResult <- raceResult{thread: snapshot, err: err}
 		}()
 		go func() {
@@ -688,7 +688,7 @@ func TestPostgresStoreIntegration(t *testing.T) {
 		if _, _, err := first.Admit("thread-key", request); err != nil {
 			t.Fatalf("Thread key collided with ordinary Job namespace: %v", err)
 		}
-		if _, err := first.CompleteThreadAs(created.Thread.ID, "bob"); !errors.Is(err, ErrNotFound) {
+		if _, err := first.CompleteThreadAs(created.Thread.ID, "bob", false); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("foreign owner completion error=%v, want non-disclosing not found", err)
 		}
 		const callers = 8
@@ -734,7 +734,7 @@ func TestPostgresStoreIntegration(t *testing.T) {
 		if _, err := first.GetThreadForPrincipal(created.Thread.ID, "bob"); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("foreign owner read error=%v, want not found", err)
 		}
-		if _, err := second.CompleteThreadAs(created.Thread.ID, "bob"); !errors.Is(err, ErrNotFound) {
+		if _, err := second.CompleteThreadAs(created.Thread.ID, "bob", false); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("foreign completion error=%v, want non-disclosing not found", err)
 		}
 		issueNumber := 7

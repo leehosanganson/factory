@@ -123,9 +123,12 @@ test.describe('notifications on this computer (localhost)', () => {
     await expect(page.locator('.phone-alerts-saved')).toBeFocused();
     // At a phone width the buttons and the saved status line are at least 8px apart.
     await page.setViewportSize({ width: 390, height: 844 });
-    const links = await phoneCard.locator('.phone-alerts-links').boundingBox();
-    const status = await phoneCard.locator('[data-message="note"]').boundingBox();
-    expect(status!.y - (links!.y + links!.height)).toBeGreaterThanOrEqual(8);
+    // Both boxes are read again until the page has settled at the new width.
+    await expect(async () => {
+      const links = await phoneCard.locator('.phone-alerts-links').boundingBox();
+      const status = await phoneCard.locator('[data-message="note"]').boundingBox();
+      expect(status!.y - (links!.y + links!.height)).toBeGreaterThanOrEqual(8);
+    }).toPass({ timeout: 5_000 });
 
     await phoneCard.getByRole('button', { name: 'Turn off' }).click();
     await expect(setupButton).toBeVisible();

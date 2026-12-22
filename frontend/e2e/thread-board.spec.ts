@@ -829,7 +829,7 @@ test('opted-in owners get a notification and a tab count when a request finishes
   const now = new Date().toISOString();
   let status = 'in_progress';
   await page.route(firstPage, (route) => route.fulfill({ json: {
-    threads: [{ id: 'alert-ticket', title: 'Fix the opening hours', status, created_at: now, updated_at: now }],
+    threads: [{ id: 'alert-ticket', title: 'Fix the opening hours', mine: true, status, created_at: now, updated_at: now }],
   } }));
   await page.route('**/ui/api/v1/threads/alert-ticket', route => route.fulfill({ json: {
     thread: { id: 'alert-ticket', title: 'Fix the opening hours', status, created_at: now, updated_at: now },

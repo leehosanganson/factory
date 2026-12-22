@@ -22,7 +22,7 @@ const launch: Detail = {
   requests: [
     { id: 'req-menu', title: 'Update the menu page', status: 'in_progress', mine: true, created_at: created, updated_at: created },
     { id: 'req-prices', title: 'Check the prices', status: 'done', mine: true, created_at: created, updated_at: created },
-    { id: 'req-teammate', title: '', status: 'in_progress', mine: false, created_at: created, updated_at: created },
+    { id: 'req-teammate', title: 'Order the new badges', status: 'in_progress', mine: false, created_at: created, updated_at: created },
   ],
   pull_requests: [{ thread_id: 'req-prices', title: 'Check the prices', url: 'https://github.com/example/fixture/pull/7', number: 7 }],
 };
@@ -167,7 +167,7 @@ test('a teammate reads the goal without edit controls and sees their own request
   await expect(page.getByRole('heading', { name: 'Launch the spring menu', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit goal' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Delete goal' })).toHaveCount(0);
-  await expect(page.getByText('Teammate request')).toBeVisible();
+  await expect(page.getByText('Order the new badges')).toBeVisible();
   await expect(page.locator('.goal-requests .status').nth(2)).toHaveText('Working');
   await shot(page, 'goal-teammate-desktop');
 });

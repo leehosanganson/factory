@@ -166,8 +166,8 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
     for (const thread of threads) {
       const before = previous.get(thread.id);
       const words = alertWords[thread.status];
-      // Only the owner's own requests carry a title; others' requests are not theirs to follow.
-      if (!thread.title || !before || before === thread.status || !words) continue;
+      // Only the requests this person created or is assigned; others' requests are not theirs to follow.
+      if (!thread.mine || !before || before === thread.status || !words) continue;
       if (document.hidden) {
         unseen.current += 1;
         document.title = `(${unseen.current}) ${baseTitle}`;

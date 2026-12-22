@@ -34,8 +34,8 @@ func (h *Handler) readableProjects() []string {
 }
 
 // teammateThreadRow is a Thread listed in a project for a caller who may read but
-// not own it. Title is the public title; Mine marks the caller's own Threads, which
-// keep their owner projection when opened.
+// not own it. Mine marks the Threads the caller created or is assigned, which open
+// with controls.
 type teammateThreadRow struct {
 	dashboardThreadResponse
 	Mine bool `json:"mine"`
@@ -49,7 +49,8 @@ type teammateThreadPage struct {
 
 // teammateThreadJobResponse is the part of a Job a teammate may see: the pull
 // request and What changed, plus the check results that go with them. Replies,
-// questions, agent fields, controls, progress and worker details stay owner-only.
+// agent fields, controls, progress and worker details stay with the submitter.
+// AwaitingAnswer is only for the person the Thread is assigned to, who may answer it.
 type teammateThreadJobResponse struct {
 	ID               string                         `json:"id"`
 	Status           restjobs.Status                `json:"status"`
@@ -60,7 +61,8 @@ type teammateThreadJobResponse struct {
 	Changes          []restjobs.ChangedFile         `json:"changes,omitempty"`
 	ChangesTruncated bool                           `json:"changes_truncated,omitempty"`
 	// Interrupted is true while a running Job that a restart cut off waits for an operator.
-	Interrupted bool `json:"interrupted,omitempty"`
+	Interrupted    bool                     `json:"interrupted,omitempty"`
+	AwaitingAnswer *restjobs.AwaitingAnswer `json:"awaiting_answer,omitempty"`
 }
 
 // teammateThreadDetailResponse is a Thread a teammate can read. ReadOnly is always true.
@@ -83,17 +85,17 @@ func teammateStatus(status restjobs.ThreadStatus) restjobs.ThreadStatus {
 
 func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, callerID string) teammateThreadRow {
 	mine := thread.Submitter == callerID
-	row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.PublicTitle, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}, threadBoardFields: summaryBoardFields(thread)}
+	holds := restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner)
+	row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}, threadBoardFields: summaryBoardFields(thread)}
 	row.Project = thread.Repository
-	h.setLatestJob(&row, thread, mine)
-	h.setTicketFields(&row, thread.Task, thread.Agent, mine)
-	if mine {
-		row.Title = thread.Title
+	h.setLatestJob(&row, thread, mine, holds)
+	h.setTicketFields(&row, thread.Task, thread.Agent, holds)
+	if holds {
 		row.Stopping, row.Queued = thread.Stopping, thread.Queued
 	} else {
 		row.Status = teammateStatus(thread.Status)
 	}
-	return teammateThreadRow{dashboardThreadResponse: row, Mine: mine}
+	return teammateThreadRow{dashboardThreadResponse: row, Mine: holds}
 }
 
 func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, callerID string) teammateThreadDetailResponse {
@@ -107,7 +109,7 @@ func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, 
 	row := teammateThreadRow{
 		dashboardThreadResponse: dashboardThreadResponse{
 			ID: snapshot.Thread.ID, Status: teammateStatus(snapshot.Thread.Status), CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
-			Completed: snapshot.Thread.CompletedAt, Title: summary.PublicTitle, threadCheckFields: summaryCheck(summary),
+			Completed: snapshot.Thread.CompletedAt, Title: summary.Title, threadCheckFields: summaryCheck(summary),
 			threadOwnerFields:   h.threadOwner(snapshot.Thread.Owner, callerID),
 			threadDueDateFields: threadDueDateFields{DueDate: snapshot.Thread.DueDate},
 			threadBoardFields:   boardFields(snapshot.Thread),

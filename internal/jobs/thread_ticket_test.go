@@ -82,8 +82,8 @@ func runThreadTicketStore(t *testing.T, store ThreadStore) {
 		t.Fatalf("owner assigns an agent=(%+v,%v), want one started Job", assigned, err)
 	}
 	job := *assigned.Job
-	if job.Submitter != "alice" || job.Request.Task != "Fix the login page" || job.Request.Repository != "widget" || job.Request.Agent != "codex" || job.Status != StatusQueued {
-		t.Fatalf("started Job=%+v, want the ticket task as alice with codex", job)
+	if job.Submitter != "bob" || job.Request.Task != "Fix the login page" || job.Request.Repository != "widget" || job.Request.Agent != "codex" || job.Status != StatusQueued {
+		t.Fatalf("started Job=%+v, want the ticket task as bob with codex", job)
 	}
 	if assigned.Thread.Thread.Agent != "codex" || len(assigned.Thread.Jobs) != 1 || assigned.Thread.Thread.Status != ThreadStatusInProgress {
 		t.Fatalf("assigned Thread=%+v", assigned.Thread.Thread)
@@ -114,7 +114,7 @@ func runThreadTicketStore(t *testing.T, store ThreadStore) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	completed, err := store.CompleteThreadAs(second.Thread.ID, "alice")
+	completed, err := store.CompleteThreadAs(second.Thread.ID, "alice", false)
 	if err != nil || completed.Thread.CompletedAt == nil || completed.Thread.Status != ThreadStatusTodo {
 		t.Fatalf("completing a todo Thread=(%+v,%v)", completed.Thread, err)
 	}
