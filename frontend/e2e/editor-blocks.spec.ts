@@ -22,6 +22,24 @@ async function dragTo(page: Page, words: string, edge: 'top' | 'bottom') {
   await page.mouse.move(box.x, edge === 'top' ? box.y + 2 : box.y + box.height - 2, { steps: 5 });
 }
 
+// expectMarked checks that the mark of the dragged block covers exactly the lines from first to last.
+async function expectMarked(page: Page, first: string, last: string) {
+  await expect(page.locator('.block-veil')).toBeVisible();
+  const mark = (await page.locator('.block-veil').boundingBox())!;
+  const top = (await line(page, first).boundingBox())!;
+  const bottom = (await line(page, last).boundingBox())!;
+  expect(Math.abs(mark.y - top.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(mark.y + mark.height - bottom.y - bottom.height)).toBeLessThanOrEqual(1);
+}
+
+test('dragging a list item marks the items under it too', async ({ page }) => {
+  await openEditor(page, body);
+  await grab(page, 'paint');
+  await dragTo(page, 'grout', 'top');
+  await expectMarked(page, 'paint', 'blue');
+  await page.mouse.up();
+});
+
 test('Alt with an arrow moves a paragraph past a heading and a whole list, with the cursor in it', async ({ page }) => {
   const { editor } = await openEditor(page, body);
   await put(editor, body, 'tiles');
@@ -71,10 +89,14 @@ test('the grip drags a block to the line that shows, and Escape cancels', async 
   const { editor } = await openEditor(page, body);
   await put(editor, body, 'Ada');
   await grab(page, 'Call Ada');
+  // The block is marked as soon as it is held, and stays marked where it is until it is let go.
+  await expectMarked(page, 'Call Ada', 'Call Ada');
   await dragTo(page, 'Kitchen', 'top');
   await expect(page.locator('.block-drop')).toBeVisible();
+  await expectMarked(page, 'Call Ada', 'Call Ada');
   await page.keyboard.press('Escape');
   await expect(page.locator('.block-drop')).toBeHidden();
+  await expect(page.locator('.block-veil')).toBeHidden();
   await page.mouse.up();
   await expectPageValue(editor, body);
   await grab(page, 'Call Ada');
@@ -89,6 +111,7 @@ test('the grip drags a block to the line that shows, and Escape cancels', async 
   await grab(page, 'brushes');
   await dragTo(page, 'grout', 'top');
   await page.mouse.up();
+  await expect(page.locator('.block-veil')).toBeHidden();
   await expectPageValue(editor, /- brushes\n- grout\n- paint\n {2}- white\n {2}- blue\n$/);
 });
 
@@ -166,14 +189,26 @@ test('on a phone the Formatting bar moves a block, with 44 px buttons and no gri
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('button', { name: 'Formatting', exact: true }).click();
   const up = page.getByRole('button', { name: 'Move up', exact: true });
-  expect((await up.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // Every tool is on screen at once, so nothing has to be found by scrolling the bar.
+  const tools = page.getByRole('group', { name: 'Formatting', exact: true });
+  await expect(tools.getByRole('button')).toHaveCount(9);
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const tool of await tools.getByRole('button').all()) {
+      await expect(tool).toBeInViewport({ ratio: 1 });
+      const box = (await tool.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+    expect(await tools.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   await up.click();
   await expectPageValue(editor, body.replace('## Kitchen\n\nBuy tiles', 'Buy tiles\n\n## Kitchen'));
   await page.getByRole('button', { name: 'Move down', exact: true }).click();
   await expectPageValue(editor, body);
   await line(page, 'Buy tiles').hover();
   await expect(page.locator('.block-grip')).toBeHidden();
-  await shoot(page, 'move-buttons', async () => { if (page.viewportSize()!.width === 390) await up.scrollIntoViewIfNeeded(); });
+  await shoot(page, 'move-buttons');
 });
 
 test('dragging a block, light and dark', async ({ page }) => {

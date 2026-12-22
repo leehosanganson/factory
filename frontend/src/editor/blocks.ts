@@ -106,7 +106,7 @@ function numbers(state: EditorState, upper: Block[], lower: Block[]): { from: nu
   }).sort((a, b) => a.from - b.from);
 }
 
-export type Move = { changes: ChangeSet; place: (position: number) => number; from: number; to: number };
+export type Move = { changes: ChangeSet; place: (position: number) => number };
 // A refused move names the open suggestion it would break.
 export type MoveResult = Move | { suggestion: string } | null;
 
@@ -180,8 +180,7 @@ export function moveBlocks(state: EditorState, { siblings, first, last }: Group,
   }
   if (!best) return null;
   if (best.broken) return { suggestion: best.broken };
-  const moved = up ? { from: newB, to: newB + textB.length } : { from: newA, to: newA + textA.length };
-  return { changes: best.changes, place, ...moved };
+  return { changes: best.changes, place };
 }
 
 function less(a: number[], b: number[]): boolean {

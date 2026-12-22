@@ -2,7 +2,7 @@ import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { at, insertStep, openEditor, shoot, title } from './editor-page.js';
 import { LiveMock } from './live-mock.js';
-import { expectPageValue, placePageCursor } from './page-editor.js';
+import { expectPageValue, pageValue, placePageCursor } from './page-editor.js';
 
 // Links between a notebook's pages: "[[" lists the pages, a pick writes a Markdown link, and links open from the text
 // and the preview. A link to a page the notebook does not have looks different.
@@ -87,6 +87,31 @@ test('a link to a missing page looks different in the text and the preview, and 
   await placePageCursor(editor);
   await page.keyboard.type('[[');
   await expect(link(page, 'the garden')).not.toHaveClass(/is-missing-page/);
+});
+
+// Each address looks like a page or a link, but must not open anything.
+const hostile = ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'javascript:x.md', 'javascript%3Ax.md', '../x.md', '..%2Fx.md', '%2e%2e%2fx.md', '..%5Cx.md', 'a%2Fb.md', '//x.md', 'x.md?q', 'x%3Fq.md', 'x.md:'];
+
+test('an address that is not a page or a web address is never a link, in the text or the preview', async ({ page, context }) => {
+  const body = hostile.map((address, index) => `[bad ${index}](${address})\n\n`).join('') + 'See [the costs](budget.md)\n\nEnd\n';
+  const { editor } = await openEditor(page, body);
+  await placePageCursor(editor);
+  // The real page link shows that links are drawn, and it is the only one.
+  await expect(page.locator('.cm-md-open-link')).toHaveText(['the costs']);
+  const opened: string[] = [];
+  context.on('page', (tab) => opened.push(tab.url()));
+  for (const [index, address] of hostile.entries()) {
+    const line = page.locator('.cm-line').filter({ hasText: new RegExp(`^bad ${index}$`) });
+    await line.click({ position: { x: 20, y: 10 }, modifiers: ['ControlOrMeta'] });
+    await placePageCursor(editor, at(await pageValue(editor), `(${address})`) + 2);
+    await page.keyboard.press('ControlOrMeta+Enter');
+    expect(new URL(page.url()).hash, address).toBe('#notebook/house-plan/plan.md');
+    await placePageCursor(editor);
+  }
+  expect(opened).toEqual([]);
+  const preview = await openPreview(page);
+  await expect(preview.getByText('bad 0 (javascript:alert(1))')).toBeVisible();
+  await expect(preview.locator('a')).toHaveText(['the costs']);
 });
 
 test('another person typing while the page list is open and while the link goes in loses nothing', async ({ page }) => {

@@ -64,7 +64,7 @@ const trigger = StateField.define<Trigger | null>({
 });
 
 // matching are the options whose words the query starts, those whose label starts with it first.
-export function matching(options: MenuOption[], query: string): MenuOption[] {
+function matching(options: MenuOption[], query: string): MenuOption[] {
   const wanted = query.trim().toLowerCase();
   if (!wanted) return options;
   const starts = (text: string) => ` ${text.toLowerCase()}`.includes(` ${wanted}`);
@@ -90,7 +90,8 @@ export class EditorMenu {
     EditorView.focusChangeEffect.of((_, focusing) => (focusing ? null : closeMenu.of(null))),
     EditorView.contentAttributes.of((view): Record<string, string> => {
       const menu = this.read(view.state);
-      return menu ? { 'aria-controls': 'page-menu', 'aria-activedescendant': `page-menu-${menu.active}` } : {};
+      // A text box may name its popup but not say it is expanded: aria-expanded is not allowed on that role.
+      return menu ? { 'aria-haspopup': 'listbox', 'aria-autocomplete': 'list', 'aria-controls': 'page-menu', 'aria-activedescendant': `page-menu-${menu.active}` } : {};
     }),
     EditorView.updateListener.of((update) => {
       this.view = update.view;

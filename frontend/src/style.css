@@ -1142,7 +1142,7 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .notebook-page select { min-height: 44px; }
 .page-textarea { min-height: 360px; font-family: var(--font-ui); font-size: 16px; line-height: 1.6; }
 .page-format { display: flex; flex-wrap: wrap; gap: 8px; }
-.page-format .page-format-button { min-height: 44px; padding: 8px 12px; }
+.page-format .icon-action { width: 44px; min-width: 44px; max-width: none; min-height: 44px; }
 .page-editor-panes { display: grid; gap: var(--space-4); min-width: 0; }
 .page-editor-panes > .page-preview { min-width: 0; overflow-wrap: anywhere; }
 @media screen {
@@ -1462,17 +1462,20 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .markdown-editor .cm-md-em { font-style: italic; }
 .markdown-editor .cm-md-strike { text-decoration: line-through; }
 .markdown-editor .cm-md-link { color: var(--accent); text-decoration: underline; text-underline-offset: .2em; }
-/* The grip beside the block under the mouse, and the line where a dragged block will go. A phone has no hover: there the
+/* The grip beside the block under the mouse, the outline that fades a dragged block, and the line where it will go. A phone has no hover: there the
    Formatting toolbar moves a block. */
 .block-grip { position: absolute; left: -18px; z-index: 2; display: none; width: 22px; height: 26px; cursor: grab; touch-action: none; }
 .block-grip::before { content: ''; position: absolute; inset: 5px 6px; background: radial-gradient(circle, var(--muted) 1.5px, transparent 2px) 0 0 / 5px 5.4px; }
 .block-grip:hover::before { background-image: radial-gradient(circle, var(--accent) 1.5px, transparent 2px); }
-.block-drop { position: absolute; left: var(--space-2); right: var(--space-2); z-index: 2; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; }
-.block-grip[hidden], .block-drop[hidden] { display: none; }
+.block-drop { position: absolute; left: -3px; right: var(--space-2); z-index: 2; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+/* The round end sits in the margin with the grips, so the line does not read as a heading's underline or a divider. */
+.block-drop::before { content: ''; position: absolute; top: -4px; left: -9px; box-sizing: border-box; width: 10px; height: 10px; border: 2px solid var(--accent); border-radius: 50%; background: var(--paper); }
+.block-veil { position: absolute; left: 0; right: 0; z-index: 1; border: 1px dashed var(--control-line); border-radius: var(--radius); background: color-mix(in srgb, var(--paper) 55%, transparent); pointer-events: none; }
+.block-grip[hidden], .block-drop[hidden], .block-veil[hidden] { display: none; }
 .is-moving-block .block-grip { cursor: grabbing; }
 @media (hover: hover) and (width >= 941px) {
   .block-grip:not([hidden]) { display: block; }
-  .page-format .page-move-button { display: none; }
+  .page-format :is(.page-move-up, .page-move-down) { display: none; }
 }
 /* A click opens a link off the cursor line. A link to a page the notebook does not have is dashed and red. */
 .markdown-editor .cm-md-open-link.is-idle { cursor: pointer; }
@@ -1525,11 +1528,20 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .markdown-editor .cm-editor.cm-focused > .cm-scroller > .cm-cursorLayer .cm-cursor { display: block; }
 .markdown-editor .cm-selectionBackground { background: var(--hover); }
 .markdown-editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: var(--focus-soft); }
-.writing-page .page-format { position: sticky; bottom: calc(var(--space-2) + env(safe-area-inset-bottom)); display: flex; flex-wrap: nowrap; overflow: auto; padding: var(--space-1); background: var(--panel); border-radius: var(--radius-lg); box-shadow: var(--shadow); z-index: 3; }
+.writing-page .page-format { position: sticky; bottom: calc(var(--space-2) + env(safe-area-inset-bottom)); display: flex; flex-wrap: nowrap; gap: var(--space-1); padding: var(--space-1); background: var(--panel); border-radius: var(--radius-lg); box-shadow: var(--shadow); z-index: 3; }
 .page-format button { flex: none; white-space: nowrap; }
-.page-format button:last-child:not(.secondary) { order: -1; }
-.page-format button.secondary { border: 0; background: transparent; }
-.page-format .page-format-button:hover { background: var(--hover); }
+.page-format-hand { order: -1; }
+.page-format-hand > svg { display: none; }
+/* A phone shows every tool at once in two rows, with Move up over Move down in the last column. */
+@media (max-width: 640px) {
+  .writing-page .page-format { display: grid; grid-template-columns: repeat(5, minmax(44px, 1fr)); }
+  .page-format .icon-action { width: 100%; }
+  .page-format .page-move-up { grid-area: 1 / 5; }
+  .page-format .page-move-down { grid-area: 2 / 5; }
+  .page-format .page-format-hand { grid-area: 2 / 4; min-height: 44px; padding: 0; }
+  .page-format-hand > span { display: none; }
+  .page-format .page-format-hand > svg[aria-hidden] { display: inline; margin: 0; }
+}
 .page-tools .download-options, .review-actions .download-options { right: 0; left: auto; transform: none; max-height: 65dvh; overflow-y: auto; }
 .download-options :is(a, button) { display: flex; align-items: center; gap: var(--space-2); color: var(--ink); padding: var(--space-2) var(--space-3); min-height: 44px; text-decoration: none; font-size: .875rem; font-weight: 500; }
 .download-options :is(a, button) > svg[aria-hidden] { margin: 0; }
@@ -1607,8 +1619,12 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .live-agent-tools { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
 .live-agents .live-agent-dismiss, .live-suggest-bar .live-agent-dismiss { width: 30px; min-height: 30px; justify-content: center; padding: 0; }
 /* The menu at the cursor for "/" and "[[": what to insert, or which page to link to. */
-.editor-menu { position: absolute; z-index: 20; box-sizing: border-box; width: max-content; min-width: 200px; max-width: min(320px, 100%); max-height: 340px; margin: 0; padding: var(--space-1); overflow-y: auto; overscroll-behavior: contain; list-style: none; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow); font-size: .875rem; }
-.editor-menu li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 32px; padding: 0 var(--space-2); border-radius: var(--radius); cursor: pointer; }
+.editor-menu { position: absolute; z-index: 20; box-sizing: border-box; width: max-content; min-width: 200px; max-width: min(320px, 100%); padding: var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow); font-size: .875rem; }
+/* The list always rests on whole rows, and the chevron under them points to where there are more. */
+.editor-menu ul { position: relative; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; list-style: none; }
+.editor-menu-more { display: grid; place-items: center; height: 20px; color: var(--muted); }
+.editor-menu-more[data-end] > svg { transform: rotate(180deg); }
+.editor-menu li { scroll-snap-align: start; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 32px; padding: 0 var(--space-2); border-radius: var(--radius); cursor: pointer; }
 .editor-menu li > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .editor-menu li > .muted { flex: none; }
 .editor-menu li:hover { background: var(--hover); }

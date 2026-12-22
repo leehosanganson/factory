@@ -18,6 +18,7 @@ test('typing / lists what can be inserted, typing filters it, and arrows and Ent
   await expect(editor).toBeFocused();
   // The text names the chosen row, so a screen reader reads it while focus stays in the text.
   await expect(editor).toHaveAttribute('aria-controls', 'page-menu');
+  await expect(editor).toHaveAttribute('aria-haspopup', 'listbox');
   await expect(editor).toHaveAttribute('aria-activedescendant', (await chosen(page).getAttribute('id'))!);
   await page.keyboard.press('ArrowUp');
   await expect(chosen(page)).toHaveText('Assign to Codex');
@@ -28,6 +29,7 @@ test('typing / lists what can be inserted, typing filters it, and arrows and Ent
   await page.keyboard.press('Enter');
   await expect(menu(page)).toHaveCount(0);
   await expect(editor).not.toHaveAttribute('aria-activedescendant');
+  await expect(editor).not.toHaveAttribute('aria-haspopup');
   await page.keyboard.type('Tiles');
   await expectPageValue(editor, 'Kitchen\n## Tiles');
   // One undo takes the heading back and leaves the typed words.
@@ -96,6 +98,15 @@ test('Escape closes the menu and leaves the typed text, and it stays shut where 
   await expect(menu(page)).toBeVisible();
   await page.keyboard.press('ArrowLeft');
   await expect(menu(page)).toHaveCount(0);
+  // Tab picks and Shift+Tab leaves the text, which closes it, so the list is never a stop on the way.
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('/');
+  await expect(menu(page)).toBeVisible();
+  await page.keyboard.press('Shift+Tab');
+  await expect(editor).not.toBeFocused();
+  await expect(menu(page)).toHaveCount(0);
+  await placePageCursor(editor);
   // Words that match nothing leave Enter as a new line.
   await placePageCursor(editor);
   await page.keyboard.type('zzz\n');
@@ -187,6 +198,41 @@ test('the menu on a phone has 44 px rows, stays on screen and works by touch', a
   await expect(editor).toBeFocused();
   await expectPageValue(editor, /Line 11\n- \[ \] $/);
 });
+
+// expectWholeRows checks that no row is cut off at the top or bottom of the list.
+async function expectWholeRows(page: Page) {
+  await expect.poll(() => menu(page).evaluate((list) => {
+    const box = list.getBoundingClientRect();
+    return Array.from(list.children, (row) => row.getBoundingClientRect())
+      .filter((row) => row.bottom > box.top + 1 && row.top < box.bottom - 1 && (row.top < box.top - 1 || row.bottom > box.bottom + 1)).length;
+  })).toBe(0);
+}
+
+for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 390, height: 460 }]) {
+  test(`the menu shows whole rows and a sign that there are more at ${size.width} by ${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    const { editor } = await openEditor(page, 'Kitchen\n\n');
+    await placePageCursor(editor);
+    await page.keyboard.type('/');
+    const more = page.locator('.editor-menu-more');
+    await expect(more).toBeVisible();
+    await expect(more).not.toHaveAttribute('data-end');
+    await expectWholeRows(page);
+    for (let row = 1; row < 14; row++) {
+      await page.keyboard.press('ArrowDown');
+      await expect(chosen(page)).toBeInViewport({ ratio: 1 });
+      await expectWholeRows(page);
+    }
+    // At the end the sign points back up.
+    await expect(chosen(page)).toHaveText('Assign to Codex');
+    await expect(more).toHaveAttribute('data-end');
+    // A short list has no more to show.
+    await page.keyboard.type('head');
+    await expect(menu(page).getByRole('option')).toHaveCount(3);
+    await expect(more).toHaveCount(0);
+    await expectWholeRows(page);
+  });
+}
 
 test('a divider shows as a line off the cursor line and in the preview', async ({ page }) => {
   await openEditor(page, 'Kitchen\n\n---\n\nHall\n---\n');

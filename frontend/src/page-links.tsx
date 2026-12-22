@@ -10,12 +10,14 @@ import { notebookPageHref } from './notebook-links';
 export type PageTitles = { titles: Map<string, string>; complete: boolean };
 export type PageLinkFacts = { name: string; pages: PageTitles | null };
 
-// linkedPage is the file of the notebook page an address names, or null for any other address.
+// linkedPage is the file of the notebook page an address names, or null for any other address. The name is checked again
+// once it is decoded, so an encoded slash or colon cannot name anything but a page beside this one.
 export function linkedPage(address: string): string | null {
   const file = /^(?:\.\/)?([^/\\?#:]+\.md)(?:#.*)?$/i.exec(address)?.[1];
   if (!file) return null;
   try {
-    return decodeURIComponent(file);
+    const name = decodeURIComponent(file);
+    return /^[^./\\?#:\p{Cc}][^/\\?#:\p{Cc}]*$/u.test(name) ? name : null;
   } catch {
     return null;
   }

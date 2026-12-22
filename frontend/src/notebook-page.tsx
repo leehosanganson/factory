@@ -800,16 +800,16 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           {liveSession && livePeople && <SuggestionPopover session={liveSession} people={livePeople} container={editorBox} />}
           {!handing && !offer && (selection || formatting) && (
             <div className="page-format" role="group" aria-label="Formatting" aria-controls="page-text">
-              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('heading')}>Heading</button>
-              <button type="button" className="secondary page-format-button" disabled={saving} aria-keyshortcuts="Control+B Meta+B" onClick={() => applyFormat('bold')}>Bold</button>
-              <button type="button" className="secondary page-format-button" disabled={saving} aria-keyshortcuts="Control+I Meta+I" onClick={() => applyFormat('italic')}>Italic</button>
-              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('bullet')}>Bulleted list</button>
-              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('numbered')}>Numbered list</button>
-              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('checklist')}>Checklist item</button>
-              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('link')}>Link</button>
-              <button type="button" className="secondary page-format-button page-move-button" disabled={saving} aria-keyshortcuts="Alt+ArrowUp" onClick={() => moveFromToolbar('up')}>Move up</button>
-              <button type="button" className="secondary page-format-button page-move-button" disabled={saving} aria-keyshortcuts="Alt+ArrowDown" onClick={() => moveFromToolbar('down')}>Move down</button>
-              {selection && !liveSession && <button type="button" onClick={startHighlightHandOff}>Hand this to an agent</button>}
+              <IconButton icon="heading" label="Heading" disabled={saving} onClick={() => applyFormat('heading')} />
+              <IconButton icon="bold" label="Bold" disabled={saving} aria-keyshortcuts="Control+B Meta+B" onClick={() => applyFormat('bold')} />
+              <IconButton icon="italic" label="Italic" disabled={saving} aria-keyshortcuts="Control+I Meta+I" onClick={() => applyFormat('italic')} />
+              <IconButton icon="link" label="Link" disabled={saving} onClick={() => applyFormat('link')} />
+              <IconButton icon="bulletList" label="Bulleted list" disabled={saving} onClick={() => applyFormat('bullet')} />
+              <IconButton icon="numberList" label="Numbered list" disabled={saving} onClick={() => applyFormat('numbered')} />
+              <IconButton icon="checklist" label="Checklist item" disabled={saving} onClick={() => applyFormat('checklist')} />
+              <IconButton icon="moveUp" label="Move up" className="page-move-up" disabled={saving} aria-keyshortcuts="Alt+ArrowUp" onClick={() => moveFromToolbar('up')} />
+              <IconButton icon="moveDown" label="Move down" className="page-move-down" disabled={saving} aria-keyshortcuts="Alt+ArrowDown" onClick={() => moveFromToolbar('down')} />
+              {selection && !liveSession && <button type="button" className="page-format-hand" aria-label="Hand this to an agent" onClick={startHighlightHandOff}><Icon name="assign" /><span>Hand this to an agent</span></button>}
             </div>
           )}
         </div>

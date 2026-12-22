@@ -2,8 +2,8 @@ import type { Extension } from '@codemirror/state';
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
 import { groupAt, runMove, spanOf, targets, type MoveOutcome, type Span } from './blocks';
 
-// The grip beside the block under the pointer. Dragging it shows a line where the block will go, and letting go moves
-// it as one edit. Another person's typing during the drag moves the block's place along. Keys and the Formatting
+// The grip beside the block under the pointer. Dragging it fades and outlines the block, shows a line where it will go,
+// and letting go moves it as one edit. Another person's typing during the drag moves the block's place along. Keys and the Formatting
 // toolbar do the same, so the grip is left out of the tab order and hidden from screen readers.
 
 const edge = 56;
@@ -11,6 +11,7 @@ const edge = 56;
 class BlockDrag {
   private readonly grip = document.createElement('div');
   private readonly line = document.createElement('div');
+  private readonly veil = document.createElement('div');
   // block is the block the grip is for, and drag the pointer's height while it is dragged.
   private block: Span | null = null;
   private drag: { id: number; y: number; index: number | null } | null = null;
@@ -24,7 +25,10 @@ class BlockDrag {
     this.line.className = 'block-drop';
     this.line.setAttribute('aria-hidden', 'true');
     this.line.hidden = true;
-    view.dom.append(this.grip, this.line);
+    this.veil.className = 'block-veil';
+    this.veil.setAttribute('aria-hidden', 'true');
+    this.veil.hidden = true;
+    view.dom.append(this.veil, this.grip, this.line);
     view.dom.addEventListener('pointermove', this.hover);
     view.dom.addEventListener('pointerleave', this.leave);
     this.grip.addEventListener('pointerdown', this.start);
@@ -53,6 +57,7 @@ class BlockDrag {
     this.view.dom.removeEventListener('pointerleave', this.leave);
     this.grip.remove();
     this.line.remove();
+    this.veil.remove();
   }
 
   private readonly hover = (event: PointerEvent) => {
@@ -77,7 +82,12 @@ class BlockDrag {
   private show(block: Span | null) {
     this.block = block;
     this.grip.hidden = !block;
-    if (block) this.grip.style.top = `${this.view.lineBlockAt(block.from).top + this.view.documentTop - this.view.dom.getBoundingClientRect().top}px`;
+    if (block) this.grip.style.top = `${this.view.lineBlockAt(block.from).top + this.offset()}px`;
+  }
+
+  // offset is from the height of a line in the text to its place in the editor's box.
+  private offset() {
+    return this.view.documentTop - this.view.dom.getBoundingClientRect().top;
   }
 
   private readonly start = (event: PointerEvent) => {
@@ -87,6 +97,7 @@ class BlockDrag {
     this.grip.setPointerCapture(event.pointerId);
     this.drag = { id: event.pointerId, y: event.clientY, index: null };
     this.view.dom.classList.add('is-moving-block');
+    this.aim();
     this.frame = requestAnimationFrame(this.scroll);
   };
 
@@ -116,11 +127,15 @@ class BlockDrag {
     return groupAt(state, { from: at, to: at });
   }
 
-  // aim draws the line at the nearest place the block can go.
+  // aim marks the dragged block and draws the line at the nearest place it can go.
   private aim() {
     const group = this.group();
-    if (!this.drag || !group) return;
+    if (!this.drag || !this.block || !group) return;
     const { view } = this;
+    const top = view.lineBlockAt(this.block.from).top;
+    this.veil.hidden = false;
+    this.veil.style.top = `${top + this.offset()}px`;
+    this.veil.style.height = `${view.lineBlockAt(this.block.to).bottom - top}px`;
     const { siblings } = group;
     const height = (index: number) => {
       const above = siblings[index - 1] && view.lineBlockAt(siblings[index - 1].to).bottom;
@@ -136,7 +151,7 @@ class BlockDrag {
     const still = !best || (best.index >= group.first && best.index <= group.last + 1);
     this.drag.index = still ? null : best!.index;
     this.line.hidden = still;
-    if (!still) this.line.style.top = `${best!.at + view.documentTop - view.dom.getBoundingClientRect().top}px`;
+    if (!still) this.line.style.top = `${best!.at + this.offset()}px`;
   }
 
   private readonly drop = (event: PointerEvent) => {
@@ -155,6 +170,7 @@ class BlockDrag {
     if (this.grip.hasPointerCapture(this.drag.id)) this.grip.releasePointerCapture(this.drag.id);
     this.drag = null;
     this.line.hidden = true;
+    this.veil.hidden = true;
     this.view.dom.classList.remove('is-moving-block');
     this.show(null);
   };
