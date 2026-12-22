@@ -905,20 +905,19 @@ function App() {
   async function approveThread(): Promise<ApproveOutcome> {
     if (!thread || requestStatus(thread).key === 'done') return { ok: false, code: 'thread_closed', message: 'This request is already completed.' };
     const id = thread.id; setThreadPending(true);
+    const job = threadJobs.at(-1);
     try {
       const outcome = await runAction({
         inlineFailure: true,
-        label: (result) => result.applying ? 'Approval sent' : `Approved. Pull request #${result.number} merged.`,
+        label: (result) => result.applying ? 'Approval sent' : result.merged ? `Approved. Pull request #${job?.pull_request?.number} merged.` : 'Approved. Request marked as done.',
         run: async () => {
-          const job = threadJobs.at(-1);
-          const headers = job?.folder_result ? { 'If-Match': '"' + job.id + '"' } : undefined;
-          const result = await api<{ applying?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);
-          return { applying: result.applying, number: job?.pull_request?.number ?? 0 };
+          const headers = job ? { 'If-Match': '"' + job.id + '"' } : undefined;
+          return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);
         },
       });
       if (!outcome.ok) {
         const error = outcome.error as ApiError;
-        return { ok: false, code: error.code ?? '', message: error.code ? error.message : threadJobs.at(-1)?.folder_result ? 'Check the project before retrying. Factory did not respond.' : 'Factory could not reach GitHub. Try again in a minute.' };
+        return { ok: false, code: error.code ?? '', message: error.code ? error.message : job?.folder_result ? 'Check the project before retrying. Factory did not respond.' : job?.can_accept ? 'Factory did not respond. Refresh the request before trying again.' : 'Factory could not reach GitHub. Try again in a minute.' };
       }
       if (activeThreadID.current === id && mounted.current) {
         threadMutationGeneration.current++;

@@ -92,7 +92,10 @@ func TestApproveFolder(t *testing.T) {
 				h.folders.queue("new", "other", "")
 				approve("bob", 409)
 				return
-			case "notebook", "empty":
+			case "empty":
+				approve("bob", 200)
+				return
+			case "notebook":
 				approve("bob", 422)
 				return
 			case "conflict":
