@@ -28,7 +28,7 @@ func announceLiveTx(ctx context.Context, tx *sql.Tx, ownership string, attempt A
 	return nil
 }
 
-func takeLiveNotesTx(ctx context.Context, tx *sql.Tx, attempt AttemptHandle) (LiveNoteBatch, error) {
+func takeLiveNotesTx(ctx context.Context, tx *sql.Tx, attempt AttemptHandle, final bool) (LiveNoteBatch, error) {
 	jobID := attempt.JobID
 	var cancelRequested bool
 	if err := tx.QueryRowContext(ctx, `SELECT cancellation_requested FROM factory_jobs WHERE id=$1`, jobID).Scan(&cancelRequested); err != nil {
@@ -65,6 +65,9 @@ func takeLiveNotesTx(ctx context.Context, tx *sql.Tx, attempt AttemptHandle) (Li
 	if len(waiting.Notes) == 0 {
 		return LiveNoteBatch{}, nil
 	}
+	if !final && !liveSettled(noteTimes(waiting.Notes), liveNow()) {
+		return LiveNoteBatch{}, nil
+	}
 	batch := LiveNoteBatch{Batch: highest + 1}
 	var bytes int
 	for _, note := range waiting.Notes {
@@ -83,15 +86,25 @@ func takeLiveNotesTx(ctx context.Context, tx *sql.Tx, attempt AttemptHandle) (Li
 	return batch, nil
 }
 
+func noteTimes(notes []PromptComment) []time.Time {
+	times := make([]time.Time, len(notes))
+	for i, note := range notes {
+		times[i] = note.At
+	}
+	return times
+}
+
 func ackLiveNotesTx(ctx context.Context, tx *sql.Tx, attempt AttemptHandle, batch int64, delivered bool) error {
 	if batch < 1 {
 		return ErrInvalidInput
 	}
-	var matched int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM factory_thread_entries WHERE steer_job_id=$1 AND live_batch=$2 AND live_generation=$3`, attempt.JobID, batch, attempt.Generation).Scan(&matched); err != nil {
+	// A batch that is neither sending nor live is refused: it was settled uncertain, or fell back.
+	// A repeated acknowledgement of a live batch is a harmless no-op.
+	var held int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM factory_thread_entries WHERE steer_job_id=$1 AND live_batch=$2 AND live_generation=$3 AND live_state IN ('sending','live')`, attempt.JobID, batch, attempt.Generation).Scan(&held); err != nil {
 		return errors.New("read live note batch")
 	}
-	if matched == 0 {
+	if held == 0 {
 		return ErrStaleAttempt
 	}
 	if !delivered {
@@ -106,30 +119,6 @@ func ackLiveNotesTx(ctx context.Context, tx *sql.Tx, attempt AttemptHandle, batc
 		return errors.New("record live note delivery")
 	}
 	return nil
-}
-
-// Settlement SQL marks a sending batch uncertain once its attempt can no longer
-// acknowledge it: its Job stopped running, its generation changed, or its lease expired.
-const settleLiveSQLite = `UPDATE factory_thread_entries SET live_state='uncertain' WHERE live_state='sending' AND NOT EXISTS (SELECT 1 FROM factory_worker_ownership o JOIN factory_jobs j ON j.id=o.job_id WHERE o.job_id=factory_thread_entries.steer_job_id AND j.status='running' AND o.generation=factory_thread_entries.live_generation AND julianday(o.lease_until)>julianday('now'))`
-
-const settleLivePostgres = `UPDATE factory_thread_entries SET live_state='uncertain' WHERE live_state='sending' AND NOT EXISTS (SELECT 1 FROM factory_rest_worker_ownership o JOIN factory_jobs j ON j.id=o.job_id WHERE o.job_id=factory_thread_entries.steer_job_id AND j.status='running' AND o.generation=factory_thread_entries.live_generation AND o.lease_until>clock_timestamp())`
-
-// readCommentsSettled settles dead batches and reads the thread in one transaction,
-// so a timeline never shows a note as with the agent after its attempt is gone.
-func readCommentsSettled(ctx context.Context, db *sql.DB, id, settle string) ([]ThreadEntry, error) {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, settle); err != nil {
-		return nil, errors.New("settle live steer notes")
-	}
-	entries, err := readComments(ctx, tx, id)
-	if err != nil {
-		return nil, err
-	}
-	return entries, tx.Commit()
 }
 
 // closeLiveNotesTx ends live waiting and withdraws the announcement, so a note
@@ -200,6 +189,29 @@ func liveNotesWhereTx(ctx context.Context, tx *sql.Tx, role liveNoteRoleReaderFu
 	return set, nil
 }
 
+// liveReadStateSQL derives a steer note's stored live state at read time, so reading the timeline
+// writes nothing. A sending batch whose attempt is gone (its generation changed, its lease expired,
+// or its Job is not running) reads as uncertain. A waiting note whose Job has no live lease reads as an
+// ordinary note. Writes that already run a transaction store the same change: take, claim and finish.
+func liveReadStateSQL(postgres bool) string {
+	ownership, leaseLive := "factory_worker_ownership", "julianday(o.lease_until)>julianday('now')"
+	if postgres {
+		ownership, leaseLive = "factory_rest_worker_ownership", "o.lease_until>clock_timestamp()"
+	}
+	sending := fmt.Sprintf(`EXISTS (SELECT 1 FROM %s o JOIN factory_jobs j ON j.id=o.job_id WHERE o.job_id=factory_thread_entries.steer_job_id AND j.status='running' AND o.generation=factory_thread_entries.live_generation AND %s)`, ownership, leaseLive)
+	waiting := fmt.Sprintf(`EXISTS (SELECT 1 FROM %s o JOIN factory_jobs j ON j.id=o.job_id WHERE o.job_id=factory_thread_entries.steer_job_id AND j.status='running' AND %s)`, ownership, leaseLive)
+	return fmt.Sprintf(`COALESCE(CASE WHEN live_state='sending' AND NOT %s THEN 'uncertain' WHEN live_state='waiting' AND NOT %s THEN NULL ELSE live_state END,'')`, sending, waiting)
+}
+
+// settleSendingTx stores uncertain for a Job's sending batches. It runs in a transaction that is
+// already writing, such as a finish, so reads never need it.
+func settleSendingTx(ctx context.Context, tx *sql.Tx, jobID string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_entries SET live_state='uncertain' WHERE steer_job_id=$1 AND live_state='sending'`, jobID); err != nil {
+		return errors.New("settle live note batches")
+	}
+	return nil
+}
+
 func (s *SQLiteStore) AnnounceLiveNotes(attempt AttemptHandle) error {
 	tx, ctx, cancel, err := s.beginAttemptTx(attempt)
 	if err != nil {
@@ -213,14 +225,14 @@ func (s *SQLiteStore) AnnounceLiveNotes(attempt AttemptHandle) error {
 	return tx.Commit()
 }
 
-func (s *SQLiteStore) TakeLiveNotes(attempt AttemptHandle) (LiveNoteBatch, error) {
+func (s *SQLiteStore) TakeLiveNotes(attempt AttemptHandle, final bool) (LiveNoteBatch, error) {
 	tx, ctx, cancel, err := s.beginAttemptTx(attempt)
 	if err != nil {
 		return LiveNoteBatch{}, err
 	}
 	defer cancel()
 	defer tx.Rollback()
-	batch, err := takeLiveNotesTx(ctx, tx, attempt)
+	batch, err := takeLiveNotesTx(ctx, tx, attempt, final)
 	if err != nil {
 		return LiveNoteBatch{}, err
 	}
@@ -280,7 +292,7 @@ func (s *PostgresStore) AnnounceLiveNotes(attempt AttemptHandle) error {
 	return tx.Commit()
 }
 
-func (s *PostgresStore) TakeLiveNotes(attempt AttemptHandle) (LiveNoteBatch, error) {
+func (s *PostgresStore) TakeLiveNotes(attempt AttemptHandle, final bool) (LiveNoteBatch, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	tx, err := s.beginLiveAttempt(ctx, attempt)
@@ -288,7 +300,7 @@ func (s *PostgresStore) TakeLiveNotes(attempt AttemptHandle) (LiveNoteBatch, err
 		return LiveNoteBatch{}, err
 	}
 	defer tx.Rollback()
-	batch, err := takeLiveNotesTx(ctx, tx, attempt)
+	batch, err := takeLiveNotesTx(ctx, tx, attempt, final)
 	if err != nil {
 		return LiveNoteBatch{}, err
 	}

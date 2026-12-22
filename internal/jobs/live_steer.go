@@ -14,6 +14,33 @@ const (
 // MaxLiveSteerBatches bounds the interruptions one Job may take. Later notes wait for a claim.
 const MaxLiveSteerBatches = 3
 
+// Waiting notes settle before they interrupt the agent: a batch is taken once the newest
+// waiting note is this old, so notes sent close together share one interruption...
+const liveSettleQuiet = 5 * time.Second
+
+// ...and never later than this after the oldest waiting note, so a steady stream still gets through.
+const liveSettleCap = 15 * time.Second
+
+// liveNow is the store's clock for settling. Tests replace it.
+var liveNow = func() time.Time { return time.Now().UTC() }
+
+// liveSettled reports whether waiting notes written at times may interrupt the agent at now.
+func liveSettled(times []time.Time, now time.Time) bool {
+	if len(times) == 0 {
+		return false
+	}
+	oldest, newest := times[0], times[0]
+	for _, at := range times[1:] {
+		if at.Before(oldest) {
+			oldest = at
+		}
+		if at.After(newest) {
+			newest = at
+		}
+	}
+	return now.Sub(newest) >= liveSettleQuiet || now.Sub(oldest) >= liveSettleCap
+}
+
 // LiveNoteBatch is one interruption: the waiting notes a Worker sends to the running agent together.
 type LiveNoteBatch struct {
 	Batch int64           `json:"batch"`
@@ -59,8 +86,10 @@ func (m *LocalManager) liveAnnouncedLocked(jobID string) bool {
 // TakeLiveNotes moves the Job's waiting notes to sending under this attempt's
 // generation and returns them as one batch. Repeating the take before an
 // acknowledgement returns the same batch. It returns nothing while cancellation
-// is requested and once the interruption limit is reached.
-func (m *LocalManager) TakeLiveNotes(attempt AttemptHandle) (LiveNoteBatch, error) {
+// is requested, once the interruption limit is reached, and while the waiting
+// notes have not settled. final marks a take at the end of an agent turn, which
+// takes them without the settle time.
+func (m *LocalManager) TakeLiveNotes(attempt AttemptHandle, final bool) (LiveNoteBatch, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	entry, err := m.ownsAttemptLocked(attempt)
@@ -92,22 +121,28 @@ func (m *LocalManager) TakeLiveNotes(attempt AttemptHandle) (LiveNoteBatch, erro
 		m.endWaitingLocked(attempt.JobID)
 		return LiveNoteBatch{}, nil
 	}
+	var waiting []*ThreadEntry
+	for i := range m.comments {
+		e := &m.comments[i].entry
+		if e.SteerJobID == attempt.JobID && e.liveState == liveWaiting && e.Delivery == "next_run" {
+			waiting = append(waiting, e)
+		}
+	}
+	if len(waiting) == 0 {
+		return LiveNoteBatch{}, nil
+	}
+	if !final && !liveSettled(entryTimes(waiting), liveNow()) {
+		return LiveNoteBatch{}, nil
+	}
 	batch := LiveNoteBatch{Batch: highest + 1}
 	var bytes int
 	var taken []*ThreadEntry
-	for i := range m.comments {
-		e := &m.comments[i].entry
-		if e.SteerJobID != attempt.JobID || e.liveState != liveWaiting || e.Delivery != "next_run" {
-			continue
-		}
+	for _, e := range waiting {
 		if len(taken) == maxPromptComments || bytes+len(e.Body) > maxPromptCommentBytes {
 			break
 		}
 		bytes += len(e.Body)
 		taken = append(taken, e)
-	}
-	if len(taken) == 0 {
-		return LiveNoteBatch{}, nil
 	}
 	for _, e := range taken {
 		e.liveState, e.liveGeneration, e.liveBatch = liveSending, attempt.Generation, batch.Batch
@@ -127,23 +162,27 @@ func (m *LocalManager) AckLiveNotes(attempt AttemptHandle, batch int64, delivere
 	if batch < 1 {
 		return ErrInvalidInput
 	}
-	matched := false
+	// A batch that is neither sending nor live is refused: it was settled uncertain, or fell back.
+	// A repeated acknowledgement of a live batch is a harmless no-op.
+	held := false
 	for i := range m.comments {
 		e := &m.comments[i].entry
 		if e.SteerJobID != attempt.JobID || e.liveBatch != batch || e.liveGeneration != attempt.Generation {
 			continue
 		}
-		matched = true
-		if e.liveState != liveSending {
+		if e.liveState != liveSending && e.liveState != liveDelivered {
 			continue
 		}
-		if delivered {
-			e.liveState, e.Delivery, e.DeliveredJobID = liveDelivered, "delivered", attempt.JobID
-		} else {
-			e.liveState = ""
+		held = true
+		if e.liveState == liveSending {
+			if delivered {
+				e.liveState, e.Delivery, e.DeliveredJobID = liveDelivered, "delivered", attempt.JobID
+			} else {
+				e.liveState = ""
+			}
 		}
 	}
-	if !matched {
+	if !held {
 		return ErrStaleAttempt
 	}
 	return nil
@@ -160,6 +199,14 @@ func (m *LocalManager) CloseLiveNotes(attempt AttemptHandle) error {
 	entry.liveNotesGeneration = 0
 	m.endWaitingLocked(attempt.JobID)
 	return nil
+}
+
+func entryTimes(entries []*ThreadEntry) []time.Time {
+	times := make([]time.Time, len(entries))
+	for i, e := range entries {
+		times[i] = e.CreatedAt
+	}
+	return times
 }
 
 func (m *LocalManager) endWaitingLocked(jobID string) {
@@ -188,25 +235,30 @@ func (m *LocalManager) promptCommentLocked(threadID string, e ThreadEntry) Promp
 	return PromptComment{Author: e.Author, Role: m.memoryRole(threadID, e), At: e.CreatedAt, Body: e.Body}
 }
 
-// memoryPublic fills the public live state of a stored entry.
+// memoryPublic fills the public live state of a stored entry. It derives the state as liveReadStateSQL
+// does, so a read writes nothing: a sending batch whose attempt is gone reads as uncertain, and a
+// waiting note without a live lease reads as an ordinary note.
 func (m *LocalManager) memoryPublic(e ThreadEntry) ThreadEntry {
 	if e.SteerJobID != "" {
 		job := m.jobs[e.SteerJobID]
 		running := job != nil && job.snapshot.Status == StatusRunning
-		e.LiveState = publicLiveState(e.liveState, running)
+		leased := running && time.Now().UTC().Before(job.leaseUntil)
+		state := e.liveState
+		switch {
+		case state == liveSending && !(leased && job.generation == e.liveGeneration):
+			state = liveUncertain
+		case state == liveWaiting && !leased:
+			state = ""
+		}
+		e.LiveState = publicLiveState(state, running)
 	}
 	return e
 }
 
-// settleMemoryLive marks a sending batch uncertain once its attempt is gone.
-func (m *LocalManager) settleMemoryLive() {
+// settleSendingLocked stores uncertain for a Job's sending batches when its attempt finishes.
+func (m *LocalManager) settleSendingLocked(jobID string) {
 	for i := range m.comments {
-		e := &m.comments[i].entry
-		if e.liveState != liveSending {
-			continue
-		}
-		job := m.jobs[e.SteerJobID]
-		if job == nil || job.snapshot.Status != StatusRunning || job.generation != e.liveGeneration || !time.Now().UTC().Before(job.leaseUntil) {
+		if e := &m.comments[i].entry; e.SteerJobID == jobID && e.liveState == liveSending {
 			e.liveState = liveUncertain
 		}
 	}

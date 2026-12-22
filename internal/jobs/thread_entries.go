@@ -174,7 +174,6 @@ type memoryComment struct {
 func (m *LocalManager) ThreadComments(ctx context.Context, id string) ([]ThreadEntry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.settleMemoryLive()
 	var out []ThreadEntry
 	for _, record := range m.comments {
 		if record.threadID == id {
@@ -250,7 +249,11 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 	return m.memoryPublic(entry), nil
 }
 
-const commentSelect = `SELECT id,author,body,COALESCE(job_id,''),COALESCE(delivered_job_id,''),CASE WHEN omitted_job_id IS NULL THEN delivery ELSE 'omitted' END,created_at,mentions,skipped_replies,COALESCE(steer_job_id,''),idempotency_key,stop_agent,COALESCE(live_state,''),COALESCE((SELECT j.status FROM factory_jobs j WHERE j.id=factory_thread_entries.steer_job_id),'') FROM factory_thread_entries WHERE thread_id=$1`
+// commentSelectSQL reads a thread's entries. The live state is derived in the query, so a read
+// writes nothing: see liveReadStateSQL.
+func commentSelectSQL(postgres bool) string {
+	return `SELECT id,author,body,COALESCE(job_id,''),COALESCE(delivered_job_id,''),CASE WHEN omitted_job_id IS NULL THEN delivery ELSE 'omitted' END,created_at,mentions,skipped_replies,COALESCE(steer_job_id,''),idempotency_key,stop_agent,` + liveReadStateSQL(postgres) + `,COALESCE((SELECT j.status FROM factory_jobs j WHERE j.id=factory_thread_entries.steer_job_id),'') FROM factory_thread_entries WHERE thread_id=$1`
+}
 
 func scanComment(row interface{ Scan(...any) error }) (ThreadEntry, error) {
 	entry := ThreadEntry{Kind: "comment", AuthorKind: "person", Mentions: []Mention{}}
@@ -276,8 +279,8 @@ func scanComment(row interface{ Scan(...any) error }) (ThreadEntry, error) {
 	entry.CreatedAt, err = time.Parse(time.RFC3339Nano, stamp)
 	return entry, err
 }
-func readComments(ctx context.Context, db replyReader, id string) ([]ThreadEntry, error) {
-	return queryComments(ctx, db, commentSelect+` ORDER BY seq`, id)
+func readComments(ctx context.Context, db replyReader, id string, postgres bool) ([]ThreadEntry, error) {
+	return queryComments(ctx, db, commentSelectSQL(postgres)+` ORDER BY seq`, id)
 }
 func queryComments(ctx context.Context, db replyReader, query string, args ...any) ([]ThreadEntry, error) {
 	rows, err := db.QueryContext(ctx, query, args...)
@@ -296,10 +299,10 @@ func queryComments(ctx context.Context, db replyReader, query string, args ...an
 	return entries, rows.Err()
 }
 func (s *SQLiteStore) ThreadComments(ctx context.Context, id string) ([]ThreadEntry, error) {
-	return readCommentsSettled(ctx, s.db, id, settleLiveSQLite)
+	return readComments(ctx, s.db, id, false)
 }
 func (s *PostgresStore) ThreadComments(ctx context.Context, id string) ([]ThreadEntry, error) {
-	return readCommentsSettled(ctx, s.db, id, settleLivePostgres)
+	return readComments(ctx, s.db, id, true)
 }
 
 func (entry ThreadEntry) mentionsAgent() bool {
@@ -337,7 +340,9 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	defer tx.Rollback()
 	if postgres {
 		// Finish locks the Job before its Thread. Take locks in the same order.
-		if c.Stop {
+		// A steer note reads the announcement under the Job lock, which close and take also hold, so a
+		// note cannot become waiting just after its attempt closed.
+		if c.Stop || c.SteerJobID != "" {
 			if _, err = tx.ExecContext(ctx, `SELECT id FROM factory_jobs WHERE id=$1 FOR UPDATE`, c.SteerJobID); err != nil {
 				return ThreadEntry{}, err
 			}
@@ -356,7 +361,7 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if c.RequireHolder && !HoldsThread(c.Author, snapshot.Thread.Submitter, snapshot.Thread.Owner) {
 		return ThreadEntry{}, ErrNotFound
 	}
-	prior, err := scanComment(tx.QueryRowContext(ctx, commentSelect+` AND author=$2 AND idempotency_key=$3`, c.ThreadID, c.Author, c.Key))
+	prior, err := scanComment(tx.QueryRowContext(ctx, commentSelectSQL(postgres)+` AND author=$2 AND idempotency_key=$3`, c.ThreadID, c.Author, c.Key))
 	if err == nil {
 		return c.replay(prior)
 	}
@@ -412,7 +417,7 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 		if err := store.cancelTx(ctx, tx, c.SteerJobID); err != nil {
 			return ThreadEntry{}, err
 		}
-		entry, err = scanComment(tx.QueryRowContext(ctx, commentSelect+` AND id=$2`, c.ThreadID, entry.ID))
+		entry, err = scanComment(tx.QueryRowContext(ctx, commentSelectSQL(postgres)+` AND id=$2`, c.ThreadID, entry.ID))
 		if err != nil {
 			return ThreadEntry{}, err
 		}
