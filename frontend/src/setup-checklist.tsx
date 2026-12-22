@@ -96,13 +96,12 @@ function teamStep(team: Team): Pick<Step, 'state' | 'detail'> {
   return { state: 'todo', detail: `No teammates yet.${waiting} Invite people so they can send requests too.` };
 }
 
-// SetupChecklist shows the operator, at the top of Settings, each setup step with a plain done or not done state and a
-// link to its control. While a required step is not done, the list is open. When every required step is done, it folds to
-// one line that opens it again. github is the operator's GitHub state, and alertsOn is true when this browser shows Factory's notifications.
-export function SetupChecklist({ csrf, team, executionReady, repositories, folders, github, alertsOn }: { csrf: string; team: Team; executionReady?: boolean; repositories: string[]; folders: string[]; github?: GitHubReady; alertsOn: boolean }) {
+// Open unfinished steps for #setup, but keep the Settings directory compact.
+export function SetupChecklist({ csrf, team, executionReady, repositories, folders, github, alertsOn, expanded, notebooks }: { expanded: boolean; notebooks?: string[]; csrf: string; team: Team; executionReady?: boolean; repositories: string[]; folders: string[]; github?: GitHubReady; alertsOn: boolean }) {
   const cr = useChangeRequest();
   const phone = usePhoneAlerts(csrf, true);
   const projects = ownProjects(repositories);
+  const notebookOnly = projects.length > 0 && projects.every(name => notebooks?.includes(name));
   const steps: Step[] = [
     {
       key: 'ai-model', name: 'AI model', required: true, href: '#ai-model', link: 'Go to AI model settings',
@@ -111,8 +110,8 @@ export function SetupChecklist({ csrf, team, executionReady, repositories, folde
           : { state: 'todo', detail: 'Requests cannot start until you choose and test an AI model.' }),
     },
     {
-      key: 'projects', name: 'Your projects', required: true, href: '#add-project', link: 'Go to project settings',
-      ...(projects.length ? { state: 'done', detail: projectsLine(projects, folders) }
+      key: 'projects', name: notebookOnly ? 'Notebooks' : 'Your projects', required: true, href: notebookOnly ? '#notebooks' : '#add-project', link: notebookOnly ? 'Open notebooks' : 'Go to project settings',
+      ...(projects.length ? { state: 'done', detail: projectsLine(notebookOnly ? projects : projects.filter(name => !notebooks?.includes(name)), folders) }
         : { state: 'todo', detail: 'Only the empty practice project is set up. Add a project to work on your own code.' }),
     },
     cr.gitlab ? { key: 'gitlab', name: 'GitLab', required: false, state: 'done', detail: gitLabSetup }
@@ -128,8 +127,8 @@ export function SetupChecklist({ csrf, team, executionReady, repositories, folde
   ];
   const requiredDone = steps.every((step) => !step.required || step.state === 'done');
   const done = steps.filter((step) => step.state === 'done').length;
-  const [open, setOpen] = useState(!requiredDone);
-  useEffect(() => { setOpen(!requiredDone); }, [requiredDone]);
+  const [open, setOpen] = useState(expanded && !requiredDone);
+  useEffect(() => { setOpen(expanded && !requiredDone); }, [expanded, requiredDone]);
   return <section id="setup-checklist" className="panel narrow setup-checklist" aria-labelledby="setup-checklist-title">
     <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>

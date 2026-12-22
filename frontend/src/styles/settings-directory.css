@@ -1,0 +1,32 @@
+.settings-page .harness-form .label-hint { min-width: 0; }
+.settings-page .harness-form .label-hint label { margin: 0; }
+.settings-group { min-width: 0; }
+.settings-group h2 { margin: 0 0 var(--space-2); color: var(--muted); font-size: .875rem; font-weight: 500; }
+.settings-group .settings-list a { padding: var(--space-2) var(--space-1); }
+.settings-group strong { font-weight: 500; }
+.setting-state[data-tone=action] { color: var(--accent); font-weight: 500; }
+.settings-page .setting-state { font-variant-numeric: tabular-nums; }
+.workbench .settings-page .panel.narrow { padding: var(--space-4) 0; border: none; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; background: transparent; overflow-wrap: anywhere; }
+.workbench .settings-page .panel.setup-checklist { padding: 0; border: none; }
+.settings-page .harness-form { max-width: 34rem; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.settings-page .harness-form p { margin: 0; }
+.settings-page .harness-form button { white-space: normal; overflow-wrap: anywhere; }
+.settings-page .model-state { margin: var(--space-1) 0; font-weight: 500; }
+.code-jumps { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+#add-project:not(:has(#folder-title)) .code-jumps button:nth-child(2),
+#add-project:not(:has(#git-link-title)) .code-jumps button:first-child,
+#add-project:not(:has(#folder-title, #git-link-title)) .code-jumps { display: none; }
+.settings-page .project-checks-list { gap: 0; }
+.settings-page .project-checks-list li { padding: var(--space-2) 0; border-top: 1px solid var(--line); }
+.settings-page .project-checks-choice-wrap { flex-basis: auto; margin: 0 0 0 auto; }
+.settings-page .project-checks-choice-wrap:has(.project-checks-panel) { flex-basis: 100%; }
+.settings-page .project-checks-open { min-height: var(--button-height); }
+.settings-page .intake-next, .settings-page .project-checks-settings > p a { display: inline-flex; align-items: center; min-height: var(--button-height); }
+@media (max-width: 640px) {
+  .settings-group .settings-list a { gap: 2px var(--space-2); min-height: 44px; }
+  .settings-page .harness-form button, .code-jumps button { min-height: 44px; }
+  .settings-page .project-checks-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-2); }
+  .settings-page .project-checks-current { grid-column: 1; }
+  .settings-page .project-checks-choice-wrap { grid-area: 1 / 2 / 3; }
+  .settings-page .project-checks-choice-wrap:has(.project-checks-panel) { grid-area: auto / 1 / auto / -1; margin: 0; }
+}

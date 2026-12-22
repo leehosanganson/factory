@@ -79,7 +79,7 @@ test('the operator sees the link card and can add a public link', { tag: '@core'
   await openSettings(page);
   const region = linkRegion(page);
   await expect(region.getByRole('heading', { name: 'Add a project from a link', exact: true })).toBeVisible();
-  await expect(region.getByText('Finished work comes back as a download', { exact: false })).toBeVisible();
+  await expect(region.getByText('You get a zip file', { exact: false })).toBeVisible();
   await region.getByLabel('Public link').fill('https://gitlab.com/group/website.git');
   await region.getByRole('button', { name: 'Add link' }).click();
   await expect(region.locator('[data-message="note"]').filter({ hasText: 'website was added' })).toContainText('website was added');

@@ -1,5 +1,6 @@
 import { Select } from './select';
 import { Hint } from './hint';
+import { LoadingRows } from './page';
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { announce, useAnnounce } from './announcer';
 
@@ -85,7 +86,7 @@ export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: str
   useAnnounce(pollError && !snapshot && pollError, 'assertive');
   return <section className={embedded ? 'harness-embedded' : 'panel narrow'} aria-labelledby="harness-title">
     {embedded ? <h3 id="harness-title">AI model settings</h3> : <h2 id="harness-title">AI model settings</h2>}
-    {!snapshot && !pollError && <p data-message="note">Loading settings...</p>}
+    {!snapshot && !pollError && <LoadingRows />}
     {agents.length > 1 && <div className="harness-form">
       <div className="label-hint"><label htmlFor="harness-agent">Agent</label><Hint id="agent-hint" label="About agents">Each agent has its own settings.</Hint></div>
       <Select listboxLabel="Agent" id="harness-agent" aria-describedby="agent-hint" value={agentName} onChange={(event) => setChosen(event.target.value)}>
@@ -289,9 +290,10 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   }, [status, failure, agentLabel]);
   useAnnounce(error, 'assertive');
   return <>
+    <p data-message="note" className="model-state" data-state={status}>{agentLabel && agentLabel + ': '}{status}</p>
     <form className="harness-form" onSubmit={(event) => { event.preventDefault(); saveAndCheck(); }}>
-      <label htmlFor="harness-provider-choice">AI service name</label>
-      <Select listboxLabel="AI service name" id="harness-provider-choice" value={typedProvider ? 'other' : provider} onChange={(event) => chooseService(event.target.value)}>
+      <div className="label-hint"><label htmlFor="harness-provider-choice">AI service name</label><Hint id="service-info" label="About AI services">Choose who supplies your agent’s AI. The model is the version your agent will use.</Hint></div>
+      <Select listboxLabel="AI service name" id="harness-provider-choice" aria-describedby="service-info" value={typedProvider ? 'other' : provider} onChange={(event) => chooseService(event.target.value)}>
         {!provider && <option value="" disabled>Choose a service</option>}
         {services.map((name) => <option key={name} value={name}>{serviceLabel(name)}</option>)}
         <option value="other">Other (type a name)</option>
@@ -315,25 +317,23 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
         <input id="harness-model" value={model} onChange={(event) => setModel(event.target.value)} required maxLength={128} placeholder="Paste the model's name" aria-describedby="harness-model-help" />
       </>}
       {keyOffered && <>
-        <label htmlFor="harness-api-key">API key for {provider}</label>
-        <input id="harness-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value.trim())} maxLength={512} placeholder={savedKey ? 'Paste a new key to replace the saved one' : 'Paste your API key'} aria-describedby="harness-api-key-help" />
-        <p className="muted">Factory encrypts the key and shares it only with its helper.</p>
+        <div className="label-hint"><label htmlFor="harness-api-key">API key for {serviceLabel(provider)}</label><Hint id="key-info" label="About API keys">An API key is a private code that lets your agent use your AI account. Factory encrypts it and shares it only with its helper.</Hint></div>
+        <input id="harness-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value.trim())} maxLength={512} placeholder={savedKey ? 'Paste a new key to replace the saved one' : 'Paste your API key'} aria-describedby="key-info harness-api-key-help" />
         <p id="harness-api-key-help" className="muted">{withLinks(savedKey
           ? `A key is saved (since ${new Date(savedKey.saved_at).toLocaleDateString()}). It is never shown again. Leave this box empty to keep it.`
-          : provider === 'openai' ? "No key saved. Factory's helper needs one: create a key at platform.openai.com." : "No key saved. Without one, Factory's helper uses its own sign-in, if it has one.")}</p>
-        {sharedWith.length > 0 && <p className="muted">This key is also used by {sharedWith.join(', ')}. Removing or replacing this key also affects {sharedWith.join(', ')}.</p>}
+          : provider === 'openai' ? "Create a key at platform.openai.com to use OpenAI." : "No key saved. Factory will try the server’s own sign-in.")}</p>
+        {sharedWith.length > 0 && <p className="muted">Removing or replacing this key also affects {sharedWith.join(', ')}.</p>}
         {savedKey && provider === settings?.provider && <div className="actions"><button type="button" className="secondary" disabled={Boolean(pending)} onClick={removeKey}>Remove saved key</button></div>}
       </>}
-      <div className="label-hint"><small>Sends one test message; may use credit.</small><Hint id="model-test" label="About model tests">New tasks wait until the test passes. Tests use no tools and change no files. A passing test does not guarantee that later tasks will succeed. Running tasks keep their original model.</Hint></div>
+      <div className="label-hint"><small>Your AI service may charge for one test message.</small><Hint id="model-test" label="About model tests">New tasks wait until the test passes. Tests use no tools and change no files. A passing test does not guarantee that later tasks will succeed. Running tasks keep their original model.</Hint></div>
       {!canCheck && !pending && <p className="muted">{checkReason}</p>}
-      <div className="actions"><button type="submit" disabled={!canCheck} aria-describedby="model-test">Use this model{agentLabel ? ` for ${agentLabel}` : ''}</button></div>
+      <div className="actions"><button type="submit" className={status === 'In use' || status === 'Passed' ? 'secondary' : undefined} disabled={!canCheck} aria-describedby="model-test">{status === 'In use' || status === 'Passed' ? 'Test again' : 'Use this model'}{agentLabel ? ` for ${agentLabel}` : ''}</button></div>
     </form>
-    <p data-message="note" className="model-state" data-state={status}>{agentLabel && agentLabel + ': '}{status}</p>
     {status === 'Blocked' && <p className="error">Check that Factory's helper is running and signed in.</p>}
     {noneReady && <p className="error">Set up at least one agent to start tasks.</p>}
     {failure && <p className="error">{withLinks(failure)}</p>}
     {failure && <p className="muted">{wasInUse ? 'The model that was in use before this test is paused too. New tasks wait until a model passes its test and is in use again.' : 'New tasks wait until a model passes its test and is in use.'}</p>}
-    <p>Factory&apos;s helper: {snapshot.worker_online ? 'connected' : 'not connected'}.{' '}{settings?.checked_at && `Last test: ${new Date(settings.checked_at).toLocaleString()}.`}</p>
+    <p className="muted">Factory&apos;s helper: {snapshot.worker_online ? 'connected' : 'not connected'}.{' '}{settings?.checked_at && `Last test: ${new Date(settings.checked_at).toLocaleString()}.`}</p>
 
     {settings?.status === 'passed' && !settings.confirmed && <>
       <div className="actions"><button type="button" disabled={Boolean(confirmReason)} onClick={confirm}>Use this model for new work</button></div>

@@ -25,9 +25,37 @@ async function openOverview(page: Page) {
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
   await expect(page.locator('#setup-checklist')).toHaveCount(0);
   await expect(page.locator('.settings-list span')).toHaveText([
-    'Ready · Anthropic / sonnet', 'Connected as octo-operator · 2 repositories', '2 active · 1 invite pending', '1 project · Automatic', 'On for 1 project', 'Browser and phone alerts',
+    'Ready · Anthropic / sonnet', '2 active · 1 invite pending', 'Off in this browser', '1 project', 'Connected as octo-operator · 2 repositories', '1 project · Automatic', 'On for 1 project',
   ]);
 }
+
+test('Notebook-only settings lead to code setup without counting notebooks as projects', async ({ page }) => {
+  const { url, token }: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
+  await mockAISetup(page, { repositories: ['notes'] });
+  await page.route('**/ui/api/v1/folder/notebooks', route => route.fulfill({ json: { notebooks: [{ name: 'notes' }] } }));
+  await page.route('**/ui/api/v1/github', route => route.fulfill({ json: { available: true, connected: false, projects: [] } }));
+  await page.route('**/ui/api/v1/git/projects', route => route.fulfill({ json: { available: true, projects: [] } }));
+  await page.route('**/ui/api/v1/intake', route => route.fulfill({ json: { sources: [] } }));
+  await page.goto(url + '#settings');
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.locator('.settings-list a[href="#settings/code"]')).toContainText('Add a project');
+  await expect(page.locator('.settings-list a[href="#settings/checks"]')).toContainText('No projects yet');
+  await expect(page.locator('#setup-checklist details')).not.toHaveAttribute('open', '');
+  await page.getByRole('link', { name: /Connect GitHub/ }).click();
+  await expect(page).toHaveURL(/#github$/);
+  await expect(page.locator('#github-title')).toBeInViewport();
+  await page.getByRole('link', { name: 'Back to Settings' }).click();
+  await page.locator('.settings-list a[href="#settings/checks"]').click();
+  await expect(page.getByText('Notebook: notes')).toBeVisible();
+  await page.getByRole('link', { name: 'Add a project' }).click();
+  await expect(page).toHaveURL(/#settings\/code$/);
+  await page.getByRole('button', { name: 'GitHub', exact: true }).press('Enter');
+  await expect(page.locator('#github-title')).toBeFocused();
+  await page.getByRole('link', { name: 'Back to Settings' }).click();
+  await page.locator('.settings-list a[href="#settings/issues"]').click();
+  await expect(page.getByRole('link', { name: 'Connect GitHub' })).toHaveAttribute('href', '#github');
+});
 
 test('Settings shows current status and opens just the chosen section', async ({ page }) => {
   await openOverview(page);
@@ -48,12 +76,12 @@ test('Settings shows current status and opens just the chosen section', async ({
     }
     await page.getByRole('link', { name: 'Back to Settings' }).click();
     await expect(page).toHaveURL(/#settings$/);
-    await expect(page.locator('.settings-list')).toBeVisible();
+    await expect(page.locator('.settings-list')).toHaveCount(2);
   }
   await page.goBack();
   await expect(page.locator('#issue-intake-title')).toBeVisible();
   await page.goForward();
-  await expect(page.locator('.settings-list')).toBeVisible();
+  await expect(page.locator('.settings-list')).toHaveCount(2);
 });
 
 test('Back to Settings stays on one line at desktop and phone widths', async ({ page }) => {

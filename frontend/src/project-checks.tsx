@@ -158,7 +158,7 @@ export function ProjectChecksChoice({ project, csrf, label = 'Tell Factory how t
   }
   return (
     <div className="project-checks-choice-wrap">
-      {!(open && hideWhenOpen) && <button ref={toggleRef} type="button" className="secondary project-checks-open" aria-expanded={open} aria-controls={panelID} onClick={() => { openedByToggle.current = !open; setOpen(!open); }}>{label}</button>}
+      {!(open && hideWhenOpen) && <button ref={toggleRef} type="button" className="secondary project-checks-open" aria-expanded={open} aria-controls={panelID} onClick={() => { openedByToggle.current = !open; setOpen(!open); }} aria-label={label}>{hideWhenOpen ? 'Change' : label}</button>}
       {open && <div ref={panelRef} className="project-checks-panel" id={panelID}><ProjectChecksForm project={project} csrf={csrf} onCancel={hideWhenOpen ? cancel : undefined} /></div>}
     </div>
   );
@@ -198,15 +198,15 @@ function CurrentChoice({ project, csrf }: { project: string; csrf: string }) {
 }
 
 // ProjectChecksSettings lists the projects an operator can see and sets each one's check preset.
-export function ProjectChecksSettings({ csrf, projects, folders = [] }: { csrf: string; projects: string[]; folders?: string[] }) {
+export function ProjectChecksSettings({ csrf, projects, folders = [], notebooks }: { csrf: string; projects: string[]; folders?: string[]; notebooks?: string[] }) {
   return (
     <section className="panel narrow project-checks-settings" aria-labelledby="project-checks-title">
       <h2 id="project-checks-title">How Factory checks projects</h2>
-      <p className="muted">Choose how Factory checks each project when a request finishes. This applies to future requests only.</p>
-      {projects.length === 0 && <p className="muted">No projects are set up yet.</p>}
+      {projects.length > 0 && <p className="muted">Changes apply to future requests only.</p>}
+      {projects.every(name => notebooks?.includes(name)) && <p>No projects yet. <a href="#settings/code">Add a project</a></p>}
       <ul className="project-checks-list">
         {projects.map((project) => {
-          const name = repositoryLabel(project, folders);
+          const name = notebooks?.includes(project) ? `Notebook: ${project}` : repositoryLabel(project, folders);
           return (
             <li key={project}>
               <span className="project-checks-name">{name}</span>

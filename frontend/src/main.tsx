@@ -19,7 +19,7 @@ import { useThreadEvents } from './thread-events';
 import { focusCardAction, RequestReview, checkRequestTask, type Session, type Job, type ApproveOutcome } from './request-review';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
-import { GitHubSettings, useIntakeStore } from './github-settings';
+import { GitHubSettings, jumpTo, useIntakeStore } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
 import { EmptyRequests, FirstRunCard } from './first-run-card';
@@ -1309,6 +1309,11 @@ function App() {
         {firstRequest && <div className="narrow">{firstRequest}</div>}
       </>}
       {section === 'code' && <div id="add-project">
+        <nav className="code-jumps" aria-label="Project sources">
+          <button className="secondary" onClick={() => jumpTo('git-link-title')}>Public link</button>
+          <button className="secondary" onClick={() => jumpTo('folder-title')}>Projects folder</button>
+          <button className="secondary" onClick={() => jumpTo('github-title')}>GitHub</button>
+        </nav>
         {githubFirst && <GitHubSettings csrf={csrf} onRepositoriesChanged={refreshReadiness} />}
         <GitLinkSettings csrf={csrf} onProjectsChanged={refreshReadiness} />
         <FolderSettings csrf={csrf} onProjectsChanged={refreshReadiness} />
@@ -1317,7 +1322,7 @@ function App() {
       {section === 'teammates' && <TeammatesSettings csrf={csrf} />}
       {(section === 'issues' || section === 'code') && <IssueIntakeSettings csrf={csrf} monitorOnly={section === 'code'} />}
       {notificationsSection && <NotificationChoices alerts={alerts} csrf={csrf} operator={session.role === 'operator'} />}
-      {section === 'checks' && <ProjectChecksSettings csrf={csrf} projects={session.repositories ?? []} folders={folderNames} />}
+      {section === 'checks' && <ProjectChecksSettings csrf={csrf} projects={session.repositories ?? []} folders={folderNames} notebooks={projectSource?.notebooks} />}
     </Page>);
   }
   return frame(

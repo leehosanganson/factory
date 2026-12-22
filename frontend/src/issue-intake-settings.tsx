@@ -179,18 +179,16 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
 
   return <section className="panel narrow github-settings issue-intake" aria-labelledby="issue-intake-title">
     {heading}
-    <p>Turn on a project to start work from its issues. Adding its label to an open issue starts a request from that issue.</p>
-    <ul className="issue-intake-points">
-      <li>Factory checks each project about once a minute. Only open issues count.</li>
-      <li>The new request appears on the board under Work.</li>
-      <li>Anyone who can add the label can start agent work with that issue's text, so only people trusted to start work should be able to add it.</li>
-    </ul>
+    {connected && Boolean(sources?.length) && <>
+      <p>Factory checks open issues about once a minute. A matching label starts a request on the board.</p>
+      <p className="muted">Anyone who can add that label can start agent work. Limit access to people you trust.</p>
+    </>}
     {loadError && <>
       <p className="github-field-error" data-message="error">{loadError}</p>
       <div className="actions"><button type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
     </>}
     {!sources && !loadError && <p data-message="note">Loading issue settings...</p>}
-    {sources && sources.length === 0 && <p className="muted">Add a repository in Code settings to start work from its issues.</p>}
+    {sources && sources.length === 0 && <a className="intake-next" href="#github">{connected ? 'Add a repository' : 'Connect GitHub'}</a>}
     {sources && sources.length > 0 && !connected && <div className="issue-intake-help">
       <p className="github-field-error" data-message="error">Connect GitHub first, in Code settings.</p>
       <div className="issue-intake-actions"><button type="button" className="secondary" onClick={() => { window.location.hash = '#settings/code/github-token'; }}>Fix this in GitHub settings</button></div>
