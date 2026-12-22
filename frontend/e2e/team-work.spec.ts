@@ -22,6 +22,7 @@ const titles: Record<string, string> = { budget: 'Yearly budget', launch: 'Launc
 const theirs = (id: string, title: string, fields: Partial<Row> = {}) => todoRow(id, title, { mine: false, ...fields });
 const teamRows = [
   todoRow('mine-1', 'A row that is mine'),
+  theirs('t-0', 'A finished request', { status: 'done', completed_at: minutesAgo(30) }),
   theirs('t-1', 'Write the welcome email', { status: 'in_progress', owner: 'bob', owner_name: 'Bob Lee' }),
   theirs('t-2', 'Fix the menu on phones', { status: 'done', agent: 'Claude Code', run_agent: 'Claude Code' } as Partial<Row>),
   theirs('t-3', 'Choose a colour for the banner'),
@@ -54,7 +55,7 @@ const emptyBoard = (page: Page) => page.getByRole('region', { name: 'No requests
 
 test('a new teammate sees the latest notebooks and requests of the team, and each link opens its own page', async ({ page }, testInfo) => {
   await mockTickets(page, []);
-  await page.route('**/ui/api/v1/threads/t-1', (route) => route.fulfill({ json: { thread: teamRows[1], read_only: true, jobs: [] } }));
+  await page.route('**/ui/api/v1/threads/t-1', (route) => route.fulfill({ json: { thread: teamRows.find((row) => row.id === 't-1'), read_only: true, jobs: [] } }));
   await mockTeam(page, { notebooks: allNotebooks, rows: teamRows });
   await signIn(page, testInfo);
   await expect(emptyBoard(page).getByRole('button', { name: 'New request' })).toBeVisible();

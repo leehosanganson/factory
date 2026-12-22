@@ -34,10 +34,10 @@ async function recentNotebooks(signal: AbortSignal): Promise<ChangedNotebook[]> 
   return changed.flat().sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated)).slice(0, shown);
 }
 
-// othersRequests returns the newest requests of other people, from the list behind Everyone on this project.
+// othersRequests returns the newest unfinished requests of other people, from the list behind Everyone on this project.
 async function othersRequests(signal: AbortSignal): Promise<Thread[]> {
   const { threads } = await read<{ threads?: Thread[] }>('/threads?scope=project', signal);
-  return (threads ?? []).filter((thread) => thread.mine === false).slice(0, shown);
+  return (threads ?? []).filter((thread) => thread.mine === false && !thread.completed_at).slice(0, shown);
 }
 
 // TeamWork shows a teammate with no requests of their own what the team is doing. It reads once and shows both groups
