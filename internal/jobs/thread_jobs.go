@@ -139,10 +139,6 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 	if !errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("read SQLite Thread member idempotency record")
 	}
-	var retained, active, position int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM factory_jobs`).Scan(&retained); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, errors.New("check SQLite retained-record capacity")
-	}
 	var completedAt, initialJob sql.NullString
 	if err := tx.QueryRowContext(ctx, `SELECT completed_at,initial_job_id FROM factory_threads WHERE id=?`, threadID).Scan(&completedAt, &initialJob); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("read SQLite Thread completion")
@@ -150,15 +146,10 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 	if completedAt.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadClosed
 	}
-	if retained >= config.MaxRecords {
-		return ThreadSnapshot{}, Snapshot{}, false, ErrRegistryFull
+	if err := checkQueueCapacityTx(ctx, tx, config); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM factory_jobs WHERE status IN ('queued','running')`).Scan(&active); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, errors.New("check SQLite job capacity")
-	}
-	if active >= config.QueueCapacity+config.MaxConcurrentJobs {
-		return ThreadSnapshot{}, Snapshot{}, false, ErrQueueFull
-	}
+	var position int
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position),0)+1 FROM factory_thread_jobs WHERE thread_id=?`, threadID).Scan(&position); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("allocate SQLite Thread member position")
 	}
@@ -267,19 +258,13 @@ func addThreadJobPostgres(ctx context.Context, db *sql.DB, config Config, thread
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, Snapshot{}, false, fmt.Errorf("read PostgreSQL Thread member idempotency record: %w", err)
 	}
-	var retained, active, position int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(*) FILTER (WHERE status IN ('queued','running')) FROM factory_jobs`).Scan(&retained, &active); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, errors.New("check PostgreSQL job capacity")
-	}
 	if completedAt.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadClosed
 	}
-	if retained >= config.MaxRecords {
-		return ThreadSnapshot{}, Snapshot{}, false, ErrRegistryFull
+	if err := checkQueueCapacityTx(ctx, tx, config); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
-	if active >= config.QueueCapacity+config.MaxConcurrentJobs {
-		return ThreadSnapshot{}, Snapshot{}, false, ErrQueueFull
-	}
+	var position int
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position),0)+1 FROM factory_thread_jobs WHERE thread_id=$1`, threadID).Scan(&position); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("allocate PostgreSQL Thread member position")
 	}

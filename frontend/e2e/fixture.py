@@ -39,7 +39,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         path = parsed.path
         allowed = (
             self.command == "GET" and path in ("/", "/ui", "/ui/", "/ui/session", "/ui/assets/dashboard.css", "/ui/assets/InterVariable.woff2", "/ui/assets/Inter-LICENSE.txt", "/ui/assets/dashboard.js", "/ui/sw.js", "/ui/assets/manifest.webmanifest", "/ui/assets/icon-192.png", "/ui/assets/icon-512.png", "/ui/assets/icon-maskable-192.png", "/ui/assets/icon-maskable-512.png", "/ui/assets/offline.html", "/ui/assets/offline.css", "/ui/assets/offline.js") and not parsed.query
-            or self.command == "GET" and path in ("/ui/api/v1/jobs", "/ui/api/v1/threads") and parsed.query in ("limit=100", "limit=50")
+            or self.command == "GET" and path in ("/ui/api/v1/jobs", "/ui/api/v1/threads") and parsed.query in ("limit=100", "limit=50", "newest=true&limit=50")
             or self.command == "GET" and path == "/ui/api/v1/operations" and not parsed.query
             or self.command == "POST" and re.fullmatch(r"/ui/api/v1/folder/notebooks/[A-Za-z0-9_-]+/results/[A-Za-z0-9_-]+/(combine|choose)", path) and not parsed.query
             or self.command == "GET" and re.fullmatch(r"/ui/api/v1/folder/notebooks/[A-Za-z0-9_-]+/pages/[A-Za-z0-9_.-]+/live(/events)?", path)

@@ -197,7 +197,6 @@ func TestScheduleRunNowReturnsCapacityErrorsWithNothingAdmitted(t *testing.T) {
 		code   string
 	}{
 		{"queue", restjobs.Config{QueueCapacity: 1, MaxConcurrentJobs: 1, MaxRecords: 8, MaxEventsPerJob: 8, MaxTaskBytes: 128}, "queue_full"},
-		{"registry", restjobs.Config{QueueCapacity: 2, MaxConcurrentJobs: 1, MaxRecords: 2, MaxEventsPerJob: 8, MaxTaskBytes: 128}, "registry_full"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -211,7 +210,7 @@ func TestScheduleRunNowReturnsCapacityErrorsWithNothingAdmitted(t *testing.T) {
 			defer store.CloseStore()
 			handler := newPrincipalTestHandler(t, store, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true})
 			id := createRunNowSchedule(t, handler, namedPrincipalToken("alice"), "run-now-capacity")
-			// Fill the queue or the retained-record registry with Jobs that no dispatcher runs.
+			// Fill the queue with Jobs that no dispatcher runs.
 			for index := range 2 {
 				if _, _, err := store.Admit("filler-"+strconv.Itoa(index), restjobs.Request{Repository: "widget", Task: "filler"}); err != nil {
 					t.Fatalf("filler %d admission: %v", index, err)
