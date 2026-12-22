@@ -234,3 +234,15 @@ test('a stopped request says when its changes could not be kept, and offers noth
   await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
   await shot(page, 'stopped-not-kept');
 });
+
+test('at phone width both buttons of the new instructions form fit under each other once text is typed', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await openRequest(page, newMock('running'));
+  await page.getByRole('button', { name: 'Stop and send new instructions', exact: true }).click();
+  await page.getByLabel('New instructions', { exact: true }).fill('Use the staging notes instead.');
+  const send = (await page.getByRole('button', { name: 'Stop and send', exact: true }).boundingBox())!;
+  const keep = (await page.getByRole('button', { name: 'Keep going', exact: true }).boundingBox())!;
+  expect(send.height).toBeLessThan(60);
+  expect(keep.x + keep.width).toBeLessThanOrEqual(390);
+  expect(keep.y).toBeGreaterThanOrEqual(send.y + send.height);
+});
