@@ -182,6 +182,7 @@ test('a click anywhere on a History row opens its version', async ({ page }) => 
   await link.focus();
   await expect(link).toHaveCSS('outline-style', 'none');
   await expect(link).toHaveCSS('box-shadow', 'none');
+  expect(await link.evaluate((element) => getComputedStyle(element, '::after').outlineStyle)).toBe('solid');
   const box = (await row.boundingBox())!;
   await row.click({ position: { x: box.width - 6, y: box.height - 6 } });
   await expect(page.getByRole('heading', { name: 'Old version', exact: true, level: 1 })).toBeVisible();
