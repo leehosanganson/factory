@@ -627,6 +627,21 @@ test('highlighting text and telling an agent what to do sends suggestions work a
   await expectPageValue(editor, planBody);
 });
 
+// Words typed straight after the shortcut, or a change that arrived in between, used to land on the selected text.
+test('Ctrl+Shift+Enter is in the field before the next key, so quick typing never replaces the selected text', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  const editor = await openPlan(page, mock);
+  await selectPageText(editor, 'Paint the hall.');
+  const focused = await editor.evaluate((node) => {
+    node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    return document.activeElement?.id;
+  });
+  expect(focused).toBe('live-instruct');
+  await page.keyboard.type('Say which colour.');
+  await expect(field(page)).toHaveValue('Say which colour.');
+  await expectPageValue(editor, planBody);
+});
+
 test('without @ the automatic agent takes the instruction; Ctrl+Shift+Enter moves into the field and Escape leaves the selection', async ({ page }) => {
   const mock = new LiveMock(planText);
   const editor = await openPlan(page, mock);

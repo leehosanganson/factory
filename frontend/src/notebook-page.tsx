@@ -377,8 +377,9 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       return;
     }
     window.clearTimeout(settle.current.timer);
-    setInstruct(key, null);
-    requestAnimationFrame(() => document.getElementById('live-instruct')?.focus());
+    // The field is drawn and focused before the next key or change arrives; until then typing would replace the selection.
+    flushSync(() => setInstruct(key, null));
+    document.getElementById('live-instruct')?.focus();
   }
 
   // assignSection starts the hand-off of the section at the cursor: the instruction field on a live page, and the
