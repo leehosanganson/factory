@@ -3,6 +3,7 @@ package localstack
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -18,7 +19,10 @@ func RestoreJournal(envFile string) string {
 
 // CheckNoRestore refuses to go on with a stack that is only partly restored.
 func CheckNoRestore(envFile string) error {
-	if exists(RestoreJournal(envFile)) {
+	if _, err := os.Lstat(RestoreJournal(envFile)); !os.IsNotExist(err) {
+		if _, err := os.Lstat(filepath.Join(filepath.Dir(envFile), "installation.json")); !os.IsNotExist(err) {
+			return errors.New("the server restore was interrupted; run factory server restore --recover before using the server")
+		}
 		return errors.New("a restore of this Factory is still running or was interrupted part way, so nothing was started. If none is running, undo or finish it with: make restore RECOVER=1 (or ./bin/factory compose restore --recover)")
 	}
 	return nil
@@ -32,6 +36,8 @@ type Restored struct {
 	// FinalRuntimeDir is where RuntimeDir will be moved to. It holds the
 	// projects folder, which is also Compose's default place for it.
 	FinalRuntimeDir string
+	// ServerEnv is the target installation environment, nil for checkouts.
+	ServerEnv map[string]string
 	// Project is recorded as COMPOSE_PROJECT_NAME unless it is empty.
 	Project  string
 	UID, GID int
@@ -67,7 +73,32 @@ func AdoptRestored(restored Restored) error {
 	_ = json.Unmarshal(config["sandbox"], &block)
 	_ = json.Unmarshal(block["gateway"], &gateway)
 	_ = json.Unmarshal(gateway["container"], &container)
-	if old := env[envGatewayContainer]; old != "" {
+	if target := restored.ServerEnv; target != nil {
+		// Only carry the database login and account identity across machines.
+		// Install rebuilds the sandbox from its own images and Docker socket.
+		setup := filepath.Join(restored.RuntimeDir, "setup")
+		if info, err := os.Lstat(filepath.Join(setup, "web-passwords.json")); err != nil || !info.Mode().IsRegular() || env["FACTORY_ADMIN_USERNAME"] == "" {
+			return errors.New("the backup has no installed owner account")
+		}
+		if err := os.Remove(filepath.Join(setup, "admin-password")); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err := replaceFile(restored.EnvFile, nil); err != nil {
+			return err
+		}
+		for _, key := range []string{"POSTGRES_PASSWORD", "POSTGRES_USER", "POSTGRES_DB", "FACTORY_ADMIN_USERNAME"} {
+			values[key] = env[key]
+		}
+		values["FACTORY_ADMIN_PASSWORD_FILE"] = adminFile
+		values["FACTORY_SIGN_IN"] = "required"
+		for _, key := range []string{"FACTORY_UI_BIND", "FACTORY_UI_HOSTNAME", "FACTORY_PUBLIC", "FACTORY_UI_PORT", "FACTORY_ACME_EMAIL"} {
+			values[key] = target[key]
+		}
+		if config["sandbox"] != nil {
+			delete(config, "sandbox")
+			setPiAdapter(config, "a2a-pi")
+		}
+	} else if old := env[envGatewayContainer]; old != "" {
 		name, err := randomName("factory-gateway-")
 		if err != nil {
 			return err
@@ -92,10 +123,5 @@ func AdoptRestored(restored Restored) error {
 	if err := writeConfigObject(workerPath, config, &report); err != nil {
 		return err
 	}
-	for key, value := range values {
-		if err := setEnvValue(restored.EnvFile, key, value, &report); err != nil {
-			return err
-		}
-	}
-	return nil
+	return setEnvValues(restored.EnvFile, values, &report)
 }

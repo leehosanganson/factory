@@ -29,6 +29,28 @@ For public HTTPS, use Compose 2.24.4 or later, point a public domain at this ser
 
 If a change fails halfway, the earlier settings may still be running. `factory server status` says so. Run `factory install` again to finish, or `factory server stop` to close the server.
 
+## Back up and restore
+
+Run `factory server backup`. It waits up to 10 minutes for jobs, pauses a running server briefly and leaves a stopped one stopped. Use `--wait 1h` to wait longer or `--destination DIR` to change the default folder, `~/factory-backups`. Keep the file private and copy it off this computer. It contains passwords, saved AI keys and the secret that unlocks them. It is not encrypted.
+
+For a daily backup at 03:00, put this in your crontab. Use the full path to your binary. Give cron the same Docker access and installation environment as your shell.
+
+```cron
+0 3 * * * /usr/local/bin/factory server backup >> "$HOME/factory-backup.log" 2>&1
+```
+
+On a new computer, get Docker, Factory and the images (same version or newer). You do not need to install the server first. Use only a backup you trust:
+
+```sh
+chmod 600 FILE
+factory server restore FILE
+factory install
+```
+
+Use your existing login. A new server starts on this computer only. Use [Share](#share) to share again. An existing server keeps its own access settings. To replace its data, use `factory server restore --replace FILE`. The command prints where it kept the old files and database. If interrupted, run `factory server restore --recover` before starting again.
+
+The backup saves accounts, AI keys, pages, folder projects and [other server data](compose-backup-restore.md#what-is-saved), not Docker images or your coding agent's login. Sign in to the agent again. The target chooses the port, sharing, images, project and sandbox settings. Use this command only for installed servers, not checkout backups.
+
 ## Manage the server
 
 ```sh

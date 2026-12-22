@@ -30,8 +30,9 @@ type BackupOptions struct {
 	Version string
 	Out     io.Writer
 
-	docker dockerRunner
-	poll   time.Duration
+	Installed LoadInstallation
+	docker    dockerRunner
+	poll      time.Duration
 }
 
 // runtimeFolders are saved whole. pi and claude hold agent logins, and state is
@@ -50,15 +51,15 @@ func Backup(ctx context.Context, options BackupOptions) (file string, err error)
 	if options.poll == 0 {
 		options.poll = 5 * time.Second
 	}
-	s, err := openStack(options.Dir, options.docker)
-	if err != nil {
-		return "", err
-	}
-	unlock, err := lockFolder(s.dir)
+	unlock, err := lockStack(options.Dir, options.Installed)
 	if err != nil {
 		return "", err
 	}
 	defer unlock()
+	s, err := openStack(options.Dir, options.docker, options.Installed)
+	if err != nil {
+		return "", err
+	}
 	if err := localstack.CheckNoRestore(s.envFile); err != nil {
 		return "", err
 	}
@@ -107,6 +108,7 @@ func Backup(ctx context.Context, options BackupOptions) (file string, err error)
 		return "", fmt.Errorf("save the finished backup: %w", err)
 	}
 	if err := syncFolder(destination); err != nil {
+		_ = os.Remove(file)
 		return "", err
 	}
 	return file, nil
@@ -147,7 +149,7 @@ func capture(ctx context.Context, s *stack, options BackupOptions, staging, part
 		settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 		defer cancel()
 		if restartErr := resume(settle, s, running); restartErr != nil {
-			err = errors.Join(err, fmt.Errorf("Factory did not start again; run make up: %w", restartErr))
+			err = errors.Join(err, fmt.Errorf("Factory did not start again; run %s: %w", s.startCommand(), restartErr))
 		}
 	}()
 	if !slices.Contains(running, "postgres") {
@@ -183,7 +185,7 @@ func capture(ctx context.Context, s *stack, options BackupOptions, staging, part
 	}
 
 	fmt.Fprintln(options.Out, "Saving pages, results, accounts, keys and settings.")
-	manifest = Manifest{Format: bundleFormat, Version: bundleVersion, CreatedAt: time.Now().UTC().Truncate(time.Second), FactoryVersion: options.Version, SchemaVersion: version}
+	manifest = Manifest{Installed: s.installed != nil, Format: bundleFormat, Version: bundleVersion, CreatedAt: time.Now().UTC().Truncate(time.Second), FactoryVersion: options.Version, SchemaVersion: version}
 	fill := func(w *bundleWriter, out io.Writer) error {
 		env, err := os.ReadFile(s.envFile)
 		if err != nil {

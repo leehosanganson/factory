@@ -76,10 +76,20 @@ func (b *tailBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// stack is one Compose project: a checkout with docker-compose.yaml in it.
+// Installation describes the Compose project managed by factory install.
+// Load it under the directory lock so an install cannot change settings.
+type Installation struct {
+	Project, Runtime   string
+	Files, Environment []string
+}
+
+type LoadInstallation func() (Installation, error)
+
+// stack is one Compose project.
 type stack struct {
-	docker dockerRunner
-	dir    string
+	installed *Installation
+	docker    dockerRunner
+	dir       string
 	// envFile and files are what Compose reads; project is passed explicitly
 	// once known, so a restored .env cannot select another stack's volumes.
 	envFile string
@@ -90,21 +100,40 @@ type stack struct {
 	databaseVolume, tlsVolume, postgresImage string
 }
 
-func openStack(dir string, docker dockerRunner) (*stack, error) {
+func (s *stack) startCommand() string {
+	if s.installed != nil {
+		return "factory install"
+	}
+	return "make up"
+}
+
+func openStack(dir string, docker dockerRunner, load LoadInstallation) (*stack, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(filepath.Join(dir, composeFile)); err != nil {
+	s := &stack{docker: docker, dir: dir, envFile: filepath.Join(dir, envFile), files: []string{composeFile}}
+	if load != nil {
+		target, err := load()
+		if err != nil {
+			return nil, err
+		}
+		s.installed = &target
+		s.project, s.files = target.Project, target.Files
+	} else if _, err := os.Lstat(filepath.Join(dir, "installation.json")); !os.IsNotExist(err) {
+		return nil, errors.New("this is an installed server; use factory server backup or factory server restore")
+	} else if _, err := os.Stat(filepath.Join(dir, composeFile)); err != nil {
 		return nil, fmt.Errorf("there is no %s in %s; run this in the Factory folder you start with make up", composeFile, dir)
 	}
-	s := &stack{docker: docker, dir: dir, envFile: filepath.Join(dir, envFile), files: []string{composeFile}}
 	s.env, err = localstack.ReadEnv(s.envFile)
 	return s, err
 }
 
 // setting reads a Compose variable the way Compose does: the shell first, then .env.
 func (s *stack) setting(name string) string {
+	if s.installed != nil {
+		return s.env[name]
+	}
 	if value := os.Getenv(name); value != "" {
 		return value
 	}
@@ -112,6 +141,9 @@ func (s *stack) setting(name string) string {
 }
 
 func (s *stack) runtimeDir() string {
+	if s.installed != nil {
+		return s.installed.Runtime
+	}
 	return s.path(s.setting("FACTORY_RUNTIME_DIR"), filepath.Join(".local", "factory-runtime"))
 }
 
@@ -130,6 +162,9 @@ func (s *stack) path(value, fallback string) string {
 }
 
 func (s *stack) composeEnv(extra ...string) []string {
+	if s.installed != nil {
+		return append(s.installed.Environment, extra...)
+	}
 	var env []string
 	for _, entry := range os.Environ() {
 		// As in make up: an exported password would override the generated one.
@@ -160,7 +195,11 @@ func (s *stack) composeWith(ctx context.Context, env []string, stdin io.Reader, 
 }
 
 func (s *stack) run(ctx context.Context, stdin io.Reader, stdout io.Writer, args ...string) error {
-	return s.redact(s.docker(ctx, dockerCall{Dir: s.dir, Env: os.Environ(), Stdin: stdin, Stdout: stdout, Args: args}))
+	env := os.Environ()
+	if s.installed != nil {
+		env = s.installed.Environment
+	}
+	return s.redact(s.docker(ctx, dockerCall{Dir: s.dir, Env: env, Stdin: stdin, Stdout: stdout, Args: args}))
 }
 
 // redact keeps secret .env values out of anything Docker complains about.
@@ -196,6 +235,9 @@ func (s *stack) resolve(ctx context.Context) error {
 	if json.Unmarshal(out.Bytes(), &config) != nil {
 		return errors.New("Compose returned a configuration Factory cannot read")
 	}
+	if s.installed != nil && config.Name != s.project {
+		return errors.New("Compose selected a different project from this installation")
+	}
 	s.project = config.Name
 	s.databaseVolume, s.tlsVolume = config.Volumes["postgres-data"].Name, config.Volumes["task-board-tls"].Name
 	s.postgresImage = config.Services["postgres"].Image
@@ -224,7 +266,7 @@ func (s *stack) running(ctx context.Context) ([]string, error) {
 // down stops the stack. A sandboxed one is stopped with its overlay, as make
 // down does, because only then does Compose remove the gateway's network.
 func (s *stack) down(ctx context.Context) error {
-	if _, err := os.Stat(filepath.Join(s.dir, sandboxComposeFile)); err == nil && s.env["FACTORY_SANDBOX"] == "1" {
+	if _, err := os.Stat(filepath.Join(s.dir, sandboxComposeFile)); s.installed == nil && err == nil && s.env["FACTORY_SANDBOX"] == "1" {
 		overlay := *s
 		overlay.files = []string{composeFile, sandboxComposeFile}
 		// It fails before make up has filled in the overlay's settings, when
@@ -285,6 +327,29 @@ func (s *stack) schemaVersion(ctx context.Context, database string) (int, error)
 		return 0, errors.New("the database holds no Factory data yet")
 	}
 	return version, nil
+}
+
+func lockStack(dir string, load LoadInstallation) (func(), error) {
+	if load != nil {
+		return LockServer(dir)
+	}
+	return lockFolder(dir)
+}
+
+func (s *stack) serverSettings() map[string]string {
+	if s.installed == nil {
+		return nil
+	}
+	return s.env
+}
+
+// LockServer serializes changes to one installed server, including install itself.
+func LockServer(dir string) (func(), error) {
+	unlock, err := lockFolder(dir)
+	if err != nil {
+		return nil, errors.New("cannot lock this server; check folder permissions or wait for install, backup or restore to finish")
+	}
+	return unlock, nil
 }
 
 // lockFolder keeps two commands from working in one folder at once. The lock
