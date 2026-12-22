@@ -245,8 +245,13 @@ func TestKeepMergesACleanResultAsFactory(t *testing.T) {
 	ctx := context.Background()
 	publishTestResult(t, dir, testShortID, editWelcomeAndAddNew(t, dir))
 
-	if err := folder.KeepResult(ctx, name, testShortID, "Draft the plan"); err != nil {
-		t.Fatalf("keep: %v", err)
+	credits := EncodeContributors([]Contribution{{Person: "p1", Agent: "agent", Label: "Claude Code"}})
+	if err := folder.KeepCombinedResult(ctx, name, testShortID, "Draft the plan", "", credits); err != nil {
+		t.Fatal(err)
+	}
+	history, err := folder.PageHistory(ctx, name, "pages/welcome.md")
+	if err != nil || history.Versions[0].Credits != credits {
+		t.Fatalf("kept result: %+v %v", history, err)
 	}
 	author, subject, body := headSubjectAndAuthor(t, dir)
 	if author != "Factory" || subject != "Kept Factory's changes: Draft the plan" || !strings.Contains(body, "Factory-Actor: factory") || !strings.Contains(body, "Factory-Kind: keep") {

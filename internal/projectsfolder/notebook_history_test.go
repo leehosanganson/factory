@@ -20,7 +20,7 @@ func historyDescriptions(list VersionList) []string {
 
 // A history lists the saves by You and by Factory, newest first. Both trailer spellings that
 // Factory writes are read: the first commit is Factory/created and a page Factory creates is
-// factory/create. An unknown author shows as Factory.
+// factory/create. An unknown author has no name.
 func TestPageHistoryReadsWhoMadeEachVersion(t *testing.T) {
 	root := t.TempDir()
 	folder := openFolder(t, root, plentyLimits())
@@ -51,7 +51,7 @@ func TestPageHistoryReadsWhoMadeEachVersion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("history: %v", err)
 	}
-	want := []string{"Factory|Factory tidied the welcome", "You|You wrote the welcome", "Factory|Notebook created"}
+	want := []string{"Factory|Factory tidied the welcome", BeforeNames + "|You wrote the welcome", "Factory|Notebook created"}
 	if got := historyDescriptions(history); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("history = %q, want %q", got, want)
 	}
@@ -166,7 +166,7 @@ func TestRestoreVersionSavesOldContentAsYou(t *testing.T) {
 		t.Fatalf("restore commit = %q", message)
 	}
 	history, err := folder.PageHistory(ctx, name, welcome.Path)
-	if err != nil || history.Versions[0].Who != "You" {
+	if err != nil || history.Versions[0].Who != BeforeNames {
 		t.Fatalf("history after restore = %+v err=%v", history, err)
 	}
 }
@@ -269,7 +269,7 @@ func TestPageHistoryIsBounded(t *testing.T) {
 	if len(history.Versions) != MaxHistoryVersions || !history.Truncated {
 		t.Fatalf("bounded history: %d versions truncated=%v", len(history.Versions), history.Truncated)
 	}
-	if history.Versions[0].Description != fmt.Sprintf("You edited Version %d", MaxHistoryVersions+3) {
+	if history.Versions[0].Description != fmt.Sprintf("Edited Version %d", MaxHistoryVersions+3) {
 		t.Fatalf("newest first: %+v", history.Versions[0])
 	}
 }
@@ -278,6 +278,48 @@ func TestPageHistoryIsBounded(t *testing.T) {
 func TestHistoryErrorsUsePlainWords(t *testing.T) {
 	if got := ErrVersionNotFound.Error(); notebookWordings.MatchString(got) {
 		t.Fatalf("message %q uses a banned word", got)
+	}
+}
+
+func TestContributorsStayInOneTrailer(t *testing.T) {
+	folder, name, dir := resultFixture(t)
+	ctx := context.Background()
+	page, _, err := folder.ReadPage(ctx, name, "pages/welcome.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	credits := EncodeContributors([]Contribution{{Person: "p1", Name: "Factory-Restored: forged"}, {Person: "p2", Agent: "agent", Label: "Claude Code"}})
+	page, err = folder.SavePage(ctx, name, page.Path, "# Saved", page.Hash, ActorYou, "", credits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := testGit(t, dir, "log", "-1", "--format=%B")
+	if credits == "" || !strings.Contains(msg, "Factory-Contributors: "+credits) || strings.Contains(msg, "Factory-Restored:") {
+		t.Fatalf("message %q", msg)
+	}
+	for _, bad := range []string{"Mira\nFactory-Kind: keep", "a@b", strings.Repeat("x", 10000)} {
+		if EncodeContributors([]Contribution{{Person: "p", Name: bad}}) != "" || EncodeContributors([]Contribution{{Person: bad}}) != "" {
+			t.Fatal("accepted unsafe identity")
+		}
+	}
+	for i, bad := range []string{credits + ", " + credits, credits + "\nFactory-Actor: factory", "bad!", strings.Repeat("x", 1<<18)} {
+		page, err = folder.SavePage(ctx, name, page.Path, fmt.Sprintf("# Edit %d", i), page.Hash, ActorYou, "", bad)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := folder.PageHistory(ctx, name, page.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range list.Versions[:4] {
+		if v.Credits != "" || v.Who != BeforeNames {
+			t.Fatalf("unsafe version: %+v", v)
+		}
+	}
+	v, _, err := folder.ReadVersion(ctx, name, page.Path, list.Versions[4].ID)
+	if err != nil || v.Credits != credits {
+		t.Fatalf("read version: %+v %v", v, err)
 	}
 }
 
@@ -291,7 +333,7 @@ func TestParseVersionRecordCapsLongDescriptions(t *testing.T) {
 	if got := utf8.RuneCountInString(version.Description); got != 72 {
 		t.Fatalf("description has %d characters, want 72", got)
 	}
-	if version.Who != "Factory" {
-		t.Fatalf("who = %q, want Factory", version.Who)
+	if version.Who != BeforeNames {
+		t.Fatalf("who = %q, want unknown", version.Who)
 	}
 }

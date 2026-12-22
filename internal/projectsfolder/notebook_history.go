@@ -15,24 +15,21 @@ import (
 // read to report whether the list was cut short.
 const MaxHistoryVersions = 50
 
-// historyYouAuthor is the author of every commit made for the person's own saves.
-const historyYouAuthor = "You <you@localhost>"
-
 // versionIDPattern matches a full commit id. Short ids are refused so that an id always names
 // one commit.
 var versionIDPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// historyLogFormat prints one version per record: id, author date, author, subject.
-const historyLogFormat = "--format=%x1e%H%x1f%aI%x1f%an <%ae>%x1f%s"
+// historyLogFormat prints one version per record: id, date, author, subject and optional contributor data.
+const historyLogFormat = "--format=%x00%H%x1f%aI%x1f%an <%ae>%x1f%s%x1f%(trailers:key=Factory-Contributors,valueonly,separator=%x2c)"
 
 // ValidVersionID reports whether id is a full commit id of 40 lowercase hex characters.
 func ValidVersionID(id string) bool {
 	return versionIDPattern.MatchString(id)
 }
 
-// Version is one saved version of a page. Who is "You" when the person made the version and
-// "Factory" for anything else, including versions whose author is unknown.
+// Version is one saved version of a page. The API resolves Credits for each reader.
 type Version struct {
+	Credits     string    `json:"credits,omitempty"`
 	ID          string    `json:"id"`
 	Time        time.Time `json:"time"`
 	Who         string    `json:"who"`
@@ -64,7 +61,7 @@ func (f *Folder) PageHistory(ctx context.Context, name, pagePath string) (Versio
 		return VersionList{}, historyFailure(err)
 	}
 	list := VersionList{Versions: []Version{}}
-	for _, record := range strings.Split(out, "\x1e") {
+	for _, record := range strings.Split(out, "\x00") {
 		if strings.TrimSpace(record) == "" {
 			continue
 		}
@@ -83,17 +80,21 @@ func (f *Folder) PageHistory(ctx context.Context, name, pagePath string) (Versio
 
 // parseVersionRecord reads one record written with historyLogFormat.
 func parseVersionRecord(record string) (Version, error) {
-	fields := strings.Split(strings.Trim(record, "\x1e \t\r\n"), "\x1f")
-	if len(fields) != 4 {
+	fields := strings.SplitN(strings.Trim(record, "\x00\r\n"), "\x1f", 5)
+	if len(fields) < 4 {
 		return Version{}, ErrUnsupportedLayout
 	}
 	when, err := time.Parse(time.RFC3339, fields[1])
 	if err != nil {
 		return Version{}, ErrUnsupportedLayout
 	}
-	who := "Factory"
-	if fields[2] == historyYouAuthor {
-		who = "You"
+	who := BeforeNames
+	if fields[2] == factoryName+" <"+factoryEmail+">" {
+		who = "Factory"
+	}
+	var credits string
+	if len(fields) == 5 && DecodeContributors(fields[4]) != nil {
+		credits = fields[4]
 	}
 	// A subject written outside Factory can be any length; cap it like Factory's own subjects so
 	// fifty versions always fit in one Worker result.
@@ -101,7 +102,7 @@ func parseVersionRecord(record string) (Version, error) {
 	if utf8.RuneCountInString(description) > 72 {
 		description = string([]rune(description)[:72])
 	}
-	return Version{ID: fields[0], Time: when.UTC(), Who: who, Description: description}, nil
+	return Version{Credits: credits, ID: fields[0], Time: when.UTC(), Who: who, Description: description}, nil
 }
 
 // historyFailure keeps the refusal for an unsafe settings file and maps any other git failure
@@ -135,7 +136,7 @@ func (f *Folder) ReadVersion(ctx context.Context, name, pagePath, versionID stri
 // same stale-base check as SavePage: baseHash must be the hash of the page the person was
 // looking at, or the restore is refused with ErrPageChanged. The commit records the version it
 // restored in a Factory-Restored trailer.
-func (f *Folder) RestoreVersion(ctx context.Context, name, pagePath, versionID, baseHash string) (Page, error) {
+func (f *Folder) RestoreVersion(ctx context.Context, name, pagePath, versionID, baseHash string, credits ...string) (Page, error) {
 	unlock := f.lockProject(name)
 	defer unlock()
 	dir, _, err := f.openNotebookLocked(ctx, name)
@@ -152,8 +153,8 @@ func (f *Folder) RestoreVersion(ctx context.Context, name, pagePath, versionID, 
 	if err != nil {
 		return Page{}, err
 	}
-	summary := "You restored an earlier version of " + pageTitle(pagePath, content)
-	return savePageLocked(ctx, dir, pagePath, content, baseHash, ActorYou, summary, "restore", []string{"Factory-Restored: " + versionID})
+	summary := "Restored an earlier version of " + pageTitle(pagePath, content)
+	return savePageLocked(ctx, dir, pagePath, content, baseHash, ActorYou, summary, "restore", append([]string{"Factory-Restored: " + versionID}, contributorTrailers(credits)...))
 }
 
 // versionOfPage returns a version of a page and the page's content at that version. The

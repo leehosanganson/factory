@@ -178,6 +178,12 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 	if err != nil {
 		return nil, err
 	}
+	// Older servers forward history unchanged. Send private IDs only on explicit request.
+	var names struct {
+		Credits        string
+		IncludeCredits string `json:"include_credits"`
+	}
+	_ = json.Unmarshal(call.Args, &names)
 	switch call.Kind {
 	case "create":
 		var args struct {
@@ -275,7 +281,7 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		if err := json.Unmarshal(call.Args, &args); err != nil {
 			return nil, projectsfolder.ErrBadInput
 		}
-		page, err := folder.SavePage(ctx, call.Notebook, args.Path, args.Content, args.BaseHash, projectsfolder.ActorYou, "")
+		page, err := folder.SavePage(ctx, call.Notebook, args.Path, args.Content, args.BaseHash, projectsfolder.ActorYou, "", names.Credits)
 		if err != nil {
 			return nil, err
 		}
@@ -291,6 +297,11 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		if err != nil {
 			return nil, err
 		}
+		if names.IncludeCredits != "yes" {
+			for i := range list.Versions {
+				list.Versions[i].Credits = ""
+			}
+		}
 		return json.Marshal(map[string]any{"versions": list.Versions, "truncated": list.Truncated})
 	case "read_version":
 		var args struct {
@@ -304,6 +315,9 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		if err != nil {
 			return nil, err
 		}
+		if names.IncludeCredits != "yes" {
+			version.Credits = ""
+		}
 		return json.Marshal(map[string]any{"version": version, "content": content})
 	case "restore_page":
 		var args struct {
@@ -314,7 +328,7 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		if err := json.Unmarshal(call.Args, &args); err != nil {
 			return nil, projectsfolder.ErrBadInput
 		}
-		page, err := folder.RestoreVersion(ctx, call.Notebook, args.Path, args.Version, args.BaseHash)
+		page, err := folder.RestoreVersion(ctx, call.Notebook, args.Path, args.Version, args.BaseHash, names.Credits)
 		if err != nil {
 			return nil, err
 		}
@@ -377,7 +391,7 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		if err := json.Unmarshal(call.Args, &args); err != nil {
 			return nil, projectsfolder.ErrBadInput
 		}
-		if err := folder.ChooseResult(ctx, call.Notebook, args.ShortID, args.Choice, args.Request, args.Supersedes); err != nil {
+		if err := folder.ChooseResult(ctx, call.Notebook, args.ShortID, args.Choice, args.Request, args.Supersedes, names.Credits); err != nil {
 			return nil, err
 		}
 		return json.Marshal(map[string]bool{"done": true})
@@ -392,13 +406,13 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		}
 		switch call.Kind {
 		case "keep":
-			err = folder.KeepCombinedResult(ctx, call.Notebook, args.ShortID, args.Request, args.Supersedes)
+			err = folder.KeepCombinedResult(ctx, call.Notebook, args.ShortID, args.Request, args.Supersedes, names.Credits)
 		case "keep_supported":
-			err = folder.KeepSupportedPages(ctx, call.Notebook, args.ShortID, args.Request, args.Supersedes)
+			err = folder.KeepSupportedPages(ctx, call.Notebook, args.ShortID, args.Request, args.Supersedes, names.Credits)
 		case "discard":
 			err = folder.DiscardResult(ctx, call.Notebook, args.ShortID)
 		default:
-			err = folder.RestoreBeforeResult(ctx, call.Notebook, args.ShortID)
+			err = folder.RestoreBeforeResult(ctx, call.Notebook, args.ShortID, names.Credits)
 		}
 		if err != nil {
 			return nil, err

@@ -439,8 +439,8 @@ func (f *Folder) KeepResult(ctx context.Context, name, shortID, request string) 
 // KeepCombinedResult is KeepResult for a combine result. Supersedes lists, comma separated, the
 // results it replaces: the result it combined and, for a combine of a combine, the root original.
 // The kept merge records each one, so those results stop being pending.
-func (f *Folder) KeepCombinedResult(ctx context.Context, name, shortID, request, supersedes string) error {
-	return f.keepResult(ctx, name, shortID, request, supersedes, false)
+func (f *Folder) KeepCombinedResult(ctx context.Context, name, shortID, request, supersedes string, credits ...string) error {
+	return f.keepResult(ctx, name, shortID, request, supersedes, false, credits)
 }
 
 // KeepSupportedPages keeps the pages of a result that Factory can keep, and leaves out every other
@@ -449,13 +449,13 @@ func (f *Folder) KeepCombinedResult(ctx context.Context, name, shortID, request,
 // MaxNotebookPages files, a result with no page that can be kept and a clash on any changed file,
 // left out or not, are still refused. Keep is refused with the same errors otherwise. The kept merge
 // is one version that restore-before can undo.
-func (f *Folder) KeepSupportedPages(ctx context.Context, name, shortID, request, supersedes string) error {
-	return f.keepResult(ctx, name, shortID, request, supersedes, true)
+func (f *Folder) KeepSupportedPages(ctx context.Context, name, shortID, request, supersedes string, credits ...string) error {
+	return f.keepResult(ctx, name, shortID, request, supersedes, true, credits)
 }
 
 // keepResult is the Keep of a result. With skipProblems, pages with a problem are left out and the
 // rest are kept; without it, any problem refuses the whole result.
-func (f *Folder) keepResult(ctx context.Context, name, shortID, request, supersedes string, skipProblems bool) error {
+func (f *Folder) keepResult(ctx context.Context, name, shortID, request, supersedes string, skipProblems bool, credits []string) error {
 	replaced, err := parseSupersedes(supersedes)
 	if err != nil {
 		return err
@@ -521,6 +521,9 @@ func (f *Folder) keepResult(ctx context.Context, name, shortID, request, superse
 		return err
 	}
 	message := keepMessage(request, replaced)
+	for _, line := range contributorTrailers(credits) {
+		message += "\n" + line
+	}
 	if len(left) > 0 {
 		return mergeKeptPages(ctx, dir, message, head, tip, keep)
 	}
@@ -676,7 +679,7 @@ func keptMergeOf(ctx context.Context, dir, tip string) (string, error) {
 // RestoreBeforeResult puts back the pages a kept result changed, as they were just before it
 // was kept. It is a new save by You, not a rewrite of history. Nothing is restored when any of
 // those pages changed after the Keep; the error names them.
-func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string) error {
+func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string, credits ...string) error {
 	unlock := f.lockProject(name)
 	defer unlock()
 	dir, _, err := f.openNotebookLocked(ctx, name)
@@ -761,11 +764,11 @@ func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string) 
 	}
 	// The results this Keep replaced were combined into it, so their changes are removed with it.
 	// Each one is released, which lets it be discarded but not kept again.
-	trailers := []string{"Factory-Restored: " + before}
+	trailers := append([]string{"Factory-Restored: " + before}, contributorTrailers(credits)...)
 	for _, id := range replaced {
 		trailers = append(trailers, "Factory-Released: "+id)
 	}
-	if err := commitAs(ctx, dir, ActorYou, "You restored the version before Factory's result was kept", "restore", trailers...); err != nil {
+	if err := commitAs(ctx, dir, ActorYou, "Restored the version before Factory's result was kept", "restore", trailers...); err != nil {
 		resetRestoredPaths(ctx, dir, paths)
 		return err
 	}

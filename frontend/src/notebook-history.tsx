@@ -19,6 +19,10 @@ function whenText(value: string): string {
   return Number.isNaN(time.getTime()) ? '' : time.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+function byline(name: string) {
+  return name === 'Before names were recorded' ? name : 'Made by ' + name;
+}
+
 // PageHistory lists the saved versions of one page, newest first. Each version opens read-only.
 export function PageHistory({ name, file }: { name: string; file: string }) {
   const [page, setPage] = useState<PageRead>();
@@ -52,7 +56,13 @@ export function PageHistory({ name, file }: { name: string; file: string }) {
           {history.versions.map((version, index) => (
             <li key={version.id} className="history-item">
               <a className="history-version" href={versionHref(name, file, version.id)}>{version.description || 'Changed this page'}</a>
-              <span className="history-meta"><time dateTime={version.time}>{whenText(version.time)}</time> · Made by {version.who}</span>
+              <span className="history-meta">
+                <time dateTime={version.time}>{whenText(version.time)}</time>
+                <span className="history-who" title={version.full_who || version.who}>
+                  <span aria-hidden={!!version.full_who}>{byline(version.who)}</span>
+                  {version.full_who && <span className="sr-only">{byline(version.full_who)}</span>}
+                </span>
+              </span>
               {index === 0 && <span className="history-current">Current</span>}
             </li>
           ))}
@@ -126,7 +136,7 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
       <p><IconLink icon="back" label="Back to History" href={historyHref(name, file)} /></p>
       <h1 id="old-version-title">Old version</h1>
       <section className="old-version-note" aria-label="Old version notice">
-        <p><strong>Old version.</strong> This is not the current page. It was saved {whenText(old.version.time)} by {old.version.who}, and it is read only.</p>
+        <p><strong>Old version.</strong> This is not the current page. It is read only. Saved {whenText(old.version.time)}. {byline(old.version.full_who || old.version.who)}.</p>
       </section>
       {restoreError && <p data-message="error" className="notebook-error">{restoreError}</p>}
       {stale && (

@@ -67,6 +67,13 @@ func TestPageRoutesAnswerWithTheWorkersBytes(t *testing.T) {
 			clock := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
 			handler := notebookTestHandler(t, &clock)
 			response, call := historyAnswer(t, handler, tc.method, tc.path, tc.body, tc.result)
+			if tc.kind == "save_page" || tc.kind == "restore_page" {
+				var args map[string]string
+				_ = json.Unmarshal([]byte(tc.args), &args)
+				args["credits"] = handler.pageCredits("admin", "")
+				encoded, _ := json.Marshal(args)
+				tc.args = string(encoded)
+			}
 			if call.Kind != tc.kind || call.Notebook != "plan" || string(call.Args) != tc.args {
 				t.Fatalf("call = %s %s %s, want %s plan %s", call.Kind, call.Notebook, call.Args, tc.kind, tc.args)
 			}
@@ -105,7 +112,7 @@ func (f *fakePages) Read(_ context.Context, notebook, pagePath string) (json.Raw
 	return f.answer(pagePath, content, true), nil
 }
 
-func (f *fakePages) Save(_ context.Context, notebook, pagePath, content, baseHash string) (json.RawMessage, error) {
+func (f *fakePages) Save(_ context.Context, notebook, pagePath, content, baseHash, credits string) (json.RawMessage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.saveLocked(notebook, pagePath, content, baseHash)
@@ -123,7 +130,7 @@ func (f *fakePages) saveLocked(notebook, pagePath, content, baseHash string) (js
 	return f.answer(pagePath, content, false), nil
 }
 
-func (f *fakePages) Restore(_ context.Context, notebook, pagePath, version, baseHash string) (json.RawMessage, error) {
+func (f *fakePages) Restore(_ context.Context, notebook, pagePath, version, baseHash, credits string) (json.RawMessage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	content, ok := f.versions[version]
@@ -181,7 +188,7 @@ func TestWorkerPagesReportAStaleSaveAsPageChanged(t *testing.T) {
 	notebookWorkerSync(handler)
 	saved := make(chan error, 1)
 	go func() {
-		_, err := handler.pages.Save(context.Background(), "plan", "pages/welcome.md", "# New\n", strings.Repeat("b", 64))
+		_, err := handler.pages.Save(context.Background(), "plan", "pages/welcome.md", "# New\n", strings.Repeat("b", 64), "")
 		saved <- err
 	}()
 	call := awaitNotebookCall(t, handler)

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
 // historyAnswer runs one browser request against the notebook routes while a fake Worker
@@ -35,7 +37,7 @@ func TestNotebookHistoryRoutesQueueTheirCalls(t *testing.T) {
 	if call.Kind != "history" || call.Notebook != "plan" || !strings.Contains(string(call.Args), `"path":"pages/welcome.md"`) {
 		t.Fatalf("history call = %+v", call)
 	}
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"who":"You"`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"who":"Before names were recorded"`) {
 		t.Fatalf("history status=%d body=%s", response.Code, response.Body.String())
 	}
 
@@ -51,6 +53,29 @@ func TestNotebookHistoryRoutesQueueTheirCalls(t *testing.T) {
 	}
 	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "Reload it to see the new version.") {
 		t.Fatalf("stale restore status=%d body=%s", response.Code, response.Body.String())
+	}
+}
+
+func TestHistoryResolvesNamesForEachReader(t *testing.T) {
+	clock := time.Now()
+	h := notebookTestHandler(t, &clock)
+	h.config.People = []Person{{ID: "p1", Name: "Old"}, {ID: "p2", Name: "Leo"}}
+	writers := []projectsfolder.Contribution{h.contribution("p1", ""), h.contribution("p2", ""), {Person: "p1", Agent: "agent", Label: "Claude Code"}, {Person: "admin"}}
+	h.config.People = []Person{{ID: "p1", Name: "Mira"}}
+	for _, tc := range []struct {
+		credits      []projectsfolder.Contribution
+		reader, want string
+	}{
+		{writers[:1], "p1", "you"}, {writers[:1], "admin", "Mira"}, {writers[:2], "admin", "Mira and Leo"}, {writers[2:3], "admin", "Claude Code, kept by Mira"}, {writers, "admin", "Mira, Leo and 2 others"},
+	} {
+		v := h.pageVersion(projectsfolder.Version{Credits: projectsfolder.EncodeContributors(tc.credits)}, tc.reader, false)
+		if v.Who != tc.want || v.Credits != "" || len(tc.credits) == 4 && v.FullWho != "Mira; Leo; Claude Code, kept by Mira; you" {
+			t.Fatalf("version: %+v", v)
+		}
+	}
+	h.config.People = []Person{{ID: "p1", Name: "private@example.com"}}
+	if got := h.pageVersion(projectsfolder.Version{Credits: h.pageCredits("p1", "")}, "admin", true); got.Who != "Someone" || got.Description != "Saved version" {
+		t.Fatalf("private name: %+v", got)
 	}
 }
 

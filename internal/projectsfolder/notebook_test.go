@@ -158,7 +158,7 @@ func TestSavePageCreatesThenSavesWithBaseHash(t *testing.T) {
 		t.Fatalf("update: page=%+v err=%v", updated, err)
 	}
 	dir := notebookDirFor(root, name)
-	if got := testGit(t, dir, "log", "-1", "--format=%an <%ae>|%s"); got != "You <you@localhost>|You edited Ideas" {
+	if got := testGit(t, dir, "log", "-1", "--format=%an <%ae>|%s"); got != "You <you@localhost>|Edited Ideas" {
 		t.Fatalf("save commit = %q", got)
 	}
 	body := testGit(t, dir, "log", "-1", "--format=%B")

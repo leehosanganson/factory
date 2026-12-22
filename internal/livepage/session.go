@@ -36,7 +36,7 @@ const (
 	presenceFanoutInterval = PresenceIntervalMS * time.Millisecond
 	// maxPendingEvents is how far a subscriber may fall behind before it is told to resync.
 	maxPendingEvents = 1024
-	// maxAuthorMarks caps the commit-author marks kept between two commits. Past it the oldest mark
+	// maxAuthorMarks caps the commit-author marks kept between two commits. Past it a repeated mark (or the oldest)
 	// is dropped: a checkpoint of a revision that old then makes no commit rather than name someone
 	// who did not write it, and the next checkpoint commits the text.
 	maxAuthorMarks = MaxLogSteps
@@ -135,9 +135,10 @@ type SavedText struct {
 
 // AuthorMark is a run of consecutive revisions all stepped by one person since the last commit.
 type AuthorMark struct {
-	From int  `json:"from"`
-	To   int  `json:"to"`
-	User User `json:"user"`
+	From  int  `json:"from"`
+	To    int  `json:"to"`
+	User  User `json:"user"`
+	Agent User `json:"agent,omitzero"`
 }
 
 // Event is one stream event. Seq is 0 for events that are not durable (presence, participants,
@@ -459,7 +460,7 @@ func (s *Session) Step(req StepsRequest) (StepsResponse, error) {
 	if err := s.journalStep(step); err != nil {
 		return StepsResponse{}, err
 	}
-	s.applyStep(text, step, "")
+	s.applyStep(text, step, nil)
 	s.afterStep()
 	response := StepsResponse{Rev: step.Rev, Seq: s.stepSeq}
 	s.keys[key] = stepAnswer{body: body, response: response}
@@ -534,22 +535,37 @@ func insertedBytes(changes ChangeSet) int {
 func (s *Session) logBase() int { return s.rev - len(s.log) }
 
 // applyStep records an accepted step, whose Rev is the next revision, that turned the text into
-// text, sends the steps event, and maps the suggestions (except keptID) and the comments through it. s.stepSeq is the
+// text, sends the steps event, and maps the suggestions (except the kept suggestion) and the comments through it. s.stepSeq is the
 // steps event's seq. A change strictly inside an open suggestion's range makes it outdated; an empty
 // range is outdated when a deletion spans its point.
-func (s *Session) applyStep(text string, step Step, keptID string) {
+func (s *Session) applyStep(text string, step Step, kept *Suggestion) {
 	before := s.text
 	s.rev = step.Rev
 	s.text = text
 	changes, author := step.Changes, step.Author
 	s.appendLog(step)
 	if author.Kind == KindPerson {
-		if last := len(s.authorMarks) - 1; last >= 0 && s.authorMarks[last].User == author && s.authorMarks[last].To == s.rev-1 {
+		var agent User
+		if kept != nil && kept.Author.Kind == KindAgent {
+			agent = kept.Author
+		}
+		if last := len(s.authorMarks) - 1; last >= 0 && s.authorMarks[last].User == author && s.authorMarks[last].Agent == agent && s.authorMarks[last].To == s.rev-1 {
 			s.authorMarks[last].To = s.rev
 		} else {
-			s.authorMarks = append(s.authorMarks, AuthorMark{From: s.rev, To: s.rev, User: author})
+			s.authorMarks = append(s.authorMarks, AuthorMark{From: s.rev, To: s.rev, User: author, Agent: agent})
 			if len(s.authorMarks) > maxAuthorMarks {
-				s.authorMarks = slices.Delete(s.authorMarks, 0, 1)
+				// Preserve a one-off writer or keeper even in long editing sessions.
+				first := make(map[[2]string]int)
+				drop := 0
+				for i, m := range s.authorMarks {
+					key := [2]string{m.User.ID, m.Agent.ID}
+					if previous, ok := first[key]; ok {
+						drop = previous
+						break
+					}
+					first[key] = i
+				}
+				s.authorMarks = slices.Delete(s.authorMarks, drop, drop+1)
 			}
 		}
 	}
@@ -560,7 +576,7 @@ func (s *Session) applyStep(text string, step Step, keptID string) {
 		return StepsEvent{Epoch: s.epoch, Seq: seq, Steps: []Step{step}}
 	})
 	for _, suggestion := range s.suggestions {
-		if suggestion.ID == keptID || (suggestion.Status != SuggestionOpen && suggestion.Status != SuggestionOutdated) {
+		if suggestion == kept || (suggestion.Status != SuggestionOpen && suggestion.Status != SuggestionOutdated) {
 			continue
 		}
 		touched := changes.touchesInside(suggestion.From, suggestion.To)
@@ -725,11 +741,11 @@ func (s *Session) replayStep(text string, step Step) {
 		return step.SuggestionID != "" && suggestion.ID == step.SuggestionID && suggestion.Status == SuggestionOpen
 	})
 	if index < 0 {
-		s.applyStep(text, step, "")
+		s.applyStep(text, step, nil)
 		return
 	}
 	suggestion := s.suggestions[index]
-	s.applyStep(text, step, suggestion.ID)
+	s.applyStep(text, step, suggestion)
 	suggestion.To = suggestion.From + utf16Len(suggestion.Insert)
 	decider := step.Author
 	suggestion.Status, suggestion.DecidedBy, suggestion.DecidedAt = SuggestionKept, &decider, step.At
@@ -1227,7 +1243,7 @@ func (s *Session) keepOne(c *client, suggestion *Suggestion) error {
 	if err := s.journalStep(step); err != nil {
 		return err
 	}
-	s.applyStep(text, step, suggestion.ID)
+	s.applyStep(text, step, suggestion)
 	suggestion.To = suggestion.From + utf16Len(suggestion.Insert)
 	s.afterStep()
 	return nil
@@ -1286,7 +1302,7 @@ func (s *Session) ImportDisk(text string) (Step, bool, error) {
 		s.addDiskPending(rebased)
 	}
 	if !changes.Empty() {
-		s.applyStep(next, step, "")
+		s.applyStep(next, step, nil)
 	}
 	// The text on disk is kept at once: a restored session takes the changes since it from it.
 	_ = s.saveState()
@@ -1374,16 +1390,18 @@ func (s *Session) DiskHash() string {
 	return hashText(s.diskText)
 }
 
-// CommitAuthor names who authors a checkpoint commit of the text at rev: the person behind the
-// most recent person-authored step since the last commit. It reports false when there is none,
-// for example when the checkpoint holds only disk steps.
-func (s *Session) CommitAuthor(rev int) (User, bool) {
+// Contributors returns the distinct writers and kept agent/person pairs in a save snapshot.
+func (s *Session) Contributors(rev int) []AuthorMark {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i := len(s.authorMarks) - 1; i >= 0; i-- {
-		if s.authorMarks[i].From <= rev {
-			return s.authorMarks[i].User, true
+	var marks []AuthorMark
+	seen := make(map[[2]string]bool)
+	for _, mark := range s.authorMarks {
+		key := [2]string{mark.User.ID, mark.Agent.ID}
+		if mark.From <= rev && mark.To > s.savedRev && !seen[key] {
+			marks = append(marks, mark)
+			seen[key] = true
 		}
 	}
-	return User{}, false
+	return marks
 }

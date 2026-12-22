@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/livepage"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
 	"github.com/leehosanganson/factory/internal/server"
 )
 
@@ -70,18 +71,20 @@ type recordingPages struct {
 	mu       sync.Mutex
 	saves    []string
 	failNext error
+	credits  []string
 }
 
-func (p *recordingPages) Save(ctx context.Context, notebook, pagePath, content, baseHash string) (json.RawMessage, error) {
+func (p *recordingPages) Save(ctx context.Context, notebook, pagePath, content, baseHash, credits string) (json.RawMessage, error) {
 	p.mu.Lock()
 	p.saves = append(p.saves, content)
+	p.credits = append(p.credits, credits)
 	fail := p.failNext
 	p.failNext = nil
 	p.mu.Unlock()
 	if fail != nil {
 		return nil, fail
 	}
-	return p.fakePages.Save(ctx, notebook, pagePath, content, baseHash)
+	return p.fakePages.Save(ctx, notebook, pagePath, content, baseHash, credits)
 }
 
 func (p *recordingPages) saveCount() int {
@@ -686,6 +689,36 @@ func TestLivePageSaveCommitsOnceAndEmitsSaved(t *testing.T) {
 	}
 	status, _, data = x.send("admin", http.MethodPost, livePath+"/save", "save-4", `{"epoch":"old"}`)
 	wantLiveError(t, status, data, http.StatusConflict, livepage.CodeEpochChanged)
+}
+
+func TestCheckpointContributorsSurviveRetry(t *testing.T) {
+	x := newLiveHarness(t, "abc")
+	x.handler.config.People = []Person{{ID: "admin", Name: "Mira"}, {ID: "alice", Name: "Leo"}}
+	admin, alice := x.open("admin"), x.open("alice")
+	x.mustStep("admin", admin, 0, "a1", `[3,[0,"d"]]`)
+	x.mustStep("alice", alice, 1, "b1", `[4,[0,"e"]]`)
+	x.mustStep("admin", admin, 2, "a2", `[5,[0,"f"]]`)
+	added, err := x.session().AddSuggestions(livepage.User{ID: "agent", Name: "Claude Code", Kind: livepage.KindAgent}, "d-1", 3, []livepage.SuggestionInput{{From: 0, To: 1, Insert: "A"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, _, body := x.send("admin", http.MethodPost, livePath+"/suggestions/"+added[0].ID+"/keep", "keep", fmt.Sprintf(`{"epoch":%q}`, admin.Epoch))
+	if status != 200 {
+		t.Fatalf("keep: %s", body)
+	}
+	x.pages.failNext = fmt.Errorf("offline")
+	status, _, _ = x.send("admin", http.MethodPost, livePath+"/save", "fail", fmt.Sprintf(`{"epoch":%q}`, admin.Epoch))
+	if status == 200 {
+		t.Fatal("expected failure")
+	}
+	x.save("admin", admin, "retry")
+	x.mustStep("alice", alice, 4, "b2", `[6,[0,"g"]]`)
+	x.save("alice", alice, "next")
+	want := []projectsfolder.Contribution{{Person: "admin", Name: "Mira"}, {Person: "alice", Name: "Leo"}, {Person: "admin", Name: "Mira", Agent: "agent", Label: "Claude Code"}}
+	got := x.pages.credits
+	if len(got) != 3 || got[0] != got[1] || !slices.Equal(projectsfolder.DecodeContributors(got[1]), want) || !slices.Equal(projectsfolder.DecodeContributors(got[2]), want[1:2]) {
+		t.Fatalf("unexpected credits %v", got)
+	}
 }
 
 func TestLivePageIdleCheckpoint(t *testing.T) {

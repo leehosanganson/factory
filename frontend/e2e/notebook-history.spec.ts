@@ -18,7 +18,7 @@ const staleRestore = 'This page changed since you opened its History. Reload the
 const restored = 'Restored. The page shows the earlier version now, and the newer text is still in its History.';
 const leaveText = 'Your unsaved text stays in this tab until you save or discard it.';
 
-type Stored = { id: string; time: string; who: string; description: string; content: string };
+type Stored = { id: string; time: string; who: string; full_who?: string; description: string; content: string };
 type Mock = { current: string; history: Stored[]; truncated: boolean; restores: { version: string; baseHash: string }[] };
 
 const sha = (content: string) => createHash('sha256').update(content).digest('hex');
@@ -27,7 +27,7 @@ function freshMock(): Mock {
   return {
     current: currentText,
     history: [
-      { id: newestID, time: '2026-12-09T10:00:00Z', who: 'You', description: 'You edited Renovation plan', content: draftText },
+      { id: newestID, time: '2026-12-09T10:00:00Z', who: 'you', description: 'You edited Renovation plan', content: draftText },
       { id: oldestID, time: '2026-12-08T09:00:00Z', who: 'Factory', description: 'Factory started the plan', content: startText },
     ],
     truncated: false,
@@ -44,8 +44,8 @@ function pageInfo(content: string) {
   return { file: 'plan.md', title: 'Renovation plan', hash: sha(content), size: Buffer.byteLength(content), updated_at: '2026-12-10T09:00:00Z' };
 }
 
-function versionInfo({ id, time, who, description }: Stored) {
-  return { id, time, who, description };
+function versionInfo({ id, time, who, full_who, description }: Stored) {
+  return { id, time, who, full_who, description };
 }
 
 // serveNotebook answers the folder routes for the one notebook, as the Worker would for its History.
@@ -100,6 +100,36 @@ async function openVersion(page: Page, description: string) {
   await expect(page.getByRole('heading', { name: 'Old version', exact: true, level: 1 })).toBeVisible();
 }
 
+function namedHistory() {
+  const mock = freshMock();
+  const full = 'Mira; Leo; Claude Code, kept by Mira; You';
+  mock.history = [
+    { who: 'Mira', description: 'Edited Renovation plan' },
+    { who: 'you', description: 'Restored an earlier version of Renovation plan' },
+    { who: 'Mira and Leo', description: 'Updated the budget' },
+    { who: 'Claude Code, kept by Mira', description: 'Added a materials list' },
+    { who: 'Mira, Leo and 2 others', full_who: full, description: 'Updated the schedule' },
+    { who: 'Before names were recorded', description: 'Started the plan' },
+  ].map((entry, index) => ({ ...entry, id: String(index + 1).repeat(40), time: `2026-12-0${9 - index}T09:00:00Z`, content: draftText }));
+  return mock;
+}
+
+test('History names writers, keepers and restorers without guessing missing names', async ({ page }) => {
+  const mock = namedHistory();
+  await open(page, mock);
+  await openHistory(page);
+  const rows = page.getByRole('list', { name: 'Versions' }).getByRole('listitem');
+  for (const [i, text] of ['Made by Mira', 'Made by you', 'Made by Mira and Leo', 'Made by Claude Code, kept by Mira', 'Made by Mira, Leo and 2 others', 'Before names were recorded'].entries()) {
+    await expect(rows.nth(i)).toContainText(text);
+  }
+  await expect(rows.last()).not.toContainText('Made by');
+  const full = 'Mira; Leo; Claude Code, kept by Mira; You';
+  await expect(rows.nth(4).getByTitle(full)).toBeVisible();
+  await expect(rows.nth(4).getByText('Made by ' + full, { exact: true })).toBeAttached();
+  await openVersion(page, 'Updated the schedule');
+  await expect(page.getByRole('region', { name: 'Old version notice' })).toContainText(full);
+});
+
 test('History lists each version with its time and who made it', async ({ page }) => {
   const mock = freshMock();
   await open(page, mock);
@@ -107,7 +137,7 @@ test('History lists each version with its time and who made it', async ({ page }
   const versions = page.getByRole('list', { name: 'Versions' }).getByRole('listitem');
   await expect(versions).toHaveCount(2);
   await expect(versions.nth(0)).toContainText('You edited Renovation plan');
-  await expect(versions.nth(0)).toContainText('Made by You');
+  await expect(versions.nth(0)).toContainText('Made by you');
   await expect(versions.nth(0).locator('time')).toHaveAttribute('dateTime', '2026-12-09T10:00:00Z');
   await expect(versions.nth(1)).toContainText('Factory started the plan');
   await expect(versions.nth(1)).toContainText('Made by Factory');

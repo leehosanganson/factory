@@ -1719,6 +1719,17 @@
           "provider": { "type": "string", "enum": ["github", "gitlab", ""], "description": "Configured publishing backend, or empty when none is configured. Only sent with full signed-in sessions." }
         }
       },
+      "NotebookPageVersion": {
+        "type": "object",
+        "description": "Dashboard only: GET /ui/api/v1/folder/notebooks/{notebook}/pages/{file}/history returns versions newest first. GET .../history/{version} returns one version and its content. A restore records the person who restored it.",
+        "properties": {
+          "id": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+          "time": { "type": "string", "format": "date-time" },
+          "description": { "type": "string" },
+          "who": { "type": "string", "description": "Writers and kept agent changes with their keepers, using current display names and You for the reader. Without names: Before names were recorded or Factory." },
+          "full_who": { "type": "string", "description": "All names when who is shortened." }
+        }
+      },
       "NotebookSourceListing": {
         "type": "object",
         "description": "Dashboard operator only: GET /ui/api/v1/folder/notebooks/{notebook}/sources. Not a bearer-token REST route.",
