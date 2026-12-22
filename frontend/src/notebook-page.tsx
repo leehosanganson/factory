@@ -9,6 +9,7 @@ import { Markdown } from './markdown';
 import { PageLinks, usePages } from './page-links';
 import { EditorLinks } from './editor/links';
 import { tableKey } from './editor/tables';
+import { tableGrid } from './editor/table-grid';
 import { moveSelected, type MoveOutcome } from './editor/blocks';
 import { blockDrag } from './editor/block-drag';
 import { formatPage } from './page-format';
@@ -757,7 +758,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus={!matchMedia(phoneLayout).matches}
             key={liveSession ? `live-${editorGeneration}-${raw}-${prefix.length}` : undefined}
             live={liveSession ? () => openLiveEditor(liveSession) : undefined}
-            extensions={[menu.extension, links.extension, grip]}
+            extensions={[menu.extension, links.extension, grip, tableGrid]}
             value={body} readOnly={saving || handing || offer !== null || (!!liveStatus && !liveStatus.canEdit)}
             onView={(view) => { pageEditor.current = view; }}
             onSelectionChange={readSelection}

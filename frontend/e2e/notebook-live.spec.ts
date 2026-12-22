@@ -92,6 +92,27 @@ test('a live page sends each change as a step with its idempotency key and shows
   await expectPageValue(editor, 'Grey ' + body + ' and grout');
 });
 
+test('two people edit separate cells without moving the other cursor', async ({ page }) => {
+  const grid = '| Item | Price |\n| --- | ---: |\n| Tiles | 40 |\n';
+  const mock = new LiveMock(title + grid);
+  await routeNotebook(page, mock);
+  const first = await openNotebookPage(page, true, grid);
+  const other = await page.context().newPage();
+  await routeNotebook(other, mock);
+  const second = await openNotebookPage(other, false, grid);
+  await placePageCursor(first, grid.indexOf('40') + 2);
+  await page.keyboard.type('0');
+  await expectPageValue(second, grid.replace('40', '400'));
+  await placePageCursor(second, grid.indexOf('Tiles'));
+  await other.keyboard.type('Blue ');
+  await expectPageValue(first, grid.replace('Tiles | 40', 'Blue Tiles | 400'));
+  await page.keyboard.type('1');
+  const expected = grid.replace('Tiles | 40', 'Blue Tiles | 4001');
+  await expectPageValue(second, expected);
+  await expect.poll(() => mock.text).toBe(title + expected);
+  await other.close();
+});
+
 test('two tabs typing at once converge, one rebasing its change over stale_rev', async ({ page }) => {
   const mock = new LiveMock(pageText);
   await routeNotebook(page, mock);

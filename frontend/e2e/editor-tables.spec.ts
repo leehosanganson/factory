@@ -115,6 +115,84 @@ test('another person typing in the table while a row is added and cells are fill
   expect(mock.suggestions[0]).toMatchObject({ status: 'open', from: at(mock.text, 'Paint') });
 });
 
+test('cells keep inline formatting and protect a row from typed and pasted separators', async ({ page }) => {
+  const body = table.replace('Tiles', '**Tiles**').replace('40', '`40`').replace('Paint', '[Paint](https://example.org)');
+  const { editor } = await openEditor(page, body);
+  const grid = editor.locator('.cm-table');
+  await expect(grid.locator('.cm-table-cell')).toHaveCount(6);
+  await expect(grid.locator('.cm-table-head .cm-table-cell').last()).toHaveCSS('text-align', 'right');
+  await expect(grid.locator('.cm-md-strong')).toHaveText('Tiles');
+  await expect(grid.locator('.cm-md-code')).toHaveText('40');
+  await expect(grid.locator('.cm-md-link').first()).toBeVisible();
+  await expect(grid).not.toContainText('|');
+  await expect(grid).not.toContainText('---');
+  await grid.locator('.cm-table-cell').first().click();
+  await expectPageValue(editor, body);
+  await page.keyboard.type('|');
+  await expectPageValue(editor, body.replace('Item', 'Item\\|'));
+  await editor.evaluate(node => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'A|B\nC');
+    node.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await expectPageValue(editor, body.replace('Item', 'Item\\|A\\|B C'));
+});
+
+test('the table controls work by keyboard and pointer at phone width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { editor } = await openEditor(page, table);
+  const button = (name: string) => editor.getByRole('button', { name, exact: true });
+  await put(editor, table, 'Tiles');
+  await page.keyboard.press('Shift+F10');
+  await expect(button('Add row')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expectPageValue(editor, table.replace('| Paint', '|  |  |\n| Paint'));
+  await button('Delete row').click();
+  await expectPageValue(editor, table);
+  await button('Add column').click();
+  await expect(editor.locator('.cm-table-cell')).toHaveCount(9);
+  expect(await editor.locator('.cm-table').evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  for (const action of await editor.getByRole('button').all()) {
+    const rect = await action.boundingBox();
+    expect(Math.min(rect!.height, rect!.width)).toBeGreaterThanOrEqual(44);
+  }
+  await page.keyboard.press('Tab');
+  await expect.poll(() => editor.locator('.cm-table').evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+  await page.keyboard.press('Shift+Tab');
+  await button('Delete column').click();
+  await expectPageValue(editor, table);
+  await button('Delete table').click();
+  await expectPageValue(editor, '');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expectPageValue(editor, table);
+  await page.keyboard.press('Control+y');
+  await expectPageValue(editor, '');
+});
+
+test('arrows cross cells and skip the divider; Escape leaves the editor', async ({ page }) => {
+  const body = 'Start\n\n' + table + 'End';
+  const { editor } = await openEditor(page, body);
+  await put(editor, body, 'Item');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('0');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('The ');
+  await expectPageValue(editor, body.replace('40', '400').replace('End', 'The End'));
+  await put(editor, body, 'Item');
+  await page.keyboard.press('Escape');
+  await expect(editor).not.toBeFocused();
+});
+
+test('broken rows and fenced tables stay text', async ({ page }) => {
+  const body = '```\n' + table + '```\n\n' + table.replace('| Paint | 25 |', '| Paint |');
+  const { editor } = await openEditor(page, body);
+  await expect(editor.locator('.cm-table')).toHaveCount(0);
+  await expectPageValue(editor, body);
+});
+
 test('a table at both widths, light and dark', async ({ page }) => {
   const { editor } = await openEditor(page, `Shopping\n\n${table}`);
   await put(editor, `Shopping\n\n${table}`, '25');

@@ -6,8 +6,9 @@ import { Language, defineLanguageFacet, syntaxHighlighting, syntaxTree } from '@
 import { parser as markdownParser, Strikethrough, TaskList } from '@lezer/markdown';
 import { tagHighlighter, tags } from '@lezer/highlight';
 import { activeLines } from './editor/syntax';
+import { cellsOf, tableAt } from './editor/tables';
 
-// The page stays plain Markdown. Tables and other syntax are parsed as plain text, so they are not styled.
+// Pipe rows stay paragraphs in the syntax tree. The notebook wraps their text in a grid.
 const markdownLanguage = new Language(defineLanguageFacet(), markdownParser.configure([Strikethrough, TaskList]), [], 'markdown');
 
 // external marks a change that came from the value prop, so it is not reported back through onChange.
@@ -88,7 +89,13 @@ class TaskBox extends WidgetType {
 function preview(view: EditorView): DecorationSet {
   const { doc } = view.state;
   const active = activeLines(view);
-  const isActive = (pos: number) => active.has(doc.lineAt(pos).number);
+  const { main } = view.state.selection;
+  const line = doc.lineAt(main.head);
+  const cell = main.empty && tableAt(view.state, line.number)
+    ? cellsOf(line.text).find(c => line.from + c.from <= main.head && main.head <= line.from + c.to)
+    : undefined;
+  const isActive = (pos: number) => active.has(doc.lineAt(pos).number)
+    && (!cell || pos >= line.from + cell.from && pos < line.from + cell.to);
   const ranges: Range<Decoration>[] = [];
   const fences: { from: number; to: number }[] = [];
   const lineClass = (from: number, to: number, name: string) => {

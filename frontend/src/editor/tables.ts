@@ -1,12 +1,12 @@
 import type { EditorView } from '@codemirror/view';
-import type { Text } from '@codemirror/state';
+import type { EditorState, Text } from '@codemirror/state';
 import { tableStart } from '../markdown';
-import { isVerbatim } from './syntax';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 
 // Moving through a pipe table with the keyboard. A table is found as the preview finds it: a header row, a delimiter
 // row with as many cells, and the rows after it.
 
-type Table = { header: number; last: number; width: number };
+export type Table = { header: number; last: number; width: number; align: NonNullable<ReturnType<typeof tableStart>> };
 type Cell = { from: number; to: number };
 
 // A list item, quote or heading is never a row, even when it holds a pipe.
@@ -14,7 +14,8 @@ const otherBlock = /^\s*(?:[-*+]|\d{1,9}[.)]|#{1,6})\s+(?![-:|])|^\s*>/;
 const isRow = (doc: Text, number: number) => number >= 1 && number <= doc.lines && doc.line(number).text.includes('|') && !otherBlock.test(doc.line(number).text);
 
 // tableAt is the table that holds a line, by line numbers, or null.
-function tableAt(doc: Text, number: number): Table | null {
+export function tableAt(state: EditorState, number: number): Table | null {
+  const { doc } = state;
   if (!isRow(doc, number)) return null;
   let first = number;
   while (isRow(doc, first - 1)) first--;
@@ -22,18 +23,26 @@ function tableAt(doc: Text, number: number): Table | null {
   while (isRow(doc, last + 1)) last++;
   for (let header = first; header <= number && header < last; header++) {
     const align = tableStart([doc.line(header).text, doc.line(header + 1).text], 0);
-    if (align) return { header, last, width: align.length };
+    if (!align) continue;
+    const top = doc.line(header);
+    const tree = ensureSyntaxTree(state, top.to, 50) ?? syntaxTree(state);
+    const block = tree.topNode.childAfter(top.from);
+    if (!block || block.name !== 'Paragraph') return null;
+    for (let row = header; row <= last; row++) {
+      if (cellsOf(doc.line(row).text).length !== align.length) return null;
+    }
+    return { header, last, width: align.length, align };
   }
   return null;
 }
 
 // cellsOf are the cells of a row, as offsets in its line between the pipes.
-function cellsOf(text: string): Cell[] {
+export function cellsOf(text: string): Cell[] {
   const cells: Cell[] = [];
   let from = text.length - text.trimStart().length;
   if (text[from] === '|') from++;
   for (let at = from; at < text.length; at++) {
-    if (text[at] === '\\') at++;
+    if (text[at] === '\\' && text[at + 1] === '|') at++;
     else if (text[at] === '|') {
       cells.push({ from, to: at });
       from = at + 1;
@@ -44,7 +53,7 @@ function cellsOf(text: string): Cell[] {
 }
 
 // place is where typing goes on in a cell: after its text, or one space in when it is empty.
-function place(text: string, { from, to }: Cell): number {
+export function place(text: string, { from, to }: Cell): number {
   const words = text.slice(from, to).trimEnd();
   return words ? from + words.length : Math.min(from + 1, to);
 }
@@ -53,15 +62,40 @@ function place(text: string, { from, to }: Cell): number {
 // the text from the last and first one, as anywhere else in it. Enter goes to the cell below and adds a row in the last
 // row; in an added row that is still empty it takes the row back and goes on below the table.
 export function tableKey(event: KeyboardEvent, view: EditorView): boolean {
-  if ((event.key !== 'Tab' && event.key !== 'Enter') || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;
-  if (event.key === 'Enter' && event.shiftKey) return false;
+  const key = event.key;
+  if (!['Tab', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft', 'Backspace', 'Delete', 'Escape', 'F10'].includes(key)
+    || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;
+  if (event.shiftKey && key !== 'Tab' && key !== 'F10') return false;
   const { state } = view;
   const { doc } = state;
   const { main } = state.selection;
   if (state.readOnly || !main.empty) return false;
   const line = doc.lineAt(main.head);
-  const table = tableAt(doc, line.number);
-  if (!table || isVerbatim(state, main.head)) return false;
+  const table = tableAt(state, line.number);
+  if (!table) {
+    const up = key === 'ArrowUp' || key === 'ArrowLeft' && main.head === line.from;
+    const down = key === 'ArrowDown' || key === 'ArrowRight' && main.head === line.to;
+    if (!up && !down) return false;
+    const target = line.number + (up ? -1 : 1);
+    const next = tableAt(state, target);
+    if (!next) return false;
+    const row = doc.line(up && target === next.header + 1 ? next.header : target);
+    const cells = cellsOf(row.text);
+    const cell = cells[up ? cells.length - 1 : 0];
+    view.dispatch({ selection: { anchor: row.from + place(row.text, cell) }, scrollIntoView: true });
+    return true;
+  }
+  if (key === 'F10') {
+    if (!event.shiftKey) return false;
+    const node = view.domAtPos(main.head).node;
+    const frame = (node instanceof Element ? node : node.parentElement)?.closest('.cm-table');
+    frame?.querySelector('button')?.focus();
+    return true;
+  }
+  if (key === 'Escape') {
+    view.contentDOM.blur();
+    return true;
+  }
   // Enter before the table's first character still opens a line above it.
   if (event.key === 'Enter' && line.number === table.header && main.head === line.from) return false;
 
@@ -91,6 +125,43 @@ export function tableKey(event: KeyboardEvent, view: EditorView): boolean {
     });
   };
 
+  const cell = cells[current];
+  const pos = main.head - line.from;
+  if (key === 'Backspace') {
+    if (line.text.slice(pos - 2, pos) === '\\|') {
+      view.dispatch({ changes: { from: main.head - 2, to: main.head }, userEvent: 'delete.backward' });
+      return true;
+    }
+    return pos <= cell.from;
+  }
+  if (key === 'Delete') {
+    if (line.text.slice(pos, pos + 2) === '\\|') {
+      view.dispatch({ changes: { from: main.head, to: main.head + 2 }, userEvent: 'delete.forward' });
+      return true;
+    }
+    return pos >= cell.to;
+  }
+  if (key.startsWith('Arrow')) {
+    const back = key === 'ArrowLeft' || key === 'ArrowUp';
+    const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
+    if (horizontal) {
+      const end = place(line.text, cell);
+      const start = Math.min(end, cell.from + (line.text[cell.from] === ' ' ? 1 : 0));
+      if (back ? pos > start : pos < end) return false;
+      const next = current + (back ? -1 : 1);
+      if (cells[next]) {
+        go(line.number, next);
+        return true;
+      }
+    }
+    const target = back ? above : below;
+    if (target >= table.header && target <= table.last) go(target, horizontal ? (back ? -1 : 0) : current);
+    else if (target > 0 && target <= doc.lines) {
+      const outside = doc.line(target);
+      view.dispatch({ selection: { anchor: back ? outside.to : outside.from }, scrollIntoView: true });
+    }
+    return true;
+  }
   if (event.key === 'Enter') {
     if (below <= table.last) go(below, current);
     else if (line.number > table.header + 2 && !/[^|\s]/.test(line.text)) leave();

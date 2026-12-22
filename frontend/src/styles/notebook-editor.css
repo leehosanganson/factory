@@ -18,6 +18,24 @@
 .markdown-editor .cm-content[contenteditable="true"] { -webkit-user-modify: read-write-plaintext-only; }
 .markdown-editor .cm-lineWrapping { flex-shrink: 1; white-space: pre-wrap; white-space: break-spaces; word-break: break-word; overflow-wrap: anywhere; }
 .markdown-editor .cm-line { display: block; padding: 0 var(--space-2); }
+.markdown-editor .cm-content { min-width: 0; }
+.markdown-editor .cm-table { overflow-x: auto; margin-inline: var(--space-2); }
+.markdown-editor .cm-table-divider { height: 0; overflow: hidden; }
+.markdown-editor .cm-table-row { display: flex; padding: 0; }
+.cm-table-cell { flex: 1 0 132px; min-width: 0; padding: var(--space-1) var(--space-2); border: 1px solid var(--control-line); border-width: 0 1px 1px 0; }
+.cm-table-cell:not(.cm-table-cell ~ .cm-table-cell) { border-left-width: 1px; }
+.cm-table-head .cm-table-cell { background: var(--sunk); border-top-width: 1px; font-weight: 600; }
+.cm-table-center { text-align: center; }
+.cm-table-right { text-align: right; }
+.cm-table-head:has(.cm-table-tools) { padding-top: 34px; }
+.cm-table-tools { position: sticky; left: 0; width: 0; z-index: 1; }
+.cm-table-tools > span { position: absolute; bottom: calc(100% + 2px); display: flex; visibility: hidden; }
+.cm-table:hover .cm-table-tools > span, .cm-table:focus-within .cm-table-tools > span, .cm-focused .cm-table:has(.cm-table-active) .cm-table-tools > span { visibility: visible; }
+@media (max-width: 700px) {
+  .cm-table-head:has(.cm-table-tools) { padding-top: 48px; }
+  .cm-table-tools button.icon-action { width: 44px; height: 44px; }
+  .cm-table-cell { min-height: 44px; padding-block: var(--space-2); }
+}
 .markdown-editor .cm-widgetBuffer { display: inline; width: 0; height: 1em; vertical-align: baseline; }
 .markdown-editor .cm-iso { unicode-bidi: isolate; }
 .markdown-editor .cm-announced { position: fixed; top: -10000px; }
