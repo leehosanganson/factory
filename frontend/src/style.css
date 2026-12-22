@@ -175,6 +175,7 @@ button:not(.icon-action) > svg[aria-hidden] { flex: none; }
 /* The search row fills the menu's top, so focus shows as its indigo underline, not a box around the words. */
 .command-search:focus-within { border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--accent); }
 .command-menu .command-search input, .command-menu .command-search input:focus-visible { border: 0; padding: 12px 0; outline: none; box-shadow: none; }
+@media (forced-colors: active) { .command-search:focus-within { outline: 2px solid Highlight; outline-offset: -2px; } }
 .command-menu [data-navigation] + [role="option"]:not([data-navigation]) { position: relative; margin-top: 9px; }
 .command-menu [data-navigation] + [role="option"]:not([data-navigation])::before { content: ''; position: absolute; inset: -5px 0 auto; border-top: 1px solid var(--line); }
 .command-menu [role="listbox"] { margin-top: 4px; overflow: auto; max-height: 60dvh; }
@@ -485,6 +486,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 }
 .ticket-progress { display: inline-flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 8px; max-width: 100%; }
 .ticket-progress .ticket-state { overflow-wrap: normal; }
+.draft-ticket .ticket-state { display: inline-flex; color: var(--muted); }
 /* Every face is one size, so names after them line up; 26px still fits two wide letters such as MW at 14px. */
 .ticket-face { display: grid; place-items: center; flex: none; width: var(--face-size); height: var(--face-size); border-radius: 50%; background: var(--hover); color: var(--ink-soft); font-size: .875rem; font-weight: 500; letter-spacing: -.04em; white-space: nowrap; }
 .agent-face { border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); }
@@ -1557,23 +1559,22 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 /* Live pages: other participants' colours (the server's palette), drawn as soft tints with ink text so every label
    meets AA; their faces, cursors and selections; and suggestions drawn as tracked changes: new text underlined in the
    accent colour after a small gap, the text it replaces struck through, an outdated one dashed with an Outdated tag. */
-/* Eight presence marks inside the one-accent palette: solid and soft faces in indigo and grey, so people side by side differ by more than a shade. --who also colours the caret and selection. */
-.live-who-0 { --who: var(--accent); --who-fill: var(--accent); --who-ink: var(--on-accent); }
-.live-who-1 { --who: var(--ink-soft); --who-fill: var(--ink-soft); --who-ink: var(--panel); }
-.live-who-2 { --who: var(--line-strong); --who-fill: var(--control-line); }
-.live-who-3 { --who: var(--accent-strong); --who-fill: color-mix(in srgb, var(--accent) 45%, var(--panel)); }
-.live-who-4 { --who: var(--muted); --who-fill: var(--muted); --who-ink: var(--panel); }
-.live-who-5 { --who: var(--ink); --who-fill: var(--panel); }
-.live-who-6 { --who: color-mix(in srgb, var(--accent) 60%, var(--ink)); --who-fill: var(--who); --who-ink: var(--paper); }
-.live-who-7 { --who: color-mix(in srgb, var(--accent) 50%, var(--muted)); --who-fill: var(--accent-tint-strong); }
+/* Eight presence marks for people, all grey because indigo means an agent: solid and soft faces alternate, so people side by side differ by more than a shade. --who also colours the caret and selection. */
+.live-who-0 { --who: var(--ink); --who-fill: var(--ink); --who-ink: var(--panel); }
+.live-who-1 { --who: var(--ink-soft); --who-fill: var(--hover); }
+.live-who-2 { --who: var(--muted); --who-fill: var(--muted); --who-ink: var(--panel); }
+.live-who-3 { --who: var(--ink); --who-fill: var(--panel); }
+.live-who-4 { --who: var(--ink-soft); --who-fill: var(--ink-soft); --who-ink: var(--panel); }
+.live-who-5 { --who: var(--muted); --who-fill: var(--control-line); }
+.live-who-6 { --who: color-mix(in srgb, var(--ink) 75%, var(--panel)); --who-fill: var(--who); --who-ink: var(--panel); }
+.live-who-7 { --who: var(--muted); --who-fill: var(--sunk); }
 .live-face { --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--who, var(--line-strong)) 60%, transparent); display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--who-fill, var(--hover)); color: var(--who-ink, var(--ink)); box-shadow: var(--face-ring); font-size: .875rem; font-weight: 500; line-height: 1; }
 .live-face[data-kind="agent"] { --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); }
 .live-face-more { --face-ring: inset 0 0 0 1px var(--line); background: var(--hover); color: var(--ink-soft); }
 .live-people { display: flex; flex: none; align-items: center; margin: 0; padding: 0 var(--space-1); list-style: none; }
-.live-people li { display: flex; margin-left: -4px; border-radius: 50%; }
+.live-people li { display: flex; margin-left: var(--space-1); }
 .live-people li:first-child { margin-left: 0; }
 .live-people .live-people-narrow { display: none; }
-.live-people .live-face { box-shadow: var(--face-ring), 0 0 0 2px var(--paper); }
 .live-agents { display: grid; gap: var(--space-1); margin: 0; padding: var(--space-1) var(--space-2); list-style: none; font-size: .875rem; }
 .live-agents li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .live-agent-name { font-weight: 500; }
