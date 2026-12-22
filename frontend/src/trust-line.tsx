@@ -6,7 +6,7 @@ export type RunDetails = {
 };
 
 // finished is false for any run that did not finish its work, such as one that failed, stopped or waits for an answer.
-export function TrustLine({ job, checks, failed, finished = true }: { job: RunDetails; finished?: boolean; checks?: string; failed?: boolean }) {
+export function TrustLine({ job, checks, finished = true }: { job: RunDetails; finished?: boolean; checks?: string }) {
   const location = job.run?.isolation === 'sandbox' ? 'Sandboxed on your server' : job.run?.isolation === 'process' ? 'Ran on your server' : '';
   if (!job.agent && !job.run && !checks) return null;
   return (
@@ -15,7 +15,7 @@ export function TrustLine({ job, checks, failed, finished = true }: { job: RunDe
       {job.run?.service_label && <span>{job.run.service_label}</span>}
       {job.run?.model && <span>{job.run.model}</span>}
       {location && <span>{location}</span>}
-      {checks && <span className={failed ? 'checks-failed' : undefined}>{checks}</span>}
+      {checks && <span>{checks}</span>}
     </p>
   );
 }

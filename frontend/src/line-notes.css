@@ -1,0 +1,35 @@
+/* Notes on lines of a diff. The add control has its own column before the +/− marks and shows on hover or focus, so the diff stays quiet. */
+.diff-line:has(> .line-note-add) { position: relative; padding-left: 30px; }
+.workbench .diff-line > .line-note-add { position: absolute; left: 4px; top: 0; z-index: 1; width: 22px; min-width: 22px; height: 21px; min-height: 21px; padding: 0; display: grid; place-items: center; border-radius: var(--radius); background: var(--action); color: var(--on-action); opacity: 0; }
+.line-note-add > svg { width: 14px; height: 14px; }
+.diff-line:hover > .line-note-add, .line-note-add:focus-visible { opacity: 1; }
+.tap-hint { display: none; }
+/* On touch a tap on the line opens the box, so the small control only appears for a keyboard. */
+@media (hover: none) {
+  .diff-line:has(> .line-note-add) { cursor: pointer; }
+  .diff-line:has(> .line-note-add:not(:focus-visible)) { padding-left: 10px; }
+  .diff-line > .line-note-add { pointer-events: none; }
+  .diff-line > .line-note-add:not(:focus-visible) { opacity: 0; }
+  .tap-hint { display: block; }
+}
+/* A note is a draft that belongs to the line above it: a tint and an edge, not another line of the file. */
+.line-note, .line-note-box { padding: 8px 10px 8px 12px; border-block: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--accent-tint); color: var(--ink); font-family: var(--font-ui); font-size: .875rem; }
+.line-note { display: flex; align-items: flex-start; gap: 4px; }
+.line-note > div { flex: 1; min-width: 0; padding-block: calc((var(--icon-size) - 1.5em) / 2); }
+.line-note > div:has(> .line-note-state) { padding-block: max(0px, (var(--icon-size) - 2.625em) / 2); }
+.line-note p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.line-note .line-note-state { color: var(--muted); font-size: .75rem; }
+.line-note-box { display: grid; gap: 6px; }
+.workbench .line-note-box textarea { min-height: 60px; max-height: 40dvh; field-sizing: content; font-family: var(--font-ui); }
+.line-note-actions { display: flex; align-items: center; justify-content: space-between; }
+.old-line-notes { grid-column: 1 / -1; display: grid; gap: 8px; max-height: 40dvh; overflow-y: auto; }
+.old-line-note { border: 1px solid var(--line); border-radius: var(--radius); font-size: .875rem; }
+.old-line-note > p { padding: 8px 10px 4px; overflow-wrap: anywhere; }
+.old-line-note > pre { margin: 0; padding: 4px 10px 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: .875rem/1.5 var(--font-mono); color: var(--ink-soft); }
+.old-line-note > :is(.line-note, .line-note-box) { border-bottom: 0; border-radius: var(--radius); }
+.comment-composer .notes-going { font-size: .875rem; }
+@media (max-width: 640px) {
+  /* "Send back with 2 notes" is too wide to share a row with the text. */
+  .comment-composer:has(.notes-going) > :is(:has(> textarea), textarea, button[type="submit"]) { grid-column: 1 / -1; }
+  .workbench .line-note-box textarea { font-size: 16px; }
+}

@@ -9,7 +9,7 @@ const sandboxUnavailableLimitation = 'The sandbox or model gateway on the Worker
 // The Worker records this when a person stopped a run in the sandbox and its changes could not be kept. It must match LimitationStoppedWorkNotKept in internal/jobs/manager.go.
 const stoppedWorkNotKeptLimitation = 'The run was stopped, and its changes could not be kept.';
 export const limitationWords: Record<string, string> = {
-  [agentNotVerdictLimitation]: 'The agent says it finished, but nobody has checked its work yet. Review the change before you use it.',
+  [agentNotVerdictLimitation]: 'The agent can still be wrong, so read the change before you use it.',
   'No operator-configured verification checks were run.': 'No automatic checks are set up for this project.',
   'Factory found no tests or checks to run in this project.': 'Factory found no tests or checks to run in this project.',
   [noWebPagesLimitation]: noWebPagesLimitation,
