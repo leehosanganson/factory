@@ -1,0 +1,51 @@
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+
+const busyWaitMs = 250;
+const retryMs = 60_000;
+
+// useThreadEvents listens to the server's ticket events and runs changed with the ids that changed, or with nothing
+// after a connection, when anything may have been missed. changed answers false while another read is running, and is
+// then asked again. The returned ref is true while the stream is up; a server without the stream leaves it false, and
+// the timed refresh carries on as before.
+export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => boolean): RefObject<boolean> {
+  const live = useRef(false);
+  const latest = useRef(changed);
+  useLayoutEffect(() => {
+    latest.current = changed;
+  });
+  useEffect(() => {
+    if (!enabled) return;
+    let source: EventSource | undefined;
+    let busy: number | undefined;
+    let retry: number | undefined;
+    const tell = (ids?: string[]) => {
+      window.clearTimeout(busy);
+      if (!latest.current(ids)) busy = window.setTimeout(() => tell(), busyWaitMs);
+    };
+    const connect = () => {
+      source = new EventSource('/ui/api/v1/threads/events');
+      source.addEventListener('ready', () => {
+        live.current = true;
+        tell();
+      });
+      source.addEventListener('threads', (event) => {
+        let ids: string[] | undefined;
+        try { ids = (JSON.parse((event as MessageEvent<string>).data) as { ids?: string[] }).ids; } catch { /* Without ids everything is read again. */ }
+        tell(ids);
+      });
+      source.addEventListener('error', () => {
+        live.current = false;
+        // The browser reconnects a dropped stream itself; a refused one stays closed, so it is tried again later.
+        if (source?.readyState === EventSource.CLOSED) retry = window.setTimeout(connect, retryMs);
+      });
+    };
+    connect();
+    return () => {
+      live.current = false;
+      source?.close();
+      window.clearTimeout(busy);
+      window.clearTimeout(retry);
+    };
+  }, [enabled]);
+  return live;
+}
