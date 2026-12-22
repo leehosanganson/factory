@@ -287,6 +287,19 @@ func checkLiveSteer(t *testing.T, newStore func(*testing.T) liveSteerStore) {
 		}
 	})
 
+	t.Run("a note written after the close is not waiting for the closed attempt", func(t *testing.T) {
+		s := newStore(t)
+		threadID, jobID, claim := liveFixture(t, s, true)
+		defer s.FinishAttempt(claim.Attempt, StatusFailed)
+		if err := s.CloseLiveNotes(claim.Attempt); err != nil {
+			t.Fatal(err)
+		}
+		addLiveSteer(t, s, threadID, jobID, "during checks")
+		if got := liveEntries(t, s, threadID)["during checks"]; got.LiveState != "" || got.Delivery != "next_run" {
+			t.Fatalf("note during checks = %+v, want an ordinary next_run note", got)
+		}
+	})
+
 	t.Run("a Worker that loses its lease leaves its batch uncertain", func(t *testing.T) {
 		s := newStore(t)
 		threadID, jobID, claim := liveFixture(t, s, true)

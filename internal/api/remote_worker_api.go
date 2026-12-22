@@ -75,8 +75,10 @@ type liveNotesStore interface {
 }
 
 // liveNotesEligible excludes notebook and read-only reply jobs, which never take live notes.
-func liveNotesEligible(request restjobs.Request) bool {
-	return request.Reply == nil && request.Combine == nil && len(request.Sources) == 0
+// A notebook is recognised by its sources, its combine or reply shape, or the server's own folder classification.
+func (h *Handler) liveNotesEligible(job restjobs.Snapshot) bool {
+	request := job.Request
+	return request.Reply == nil && request.Combine == nil && len(request.Sources) == 0 && !h.notebookResult(job)
 }
 
 type remoteAttemptRequest struct {
@@ -463,7 +465,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	} else {
 		err = restjobs.ErrNoQueuedJobs
 	}
-	if err == nil && request.LiveNotes && liveNotesEligible(claim.Job.Request) {
+	if err == nil && request.LiveNotes && h.liveNotesEligible(claim.Job) {
 		if live, ok := store.(liveNotesStore); ok {
 			// Best effort: when the announcement fails, the notes wait for the next claim.
 			_ = live.AnnounceLiveNotes(claim.Attempt)

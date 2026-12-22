@@ -132,8 +132,13 @@ func readCommentsSettled(ctx context.Context, db *sql.DB, id, settle string) ([]
 	return entries, tx.Commit()
 }
 
-func closeLiveNotesTx(ctx context.Context, tx *sql.Tx, jobID string) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_entries SET live_state=NULL WHERE steer_job_id=$1 AND live_state='waiting'`, jobID); err != nil {
+// closeLiveNotesTx ends live waiting and withdraws the announcement, so a note
+// written after the close is an ordinary next_run note, not one that waits for this attempt.
+func closeLiveNotesTx(ctx context.Context, tx *sql.Tx, ownership string, attempt AttemptHandle) error {
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`UPDATE %s SET live_notes_generation=0 WHERE job_id=$1 AND generation=$2 AND owner_token=$3`, ownership), attempt.JobID, attempt.Generation, attempt.OwnerToken); err != nil {
+		return errors.New("withdraw live notes")
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_entries SET live_state=NULL WHERE steer_job_id=$1 AND live_state='waiting'`, attempt.JobID); err != nil {
 		return errors.New("end live waiting")
 	}
 	return nil
@@ -242,7 +247,7 @@ func (s *SQLiteStore) CloseLiveNotes(attempt AttemptHandle) error {
 	}
 	defer cancel()
 	defer tx.Rollback()
-	if err := closeLiveNotesTx(ctx, tx, attempt.JobID); err != nil {
+	if err := closeLiveNotesTx(ctx, tx, "factory_worker_ownership", attempt); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -312,7 +317,7 @@ func (s *PostgresStore) CloseLiveNotes(attempt AttemptHandle) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err := closeLiveNotesTx(ctx, tx, attempt.JobID); err != nil {
+	if err := closeLiveNotesTx(ctx, tx, "factory_rest_worker_ownership", attempt); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -149,13 +149,15 @@ func (m *LocalManager) AckLiveNotes(attempt AttemptHandle, batch int64, delivere
 	return nil
 }
 
-// CloseLiveNotes stops live waiting for the attempt's Job, for example before checks start.
+// CloseLiveNotes stops live waiting for the attempt's Job and withdraws its announcement, for example before checks start.
 func (m *LocalManager) CloseLiveNotes(attempt AttemptHandle) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, err := m.ownsAttemptLocked(attempt); err != nil {
+	entry, err := m.ownsAttemptLocked(attempt)
+	if err != nil {
 		return err
 	}
+	entry.liveNotesGeneration = 0
 	m.endWaitingLocked(attempt.JobID)
 	return nil
 }
