@@ -12,6 +12,7 @@ import (
 
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/sandbox"
 )
 
 const (
@@ -88,6 +89,8 @@ type liveNotes struct {
 	sent        []restjobs.PromptComment
 	sentBatches map[int64]bool
 	stopTurn    context.CancelCauseFunc
+	// lost records that a turn lost its work after an interrupt and started again; see lostWork.
+	lost atomic.Bool
 }
 
 // liveCloseAttempts is how many times a close is sent before the Worker gives up and says so.
@@ -388,34 +391,59 @@ func runLiveTurns(ctx context.Context, runner harness.Runner, task harness.Task,
 	}
 }
 
+// pausedRunner is a harness.Runner whose turns after a steer note carry the whole attempt's notes, and
+// whose session loss is handled inside the run. A sandboxed agent is one: each turn is a new container, so
+// the prompt says the agent was paused, and the sandbox retries a lost session itself.
+type pausedRunner interface {
+	harness.Runner
+	pausedPrompt(original string, notes []restjobs.PromptComment) string
+}
+
+// interrupted reports whether ctx ended because a steer note interrupted its turn.
+func interrupted(ctx context.Context) bool {
+	return errors.Is(context.Cause(ctx), errLiveNotesInterrupt)
+}
+
 // runLiveTurn runs one turn. A turn that carries a batch is resumed with the notes. It falls back to the
 // original task with the notes when the session is gone (ErrSessionUnavailable), or when the resumed
 // process started and produced no reply. The second case is decided by evidence, not by the error text:
 // adapters print a failed resume's cause on stderr, so only the missing reply and the started process
-// count. The fallback runs once, and its own failure is the turn's failure. It reports whether a batch
-// interrupted the turn.
+// count. The fallback runs once, and its own failure is the turn's failure. A paused runner keeps its own
+// session fallback. It reports whether a batch interrupted the turn.
+//
+// A paused run that loses its work after an interrupt starts again from the kept worktree with the
+// original task and every note; no more notes are taken in the attempt, and the lost work is recorded.
 func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, original string, live *liveNotes) (harness.Reply, bool, error) {
 	turnCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	batch := live.startTurn(stop)
 	defer live.endTurn()
+	paused, isPaused := runner.(pausedRunner)
 	var processStarted atomic.Bool
 	if batch != nil {
 		turn.Resume = true
-		turn.Prompt = restjobs.LiveNotesPrompt(batch.Notes)
 		turn.Started = func() {
 			processStarted.Store(true)
 			live.delivered(*batch)
 		}
+		if isPaused {
+			turn.Prompt = paused.pausedPrompt(original, live.attemptNotes(batch))
+		} else {
+			turn.Prompt = restjobs.LiveNotesPrompt(batch.Notes)
+		}
 	}
 	type result struct {
-		reply harness.Reply
-		err   error
+		reply     harness.Reply
+		err       error
+		restarted bool
 	}
 	done := make(chan result, 1)
+	// restarting tells a caller waiting out an interrupt that the turn is starting again, so the wait
+	// is for the restart and not for a stop.
+	restarting := make(chan struct{}, 1)
 	go func() {
 		reply, err := runner.Run(turnCtx, turn)
-		if turn.Resume && turnCtx.Err() == nil && err != nil && (errors.Is(err, harness.ErrSessionUnavailable) || (processStarted.Load() && reply.Text == "")) {
+		if !isPaused && turn.Resume && turnCtx.Err() == nil && err != nil && (errors.Is(err, harness.ErrSessionUnavailable) || (processStarted.Load() && reply.Text == "")) {
 			turn.Resume = false
 			if batch != nil {
 				turn.Prompt = liveNotesPromptFallback(original, live.attemptNotes(batch))
@@ -424,7 +452,20 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 			}
 			reply, err = runner.Run(turnCtx, turn)
 		}
-		done <- result{reply, err}
+		restarted := false
+		if errors.Is(err, sandbox.ErrWorkLost) && interrupted(turnCtx) && ctx.Err() == nil && !stopRequested(ctx) {
+			restarting <- struct{}{}
+			next := live.lostWork()
+			turn.Resume = false
+			turn.Prompt = liveNotesPromptFallback(original, live.attemptNotes(next))
+			turn.Started = nil
+			if next != nil {
+				turn.Started = func() { live.delivered(*next) }
+			}
+			reply, err = runner.Run(ctx, turn)
+			restarted = true
+		}
+		done <- result{reply, err, restarted}
 	}()
 	var res result
 	select {
@@ -432,12 +473,16 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 	case <-turnCtx.Done():
 		select {
 		case res = <-done:
+		case <-restarting:
+			res = <-done
 		case <-time.After(liveNoteStopGrace):
 			return harness.Reply{}, false, errLiveStopFailed
 		}
 	}
-	interrupted := errors.Is(context.Cause(turnCtx), errLiveNotesInterrupt)
-	if interrupted {
+	if res.restarted {
+		return res.reply, false, res.err
+	}
+	if interrupted(turnCtx) {
 		return res.reply, true, nil
 	}
 	return res.reply, false, res.err
@@ -452,4 +497,24 @@ func contextCause(ctx context.Context) error {
 		return err
 	}
 	return context.Canceled
+}
+
+// lostWork records that an interrupted turn lost its work, so the attempt starts again from the kept
+// worktree. No more notes are taken in the attempt. It returns the batch that is waiting to reach the agent,
+// which the restarted run carries.
+func (l *liveNotes) lostWork() *restjobs.LiveNoteBatch {
+	l.lost.Store(true)
+	l.stopTaking()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.pending == nil {
+		return nil
+	}
+	batch := *l.pending
+	return &batch
+}
+
+// workLost reports whether an attempt's turn lost its work and started again. A nil notes ran no live steer.
+func (l *liveNotes) workLost() bool {
+	return l != nil && l.lost.Load()
 }

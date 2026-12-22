@@ -1351,7 +1351,7 @@ func TestRemoteWorkerClaimFallsBackWhenAnOlderControllerRejectsLiveNotes(t *test
 }
 
 // A Worker whose agents cannot resume, or that runs in a sandbox, never asks for live notes.
-func TestRemoteWorkerOffersLiveNotesOnlyForResumableAgentsOutsideASandbox(t *testing.T) {
+func TestRemoteWorkerOffersLiveNotesOnlyForResumableAgents(t *testing.T) {
 	client := &remoteWorkerClient{harnessRuns: map[string]*harnessAgentRun{"gemini": {native: nativeHarness{adapter: "gemini"}}}}
 	if client.offersLiveNotes() {
 		t.Fatal("a Gemini-only Worker offers live notes")
@@ -1361,8 +1361,8 @@ func TestRemoteWorkerOffersLiveNotesOnlyForResumableAgentsOutsideASandbox(t *tes
 		t.Fatal("a Worker with a resumable agent does not offer live notes")
 	}
 	client.sandbox = &sandboxExecutor{}
-	if client.offersLiveNotes() {
-		t.Fatal("a sandboxed Worker offers live notes")
+	if !client.offersLiveNotes() {
+		t.Fatal("a sandboxed Worker with a resumable agent does not offer live notes")
 	}
 }
 

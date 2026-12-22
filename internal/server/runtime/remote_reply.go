@@ -73,11 +73,11 @@ func runThreadReply(ctx context.Context, runner harness.Runner, claim remoteWork
 	return reply, nil
 }
 
-// offersLiveNotes reports whether a claim may ask for live steer notes. Only a Worker that runs
-// its agents outside a sandbox, with a ready agent that can resume, takes them. Others close
-// live notes when a claim arrives and say why.
+// offersLiveNotes reports whether a claim may ask for live steer notes. Only a Worker with a ready
+// agent that can resume takes them, inside a sandbox or not. Others close live notes when a claim
+// arrives and say why.
 func (c *remoteWorkerClient) offersLiveNotes() bool {
-	if c.liveNotesRejected.Load() || c.sandbox != nil {
+	if c.liveNotesRejected.Load() {
 		return false
 	}
 	ready := c.readyAgents()

@@ -520,7 +520,7 @@ func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAtt
 		outcome.Evidence.Isolation = ""
 		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
 	}
-	if newer := []string{restjobs.LimitationSandboxUnavailable, restjobs.LimitationStoppedWorkNotKept}; err != nil && status == http.StatusBadRequest && slices.ContainsFunc(outcome.Evidence.Limitations, func(limitation string) bool { return slices.Contains(newer, limitation) }) {
+	if newer := []string{restjobs.LimitationSandboxUnavailable, restjobs.LimitationStoppedWorkNotKept, restjobs.LimitationNotePausedWorkNotKept}; err != nil && status == http.StatusBadRequest && slices.ContainsFunc(outcome.Evidence.Limitations, func(limitation string) bool { return slices.Contains(newer, limitation) }) {
 		// A Controller from before these limitations rejects them. Retry once
 		// without them: the job still ends the same, only the reason is lost.
 		outcome.Evidence.Limitations = slices.DeleteFunc(slices.Clone(outcome.Evidence.Limitations), func(limitation string) bool {

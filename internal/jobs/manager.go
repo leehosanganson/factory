@@ -284,6 +284,8 @@ const (
 	LimitationSandboxUnavailable = "The sandbox or model gateway on the Worker failed, not the agent."
 	// LimitationStoppedWorkNotKept means a person stopped a sandboxed run and its changes could not be kept for the next run.
 	LimitationStoppedWorkNotKept = "The run was stopped, and its changes could not be kept."
+	// LimitationNotePausedWorkNotKept means a steer note paused a sandboxed run and its work could not be kept, so the agent started again.
+	LimitationNotePausedWorkNotKept = "A note paused the agent, but Factory could not keep its work so far. It started again with your note."
 )
 
 const MaxTaskReplyBytes = 8 << 10
@@ -462,7 +464,7 @@ func namedVerificationCheck(name string) bool {
 
 func knownVerificationLimitation(limitation string) bool {
 	switch limitation {
-	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationAgentNotVerdict, LimitationChecksChosenNone, LimitationNoWebPagesFound, LimitationNotebookChecksSkipped, LimitationWebResearchEmpty, LimitationSandboxUnavailable, LimitationStoppedWorkNotKept:
+	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationAgentNotVerdict, LimitationChecksChosenNone, LimitationNoWebPagesFound, LimitationNotebookChecksSkipped, LimitationWebResearchEmpty, LimitationSandboxUnavailable, LimitationStoppedWorkNotKept, LimitationNotePausedWorkNotKept:
 		return true
 	}
 	return false
