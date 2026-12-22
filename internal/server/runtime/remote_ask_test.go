@@ -163,6 +163,34 @@ func (a *askThread) run(runner harness.Runner) remoteWorkerFinish {
 	return finished
 }
 
+func TestFailedThreadReasons(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want restjobs.Failure
+	}{
+		{context.DeadlineExceeded, restjobs.FailureTimeout},
+		{harness.ValidationError{Reason: harness.ReasonAuthenticationRejected}, restjobs.FailureService},
+	} {
+		finished := newAskThread(t).run(remoteErrorRunner{err: tc.err})
+		if finished.Status != restjobs.StatusFailed || finished.Evidence.Failure != tc.want || finished.Evidence.Reply != "" {
+			t.Fatal(finished.Evidence)
+		}
+	}
+	finished := newAskThread(t, []string{"false"}).run(&askRunner{reply: "The links work."})
+	if finished.Status != restjobs.StatusFailed || finished.Evidence.Failure != restjobs.FailureChecks || finished.Evidence.Reply != "The links work." {
+		t.Fatal(finished.Evidence)
+	}
+}
+
+func TestFailedThreadKeepsBoundedReply(t *testing.T) {
+	thread := newAskThread(t)
+	finished := thread.run(&askRunner{reply: "\x1b[31mNothing to fix. test-secret\x1b[0m\n" + strings.Repeat("界", 2000)})
+	e := finished.Evidence
+	if finished.Status != restjobs.StatusFailed || thread.publisher.calls != 0 || e.Failure != restjobs.FailureNoChanges || !strings.HasPrefix(e.Reply, "Nothing to fix. [redacted]\n") || !e.ReplyTruncated || len(e.Reply) > 4096 || !restjobs.ValidTaskReply(e.Reply, true) {
+		t.Fatalf("unexpected failure %s %s %d", finished.Status, e.Failure, len(e.Reply))
+	}
+}
+
 const askDateReply = "FACTORY-ASK-NONCE: Which date should I use?"
 
 func wantAskedDate(t *testing.T, finished remoteWorkerFinish) {

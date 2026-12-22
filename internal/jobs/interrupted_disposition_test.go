@@ -51,6 +51,9 @@ func TestSQLiteStoreResolvesInterruptedJobsWithoutProviderAttempt(t *testing.T) 
 				t.Fatalf("repeat identical resolution after restart: %v", err)
 			}
 			got, err := store.Get(job.ID)
+			if disposition == InterruptedDispositionFailed && got.Failure() != FailureWorker {
+				t.Errorf("interrupted failure: %q", got.Failure())
+			}
 			if err != nil || got.Status != Status(disposition) || got.Provider != nil || got.Verification == nil || len(got.Verification.Limitations) != 1 {
 				t.Fatalf("resolved job = (%+v, %v); disposition/evidence not retained", got, err)
 			}

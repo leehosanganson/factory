@@ -162,7 +162,8 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
           <div className="discussion-byline">
             {reply ? <><Face className="comment-avatar agent" name={person} agent captioned/>{person}</> : entry.author_kind === 'person' ? <><Face className="comment-avatar" name={person} captioned/>{person}</> :
               <AgentChip name={job?.agent || entry.author_name || 'Any agent'} />}
-            {open && <strong>Needs your answer</strong>}{time}
+            {open && <strong>Needs your answer</strong>}
+            {entry.kind === 'result' && job?.status === 'failed' && <strong>Reply from a failed run</strong>}{time}
           </div>
           {reply && <small className="discussion-delivery">Asked by {entry.requested_by_name || entry.requested_by}</small>}
           {reply && entry.reply_state !== 'done' ?

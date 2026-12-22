@@ -140,6 +140,7 @@ type remoteWorkerAttemptRequest struct {
 	BootID     string `json:"boot_id"`
 }
 type remoteWorkerEvidence struct {
+	Failure          restjobs.Failure             `json:"failure,omitempty"`
 	Isolation        string                       `json:"isolation,omitempty"`
 	Reply            string                       `json:"reply,omitempty"`
 	ReplyTruncated   bool                         `json:"reply_truncated,omitempty"`
@@ -478,8 +479,14 @@ func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteW
 	return nil
 }
 
-func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAttempt, outcome remoteWorkerFinish) error {
+// Keep the negotiated shape for any retry after a lost response, even across Controller upgrades.
+func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAttempt, outcome *remoteWorkerFinish) error {
 	status, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	if err != nil && status == http.StatusBadRequest && outcome.Status == restjobs.StatusFailed && (outcome.Evidence.Failure != "" || outcome.Evidence.Reply != "") {
+		// Older Controllers reject both failure codes and replies on failed runs.
+		outcome.Evidence.Failure, outcome.Evidence.Reply, outcome.Evidence.ReplyTruncated = "", "", false
+		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	}
 	if err != nil && status == http.StatusBadRequest && outcome.Evidence.Isolation != "" {
 		// Older Controllers reject unknown evidence fields.
 		outcome.Evidence.Isolation = ""
@@ -503,7 +510,7 @@ func retryRemoteFinish(ctx context.Context, client *remoteWorkerClient, attempt 
 func retryRemoteFinishAfterStop(ctx context.Context, client *remoteWorkerClient, attempt remoteWorkerAttempt, outcome remoteWorkerFinish, cooperativelyStopped bool) error {
 	for {
 		requestCtx, cancel := context.WithTimeout(ctx, remoteWorkerHTTPTimeout)
-		err := client.finish(requestCtx, attempt, outcome)
+		err := client.finish(requestCtx, attempt, &outcome)
 		cancel()
 		if err == nil {
 			return nil
@@ -777,7 +784,7 @@ func runRemoteWorkerSlot(ctx, claimsCtx context.Context, config restserver.Remot
 	return nil
 }
 
-func finishRemoteWorkerFailure(ctx context.Context, cancel context.CancelFunc, heartbeat <-chan remoteHeartbeatResult, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim) error {
+func finishRemoteWorkerFailure(ctx context.Context, cancel context.CancelFunc, heartbeat <-chan remoteHeartbeatResult, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, failure restjobs.Failure) error {
 	cancel()
 	heartbeatResult := <-heartbeat
 	if ctx.Err() != nil {
@@ -788,6 +795,7 @@ func finishRemoteWorkerFailure(ctx context.Context, cancel context.CancelFunc, h
 	}
 	status := restjobs.StatusFailed
 	if heartbeatResult.cancellationRequested {
+		failure = ""
 		status = restjobs.StatusCanceled
 	}
 	evidence := restjobs.VerificationEvidence{Checks: make([]restjobs.VerificationCheck, len(config.VerificationChecks)), Limitations: []string{restjobs.LimitationAgentNotVerdict}}
@@ -797,7 +805,7 @@ func finishRemoteWorkerFailure(ctx context.Context, cancel context.CancelFunc, h
 	for index := range evidence.Checks {
 		evidence.Checks[index] = restjobs.VerificationCheck{Name: fmt.Sprintf("check-%02d", index+1), Outcome: restjobs.VerificationNotCompleted, Description: checkDescription(config.VerificationChecks[index])}
 	}
-	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Evidence: remoteWorkerEvidence{Checks: evidence.Checks, Limitations: evidence.Limitations}}
+	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Evidence: remoteWorkerEvidence{Failure: failure, Checks: evidence.Checks, Limitations: evidence.Limitations}}
 	if err := retryRemoteFinish(ctx, client, claim.Attempt, outcome); err != nil && ctx.Err() == nil {
 		return err
 	}
@@ -909,7 +917,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		// A reply has no project DTO or local repository requirement.
 		_, profile, err := selectClaimedHarness(config, claim, true)
 		if err != nil || !harness.SupportsTextOnly(profile.Adapter) || !validRemoteWorkerTask(claim.Job.Request.Task) {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureStart)
 		}
 		return runRemoteReplyAttempt(parent, jobCtx, cancel, heartbeatDone, config, client, claim, client.claimRunner(profile, claim))
 	}
@@ -922,46 +930,46 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	folder := claim.FolderProject != nil
 	profileName, profile, err := selectClaimedHarness(config, claim, project != nil || gitProject != nil || folder)
 	if err != nil || (project != nil || gitProject != nil || folder || client.sandbox != nil) && !isNativeAdapter(profile.Adapter) {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureStart)
 	}
 	publisher := client.publisher
 	var root string
 	if project != nil {
 		root, err = prepareRemoteProject(jobCtx, *project)
 		if err != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
 		}
 		publisher = projectPublisher(*project)
 	} else if gitProject != nil {
 		// A link project's result is a download, so it has no publisher.
 		root, err = prepareGitLinkProject(jobCtx, *gitProject)
 		if err != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
 		}
 		publisher = nil
 	} else if folder {
 		// A folder project's result is stored in the project itself, so it has no publisher.
 		root, err = prepareFolderProject(jobCtx, config.ProjectsFolder, claim.FolderProject.Alias)
 		if err != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
 		}
 		publisher = nil
 	} else {
 		var ok bool
 		root, ok = config.Repositories[claim.Job.Request.Repository]
 		if !ok {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
 		}
 	}
 	if !validRemoteWorkerTask(claim.Job.Request.Task) {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureUnknown)
 	}
 	if err := (restserver.Config{Repositories: map[string]string{claim.Job.Request.Repository: root}}).ValidateRepositoryRoots(); err != nil {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
 	}
 	resultsBase, err := serverResultsBase()
 	if err != nil {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
 	}
 	if isNativeAdapter(profile.Adapter) {
 		attemptConfig := config
@@ -982,7 +990,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	}
 	workspace, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(resultsBase, aliasDirectory(claim.Job.Request.Repository), "results")})
 	if err != nil {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
 	}
 	serverConfig := restserver.DefaultConfig()
 	serverConfig.Repositories = map[string]string{claim.Job.Request.Repository: root}
@@ -1003,7 +1011,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		return nil
 	}, ProjectChecks: projectChecks(config.AutoChecksEnabled(), func(string) (string, error) { return claim.ChecksPreset, nil }, filepath.Join(resultsBase, "check-cache"))})
 	if err != nil {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureStart)
 	}
 	jobRequest := restjobs.Request{Repository: claim.Job.Request.Repository, Task: claim.Job.Request.Task, Issue: claim.Job.Request.Issue}
 	if provenance := claim.Job.Request.IssueProvenance; provenance != nil {
@@ -1068,10 +1076,10 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 			}
 		}
 	}
-	if status != restjobs.StatusSucceeded {
-		evidence.Reply, evidence.ReplyTruncated = "", false
+	if status == restjobs.StatusCanceled {
+		evidence.Failure, evidence.Reply, evidence.ReplyTruncated = "", "", false
 	}
-	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Publication: publication, Evidence: remoteWorkerEvidence{Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated, Changes: evidence.Changes, ChangesTruncated: evidence.ChangesTruncated, AwaitingAnswer: evidence.AwaitingAnswer}}
+	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Publication: publication, Evidence: remoteWorkerEvidence{Failure: evidence.Failure, Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated, Changes: evidence.Changes, ChangesTruncated: evidence.ChangesTruncated, AwaitingAnswer: evidence.AwaitingAnswer}}
 	if evidence.Run != nil {
 		outcome.Evidence.Isolation = evidence.Run.Isolation
 	}

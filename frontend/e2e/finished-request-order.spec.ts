@@ -42,6 +42,26 @@ async function openThread(page: Page, fixture: Runtime, jobs: Job[], status = 'd
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
+for (const [failure, reason, next] of [
+  ['no_changes', 'The agent finished without changing any files, so there is no pull request.', 'Add details in a comment and send it back, or close the request.'],
+  ['timeout', 'The run reached its time limit.', 'Start again to retry, or send back with new instructions.'],
+  ['unknown', 'Factory does not know why this run failed.', 'Ask an admin to check the Worker log.'],
+]) {
+  test(`failed run: owner sees ${failure} on the card and in the ticket`, async ({ page }) => {
+    const reply = 'The links already work.';
+    const entry = { id: 'links:result', job_id: 'links', kind: 'result', body: reply, author_kind: 'agent', created_at: created };
+    await page.route(detailPage + '/entries?*', route => route.fulfill({ json: { entries: [entry], has_more: false } }));
+    await openThread(page, await runtime(), [attempt('links', { status: 'failed', changes: [], reply })], 'done', 'submitter', { outcome: 'failed', failure, failure_reason: reason });
+    await expect(page.locator('.decision-block .outcome-sentence')).toHaveText(reason);
+    await expect(page.locator('.thread-job .check-next')).toHaveText(next);
+    const result = page.locator('[data-kind=result]');
+    await expect(result).toContainText('Reply from a failed run');
+    await expect(result).toContainText(reply);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('article:has([data-thread-id="finished-order-thread"]) .ticket-reason')).toHaveText(reason);
+  });
+}
+
 const passedCheck = { checks: [{ name: 'check-01', outcome: 'passed' }] };
 
 const attempt = (id: string, extra: Record<string, unknown>): Job => ({
@@ -201,9 +221,11 @@ test('a failed request without recorded evidence still gives the next step, and 
 test('only the latest failed attempt gets a next step, and a closed request points to a new request', async ({ page }) => {
   const fixture = await runtime();
   await openThread(page, fixture, [
-    attempt('failed-first', { status: 'failed', verification: failedEvidence }),
+    attempt('failed-first', { status: 'failed', failure_reason: 'The run reached its time limit.', verification: failedEvidence }),
     attempt('failed-second', { status: 'failed', verification: failedEvidence }),
   ], 'need_attention');
+  await page.getByText('Earlier attempts', { exact: true }).click();
+  await expect(page.locator('.thread-job').last()).toContainText('The run reached its time limit.');
   await expect(page.locator('.thread-job').last().locator('.check-next')).toHaveCount(0);
   await expect(page.locator('.thread-job').first().locator('.check-next')).toHaveCount(1);
   await expect(page.locator('.thread-job').last().getByRole('button', { name: 'Start again', exact: true })).toHaveCount(0);

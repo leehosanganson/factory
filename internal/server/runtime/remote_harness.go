@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
@@ -15,6 +16,7 @@ import (
 	"github.com/leehosanganson/factory/internal/sandbox"
 	restserver "github.com/leehosanganson/factory/internal/server"
 	restworker "github.com/leehosanganson/factory/internal/worker"
+	"github.com/leehosanganson/factory/internal/workflow"
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
@@ -33,7 +35,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	followup := thread && notebook && job.ThreadPosition > 1
 	if thread {
 		if !remoteWorkerJobIDPattern.MatchString(job.ThreadID) || job.ThreadPosition < 1 {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureUnknown)
 		}
 		id = job.ThreadID
 		if followup {
@@ -43,7 +45,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	manager, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(resultsBase, aliasDirectory(job.Request.Repository), directory)})
 	if err != nil {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 	}
 	var ws restworkspace.Workspace
 	resume := thread && job.ThreadPosition > 1 && !followup
@@ -53,22 +55,22 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		ws, err = manager.CreateContext(ctx, id)
 	}
 	if err != nil {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 	}
 	// A notebook job's prompt gets the notebook preamble. Only the prompt changes; the job's task keeps naming its commit.
 	// A combine job runs only when the Controller's claim names it, and never from the request text.
 	combine := claim.NotebookCombine
 	if combine != nil && !notebook {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureUnknown)
 	}
 	// Sources are only for the first job of a notebook hand-off; the Controller admits them nowhere else.
 	sources := job.Request.Sources
 	research := job.Request.WebResearch
 	if research && (!config.WebResearch.On() || client.research == nil) {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureUnknown)
 	}
 	if (len(sources) > 0 || research) && (!notebook || combine != nil || followup) {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureUnknown)
 	}
 	var webSources []string
 	var ownsSources bool
@@ -76,13 +78,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	switch {
 	case combine != nil:
 		if err := prepareNotebookCombine(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, combine); err != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 		}
 		task = notebookCombinePrompt(task)
 	case followup && claim.NotebookFollowup != nil:
 		missing, err := prepareNotebookFollowup(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, claim.NotebookFollowup.Previous)
 		if err != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 		}
 		if missing {
 			task = notebookFreshFollowupPrompt(job.ID, task)
@@ -92,7 +94,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	case notebook:
 		if len(sources) > 0 {
 			if err := prepareNotebookSources(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, sources, research); err != nil {
-				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 			}
 		}
 		ownsSources = len(sources) > 0
@@ -117,7 +119,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		var nonceErr error
 		nonce, nonceErr = harness.NewAskNonce()
 		if nonceErr != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureStart)
 		}
 		prompt = harness.WithAskInstruction(prompt, nonce)
 	}
@@ -125,7 +127,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if stateAgent != "" {
 		stateDir = filepath.Join(ws.StatePath, "agents", stateAgent)
 		if err := os.MkdirAll(stateDir, 0o700); err != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 		}
 	}
 	harnessTask := harness.Task{
@@ -169,15 +171,17 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			client.reportHarnessExecutionFailure(parent, claim.Harness.Agent, claim.Harness.HarnessSettings)
 		}
 	}
+	reply = cleanTaskReply(reply, harnessTask.ReplyLimit, client, claim)
 	harnessSucceeded := err == nil
 	var awaitingAnswer *restjobs.AwaitingAnswer
-	if harnessSucceeded && askOwner {
+	if askOwner && reply.Text != "" {
 		question, asked := harness.ParseAsk(reply.Text, nonce)
-		if asked {
+		if asked && harnessSucceeded {
 			awaitingAnswer = &restjobs.AwaitingAnswer{Question: question}
 		}
 		// The marker is internal, so it goes before the reply reaches the pull request or the Controller.
 		reply.Text = harness.HideAskMarkers(reply.Text, question)
+		reply.Truncated = reply.Text != "" && reply.Truncated
 	}
 	evidence := remoteCheckEvidence(config.VerificationChecks)
 	switch {
@@ -224,6 +228,22 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			}
 		}
 	}
+	if err != nil {
+		var service harness.ValidationError
+		switch {
+		case errors.Is(err, sandbox.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
+			evidence.Failure = restjobs.FailureTimeout
+		case errors.As(err, &service):
+			switch service.Reason {
+			case harness.ReasonAuthenticationRejected, harness.ReasonModelUnavailable:
+				evidence.Failure = restjobs.FailureService
+			case harness.ReasonTimeout:
+				evidence.Failure = restjobs.FailureTimeout
+			}
+		case harnessSucceeded:
+			evidence.Failure = restjobs.FailureChecks
+		}
+	}
 	if err == nil && !unpublished && claim.FolderProject != nil && harnessSucceeded && len(evidence.Changes) > 0 {
 		// The result is a branch in the project, never a zip. A failed store fails the job.
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text}
@@ -235,6 +255,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			client.recordFolderPublished(folderPublished{JobID: job.ID, Project: claim.FolderProject.Alias})
 		}
 		err = commitErr
+		if err != nil {
+			evidence.Failure = restjobs.FailurePublish
+		}
 	}
 	var publication *restjobs.RemotePublicationResult
 	if err == nil && !unpublished && claim.Publication != nil && claim.Publication.Provider != "" {
@@ -262,6 +285,14 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			// The agent asked before it changed anything, so there is nothing to publish yet.
 			err = nil
 		}
+		if errors.Is(err, restworker.ErrNoProviderChanges) {
+			evidence.Failure = restjobs.FailureNoChanges
+		} else if err != nil {
+			evidence.Failure = restjobs.FailurePublish
+		}
+	}
+	if err != nil && ctx.Err() == context.DeadlineExceeded {
+		evidence.Failure = restjobs.FailureTimeout
 	}
 	if thread {
 		evidence.Reply, evidence.ReplyTruncated = reply.Text, reply.Truncated
@@ -327,6 +358,29 @@ func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (
 		}
 	}
 	return evidence, err
+}
+
+// Clean the same final message for successful and failed runs, before it can enter a PR or evidence.
+func cleanTaskReply(reply harness.Reply, limit int, client *remoteWorkerClient, claim remoteWorkerClaim) harness.Reply {
+	text := strings.TrimSpace(workflow.TerminalSafeText(strings.ToValidUTF8(reply.Text, "")))
+	secrets := []string{client.secret, claim.Attempt.OwnerToken}
+	if claim.Harness != nil {
+		secrets = append(secrets, claim.Harness.APIKey)
+	}
+	if claim.GitHubProject != nil {
+		secrets = append(secrets, claim.GitHubProject.Token)
+	}
+	for _, secret := range secrets {
+		if secret != "" {
+			text = strings.ReplaceAll(text, secret, "[redacted]")
+		}
+	}
+	if len(text) > limit {
+		text = text[:limit]
+		text = strings.ToValidUTF8(text, "")
+		reply.Truncated = true
+	}
+	return harness.Reply{Text: text, Truncated: reply.Truncated && text != ""}
 }
 
 // runHarnessTask runs task. When a resume finds no retained session, it starts

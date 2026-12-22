@@ -314,6 +314,19 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 	if len(evidence.Checks) == 0 {
 		evidence.Limitations = append(evidence.Limitations, restjobs.LimitationNoChecksConfigured)
 	}
+	failure := restjobs.FailureWorkspace
+	defer func() {
+		if result.Err == nil || e.recordVerificationEvidence == nil {
+			return
+		}
+		if jobCtx.Err() == context.DeadlineExceeded {
+			failure = restjobs.FailureTimeout
+		}
+		if failure != "" {
+			evidence.Failure = failure
+			_ = e.recordVerificationEvidence(attempt, evidence)
+		}
+	}()
 	root, ok := e.server.Repositories[job.Request.Repository]
 	workspaceManager := e.workspaces[job.Request.Repository]
 	if !ok || workspaceManager == nil || e.validateRepositoryRoot(jobCtx, root) != nil {
@@ -345,6 +358,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		return result
 	}
 	defer outputFile.Close()
+	failure = ""
 	capture := workflow.NewBoundedOutputWriter(jobCtx, outputFile, e.server.Limits.HarnessOutput)
 	workflowConfig := e.workflow
 	workflowConfig.Command = e.server.Harness.Executable
@@ -398,6 +412,14 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 	closeErr := outputFile.Close()
 	if runErr != nil || flushErr != nil || closeErr != nil || jobCtx.Err() != nil {
 		result.Err = errExecutionFailed
+		var startErr *exec.Error
+		var pathErr *os.PathError
+		switch {
+		case errors.Is(runErr, context.DeadlineExceeded):
+			failure = restjobs.FailureTimeout
+		case errors.As(runErr, &startErr), errors.As(runErr, &pathErr) && pathErr.Op == "fork/exec":
+			failure = restjobs.FailureStart
+		}
 		if errors.Is(runErr, context.Canceled) && jobCtx.Err() == context.Canceled {
 			result.Err = fmt.Errorf("%w: %w", errExecutionFailed, context.Canceled)
 		}
@@ -414,6 +436,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 			return result
 		}
 		if checkErr != nil || jobCtx.Err() != nil {
+			failure = restjobs.FailureChecks
 			result.Err = errExecutionFailed
 			if errors.Is(checkErr, context.Canceled) && jobCtx.Err() == context.Canceled {
 				result.Err = fmt.Errorf("%w: %w", errExecutionFailed, context.Canceled)
@@ -422,6 +445,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		}
 	}
 	if e.provider != nil {
+		failure = restjobs.FailurePublish
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, NoChecksReason: noChecksReason}
 		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" && e.providerName() == restjobs.ProviderGitHub {
 			change.SourceRepository, change.IssueNumber = source.SourceRepository, source.IssueNumber
@@ -442,6 +466,9 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		}
 		commit, err := prepareProviderBranch(jobCtx, workspace.WorktreePath, job.ID, change.CommitMessage())
 		if err != nil {
+			if errors.Is(err, ErrNoProviderChanges) {
+				failure = restjobs.FailureNoChanges
+			}
 			result.Err = errExecutionFailed
 			return result
 		}

@@ -49,6 +49,7 @@ type PullRequestReview = {
 };
 
 export type Job = RunDetails & {
+  failure_reason?: string;
   title?: string;
   submitter_name?: string;
   interrupted?: boolean;
@@ -174,8 +175,12 @@ function uncheckedNextStep(job: Job, canAskForCheck: boolean, noun: string) {
   return `${look} ${canAskForCheck ? 'If you are unsure, ask Factory to check this work.' : 'If something looks wrong, send a follow-up.'}`;
 }
 // stoppedNextStep gives a failed, stopped or interrupted request one thing the owner can do now. It only points at Send back when that box is on the page, and at Start again when that button is.
-function stoppedNextStep(canContinue: boolean, canStartAgain: boolean) {
+function stoppedNextStep(canContinue: boolean, canStartAgain: boolean, failure?: string) {
   if (!canContinue) return 'This request is closed, so start a new request to try again.';
+  if (failure === 'no_changes') return 'Add details in a comment and send it back, or close the request.';
+  if (failure === 'unknown') return 'Ask an admin to check the Worker log.';
+  if (failure === 'publish') return 'Check whether the changes were published before you try again.';
+  if (failure === 'service' || failure === 'sandbox' || failure === 'workspace' || failure === 'start') return 'Ask an admin to check the Worker setup before you try again.';
   return canStartAgain ? 'Start again to retry, or send back with new instructions.' : 'Send back with new instructions.';
 }
 // StartAgain sends a failed, stopped or interrupted request's own task again as a follow-up, so the owner does not retype it.
@@ -687,7 +692,7 @@ function OwnerApprove({ approve, job }: { approve: () => Promise<ApproveOutcome>
   );
 }
 
-// The server supplies a safe, owner-only failure reason. Never derive one from a reply or diagnostics.
+// The server supplies a fixed failure reason. Never derive one from a reply or diagnostics.
 function outcomeSentence(thread: Thread, job: Job | undefined, provider?: PublishingProvider) {
   const { key } = requestStatus(thread);
   // Finishing a request does not hide how its last run ended.
@@ -735,6 +740,7 @@ function TeammateJobs({ jobs, status }: { jobs: Job[]; status: Status }) {
       {jobs.map((job, index) => (
         <article className="thread-job teammate-job" data-status={job.status} key={job.id}>
           <strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong>
+          {index < jobs.length - 1 && job.failure_reason && <p>{job.failure_reason}</p>}
           {(index < jobs.length - 1 || jobStatus(job).key !== status.key) && <StatusChip status={jobStatus(job)} className="status"/>}
           {job.interrupted && <p className="interrupted-note">{interruptedWords}</p>}
           <span className="job-meta">
@@ -822,6 +828,7 @@ export function RequestReview(props: ReviewProps) {
       )}
       {threadReadOnly && approvalFirst && metadata}
       {threadReadOnly && !thread.owner_mine && status.key === 'review' && latest?.status === 'succeeded' && !isNotebookJob(latest) && <p className="muted">The person who asked, the owner or an admin can approve.</p>}
+      {threadReadOnly && thread.failure && thread.failure_reason && <p className="outcome-sentence">{thread.failure_reason}</p>}
       {threadReadOnly ? <TeammateJobs jobs={threadJobs} status={status} /> : todo ? <TodoTicket review={props}/> : (
         <article className="thread-job current-attempt" data-status={latest?.status}>
           <Decision review={review} job={latest} />
@@ -986,7 +993,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       {(approvable || job?.folder_result?.approval_error) && approval.error}
       {job?.status === 'succeeded' && !isNotebookJob(job) && <FolderAction key={'folder-' + job.id} job={job} review={review} />}
       {outcome && <p className={`outcome-sentence${approvable && job?.can_accept ? ' approve-note' : ''}`} data-message="note">{outcome}</p>}
-      {stoppedHere && <p className="check-next">{stoppedNextStep(open, canStartAgain)}</p>}
+      {stoppedHere && <p className="check-next">{stoppedNextStep(open, canStartAgain, thread.failure)}</p>}
       {threadStopping && <p className="muted">You can send new instructions once the request has stopped.</p>}
     </section>
   );
@@ -1028,6 +1035,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
           <strong>{index === 0 ? 'First request' : 'Follow-up request ' + index}</strong>
           <StatusChip status={jobStatus(job)} className="status"/>
           {job.interrupted && <p className="interrupted-note">{interruptedWords}</p>}
+          {job.failure_reason && <p>{job.failure_reason}</p>}
           {progressLine(job) && <p className="muted">{progressLine(job)}</p>}
         </>
       )}

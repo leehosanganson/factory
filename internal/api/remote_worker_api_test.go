@@ -357,6 +357,33 @@ func TestRemoteWorkerHeartbeatSeparatesCancellationFromErrors(t *testing.T) {
 	}
 }
 
+func TestRemoteFailedFinishVersionsAndRetries(t *testing.T) {
+	for _, extra := range []string{"", `,"failure":"no_changes","reply":"already fixed"`} {
+		store := &remoteWorkerStoreFake{}
+		handler := newRemoteWorkerHandler(t, store)
+		send := func(suffix string) int {
+			body := `{"generation":1,"owner_token":"` + remoteTestToken + `","worker_id":"worker-1","boot_id":"boot-1","status":"failed","evidence":{"checks":[],"limitations":[]` + suffix + `}}`
+			return remoteRequest(handler, "/v1/worker/attempts/"+remoteTestJobID+"/finish", body, remoteTestSecret).Code
+		}
+		if send(extra) != 200 || send(extra) != 200 || send(`,"reply":"changed"`) != 409 {
+			t.Fatal("retry did not match exactly")
+		}
+		if extra == "" {
+			b, _ := json.Marshal(store.storedEvidence)
+			if string(b) != `{"checks":[],"limitations":[]}` {
+				t.Fatalf("old result changed: %s", b)
+			}
+		} else if store.storedEvidence.Reply != "already fixed" || store.storedEvidence.Failure != restjobs.FailureNoChanges {
+			t.Fatal(store.storedEvidence)
+		}
+		for _, invalid := range []string{`,"failure":"raw secret"`, `,"awaiting_answer":{"question":"Why?"}`, `,"reply":"` + strings.Repeat("a", restjobs.MaxTaskReplyBytes+1) + `"`} {
+			if send(invalid) != 400 {
+				t.Fatal("accepted invalid failure evidence")
+			}
+		}
+	}
+}
+
 func TestRemoteWorkerFinishRejectsInvalidPayloadBeforeStoreCall(t *testing.T) {
 	var overCap []string
 	for index := 1; index <= 17; index++ {

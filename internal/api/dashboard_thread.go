@@ -22,12 +22,13 @@ type dashboardThreadResponse struct {
 	Completed *time.Time            `json:"completed_at,omitempty"`
 	Title     string                `json:"title,omitempty"`
 	// Mine is true for a Thread the caller created or is assigned; see restjobs.HoldsThread.
-	Mine          bool   `json:"mine,omitempty"`
-	Project       string `json:"project,omitempty"`
-	Outcome       string `json:"outcome,omitempty"`
-	FailureReason string `json:"failure_reason,omitempty"`
-	Agent         string `json:"agent,omitempty"`
-	RunAgent      string `json:"run_agent,omitempty"`
+	Mine          bool             `json:"mine,omitempty"`
+	Project       string           `json:"project,omitempty"`
+	Outcome       string           `json:"outcome,omitempty"`
+	Failure       restjobs.Failure `json:"failure,omitempty"`
+	FailureReason string           `json:"failure_reason,omitempty"`
+	Agent         string           `json:"agent,omitempty"`
+	RunAgent      string           `json:"run_agent,omitempty"`
 	// Question previews the question a waiting Thread asks. Holders only.
 	Question string `json:"question,omitempty"`
 	// Stopping is true while a requested stop is still being applied. Holders only.
@@ -143,6 +144,7 @@ func projectRun(run *restjobs.RunSummary) *ownerRun {
 }
 
 type submitterDashboardJobResponse struct {
+	FailureReason    string                    `json:"failure_reason,omitempty"`
 	Run              *ownerRun                 `json:"run,omitempty"`
 	RecordedProgress *restjobs.ProgressSummary `json:"recorded_progress,omitempty"`
 	ID               string                    `json:"id"`
@@ -234,7 +236,7 @@ type dashboardThreadAppendResponse struct {
 }
 
 // Redacted cards show the outcome and known agent label. Holders also see the question; only the submitter sees
-// the agent ID and failure reason.
+// the agent ID. Failure reasons are fixed public sentences.
 func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.ThreadSummary, mine, holds bool) {
 	thread.Status = row.Status
 	thread.Queued = holds && thread.Queued
@@ -242,9 +244,7 @@ func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.Thr
 	switch thread.LatestStatus {
 	case restjobs.StatusFailed:
 		row.Outcome = "failed"
-		if mine && thread.SandboxUnavailable {
-			row.FailureReason = "Sandbox or AI service unavailable"
-		}
+		row.Failure, row.FailureReason = thread.Failure, thread.Failure.Reason()
 	case restjobs.StatusCanceled:
 		row.Outcome = "stopped"
 	}
@@ -459,7 +459,7 @@ func projectSubmitterThreadJob(job restjobs.Snapshot, statuses map[string]agentS
 }
 
 func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]agentStatus) submitterDashboardJobResponse {
-	result := submitterDashboardJobResponse{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job), Stopping: !job.Status.Terminal() && job.CancellationRequested}
+	result := submitterDashboardJobResponse{ID: job.ID, FailureReason: job.Failure().Reason(), Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job), Stopping: !job.Status.Terminal() && job.CancellationRequested}
 	result.RequestedAgent = job.Request.Agent
 	result.AgentName = job.ClaimedAgent
 	if result.AgentName == "" {
@@ -477,15 +477,17 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]age
 			result.RecordedProgress = &restjobs.ProgressSummary{Stage: stage, State: state}
 		}
 	}
-	if job.Status == restjobs.StatusSucceeded && job.Verification != nil {
+	if (job.Status == restjobs.StatusSucceeded || job.Status == restjobs.StatusFailed) && job.Verification != nil {
 		result.Reply, result.ReplyTruncated = shownReply(job.Verification), job.Verification.ReplyTruncated
-		result.AwaitingAnswer = job.Verification.AwaitingAnswer
+		if job.Status == restjobs.StatusSucceeded {
+			result.AwaitingAnswer = job.Verification.AwaitingAnswer
+		}
 	}
 	if job.Status.Terminal() && job.Verification != nil {
 		result.Run = projectRun(job.Verification.Run)
 		result.Changes, result.ChangesTruncated = job.Verification.Changes, job.Verification.ChangesTruncated
 	}
-	// Like the reply, the published pull request is shown to the owner only once the Job succeeded.
+	// The published pull request is shown to the owner only once the Job succeeded.
 	if job.Status == restjobs.StatusSucceeded && job.Provider != nil && job.Provider.URL != "" {
 		result.PullRequest = &ownerPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
 	}
@@ -543,6 +545,7 @@ func operatorTerminalVerification(job restjobs.Snapshot) *restjobs.VerificationE
 	if job.Status.Terminal() && job.Verification != nil {
 		evidence := *job.Verification
 		evidence.Reply, evidence.ReplyTruncated = "", false
+		evidence.Failure = ""
 		evidence.Run = nil
 		evidence.AwaitingAnswer = nil
 		evidence.Changes, evidence.ChangesTruncated = nil, false

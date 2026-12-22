@@ -1,0 +1,55 @@
+package restjobs
+
+import "slices"
+
+// Failure is a closed set. Only the Controller supplies the words shown on tickets.
+type Failure string
+
+const (
+	FailureNoChanges Failure = "no_changes"
+	FailureTimeout   Failure = "timeout"
+	FailureChecks    Failure = "checks"
+	FailureStart     Failure = "start"
+	FailureService   Failure = "service"
+	FailurePublish   Failure = "publish"
+	FailureWorkspace Failure = "workspace"
+	FailureWorker    Failure = "worker_lost"
+	FailureSandbox   Failure = "sandbox"
+	FailureUnknown   Failure = "unknown"
+)
+
+var failureReasons = map[Failure]string{
+	FailureNoChanges: "The agent finished without changing any files, so there is no pull request.",
+	FailureTimeout:   "The run reached its time limit.",
+	FailureChecks:    "A check failed.",
+	FailureStart:     "The Worker could not start the agent.",
+	FailureService:   "The AI service refused the request or ran out of quota.",
+	FailurePublish:   "Factory could not confirm that the changes were published.",
+	FailureWorkspace: "The Worker could not open the project folder or repository.",
+	FailureWorker:    "Factory lost contact with the Worker.",
+	FailureSandbox:   "The sandbox or AI service was unavailable.",
+	FailureUnknown:   "Factory does not know why this run failed.",
+}
+
+func (f Failure) Reason() string { return failureReasons[f] }
+
+// Derive legacy reasons on read, never by changing the evidence used for exact finish retries.
+func (job Snapshot) Failure() Failure {
+	if job.Status != StatusFailed {
+		return ""
+	}
+	if e := job.Verification; e != nil {
+		if e.Failure.Reason() != "" {
+			return e.Failure
+		}
+		if slices.Contains(e.Limitations, LimitationSandboxUnavailable) {
+			return FailureSandbox
+		}
+		for _, check := range e.Checks {
+			if check.Outcome == VerificationFailed {
+				return FailureChecks
+			}
+		}
+	}
+	return FailureUnknown
+}
