@@ -218,11 +218,15 @@ export type MarkdownEditorProps = {
   onView?: (view: EditorView | null) => void;
   // extensions are added when the editor is made, such as the live page binding. Later changes are not applied.
   extensions?: Extension;
+  // liveText is given for a live page, whose extensions make every outside change in the editor themselves. The editor
+  // starts from this text and never takes value again: value follows the editor a moment late, so applying it would undo
+  // letters typed, or received from someone else, since it was read. Like extensions, it is read once.
+  liveText?: () => string;
 };
 
 // MarkdownEditor edits Markdown as plain text with live styling. External value changes are applied as the smallest
 // edit, so the cursor stays where it was.
-export function MarkdownEditor({ value, onChange, readOnly = false, label, id, describedBy, autoFocus, onKeyDown, onSelectionChange, onView, extensions = [] }: MarkdownEditorProps) {
+export function MarkdownEditor({ value, onChange, readOnly = false, label, id, describedBy, autoFocus, onKeyDown, onSelectionChange, onView, extensions = [], liveText }: MarkdownEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const callbacks = useRef({ onChange, onKeyDown, onSelectionChange });
@@ -230,6 +234,7 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
     callbacks.current = { onChange, onKeyDown, onSelectionChange };
   });
   const settings = useRef(new Compartment());
+  const live = useRef(liveText);
   const attributes = (readOnly: boolean) => [
     EditorState.readOnly.of(readOnly),
     EditorView.contentAttributes.of({
@@ -244,7 +249,7 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
     const editor = new EditorView({
       parent: host.current!,
       state: EditorState.create({
-        doc: value,
+        doc: live.current?.() ?? value,
         extensions: [
           Prec.highest(EditorView.domEventHandlers({
             keydown: (event, view) => callbacks.current.onKeyDown?.(event, view) ?? false,
@@ -296,7 +301,7 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
 
   useEffect(() => {
     const editor = view.current;
-    if (!editor) return;
+    if (!editor || live.current) return;
     const current = editor.state.doc.toString();
     if (current === value) return;
     let start = 0;
