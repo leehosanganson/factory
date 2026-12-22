@@ -186,6 +186,29 @@ const failedDetail = {
   }],
 };
 
+for (const [failure, reason] of [
+  ['no_changes', 'The agent finished without changing any files, so there is no pull request.'],
+  ['timeout', 'The run reached its time limit.'],
+]) {
+  test(`a teammate sees ${failure} but not the agent reply`, async ({ page }, info) => {
+    const fixture = await runtimeFixture(info);
+    const thread = { ...failedTeammate, failure, failure_reason: reason };
+    await page.route('**/ui/api/v1/threads?limit=50', route => route.fulfill({ json: { threads: [ownThread] } }));
+    await page.route('**/ui/api/v1/threads?scope=project', route => route.fulfill({ json: { threads: [ownThread, thread], has_more: false } }));
+    await page.route(`**/ui/api/v1/threads/${failedTeammateID}`, route => route.fulfill({ json: { ...failedDetail, thread } }));
+    await signIn(page, fixture.url, fixture.submitterToken);
+    await reopen(page);
+    await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+    const card = page.locator('[data-thread-id="teammate-failed-thread"]');
+    await expect(page.locator('article').filter({ has: card }).locator('.ticket-reason')).toHaveText(reason);
+    await card.click();
+    const review = page.getByRole('dialog', { name: 'Request review' });
+    await expect(review).toContainText(reason);
+    await expect(review).toContainText('You can comment');
+    await expect(review).not.toContainText(/Partway through|Reply from a failed run/);
+  });
+}
+
 test('a teammate failed request shows the unfinished caution behind a closed disclosure, with no controls', async ({ page }, testInfo) => {
   const fixture = await runtimeFixture(testInfo);
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [ownThread] } }));

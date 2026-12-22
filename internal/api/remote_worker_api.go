@@ -202,6 +202,7 @@ type remoteFinishRequest struct {
 
 type remoteEvidenceDTO struct {
 	Isolation        string                       `json:"isolation,omitempty"`
+	Failure          restjobs.Failure             `json:"failure,omitempty"`
 	Reply            string                       `json:"reply,omitempty"`
 	ReplyTruncated   bool                         `json:"reply_truncated,omitempty"`
 	Checks           []remoteVerificationCheckDTO `json:"checks"`
@@ -493,7 +494,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	if (len(claim.Job.Request.Sources) > 0 && !request.NotebookSources) || (claim.Job.Request.WebResearch && (!request.WebResearch || folderProject == nil)) {
 		// An older Worker would run the hand-off without its sources, so the job fails here instead.
-		evidence := restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{restjobs.LimitationNotebookChecksSkipped}}
+		evidence := restjobs.VerificationEvidence{Failure: restjobs.FailureStart, Checks: []restjobs.VerificationCheck{}, Limitations: []string{restjobs.LimitationNotebookChecksSkipped}}
 		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, evidence); err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return
@@ -690,7 +691,7 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	evidence := restjobs.VerificationEvidence{Reply: request.Evidence.Reply, ReplyTruncated: request.Evidence.ReplyTruncated, Limitations: request.Evidence.Limitations, Checks: make([]restjobs.VerificationCheck, len(request.Evidence.Checks)), Changes: request.Evidence.Changes, ChangesTruncated: request.Evidence.ChangesTruncated, AwaitingAnswer: request.Evidence.AwaitingAnswer}
+	evidence := restjobs.VerificationEvidence{Failure: request.Evidence.Failure, Reply: request.Evidence.Reply, ReplyTruncated: request.Evidence.ReplyTruncated, Limitations: request.Evidence.Limitations, Checks: make([]restjobs.VerificationCheck, len(request.Evidence.Checks)), Changes: request.Evidence.Changes, ChangesTruncated: request.Evidence.ChangesTruncated, AwaitingAnswer: request.Evidence.AwaitingAnswer}
 	if mode := request.Evidence.Isolation; mode != "" {
 		if mode != restjobs.IsolationProcess && mode != restjobs.IsolationSandbox {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -701,7 +702,8 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 	for index, check := range request.Evidence.Checks {
 		evidence.Checks[index] = restjobs.VerificationCheck{Name: check.Name, Outcome: check.Outcome, Detail: check.Detail, Description: check.Description}
 	}
-	if !validRemoteEvidence(evidence) || (evidence.Reply != "" || evidence.AwaitingAnswer != nil) && request.Status != restjobs.StatusSucceeded {
+	if !validRemoteEvidence(evidence) || evidence.Reply != "" && request.Status == restjobs.StatusCanceled || evidence.AwaitingAnswer != nil && request.Status != restjobs.StatusSucceeded ||
+		evidence.Failure != "" && (evidence.Failure.Reason() == "" || request.Status != restjobs.StatusFailed) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}

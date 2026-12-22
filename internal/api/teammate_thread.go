@@ -52,6 +52,7 @@ type teammateThreadPage struct {
 // agent fields, controls, progress and worker details stay with the submitter.
 // AwaitingAnswer is only for the person the Thread is assigned to, who may answer it.
 type teammateThreadJobResponse struct {
+	FailureReason    string                         `json:"failure_reason,omitempty"`
 	CanAccept        bool                           `json:"can_accept,omitempty"`
 	FolderResult     *FolderResult                  `json:"folder_result,omitempty"`
 	ID               string                         `json:"id"`
@@ -133,7 +134,7 @@ func projectTeammateThreadJob(job restjobs.Snapshot, latest bool) teammateThread
 	if latest && job.AwaitingAnswer() {
 		return teammateThreadJobResponse{ID: job.ID, Status: restjobs.StatusRunning, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt}
 	}
-	result := teammateThreadJobResponse{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job)}
+	result := teammateThreadJobResponse{ID: job.ID, FailureReason: job.Failure().Reason(), Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job)}
 	if job.Status.Terminal() && job.Verification != nil {
 		result.Changes, result.ChangesTruncated = job.Verification.Changes, job.Verification.ChangesTruncated
 	}

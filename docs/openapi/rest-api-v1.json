@@ -1988,7 +1988,8 @@
       "RemoteWorkerEvidence": {
         "type": "object", "additionalProperties": false, "required": [ "checks", "limitations" ],
         "properties": {
-          "reply": { "type": "string", "maxLength": 8192, "x-maxBytes": 8192, "description": "Private harness reply for a successful Thread Job. Not included in public Job snapshots." },
+          "failure": { "type": "string", "enum": [ "no_changes", "timeout", "checks", "start", "service", "publish", "workspace", "worker_lost", "sandbox", "unknown" ], "description": "Optional fixed category for failed runs only. Never a diagnostic message." },
+          "reply": { "type": "string", "maxLength": 8192, "x-maxBytes": 8192, "description": "Private harness reply for a successful or failed Thread Job. Not included in public Job snapshots." },
           "reply_truncated": { "type": "boolean" },
           "awaiting_answer": { "type": "object", "description": "Question the agent asked the owner in a successful Thread Job. A follow-up sent as the answer clears it. Shown only in the owner projection.", "required": [ "question" ], "properties": { "question": { "type": "string", "minLength": 1, "maxLength": 500 } } },
           "changes": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/ChangedFile" }, "description": "Repository-relative files the harness changed, recorded after the harness succeeds even when checks fail. Visible only to the Thread owner; not included in public Job snapshots." },

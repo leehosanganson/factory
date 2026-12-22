@@ -366,7 +366,7 @@ func (a sandboxAgent) runAttempt(ctx context.Context, jobID string, generation i
 		}
 	}
 	if result.Status.Outcome != sandbox.OutcomeSucceeded {
-		return harness.Reply{}, nil, fmt.Errorf("%w: %s", errSandboxAgentFailed, result.Status.Reason)
+		return harness.Reply{}, nil, fmt.Errorf("%w: %w", errSandboxAgentFailed, harness.ValidationError{Reason: validationReason(result.Status.Reason)})
 	}
 	if len(result.Reply) > task.ReplyLimit {
 		return harness.Reply{}, nil, fmt.Errorf("%w: reply exceeds the job's limit", sandbox.ErrMalformed)

@@ -51,6 +51,9 @@ func TestSQLiteStoreResolvesInterruptedJobsWithoutProviderAttempt(t *testing.T) 
 				t.Fatalf("repeat identical resolution after restart: %v", err)
 			}
 			got, err := store.Get(job.ID)
+			if disposition == InterruptedDispositionFailed && got.Failure() != FailureWorker {
+				t.Errorf("interrupted failure: %q", got.Failure())
+			}
 			if err != nil || got.Status != Status(disposition) || got.Provider != nil || got.Verification == nil || len(got.Verification.Limitations) != 1 {
 				t.Fatalf("resolved job = (%+v, %v); disposition/evidence not retained", got, err)
 			}
@@ -325,4 +328,34 @@ func interruptedSQLiteJobAt(t *testing.T, path string) *SQLiteStore {
 		_ = store.CloseStore()
 	})
 	return store
+}
+
+func TestSQLiteStoreResolvesInterruptedJobWithoutEvidence(t *testing.T) {
+	path := filepath.Join(privateSQLiteDir(t), "jobs.db")
+	seed, err := OpenSQLiteStore(path, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, _, err := seed.Admit("interrupted", Request{Repository: "widget", Task: "retain this task"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := seed.ClaimNext(); err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenSQLiteStore(path, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseStore()
+	if err := store.ResolveInterrupted(job.ID, InterruptedDispositionFailed); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Get(job.ID)
+	if err != nil || got.Failure() != FailureWorker || got.Verification.Checks == nil || got.Verification.Limitations == nil {
+		t.Fatalf("interrupted evidence: %+v, %v", got.Verification, err)
+	}
 }

@@ -49,6 +49,7 @@ type PullRequestReview = {
 };
 
 export type Job = RunDetails & {
+  failure_reason?: string;
   title?: string;
   submitter_name?: string;
   interrupted?: boolean;
@@ -125,7 +126,8 @@ function checkSummary(checks: CheckEvidence[]) {
 
 function RequestTrustLine({ job }: { job: Job }) {
   const outcomes = job.verification?.checks ?? [];
-  const checks = job.verification && checkSummary(outcomes);
+  // A failed run's reason is already on the page, and each check is listed below it.
+  const checks = job.failure_reason ? undefined : job.verification && checkSummary(outcomes);
   const failed = outcomes.some((check) => check.outcome === 'failed');
   return <TrustLine job={job} finished={job.status === 'succeeded' && !job.awaiting_answer} checks={checks} failed={failed} />;
 }
@@ -162,7 +164,7 @@ function checkVerdict(job: Job): { text: string; tone: string } {
 }
 function CheckHeadline({ job }: { job: Job }) {
   const { text, tone } = checkVerdict(job);
-  return text ? <p className={`check-headline ${tone}`}>{text}</p> : null;
+  return text && !job.failure_reason ? <p className={`check-headline ${tone}`}>{text}</p> : null;
 }
 // uncheckedNextStep turns "not checked" into one thing the owner can do now.
 function uncheckedNextStep(job: Job, canAskForCheck: boolean, noun: string) {
@@ -174,8 +176,13 @@ function uncheckedNextStep(job: Job, canAskForCheck: boolean, noun: string) {
   return `${look} ${canAskForCheck ? 'If you are unsure, ask Factory to check this work.' : 'If something looks wrong, send a follow-up.'}`;
 }
 // stoppedNextStep gives a failed, stopped or interrupted request one thing the owner can do now. It only points at Send back when that box is on the page, and at Start again when that button is.
-function stoppedNextStep(canContinue: boolean, canStartAgain: boolean) {
+function stoppedNextStep(canContinue: boolean, canStartAgain: boolean, canClose: boolean, failure?: string) {
   if (!canContinue) return 'This request is closed, so start a new request to try again.';
+  if (failure === 'no_changes') return `Add details in a comment and send it back${canClose ? ', or close the request' : ''}.`;
+  if (failure === 'unknown') return 'The admin can find more in the log of Factory’s helper on the server.';
+  if (failure === 'publish') return 'Check whether the changes were published before you try again.';
+  if (failure === 'service' || failure === 'sandbox' || failure === 'start') return 'The admin should check the AI service settings before you try again.';
+  if (failure === 'workspace') return 'The admin should check this project in Settings before you try again.';
   return canStartAgain ? 'Start again to retry, or send back with new instructions.' : 'Send back with new instructions.';
 }
 // StartAgain sends a failed, stopped or interrupted request's own task again as a follow-up, so the owner does not retype it.
@@ -687,7 +694,7 @@ function OwnerApprove({ approve, job }: { approve: () => Promise<ApproveOutcome>
   );
 }
 
-// The server supplies a safe, owner-only failure reason. Never derive one from a reply or diagnostics.
+// The server supplies a fixed failure reason. Never derive one from a reply or diagnostics.
 function outcomeSentence(thread: Thread, job: Job | undefined, provider?: PublishingProvider) {
   const { key } = requestStatus(thread);
   // Finishing a request does not hide how its last run ended.
@@ -735,12 +742,13 @@ function TeammateJobs({ jobs, status }: { jobs: Job[]; status: Status }) {
       {jobs.map((job, index) => (
         <article className="thread-job teammate-job" data-status={job.status} key={job.id}>
           <strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong>
+          {index < jobs.length - 1 && job.failure_reason && <p>{job.failure_reason}</p>}
           {(index < jobs.length - 1 || jobStatus(job).key !== status.key) && <StatusChip status={jobStatus(job)} className="status"/>}
           {job.interrupted && <p className="interrupted-note">{interruptedWords}</p>}
           <span className="job-meta">
             Started {date(job.created_at)} · Updated {date(job.updated_at)}
           </span>
-          {job.verification && (
+          {job.verification && (!job.failure_reason || !!job.verification.checks?.length) && (
             <div className="safe-outcome">
               <h3>How it was checked</h3>
               <CheckHeadline job={job} />
@@ -822,6 +830,7 @@ export function RequestReview(props: ReviewProps) {
       )}
       {threadReadOnly && approvalFirst && metadata}
       {threadReadOnly && !thread.owner_mine && status.key === 'review' && latest?.status === 'succeeded' && !isNotebookJob(latest) && <p className="muted">The person who asked, the owner or an admin can approve.</p>}
+      {threadReadOnly && thread.failure && thread.failure_reason && <p className="outcome-sentence">{thread.failure_reason}</p>}
       {threadReadOnly ? <TeammateJobs jobs={threadJobs} status={status} /> : todo ? <TodoTicket review={props}/> : (
         <article className="thread-job current-attempt" data-status={latest?.status}>
           <Decision review={review} job={latest} />
@@ -923,7 +932,8 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const threadStopping = key === 'stopped' && threadJobs.some((row) => row.stopping);
   const pendingAnswer = answerPending(thread);
   const stoppedHere = job && (isUnfinishedJob(job) || job.interrupted);
-  const canStartAgain = !!stoppedHere && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
+  // The same task would most likely change nothing again, so a run without changes asks for details instead.
+  const canStartAgain = !!stoppedHere && thread.failure !== 'no_changes' && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const step = key === 'working' && job?.status === 'running' && !job.interrupted && job.recorded_progress;
   const firstQueued = thread.id === firstRequestID && key === 'queued' && job?.status === 'queued';
   const approvable = key === 'review' && !pendingAnswer && canApprove(job);
@@ -986,7 +996,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       {(approvable || job?.folder_result?.approval_error) && approval.error}
       {job?.status === 'succeeded' && !isNotebookJob(job) && <FolderAction key={'folder-' + job.id} job={job} review={review} />}
       {outcome && <p className={`outcome-sentence${approvable && job?.can_accept ? ' approve-note' : ''}`} data-message="note">{outcome}</p>}
-      {stoppedHere && <p className="check-next">{stoppedNextStep(open, canStartAgain)}</p>}
+      {stoppedHere && <p className="check-next">{stoppedNextStep(open, canStartAgain, canClose, thread.failure)}</p>}
       {threadStopping && <p className="muted">You can send new instructions once the request has stopped.</p>}
     </section>
   );
@@ -1028,13 +1038,14 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
           <strong>{index === 0 ? 'First request' : 'Follow-up request ' + index}</strong>
           <StatusChip status={jobStatus(job)} className="status"/>
           {job.interrupted && <p className="interrupted-note">{interruptedWords}</p>}
+          {job.failure_reason && <p>{job.failure_reason}</p>}
           {progressLine(job) && <p className="muted">{progressLine(job)}</p>}
         </>
       )}
 
       {!showNotebookReview && (earlier || job.status === 'succeeded' || isUnfinishedJob(job)) && <RequestTrustLine job={job} />}
 
-      {job.verification && !isNotebookJob(job) && (
+      {job.verification && !isNotebookJob(job) && (!job.failure_reason || !!job.verification.checks?.length || shownLimitations(job, requestStatus(thread).key === 'done').length > 0) && (
         <div className="safe-outcome">
           <h3>How it was checked</h3>
           <CheckHeadline job={job} />

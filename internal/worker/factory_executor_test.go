@@ -1690,6 +1690,23 @@ func TestFactoryExecutorSuccessDoesNotDependOnAttemptCleanupMarker(t *testing.T)
 	}
 }
 
+func TestFactoryExecutorFailsWithoutProviderChanges(t *testing.T) {
+	executor, _, _ := newExecutorFixture(t, "10s", restJobOutputLimit, &executorTestAgent{})
+	var evidence restjobs.VerificationEvidence
+	executor.recordVerificationEvidence = func(_ restjobs.AttemptHandle, value restjobs.VerificationEvidence) error {
+		evidence = value
+		return nil
+	}
+	executor.provider = testJobPublisher(func(context.Context, restprovider.PublishRequest) (restprovider.Outcome, error) {
+		t.Fatal("published empty change")
+		return restprovider.Outcome{}, nil
+	})
+	result := executor.Execute(context.Background(), executorJob("check links"), executorAttempt())
+	if result.Err == nil || !result.ProviderOutcomeRequired || evidence.Failure != restjobs.FailureNoChanges || evidence.Reply != "" {
+		t.Fatalf("result=%+v evidence=%+v", result, evidence)
+	}
+}
+
 func TestFactoryExecutorRunsProjectChecksInJobWorktreeAndNamesThemInPullRequest(t *testing.T) {
 	for _, tt := range []struct {
 		name        string
@@ -1776,6 +1793,7 @@ func TestFactoryExecutorFailsJobWhenProjectChecksReturnError(t *testing.T) {
 		t.Fatalf("Execute() error = %v, want generic failure", err)
 	}
 	want.Run = &restjobs.RunSummary{Isolation: restjobs.IsolationProcess}
+	want.Failure = restjobs.FailureChecks
 	if !reflect.DeepEqual(evidence, want) {
 		t.Fatalf("recorded evidence = %+v, want %+v", evidence, want)
 	}

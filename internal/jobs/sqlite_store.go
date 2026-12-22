@@ -1900,6 +1900,11 @@ func (s *SQLiteStore) ResolveInterrupted(id string, disposition InterruptedDispo
 	if changed, _ := result.RowsAffected(); changed != 1 {
 		return ErrInvalidTransition
 	}
+	if disposition == InterruptedDispositionFailed {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_verification_evidence(job_id,evidence_json,updated_at) VALUES(?,json_object('checks',json('[]'),'limitations',json('[]'),'failure',?),?) ON CONFLICT(job_id) DO UPDATE SET evidence_json=json_set(evidence_json,'$.failure',?),updated_at=excluded.updated_at`, id, FailureWorker, stamp, FailureWorker); err != nil {
+			return errors.New("record SQLite interrupted reason")
+		}
+	}
 	if err := insertEvent(ctx, tx, id, "operator_disposition", string(disposition), now, s.config.MaxEventsPerJob); err != nil {
 		return errors.New("record SQLite interrupted disposition history")
 	}
