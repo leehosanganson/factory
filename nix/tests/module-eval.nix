@@ -76,6 +76,62 @@ let
   nixos = nixosWith "/run/agenix/factory-worker-shared";
   unit = nixos.systemd.services.factory-worker-main;
 
+  serverWith =
+    hostName: extra:
+    (import (pkgs.path + "/nixos/lib/eval-config.nix") {
+      system = pkgs.stdenv.hostPlatform.system;
+      modules = [
+        self.nixosModules.factory-server
+        {
+          system.stateVersion = "25.11";
+          boot.loader.grub.enable = false;
+          fileSystems."/" = {
+            device = "/dev/null";
+            fsType = "ext4";
+          };
+          services.factory-server = {
+            enable = true;
+            inherit hostName;
+            adminPasswordFile = "/etc/factory-admin";
+            repositories.widget = "/srv/widget";
+          };
+        }
+        extra
+      ];
+    }).config;
+  settingsFor =
+    extra: (serverWith "factory.home.arpa" extra).services.factory-worker.instances.local.settings;
+  defaults = settingsFor { };
+  overrides = settingsFor {
+    services.factory-worker.instances.local.settings = {
+      worker_id = "custom";
+      projects_folder = "/srv/projects";
+      limits = {
+        job_timeout = "45m";
+        harness_output_bytes = 4096;
+      };
+      harness_profiles.pi.executable = "/opt/bin/pi";
+    };
+  };
+  claude = settingsFor (
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
+    {
+      nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "claude-code";
+      services.factory-worker.instances.local.settings.harness_profiles = lib.mkForce {
+        claude = {
+          adapter = "claude";
+          executable = lib.getExe pkgs.claude-code;
+          repositories = builtins.attrNames config.services.factory-worker.instances.local.settings.repositories;
+        };
+      };
+    }
+  );
+
   checks = {
     "darwin plist runs as the worker user" = lib.hasInfix "<string>factory-worker</string>" plist;
     "darwin plist keeps the daemon alive" = lib.hasInfix "<key>KeepAlive</key>\n\t<true/>" plist;
@@ -94,6 +150,43 @@ let
     "nixos unit joins the docker group" = unit.serviceConfig.SupplementaryGroups == [ "docker" ];
     "nixos unit writes the checkout" =
       lib.elem "-/Users/Shared/checkouts/widget" unit.serviceConfig.ReadWritePaths;
+    "server refuses invalid host names" =
+      lib.all
+        (
+          host:
+          lib.any (lib.hasPrefix "services.factory-server.hostName") (failedAssertions (serverWith host { }))
+        )
+        [
+          "Factory.home.arpa"
+          "localhost"
+          "127.0.0.1"
+          "bad-.example"
+        ];
+    "server defaults include all repositories" =
+      defaults.limits.job_timeout == "30m"
+      && defaults.repositories.widget == "/srv/widget"
+      &&
+        defaults.harness_profiles.pi.repositories == [
+          "local"
+          "widget"
+        ];
+    "server defaults can be changed" =
+      overrides.worker_id == "custom"
+      && overrides.projects_folder == "/srv/projects"
+      &&
+        overrides.limits == {
+          job_timeout = "45m";
+          harness_output_bytes = 4096;
+        }
+      && overrides.harness_profiles.pi.executable == "/opt/bin/pi";
+    "Claude replaces Pi without building it" =
+      lib.attrNames claude.harness_profiles == [ "claude" ]
+      && lib.hasSuffix "/bin/claude" claude.harness_profiles.claude.executable
+      &&
+        claude.harness_profiles.claude.repositories == [
+          "local"
+          "widget"
+        ];
     "nixos assertions pass" = failedAssertions nixos == [ ];
     "nixos rejects a store secret" = failedAssertions (nixosWith storeSecret) != [ ];
   };
