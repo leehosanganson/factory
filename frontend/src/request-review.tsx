@@ -1027,7 +1027,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       {stoppedHere && <p className="check-next">{stoppedNextStep(open, canStartAgain, canClose, thread.failure)}</p>}
       {earlierChange && approval.button && <EarlierChangeNote job={earlierChange} />}
       {earlierChange && <ChangedFiles job={earlierChange} operator={session.role === 'operator'} source={review.projectSource} promoted />}
-      {threadStopping && <p className="muted">You can send new instructions once the request has stopped.</p>}
+      {threadStopping && <p className="muted">You can add more once the agent has stopped.</p>}
     </section>
   );
 }
