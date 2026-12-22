@@ -13,7 +13,7 @@ const widths = [
   { name: '1280', width: 1280, height: 900 },
   { name: '390', width: 390, height: 844 },
 ];
-const privacyLine = "Pages are saved as files in Factory's projects folder. When you hand a request to an agent, the request and the notebook text go to the AI service set in Settings.";
+const privacyLine = "Pages are saved as files in Factory's projects folder. When you hand a request to an agent, the request and the notebook text go to the AI service shown on the Agents page.";
 const setupTitle = { name: 'Work on your own website', exact: true };
 const choiceTitle = { name: 'Start here' };
 
@@ -173,6 +173,7 @@ test('the notebook overview explains storage and the hand-off form names what go
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'House renovation plan', exact: true, level: 1 })).toBeVisible();
   await expect(page.getByText(privacyLine)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Agents page', exact: true })).toHaveAttribute('href', '#agents');
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Assign' }).click();

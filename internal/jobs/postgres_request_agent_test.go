@@ -69,13 +69,13 @@ func TestPostgresRemoteClaimRunsOnlyTheRequestedAgent(t *testing.T) {
 	if _, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-agent-none", "worker-agent-3", "boot-agent-3", repositories, false, []string{"claude"}, nil); !errors.Is(err, ErrNoQueuedJobs) {
 		t.Fatalf("Worker with no ready agent claimed work: %v", err)
 	}
-	evidence := VerificationEvidence{Run: &RunSummary{Service: "spoofed", Isolation: IsolationSandbox}}
+	evidence := VerificationEvidence{Run: &RunSummary{Service: "spoofed", Model: "spoofed-model", Isolation: IsolationSandbox}}
 	for range 2 {
 		if err := store.FinishRemoteAttempt(second.Attempt, StatusSucceeded, evidence); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got, err := store.Get(codex.ID); err != nil || got.Verification == nil || got.Verification.Run == nil || *got.Verification.Run != (RunSummary{Service: "local", Isolation: IsolationSandbox}) {
+	if got, err := store.Get(codex.ID); err != nil || got.Verification == nil || got.Verification.Run == nil || *got.Verification.Run != (RunSummary{Service: "local", Model: "codex-model", Isolation: IsolationSandbox}) {
 		t.Fatalf("run evidence = %+v err=%v", got.Verification, err)
 	}
 	pending, _, err := store.Admit("agent-codex-2", Request{Repository: "widget", Task: "more codex work", Agent: "codex"})

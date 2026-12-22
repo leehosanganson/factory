@@ -16,8 +16,8 @@ import { ResultScreen } from './notebook-review';
 // address. A page, its History, hand-offs and reviews live in the notebook-*.tsx modules beside this one.
 
 // notebookPrivacyWords says where a notebook's text goes. It holds on every setup: pages are files in the projects
-// folder, and a hand-off sends the request and the notebook text to the AI service the operator chose in Settings.
-const notebookPrivacyWords = (service = 'the AI service set in Settings') => `Pages are saved as files in Factory's projects folder. When you hand a request to an agent, the request and the notebook text go to ${service}.`;
+// folder, and a hand-off sends the request and the notebook text to the AI service the operator chose, which everyone can see in Agents.
+const notebookPrivacyWords = (service?: string) => <>Pages are saved as files in Factory&apos;s projects folder. When you hand a request to an agent, the request and the notebook text go to {service || <>the AI service shown on the <a href="#agents">Agents page</a></>}.</>;
 
 export const notebookTemplates = [
   { id: 'blank', label: 'Blank' },

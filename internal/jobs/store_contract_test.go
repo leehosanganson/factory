@@ -1518,3 +1518,66 @@ func TestWaitClaimUsesWorkerOwnershipLimit(t *testing.T) {
 		t.Fatalf("claim after ownership released = (%+v, %v), want %q", claimed, err, second.ID)
 	}
 }
+
+func TestRunModelMemory(t *testing.T) {
+	m := testManager(t, testConfig())
+	t.Cleanup(m.Close)
+	runModelContract(t, m)
+}
+func TestRunModelSQLite(t *testing.T) {
+	s, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "model.db"), testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.CloseStore() })
+	runModelContract(t, s)
+}
+func TestPostgresRunModel(t *testing.T) { runModelContract(t, postgresTicketStore(t)) }
+
+// runModelContract changes the chosen model while a claimed run is still working.
+func runModelContract(t *testing.T, s Store) {
+	claim := func(key, model string) AttemptClaim {
+		t.Helper()
+		if _, _, err := s.Admit(key, Request{Repository: "widget", Task: "work"}); err != nil {
+			t.Fatal(err)
+		}
+		selection := HarnessSelection{Agent: "codex", Revision: 1, Provider: "openai", Model: model}
+		var a AttemptClaim
+		var err error
+		switch st := s.(type) {
+		case *PostgresStore:
+			a, err = st.ClaimRemoteAttemptWithHarness(context.Background(), key, "worker-"+key, "boot-"+key, []string{"widget"}, false, []string{"codex"}, []HarnessSelection{selection})
+		case *LocalManager:
+			st.config.LocalHarness = selection
+			a, err = s.ClaimNextAttempt()
+		case *SQLiteStore:
+			st.config.LocalHarness = selection
+			a, err = s.ClaimNextAttempt()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	finish := func(a AttemptClaim, model string) {
+		t.Helper()
+		evidence := VerificationEvidence{Run: a.ProcessAttempt().ProcessRun()}
+		var err error
+		if pg, ok := s.(*PostgresStore); ok {
+			err = pg.FinishRemoteAttempt(a.Attempt, StatusSucceeded, evidence)
+		} else if err = s.RecordVerificationEvidenceForAttempt(a.Attempt, evidence); err == nil {
+			err = s.FinishAttempt(a.Attempt, StatusSucceeded)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		job, err := s.Get(a.Job.ID)
+		if err != nil || job.Verification == nil || job.Verification.Run == nil || *job.Verification.Run != (RunSummary{Service: "openai", Model: model, Isolation: IsolationProcess}) {
+			t.Fatalf("run evidence = %+v err=%v, want model %s", job.Verification, err, model)
+		}
+	}
+	first := claim("model-first", "model-one")
+	second := claim("model-second", "model-two")
+	finish(first, "model-one")
+	finish(second, "model-two")
+}

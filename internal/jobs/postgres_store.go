@@ -1548,8 +1548,8 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		return ErrInvalidInput
 	}
 	// Bind the Worker's mode to the original Controller selection, even on a retry after settings changed.
-	var provider string
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(harness_json::jsonb->>'provider','') FROM factory_rest_remote_claims WHERE job_id=$1 AND generation=$2 AND worker_id=$3 AND boot_id=$4 AND owner_token=$5`, a.JobID, a.Generation, a.WorkerID, a.BootID, a.OwnerToken).Scan(&provider)
+	var provider, model string
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(harness_json::jsonb->>'provider',''),COALESCE(harness_json::jsonb->>'model','') FROM factory_rest_remote_claims WHERE job_id=$1 AND generation=$2 AND worker_id=$3 AND boot_id=$4 AND owner_token=$5`, a.JobID, a.Generation, a.WorkerID, a.BootID, a.OwnerToken).Scan(&provider, &model)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrStaleAttempt
 	}
@@ -1557,7 +1557,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		return errors.New("validate PostgreSQL remote claim")
 	}
 	if evidence.Run != nil {
-		evidence.Run = &RunSummary{Isolation: evidence.Run.Isolation, Service: provider}
+		evidence.Run = &RunSummary{Isolation: evidence.Run.Isolation, Service: provider, Model: model}
 	}
 	encoded, err := json.Marshal(evidence)
 	if err != nil {
