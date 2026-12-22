@@ -2,7 +2,9 @@
 // the server's answers and its event stream interleave. Each run drives two real LiveSessions (src/live/session.ts),
 // each with a CodeMirror state standing in for its editor, against a small server that follows
 // docs/roadmap/live-editing-contract.md. Time is simulated, so a run takes milliseconds and its seed repeats it exactly.
-// Run by `make frontend-check`; `node frontend/e2e/live-merge.test.mjs SEED` repeats one seed.
+// It tests how sessions merge, without the page's editor or React; notebook-two-people.spec.ts tests those in a browser.
+// Run by `make frontend-check`, always with the same seeds. `node frontend/e2e/live-merge.test.mjs SEED` repeats one
+// seed, and LIVE_MERGE_SEED=random (or a number to start from) with LIVE_MERGE_RUNS looks for new failures.
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import process from 'node:process';
@@ -23,7 +25,8 @@ function random(seed) {
   };
 }
 
-// Clock runs timers in simulated time. Between two timers every promise that can settle does.
+// Clock runs timers in simulated time. Between two timers every promise that can settle does: nothing the sessions wait
+// for leaves the microtask queue (see answer below), and that queue is empty before setImmediate runs.
 class Clock {
   now = 0;
   timers = [];
@@ -107,14 +110,18 @@ class Stream {
   close() {}
 }
 
+// answer is the part of a fetch Response the session reads. A real one may read its body outside the microtask queue.
+const answer = ({ status, json }) => ({ ok: status < 300, status, headers: new Headers(), json: async () => structuredClone(json) });
+
 // Editor is the visible editor without a browser: its state, and the live binding told of each change.
 class Editor {
   hasFocus = true;
   contentDOM = null;
-  constructor(session, offset) {
-    this.state = EditorState.create({ doc: session.text().slice(offset) });
-    const [plugin] = session.editorBinding(offset, () => assert.fail('the title did not change'));
-    this.binding = plugin.create(this);
+  constructor(session, onTitleChange) {
+    const start = session.openEditor((text) => (text.startsWith(title) ? title.length : 0), onTitleChange);
+    this.start = start;
+    this.state = EditorState.create({ doc: start.text, selection: start.selection });
+    this.binding = start.extensions[0].create(this);
   }
   requestMeasure() {}
   dispatch(...specs) {
@@ -166,16 +173,16 @@ async function run(LiveSession, seed) {
   Stream.server = server;
   globalThis.window = { setTimeout: clock.set, clearTimeout: clock.clear };
   globalThis.EventSource = Stream;
-  globalThis.fetch = (path, options) => new Promise((answer) => {
+  globalThis.fetch = (path, options) => new Promise((done) => {
     clock.set(() => {
       const reply = path.endsWith('/steps') ? server.step(JSON.parse(options.body)) : { status: 204, json: null };
-      clock.set(() => answer(new Response(reply.json && JSON.stringify(reply.json), { status: reply.status })), server.delay());
+      clock.set(() => done(answer(reply)), server.delay());
     }, server.delay());
   });
   const editors = authors.map((_, index) => {
     const session = new LiveSession('/v1/folder/notebooks/n/pages/p.md/live', () => 'csrf', server.snapshot(`c-${index}`));
     session.start();
-    const editor = new Editor(session, title.length);
+    const editor = new Editor(session, () => assert.fail('the title did not change'));
     editor.dispatch({ selection: { anchor: carets[index] } });
     return editor;
   });
@@ -196,12 +203,48 @@ async function run(LiveSession, seed) {
   }
 }
 
+// remade checks the caret of an editor that is made again because the title changed, or because it no longer matched the
+// session. A later editor that replaces nothing must not get that caret.
+async function remade(LiveSession) {
+  const clock = new Clock();
+  const server = new Server(title + 'Buy tiles today', clock, () => 0);
+  Stream.server = server;
+  globalThis.window = { setTimeout: clock.set, clearTimeout: clock.clear };
+  globalThis.EventSource = Stream;
+  globalThis.fetch = () => new Promise(() => {});
+  const session = new LiveSession('/v1/folder/notebooks/n/pages/p.md/live', () => 'csrf', server.snapshot('c-0'));
+  session.start();
+  let editor;
+  const open = () => { editor = new Editor(session, open); };
+  open();
+  assert.equal(editor.start.selection, undefined);
+  editor.dispatch({ selection: { anchor: 9 } });
+  editor.hasFocus = false;
+  server.step({ base_rev: 0, client_id: 'c-1', step_id: 's', changes: [6, [0, ' big'], server.text.length - 6] });
+  await clock.runUntil(100);
+  assert.equal(editor.start.text, '# Plan big 🌱\n\nBuy tiles today');
+  assert.deepEqual([editor.start.selection.head, editor.start.focus], [title.length + ' big'.length + 9, false]);
+
+  // This text got into the editor without the session hearing of it, so the next key finds that they do not match.
+  editor.state = editor.state.update({ changes: { from: 0, insert: 'x' } }).state;
+  editor.press('y');
+  await clock.runUntil(200);
+  assert.equal(editor.start.text, 'x# Plan big 🌱\n\nBuy tilesy today');
+  assert.deepEqual([editor.start.selection.head, editor.start.focus], [editor.start.text.indexOf(' today'), true]);
+
+  open();
+  assert.equal(editor.start.selection, undefined);
+  session.close();
+}
+
 const vite = await createServer({ root: frontend, configFile: false, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
 try {
   const { LiveSession } = await vite.ssrLoadModule('/src/live/session.ts');
   const only = process.argv[2];
-  const first = only ? Number(only) : Math.floor(Math.random() * 1e9);
+  const from = process.env.LIVE_MERGE_SEED;
+  const first = only ? Number(only) : from === 'random' ? Math.floor(Math.random() * 1e9) : Number(from) || 1;
   const count = only ? 1 : runs;
+  await remade(LiveSession);
   for (let seed = first; seed < first + count; seed++) {
     try {
       await run(LiveSession, seed);

@@ -116,7 +116,10 @@ export type DelegateTarget = { target: Target; quote: string };
 
 type InFlight = { token: number; request: { epoch: string; base_rev: number; client_id: string; step_id: string; changes: ChangeSetJSON }; answered: boolean };
 
-type Binding = { view: EditorView; offset: number; onTitleChange: (text: string) => void };
+// Hidden is the length of the title line the page hides at the start of a text, or 0 when it shows the whole text.
+type Hidden = (text: string) => number;
+type Caret = { anchor: number; head: number; focused: boolean };
+type Binding = { view: EditorView; offset: number; hidden: Hidden; onTitleChange: (text: string) => void };
 
 // aboutWords is the text a delegation is about, as a person would point at it.
 function aboutWords(target: Target): string {
@@ -244,8 +247,8 @@ export class LiveSession {
   private resyncing = false;
   private closed = false;
   private binding: Binding | null = null;
-  // caret is where the selection was in the whole page while the editor is made again.
-  private caret: { anchor: number; head: number; focused: boolean } | null = null;
+  // caret is where the selection was in the whole page. It is set only while the page makes the editor again.
+  private caret: Caret | null = null;
   private cursor: Cursor | null = null;
   private sentCursor = 'null';
   private presenceTimer: number | undefined;
@@ -343,14 +346,26 @@ export class LiveSession {
     for (const timer of [this.slowTimer, this.retryTimer, this.offlineTimer, this.silentTimer, this.reconnectTimer, this.presenceTimer, this.shownTimer, this.rejoinTimer]) window.clearTimeout(timer);
   }
 
-  // editorBinding connects an editor that shows the page from offset on (after a hidden title). Its own changes are
-  // sent; remote changes are applied to it. A remote change inside the hidden part calls onTitleChange with the whole
-  // text, and the editor must then be made again before it returns, so no key press is lost between the two editors.
-  editorBinding(offset: number, onTitleChange: (text: string) => void): Extension {
+  // openEditor is what an editor made right now starts from: the text after the hidden title, and the extensions that
+  // connect it from there. When it replaces an editor, it also has that one's selection and whether it had focus.
+  // The editor's own changes are sent; remote changes are applied to it. A remote change to the hidden title calls
+  // onTitleChange with the whole text, and the editor must then be made again before it returns, so no key press is
+  // lost between the two editors.
+  openEditor(hidden: Hidden, onTitleChange: (text: string) => void) {
+    const text = this.text();
+    const offset = hidden(text);
+    const at = (position: number) => Math.max(0, Math.min(position - offset, text.length - offset));
+    return {
+      text: text.slice(offset),
+      extensions: this.editorBinding(offset, hidden, onTitleChange),
+      ...(this.caret ? { selection: { anchor: at(this.caret.anchor), head: at(this.caret.head) }, focus: this.caret.focused } : {}),
+    };
+  }
+
+  private editorBinding(offset: number, hidden: Hidden, onTitleChange: (text: string) => void): Extension {
     return [ViewPlugin.define((view) => {
-      const binding: Binding = { view, offset, onTitleChange };
+      const binding: Binding = { view, offset, hidden, onTitleChange };
       this.binding = binding;
-      this.restoreCaret(binding);
       fitCaretNames(view);
       const plugin = {
         decorations: this.marks(offset, view.state.doc.length),
@@ -358,7 +373,7 @@ export class LiveSession {
           if (this.binding !== binding) return;
           for (const transaction of update.transactions) {
             if (!transaction.docChanged || transaction.annotation(liveRemote)) continue;
-            if (!this.local(shift(transaction.changes, offset), offset, update.state.doc.toString())) return;
+            if (!this.local(shift(transaction.changes, offset), binding, update.state)) return;
           }
           if (update.selectionSet || update.focusChanged || update.docChanged) {
             this.moveCursor(view, offset);
@@ -373,20 +388,6 @@ export class LiveSession {
       };
       return plugin;
     }, { decorations: (plugin) => plugin.decorations }), instructGapHeight, instructGap];
-  }
-
-  // restoreCaret puts the caret, and focus, where they were in the editor this one replaces. It runs just after the
-  // editor is made, which cannot be dispatched into before.
-  private restoreCaret(binding: Binding) {
-    const caret = this.caret;
-    this.caret = null;
-    if (!caret) return;
-    queueMicrotask(() => {
-      if (this.binding !== binding) return;
-      const at = (position: number) => Math.max(0, Math.min(position - binding.offset, binding.view.state.doc.length));
-      binding.view.dispatch({ selection: { anchor: at(caret.anchor), head: at(caret.head) } });
-      if (caret.focused) binding.view.focus();
-    });
   }
 
   // held is true while changes wait for the person or for the connection, when the page marks the waiting text.
@@ -841,19 +842,20 @@ export class LiveSession {
   // local takes one change typed in the editor, which shows the page from offset on and now holds editorText. It
   // answers false when the editor no longer matched the page: its text is then kept as a held change, so nothing typed
   // is lost, and the editor is made again from the page.
-  private local(changes: ChangeSet, offset: number, editorText: string): boolean {
+  private local(changes: ChangeSet, binding: Binding, editor: EditorState): boolean {
     if (changes.length !== this.state.doc.length) {
-      const wanted = this.state.doc.sliceString(0, offset) + editorText;
+      const wanted = this.state.doc.sliceString(0, binding.offset) + editor.doc.toString();
       const kept = diff(this.text(), wanted);
       if (!kept.empty) {
         this.state = this.state.update({ changes: kept }).state;
         this.cancelInFlight();
         this.queued = true;
       }
-      const binding = this.binding;
+      const { anchor, head } = editor.selection.main;
+      const caret = { anchor: anchor + binding.offset, head: head + binding.offset, focused: binding.view.hasFocus };
       this.binding = null;
       // The editor is in the middle of an update here, so it is replaced just after it.
-      queueMicrotask(() => binding?.onTitleChange(this.text()));
+      queueMicrotask(() => this.replaceEditor(binding, caret));
       this.notify();
       return false;
     }
@@ -1026,21 +1028,27 @@ export class LiveSession {
   private toEditor(changes: ChangeSet) {
     const binding = this.binding;
     if (!binding || changes.empty) return;
-    let title = false;
+    let title = binding.hidden(this.text()) !== binding.offset;
     changes.iterChangedRanges((fromA) => {
       if (fromA < binding.offset) title = true;
     });
     if (title) {
       const { anchor, head } = binding.view.state.selection.main;
-      this.caret = { anchor: changes.mapPos(anchor + binding.offset), head: changes.mapPos(head + binding.offset), focused: binding.view.hasFocus };
       this.binding = null;
-      binding.onTitleChange(this.text());
+      this.replaceEditor(binding, { anchor: changes.mapPos(anchor + binding.offset), head: changes.mapPos(head + binding.offset), focused: binding.view.hasFocus });
       return;
     }
     binding.view.dispatch({
       changes: shift(changes, -binding.offset),
       annotations: [liveRemote.of(true), Transaction.addToHistory.of(false), Transaction.remote.of(true)],
     });
+  }
+
+  // replaceEditor has the page make the editor again. Only an editor made during the call takes the old one's caret.
+  private replaceEditor(binding: Binding, caret: Caret) {
+    this.caret = caret;
+    binding.onTitleChange(this.text());
+    this.caret = null;
   }
 
   private connect() {

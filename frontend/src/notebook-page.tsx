@@ -1,7 +1,7 @@
 import { IconButton, IconLink } from './icons';
 import { confirmLayer } from './layer';
 import { phoneLayout } from './app-shell';
-import { Component, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, useDeferredValue, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { AgentChip } from './thread-card';
@@ -189,7 +189,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   // Hide only the repeated Markdown title. Keep its exact spacing in saves and line references.
   const heading = '# ' + title + '\n';
   const savedHeading = loaded?.content.startsWith(heading + '\n') ? heading + '\n' : heading;
-  const prefix = !raw && loaded?.content.startsWith(heading) && draft.startsWith(savedHeading) ? savedHeading : '';
+  const hidden = (text: string) => (!raw && loaded?.content.startsWith(heading) && text.startsWith(savedHeading) ? savedHeading.length : 0);
+  const prefix = draft.slice(0, hidden(draft));
   const body = draft.slice(prefix.length);
   // Hand-off text that has not been sent is unsaved text too, so the leave guard covers it.
   // In a live page, a change the server has not accepted yet is unsaved too.
@@ -203,12 +204,15 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     carriedNotice = '';
   }, []);
 
-  // liveBinding connects the editor to the live session. The editor is made again when the hidden title changes, at
-  // once, so the next key press reaches the new one.
-  const liveBinding = useMemo(() => liveSession?.editorBinding(prefix.length, (text) => flushSync(() => {
-    setDraft(text);
-    setEditorGeneration((generation) => generation + 1);
-  })), [liveSession, prefix.length]);
+  // openLiveEditor connects a new editor to the live session, whose text can be newer than the draft. The editor is made
+  // again when the hidden title changes, at once, so the next key press reaches the new one.
+  const openLiveEditor = (session: LiveSession) => {
+    setDraft(session.text());
+    return session.openEditor(hidden, (text) => flushSync(() => {
+      setDraft(text);
+      setEditorGeneration((generation) => generation + 1);
+    }));
+  };
 
   // The page is opened live first. A server without live editing answers 404, and the page is then read and saved by hand.
   useEffect(() => {
@@ -685,12 +689,12 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         <div className="page-editor" ref={editorBox} data-instructing={instructShown || undefined} onPointerDownCapture={() => { settle.current.pointer = true; }}>
           <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week.</p>
           <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus={!matchMedia(phoneLayout).matches}
-            key={liveSession ? `live-${editorGeneration}-${prefix.length}` : undefined} extensions={liveBinding}
-            liveText={liveSession ? () => liveSession.text().slice(prefix.length) : undefined}
+            key={liveSession ? `live-${editorGeneration}-${raw}-${prefix.length}` : undefined}
+            live={liveSession ? () => openLiveEditor(liveSession) : undefined}
             value={body} readOnly={saving || handing || offer !== null || (!!liveStatus && !liveStatus.canEdit)}
             onView={(view) => { pageEditor.current = view; }}
             onSelectionChange={readSelection}
-            onChange={(text) => { setDraft(prefix + text); setSelection(null); setNotice(''); }}
+            onChange={(text) => { setDraft(liveSession ? liveSession.text() : prefix + text); setSelection(null); setNotice(''); }}
             onKeyDown={(event, view) => {
               // While the text is read-only, Ctrl/Cmd+S still must not open the browser's own Save page dialog.
               if (view.state.readOnly && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {

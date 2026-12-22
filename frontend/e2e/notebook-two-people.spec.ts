@@ -1,10 +1,11 @@
 import { visitPage } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Locator, Page, Route } from '@playwright/test';
+import type { ChangeSetJSON } from '../src/live/contract.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
-import { pageValue, placePageCursor } from './page-editor.js';
+import { pageValue, placePageCursor, selectedPageText, selectPageText } from './page-editor.js';
 import { LiveMock } from './live-mock.js';
 
 // Two people type in one live page at the same time with real key presses, on a slow computer and an uneven network.
@@ -38,7 +39,8 @@ const cases: Case[] = [
   },
 ];
 
-async function openPage(page: Page, mock: LiveMock, user: typeof ana, signIn: boolean): Promise<Locator> {
+// openNotebook opens the notebook that holds the page.
+async function openNotebook(page: Page, mock: LiveMock, user: typeof ana, signIn: boolean) {
   const info = { file: 'plan.md', title: 'Renovation plan', hash: createHash('sha256').update(mock.text).digest('hex'), size: Buffer.byteLength(mock.text), updated_at: '2026-12-10T09:00:00Z' };
   await page.route('**/ui/api/v1/folder/notebooks**', (route: Route) => {
     const path = new URL(route.request().url()).pathname.replace(/^\/ui\/api\/v1\/folder\/notebooks/, '');
@@ -61,6 +63,10 @@ async function openPage(page: Page, mock: LiveMock, user: typeof ana, signIn: bo
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await visitPage(page, 'Notebooks');
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+}
+
+async function openPage(page: Page, mock: LiveMock, user: typeof ana, signIn: boolean): Promise<Locator> {
+  await openNotebook(page, mock, user, signIn);
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   const editor = page.getByLabel('Page text');
   await expect.poll(() => pageValue(editor)).toBe(mock.text.slice(title.length));
@@ -111,33 +117,107 @@ for (const entry of cases) {
   });
 }
 
-// A letter can land after the page has drawn a change but before React has finished with it. Two typists make that
-// common, since every step of one redraws the other's page. Here each letter is entered in a task of its own, so the
-// letters fall between all the steps of every redraw, on both pages at once.
-test('letters that land while the page is being redrawn stay in order', async ({ page }) => {
+// betweenReactTasks lets a test act at the one moment these faults need: after React has drawn a change, and before it
+// runs the effects of that drawing. React does its work in tasks it posts to itself. While window.between is set, the
+// clock React reads runs fast, so it ends its turn after every task, and window.between is called after each turn.
+async function betweenReactTasks(page: Page) {
+  await page.addInitScript(() => {
+    const hooked = window as unknown as Hooked;
+    const now = performance.now.bind(performance);
+    let skew = 0;
+    performance.now = () => now() + (hooked.between ? (skew += 6) : skew);
+    const handler = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'onmessage')!;
+    Object.defineProperty(MessagePort.prototype, 'onmessage', {
+      ...handler,
+      set(this: MessagePort, run: (event: MessageEvent) => void) {
+        handler.set!.call(this, (event: MessageEvent) => {
+          run.call(this, event);
+          hooked.between?.();
+        });
+      },
+    });
+    hooked.streams = [];
+    window.EventSource = class extends EventSource {
+      constructor(url: string | URL, options?: EventSourceInit) {
+        super(url, options);
+        hooked.streams.push(this);
+      }
+    };
+  });
+}
+
+type Hooked = { between?: () => void; streams: EventSource[] };
+
+// This is the regression test for letters put back in the wrong place: the editor used to take React's copy of the text
+// back in an effect. Once the other person's change is in, one letter is typed in every gap between React's tasks, so
+// each effect runs with a copy that is a letter old.
+test('letters typed before React has finished drawing the other person\'s change stay in order', async ({ page }) => {
+  await betweenReactTasks(page);
   const mock = new LiveMock(title + 'Ana: \nBen: ');
-  const first = await openPage(page, mock, ana, true);
-  const other = await page.context().newPage();
-  const second = await openPage(other, mock, ben, false);
-  await placePageCursor(first, 'Ana: '.length);
-  await placePageCursor(second);
-  const enter = (editor: Locator, text: string) => editor.evaluate(async (node, letters) => {
-    type View = { state: { replaceSelection(text: string): object }; dispatch(spec: object, more: object): void };
+  const editor = await openPage(page, mock, ana, true);
+  await placePageCursor(editor, 'Ana: '.length);
+  const words = 'one two three four five six seven';
+  await editor.evaluate((node, text) => {
+    type View = { state: { doc: object; replaceSelection(text: string): object }; dispatch(spec: object, more: object): void };
     const view = (node as unknown as { cmTile: { root: { view: View } } }).cmTile.root.view;
-    const channel = new MessageChannel();
-    for (const letter of letters) {
-      await new Promise((resolve) => {
-        channel.port1.onmessage = resolve;
-        channel.port2.postMessage(null);
-      });
-      view.dispatch(view.state.replaceSelection(letter), { userEvent: 'input.type' });
-    }
-  }, text);
-  const words = (from: number) => Array.from({ length: 80 }, (_, index) => (from + index).toString(36)).join(' ');
-  await Promise.all([enter(first, words(100)), enter(second, words(700))]);
-  const expected = `Ana: ${words(100)}\nBen: ${words(700)}`;
-  await expect.poll(async () => [await pageValue(first), await pageValue(second), mock.text.slice(title.length)]).toEqual([expected, expected, expected]);
-  await other.close();
+    const letters = [...text];
+    (window as unknown as Hooked).between = () => {
+      if (letters.length && view.state.doc.toString().includes('Ben: hello')) view.dispatch(view.state.replaceSelection(letters.shift()!), { userEvent: 'input.type' });
+    };
+  }, words);
+  mock.remote([mock.text.length, [0, 'hello']]);
+  const expected = `Ana: ${words}\nBen: hello`;
+  await expect.poll(async () => [await pageValue(editor), mock.text.slice(title.length)]).toEqual([expected, expected]);
+});
+
+test('a title change that lands after the page is drawn and before its editor is made leaves the editor in step', async ({ page }) => {
+  await betweenReactTasks(page);
+  const mock = new LiveMock(title + 'Buy tiles today');
+  const changes: ChangeSetJSON = ['# Renovation'.length, [0, ' big'], mock.text.length - '# Renovation'.length];
+  const step = { epoch: mock.epoch, seq: 1, steps: [{ rev: 1, client_id: 'c-ben-1', step_id: 'remote-0', author: ben, changes, at: '2026-12-10T09:00:00Z' }] };
+  await openNotebook(page, mock, ana, true);
+  await page.evaluate((data) => {
+    const hooked = window as unknown as Hooked & { landed?: boolean };
+    hooked.between = () => {
+      if (!document.querySelector('.markdown-editor') || document.querySelector('.cm-editor')) return;
+      hooked.between = undefined;
+      hooked.landed = true;
+      hooked.streams.at(-1)!.dispatchEvent(new MessageEvent('steps', { data: JSON.stringify(data), lastEventId: `${data.epoch}:1` }));
+    };
+  }, step);
+  await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+  const editor = page.getByLabel('Page text');
+  await expect(editor).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { landed?: boolean }).landed)).toBe(true);
+  // The mock server now makes the same change, which the page already has.
+  mock.remote(changes);
+  await expect.poll(() => pageValue(editor)).toBe('# Renovation big plan\n\nBuy tiles today');
+  await placePageCursor(editor);
+  await page.keyboard.type(' or later');
+  const right = '# Renovation big plan\n\nBuy tiles today or later';
+  await expect.poll(async () => [await pageValue(editor), mock.text]).toEqual([right, right]);
+});
+
+test('focus in another field stays there when the other person changes the page\'s title and changes it back', async ({ page }) => {
+  const mock = new LiveMock(title + 'Buy tiles today');
+  const editor = await openPage(page, mock, ana, true);
+  await selectPageText(editor, 'tiles');
+  await page.keyboard.press('Control+Shift+Enter');
+  const field = page.getByRole('textbox', { name: 'Tell an agent what to do with the selected text' });
+  await expect(field).toBeFocused();
+  await page.keyboard.type('Find ');
+  mock.remote(['# Renovation'.length, [0, ' big'], mock.text.length - '# Renovation'.length]);
+  await expect.poll(() => pageValue(editor)).toBe('# Renovation big plan\n\nBuy tiles today');
+  await page.keyboard.type('the grey ');
+  await expect(field).toBeFocused();
+  // The heading matches the page's title again, so it is hidden again.
+  mock.remote(['# Renovation'.length, [' big'.length], mock.text.length - '# Renovation big'.length]);
+  await expect.poll(() => pageValue(editor)).toBe('Buy tiles today');
+  await page.keyboard.type('ones');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('Find the grey ones');
+  expect(await selectedPageText(editor)).toBe('tiles');
+  expect(mock.text).toBe(title + 'Buy tiles today');
 });
 
 test('typing goes on at the caret while the other person changes the page\'s title', async ({ page }) => {

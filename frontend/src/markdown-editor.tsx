@@ -216,17 +216,19 @@ export type MarkdownEditorProps = {
   onSelectionChange?: (view: EditorView) => void;
   // onView receives the editor once it is mounted and null when it unmounts, for callers that change the text directly.
   onView?: (view: EditorView | null) => void;
-  // extensions are added when the editor is made, such as the live page binding. Later changes are not applied.
-  extensions?: Extension;
-  // liveText is given for a live page, whose extensions make every outside change in the editor themselves. The editor
-  // starts from this text and never takes value again: value follows the editor a moment late, so applying it would undo
-  // letters typed, or received from someone else, since it was read. Like extensions, it is read once.
-  liveText?: () => string;
+  // live is given for a live page, and is called once, when the editor is made. Its extensions make every outside change
+  // in the editor themselves, so the editor never takes value: value follows the editor a moment late, and applying it
+  // would undo letters typed, or received from someone else, since it was read.
+  live?: () => EditorStart;
 };
+
+// EditorStart is what a live page's editor starts from. An editor that replaces another has its selection, and focus
+// says whether that one had focus; otherwise autoFocus decides.
+export type EditorStart = { text: string; extensions: Extension; selection?: { anchor: number; head: number }; focus?: boolean };
 
 // MarkdownEditor edits Markdown as plain text with live styling. External value changes are applied as the smallest
 // edit, so the cursor stays where it was.
-export function MarkdownEditor({ value, onChange, readOnly = false, label, id, describedBy, autoFocus, onKeyDown, onSelectionChange, onView, extensions = [], liveText }: MarkdownEditorProps) {
+export function MarkdownEditor({ value, onChange, readOnly = false, label, id, describedBy, autoFocus, onKeyDown, onSelectionChange, onView, live }: MarkdownEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const callbacks = useRef({ onChange, onKeyDown, onSelectionChange });
@@ -234,7 +236,7 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
     callbacks.current = { onChange, onKeyDown, onSelectionChange };
   });
   const settings = useRef(new Compartment());
-  const live = useRef(liveText);
+  const openLive = useRef(live);
   const attributes = (readOnly: boolean) => [
     EditorState.readOnly.of(readOnly),
     EditorView.contentAttributes.of({
@@ -246,10 +248,12 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
   ];
 
   useEffect(() => {
+    const start = openLive.current?.();
     const editor = new EditorView({
       parent: host.current!,
       state: EditorState.create({
-        doc: live.current?.() ?? value,
+        doc: start?.text ?? value,
+        selection: start?.selection,
         extensions: [
           Prec.highest(EditorView.domEventHandlers({
             keydown: (event, view) => callbacks.current.onKeyDown?.(event, view) ?? false,
@@ -265,7 +269,7 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
           // The sticky page tools above and the formatting bar below stay clear of the cursor line.
           EditorView.scrollMargins.of(() => ({ top: 72, bottom: 96 })),
           settings.current.of(attributes(readOnly)),
-          extensions,
+          start?.extensions ?? [],
           EditorView.updateListener.of((update) => {
             if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(external))) {
               callbacks.current.onChange(update.state.doc.toString());
@@ -277,7 +281,8 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
     });
     view.current = editor;
     onView?.(editor);
-    if (autoFocus) editor.focus();
+    if (start?.focus ?? autoFocus) editor.focus();
+    if (start?.selection) callbacks.current.onSelectionChange?.(editor);
     // On a phone the on-screen keyboard shrinks the visual viewport. The cursor line is scrolled back into view.
     const viewport = window.visualViewport;
     const keepCursor = () => {
@@ -301,7 +306,7 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
 
   useEffect(() => {
     const editor = view.current;
-    if (!editor || live.current) return;
+    if (!editor || openLive.current) return;
     const current = editor.state.doc.toString();
     if (current === value) return;
     let start = 0;
