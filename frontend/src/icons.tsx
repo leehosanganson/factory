@@ -2,6 +2,10 @@ import { useEffect, useRef, type ComponentProps } from 'react';
 import { Kbd } from './shortcuts';
 
 const icons = {
+  addRow: 'M3 3h18v8H3z M12 14v8 M8 18h8',
+  removeRow: 'M3 3h18v8H3z M8 18h8',
+  addColumn: 'M3 3h8v18H3z M14 12h8 M18 8v8',
+  removeColumn: 'M3 3h8v18H3z M14 12h8',
   workbench: 'M3 4h18v16H3z M9 4v16 M15 4v16',
   digest: 'M3 5h18v15H3z M3 10h18 M8 3v4 M16 3v4',
   notifications: 'M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8 M10 20a2.5 2.5 0 0 0 4 0',
