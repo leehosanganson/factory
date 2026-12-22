@@ -77,6 +77,8 @@ export type Job = RunDetails & {
   folder_result?: FolderResult;
   can_accept?: boolean;
   stopping?: boolean;
+  // can_stop is true when this viewer may stop the run. A missing value means no.
+  can_stop?: boolean;
   awaiting_answer?: { question: string };
   id: string;
   status: string;
@@ -997,7 +999,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       )}
       {job && (
         <>
-          {session.role === 'submitter' && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted && (
+          {session.role === 'submitter' && job.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted && (
             <StopRequest
               key={job.id}
               job={job}
