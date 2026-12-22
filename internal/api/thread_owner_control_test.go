@@ -150,8 +150,18 @@ func testStopOffer(t *testing.T, store approvalStore) {
 			t.Errorf("%s may stop bob's run: page %v, card %v, list %v, want all true", who, page, card, listed)
 		}
 	}
-	if code := stop("alice", next.ID); code != http.StatusOK {
-		t.Errorf("alice stops bob's run = %d, want 200", code)
+	// An operator holds no ticket by role, so the ticket offers no Stop, but cancels any Job.
+	h.config.DashboardOperatorID = "admin"
+	operator := func(method, path string) *httptest.ResponseRecorder {
+		res := httptest.NewRecorder()
+		h.ServeAsDashboardOperator(res, httptest.NewRequest(method, path, nil))
+		return res
+	}
+	if res := operator(http.MethodGet, "/v1/threads/"+id); res.Code != http.StatusOK || strings.Contains(res.Body.String(), `"can_stop"`) {
+		t.Errorf("operator reads the ticket = %d %s, want no can_stop", res.Code, res.Body.String())
+	}
+	if res := operator(http.MethodPost, "/v1/jobs/"+next.ID+"/cancel"); res.Code != http.StatusOK {
+		t.Errorf("operator stops bob's run = %d %s, want 200", res.Code, res.Body.String())
 	}
 }
 
