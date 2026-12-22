@@ -1,8 +1,11 @@
 import { Children, isValidElement, useEffect, useImperativeHandle, useRef, useState, type ComponentPropsWithRef, type KeyboardEvent } from 'react';
+import { useAnnounce } from './announcer';
 import { phoneLayout } from './app-shell';
 import { Icon } from './icons';
 import { Sheet, useLayer, useOutsidePointer } from './layer';
 import { useNarrowScreen } from './phone-fold';
+
+const noMatchText = 'No projects found.';
 
 type Props = ComponentPropsWithRef<'select'> & { listboxLabel: string; searchable?: boolean };
 
@@ -31,6 +34,8 @@ export function Select({ listboxLabel: label, searchable, id, ref, onChange, ...
   const canSearch = searchable && enabled.length > 7;
   const [query, setQuery] = useState('');
   const choices = enabled.filter(option => !canSearch || String(option.children).toLowerCase().includes(query.trim().toLowerCase()));
+  const noMatch = open && !choices.length;
+  useAnnounce(noMatch && noMatchText);
   const close = () => setOpen(false);
   // A phone opens its keyboard over the list when the search has focus, so there the list has it first.
   const active = () => (phone ? null : list.current?.querySelector('input')) ?? list.current?.querySelector<HTMLElement>('[aria-selected="true"]') ?? list.current?.querySelector<HTMLElement>('[role="option"]');
@@ -90,7 +95,7 @@ export function Select({ listboxLabel: label, searchable, id, ref, onChange, ...
         if (event.key === 'ArrowDown') move(event);
         if (event.key === 'Enter') { event.preventDefault(); if (query.trim()) pick(0); }
       }}/>}
-    {canSearch && <p role="status" className="muted">{choices.length ? '' : 'No projects found.'}</p>}
+    {noMatch && <p className="muted">{noMatchText}</p>}
     <div id={`${id}-list`} role="listbox" aria-label={label} onKeyDown={move}>
     {choices.map((option, index) => <div role="option" key={String(option.value)} className="assignee-option" tabIndex={-1}
       aria-selected={option === selected} onFocus={event => event.currentTarget.scrollIntoView({ block: 'nearest' })} onClick={() => pick(index)}>
