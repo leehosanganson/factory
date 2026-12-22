@@ -32,7 +32,7 @@ function summary(row: ThreadState) {
 }
 
 function jobJSON(job: JobState) {
-  return { id: job.id, status: job.status, stopping: job.stopping, created_at: baseTime, updated_at: baseTime, specification: { repository: 'fixture', task: job.task ?? 'Tidy the parser notes.' }, ...(job.awaiting_answer ? { awaiting_answer: job.awaiting_answer } : {}), ...(job.waiting ? { waiting: job.waiting } : {}) };
+  return { id: job.id, status: job.status, stopping: job.stopping, can_stop: true, created_at: baseTime, updated_at: baseTime, specification: { repository: 'fixture', task: job.task ?? 'Tidy the parser notes.' }, ...(job.awaiting_answer ? { awaiting_answer: job.awaiting_answer } : {}), ...(job.waiting ? { waiting: job.waiting } : {}) };
 }
 
 async function fixture(): Promise<Runtime> {
