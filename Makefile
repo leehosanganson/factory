@@ -147,6 +147,10 @@ EXPORT_ROOT_CERT = cert=.local/factory-runtime/factory-root-ca.crt; src=ui:/data
 	    printf 'Root certificate: %s\n' "$$cert"; \
 	else rm -f "$$tmp"; printf 'Could not export the certificate. Run: docker compose cp %s %s\n' "$$src" "$$cert"; fi; \
 	printf 'To trust the certificate, see docs/features/compose-local-control-plane.md$(HASH)trust-the-certificate\n'
+# A shared Factory keeps its own name in the address on later plain starts.
+PRINT_ADDRESS = name="$${FACTORY_UI_HOSTNAME:-$$(sed -n 's/^\(export \)*FACTORY_UI_HOSTNAME=//p' .env | tail -n 1)}"; \
+	port="$${FACTORY_UI_PORT:-$$(sed -n 's/^\(export \)*FACTORY_UI_PORT=//p' .env | tail -n 1)}"; \
+	printf '\nFactory is running at https://%s:%s/ui\n' "$${name:-localhost}" "$${port:-8443}"
 
 up:
 	@if [ -n "$(PI_DIR)" ] && [ -z "$(PI_SOURCE)" ]; then echo "PI_DIR $(PI_DIR) is not a directory" >&2; exit 2; fi
@@ -165,10 +169,10 @@ endif
 ifneq ($(SHARE_ENV),)
 	@set -e; notice="$$($(INIT_STACK))"; $(START_STACK); printf '\n%s\n' "$$notice"
 	@$(call unpin,$(SANDBOX_PINNED))
-ifneq ($(SHARE),off)
-ifneq ($(PUBLIC_MODE),1)
+ifeq ($(SHARE),off)
+	@$(PRINT_ADDRESS)
+else ifneq ($(PUBLIC_MODE),1)
 	@$(EXPORT_ROOT_CERT)
-endif
 endif
 else
 	$(INIT_STACK)
@@ -177,7 +181,7 @@ else
 ifeq ($(PUBLIC_MODE),1)
 	@name="$${FACTORY_UI_HOSTNAME:-$$(sed -n 's/^FACTORY_UI_HOSTNAME=//p' .env)}"; printf '\nFactory is running at https://%s/ui\n' "$$name"
 else
-	@port="$${FACTORY_UI_PORT:-$$(sed -n 's/^FACTORY_UI_PORT=//p' .env)}"; printf '\nFactory is running at https://localhost:%s/ui\n' "$${port:-8443}"
+	@$(PRINT_ADDRESS)
 endif
 	@if [ ! -e .local/factory-runtime/setup/web-passwords.json ]; then printf 'Open it to start.\n'; fi
 endif

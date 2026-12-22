@@ -68,6 +68,29 @@ func TestShareExportsOnlyThePublicCertificate(t *testing.T) {
 	}
 }
 
+func TestPlainStartPrintsTheSharedAddress(t *testing.T) {
+	shareOptions(t)
+	makefile, err := filepath.Abs("../../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for env, want := range map[string]string{
+		"": "https://localhost:8443/ui",
+		"FACTORY_UI_HOSTNAME=factory.home.arpa\nFACTORY_UI_PORT=9443\n": "https://factory.home.arpa:9443/ui",
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(env), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("make", "-f", makefile, "-f", "-", "address-test")
+		cmd.Dir = dir
+		cmd.Stdin = strings.NewReader("address-test:\n\t@$(PRINT_ADDRESS)\n")
+		if out, err := cmd.CombinedOutput(); err != nil || !bytes.Contains(out, []byte(want)) {
+			t.Errorf("want %s: %v: %s", want, err, out)
+		}
+	}
+}
+
 func TestShareFirstStartAndRerun(t *testing.T) {
 	o := shareOptions(t)
 	if err := CheckShare(o); err != nil || exists(o.RuntimeDir) || exists(o.EnvFile) {
