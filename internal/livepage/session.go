@@ -91,6 +91,8 @@ type Options struct {
 	NewID func() string
 	// Journal keeps the session's state outside the process; nil keeps nothing.
 	Journal Journal
+	// Comments are the page's comments as the Journal keeps them.
+	Comments []KeptComment
 }
 
 // Journal keeps a session's state in the API store, so a restarted API process can resume the page.
@@ -102,6 +104,10 @@ type Journal interface {
 	// SaveState keeps the whole state at its revision. Steps kept after it are replayed onto it when
 	// the session is restored; steps up to it fill the restored step log.
 	SaveState(state Kept) error
+	// SaveComment keeps a comment, replacing the one with its id, before the session accepts it.
+	SaveComment(comment KeptComment) error
+	// DeleteComment forgets a comment before the session does.
+	DeleteComment(id string) error
 }
 
 // Kept is a session's state as the Journal keeps it.
@@ -117,6 +123,8 @@ type Kept struct {
 	AuthorMarks []AuthorMark `json:"author_marks"`
 	// Suggestions holds every undecided suggestion and the last decided ones.
 	Suggestions []Suggestion `json:"suggestions"`
+	// Comments holds where each comment is at Rev; the comments are kept on their own.
+	Comments []CommentAnchor `json:"comments,omitempty"`
 }
 
 // SavedText is a text the page on disk held at a revision, by its hash.
@@ -195,6 +203,11 @@ type Session struct {
 	suggestions []*Suggestion
 	// delegations holds the latest state of the page's delegations, in the order they arrived.
 	delegations []Delegation
+	// comments are the page's comments, open and resolved, oldest first. waiting lists those kept
+	// after the state being restored, until the replay reaches their revision.
+	comments      []*comment
+	waiting       []*comment
+	commentWrites map[string]commentAnswer
 
 	keys     map[string]stepAnswer
 	keyOrder []stepKey
@@ -243,8 +256,15 @@ type stepAnswer struct {
 	response StepsResponse
 }
 
-// NewSession starts a session at revision 0 with the given text.
+// NewSession starts a session at revision 0 with the given text. It looks for each kept comment's
+// passage in the text and detaches those it cannot place.
 func NewSession(opts Options) *Session {
+	session := newSession(opts)
+	session.loadComments(opts.Comments, false, nil)
+	return session
+}
+
+func newSession(opts Options) *Session {
 	session := &Session{
 		clock:         opts.Clock,
 		newID:         opts.NewID,
@@ -253,6 +273,7 @@ func NewSession(opts Options) *Session {
 		subscribers:   map[*Subscription]struct{}{},
 		colors:        map[string]string{},
 		keys:          map[string]stepAnswer{},
+		commentWrites: map[string]commentAnswer{},
 		diskText:      opts.Text,
 		diskPendingOK: true,
 		saved:         []SavedText{{Rev: 0, Hash: hashText(opts.Text)}},
@@ -310,6 +331,7 @@ func (s *Session) Open(user User, canEdit bool) (Snapshot, error) {
 		Participants: make([]Participant, 0, len(s.clients)),
 		Suggestions:  []Suggestion{},
 		Delegations:  []Delegation{},
+		Comments:     make([]PageComment, 0, len(s.comments)),
 		You:          You{ClientID: id, User: user, CanEdit: canEdit},
 		Limits: Limits{
 			MaxStepBytes:          MaxStepBytes,
@@ -331,6 +353,9 @@ func (s *Session) Open(user User, canEdit bool) (Snapshot, error) {
 		if !DelegationFinished(delegation.Status) {
 			snapshot.Delegations = append(snapshot.Delegations, delegation)
 		}
+	}
+	for _, c := range s.comments {
+		snapshot.Comments = append(snapshot.Comments, c.page().forUser(user.ID))
 	}
 	return snapshot, nil
 }
@@ -509,10 +534,11 @@ func insertedBytes(changes ChangeSet) int {
 func (s *Session) logBase() int { return s.rev - len(s.log) }
 
 // applyStep records an accepted step, whose Rev is the next revision, that turned the text into
-// text, sends the steps event, and maps the suggestions (except keptID) through it. s.stepSeq is the
+// text, sends the steps event, and maps the suggestions (except keptID) and the comments through it. s.stepSeq is the
 // steps event's seq. A change strictly inside an open suggestion's range makes it outdated; an empty
 // range is outdated when a deletion spans its point.
 func (s *Session) applyStep(text string, step Step, keptID string) {
+	before := s.text
 	s.rev = step.Rev
 	s.text = text
 	changes, author := step.Changes, step.Author
@@ -544,6 +570,7 @@ func (s *Session) applyStep(text string, step Step, keptID string) {
 			s.emitSuggestion(EventSuggestionUpdate, suggestion)
 		}
 	}
+	s.mapComments(before, step)
 }
 
 // appendLog adds a step to the capped step log.
@@ -606,6 +633,7 @@ func (s *Session) keptState() Kept {
 		Saved:       slices.Clone(s.saved),
 		AuthorMarks: slices.Clone(s.authorMarks),
 		Suggestions: []Suggestion{},
+		Comments:    s.commentAnchors(),
 	}
 	decided := 0
 	for i := len(s.suggestions) - 1; i >= 0; i-- {
@@ -628,7 +656,7 @@ func (s *Session) keptState() Kept {
 // not kept: every stream that reconnects resyncs. opts.Epoch and opts.Text are ignored.
 func Restore(opts Options, state Kept, steps []Step) (*Session, error) {
 	opts.Epoch, opts.Text = state.Epoch, state.Text
-	s := NewSession(opts)
+	s := newSession(opts)
 	if state.Epoch == "" || state.Rev < 0 || state.SavedRev < 0 || state.SavedRev > state.Rev {
 		return nil, fmt.Errorf("%w: kept state", ErrInvalidChanges)
 	}
@@ -656,6 +684,10 @@ func Restore(opts Options, state Kept, steps []Step) (*Session, error) {
 	for _, step := range before[start:] {
 		s.appendLog(step)
 	}
+	later := s.loadComments(opts.Comments, true, state.Comments)
+	for _, comments := range later {
+		s.waiting = append(s.waiting, comments...)
+	}
 	for _, step := range steps[split:] {
 		if step.Rev != s.rev+1 {
 			return nil, fmt.Errorf("%w: kept steps have a gap", ErrInvalidChanges)
@@ -665,7 +697,15 @@ func Restore(opts Options, state Kept, steps []Step) (*Session, error) {
 			return nil, err
 		}
 		s.replayStep(text, step)
+		for _, c := range later[s.rev] {
+			c.checkRange(utf16Len(s.text))
+			s.waiting = slices.DeleteFunc(s.waiting, func(waiting *comment) bool { return waiting == c })
+		}
 	}
+	for _, c := range s.waiting {
+		c.wire.Detached = true
+	}
+	s.waiting = nil
 	// The changes since the text on disk, as one change.
 	s.diskPending, s.diskPendingBytes, s.diskPendingOK = nil, 0, true
 	if s.diskText != s.text {
@@ -825,7 +865,7 @@ func (s *Session) Subscribe(clientID, epoch string, fromSeq int) (*Subscription,
 		return nil, newError(CodeNotFound, "Unknown client.")
 	}
 	c.streamed = true
-	sub := &Subscription{session: s, clientID: clientID, notify: make(chan struct{}, 1)}
+	sub := &Subscription{session: s, clientID: clientID, userID: c.participant.User.ID, notify: make(chan struct{}, 1)}
 	reason := ""
 	switch {
 	case epoch != s.epoch:
@@ -853,6 +893,7 @@ func (s *Session) Subscribe(clientID, epoch string, fromSeq int) (*Subscription,
 type Subscription struct {
 	session  *Session
 	clientID string
+	userID   string
 
 	mu    sync.Mutex
 	queue []Event
@@ -910,7 +951,7 @@ func (sub *Subscription) Next(done <-chan struct{}) (Event, bool) {
 			sub.queue = sub.queue[1:]
 			sub.backlog = max(0, sub.backlog-1)
 			sub.mu.Unlock()
-			return event, true
+			return event.forUser(sub.userID), true
 		}
 		ended := sub.done
 		sub.mu.Unlock()
