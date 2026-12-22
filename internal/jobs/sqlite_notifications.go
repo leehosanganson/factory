@@ -129,6 +129,9 @@ func (s *SQLiteStore) recordSQLiteDoneTransition(ctx context.Context, tx *sql.Tx
 		}
 		return nil
 	}
+	if err := startStoppedTx(ctx, tx, s, s.config, threadID, jobID); err != nil {
+		return err
+	}
 	after, err := s.sqliteThreadStatus(ctx, tx, threadID)
 	if err != nil {
 		return errors.New("read updated SQLite Thread status")

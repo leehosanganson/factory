@@ -34,7 +34,7 @@ import { SettingsOverview, settingsTitle, settingsSection, notificationSettings 
 import { SetupSummary, setupNeeds } from './setup-checklist';
 import { SignInCode, TwoStepSettings } from './two-step';
 import { LinkedSignIns, ProviderButtons, signInOutcome, startProviderSignIn } from './sign-in-providers';
-import { AdminName } from './admin-name';
+import { AccountName } from './account-name';
 import { ChoosePasswordPage } from './choose-password';
 import { InvitePage } from './invite';
 import { ProjectChecksSettings } from './project-checks';
@@ -211,7 +211,7 @@ function App() {
   const [threadReadOnly, setThreadReadOnly] = useState(false);
   const [boardScope, setBoardScope] = useState<'mine' | 'project'>('mine');
   const [projectThreads, setProjectThreads] = useState<Thread[]>([]);
-  const people = usePeople(!!session.authenticated, session.csrf ?? '', session.admin_name);
+  const people = usePeople(!!session.authenticated, session.csrf ?? '', session.account_name);
   const [projectCursor, setProjectCursor] = useState('');
   const [projectHasMore, setProjectHasMore] = useState(false);
   const [projectStatus, setProjectStatus] = useState('');
@@ -834,15 +834,20 @@ function App() {
   }, [threadFocus, renderedThreadID, route]);
   const readEntries = useCallback((id: string, cursor: string, signal: AbortSignal) =>
     api<EntryPage>('/v1/threads/' + encodeURIComponent(id) + '/entries?limit=100' + (cursor ? '&after=' + encodeURIComponent(cursor) : ''), { signal }), []);
-  async function sendComment(text: string, key: string, steerJob?: string) {
+  async function sendComment(text: string, key: string, steerJob?: string, stop?: boolean) {
     if (!thread || activeThreadID.current !== thread.id || threadPending) return false;
     const id = thread.id;
     setThreadPending(true);
     try {
       const outcome = await runAction({
-        label: (result) => result.started_job_id ? answerPending(thread) ? 'Answer sent. The agent is working on it.' : 'Follow-up sent. It appears below.' : steerJob ? 'Steer note saved.' : 'Comment added.',
-        run: () => api<{ started_job_id?: string }>('/v1/threads/' + encodeURIComponent(id) + '/comments', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text, steer_job_id: steerJob }),
+        label: (result) => {
+          if (result.started_job_id && result.already_finished) return 'It had already finished, so your message was sent as a follow-up.';
+          if (result.started_job_id) return answerPending(thread) ? 'Answer sent. The agent is working on it.' : 'Follow-up sent. It appears below.';
+          if (stop) return 'Instructions saved.';
+          return steerJob ? 'Steer note saved.' : 'Comment added.';
+        },
+        run: () => api<{ started_job_id?: string; already_finished?: boolean }>('/v1/threads/' + encodeURIComponent(id) + '/comments', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text, steer_job_id: steerJob, stop }),
         }, session.csrf),
       });
       if (!outcome.ok) return false;
@@ -1159,7 +1164,7 @@ function App() {
   if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={notificationLink}>{inbox}</Page>);
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'account') return frame(<>
-    {session.role === 'operator' && session.admin_name && !session.sign_in_off && <AdminName name={session.admin_name} csrf={session.csrf || ''} saved={name => setSession(previous => ({ ...previous, admin_name: name }))}/>}
+    {session.account_name && !session.sign_in_off && <AccountName name={session.account_name} csrf={session.csrf || ''} saved={name => setSession(previous => ({ ...previous, account_name: name }))}/>}
     <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></>, false);
   if (current === 'agents') return frame(<AgentsPage agents={session.agents} operator={session.role === 'operator'}/>);
   if (current === 'goals') return frame(<GoalsPage csrf={session.csrf || ''} repositories={session.repositories}/>);

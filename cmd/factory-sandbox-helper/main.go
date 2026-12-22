@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -63,6 +64,14 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	if job.ID == "" || job.Generation < 0 || flags.NArg() != 0 || runHarness == nil {
 		return errors.New("usage: factory-sandbox-helper --job-id ID --generation N [--work-dir DIR] [--harness probe|agent]")
 	}
+	ctx := context.Background()
+	if *mode == "agent" {
+		// The worker sends SIGTERM when a person stops the job: the agent ends
+		// early and what it did so far still goes back.
+		var release context.CancelFunc
+		ctx, release = signal.NotifyContext(ctx, syscall.SIGTERM)
+		defer release()
+	}
 	input, err := sandbox.ReadBundle(stdin, sandbox.Header{Kind: sandbox.FrameSnapshot, JobID: job.ID, Generation: job.Generation}, sandbox.SnapshotLimits(), *workDir)
 	if err != nil {
 		return fmt.Errorf("read snapshot: %w", err)
@@ -71,7 +80,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := runHarness(context.Background(), job, input.Dir, resultDir); err != nil {
+	if err := runHarness(ctx, job, input.Dir, resultDir); err != nil {
 		return fmt.Errorf("harness: %w", err)
 	}
 	// Only files go in the frame, so the agent harness's result budget,

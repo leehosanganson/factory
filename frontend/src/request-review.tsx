@@ -35,7 +35,8 @@ export type Session = {
   agents?: AgentChoice[];
   execution_ready?: boolean;
   password_login?: boolean;
-  admin_name?: string;
+  // account_name is the signed-in person's own shown name, sent only when they can change it.
+  account_name?: string;
   must_change_password?: boolean;
   sign_in_off?: boolean;
   sign_in_providers?: string[];
@@ -996,10 +997,11 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
             <StopRequest
               key={job.id}
               job={job}
+              notebook={isNotebookRepository(threadRepository) || isNotebookJob(job)}
               busy={threadPending}
               cancel={cancel}
               readStatus={readStatus}
-              sendFollowup={(text, notice) => sendFollowup({ repository: threadRepository, task: text }, notice)}
+              sendInstruction={(text, key) => review.sendComment(text, key, job.id, true)}
               refresh={() => inspectThread(thread.id)}
             />
           )}
@@ -1037,7 +1039,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       {earlierChange && approval.shown && <EarlierChangeNote job={earlierChange} />}
       {waiting && <OwnerChecks review={review} job={waiting} asking={!!approval.question} />}
       {earlierChange && <ChangedFiles job={earlierChange} operator={session.role === 'operator'} source={review.projectSource} promoted notes={noteScope(review, earlierChange)} />}
-      {threadStopping && <p className="muted">You can send new instructions once the request has stopped.</p>}
+      {threadStopping && <p className="muted">You can add more once the agent has stopped.</p>}
     </section>
   );
 }

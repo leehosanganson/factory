@@ -6,6 +6,8 @@ import { agentNotVerdictLimitation } from './request-review';
 // Limitation sentences are fixed protocol values; show each in plain words.
 // The Worker records this when its sandbox, not the agent, failed. It must match LimitationSandboxUnavailable in internal/jobs/manager.go.
 const sandboxUnavailableLimitation = 'The sandbox or model gateway on the Worker failed, not the agent.';
+// The Worker records this when a person stopped a run in the sandbox and its changes could not be kept. It must match LimitationStoppedWorkNotKept in internal/jobs/manager.go.
+const stoppedWorkNotKeptLimitation = 'The run was stopped, and its changes could not be kept.';
 export const limitationWords: Record<string, string> = {
   [agentNotVerdictLimitation]: 'The agent can still be wrong, so read the change before you use it.',
   'No operator-configured verification checks were run.': 'No automatic checks are set up for this project.',
@@ -14,4 +16,5 @@ export const limitationWords: Record<string, string> = {
   [chosenNoChecksLimitation]: 'You can change this in Settings.',
   [notebookChecksSkippedLimitation]: notebookReviewWords,
   [sandboxUnavailableLimitation]: 'The agent did not cause this. The sandbox Factory runs agents in, or its link to the AI service, was not working. Try again in a few minutes. If it keeps happening, ask the person who runs Factory to check the sandbox.',
+  [stoppedWorkNotKeptLimitation]: 'The changes from this run could not be kept when it was stopped. New instructions start from the work as it was before this run.',
 };

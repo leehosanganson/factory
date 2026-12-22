@@ -42,6 +42,9 @@ const (
 	// and heartbeats do not each run one.
 	sandboxHealthTTL     = 20 * time.Second
 	sandboxHealthTimeout = 5 * time.Second
+	// sandboxLeaseTimeout bounds the one heartbeat that confirms the lease
+	// before a stopped run's work is kept.
+	sandboxLeaseTimeout = 5 * time.Second
 )
 
 // errSandboxAgentFailed marks a sandboxed run that the agent itself failed:
@@ -91,6 +94,8 @@ type sandboxExecutor struct {
 	maxRequests int
 	maxBytes    int64
 	runTimeout  time.Duration
+	// stopGrace is how long a stopped run has to hand back its work.
+	stopGrace time.Duration
 	// logins names, by adapter, the variables in the Worker's environment
 	// that hold an operator login. Such an agent uses its own login through
 	// the gateway's tunnel in place of a gateway key.
@@ -198,7 +203,7 @@ func startRemoteSandbox(ctx context.Context, config restserver.RemoteWorkerConfi
 		_, err := admin.Health(ctx)
 		return err
 	}, time.Now)
-	executor := &sandboxExecutor{backend: dockerSandboxBackend{docker}, grants: admin, gatewayURL: s.Gateway.URL, maxRequests: s.Gateway.MaxRequests, maxBytes: s.Gateway.MaxBytes, runTimeout: dockerConfig.RunTimeout, health: health}
+	executor := &sandboxExecutor{backend: dockerSandboxBackend{docker}, grants: admin, gatewayURL: s.Gateway.URL, maxRequests: s.Gateway.MaxRequests, maxBytes: s.Gateway.MaxBytes, runTimeout: dockerConfig.RunTimeout, stopGrace: sandbox.StopGrace, health: health}
 	for adapter, login := range s.Logins {
 		if executor.logins == nil {
 			executor.logins = map[string][]string{}
@@ -214,7 +219,10 @@ func startRemoteSandbox(ctx context.Context, config restserver.RemoteWorkerConfi
 // no key, and the sandbox gets the login's names. The grant is revoked and
 // the network removed however the run ends, including a panic. The returned
 // bundle lies under staging.
-func (e *sandboxExecutor) run(ctx context.Context, jobID string, generation int64, spec sandbox.JobSpec, apiKey string, files []sandbox.SourceFile, staging string) (sandbox.Bundle, sandbox.Result, error) {
+//
+// With keep, a person's stop gives the run a short time to hand back its work,
+// and the bundle is returned although ctx has ended.
+func (e *sandboxExecutor) run(ctx context.Context, jobID string, generation int64, spec sandbox.JobSpec, apiKey string, files []sandbox.SourceFile, staging string, keep *keepOnStop) (sandbox.Bundle, sandbox.Result, error) {
 	network, removeNetwork, err := e.backend.attemptNetwork(ctx, jobID, generation)
 	if err != nil {
 		return sandbox.Bundle{}, sandbox.Result{}, stoppedOr(ctx, fmt.Errorf("create sandbox network: %w", err))
@@ -245,17 +253,64 @@ func (e *sandboxExecutor) run(ctx context.Context, jobID string, generation int6
 			log.Printf("gateway grant for job %s not revoked; it expires on its own", jobID)
 		}
 	}()
+	runCtx, asked := ctx, (<-chan struct{})(nil)
+	if keep != nil {
+		var release func()
+		runCtx, asked, release = keep.split(ctx)
+		defer release()
+	}
 	job := sandbox.Job{ID: jobID, Generation: generation, Gateway: sandbox.GatewayAccess{Network: network, URL: e.gatewayURL, Token: grant.Token}, LoginEnv: spec.LoginEnv}
-	bundle, err := sandbox.Run(ctx, e.backend, job, files, staging)
+	bundle, err := sandbox.RunStoppable(runCtx, asked, e.stopGrace, e.backend, job, files, staging)
 	if err != nil {
+		if keep != nil && ctx.Err() != nil && !stopRequested(ctx) {
+			// runCtx was canceled for ctx's end; only ctx's own error, such as a
+			// timeout, says why.
+			err = errors.New(err.Error())
+		}
 		return sandbox.Bundle{}, sandbox.Result{}, stoppedOr(ctx, fmt.Errorf("sandbox run: %w", err))
 	}
 	result, err := sandbox.ReadResult(bundle)
 	if err != nil {
 		_ = os.RemoveAll(bundle.Dir)
+		if ctx.Err() != nil {
+			err = stoppedOr(ctx, fmt.Errorf("%w: %w", sandbox.ErrWorkLost, err))
+		}
 		return sandbox.Bundle{}, sandbox.Result{}, err
 	}
 	return bundle, result, nil
+}
+
+// keepOnStop makes a person's stop keep what the agent did in the sandbox so
+// far. Without it, a stop kills the container like any other end of the run.
+type keepOnStop struct {
+	// parent is the Worker's own context: its end kills a run that is still
+	// handing back its work.
+	parent context.Context
+	// confirmLease asks the Controller whether the attempt is still this
+	// Worker's. Heartbeats end with the stop, so it is asked once more before
+	// anything is written.
+	confirmLease func() error
+}
+
+// split separates a person's stop from every other end of ctx, which is the
+// attempt's: asked is closed by the stop, and the returned context ends with
+// everything else.
+func (k keepOnStop) split(ctx context.Context) (runCtx context.Context, asked <-chan struct{}, release func()) {
+	runCtx, kill := context.WithCancel(context.WithoutCancel(ctx))
+	stop := make(chan struct{})
+	attemptEnded := context.AfterFunc(ctx, func() {
+		if stopRequested(ctx) {
+			close(stop)
+		} else {
+			kill()
+		}
+	})
+	workerEnded := context.AfterFunc(k.parent, kill)
+	return runCtx, stop, func() {
+		attemptEnded()
+		workerEnded()
+		kill()
+	}
 }
 
 // stoppedOr reports a canceled or timed-out attempt by its context's error,
@@ -292,7 +347,7 @@ func (e *sandboxExecutor) validate(ctx context.Context, adapter string, settings
 	if err := os.WriteFile(jobFile, data, 0o600); err != nil {
 		return err
 	}
-	_, result, err := e.run(ctx, sandboxValidateJob+adapter, 0, spec, apiKey, []sandbox.SourceFile{{Name: sandbox.JobFile, Path: jobFile}}, scratch)
+	_, result, err := e.run(ctx, sandboxValidateJob+adapter, 0, spec, apiKey, []sandbox.SourceFile{{Name: sandbox.JobFile, Path: jobFile}}, scratch, nil)
 	if err != nil {
 		if ctx.Err() != nil {
 			return harness.ValidationError{Reason: harness.ReasonTimeout}
@@ -321,6 +376,8 @@ func validationReason(reason sandbox.Reason) string {
 type sandboxAgent struct {
 	executor                         *sandboxExecutor
 	adapter, provider, model, apiKey string
+	// keep is set for a run whose workspace the ticket's next run continues in.
+	keep *keepOnStop
 }
 
 // Run refuses: a path that does not know the sandbox must not run the agent
@@ -334,6 +391,10 @@ func (sandboxAgent) Run(context.Context, harness.Task) (harness.Reply, error) {
 // state for the next job on the thread. Only a succeeded run's changes are
 // applied to task.WorkDir, and only once its checks match the plan. If applying
 // fails, the worktree may be partly changed and the job fails.
+//
+// When a person stops the run and a.keep is set, the changes and the state the
+// agent left are kept for the ticket's next run; see keepStopped. The error is
+// then still the stop's. No other end of ctx changes the worktree or the state.
 //
 // A resume that finds no session retries once without memory inside the
 // sandbox, as the native harness does on the host.
@@ -355,9 +416,22 @@ func (a sandboxAgent) runAttempt(ctx context.Context, jobID string, generation i
 	if err != nil {
 		return harness.Reply{}, nil, stoppedOr(ctx, err)
 	}
-	bundle, result, err := a.executor.run(ctx, jobID, generation, spec, a.apiKey, snapshot.Files, scratch)
+	bundle, result, err := a.executor.run(ctx, jobID, generation, spec, a.apiKey, snapshot.Files, scratch, a.keep)
 	if err != nil {
 		return harness.Reply{}, nil, err
+	}
+	if ctx.Err() != nil {
+		if a.keep == nil || !stopRequested(ctx) {
+			return harness.Reply{}, nil, stoppedOr(ctx, errors.New("the run's result came too late"))
+		}
+		if err := a.keepStopped(bundle, result, task, checks, snapshot.Files, stateDir, outputDir, scratch); err != nil {
+			return harness.Reply{}, nil, stoppedOr(ctx, fmt.Errorf("%w: %w", sandbox.ErrWorkLost, err))
+		}
+		return harness.Reply{}, nil, stoppedOr(ctx, nil)
+	}
+	if result.Status.Reason == sandbox.ReasonStopped {
+		// Nobody asked for this stop: something ended the container.
+		return harness.Reply{}, nil, errors.New("the sandbox was stopped from outside")
 	}
 	if !task.TextOnly {
 		keepSandboxLogs(bundle, outputDir)
@@ -368,11 +442,8 @@ func (a sandboxAgent) runAttempt(ctx context.Context, jobID string, generation i
 	if result.Status.Outcome != sandbox.OutcomeSucceeded {
 		return harness.Reply{}, nil, fmt.Errorf("%w: %w", errSandboxAgentFailed, harness.ValidationError{Reason: validationReason(result.Status.Reason)})
 	}
-	if len(result.Reply) > task.ReplyLimit {
-		return harness.Reply{}, nil, fmt.Errorf("%w: reply exceeds the job's limit", sandbox.ErrMalformed)
-	}
-	if !checksMatchPlan(checks, result.Checks) {
-		return harness.Reply{}, nil, fmt.Errorf("%w: check results do not match the plan", sandbox.ErrMalformed)
+	if err := checkFinished(result, task, checks); err != nil {
+		return harness.Reply{}, nil, err
 	}
 	if task.TextOnly {
 		return harness.Reply{Text: result.Reply, Truncated: result.Status.ReplyTruncated}, nil, nil
@@ -386,6 +457,40 @@ func (a sandboxAgent) runAttempt(ctx context.Context, jobID string, generation i
 		return harness.Reply{}, nil, fmt.Errorf("apply sandbox changes: %w", err)
 	}
 	return harness.Reply{Text: result.Reply, Truncated: result.Status.ReplyTruncated}, result.Checks, nil
+}
+
+// checkFinished refuses a succeeded result that does not fit the job.
+func checkFinished(result sandbox.Result, task harness.Task, checks []sandbox.CheckSpec) error {
+	if len(result.Reply) > task.ReplyLimit {
+		return fmt.Errorf("%w: reply exceeds the job's limit", sandbox.ErrMalformed)
+	}
+	if !checksMatchPlan(checks, result.Checks) {
+		return fmt.Errorf("%w: check results do not match the plan", sandbox.ErrMalformed)
+	}
+	return nil
+}
+
+// keepStopped puts a stopped run's changes in the worktree and its state in
+// stateDir, for the ticket's next run. The result passes the same checks as a
+// finished run's, and all of it is kept or none. An agent that finished just
+// before the stop is kept too, but its result is not reported.
+func (a sandboxAgent) keepStopped(bundle sandbox.Bundle, result sandbox.Result, task harness.Task, checks []sandbox.CheckSpec, sent []sandbox.SourceFile, stateDir, outputDir, scratch string) error {
+	switch {
+	case result.Status.Outcome == sandbox.OutcomeSucceeded:
+		if err := checkFinished(result, task, checks); err != nil {
+			return err
+		}
+	case result.Status.Reason != sandbox.ReasonStopped:
+		return fmt.Errorf("the run ended with %s", result.Status.Reason)
+	}
+	if err := sandbox.CheckPatchSent(bundle, task.WorkDir, sent); err != nil {
+		return err
+	}
+	if err := a.keep.confirmLease(); err != nil {
+		return fmt.Errorf("the attempt's lease is not confirmed: %w", err)
+	}
+	keepSandboxLogs(bundle, outputDir)
+	return sandbox.KeepWork(bundle, task.WorkDir, stateDir, scratch)
 }
 
 func checksMatchPlan(plan []sandbox.CheckSpec, results []sandbox.CheckResult) bool {

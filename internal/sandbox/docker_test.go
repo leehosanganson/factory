@@ -77,6 +77,10 @@ func fakeDocker(dir, mode string, args []string) int {
 			fmt.Fprintln(os.Stderr, "Error response from daemon: No such container")
 			return 1
 		}
+		if slices.Contains(args, "--signal=TERM") {
+			appendLine(filepath.Join(containers, id+".stopped"), "stopped")
+			return 0
+		}
 		appendLine(filepath.Join(containers, id+".killed"), "killed")
 		return 0
 	case "ps":
@@ -88,7 +92,7 @@ func fakeDocker(dir, mode string, args []string) int {
 		}
 		entries, _ := os.ReadDir(containers)
 		for _, entry := range entries {
-			if strings.HasSuffix(entry.Name(), ".killed") {
+			if filepath.Ext(entry.Name()) != "" {
 				continue
 			}
 			data, err := os.ReadFile(filepath.Join(containers, entry.Name()))
@@ -105,6 +109,7 @@ func fakeDocker(dir, mode string, args []string) int {
 		for _, id := range args[2:] {
 			_ = os.Remove(filepath.Join(containers, id))
 			_ = os.Remove(filepath.Join(containers, id+".killed"))
+			_ = os.Remove(filepath.Join(containers, id+".stopped"))
 		}
 		if mode == "rm-reports-gone" {
 			fmt.Fprintln(os.Stderr, "Error response from daemon: No such container")
@@ -293,6 +298,7 @@ func fakeRun(dir, mode string, args []string) int {
 		// --rm: the daemon removes the container once it exits.
 		defer os.Remove(container)
 		defer os.Remove(container + ".killed")
+		defer os.Remove(container + ".stopped")
 	}
 	if mode == "stall-stdin" {
 		return waitKilled(container)
@@ -335,6 +341,21 @@ func fakeRun(dir, mode string, args []string) int {
 	case "trickle":
 		os.Stdout.Write(frame.Bytes()[:10])
 		return waitKilled(container)
+	case "stop-returns", "stop-damaged", "old-helper":
+		// SIGTERM reaches the helper: a current one hands back its result, an
+		// older one dies of it.
+		if status := waitMarked(container, ".stopped"); status != 0 {
+			return status
+		}
+		switch mode {
+		case "stop-returns":
+			os.Stdout.Write(frame.Bytes())
+		case "stop-damaged":
+			os.Stdout.Write(frame.Bytes()[:frame.Len()/2])
+		default:
+			return 143
+		}
+		return 0
 	case "oversize":
 		os.Stdout.Write(make([]byte, 128<<20))
 		return 0
@@ -345,11 +366,18 @@ func fakeRun(dir, mode string, args []string) int {
 
 // waitKilled blocks until docker kill marks the container, as a container
 // that never exits on its own would.
-func waitKilled(container string) int {
+func waitKilled(container string) int { return waitMarked(container, ".killed") }
+
+// waitMarked blocks until docker kill leaves mark, which it returns 0 for, or
+// ends the container, which has exit status 137.
+func waitMarked(container, mark string) int {
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(container + ".killed"); err == nil {
 			return 137
+		}
+		if _, err := os.Stat(container + mark); err == nil {
+			return 0
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -404,7 +432,7 @@ func fakeContainers(t *testing.T, dir string) []string {
 	}
 	var names []string
 	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Name(), ".killed") {
+		if filepath.Ext(entry.Name()) == "" {
 			names = append(names, entry.Name())
 		}
 	}
@@ -969,5 +997,67 @@ func TestDockerRefusesAnUnsafeLoginOrOneWithoutTheGateway(t *testing.T) {
 	}
 	if fakeCalls(t, dir, "run") != 0 {
 		t.Fatal("docker ran a container for a refused login")
+	}
+}
+
+// stopDocker runs a job in the fake docker mode and stops it once its
+// container is running, with grace to hand back its result.
+func stopDocker(t *testing.T, mode string, grace time.Duration) (bundle sandbox.Bundle, dir string, err error) {
+	t.Helper()
+	cfg, dir := fakeDockerSetup(t, mode)
+	stop := make(chan struct{})
+	go func() {
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			if work, _ := filepath.Glob(filepath.Join(dir, "work-*", "result", "logs", "run.txt")); len(work) > 0 {
+				break
+			}
+		}
+		close(stop)
+	}()
+	staging := t.TempDir()
+	bundle, err = sandbox.RunStoppable(context.Background(), stop, grace, newDocker(t, cfg), testJob, nil, staging)
+	if err != nil {
+		assertEmptyDir(t, staging)
+	}
+	if left := fakeContainers(t, dir); len(left) != 0 {
+		t.Errorf("containers left behind: %v", left)
+	}
+	return bundle, dir, err
+}
+
+func TestDockerStopReturnsTheResultTheHelperHandsBack(t *testing.T) {
+	bundle, dir, err := stopDocker(t, "stop-returns", 20*time.Second)
+	if err != nil {
+		t.Fatalf("RunStoppable: %v", err)
+	}
+	if len(bundle.Files) != 1 || bundle.Files[0].Path != "logs/run.txt" {
+		t.Fatalf("files = %+v", bundle.Files)
+	}
+	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+	if !strings.Contains(string(calls), "kill --signal=TERM factory-") || strings.Contains(string(calls), "--signal=KILL") {
+		t.Fatalf("docker calls = %s, want only a SIGTERM", calls)
+	}
+}
+
+func TestDockerStopWithoutAUsableResultLosesTheWork(t *testing.T) {
+	for mode, grace := range map[string]time.Duration{
+		"hang":         200 * time.Millisecond, // never answers the stop
+		"old-helper":   20 * time.Second,
+		"stop-damaged": 20 * time.Second,
+	} {
+		t.Run(mode, func(t *testing.T) {
+			started := time.Now()
+			_, dir, err := stopDocker(t, mode, grace)
+			if !errors.Is(err, sandbox.ErrWorkLost) {
+				t.Fatalf("error = %v, want %v", err, sandbox.ErrWorkLost)
+			}
+			if elapsed := time.Since(started); elapsed > 15*time.Second {
+				t.Errorf("the stop took %s", elapsed)
+			}
+			calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+			if killed := strings.Contains(string(calls), "--signal=KILL"); mode == "hang" && !killed {
+				t.Errorf("a run that did not answer was not killed: %s", calls)
+			}
+		})
 	}
 }

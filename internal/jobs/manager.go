@@ -282,6 +282,8 @@ const (
 	LimitationWebResearchEmpty      = "web research found no pages"
 	// LimitationSandboxUnavailable means a sandboxed Worker's Docker host or model gateway failed the job, not the agent.
 	LimitationSandboxUnavailable = "The sandbox or model gateway on the Worker failed, not the agent."
+	// LimitationStoppedWorkNotKept means a person stopped a sandboxed run and its changes could not be kept for the next run.
+	LimitationStoppedWorkNotKept = "The run was stopped, and its changes could not be kept."
 )
 
 const MaxTaskReplyBytes = 8 << 10
@@ -460,7 +462,7 @@ func namedVerificationCheck(name string) bool {
 
 func knownVerificationLimitation(limitation string) bool {
 	switch limitation {
-	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationAgentNotVerdict, LimitationChecksChosenNone, LimitationNoWebPagesFound, LimitationNotebookChecksSkipped, LimitationWebResearchEmpty, LimitationSandboxUnavailable:
+	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationAgentNotVerdict, LimitationChecksChosenNone, LimitationNoWebPagesFound, LimitationNotebookChecksSkipped, LimitationWebResearchEmpty, LimitationSandboxUnavailable, LimitationStoppedWorkNotKept:
 		return true
 	}
 	return false
@@ -782,6 +784,7 @@ const legacySharedPrincipalID = "legacy-shared"
 
 // LocalManager is an in-memory bounded registry and pending queue.
 type LocalManager struct {
+	stopPolicy
 	mu                  sync.Mutex
 	config              Config
 	jobs                map[string]*job
@@ -1749,6 +1752,9 @@ func (m *LocalManager) ResolveInterrupted(id string, disposition InterruptedDisp
 func (m *LocalManager) Cancel(id string) (Snapshot, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.cancelLocked(id)
+}
+func (m *LocalManager) cancelLocked(id string) (Snapshot, error) {
 	entry := m.jobs[id]
 	if entry == nil {
 		return Snapshot{}, ErrNotFound
@@ -1759,13 +1765,13 @@ func (m *LocalManager) Cancel(id string) (Snapshot, error) {
 		if !m.appendEventLocked(entry, string(StatusCanceled), "Job canceled before start") {
 			entry.truncated = true
 		}
-		m.finishThreadTransitionLocked(entry, StatusCanceled, now)
 		for index, queuedID := range m.queue {
 			if queuedID == id {
 				m.queue = append(m.queue[:index], m.queue[index+1:]...)
 				break
 			}
 		}
+		m.finishThreadTransitionLocked(entry, StatusCanceled, now)
 		m.signalLocked()
 		return cloneSnapshot(entry.snapshot), nil
 	case StatusRunning:
@@ -1860,7 +1866,7 @@ func (m *LocalManager) appendEventLocked(entry *job, eventType, message string) 
 			if existing == entry && replacedCharge > 0 {
 				continue
 			}
-			if existing != entry && existing.snapshot.Status.Terminal() {
+			if existing != entry && m.evictableLocked(existing) {
 				reclaimable += existing.accountedBytes
 				continue
 			}
@@ -1918,10 +1924,16 @@ func (m *LocalManager) oldestEventLocked(excludedFirst *job, skipFirst bool) *jo
 	return oldest
 }
 
+// Evicting the initial job removes the whole ticket, including a pending stop.
+func (m *LocalManager) evictableLocked(entry *job) bool {
+	thread := m.threads[entry.threadID]
+	return entry.snapshot.Status.Terminal() && (thread == nil || thread.pendingStops == 0 || thread.initialJobID != entry.snapshot.ID)
+}
+
 func (m *LocalManager) oldestTerminalLocked(excluded *job) *job {
 	var oldest *job
 	for _, entry := range m.jobs {
-		if entry == excluded || !entry.snapshot.Status.Terminal() {
+		if entry == excluded || !m.evictableLocked(entry) {
 			continue
 		}
 		if oldest == nil || entry.sequence < oldest.sequence {
@@ -2025,7 +2037,7 @@ func (m *LocalManager) makeByteRoomLocked(needed uint64, protected *job) bool {
 	deficit := needed - available
 	var reclaimable uint64
 	for _, entry := range m.jobs {
-		if entry == protected || !entry.snapshot.Status.Terminal() {
+		if entry == protected || !m.evictableLocked(entry) {
 			continue
 		}
 		if entry.accountedBytes >= deficit-reclaimable {
@@ -2072,7 +2084,7 @@ func (m *LocalManager) evictOldestTerminalExceptLocked(protected *job) bool {
 	var oldestID string
 	var oldest *job
 	for id, entry := range m.jobs {
-		if !entry.snapshot.Status.Terminal() || entry == protected {
+		if !m.evictableLocked(entry) || entry == protected {
 			continue
 		}
 		if oldest == nil || entry.sequence < oldest.sequence {

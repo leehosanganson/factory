@@ -336,11 +336,14 @@ export class LiveSession {
 
   // start connects the event stream.
   start() {
+    window.addEventListener('pagehide', this.leaving);
     this.connect();
   }
 
   // close stops the stream and every timer. A step already sent still completes on the server.
   close() {
+    window.removeEventListener('pagehide', this.leaving);
+    this.hideCursor(false);
     this.closed = true;
     this.stream?.close();
     this.stream = null;
@@ -1297,6 +1300,16 @@ export class LiveSession {
       this.sendPresence();
     }, wait);
   }
+
+  // hideCursor takes this tab's cursor off the page as it leaves. The server keeps the tab itself a while longer, in
+  // case it comes back, and its cursor would stand in the text as if someone were still there.
+  private hideCursor(tabCloses: boolean) {
+    if (this.closed || this.sentCursor === 'null') return;
+    this.sentCursor = 'null';
+    postPresence(this.path, this.csrf(), { epoch: this.epoch, client_id: this.clientID, cursor: null }, tabCloses).catch(() => {});
+  }
+
+  private leaving = () => this.hideCursor(true);
 
   private sendPresence() {
     const cursor = JSON.stringify(this.cursor);

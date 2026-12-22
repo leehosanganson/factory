@@ -29,15 +29,19 @@ type ThreadEntry struct {
 	RequestedByName string         `json:"requested_by_name,omitempty"`
 	SkippedReplies  []SkippedReply `json:"skipped_replies,omitempty"`
 	JobID           string         `json:"job_id,omitempty"`
+	Stop            bool           `json:"stop,omitempty"`
+	AlreadyFinished bool           `json:"-"`
 	SteerJobID      string         `json:"steer_job_id,omitempty"`
 	DeliveredJobID  string         `json:"delivered_job_id,omitempty"`
 	Delivery        string         `json:"delivery"`
 	CreatedAt       time.Time      `json:"created_at"`
+	stopAgent       string
 }
 
 type Comment struct {
 	ThreadID, Author, Key, Body string
 	SteerJobID                  string
+	Stop                        bool
 	// The controller supplies a validated inherited agent and checks project access.
 	Agent         string
 	CanStart      bool
@@ -61,7 +65,7 @@ func (c *Comment) normalize() error {
 		}
 		return r
 	}, c.Body))
-	if !validText(c.Key, 1, maxKeyBytes, false) || validatePublicAdmissionKey(c.Key) != nil || !utf8.ValidString(c.Body) || c.Body == "" || utf8.RuneCountInString(c.Body) > 4000 || !ValidAgentName(c.Agent) {
+	if c.Stop && c.SteerJobID == "" || !validText(c.Key, 1, maxKeyBytes, false) || validatePublicAdmissionKey(c.Key) != nil || !utf8.ValidString(c.Body) || c.Body == "" || utf8.RuneCountInString(c.Body) > 4000 || !ValidAgentName(c.Agent) {
 		return ErrInvalidInput
 	}
 	var err error
@@ -70,7 +74,7 @@ func (c *Comment) normalize() error {
 }
 
 func (c Comment) replay(entry ThreadEntry) (ThreadEntry, error) {
-	if entry.Body != c.Body || entry.SteerJobID != c.SteerJobID {
+	if entry.Stop != c.Stop || entry.Body != c.Body || entry.SteerJobID != c.SteerJobID {
 		return ThreadEntry{}, ErrIdempotencyConflict
 	}
 	return entry, nil
@@ -99,27 +103,49 @@ func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request,
 			if c.Author != s.Thread.Submitter && c.Author != job.Submitter {
 				return ThreadEntry{}, nil, ErrInvalidInput
 			}
+			if c.Stop {
+				if !c.CanStart || s.Thread.CompletedAt != nil {
+					return ThreadEntry{}, nil, ErrCannotStart
+				}
+				entry.Kind, entry.SteerJobID, entry.Stop, entry.stopAgent = "steer_note", job.ID, true, c.Agent
+				if job.Status.Terminal() {
+					entry.AlreadyFinished = true
+					break
+				}
+				if _, _, err := normalizeAdmission(c.Key, Request{Repository: ThreadRepository(s), Task: c.Body, Agent: c.Agent}, maxBytes); err != nil {
+					return ThreadEntry{}, nil, err
+				}
+				entry.Delivery = "pending"
+				return entry, nil, nil
+			}
 			if job.Status == StatusRunning && s.Thread.CompletedAt == nil {
 				entry.Kind, entry.SteerJobID, entry.Delivery = "steer_note", job.ID, "next_run"
 				return entry, nil, nil
 			}
 		}
-		return ThreadEntry{}, nil, ErrInvalidTransition
+		if !entry.AlreadyFinished {
+			return ThreadEntry{}, nil, ErrInvalidTransition
+		}
 	}
+	request, delivery, err := c.followupRequest(s, maxBytes)
+	entry.Delivery = delivery
+	return entry, request, err
+}
+
+func (c Comment) followupRequest(s ThreadSnapshot, maxBytes int) (*Request, string, error) {
 	if c.RecordOnly || !HoldsThread(c.Author, s.Thread.Submitter, s.Thread.Owner) || s.Thread.CompletedAt != nil || len(s.Jobs) == 0 && s.Thread.Agent == "" {
-		return entry, nil, nil
+		return nil, "none", nil
 	}
 	for _, job := range s.Jobs {
 		if !job.Status.Terminal() {
-			entry.Delivery = "next_run"
-			return entry, nil, nil
+			return nil, "next_run", nil
 		}
 	}
 	if !c.CanStart {
-		return ThreadEntry{}, nil, ErrCannotStart
+		return nil, "", ErrCannotStart
 	}
 	_, req, err := normalizeAdmission(c.Key, Request{Repository: ThreadRepository(s), Task: c.Body, Agent: c.Agent}, maxBytes)
-	return entry, &req, err
+	return &req, "none", err
 }
 
 func (entry ThreadEntry) clone() ThreadEntry {
@@ -170,6 +196,13 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 	if err != nil {
 		return ThreadEntry{}, err
 	}
+	index := -1
+	if len(m.comments) >= m.config.MaxRecords {
+		index = slices.IndexFunc(m.comments, func(r memoryComment) bool { return r.entry.Delivery != "pending" })
+		if index < 0 {
+			return ThreadEntry{}, ErrRegistryFull
+		}
+	}
 	if request != nil {
 		job, err := m.admitMemberLocked(thread, c.Author, *request)
 		if err != nil {
@@ -181,28 +214,37 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 			return ThreadEntry{}, err
 		}
 	}
-	if len(m.comments) >= m.config.MaxRecords {
+	if index >= 0 {
 		for id, ref := range m.replies {
-			if ref.TriggerEntryID == m.comments[0].entry.ID && m.jobs[id].snapshot.Status.Terminal() {
+			if ref.TriggerEntryID == m.comments[index].entry.ID && m.jobs[id].snapshot.Status.Terminal() {
 				delete(m.replies, id)
 			}
 		}
-		m.comments = m.comments[1:]
+		m.comments = slices.Delete(m.comments, index, index+1)
 	}
 	m.touchThreadLocked(c.ThreadID)
 	m.comments = append(m.comments, memoryComment{c.ThreadID, c.Key, entry.clone()})
+	if entry.Delivery == "pending" {
+		thread.pendingStops++
+		if _, err := m.cancelLocked(c.SteerJobID); err != nil {
+			return ThreadEntry{}, err
+		}
+		entry = m.comments[len(m.comments)-1].entry.clone()
+	}
 	m.notifyCommentLocked(snapshot.Thread, entry)
 	return entry, nil
 }
 
-const commentSelect = `SELECT id,author,body,COALESCE(job_id,''),COALESCE(delivered_job_id,''),CASE WHEN omitted_job_id IS NULL THEN delivery ELSE 'omitted' END,created_at,mentions,skipped_replies,COALESCE(steer_job_id,''),idempotency_key FROM factory_thread_entries WHERE thread_id=$1`
+const commentSelect = `SELECT id,author,body,COALESCE(job_id,''),COALESCE(delivered_job_id,''),CASE WHEN omitted_job_id IS NULL THEN delivery ELSE 'omitted' END,created_at,mentions,skipped_replies,COALESCE(steer_job_id,''),idempotency_key,stop_agent FROM factory_thread_entries WHERE thread_id=$1`
 
 func scanComment(row interface{ Scan(...any) error }) (ThreadEntry, error) {
 	entry := ThreadEntry{Kind: "comment", AuthorKind: "person", Mentions: []Mention{}}
 	var stamp, mentions, skipped string
-	if err := row.Scan(&entry.ID, &entry.Author, &entry.Body, &entry.JobID, &entry.DeliveredJobID, &entry.Delivery, &stamp, &mentions, &skipped, &entry.SteerJobID, &entry.Key); err != nil {
+	var agent sql.NullString
+	if err := row.Scan(&entry.ID, &entry.Author, &entry.Body, &entry.JobID, &entry.DeliveredJobID, &entry.Delivery, &stamp, &mentions, &skipped, &entry.SteerJobID, &entry.Key, &agent); err != nil {
 		return ThreadEntry{}, err
 	}
+	entry.Stop, entry.stopAgent = agent.Valid, agent.String
 	if entry.SteerJobID != "" {
 		entry.Kind = "steer_note"
 	}
@@ -249,9 +291,11 @@ func (entry ThreadEntry) mentionsAgent() bool {
 }
 
 type commentStore interface {
+	cancelTx(context.Context, *sql.Tx, string) error
+	allowsStopRun(string) bool
 	enqueueTicketJobTx(context.Context, *sql.Tx, string, Request) (string, error)
 	checkAccepting() error
-	threadSnapshotTx(context.Context, *sql.Tx, string, string) (ThreadSnapshot, error)
+	threadMembersTx(context.Context, *sql.Tx, string, string) (ThreadSnapshot, error)
 	admitMemberTx(context.Context, *sql.Tx, string, string, Request, int) (string, error)
 }
 
@@ -276,6 +320,12 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	}
 	defer tx.Rollback()
 	if postgres {
+		// Finish locks the Job before its Thread. Take locks in the same order.
+		if c.Stop {
+			if _, err = tx.ExecContext(ctx, `SELECT id FROM factory_jobs WHERE id=$1 FOR UPDATE`, c.SteerJobID); err != nil {
+				return ThreadEntry{}, err
+			}
+		}
 		if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
 			return ThreadEntry{}, err
 		}
@@ -283,7 +333,7 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if _, err = tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=completed_at WHERE id=$1`, c.ThreadID); err != nil {
 		return ThreadEntry{}, err
 	}
-	snapshot, err := store.threadSnapshotTx(ctx, tx, c.ThreadID, "")
+	snapshot, err := store.threadMembersTx(ctx, tx, c.ThreadID, "")
 	if err != nil {
 		return ThreadEntry{}, err
 	}
@@ -311,7 +361,11 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if err != nil {
 		return ThreadEntry{}, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO factory_thread_entries(id,thread_id,kind,author_kind,author,body,job_id,delivery,created_at,idempotency_key,mentions,steer_job_id) VALUES($1,$2,'comment','person',$3,$4,$5,$6,$7,$8,$9,$10)`, entry.ID, c.ThreadID, c.Author, c.Body, nullableText(entry.JobID), entry.Delivery, entry.CreatedAt.Format(time.RFC3339Nano), c.Key, string(mentions), nullableText(entry.SteerJobID))
+	var agent *string
+	if c.Stop {
+		agent = &c.Agent
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO factory_thread_entries(id,thread_id,kind,author_kind,author,body,job_id,delivery,created_at,idempotency_key,mentions,steer_job_id,stop_agent) VALUES($1,$2,'comment','person',$3,$4,$5,$6,$7,$8,$9,$10,$11)`, entry.ID, c.ThreadID, c.Author, c.Body, nullableText(entry.JobID), entry.Delivery, entry.CreatedAt.Format(time.RFC3339Nano), c.Key, string(mentions), nullableText(entry.SteerJobID), agent)
 	if err != nil {
 		return ThreadEntry{}, err
 	}
@@ -327,6 +381,15 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 			if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_entries SET skipped_replies=$1 WHERE id=$2`, string(skipped), entry.ID); err != nil {
 				return ThreadEntry{}, err
 			}
+		}
+	}
+	if entry.Delivery == "pending" {
+		if err := store.cancelTx(ctx, tx, c.SteerJobID); err != nil {
+			return ThreadEntry{}, err
+		}
+		entry, err = scanComment(tx.QueryRowContext(ctx, commentSelect+` AND id=$2`, c.ThreadID, entry.ID))
+		if err != nil {
+			return ThreadEntry{}, err
 		}
 	}
 	if err := notifyCommentTx(ctx, tx, snapshot.Thread, entry, postgres); err != nil {

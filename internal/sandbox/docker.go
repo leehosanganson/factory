@@ -396,6 +396,8 @@ type dockerHandle struct {
 	size   int64
 	err    error
 
+	terminate sync.Once // sends SIGTERM once; see Stop
+
 	cleanup sync.Mutex
 }
 
@@ -575,6 +577,33 @@ func (h *dockerHandle) Wait(ctx context.Context) (io.ReadCloser, error) {
 		return nil, h.err
 	}
 	return io.NopCloser(io.NewSectionReader(h.result, 0, h.size)), nil
+}
+
+// Stop sends SIGTERM to the container's first process, which passes it to the
+// helper. A helper that does not know the request ends without a result, as a
+// killed one does. The signal is repeated only until it is delivered, because
+// a stop can arrive before the daemon has created the container.
+func (h *dockerHandle) Stop() {
+	h.terminate.Do(func() {
+		go func() {
+			for h.running() {
+				if _, err := h.docker.command("kill", "--signal=TERM", h.name); err == nil {
+					return
+				}
+				select {
+				case <-h.done:
+				case <-time.After(killRetryDelay):
+				}
+			}
+		}()
+	})
+}
+
+// running reports whether the run has neither ended nor been stopped.
+func (h *dockerHandle) running() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.reason == nil
 }
 
 func (h *dockerHandle) Cancel() { h.stop(ErrCanceled) }

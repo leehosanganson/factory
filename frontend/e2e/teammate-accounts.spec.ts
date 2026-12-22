@@ -183,3 +183,44 @@ test('a teammate who must choose a password sees only that screen until it is do
   await chooseOwnPassword(page, starting, 'jo keeps a longer phrase');
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
 });
+
+test('on a phone a teammate changes the name other people see', async ({ page }) => {
+  const { url, operatorPassword } = await runtime();
+  await signInOperator(page, url, operatorPassword!);
+  await openTeammates(page);
+  const starting = await addTeammate(page, 'Noor K', 'noork');
+  await page.context().clearCookies();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, url, 'noork', starting);
+  await chooseOwnPassword(page, starting, 'noork keeps a longer phrase');
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+
+  await page.goto(`${url}/#account`);
+  const name = page.getByLabel('Your name', { exact: true });
+  const save = page.getByRole('button', { name: 'Save name', exact: true });
+  await expect(name).toHaveValue('Noor K');
+  await expect(save).toBeDisabled();
+  expect((await name.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect((await save.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  await name.fill('n'.repeat(81));
+  await save.click();
+  await expect(name).toHaveAccessibleDescription('Enter your name, up to 80 characters.');
+  await name.fill('Admin');
+  await save.click();
+  await expect(name).toHaveAccessibleDescription('Someone here already uses that name. Add a last name or choose another.');
+  await name.fill('Noor Khan');
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect(name).not.toHaveAttribute('aria-describedby');
+  await page.reload();
+  await expect(name).toHaveValue('Noor Khan');
+
+  // The admin sees the new name.
+  await page.context().clearCookies();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signInOperator(page, url, operatorPassword!);
+  await openTeammates(page);
+  await expect(teammateCard(page).locator('li', { hasText: 'Noor Khan' })).toBeVisible();
+});

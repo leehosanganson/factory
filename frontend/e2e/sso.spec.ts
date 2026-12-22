@@ -112,6 +112,8 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await expect(invited.page.getByRole('heading', { name: 'Join Factory', exact: true })).toBeVisible();
   await invited.page.getByRole('button', { name: 'Continue with GitHub', exact: true }).click();
   await expect(invited.page.locator('#invite-username-error')).toHaveText(/Use letters, numbers/);
+  await expect(invited.page.getByLabel('Your name', { exact: true })).toHaveValue('Noor Haddad');
+  await invited.page.getByLabel('Your name', { exact: true }).fill('Noor H. Haddad');
   await invited.page.getByLabel('Username', { exact: true }).fill('noor');
   await invited.page.getByRole('button', { name: 'Continue with GitHub', exact: true }).click();
   await chooseAtProvider(invited.page, 'GitHub', 'octo-newcomer');
@@ -125,6 +127,7 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await invited.context.close();
   await reopen(page);
   const noor = teammateCard(page).getByRole('listitem').filter({ hasText: 'noor' });
+  await expect(noor).toContainText('Noor H. Haddad');
   await expect(noor.locator('.teammate-status[data-state="provider"]')).toHaveText('GitHub');
   await expect(teammateCard(page)).not.toContainText('octo-newcomer');
 

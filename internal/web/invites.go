@@ -100,15 +100,17 @@ func (h *Handler) serveInviteRedeem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Token    string `json:"token"`
-		Username string `json:"username"`
-		Password string `json:"password"`
+		Token string `json:"token"`
+		// Name is nil when the page is older than the "Your name" field.
+		Name     *string `json:"name"`
+		Username string  `json:"username"`
+		Password string  `json:"password"`
 	}
 	if !decodeAccountBody(w, r, &input) {
 		return
 	}
 	if r.URL.Path == inviteCheckPath {
-		if input.Username != "" || input.Password != "" {
+		if input.Name != nil || input.Username != "" || input.Password != "" {
 			writeAccountError(w, http.StatusBadRequest, "invalid_request", "The request is not valid for this action.")
 			return
 		}
@@ -117,7 +119,7 @@ func (h *Handler) serveInviteRedeem(w http.ResponseWriter, r *http.Request) {
 			h.inviteRefused(w, client, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"expires_at": invite.ExpiresAt.UTC().Format(time.RFC3339), "sign_in_providers": h.signInProviderNames()})
+		writeJSON(w, http.StatusOK, map[string]any{"name": invite.Name, "expires_at": invite.ExpiresAt.UTC().Format(time.RFC3339), "sign_in_providers": h.signInProviderNames()})
 		return
 	}
 	release, allowed := h.passwordCheckSlot(w)
@@ -125,7 +127,7 @@ func (h *Handler) serveInviteRedeem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	account, err := h.accounts.AcceptInvite(input.Token, input.Username, input.Password)
+	account, err := h.accounts.AcceptInvite(input.Token, input.Name, input.Username, input.Password)
 	if err != nil {
 		h.inviteRefused(w, client, err)
 		return
@@ -147,7 +149,7 @@ func (h *Handler) serveInviteRedeem(w http.ResponseWriter, r *http.Request) {
 }
 
 // inviteRefused replies to a refused check or accept. A link that cannot be
-// used counts as a failure for the client; a refused username or password,
+// used counts as a failure for the client; a refused name, username or password,
 // which needs a working link, does not.
 func (h *Handler) inviteRefused(w http.ResponseWriter, client string, err error) {
 	var accountErr *restserver.AccountError

@@ -111,7 +111,7 @@ func (n *notebookRegistry) enqueue(kind, notebook string, args json.RawMessage) 
 	if n.reportedAt.IsZero() || now.Sub(n.reportedAt) > notebookWorkerTTL {
 		return nil, errNotebookUnavailable
 	}
-	if len(n.ops) >= maxNotebookOps || n.pendingForLocked(notebook) >= maxNotebookOpsPerNotebook {
+	if len(n.ops) >= maxNotebookOps || n.pendingForLocked(kind, notebook) >= maxNotebookOpsPerNotebook {
 		return nil, errNotebookBusy
 	}
 	id, err := randomHex()
@@ -124,10 +124,11 @@ func (n *notebookRegistry) enqueue(kind, notebook string, args json.RawMessage) 
 	return op, nil
 }
 
-func (n *notebookRegistry) pendingForLocked(notebook string) int {
+// Global searches have their own quota, not the empty-name quota for notebook creation.
+func (n *notebookRegistry) pendingForLocked(kind, notebook string) int {
 	count := 0
 	for _, op := range n.ops {
-		if op.notebook == notebook {
+		if op.notebook == notebook && (kind == "search_pages") == (op.kind == "search_pages") {
 			count++
 		}
 	}
@@ -195,9 +196,17 @@ func (n *notebookRegistry) sync(req notebookSyncRequest) notebookSyncResponse {
 	}
 	n.expireLocked(now)
 	response := notebookSyncResponse{Hot: now.Before(n.hotUntil), Ops: []notebookOpDeliver{}}
+	// Send at most one scan per batch, behind ordinary reads and writes.
+	var search *notebookOp
 	delivered := 0
 	for _, op := range n.ops {
 		if op.claimed {
+			continue
+		}
+		if op.kind == "search_pages" {
+			if search == nil {
+				search = op
+			}
 			continue
 		}
 		if len(response.Ops) > 0 && delivered+len(op.args) > notebookDeliverBytes {
@@ -206,6 +215,10 @@ func (n *notebookRegistry) sync(req notebookSyncRequest) notebookSyncResponse {
 		delivered += len(op.args)
 		op.claimed = true
 		response.Ops = append(response.Ops, notebookOpDeliver{ID: op.id, Kind: op.kind, Notebook: op.notebook, Args: op.args, QueuedMS: now.Sub(op.createdAt).Milliseconds()})
+	}
+	if search != nil && delivered+len(search.args) <= notebookDeliverBytes {
+		search.claimed = true
+		response.Ops = append(response.Ops, notebookOpDeliver{ID: search.id, Kind: search.kind, Args: search.args, QueuedMS: now.Sub(search.createdAt).Milliseconds()})
 	}
 	return response
 }
@@ -260,6 +273,9 @@ type notebookRoute struct {
 	resultAction string
 	// working is set for the list of hand-offs an agent is working on or that wait for review.
 	working bool
+	// search is set for the search of every notebook's pages, and links for the pages that link to file.
+	search bool
+	links  bool
 	// download is set for the notebook's zip of its pages.
 	download bool
 	// docx is set for one page as a Word file, at download/<page>.docx. file is then the page's .md name.
@@ -303,6 +319,7 @@ type notebookRouteSpec struct {
 // it, through NotebookRouteAllowed, so a new route is added here only.
 var notebookRoutes = []notebookRouteSpec{
 	{"", []string{http.MethodGet, http.MethodPost}, func(map[string]string) notebookRoute { return notebookRoute{root: true} }},
+	{"search", []string{http.MethodGet}, func(map[string]string) notebookRoute { return notebookRoute{search: true} }},
 	{"working", []string{http.MethodGet}, func(map[string]string) notebookRoute { return notebookRoute{working: true} }},
 	{"{name}/pages", []string{http.MethodGet}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"]} }},
 	{"{name}/download", []string{http.MethodGet}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], download: true} }},
@@ -311,6 +328,9 @@ var notebookRoutes = []notebookRouteSpec{
 	}},
 	{"{name}/sources", []string{http.MethodGet, http.MethodPost}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], sources: true} }},
 	{"{name}/pages/{file}", []string{http.MethodGet, http.MethodPut}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], file: p["file"]} }},
+	{"{name}/pages/{file}/links", []string{http.MethodGet}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], file: p["file"], links: true}
+	}},
 	{"{name}/pages/{file}/history", []string{http.MethodGet}, func(p map[string]string) notebookRoute {
 		return notebookRoute{name: p["name"], file: p["file"], history: true}
 	}},
@@ -357,6 +377,7 @@ func liveRoute(live string) func(map[string]string) notebookRoute {
 // notebookRouteQueries lists, by pattern, the routes that take query parameters and the parameters
 // each takes. Every other notebook route takes none.
 var notebookRouteQueries = map[string][]string{
+	"search":                          {"q"},
 	"{name}/pages/{file}/live/events": {"client_id", "epoch", "from_seq"},
 }
 
@@ -457,6 +478,15 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principa
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
+	if route.search {
+		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		if !projectsfolder.ValidPageQuery(q) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Enter 1 to 200 characters to search pages.")
+			return
+		}
+		h.notebookCall(w, r, http.StatusOK, "search_pages", "", map[string]string{"q": q})
+		return
+	}
 	if route.working {
 		h.listWorkingHandOffs(w, r, principal)
 		return
@@ -514,6 +544,10 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principa
 	pagePath := "pages/" + route.file
 	if !projectsfolder.ValidPagePath(pagePath) {
 		writeError(w, http.StatusBadRequest, "invalid_request", projectsfolder.ErrBadPageName.Error())
+		return
+	}
+	if route.links {
+		h.notebookCall(w, r, http.StatusOK, "page_links", route.name, map[string]string{"path": pagePath})
 		return
 	}
 	if route.live != "" {
@@ -599,6 +633,9 @@ const notebookKindUnknownMessage = "that notebook action is not known"
 // workerOutdatedMessage is what the person sees when the Worker holding the notebook is too old for
 // a Keep that leaves out pages.
 const workerOutdatedMessage = "The Worker that holds this notebook is running an older Factory. Update it to keep only some pages, or discard these changes."
+
+// pagesOutdatedMessage answers a search, or a list of linking pages, that the Worker is too old to know.
+const pagesOutdatedMessage = "The Worker that holds your notebooks is running an older Factory. Update it to search pages and see links between them."
 
 // keepSkipsProblems reads the optional body of a Keep. Without a body (including a chunked request
 // with an empty body) the Keep keeps the whole result or is refused. The body
@@ -732,6 +769,10 @@ func (h *Handler) restoreVersion(w http.ResponseWriter, r *http.Request, name, p
 	}
 	if !sha256HexPattern.MatchString(input.BaseHash) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	if live := h.live.lookup(name, pagePath); live != nil {
+		h.restoreLivePage(w, r, live, version, input.BaseHash, principal)
 		return
 	}
 	data, err := h.pages.Restore(r.Context(), name, pagePath, version, input.BaseHash, h.pageCredits(principal, ""))
@@ -891,6 +932,11 @@ func (h *Handler) callNotebook(ctx context.Context, kind, notebook string, args 
 		if (kind == notebookAddSourceKind || kind == notebookAbortSourceKind) && code == "invalid" && op.result.message == notebookKindUnknownMessage {
 			return nil, refuse(code, func(w http.ResponseWriter) {
 				writeError(w, http.StatusBadRequest, "worker_outdated", sourceUploadOutdatedMessage)
+			})
+		}
+		if (kind == "search_pages" || kind == "page_links") && code == "invalid" && op.result.message == notebookKindUnknownMessage {
+			return nil, refuse(code, func(w http.ResponseWriter) {
+				writeError(w, http.StatusConflict, "worker_outdated", pagesOutdatedMessage)
 			})
 		}
 		if kind == notebookKeepSupportedKind && code == "invalid" && op.result.message == notebookKindUnknownMessage {
