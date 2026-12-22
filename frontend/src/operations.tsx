@@ -5,7 +5,8 @@ import { useChangeRequest } from './change-request';
 import { date } from './dates';
 import { limitationWords } from './limitation-words';
 import { jobLabel } from './recent-requests';
-import { checkSentence, plural, type Job } from './request-review';
+import { checkSentence } from './check-results';
+import { plural, type Job } from './request-review';
 import { jobStatus } from './status';
 
 export type History = { events?: { at: string; type: string; stage?: string; state?: string }[] };

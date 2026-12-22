@@ -464,7 +464,7 @@ test('finished project checks name the checks in plain words and say when none w
   await expect(outcome.getByText('Project lint check failed.', { exact: true })).toBeVisible();
   await expect(outcome.getByText('Go code check did not finish.', { exact: true })).toBeVisible();
   await expect(outcome.getByText('Project build was canceled.', { exact: true })).toBeVisible();
-  await expect(jobs.nth(0).locator('.safe-outcome').getByText('Factory found no tests or checks to run in this project.', { exact: true })).toBeVisible();
+  await expect(jobs.nth(0).locator('.safe-outcome').getByText('Finished, but not checked: no tests or checks ran.', { exact: true })).toBeVisible();
 });
 
 test('Thread ID search filters across lanes and clearing restores cards', async ({ page }) => {

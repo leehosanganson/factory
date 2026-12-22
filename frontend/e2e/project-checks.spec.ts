@@ -56,7 +56,7 @@ test('the operator sees the check choice on an unchecked result and saves a pres
 
 test('the operator can ask Factory to check an unchecked result before the project check choice', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } });
-  await expect(page.locator('.check-next')).toContainText('If you are unsure, ask Factory to check this work.');
+  await expect(page.locator('.check-next')).toHaveText(/^What to do next: /);
   const ask = page.getByRole('button', { name: 'Ask Factory to check this work', exact: true });
   await expect(ask).toBeVisible();
   await expect(ask).toHaveClass(/secondary/);
@@ -102,7 +102,7 @@ test('a result the operator chose not to check reads as a choice, not a warning'
 
 test('a website check that failed names the first problem in plain words', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'submitter', { verification: { checks: [{ name: 'website', outcome: 'failed', detail: 'about.html links to images/team.jpg, which is missing.' }], limitations: [] } });
-  await expect(page.locator('.check-headline')).toHaveText('Finished, but not every check passed. Look at the problem below before you use this.');
+  await expect(page.locator('.check-headline')).toHaveText('Finished, but not every check passed.');
   await expect(page.getByText('Website pages and links', { exact: false })).toBeVisible();
   await expect(page.locator('.check-detail')).toHaveText('about.html links to images/team.jpg, which is missing.');
 });

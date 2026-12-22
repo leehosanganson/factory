@@ -78,6 +78,11 @@ async function openRequest(page: Page) {
 
 const sheet = (page: Page) => page.locator('.thread-result');
 const approveButton = (page: Page) => sheet(page).getByRole('button', { name: /^(Approve|Merging…)$/ });
+// Nothing checked these results, so Approve asks first. approve-question.spec.ts covers the question itself.
+async function approveAnyway(page: Page) {
+  await approveButton(page).click();
+  await sheet(page).getByRole('button', { name: 'Approve anyway', exact: true }).click();
+}
 
 test.describe('Approve on the review sheet', () => {
   test('shows Approve only when the pull request can merge, with the GitHub link beside it', async ({ page }) => {
@@ -137,7 +142,7 @@ test.describe('Approve on the review sheet', () => {
     await signIn(page, submitterToken);
     await openRequest(page);
     await expect(sheet(page).getByRole('link', { name: 'Open pull request #3' })).toBeVisible();
-    await approveButton(page).click();
+    await approveAnyway(page);
     await expect(sheet(page).getByText('Merged pull request #3 (squash).')).toBeVisible();
     await expect(approveButton(page)).toHaveCount(0);
     expect(mock.merges).toBe(1);
@@ -162,7 +167,7 @@ test.describe('Approve on the review sheet', () => {
         await expect(decision.locator('.decision-actions').locator('button, a').first()).toHaveText('Approve');
       }
       const request = page.waitForRequest(`**/threads/${id}/merge`);
-      await approveButton(page).click();
+      await approveAnyway(page);
       expect((await request).headers()['if-match']).toBe('"later"');
       await expect(approveButton(page)).toHaveCount(0);
       expect(mock.merges).toBe(1);
@@ -177,8 +182,8 @@ test.describe('Approve on the review sheet', () => {
     await signIn(page, token);
     await openRequest(page);
     const approve = approveButton(page);
-    await expect(sheet(page)).toContainText('nobody has checked its work yet');
-    await approve.click();
+    await expect(sheet(page).getByText('Finished, but not checked: no tests or checks ran.')).toBeVisible();
+    await approveAnyway(page);
     await expect(approve).toHaveText('Merging…');
     await expect(approve).toHaveAttribute('aria-disabled', 'true');
     release();
@@ -186,8 +191,7 @@ test.describe('Approve on the review sheet', () => {
     const decision = sheet(page).locator('.decision-block');
     await expect(decision.locator('.outcome-sentence')).toContainText('Merged by @maya');
     await expect(sheet(page).locator('.status-chip').first()).toHaveText(/Done/);
-    await expect(sheet(page)).not.toContainText('nobody has checked its work yet');
-    await expect(sheet(page)).toContainText('No automatic checks are set up for this project.');
+    await expect(sheet(page)).toContainText('Finished, but not checked: no tests or checks ran.');
     await expect(approveButton(page)).toHaveCount(0);
     await expect(sheet(page).getByRole('list', { name: 'Discussion' }).getByText('Merged pull request #3 (squash).')).toBeVisible();
     await expect(page.locator(`section[data-lane="done"] [data-thread-id="${id}"]`)).toHaveCount(1);
@@ -218,7 +222,7 @@ test.describe('Approve on the review sheet', () => {
     await page.evaluate((target) => { window.location.hash = target; }, `#request/${id}`);
     await expect(approveButton(page)).toHaveText('Approve');
     await expect(sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review on GitHub (#3)' })).toHaveAttribute('href', prLink);
-    await approveButton(page).click();
+    await approveAnyway(page);
     await expect(sheet(page).getByRole('list', { name: 'Discussion' }).getByText('Merged pull request #3 (squash).')).toBeVisible();
     await expect(approveButton(page)).toHaveCount(0);
     expect(mock.merges).toBe(1);
@@ -233,6 +237,9 @@ test.describe('Approve on the review sheet', () => {
     await openRequest(page);
     const approve = approveButton(page);
     await approve.dblclick();
+    await expect(sheet(page).getByRole('group', { name: 'Approve anyway?' })).toBeFocused();
+    expect(mock.merges).toBe(0);
+    await sheet(page).getByRole('button', { name: 'Approve anyway', exact: true }).dblclick();
     await expect(approve).toHaveText('Merging…');
     await approve.click({ force: true }); // aria-disabled keeps it focusable, so a press still lands and must do nothing.
     await approve.press('Enter');
@@ -262,7 +269,7 @@ test.describe('Approve on the review sheet', () => {
       mock.refuse = refusal;
       await signIn(page, submitterToken);
       await openRequest(page);
-      await approveButton(page).click();
+      await approveAnyway(page);
       const error = sheet(page).locator('.decision-block [data-message="error"]');
       await expect(error).toHaveText(refusal.message);
       await expect(page.locator('[data-announcer="assertive"]')).toContainText(refusal.message);
@@ -274,7 +281,7 @@ test.describe('Approve on the review sheet', () => {
         await expect(approveButton(page)).toHaveText('Approve');
         await expect(approveButton(page)).not.toHaveAttribute('aria-disabled');
         mock.refuse = undefined;
-        await approveButton(page).click();
+        await approveAnyway(page);
         await expect(sheet(page).getByText('Merged pull request #3 (squash).')).toBeVisible();
         expect(mock.merges).toBe(2);
       } else {
@@ -340,7 +347,7 @@ for (const width of [390, 1280]) {
         await expect(note).toContainText('Your files stay as they are.');
         await expect(download).toHaveClass(/secondary/);
         mock.refuse = true;
-        await approve.click();
+        await approveAnyway(page);
         await expect(review.getByText(refusal)).toBeVisible();
         await expect(review.getByText('Ready to review', { exact: true })).toBeVisible();
         mock.refuse = false;
@@ -349,7 +356,8 @@ for (const width of [390, 1280]) {
         await expect(review.getByText('The footer links already work.')).toBeVisible();
         await expect(download).toHaveCount(0);
       }
-      await approve.click();
+      if (kind === 'practice') await approveAnyway(page);
+      else await approve.click();
       await expect(review.getByText('Done', { exact: true })).toBeVisible();
       await expect(review.getByText('Alice approved this result.')).toBeVisible();
       await expect(approve).toHaveCount(0);
@@ -382,12 +390,18 @@ test.describe('Approve on a phone', () => {
       expect(box.width).toBeGreaterThanOrEqual(44);
       await approve.focus();
       await page.keyboard.press('Enter');
+      // Past the two safe choices, to the last button.
+      for (let press = 0; press < 3; press++) await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
       await expect(sheet(page).locator('.decision-block [data-message="error"]')).toHaveText(mock.refuse.message);
       await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
       const results = await new AxeBuilder({ page }).include('.thread-result').withTags(['wcag2a', 'wcag2aa']).analyze();
       expect(results.violations).toEqual([]);
       mock.refuse = undefined;
       await approve.focus();
+      await page.keyboard.press('Space');
+      // Past the two safe choices, to the last button.
+      for (let press = 0; press < 3; press++) await page.keyboard.press('Tab');
       await page.keyboard.press('Space');
       await expect(sheet(page).getByText('Merged pull request #3 (squash).')).toBeVisible();
       expect(mock.merges).toBe(2);

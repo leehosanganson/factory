@@ -1,6 +1,6 @@
 import { useNarrowScreen } from './phone-fold';
 import { TicketMarks } from './ticket-marks';
-import { Fragment, useId, useRef, useState, type Ref } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { IconButton, IconLink } from './icons';
 import { useChangeRequest, changeRequest, type PublishingProvider } from './change-request';
 import { TrustLine, type RunDetails } from './trust-line';
@@ -20,6 +20,9 @@ import { threadAgentLabel, type AgentChoice } from './agent-field';
 import { StopRequest } from './stop-request';
 import { FolderResultLine, type FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
+import { CheckCommands, CheckList, type CheckEvidence } from './check-results';
+import { approvalDoubts, approvalEffect, ApproveQuestion } from './approve-question';
+import { canSendBack, diffLines, useLineNotes, useNoteRows, type NoteScope } from './line-notes';
 import { confirmLayer, MenuButton } from './layer';
 import { announce, useAnnounce } from './announcer';
 
@@ -83,7 +86,7 @@ export type Job = RunDetails & {
   worker?: { worker_id: string; boot_id: string };
   progress?: { stage: string; state: string };
   provider?: { repository: string; number: number; url?: string };
-  verification?: { checks?: { name: string; outcome: string; detail?: string; description?: string }[]; limitations?: string[] };
+  verification?: { checks?: CheckEvidence[]; limitations?: string[] };
 };
 export const agentNotVerdictLimitation = 'Agent-reported completion is not an independent correctness verdict.';
 const stageWords: Record<string, string> = {
@@ -107,40 +110,10 @@ function progressLine(job: Job) {
   const recorded = step ? ` Last recorded step: ${stageWords[step.stage] ?? step.stage}, ${stateWords[step.state] ?? step.state}.` : '';
   return `Factory is working on this now. The result appears here when it finishes.${recorded}`;
 }
-const checkWords: Record<string, string> = {
-  passed: 'passed',
-  failed: 'failed',
-  not_completed: 'did not finish',
-  not_run: 'did not run',
-  canceled: 'was canceled',
-};
-function checkSummary(checks: CheckEvidence[]) {
-  if (!checks.length || checks.every((check) => check.outcome === 'not_run')) return 'Checks did not run';
-  if (checks.every((check) => check.outcome === 'passed')) return plural(checks.length, 'check') + ' ' + checkWords.passed;
-  return ['failed', 'not_run', 'not_completed', 'canceled'].map((outcome) => {
-    const count = checks.filter((check) => check.outcome === outcome).length;
-    if (!count) return '';
-    const words = outcome === 'canceled' && count > 1 ? 'were canceled' : checkWords[outcome];
-    return plural(count, 'check') + ' ' + words;
-  }).filter(Boolean).join(', ');
-}
-
 function RequestTrustLine({ job }: { job: Job }) {
-  const outcomes = job.verification?.checks ?? [];
-  // A failed run's reason is already on the page, and each check is listed below it.
-  const checks = job.failure_reason ? undefined : job.verification && checkSummary(outcomes);
-  const failed = outcomes.some((check) => check.outcome === 'failed');
-  return <TrustLine job={job} finished={job.status === 'succeeded' && !job.awaiting_answer} checks={checks} failed={failed} />;
+  return <TrustLine job={job} finished={job.status === 'succeeded' && !job.awaiting_answer} />;
 }
 
-// Named project checks the Worker detected get plain labels. Generated check names (check-01) become "Project check 1" for everyone; operators also see the command each one ran.
-const namedCheckWords: Record<string, string> = {
-  tests: 'Project tests',
-  lint: 'Project lint check',
-  vet: 'Go code check',
-  build: 'Project build',
-  website: 'Website pages and links',
-};
 // Leads "How it was checked" with what was verified, so an unchecked result never reads as a pass.
 // isNotebookJob is true when the job ran in a notebook. The dashboard matches the job's project against notebook
 // names, which works while the job runs. The Worker's limitation is the fallback, and it appears once the job has finished.
@@ -161,11 +134,63 @@ function checkVerdict(job: Job): { text: string; tone: string } {
     return { text: 'Finished. You chose to check this project yourself, so Factory ran no checks.', tone: 'chosen' };
   if (!checks.length) return { text: 'Finished, but not checked: no tests or checks ran.', tone: 'unchecked' };
   if (checks.every((check) => check.outcome === 'passed')) return { text: '', tone: 'checked' };
-  return { text: 'Finished, but not every check passed. Look at the problem below before you use this.', tone: 'unchecked' };
+  return { text: 'Finished, but not every check passed.', tone: 'unchecked' };
 }
 function CheckHeadline({ job }: { job: Job }) {
   const { text, tone } = checkVerdict(job);
   return text && !job.failure_reason ? <p className={`check-headline ${tone}`}>{text}</p> : null;
+}
+// CheckSection is the one place that lists a run's checks. It stands beside Approve when the run can be approved.
+// While Approve asks about the same checks, only their names and results stay here, so the page says the warning once.
+function CheckSection({ job, admin = false, asking = false, children }: { job: Job; admin?: boolean; asking?: boolean; children?: ReactNode }) {
+  const checks = job.verification?.checks ?? [];
+  const unchecked = checkVerdict(job).tone === 'unchecked';
+  const said = asking && unchecked;
+  if (said && !checks.length) return null;
+  return (
+    <div className="safe-outcome">
+      <h3>How it was checked</h3>
+      {!said && <CheckHeadline job={job} />}
+      <CheckList checks={checks} />
+      <CheckCommands checks={checks} />
+      {!said && children}
+      {admin && !checks.length && unchecked && !offersChecksChoice(job) && <p><a className="set-up-checks" href="#settings/checks">Set up checks in Settings</a></p>}
+    </div>
+  );
+}
+// OwnerChecks adds what the person who holds the request reads: the limits of the checks and the next step.
+function OwnerChecks({ review, job, asking }: { review: OwnerProps; job: Job; asking?: boolean }) {
+  const cr = useChangeRequest();
+  const limitations = shownLimitations(job, requestStatus(review.thread).key === 'done');
+  if (!job.verification || isNotebookJob(job) || (job.failure_reason && !job.verification.checks?.length && !limitations.length)) return null;
+  return (
+    <CheckSection job={job} admin={review.session.role === 'operator'} asking={asking}>
+      {limitations.map((limitation) => (
+        <p className="muted" key={limitation}>
+          {review.limitationWords[limitation] ?? limitation}
+        </p>
+      ))}
+      {job.status === 'succeeded' && checkVerdict(job).tone === 'unchecked' && !job.awaiting_answer && (
+        <p className="check-next">
+          <strong>What to do next:</strong> {uncheckedNextStep(job, canAskForCheck(review, job), cr.noun)}
+        </p>
+      )}
+      {canAskForCheck(review, job) && <p><AskForCheck review={review} secondary /></p>}
+    </CheckSection>
+  );
+}
+// AskForCheck sends the fixed follow-up that asks the agent to test its own work.
+function AskForCheck({ review, secondary }: { review: OwnerProps; secondary?: boolean }) {
+  return (
+    <button
+      className={secondary ? 'secondary' : undefined}
+      type="button"
+      disabled={review.threadPending}
+      onClick={() => void review.sendFollowup({ repository: review.threadRepository, task: checkRequestTask })}
+    >
+      Ask Factory to check this work
+    </button>
+  );
 }
 // uncheckedNextStep turns "not checked" into one thing the owner can do now.
 function uncheckedNextStep(job: Job, canAskForCheck: boolean, noun: string) {
@@ -174,7 +199,8 @@ function uncheckedNextStep(job: Job, canAskForCheck: boolean, noun: string) {
     : job.changes?.length
       ? 'Read the changes under "What changed" below and confirm they do what you asked.'
       : 'Look at the project and confirm the work is there.';
-  return `${look} ${canAskForCheck ? 'If you are unsure, ask Factory to check this work.' : 'If something looks wrong, send a follow-up.'}`;
+  // Where Factory can check the work, the button under this line says so.
+  return canAskForCheck ? look : `${look} If something looks wrong, send a follow-up.`;
 }
 // stoppedNextStep gives a failed, stopped or interrupted request one thing the owner can do now. It only points at Send back when that box is on the page, and at Start again when that button is.
 function stoppedNextStep(canContinue: boolean, canStartAgain: boolean, canClose: boolean, failure?: string) {
@@ -207,55 +233,18 @@ function StartAgain({ busy, secondary, start }: { busy: boolean; secondary?: boo
     </div>
   );
 }
+const saidByHeadline = [agentNotVerdictLimitation, noProjectChecksLimitation, 'No operator-configured verification checks were run.'];
 const shownLimitations = (job: Job, done: boolean) =>
   (job.verification?.limitations ?? []).filter(
     (limitation) =>
       !(isNotebookJob(job) && limitation === notebookChecksSkippedLimitation) &&
+      // The headline already says that the work was not checked, or that no checks ran.
+      !(checkVerdict(job).tone === 'unchecked' && saidByHeadline.includes(limitation)) &&
       !(limitation === agentNotVerdictLimitation && (done || job.status !== 'succeeded' || job.pull_request?.review?.state === 'approved' || job.pull_request?.review?.state === 'merged')),
   );
 // The fixed follow-up sent by "Ask Factory to check this work". Plain words, so the owner can read what was asked.
 export const checkRequestTask =
   'Add a test that proves this change works, or run the test that already covers it. Report what the test showed in your reply.';
-const checkLabel = (name: string) => namedCheckWords[name] ?? (/^check-\d+$/.test(name) ? `Project check ${Number(name.slice(6))}` : name);
-// The server sends a check's description (the command it ran) only to operators, so it is shown only when present.
-type CheckEvidence = { name: string; outcome: string; description?: string };
-const checkCommand = (check: CheckEvidence) => (/^check-\d+$/.test(check.name) ? check.description : undefined);
-// A request review leads each check with plain words; an operator's commands wait in CheckCommands.
-// The operator's job detail page keeps the command on the line.
-export const checkSentence = (check: CheckEvidence, detailPage: boolean) => {
-  const outcome = checkWords[check.outcome] ?? check.outcome;
-  const command = detailPage ? checkCommand(check) : undefined;
-  if (command)
-    return (
-      <>
-        Ran <code>{command}</code>: {outcome}
-      </>
-    );
-  return (
-    <>
-      {checkLabel(check.name)}
-      {detailPage ? ': ' : ' '}
-      {outcome}
-      {detailPage ? '' : '.'}
-    </>
-  );
-};
-function CheckCommands({ checks }: { checks?: CheckEvidence[] }) {
-  const ran = (checks ?? []).filter((check) => checkCommand(check));
-  if (!ran.length) return null;
-  return (
-    <details className="check-commands">
-      <summary>Show the commands these checks ran</summary>
-      <ul>
-        {ran.map((check) => (
-          <li key={check.name}>
-            {checkLabel(check.name)}: <code>{checkCommand(check)}</code>
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
-}
 type ChangedFile = { path: string; added: number; deleted: number; binary?: boolean; preview?: string; preview_truncated?: boolean };
 // The first few files open by default so the change itself is visible without a click.
 const openPreviews = 3;
@@ -279,37 +268,34 @@ function FileSummary({ file }: { file: ChangedFile }) {
 
 // DiffPreview shows the recorded diff lines. Each "@@" header becomes "Starting at line N", and
 // the + and − signs stay so the meaning does not depend on colour alone.
-function DiffPreview({ file }: { file: ChangedFile }) {
-  const lines = (file.preview ?? '').replace(/\n$/, '').split('\n');
+function DiffPreview({ file, notes }: { file: ChangedFile; notes?: NoteScope }) {
+  const lines = diffLines(file.preview ?? '');
+  const hint = useId();
+  const { rows, onKeyDown, tap, control, under } = useNoteRows(file.path, lines, notes);
   return (
-    <div className="diff-preview" role="group" aria-label={`Change to ${file.path}`}>
-      {lines.map((line, index) => {
-        const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
-        if (hunk)
+    <div ref={rows} className="diff-preview" role="group" aria-label={`Change to ${file.path}`} aria-describedby={notes?.canAdd ? hint : undefined} onKeyDown={onKeyDown}>
+      {notes?.canAdd && <span id={hint} className="visually-hidden">To add a note, move between lines with the arrow keys and press Enter.</span>}
+      {lines.map(({ kind, text }, index) => {
+        if (kind === 'hunk' || kind === 'marker')
           return (
             <div key={index} className="diff-hunk">
-              Starting at line {Math.max(1, Number(hunk[1]))}
+              {text}
             </div>
           );
-        // Git's "\ No newline at end of file" marker; other text after "\" is kept as sent.
-        if (line.startsWith('\\'))
-          return (
-            <div key={index} className="diff-hunk">
-              {line === '\\ No newline at end of file' ? 'The file has no line break at the end.' : line.slice(1).trim()}
-            </div>
-          );
-        const kind = line.startsWith('+') ? 'diff-added' : line.startsWith('-') ? 'diff-deleted' : 'diff-context';
-        const sign = kind === 'diff-added' ? '+' : kind === 'diff-deleted' ? '−' : ' ';
         return (
-          <div key={index} className={`diff-line ${kind}`}>
-            <span className="diff-sign" aria-hidden="true">
-              {sign}
-            </span>
-            <span className="diff-text">
-              <span className="visually-hidden">{kind === 'diff-added' ? 'Added: ' : kind === 'diff-deleted' ? 'Removed: ' : ''}</span>
-              {line.slice(1) || ' '}
-            </span>
-          </div>
+          <Fragment key={index}>
+            <div className={`diff-line diff-${kind}`} onClick={(event) => tap(event, index)}>
+              <span className="diff-sign" aria-hidden="true">
+                {kind === 'added' ? '+' : kind === 'deleted' ? '−' : ' '}
+              </span>
+              <span className="diff-text">
+                <span className="visually-hidden">{kind === 'added' ? 'Added: ' : kind === 'deleted' ? 'Removed: ' : ''}</span>
+                {text || ' '}
+              </span>
+              {control(index)}
+            </div>
+            {under(index)}
+          </Fragment>
         );
       })}
       {file.preview_truncated && <div className="diff-hunk">The rest of this file's change is not shown here.</div>}
@@ -537,12 +523,14 @@ function ChangedFiles({
   operator = false,
   source,
   promoted = false,
+  notes,
 }: {
   job: Job;
   teammate?: boolean;
   operator?: boolean;
   source?: ProjectSource;
   promoted?: boolean;
+  notes?: NoteScope;
 }) {
   if (!job.changes?.length && (promoted || (!job.pull_request && !job.download))) return null;
   const previews = job.changes?.some((file) => file.preview);
@@ -556,6 +544,7 @@ function ChangedFiles({
       )}
       {!!job.changes?.length && <p className="change-summary">{changeSentence(job.changes, job.changes_truncated)}</p>}
       {previews && <p className="muted diff-intro">Green lines (+) were added; red lines (−) were removed.</p>}
+      {previews && notes?.canAdd && <p className="muted diff-intro tap-hint">Tap a line to add a note.</p>}
       {!!job.changes?.length && (
         <ul className="changed-files">
           {job.changes.map((file, index) => (
@@ -565,7 +554,7 @@ function ChangedFiles({
                   <summary>
                     <FileSummary file={file} />
                   </summary>
-                  <DiffPreview file={file} />
+                  <DiffPreview file={file} notes={notes} />
                 </details>
               ) : (
                 <FileSummary file={file} />
@@ -664,14 +653,38 @@ function acceptanceNote(job: Job) {
   return job.specification ? 'Approve marks this answer as done.' : 'Approve marks this result as done.';
 }
 
-function useApprove(approve: () => Promise<ApproveOutcome>, job?: Job, latestID = '') {
+// useApprove is the only way to Approve, so the question it asks first cannot be skipped. notes counts the unsent notes on lines.
+function useApprove(approve: () => Promise<ApproveOutcome>, job?: Job, latestID = '', notes = 0, ask?: ReactNode) {
+  const cr = useChangeRequest();
   const folder = job?.folder_result;
   const [busy, setBusy] = useState(false);
   // A refusal belongs to the latest run it was given for, so a newer run starts without it.
   const [answer, setRefusal] = useState<{ latestID: string; code: string; message: string } | null>(null);
   const refusal = answer?.latestID === latestID ? answer : null;
   const sending = useRef(false);
-  async function press() {
+  const doubts = approvalDoubts(job, notes);
+  // The question is about one result. When that changes, or nothing is left to ask, it closes.
+  const [askedFor, setAskedFor] = useState('');
+  const result = (job?.id ?? '') + ' ' + latestID;
+  const asking = askedFor === result && doubts.length > 0 && !folder?.applying;
+  if (askedFor && !asking) setAskedFor('');
+  const approveButton = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    approveButton.current?.focus();
+  });
+  function closeQuestion() {
+    refocus.current = true;
+    setAskedFor('');
+  }
+  function press() {
+    if (sending.current || folder?.applying) return;
+    if (doubts.length) setAskedFor(result);
+    else void send();
+  }
+  async function send() {
     if (sending.current || folder?.applying) return;
     sending.current = true; setBusy(true); setRefusal(null);
     try {
@@ -680,15 +693,18 @@ function useApprove(approve: () => Promise<ApproveOutcome>, job?: Job, latestID 
     } finally { sending.current = false; setBusy(false); }
   }
   const shown = !refusal || !approveGone.includes(refusal.code);
-  const button = shown && (
-    <button type="button" className="approve-button" aria-disabled={busy || folder?.applying || undefined} onClick={() => void press()}>
+  const question = shown && asking && (
+    <ApproveQuestion doubts={doubts} effect={approvalEffect(job, cr.label)} ask={ask} cancel={closeQuestion} approve={() => { closeQuestion(); void send(); }} />
+  );
+  const button = shown && !asking && (
+    <button ref={approveButton} type="button" className="approve-button" aria-disabled={busy || folder?.applying || undefined} onClick={press}>
       {folder?.applying || (busy && folder) ? 'Applying…' : busy ? (job?.can_accept ? 'Approving…' : 'Merging…') : 'Approve'}
     </button>
   );
   const message = refusal?.message || folder?.approval_error;
   useAnnounce(folder?.approval_error, 'assertive');
   const error = message && <p className="approve-error" data-message="error">{message}</p>;
-  return { button, error };
+  return { button, error, question, shown };
 }
 
 function EarlierChangeNote({ job }: { job: Job }) {
@@ -703,14 +719,16 @@ function EarlierChangeNote({ job }: { job: Job }) {
 }
 
 // OwnerApprove offers Approve to the owner of a request someone else submitted, who otherwise reads it as a teammate does.
-function OwnerApprove({ approve, job, latestID }: { approve: () => Promise<ApproveOutcome>; job: Job; latestID?: string }) {
-  const { button, error } = useApprove(approve, job, latestID);
+function OwnerApprove({ approve, job, latestID, admin }: { approve: () => Promise<ApproveOutcome>; job: Job; latestID?: string; admin: boolean }) {
+  const { button, error, question, shown } = useApprove(approve, job, latestID);
   return (
     <section className="decision-block" aria-label="Outcome and next action">
+      {question}
       {button && <div className="decision-actions">{button}</div>}
       {error}
-      {button && job.can_accept && <p className="outcome-sentence approve-note">{acceptanceNote(job)}</p>}
-      {button && job.id !== latestID && <EarlierChangeNote job={job} />}
+      {shown && job.can_accept && <p className="outcome-sentence approve-note">{acceptanceNote(job)}</p>}
+      {shown && job.id !== latestID && <EarlierChangeNote job={job} />}
+      {job.verification && <CheckSection job={job} admin={admin} asking={!!question} />}
     </section>
   );
 }
@@ -756,7 +774,8 @@ export function focusCardAction(heading: HTMLElement, action: CardAction) {
 }
 
 // TeammateJobs shows a teammate's request: the pull request, What changed and the checks. It shows no reply, question, agent, progress or controls.
-function TeammateJobs({ jobs, status }: { jobs: Job[]; status: Status }) {
+// checkedAbove is the run whose checks already stand beside Approve.
+function TeammateJobs({ jobs, status, checkedAbove }: { jobs: Job[]; status: Status; checkedAbove?: string }) {
   return (
     <>
       <p className="teammate-callout" role="note"><strong>Read only.</strong> You can comment, but only the submitter can send work back.</p>
@@ -769,19 +788,7 @@ function TeammateJobs({ jobs, status }: { jobs: Job[]; status: Status }) {
           <span className="job-meta">
             Started {date(job.created_at)} · Updated {date(job.updated_at)}
           </span>
-          {job.verification && (!job.failure_reason || !!job.verification.checks?.length) && (
-            <div className="safe-outcome">
-              <h3>How it was checked</h3>
-              <CheckHeadline job={job} />
-              {job.verification.checks?.map((check) => (
-                <Fragment key={check.name}>
-                  <p>{checkSentence(check, false)}</p>
-                  {check.detail && <p className="check-detail">{check.detail}</p>}
-                </Fragment>
-              ))}
-              <CheckCommands checks={job.verification.checks} />
-            </div>
-          )}
+          {job.id !== checkedAbove && job.verification && (!job.failure_reason || !!job.verification.checks?.length) && <CheckSection job={job} />}
           {job.folder_result && !isNotebookJob(job) && !isUnfinishedJob(job) && (
             <FolderResultLine jobID={job.id} result={job.folder_result} operator={false} csrf="" refresh={() => undefined} />
           )}
@@ -848,19 +855,19 @@ export function RequestReview(props: ReviewProps) {
       </h2>
       {!approvalFirst && metadata}
       {threadReadOnly && thread.owner_mine && approval && (
-        <OwnerApprove job={approval} latestID={latest?.id} key={latest?.id} approve={props.approveThread} />
+        <OwnerApprove job={approval} latestID={latest?.id} key={latest?.id} approve={props.approveThread} admin={session.role === 'operator'} />
       )}
       {threadReadOnly && approvalFirst && metadata}
       {threadReadOnly && !thread.owner_mine && status.key === 'review' && latest?.status === 'succeeded' && !isNotebookJob(latest) && <p className="muted">The person who asked, the owner or an admin can approve.</p>}
       {threadReadOnly && thread.failure && thread.failure_reason && <p className="outcome-sentence">{thread.failure_reason}</p>}
-      {threadReadOnly ? <TeammateJobs jobs={threadJobs} status={status} /> : todo ? <TodoTicket review={props}/> : (
+      {threadReadOnly ? <TeammateJobs jobs={threadJobs} status={status} checkedAbove={thread.owner_mine ? approval?.id : undefined} /> : todo ? <TodoTicket review={props}/> : (
         <article className="thread-job current-attempt" data-status={latest?.status}>
           <Decision review={review} job={latest} />
           {approvalFirst && metadata}
           {!answering && latest && <Attempt key={latest.id} job={latest} review={review} index={threadJobs.length - 1} />}
         </article>
       )}
-      <Discussion {...props} />
+      <Discussion {...props} noteJobs={threadReadOnly ? undefined : [latest, approval].filter((job) => !!job)} />
       {!threadReadOnly && !todo && !answering && <OwnerOptions {...review} />}
       <details className="request-details technical-details">
         <summary>Details</summary>
@@ -962,12 +969,14 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const step = key === 'working' && job?.status === 'running' && !job.interrupted && job.recorded_progress;
   const firstQueued = thread.id === firstRequestID && key === 'queued' && job?.status === 'queued';
   const approvable = !!waiting;
-  const approval = useApprove(review.approveThread, waiting ?? saved, job?.id);
+  const notes = useLineNotes(thread.id);
+  const askFirst = waiting && canAskForCheck(review, waiting) ? <AskForCheck review={review} /> : undefined;
+  const approval = useApprove(review.approveThread, waiting ?? saved, job?.id, notes.length, askFirst);
   const earlierChange = waiting && waiting.id !== job?.id ? waiting : undefined;
   // Where Approve works here, "Waiting for your review on GitHub" is untrue, and a refusal says what to do instead.
   const approveHere = approvable && job?.pull_request?.review?.state === 'waiting';
   const outcome = !review.answering && !firstQueued && !approveHere && (
-    approvable && job?.can_accept ? approval.button && acceptanceNote(job) : outcomeSentence(thread, job, session.provider)
+    approvable && job?.can_accept ? approval.shown && acceptanceNote(job) : outcomeSentence(thread, job, session.provider)
   );
   useAnnounce(firstQueued && 'Sent. Factory will start shortly.');
   return (
@@ -998,6 +1007,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
           )}
         </>
       )}
+      {approvable && approval.question}
       <div className="decision-actions" data-finished={job?.status === 'succeeded'}>
         {approvable && approval.button}
         {earlierChange?.pull_request && <ResultLinks job={earlierChange} secondary />}
@@ -1026,8 +1036,9 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
       {saved?.status === 'succeeded' && !isNotebookJob(saved) && <FolderAction key={'folder-' + saved.id} job={saved} review={review} />}
       {outcome && <p className={`outcome-sentence${approvable && job?.can_accept ? ' approve-note' : ''}`} data-message="note">{outcome}</p>}
       {stoppedHere && <p className="check-next">{stoppedNextStep(open, canStartAgain, canClose, thread.failure)}</p>}
-      {earlierChange && approval.button && <EarlierChangeNote job={earlierChange} />}
-      {earlierChange && <ChangedFiles job={earlierChange} operator={session.role === 'operator'} source={review.projectSource} promoted />}
+      {earlierChange && approval.shown && <EarlierChangeNote job={earlierChange} />}
+      {waiting && <OwnerChecks review={review} job={waiting} asking={!!approval.question} />}
+      {earlierChange && <ChangedFiles job={earlierChange} operator={session.role === 'operator'} source={review.projectSource} promoted notes={noteScope(review, earlierChange)} />}
       {threadStopping && <p className="muted">You can add more once the agent has stopped.</p>}
     </section>
   );
@@ -1050,21 +1061,32 @@ function FolderAction({ review, job }: { review: OwnerProps; job: Job }) {
     </>
   );
 }
-function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: number }) {
-  const { threadJobs, thread, threadRepository, threadPending, sendFollowup, session, projectSource } = review;
-  const cr = useChangeRequest();
-  const earlier = index < threadJobs.length - 1;
-  const showNotebookReview = isNotebookJob(job) && job.status === 'succeeded' && !!job.changes?.length && !!job.specification;
+// offersChecksChoice says whether an admin can choose here how Factory checks the project, instead of in Settings.
+const offersChecksChoice = (job: Job) =>
+  job.status === 'succeeded' && !!job.specification && checkVerdict(job).tone === 'unchecked' && !job.verification?.checks?.length &&
+  !!job.verification?.limitations?.some((limitation) => limitation === noProjectChecksLimitation || limitation === noWebPagesLimitation);
+// canAskForCheck says whether Ask Factory to check this work is offered: on the latest finished result, when it was not checked.
+function canAskForCheck({ thread, threadJobs, threadRepository, session }: OwnerProps, job: Job) {
   // Factory does not offer to check a change in the projects folder again.
   const inFolder = !!job.folder_result || (session.folder_projects ?? []).includes(threadRepository);
-  const askForCheck =
-    !earlier &&
+  return (
+    job.id === threadJobs.at(-1)?.id &&
     !inFolder &&
     requestStatus(thread).key === 'review' &&
     !!threadRepository &&
     job.status === 'succeeded' &&
     checkVerdict(job).tone === 'unchecked' &&
-    !job.awaiting_answer;
+    !job.awaiting_answer
+  );
+}
+const noteScope = ({ thread, threadJobs, threadReadOnly }: OwnerProps, job: Job): NoteScope =>
+  ({ threadID: thread.id, jobID: job.id, canAdd: canSendBack(thread, threadJobs, threadReadOnly) });
+function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: number }) {
+  const { threadJobs, thread, session, projectSource } = review;
+  const earlier = index < threadJobs.length - 1;
+  const showNotebookReview = isNotebookJob(job) && job.status === 'succeeded' && !!job.changes?.length && !!job.specification;
+  // The run Approve is about shows its checks beside Approve.
+  const checkedAbove = approvalJob(thread, threadJobs)?.id === job.id;
   return (
     <>
       {earlier && (
@@ -1079,49 +1101,8 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
 
       {!showNotebookReview && (earlier || job.status === 'succeeded' || isUnfinishedJob(job)) && <RequestTrustLine job={job} />}
 
-      {job.verification && !isNotebookJob(job) && (!job.failure_reason || !!job.verification.checks?.length || shownLimitations(job, requestStatus(thread).key === 'done').length > 0) && (
-        <div className="safe-outcome">
-          <h3>How it was checked</h3>
-          <CheckHeadline job={job} />
-          {job.verification.checks?.map((check) => (
-            <Fragment key={check.name}>
-              <p>{checkSentence(check, false)}</p>
-              {check.detail && <p className="check-detail">{check.detail}</p>}
-            </Fragment>
-          ))}
-          <CheckCommands checks={job.verification.checks} />
-          {shownLimitations(job, requestStatus(thread).key === 'done').map((limitation) => (
-            <p className="muted" key={limitation}>
-              {review.limitationWords[limitation] ?? limitation}
-            </p>
-          ))}
-          {job.status === 'succeeded' && checkVerdict(job).tone === 'unchecked' && !job.awaiting_answer && (
-            <p className="check-next">
-              <strong>What to do next:</strong> {uncheckedNextStep(job, askForCheck, cr.noun)}
-            </p>
-          )}
-        </div>
-      )}
-      {askForCheck && (
-        <p>
-          <button
-            className="secondary"
-            type="button"
-            disabled={threadPending}
-            onClick={() => void sendFollowup({ repository: threadRepository, task: checkRequestTask })}
-          >
-            Ask Factory to check this work
-          </button>
-        </p>
-      )}
-      {session.role === 'operator' &&
-        job.status === 'succeeded' &&
-        !!job.specification &&
-        checkVerdict(job).tone === 'unchecked' &&
-        !job.verification?.checks?.length &&
-        !!job.verification?.limitations?.some(
-          (limitation) => limitation === noProjectChecksLimitation || limitation === noWebPagesLimitation,
-        ) && <ProjectChecksChoice project={job.specification.repository} csrf={session.csrf || ''} />}
+      {!checkedAbove && <OwnerChecks review={review} job={job} />}
+      {session.role === 'operator' && job.specification && offersChecksChoice(job) && <ProjectChecksChoice project={job.specification.repository} csrf={session.csrf || ''} />}
       {showNotebookReview && job.specification && (
         <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} />
       )}
@@ -1132,6 +1113,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
           operator={session.role === 'operator'}
           source={projectSource}
           promoted={!earlier && job.status === 'succeeded'}
+          notes={earlier ? undefined : noteScope(review, job)}
         />
       )}
     </>

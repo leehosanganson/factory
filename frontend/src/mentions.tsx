@@ -28,9 +28,9 @@ export function mentionText(body: string, mentions?: Mention[]) {
   return [...parts, body.slice(end)];
 }
 
-type Props = { value: string; change: (value: string) => void; choices: Mention[]; answering: boolean; pending: boolean };
+type Props = { value: string; change: (value: string) => void; choices: Mention[]; answering: boolean; pending: boolean; optional?: boolean };
 
-export function CommentField({ value, change, choices, answering, pending }: Props) {
+export function CommentField({ value, change, choices, answering, pending, optional = false }: Props) {
   const input = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -74,7 +74,7 @@ export function CommentField({ value, change, choices, answering, pending }: Pro
 
   return <>
     <textarea id="thread-comment" ref={input} placeholder={answering ? 'Answer the question' : 'Add a comment'}
-      rows={1} data-kept required value={value} readOnly={pending} aria-autocomplete="list"
+      rows={1} data-kept required={!optional} value={value} readOnly={pending} aria-autocomplete="list"
       aria-controls={open ? id : undefined} aria-activedescendant={open ? `${id}-${active}` : undefined}
       onBlur={close} onClick={close} onChange={event => {
         change(event.currentTarget.value);

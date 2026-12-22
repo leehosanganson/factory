@@ -237,6 +237,7 @@ for (const teammate of [true, false]) {
       await shot(page, 'request-page-' + size.name);
     }
     await approve.click();
+    await page.getByRole('button', { name: 'Approve anyway', exact: true }).click();
     await expect(sheet.getByText('Applying…')).toBeVisible();
     await expect(sheet.locator('.request-context')).toContainText('Ready to review');
     mock.pending = '';
@@ -271,6 +272,7 @@ for (const later of ['answered', 'failed'] as const) {
       await shot(page, `later-${later}-${size.name}`);
     }
     await approve.click();
+    await page.getByRole('button', { name: 'Approve anyway', exact: true }).click();
     await expect(outcome.getByText('Applying…')).toBeVisible();
     mock.pending = '';
     mock.applied = true;
@@ -288,6 +290,7 @@ test('a Worker refusal keeps the result in review and explains how to retry', as
   await page.locator('[data-thread-id="thread-1"]').click();
   const approve = page.getByRole('button', { name: 'Approve', exact: true });
   await approve.click();
+  await page.getByRole('button', { name: 'Approve anyway', exact: true }).click();
   await expect(page.getByText('Applying…')).toBeVisible();
   mock.pending = 'failed';
   await expect(page.locator('.approve-error')).toHaveText(mock.refusal, { timeout: 10000 });

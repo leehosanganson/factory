@@ -47,8 +47,8 @@ for (const width of [1440, 1024, 390]) {
     const releaseDiff = changes.getByRole('group', { name: 'Change to config/release.yaml' });
     await expect(releaseDiff).toBeVisible();
     await expect(releaseDiff.locator('.diff-hunk')).toHaveText(['Starting at line 1', 'The file has no line break at the end.']);
-    await expect(releaseDiff.locator('.diff-deleted')).toHaveText('−Removed: label: draft');
-    await expect(releaseDiff.locator('.diff-added')).toHaveText('+Added: label: ready');
+    await expect(releaseDiff.locator('.diff-deleted .diff-text')).toHaveText('Removed: label: draft');
+    await expect(releaseDiff.locator('.diff-added .diff-text')).toHaveText('Added: label: ready');
     await expect(changes.getByRole('group', { name: /^Change to docs\// })).toContainText("The rest of this file's change is not shown here.");
     await expect(changes.locator('li').nth(2)).toContainText('assets/logo.png binary file');
     await expect(changes.getByText('The list is cut short: only the first 3 files are shown.', { exact: true })).toBeVisible();

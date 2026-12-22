@@ -35,7 +35,7 @@ test.describe('a notice when the person goes to another page', () => {
   test('a finished action\'s notice stays over its own page and ends on the next one', async ({ page }, info) => {
     const row = finished('merge-me');
     await mockTickets(page, [row]);
-    await serve(page, row, job({ pull_request: { url: 'https://github.com/e/s/pull/3', number: 3, can_merge: true, review: { state: 'waiting' } } }));
+    await serve(page, row, job({ verification: { checks: [{ name: 'tests', outcome: 'passed' }] }, pull_request: { url: 'https://github.com/e/s/pull/3', number: 3, can_merge: true, review: { state: 'waiting' } } }));
     await page.route('**/ui/api/v1/threads/merge-me/merge', (route) => route.fulfill({ json: { thread: { ...row, completed_at: at }, merged: true } }));
     await signIn(page, info);
     await openRequest(page, row.id);
