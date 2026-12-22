@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
 )
@@ -29,6 +30,8 @@ type dashboardThreadResponse struct {
 	Stopping bool `json:"stopping,omitempty"`
 	// Queued is true while the owner's latest Job is still waiting for a Worker.
 	Queued bool `json:"queued,omitempty"`
+	// Waiting says that a queued Thread's agent is not available. Submitter only; see waitingFor.
+	Waiting string `json:"waiting,omitempty"`
 	// PullRequest is the pull request a succeeded Job published. Owners only.
 	PullRequest *ownerPullRequest `json:"pull_request,omitempty"`
 	// Delivery says where a finished Thread's newest change went when it has no pull request:
@@ -150,7 +153,7 @@ type submitterDashboardJobResponse struct {
 	RequestedAgent string `json:"requested_agent,omitempty"`
 	// Agent is the friendly name of the agent that ran the Job, such as "Claude Code".
 	Agent string `json:"agent,omitempty"`
-	// Waiting says why a queued Job has not started: it asks for an agent no Worker has ready.
+	// Waiting says why a queued Job has not started; see waitingFor.
 	Waiting string `json:"waiting,omitempty"`
 	// Stopping is true while a cancellation the owner asked for is still being applied.
 	Stopping       bool   `json:"stopping,omitempty"`
@@ -244,6 +247,9 @@ func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.Thr
 	if mine {
 		row.Agent = thread.LatestAgent
 		row.Question = thread.Question
+		if thread.Queued && !thread.Stopping {
+			row.Waiting = waitingFor(thread.LatestAgent, h.agentStatuses())
+		}
 	} else {
 		row.Agent = h.sharedAgentLabel(thread.LatestAgent)
 	}
@@ -398,10 +404,8 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]age
 	if job.ClaimedAgent != "" {
 		result.Agent = agentWords(job.ClaimedAgent, statuses)
 	}
-	if job.Status == restjobs.StatusQueued && job.Request.Agent != "" {
-		if status, ok := statuses[job.Request.Agent]; !ok || !status.Ready {
-			result.Waiting = "Waiting for a Worker with " + agentWords(job.Request.Agent, statuses) + " ready"
-		}
+	if job.Status == restjobs.StatusQueued && !job.CancellationRequested {
+		result.Waiting = waitingFor(job.Request.Agent, statuses)
 	}
 	if job.Progress != nil {
 		stage, state := job.Progress.Stage, job.Progress.State
@@ -412,7 +416,7 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]age
 		}
 	}
 	if job.Status == restjobs.StatusSucceeded && job.Verification != nil {
-		result.Reply, result.ReplyTruncated = job.Verification.Reply, job.Verification.ReplyTruncated
+		result.Reply, result.ReplyTruncated = shownReply(job.Verification), job.Verification.ReplyTruncated
 		result.AwaitingAnswer = job.Verification.AwaitingAnswer
 	}
 	if job.Status.Terminal() && job.Verification != nil {
@@ -424,6 +428,37 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]age
 		result.PullRequest = &ownerPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
 	}
 	return result
+}
+
+// waitingFor says that queued work waits because its agent, or every agent when
+// it names none, is not available. It is empty when an agent can take the work.
+func waitingFor(agent string, statuses map[string]agentStatus) string {
+	if agent != "" {
+		if statuses[agent].Ready {
+			return ""
+		}
+		return agentWords(agent, statuses) + " is not available right now. This starts when it is back."
+	}
+	for _, status := range statuses {
+		if status.Ready {
+			return ""
+		}
+	}
+	// A server without named agents does not know which agent takes the work.
+	if len(statuses) == 0 {
+		return ""
+	}
+	return "No agent is available right now. This starts when one is back."
+}
+
+// shownReply is the agent's reply as people read it. Workers remove the ask
+// marker now; replies stored before that still carry it.
+func shownReply(evidence *restjobs.VerificationEvidence) string {
+	question := ""
+	if evidence.AwaitingAnswer != nil {
+		question = evidence.AwaitingAnswer.Question
+	}
+	return harness.HideAskMarkers(evidence.Reply, question)
 }
 
 // terminalVerification is the evidence a submitter or teammate sees. It never

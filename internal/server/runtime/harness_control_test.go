@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	restapi "github.com/leehosanganson/factory/internal/api"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -58,6 +59,32 @@ func TestHarnessControlValidatesOnceAndReportsNoDiagnostics(t *testing.T) {
 
 // A Worker with a named agent reports it even without credential checks, so
 // the Controller can offer the agent for @mentions, and it asks for no saved key.
+// A run that started before a new check may fail while or after that check runs.
+func TestLateRunFailureKeepsTheNewCheckResult(t *testing.T) {
+	var reported string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var report harnessAgentsReport
+		if err := json.NewDecoder(r.Body).Decode(&report); err != nil {
+			t.Error(err)
+		} else {
+			reported = report.Agents[0].Result
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "worker", bootID: "boot", harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {adapter: "pi"}})}
+	run := client.harnessRuns["pi"]
+	run.revision, run.validation, run.result = 1, 8, "passed"
+	client.reportHarnessExecutionFailure(context.Background(), "pi", restapi.HarnessSettings{Revision: 1, Validation: 7})
+	if reported != "execution_failed" || run.result != "passed" {
+		t.Fatalf("reported %q and kept %q, want the failure reported and the newer check kept", reported, run.result)
+	}
+	client.reportHarnessExecutionFailure(context.Background(), "pi", restapi.HarnessSettings{Revision: 1, Validation: 8})
+	if run.result != "execution_failed" {
+		t.Fatalf("a failure of the current check's run was not kept: %q", run.result)
+	}
+}
+
 func TestWorkerReportsNamedAgentsWithoutCredentialChecks(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "pi")

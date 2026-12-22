@@ -163,12 +163,12 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			writeError(w, http.StatusBadRequest, "invalid_request", message)
 			return
 		}
-		if !h.agentStatuses()[agent].Ready {
+		if status := h.agentStatuses()[agent]; !status.Ready && !(status.Returning && h.AcceptsWork()) {
 			writeError(w, http.StatusConflict, "agent_not_ready", "That agent is not ready. Check it in Settings, or choose another agent.")
 			return
 		}
 	}
-	if agent != "" && !h.executionReady() {
+	if agent != "" && !h.AcceptsWork() {
 		// Only a todo Thread starts a Job; pinning or clearing an agent needs no Worker.
 		current, err := threadStore.GetThread(threadID)
 		mayChange := err == nil && (caller.Role == "operator" || current.Thread.Submitter == caller.ID || current.Thread.Owner != "" && current.Thread.Owner == caller.ID)

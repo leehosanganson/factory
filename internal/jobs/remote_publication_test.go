@@ -140,4 +140,46 @@ func TestPostgresRemotePublicationPolicyIsStable(t *testing.T) {
 			t.Fatalf("canceled intent did not finish conservatively: %+v %v", got, err)
 		}
 	})
+	t.Run("question without a change", func(t *testing.T) {
+		asked := VerificationEvidence{AwaitingAnswer: &AwaitingAnswer{Question: "Which date should I use?"}}
+		claimed := func(t *testing.T, jobID, key string) AttemptHandle {
+			t.Helper()
+			claim, err := store.ClaimRemoteAttempt(context.Background(), key, "remote-worker", "remote-boot", []string{"widget"}, false)
+			if err != nil || claim.Job.ID != jobID {
+				t.Fatalf("claim: %+v %v", claim, err)
+			}
+			if _, err := store.BindRemotePublicationPolicy(claim.Attempt, policy); err != nil {
+				t.Fatal(err)
+			}
+			return claim.Attempt
+		}
+		// Nobody can answer a question outside a Thread, so it does not replace the pull request.
+		job, _, err := store.Admit("publication-question", Request{Repository: "widget", Task: "task"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		attempt := claimed(t, job.ID, "question-claim")
+		if err := store.FinishRemoteAttempt(attempt, StatusSucceeded, asked); !errors.Is(err, ErrInvalidTransition) {
+			t.Fatalf("required publication omitted outside a Thread: %v", err)
+		}
+		if err := store.FinishRemoteAttempt(attempt, StatusFailed, VerificationEvidence{}); err != nil {
+			t.Fatal(err)
+		}
+		created, _, err := store.AdmitThreadAs("publication-question-thread", "alice", Request{Repository: "widget", Task: "task"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		jobID := created.Jobs[0].ID
+		attempt = claimed(t, jobID, "question-thread-claim")
+		if err := store.FinishRemoteAttempt(attempt, StatusSucceeded, VerificationEvidence{}); !errors.Is(err, ErrInvalidTransition) {
+			t.Fatalf("required publication omitted: %v", err)
+		}
+		if err := store.FinishRemoteAttempt(attempt, StatusSucceeded, asked); err != nil {
+			t.Fatalf("question refused: %v", err)
+		}
+		got, err := store.Get(jobID)
+		if err != nil || got.Status != StatusSucceeded || got.Verification == nil || got.Verification.AwaitingAnswer == nil || got.Provider != nil {
+			t.Fatalf("question not kept: %+v %v", got, err)
+		}
+	})
 }

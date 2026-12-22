@@ -3,8 +3,10 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -21,6 +23,7 @@ var askNoncePattern = regexp.MustCompile(`FACTORY-ASK-([0-9a-f]{32}):`)
 // replaced by the nonce the Worker put in this attempt's prompt.
 type askRunner struct {
 	reply   string
+	writes  string
 	prompts []string
 }
 
@@ -29,6 +32,11 @@ func (r *askRunner) Run(_ context.Context, task harness.Task) (harness.Reply, er
 	nonce := ""
 	if match := askNoncePattern.FindStringSubmatch(task.Prompt); match != nil {
 		nonce = match[1]
+	}
+	if r.writes != "" {
+		if err := os.WriteFile(filepath.Join(task.WorkDir, r.writes), []byte("half done"), 0o600); err != nil {
+			return harness.Reply{}, err
+		}
 	}
 	return harness.Reply{Text: strings.ReplaceAll(r.reply, "NONCE", nonce)}, nil
 }
@@ -103,5 +111,137 @@ func TestRemoteHarnessIgnoresAskMarkerOnStandaloneJobs(t *testing.T) {
 	}
 	if finished.Evidence.Reply != "" {
 		t.Fatalf("standalone job recorded a reply: %q", finished.Evidence.Reply)
+	}
+}
+
+// askThread runs the jobs of one Thread in its retained workspace, publishing
+// to a GitHub project as a connected project does.
+type askThread struct {
+	t             *testing.T
+	root, results string
+	publisher     *remotePublisherFake
+	checks        [][]string
+	jobs          int
+}
+
+func newAskThread(t *testing.T, checks ...[]string) *askThread {
+	t.Helper()
+	thread := &askThread{t: t, root: resolvedTempDir(t), results: resolvedTempDir(t), publisher: &remotePublisherFake{}, checks: checks}
+	initE2ERepository(t, thread.root)
+	return thread
+}
+
+func (a *askThread) run(runner harness.Runner) remoteWorkerFinish {
+	a.t.Helper()
+	a.jobs++
+	id := fmt.Sprintf("00000000-0000-4000-8000-%012d", a.jobs)
+	var finished remoteWorkerFinish
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if filepath.Base(r.URL.Path) == "provider-intent" {
+			_, _ = w.Write([]byte(`{"status":"recorded"}`))
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&finished); err != nil {
+			a.t.Error(err)
+		}
+		_, _ = w.Write([]byte(`{"status":"finished"}`))
+	}))
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", publisher: a.publisher}
+	claim := remoteWorkerClaim{
+		Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"},
+		Job:         remoteWorkerJob{ID: id, ThreadID: "00000000-0000-4000-8000-0000000000aa", ThreadPosition: a.jobs},
+		Attempt:     remoteWorkerAttempt{JobID: id, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"},
+	}
+	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "set the release date"
+	heartbeat := make(chan remoteHeartbeatResult, 1)
+	heartbeat <- remoteHeartbeatResult{}
+	config := restserver.RemoteWorkerConfig{CommitName: "Human Operator", CommitEmail: "human@example.test", VerificationChecks: a.checks, Limits: restserver.RemoteWorkerLimits{JobTimeout: "30s", HarnessOutputBytes: 4096}}
+	if err := runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, runner, a.root, a.results, client.publisher, ""); err != nil {
+		a.t.Fatal(err)
+	}
+	return finished
+}
+
+const askDateReply = "FACTORY-ASK-NONCE: Which date should I use?"
+
+func wantAskedDate(t *testing.T, finished remoteWorkerFinish) {
+	t.Helper()
+	if finished.Status != restjobs.StatusSucceeded || finished.Evidence.AwaitingAnswer == nil || finished.Evidence.AwaitingAnswer.Question != "Which date should I use?" {
+		t.Fatalf("the question did not reach the Controller: status=%s question=%+v", finished.Status, finished.Evidence.AwaitingAnswer)
+	}
+}
+
+// A question asked before any file changes has nothing to publish. The person
+// still gets it, and their answer continues to a pull request.
+func TestRemoteHarnessKeepsQuestionWithoutChangesOnGitHubProject(t *testing.T) {
+	thread := newAskThread(t)
+	finished := thread.run(&askRunner{reply: askDateReply})
+	wantAskedDate(t, finished)
+	if finished.Publication != nil || thread.publisher.calls != 0 {
+		t.Fatalf("published without a change: %+v calls=%d", finished.Publication, thread.publisher.calls)
+	}
+	finished = thread.run(&askRunner{reply: "Done.", writes: "date"})
+	if finished.Status != restjobs.StatusSucceeded || finished.Evidence.AwaitingAnswer != nil || finished.Publication == nil || thread.publisher.calls != 1 {
+		t.Fatalf("the answer did not continue the work: %+v calls=%d", finished, thread.publisher.calls)
+	}
+}
+
+func TestRemoteHarnessPublishesChangesMadeBeforeQuestion(t *testing.T) {
+	thread := newAskThread(t)
+	finished := thread.run(&askRunner{reply: askDateReply, writes: "draft"})
+	wantAskedDate(t, finished)
+	if finished.Publication == nil || finished.Publication.Outcome == nil || thread.publisher.calls != 1 {
+		t.Fatalf("changes made before the question were not published: %+v", finished.Publication)
+	}
+}
+
+// Half-done work often fails a check. The question still arrives, the failed
+// check shows, nothing is published, and the next run has the files.
+func TestRemoteHarnessKeepsQuestionWhenCheckFails(t *testing.T) {
+	thread := newAskThread(t, []string{"test", "-f", "date"})
+	finished := thread.run(&askRunner{reply: askDateReply, writes: "draft"})
+	wantAskedDate(t, finished)
+	if finished.Publication != nil || thread.publisher.calls != 0 {
+		t.Fatalf("published work that failed its check: calls=%d", thread.publisher.calls)
+	}
+	if len(finished.Evidence.Checks) != 1 || finished.Evidence.Checks[0].Outcome == restjobs.VerificationPassed || len(finished.Evidence.Changes) != 1 {
+		t.Fatalf("failed check or changes hidden: %+v", finished.Evidence)
+	}
+	finished = thread.run(&askRunner{reply: "Done.", writes: "date"})
+	if finished.Status != restjobs.StatusSucceeded || thread.publisher.calls != 1 || len(finished.Evidence.Changes) != 2 {
+		t.Fatalf("earlier changes were lost: %+v calls=%d", finished, thread.publisher.calls)
+	}
+}
+
+// A check that cannot run is a broken setup, not half-done work, so a question
+// does not hide it.
+func TestRemoteHarnessReportsBrokenCheckDespiteQuestion(t *testing.T) {
+	thread := newAskThread(t, []string{})
+	if finished := thread.run(&askRunner{reply: askDateReply, writes: "draft"}); finished.Status != restjobs.StatusFailed || thread.publisher.calls != 0 {
+		t.Fatalf("broken check hidden: status=%s calls=%d", finished.Status, thread.publisher.calls)
+	}
+}
+
+// Without a question, a run that changed nothing still fails: a connected
+// project needs its pull request.
+func TestRemoteHarnessWithoutQuestionStillNeedsPublication(t *testing.T) {
+	thread := newAskThread(t)
+	if finished := thread.run(&askRunner{reply: "Nothing to do."}); finished.Status != restjobs.StatusFailed {
+		t.Fatalf("status = %s; want failed", finished.Status)
+	}
+}
+
+// The marker is internal. Neither the stored reply nor the pull request shows
+// it, and the question is not said twice.
+func TestRemoteHarnessHidesAskMarker(t *testing.T) {
+	thread := newAskThread(t)
+	finished := thread.run(&askRunner{reply: "I wrote a draft.\n" + askDateReply, writes: "draft"})
+	wantAskedDate(t, finished)
+	if finished.Evidence.Reply != "I wrote a draft." {
+		t.Fatalf("reply = %q", finished.Evidence.Reply)
+	}
+	if summary := thread.publisher.last.Summary; strings.Contains(summary, "FACTORY-ASK") || !strings.Contains(summary, "I wrote a draft.") {
+		t.Fatalf("pull request shows the marker:\n%s", summary)
 	}
 }

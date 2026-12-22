@@ -37,7 +37,7 @@ async function mockRestart(page: Page, answer: { status: number; code: string } 
   return jobs;
 }
 
-test('every Needs you card says why in one line, and only Needs you and Run failed cards have that line', async ({ page }, info) => {
+test('every Needs you card says why, and only Needs you and Run failed cards have that line', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockTickets(page, rows());
   await signIn(page, info);
@@ -52,18 +52,18 @@ test('every Needs you card says why in one line, and only Needs you and Run fail
   for (const id of ['review', 'working', 'todo', 'stopped', 'stopped-closed', 'mate-stopped']) await expect(reason(page, id)).toHaveCount(0);
 });
 
-test('a reason line is cut to one line with an ellipsis at 900px', async ({ page }, info) => {
+test('a reason is cut after two lines, between words, at 900px', async ({ page }, info) => {
   await page.setViewportSize({ width: 900, height: 900 });
   await mockTickets(page, rows());
   await signIn(page, info);
   for (const id of ['ask', 'lost', 'failed']) {
     const line = reason(page, id);
     await expect(line).toBeVisible();
-    const style = await line.evaluate((el) => { const css = getComputedStyle(el); return { overflow: css.textOverflow, wrap: css.whiteSpace, height: el.clientHeight, line: parseFloat(css.lineHeight) || parseFloat(css.fontSize) * 1.6 }; });
-    expect(style).toMatchObject({ overflow: 'ellipsis', wrap: 'nowrap' });
-    expect(style.height).toBeLessThan(style.line * 1.5);
+    const style = await line.evaluate((el) => { const css = getComputedStyle(el); return { clamp: css.webkitLineClamp, wrap: css.whiteSpace, height: el.clientHeight, line: parseFloat(css.lineHeight) || parseFloat(css.fontSize) * 1.6 }; });
+    expect(style).toMatchObject({ clamp: '2', wrap: 'normal' });
+    expect(style.height).toBeLessThan(style.line * 2.5);
   }
-  expect(await reason(page, 'failed').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await reason(page, 'failed').evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
   await expect(reason(page, 'failed')).toHaveAttribute('title', longReason);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

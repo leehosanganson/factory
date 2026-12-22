@@ -171,7 +171,8 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		writeError(w, 429, "rate_limited", "Try again in a minute.")
 		return
 	}
-	ready := comment.SteerJobID == "" && h.executionReady() && h.repositoryAllowed(repository)
+	accepts := h.AcceptsWork()
+	ready := comment.SteerJobID == "" && accepts && h.repositoryAllowed(repository)
 	if strings.Contains(input.Body, "@") {
 		if ready {
 			comment.Reply = &restjobs.ReplyPolicy{Repository: repository}
@@ -185,6 +186,10 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 	entry, err := store.AddComment(r.Context(), comment)
 	if errors.Is(err, restjobs.ErrInvalidTransition) && comment.SteerJobID != "" {
 		writeError(w, 409, "not_running", "This run has ended. Refresh the request.")
+		return
+	}
+	if errors.Is(err, restjobs.ErrCannotStart) && !accepts {
+		writeError(w, http.StatusServiceUnavailable, "agent_unavailable", "No agent is available right now. Nothing was sent. Try again in a minute.")
 		return
 	}
 	if err != nil {
@@ -252,7 +257,7 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 			continue
 		}
 		if job.Status.Terminal() && job.Verification != nil {
-			if reply := job.Verification.Reply; reply != "" {
+			if reply := shownReply(job.Verification); reply != "" {
 				add("result", reply, job.UpdatedAt)
 			}
 			if job.AwaitingAnswer() {

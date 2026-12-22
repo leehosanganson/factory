@@ -513,6 +513,9 @@ func PrepareRemoteProviderBranch(ctx context.Context, worktree, jobID, name, ema
 	return prepareProviderBranchWithIdentity(ctx, worktree, jobID, name, email, message)
 }
 
+// ErrNoProviderChanges means the worktree has nothing to commit for the provider.
+var ErrNoProviderChanges = errors.New("provider worktree contains no changes")
+
 func prepareProviderBranchWithIdentity(ctx context.Context, worktree, jobID, name, email, message string) (string, error) {
 	if strings.TrimSpace(message) == "" || strings.ContainsRune(message, 0) {
 		return "", errors.New("provider commit message is invalid")
@@ -549,7 +552,7 @@ func prepareProviderBranchWithIdentity(ctx context.Context, worktree, jobID, nam
 		return "", errors.New("stage verified provider changes")
 	}
 	if err := providerGitCommand(ctx, worktree, "diff", "--cached", "--quiet").Run(); err == nil {
-		return "", errors.New("provider worktree contains no changes")
+		return "", ErrNoProviderChanges
 	}
 	commit := providerGitCommand(ctx, worktree, "-c", "core.hooksPath=/dev/null", "-c", "user.name="+name, "-c", "user.email="+email, "commit", "--no-gpg-sign", "--cleanup=verbatim", "-m", message)
 	if err := commit.Run(); err != nil {

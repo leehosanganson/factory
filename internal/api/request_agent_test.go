@@ -55,10 +55,10 @@ func TestRequestAgentNameRules(t *testing.T) {
 func TestQueuedRequestSaysWhichAgentItWaitsFor(t *testing.T) {
 	queued := restjobs.Snapshot{Status: restjobs.StatusQueued, Request: restjobs.Request{Repository: "widget", Task: "x", Agent: "codex"}}
 	notReady := map[string]agentStatus{"codex": {Label: "Codex", Ready: false}}
-	if got := projectSubmitterDashboardJob(queued, notReady).Waiting; got != "Waiting for a Worker with Codex ready" {
+	if got := projectSubmitterDashboardJob(queued, notReady).Waiting; got != "Codex is not available right now. This starts when it is back." {
 		t.Fatalf("waiting reason = %q", got)
 	}
-	if got := projectSubmitterDashboardJob(queued, nil).Waiting; got != "Waiting for a Worker with codex ready" {
+	if got := projectSubmitterDashboardJob(queued, nil).Waiting; got != "codex is not available right now. This starts when it is back." {
 		t.Fatalf("unknown agent reason = %q", got)
 	}
 	ready := map[string]agentStatus{"codex": {Label: "Codex", Ready: true}}

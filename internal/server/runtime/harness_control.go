@@ -89,7 +89,11 @@ func (c *remoteWorkerClient) reportHarnessExecutionFailure(ctx context.Context, 
 			report.Agents[i].Reason = ""
 		}
 	}
-	run.result, run.reason = "execution_failed", ""
+	// The Controller may already have asked for a new check; its result must not
+	// be replaced by the failure of a run that started before it.
+	if run.revision == settings.Revision && run.validation == settings.Validation {
+		run.result, run.reason = "execution_failed", ""
+	}
 	c.harnessMu.Unlock()
 	_, _ = c.do(requestCtx, http.MethodPost, "/v1/worker/harness", report, &result)
 }
@@ -223,7 +227,8 @@ func (c *remoteWorkerClient) validateRun(ctx context.Context, name string) {
 	run := c.harnessRuns[name]
 	settings, key, native := run.settings, run.key, run.native
 	run.attemptedRevision, run.attemptedValidation = settings.Revision, settings.Validation
-	run.result, run.reason = "failed", harness.ReasonUnknown
+	// Another agent's failure report can send this state while the check still runs.
+	run.result, run.reason = "idle", ""
 	ready := c.runCredentialsReadyLocked(run)
 	c.harnessMu.Unlock()
 	c.refreshRunModels(ctx, name)

@@ -285,6 +285,27 @@ for (const [label, viewport] of viewports) {
       await noSideScroll(page, viewport.width);
     });
 
+    test('a queued request says when its agent is not available', async ({ page }) => {
+      const waiting = 'Claude Code is not available right now. This starts when it is back.';
+      const threads = freshThreads();
+      threads.find((row) => row.id === 'queued-thread')!.job.waiting = waiting;
+      await openRequest(page, threads, { followups: [] }, 'queued-thread', 'Queued request');
+      await expect(page.locator('.thread-result').getByText(waiting)).toBeVisible();
+      await expect(page.getByText('Factory will pick this up shortly')).toHaveCount(0);
+      await capture(page, label, 'queued-agent-unavailable');
+    });
+
+    test('an answer the server refuses keeps its text and says why', async ({ page }) => {
+      await openRequest(page, freshThreads(), { followups: [] }, 'ask-thread', 'Parser request');
+      const message = 'No agent is available right now. Nothing was sent. Try again in a minute.';
+      await page.route('**/ui/api/v1/threads/ask-thread/comments', (route) => route.fulfill({ status: 503, json: { error: { code: 'agent_unavailable', message } } }));
+      const field = page.locator('#thread-comment');
+      await field.fill('Keep the old grammar.');
+      await page.getByRole('button', { name: 'Answer', exact: true }).click();
+      await expect(page.locator('[data-message="error"]').filter({ hasText: message })).toBeVisible();
+      await expect(field).toHaveValue('Keep the old grammar.');
+    });
+
     test('a queued request reads Queued, never Working, and stopping it says it will not start', async ({ page }) => {
       const seen: Seen = { followups: [] };
       await openRequest(page, freshThreads(), seen, 'queued-thread', 'Queued request');
