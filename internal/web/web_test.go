@@ -145,6 +145,11 @@ func TestSubmitterProxyAllowsOnlyUserWorkAndChecksCSRFAndOrigin(t *testing.T) {
 			t.Errorf("GET %s status=%d body=%s want %d", tc.path, response.Code, response.Body.String(), tc.status)
 		}
 	}
+	signedOut := httptest.NewRecorder()
+	handler.ServeHTTP(signedOut, httptest.NewRequest(http.MethodGet, "/ui/api/v1/digest?tz=UTC", nil))
+	if signedOut.Code != http.StatusUnauthorized {
+		t.Errorf("signed-out digest status=%d body=%s want 401", signedOut.Code, signedOut.Body.String())
+	}
 	post := func(path, origin, csrf string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"repository":"widget","task":"Public title\nbrowser task"}`))
 		request.Host = "factory.example"

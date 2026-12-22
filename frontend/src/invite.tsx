@@ -14,16 +14,18 @@ const failure = 'Factory could not create your account. Try again.';
 const tooMany = 'Too many tries. Wait a few minutes, then try again.';
 // Server codes for the choices on this page, turned into plain sentences; unknown codes keep the server's message.
 const friendly: Record<string, string> = {
+  invalid_name: 'Enter your name, up to 80 characters.',
+  name_taken: 'Someone here already uses that name. Add a last name or choose another.',
   invalid_username: 'Use letters, numbers, dashes or underscores for the username, starting with a letter or number, up to 64 characters.',
   username_taken: 'That username is already used on this server. Choose another.',
   invalid_password: 'Use a password of at least 16 characters.',
   account_limit: 'This server has reached its limit of accounts. Ask the person who invited you.',
 };
 
-type Field = 'username' | 'password' | 'confirm';
+type Field = 'name' | 'username' | 'password' | 'confirm';
 type FieldError = { field: Field; message: string } | null;
 
-type State = { step: 'checking' } | { step: 'ready'; expiresAt: string; providers: string[] } | { step: 'invalid' } | { step: 'blocked'; message: string };
+type State = { step: 'checking' } | { step: 'ready'; inviteName: string; expiresAt: string; providers: string[] } | { step: 'invalid' } | { step: 'blocked'; message: string };
 
 async function post(path: string, body: unknown) {
   const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', cache: 'no-store', body: JSON.stringify(body) });
@@ -52,21 +54,23 @@ function Frame({ children }: { children: ReactNode }) {
 // Read once when the page loads: a Google or GitHub accept comes back here only when it did not work.
 const landing = inviteLanding();
 
-// InvitePage lets a person with an invite link choose their own username and
-// password, or a linked Google or GitHub account, then signs them in.
+// InvitePage lets a person with an invite link choose the name others see, their
+// own username and password, or a linked Google or GitHub account, then signs them in.
 export function InvitePage() {
   const token = landing.token;
   const [state, setState] = useState<State>(() => token ? { step: 'checking' } : { step: 'invalid' });
   const [attempt, setAttempt] = useState(0);
+  const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   // fieldError belongs to one field and shows under it; error is for the whole form (rate limit, network).
-  const [fieldError, setFieldError] = useState<FieldError>(() => landing.outcome === 'username' ? { field: 'username', message: inviteOutcomeMessages.username } : null);
-  const [error, setError] = useState(() => landing.outcome === 'username' ? '' : inviteOutcomeMessages[landing.outcome] || '');
+  const [fieldError, setFieldError] = useState<FieldError>(() => landing.outcome === 'name' || landing.outcome === 'username' ? { field: landing.outcome, message: inviteOutcomeMessages[landing.outcome] } : null);
+  const [error, setError] = useState(() => landing.outcome === 'name' || landing.outcome === 'username' ? '' : inviteOutcomeMessages[landing.outcome] || '');
   const [busy, setBusy] = useState(false);
   const [providerPending, setProviderPending] = useState('');
   const clearProviderPending = useCallback(() => setProviderPending(''), []);
+  const nameField = useRef<HTMLInputElement>(null);
   const usernameField = useRef<HTMLInputElement>(null);
   const passwordField = useRef<HTMLInputElement>(null);
   const confirmField = useRef<HTMLInputElement>(null);
@@ -79,8 +83,10 @@ export function InvitePage() {
       try {
         const { response, value, code } = await post('/ui/api/v1/invites/check', { token });
         if (!live) return;
-        if (response.ok) setState({ step: 'ready', expiresAt: value.expires_at || '', providers: value.sign_in_providers ?? [] });
-        else if (response.status === 429) setState({ step: 'blocked', message: value.error?.message || tooMany });
+        if (response.ok) {
+          setName(value.name || '');
+          setState({ step: 'ready', inviteName: value.name || '', expiresAt: value.expires_at || '', providers: value.sign_in_providers ?? [] });
+        } else if (response.status === 429) setState({ step: 'blocked', message: value.error?.message || tooMany });
         else if (code === 'invite_invalid' || response.status === 404) setState({ step: 'invalid' });
         else setState({ step: 'blocked', message: value.error?.message || unreachable });
       } catch {
@@ -94,7 +100,8 @@ export function InvitePage() {
     if (state.step === 'invalid' || state.step === 'blocked') heading.current?.focus();
   }, [state.step]);
 
-  const fields: Record<Field, RefObject<HTMLInputElement | null>> = { username: usernameField, password: passwordField, confirm: confirmField };
+  const inviteName = state.step === 'ready' ? state.inviteName : '';
+  const fields: Record<Field, RefObject<HTMLInputElement | null>> = { name: nameField, username: usernameField, password: passwordField, confirm: confirmField };
 
   function fail(field: Field, message: string) {
     setError('');
@@ -117,12 +124,23 @@ export function InvitePage() {
     if (fieldError?.field === field) setFieldError(null);
   }
 
+  // choices checks the name and username that both ways of joining send, or shows what is wrong and returns null.
+  // An empty name is left out, so the server uses the username. When the invite has a name, the server would use that
+  // one instead of the empty box the person sees, so the page asks for a name.
+  function choices(): { name?: string; username: string } | null {
+    const chosenName = name.trim();
+    const chosen = username.trim();
+    if ([...chosenName].length > 80 || (!chosenName && inviteName)) { fail('name', friendly.invalid_name); return null; }
+    if (!usernamePattern.test(chosen)) { fail('username', friendly.invalid_username); return null; }
+    return { name: chosenName || undefined, username: chosen };
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || providerPending) return;
-    const chosen = username.trim();
+    const chosen = choices();
+    if (!chosen) return;
     const bytes = new TextEncoder().encode(password).length;
-    if (!usernamePattern.test(chosen)) { fail('username', friendly.invalid_username); return; }
     if (bytes < minimumBytes) { fail('password', friendly.invalid_password); return; }
     if (bytes > maximumBytes) { fail('password', 'Use a password of at most 1024 bytes.'); return; }
     if (password !== confirm) { fail('confirm', 'The passwords do not match. Type the same password in both boxes.'); return; }
@@ -130,7 +148,7 @@ export function InvitePage() {
     setFieldError(null);
     setBusy(true);
     try {
-      const { response, value, code } = await post('/ui/api/v1/invites/accept', { token, username: chosen, password });
+      const { response, value, code } = await post('/ui/api/v1/invites/accept', { token, ...chosen, password });
       if (response.ok) {
         // Replacing the address drops the used link from this tab's history.
         window.location.replace('/ui/');
@@ -138,7 +156,8 @@ export function InvitePage() {
       }
       if (code === 'invite_invalid') { setState({ step: 'invalid' }); return; }
       const message = friendly[code] || value.error?.message || (response.status === 429 ? tooMany : failure);
-      if (code === 'invalid_username' || code === 'username_taken') fail('username', message);
+      if (code === 'invalid_name' || code === 'name_taken') fail('name', message);
+      else if (code === 'invalid_username' || code === 'username_taken') fail('username', message);
       else if (code === 'invalid_password') fail('password', message);
       else setError(message);
     } catch {
@@ -148,20 +167,21 @@ export function InvitePage() {
     }
   }
 
-  // providerAccept creates the account through a provider with the username chosen here; the password fields are not used.
+  // providerAccept creates the account through a provider with the name and username chosen here; the password fields are not used.
   async function providerAccept(provider: string) {
     if (busy || providerPending) return;
-    const chosen = username.trim();
-    if (!usernamePattern.test(chosen)) { fail('username', friendly.invalid_username); return; }
+    const chosen = choices();
+    if (!chosen) return;
     setError('');
     setFieldError(null);
     setProviderPending(provider);
-    const refused = await startProviderSignIn(provider, { purpose: 'invite', token, username: chosen });
+    const refused = await startProviderSignIn(provider, { purpose: 'invite', token, ...chosen });
     if (!refused) return;
     setProviderPending('');
     if (refused.code === 'invite_invalid') { setState({ step: 'invalid' }); return; }
     const message = friendly[refused.code] || refused.message;
-    if (refused.code === 'invalid_username' || refused.code === 'username_taken') fail('username', message);
+    if (refused.code === 'invalid_name' || refused.code === 'name_taken') fail('name', message);
+    else if (refused.code === 'invalid_username' || refused.code === 'username_taken') fail('username', message);
     else setError(message);
   }
 
@@ -197,6 +217,10 @@ export function InvitePage() {
       <p>Join the team to send requests and follow the board.</p>
       {expires && <p className="muted invite-expiry">This link works once, until {expires}.</p>}
       <form onSubmit={submit} noValidate>
+        <label htmlFor="invite-name">Your name</label>
+        <input id="invite-name" name="name" autoComplete="name" value={name} onChange={(event) => { setName(event.target.value); edited('name'); }} readOnly={busy} {...fieldProps('name', 'invite-name-hint')} ref={nameField}/>
+        {fieldMessage('name')}
+        <p className="muted invite-hint" id="invite-name-hint">{inviteName ? 'Your teammates see this name.' : 'Your teammates see this name. Leave it empty to use your username.'}</p>
         <div className="label-hint"><label htmlFor="invite-username">Username</label><Hint id="invite-username-hint" label="Username rules">Letters, numbers, dashes or underscores, starting with a letter or number.</Hint></div>
         <input id="invite-username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={64} value={username} onChange={(event) => { setUsername(event.target.value); edited('username'); }} readOnly={busy} {...fieldProps('username', 'invite-username-hint')} ref={usernameField}/>
         {fieldMessage('username')}
@@ -213,7 +237,7 @@ export function InvitePage() {
       </form>
       {state.providers.length > 0 && <>
         <ProviderButtons providers={state.providers} pending={busy ? 'password' : providerPending} onChoose={(provider) => void providerAccept(provider)} onBack={clearProviderPending} />
-        <p className="muted invite-hint">Continuing with {state.providers.filter((name) => providerNames[name]).map((name) => providerNames[name]).join(' or ')} creates your account as the username above, without a Factory password. You then sign in with that account.</p>
+        <p className="muted invite-hint">Continuing with {state.providers.filter((name) => providerNames[name]).map((name) => providerNames[name]).join(' or ')} creates your account with the name and username above, without a Factory password. You then sign in with that account.</p>
       </>}
     </section>
   </Frame>;
