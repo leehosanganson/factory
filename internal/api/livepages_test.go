@@ -869,7 +869,7 @@ func TestLivePageStreamCapacity(t *testing.T) {
 
 func TestLivePageProcessStreamCapIsItsOwn(t *testing.T) {
 	x := newLiveHarness(t, "abc")
-	x.handler.live.streams = make(chan struct{}, 1)
+	x.handler.live.slots.open = make(chan struct{}, 1)
 	admin := x.open("admin")
 	alice := x.open("alice")
 	if stream := x.streamFor("admin", admin); stream.status != http.StatusOK {
@@ -913,6 +913,16 @@ func TestLiveRoutesAreNotebookRoutes(t *testing.T) {
 		{http.MethodPost, livePath + "/suggestions/s-1/drop", true},
 		{http.MethodPost, livePath + "/suggestions/s-1/other", false},
 		{http.MethodPost, livePath + "/suggestions//keep", false},
+		{http.MethodPost, livePath + "/comments", true},
+		{http.MethodGet, livePath + "/comments", false},
+		{http.MethodPost, livePath + "/comments/pc-1/replies", true},
+		{http.MethodPost, livePath + "/comments/pc-1/resolve", true},
+		{http.MethodPost, livePath + "/comments/pc-1/reopen", true},
+		{http.MethodPost, livePath + "/comments//resolve", false},
+		{http.MethodDelete, livePath + "/comments/pc-1", false},
+		{http.MethodDelete, livePath + "/comments/pc-1/messages/cm-1", true},
+		{http.MethodPost, livePath + "/comments/pc-1/messages/cm-1", false},
+		{http.MethodDelete, livePath + "/comments/pc-1/messages/", false},
 		{http.MethodPost, livePath + "/other", false},
 	} {
 		if got := NotebookRouteAllowed(test.path, test.method); got != test.want {

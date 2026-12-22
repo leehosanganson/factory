@@ -20,7 +20,7 @@ Check each item on screenshots at 390px and 1280px, in light and dark. A "no" is
 
 ## Icons, colour, size
 
-11. Does every icon-only control use `IconButton` or `IconLink` with a clear `label`, and is it a secondary action (not the one primary action or one that cannot be undone)?
+11. Does every icon-only control use `IconButton` or `IconLink` with a clear `label`, and is it a secondary action (not the one primary action or one that cannot be undone)? Does no button, link, menu item or option show an icon beside its words, apart from the exceptions in `frontend/e2e/icon-or-words.spec.ts`?
 12. Does every status (lane, chip, card) lead with its status icon and colour, and do all cards stay neutral, with status colour only in the chip and icon?
 13. Is indigo used only for the primary action, links, focus, selection, and live work, and are agents shown as avatars with a live ring when working?
 14. Are green, amber, and red used only for status?
@@ -32,7 +32,7 @@ Check each item on screenshots at 390px and 1280px, in light and dark. A "no" is
 
 18. Are cards compact: a title, then one row of chips and avatars, with no sentence on the card?
 19. Are agents shown as rounded squares and people as circles with initials, never a bare letter in a box?
-20. Are counts (checks, files, lines changed) shown as short iconed or coloured chips?
+20. Are counts (checks, files, lines changed) shown as short chips, with an icon only beside a bare number?
 
 ## Phone
 

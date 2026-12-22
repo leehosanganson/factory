@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "comment_limit",
+    "message": "This page has 200 open comments. Resolve one first."
+  }
+}
