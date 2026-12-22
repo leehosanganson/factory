@@ -142,13 +142,34 @@ func TestInvisibleCharactersDoNotMakeANewName(t *testing.T) {
 			t.Errorf("%q: %v", name, err)
 		}
 	}
-	for _, name := range []string{"\u200b", "\u3164", "\u200d \u2060"} {
+	for _, name := range []string{"\u200b", "\u3164", "\u200d \u2060", "\u2800"} {
 		if err := store.SetTeammateName("riley", name); accountCode(err) != "invalid_name" {
 			t.Errorf("%q: %v", name, err)
 		}
 	}
 	// Persian writes some names with a character that only keeps two letters apart.
 	if err := store.SetTeammateName("riley", "علی\u200cرضا"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAUsernameShownAsTheNameMustBeFree(t *testing.T) {
+	store := nameStore(t)
+	_, unnamed := createInvite(t, store, "", 7)
+	for _, username := range []string{"factory", "Admin"} {
+		if err := store.CheckInviteChoices(unnamed, nil, username); accountCode(err) != "name_taken" {
+			t.Errorf("provider start as %q: %v", username, err)
+		}
+		if _, err := store.AcceptInvite(unnamed, nil, username, inviteePassword); accountCode(err) != "name_taken" {
+			t.Errorf("accept as %q: %v", username, err)
+		}
+	}
+	// A taken username is said to be the problem, not the name.
+	if _, err := store.AcceptInvite(unnamed, nil, "dana", inviteePassword); accountCode(err) != "username_taken" {
+		t.Fatalf("taken username: %v", err)
+	}
+	chosen := "Fay Torrance"
+	if _, err := store.AcceptInvite(unnamed, &chosen, "factory", inviteePassword); err != nil {
 		t.Fatal(err)
 	}
 }

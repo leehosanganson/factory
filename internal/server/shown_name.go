@@ -19,7 +19,8 @@ type usedName struct{ principalID, name string }
 // It is empty for a name nobody can see.
 func sameNameKey(name string) string {
 	visible := strings.Map(func(r rune) rune {
-		if unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point) {
+		// The blank Braille pattern counts as a symbol, but shows nothing.
+		if r == '\u2800' || unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point) {
 			return -1
 		}
 		return r

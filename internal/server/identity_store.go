@@ -188,7 +188,8 @@ func (s *AccountStore) CheckInviteChoices(token string, name *string, username s
 	agents := s.agents()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.pendingInviteLocked(token); err != nil {
+	index, err := s.pendingInviteLocked(token)
+	if err != nil {
 		return err
 	}
 	chosen, err := chosenInviteeName(name)
@@ -198,10 +199,10 @@ func (s *AccountStore) CheckInviteChoices(token string, name *string, username s
 	if !webUsernamePattern.MatchString(username) {
 		return errInvalidUsername
 	}
-	if err := s.chosenNameFreeLocked(chosen, username, agents); err != nil {
+	if err := s.usernameFreeLocked(username); err != nil {
 		return err
 	}
-	return s.usernameFreeLocked(username)
+	return s.inviteeNameFreeLocked(s.invites[index], chosen, username, agents)
 }
 
 // AcceptInviteWithIdentity creates an enabled teammate with the chosen name and
@@ -235,10 +236,10 @@ func (s *AccountStore) AcceptInviteWithIdentity(token string, name *string, user
 	if !webUsernamePattern.MatchString(username) {
 		return Account{}, errInvalidUsername
 	}
-	if err := s.chosenNameFreeLocked(chosen, username, agents); err != nil {
+	if err := s.usernameFreeLocked(username); err != nil {
 		return Account{}, err
 	}
-	if err := s.usernameFreeLocked(username); err != nil {
+	if err := s.inviteeNameFreeLocked(s.invites[index], chosen, username, agents); err != nil {
 		return Account{}, err
 	}
 	if s.identityIndexLocked(identity.Provider, identity.Subject) >= 0 {

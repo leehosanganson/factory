@@ -190,13 +190,13 @@ func chosenInviteeName(name *string) (string, error) {
 	return chosen, nil
 }
 
-// chosenNameFreeLocked checks the name an invited person chose; without one,
-// the account is named as before. The caller holds mu.
-func (s *AccountStore) chosenNameFreeLocked(chosen, username string, agents []string) error {
-	if chosen == "" {
+// inviteeNameFreeLocked checks the name a person joins with: the one they chose or, when neither they
+// nor the invite gave one, the username. A name the admin put on the invite is not checked. The caller holds mu.
+func (s *AccountStore) inviteeNameFreeLocked(invite storedInvite, chosen, username string, agents []string) error {
+	if chosen == "" && invite.Name != "" {
 		return nil
 	}
-	return s.nameFreeLocked(chosen, "", TeammatePrincipalPrefix+username, agents)
+	return s.nameFreeLocked(cmp.Or(chosen, username), "", TeammatePrincipalPrefix+username, agents)
 }
 
 // AcceptInvite creates an enabled teammate with the chosen name, username and
@@ -232,10 +232,10 @@ func (s *AccountStore) AcceptInvite(token string, name *string, username, passwo
 	if err != nil {
 		return Account{}, err
 	}
-	if err := s.chosenNameFreeLocked(chosen, username, agents); err != nil {
+	if err := s.usernameFreeLocked(username); err != nil {
 		return Account{}, err
 	}
-	if err := s.usernameFreeLocked(username); err != nil {
+	if err := s.inviteeNameFreeLocked(s.invites[index], chosen, username, agents); err != nil {
 		return Account{}, err
 	}
 	now := s.clock().UTC().Truncate(time.Second)
