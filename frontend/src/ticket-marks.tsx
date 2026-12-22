@@ -28,7 +28,7 @@ export function CardPriority({ value }: { value?: Priority }) {
 }
 
 // CardLabels shows at most two labels, then how many more there are. When a card is narrow, card-fit.ts hides the second
-// label and the count for one label takes its place.
+// label and the count for one label takes its place, then both labels, and the count for none does.
 export function CardLabels({ labels }: { labels?: string[] }) {
   if (!labels?.length) return null;
   const more = (shown: number) => labels.length > shown && <span className="label-more" data-shown={shown} title={labels.slice(shown).join(', ')}>
@@ -36,6 +36,7 @@ export function CardLabels({ labels }: { labels?: string[] }) {
   </span>;
   return <span className="ticket-labels" role="group" aria-label="Labels">
     {labels.slice(0, 2).map((label) => <span className="label-chip" key={label}>{label}</span>)}
+    {more(0)}
     {labels.length > 1 && more(1)}
     {more(2)}
   </span>;
@@ -74,7 +75,7 @@ export function LabelPicker({ value, known, onChange }: { value: string[]; known
     setActive(0);
   }
   return <div className="label-picker">
-    <input type="text" role="combobox" data-autofocus aria-label="Find or create a label" placeholder="Find or create a label" autoComplete="off" value={text}
+    <div className="command-search"><Icon name="search"/><input type="text" role="combobox" data-autofocus aria-label="Find or create a label" placeholder="Find or create a label" autoComplete="off" value={text}
       aria-expanded="true" aria-controls={`${id}-list`} aria-activedescendant={options.length ? `${id}-${index}` : undefined} aria-describedby={full ? `${id}-full` : undefined}
       onChange={(event) => { setText(event.target.value); setActive(0); }}
       onKeyDown={(event) => {
@@ -84,7 +85,7 @@ export function LabelPicker({ value, known, onChange }: { value: string[]; known
         else if (event.key === 'Enter') toggle(options[index]);
         else return;
         event.preventDefault();
-      }}/>
+      }}/></div>
     {full && <p id={`${id}-full`} className="muted label-full">{maxLabels} labels at most</p>}
     <div role="listbox" aria-multiselectable="true" aria-label="Labels" id={`${id}-list`} className="assignee-menu">
       {options.map((option, at) => <div key={option.create ? '\n' : option.name} id={`${id}-${at}`} role="option" aria-selected={option.on} aria-disabled={!option.on && full}
@@ -105,13 +106,14 @@ export function TicketMarks({ thread: saved, assign, canEdit }: { thread: Thread
   const name = priorityName(thread.priority);
   if (!movable(saved)) return null;
   if (!canEdit && !name && !thread.labels?.length) return null;
-  const chips = (thread.labels ?? []).map((label) => <span className="label-chip" key={label}>{label}</span>);
-  if (!canEdit) return <div className="ticket-marks">{name && <span>{name} priority</span>}{chips}</div>;
+  const chip = (label: string) => <span className="label-chip" key={label}>{label}</span>;
+  if (!canEdit) return <div className="ticket-marks">{name && <span>{name} priority</span>}{thread.labels?.map(chip)}</div>;
   const close = () => setOpen(null);
   const button = open === 'priority' ? priority : labels;
   return <div className="ticket-marks">
     <button ref={priority} data-mark="priority" type="button" className="secondary" aria-haspopup="menu" aria-expanded={open === 'priority'} onClick={() => setOpen(open === 'priority' ? null : 'priority')}>{name ? `${name} priority` : 'Set priority'}</button>
-    {chips}
+    {/* A label opens the same list as the button beside it, so it is as easy to press on a phone. */}
+    {thread.labels?.map((label) => <button key={label} type="button" className="mark-label" aria-haspopup="dialog" onClick={() => setOpen('labels')}>{chip(label)}</button>)}
     <IconButton ref={labels} data-mark="labels" icon="tag" label="Edit labels" aria-haspopup="dialog" aria-expanded={open === 'labels'} onClick={() => setOpen(open === 'labels' ? null : 'labels')}/>
     {open && <CardPopover key={open} label={open === 'priority' ? 'Priority' : 'Labels'} anchor={() => button.current} returnFocus={() => button.current} onClose={close}>
       {open === 'priority'

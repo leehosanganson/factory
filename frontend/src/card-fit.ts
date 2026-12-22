@@ -6,7 +6,7 @@ import { requestStatus } from './status';
 // A card's details stay on one line at every width. When they do not fit, whole items are left out, the least useful
 // first, and named in the card's tooltip; the sheet shows them all. A project name is shown whole or not at all, so it
 // is never cut to something two projects share. board-kanban.css hides what data-drop names.
-const steps = (dated: boolean) => ['ago', ...(dated ? ['time'] : []), 'weekday', 'label', ...(dated ? [] : ['time']), 'status', 'project', 'labels', 'day'];
+const steps = (dated: boolean) => ['ago', ...(dated ? ['time'] : []), 'weekday', 'label', ...(dated ? [] : ['time']), 'status', 'project', 'labels', 'day', 'count'];
 
 function droppedWords(dropped: string[], thread: Thread, project?: string) {
   const has = (step: string) => dropped.includes(step);
@@ -15,7 +15,7 @@ function droppedWords(dropped: string[], thread: Thread, project?: string) {
   return [
     has('status') && requestStatus(thread).word,
     has('project') && project && `Project: ${project}`,
-    (has('labels') || has('label')) && labels.length > (has('labels') ? 0 : 1) && `Labels: ${labels.join(', ')}`,
+    (has('count') || has('labels') || has('label')) && labels.length > (has('count') || has('labels') ? 0 : 1) && `Labels: ${labels.join(', ')}`,
     has('weekday') && due?.text,
     has('time') && `Updated ${updatedAgo(new Date(thread.updated_at)).toLowerCase()}`,
   ].filter(Boolean).join(' · ');

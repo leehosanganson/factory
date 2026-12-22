@@ -25,7 +25,7 @@ type Props = {
 };
 
 // firstItem is the field, else the chosen item, else the first one.
-const firstItem = (root: HTMLElement | null) => root?.querySelector<HTMLElement>('[data-autofocus], [aria-checked="true"]') ?? root?.querySelector<HTMLElement>('button');
+const firstItem = (root: HTMLElement | null) => root?.querySelector<HTMLElement>('[data-autofocus], [aria-checked="true"]') ?? root?.querySelector<HTMLElement>('button, a');
 
 // CardPopover is one small menu for a ticket: under its card or control on a computer, a bottom sheet on a phone.
 export function CardPopover(props: Props) {

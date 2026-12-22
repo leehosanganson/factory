@@ -344,26 +344,31 @@ test('a late response cannot replace the next card’s review', async ({ page })
 test.describe('on a desktop', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  test('hover and keyboard actions open the corresponding form without submitting', async ({ page }) => {
+  test('a card\'s More menu opens the corresponding form without submitting', async ({ page }) => {
     await signIn(page);
     const request = card(page, 'run-thread');
     const tray = request.getByRole('group', { name: 'Request actions' });
     await expect(tray).toBeHidden();
     await request.hover();
     await expect(tray).toBeVisible();
-    await tray.getByRole('button', { name: 'Stop', exact: true }).click();
+    const more = tray.getByRole('button', { name: 'More', exact: true });
+    await more.click();
+    await page.getByRole('menuitem', { name: 'Stop', exact: true }).click();
     await expect(review(page).getByRole('group', { name: 'Confirm stop' })).toBeFocused();
     await review(page).getByRole('button', { name: 'Keep going' }).click();
     await page.mouse.move(0, 0);
     await page.keyboard.press('Escape');
     await expect(request.locator('.thread-select')).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(tray.getByRole('button', { name: 'Send back' })).toBeFocused();
+    await expect(more).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('menuitem', { name: 'Send back' })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(review(page).getByPlaceholder('Add a comment')).toBeFocused();
     await page.keyboard.press('Escape');
     await request.hover();
-    await tray.getByRole('button', { name: 'Set due date' }).click();
+    await more.click();
+    await page.getByRole('menuitem', { name: 'Set due date' }).click();
     await expect(review(page).getByLabel('Due date', { exact: true })).toBeFocused();
   });
 

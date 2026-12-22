@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState, type Ref } from 'react';
 import { useChangeRequest } from './change-request';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
-import { Icon, IconButton, IconLink } from './icons';
+import { Icon, IconButton, IconLink, type IconName } from './icons';
 import { DueLine } from './thread-due-date';
 import { requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip, useCardTakeBack } from './actions';
@@ -97,22 +97,47 @@ export function AgentChip({ name, avatarOnly = false, note }: { name: string; av
   </span>;
 }
 
+// CardTool is one action on a card: a button in its tools, or an item in its More menu.
+export type CardTool = { icon: IconName; name: string; title?: string; href?: string; disabled?: boolean; run?: () => void };
+export type CardToolOptions = { submitter: boolean; asking: string | null; sending: boolean; onSelect: SelectCard; onCheck?: (id: string) => void };
+
+// useCardTools lists what the person can do to a request from the board.
+export function useCardTools(thread: Thread, { submitter, asking, sending, onSelect, onCheck }: CardToolOptions): CardTool[] {
+  const cr = useChangeRequest();
+  // Work an assignment just started is stopped from the Stop chip on this card, so the tools leave out their own Stop.
+  const stopChip = !!useCardTakeBack(`thread:${thread.id}`);
+  const teammate = thread.mine === false;
+  if (teammate && !thread.owner_mine) return [];
+  const open = !teammate && !thread.completed_at && !thread.stopping;
+  const answer = thread.status === 'needs_answer';
+  const running = thread.status === 'in_progress' && !thread.outcome;
+  const pr = !teammate && thread.pull_request;
+  const tools: (CardTool | false | undefined)[] = [
+    pr && pr.url.startsWith('https://') && { icon: 'external', name: cr.label(pr.number), title: cr.open(pr.number), href: pr.url },
+    open && answer && submitter && { icon: 'reply', name: 'Answer', run: () => onSelect(thread.id, 'answer') },
+    open && !answer && thread.status !== 'todo' && { icon: 'reply', name: 'Send back', run: () => onSelect(thread.id, 'followup') },
+    open && running && submitter && !stopChip && { icon: 'stop', name: 'Stop', run: () => onSelect(thread.id, 'stop') },
+    onCheck && canAskCheck(thread) && { icon: 'checkCircle', name: asking === thread.id ? 'Asking…' : 'Ask Factory to check this', title: 'Ask Factory to check this', disabled: sending, run: () => { if (!sending) onCheck(thread.id); } },
+    { icon: 'digest', name: 'Set due date', run: () => onSelect(thread.id, 'due') },
+  ];
+  return tools.filter((tool): tool is CardTool => !!tool);
+}
+
 // laneStatus is the status the card's lane already names; the card then leaves out the same chip, so status is said once.
 // onRestart sends a stopped request's latest task again, as the request page's Start again does; restarting names the
 // card whose restart is being sent.
-export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, showProject, submitter, assign, laneStatus, onMenu, insert, moving = false }: {
+export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, showProject, submitter, assign, laneStatus, onMenu, menuTools = false, canMark = false, menuOpen = false, shift, moving = false }: {
   thread: Thread; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
   onCheck?: (id: string) => void; asking: string | null; onRestart?: (id: string) => void; restarting?: string | null;
   error?: string; agentLabel?: string; showProject: boolean; submitter: boolean;
   assign?: ThreadAssign; laneStatus?: StatusKey;
-  // onMenu opens the card's More menu, on a server that keeps priority, labels and places. insert is the side of the
-  // card where a dragged card would land.
-  onMenu?: (id: string) => void; insert?: 'above' | 'below' | 'before' | 'after';
-  // moving is true for the card being dragged.
-  moving?: boolean;
+  // onMenu opens the card's More menu. menuTools keeps every tool in that menu, so a narrow card shows one button that
+  // has its own place. canMark is true when the person may set the priority, labels and place.
+  onMenu: (id: string) => void; menuTools?: boolean; canMark?: boolean; menuOpen?: boolean;
+  // moving is true for the card being dragged, which marks the place it would land; shift moves a card to make that place.
+  moving?: boolean; shift?: { x: number; y: number };
 }) {
   const folders = useContext(FolderProjectsContext);
-  const cr = useChangeRequest();
   const teammate = thread.mine === false;
   const owner = thread.owner && (thread.owner_name || thread.owner);
   const ownerLabel = owner + (thread.owner_mine ? ' (you)' : '');
@@ -126,20 +151,17 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
   const status = requestStatus(thread);
   const open = !teammate && !thread.completed_at && !thread.stopping;
   const answer = thread.status === 'needs_answer';
-  const todo = thread.status === 'todo';
   // The submitter, the owner or an operator may pick the assignee of an open request; everyone else sees it.
   const canAssign = !!assign && (!teammate || !!thread.owner_mine) && !thread.completed_at;
   // A card shows the agent's tile when an agent is set, otherwise the person's initials. A run's agent shows while it
   // works or waits, even when the request names none.
   const runAgent = !thread.assigned_agent && agentLabel && (running || lane === 'finished' || answer) ? agentLabel : undefined;
-  const pr = !teammate && thread.pull_request;
-  // Work an assignment just started is stopped from the Stop chip on this card, so the tools leave out their own Stop.
-  const stopChip = !!useCardTakeBack(`thread:${thread.id}`);
   // The Failed and Needs you lanes already name the status, so the card says why in one short line; the request page has it all.
   const reason = cardReason(thread);
   // A quoted question names itself to screen readers, because its words alone may not say it waits for an answer.
   const quoted = answer && !teammate && !!thread.question?.trim();
   const sending = asking !== null || restarting !== null;
+  const tools = useCardTools(thread, { submitter, asking, sending, onSelect: (id, action) => { setRevealed(false); onSelect(id, action); }, onCheck });
   // Start again is offered where the request page offers it: the owner's own stopped request that is still open.
   const canRestart = !!onRestart && lane === 'stopped' && open;
   const [revealed, setRevealed] = useState(false);
@@ -166,7 +188,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
     onSelect(thread.id, action);
   }
   return <article ref={card} aria-label={teammate ? "Teammate's request" : undefined}
-    className={`ticket request-card${selected ? ' is-selected' : ''}${teammate ? ' is-teammate' : ''}${moving ? ' is-moving' : ''}`} data-revealed={revealed} data-insert={insert}
+    className={`ticket request-card${selected ? ' is-selected' : ''}${teammate ? ' is-teammate' : ''}${moving ? ' is-moving' : ''}${menuOpen ? ' is-menu' : ''}`} data-revealed={revealed} style={shift && { translate: `${shift.x}px ${shift.y}px` }}
     onPointerDown={event => {
       swiped.current = false;
       // A mouse gets the tray on hover, so only touch and pen swipe.
@@ -191,15 +213,13 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
       if (swiped.current && event.detail) { event.preventDefault(); event.stopPropagation(); }
     }}>
     <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => select()}><span>{threadLabel(thread)}</span></button>
-    {(!teammate || thread.owner_mine) && <div className="card-tools" role="group" aria-label="Request actions">
+    {tools.length > 0 && <div className="card-tools" role="group" aria-label="Request actions">
       {canRestart && <button type="button" className="row-restart" aria-disabled={sending} aria-label={restarting === thread.id ? `Restarting ${threadLabel(thread)}…` : `Restart ${threadLabel(thread)}`} onClick={() => { if (!sending) onRestart(thread.id); }}>{restarting === thread.id ? 'Restarting…' : 'Restart'}</button>}
-      {pr && pr.url.startsWith('https://') && <IconLink icon="external" className="ticket-pr-link" label={cr.label(pr.number)} title={cr.open(pr.number)} href={pr.url} target="_blank" rel="noreferrer noopener"/>}
-      {open && answer && submitter && <IconButton icon="reply" title="Answer" label="Answer" onClick={() => select('answer')}/>}
-      {open && !answer && !todo && <IconButton icon="reply" title="Send back" label="Send back" onClick={() => select('followup')}/>}
-      {open && running && submitter && !stopChip && <IconButton icon="stop" title="Stop" label="Stop" onClick={() => select('stop')}/>}
-      {onCheck && canAskCheck(thread) && <IconButton icon="checkCircle" title="Ask Factory to check this" label={asking === thread.id ? 'Asking…' : 'Ask Factory to check this'} aria-disabled={sending} onClick={() => onCheck(thread.id)}/>}
-      <IconButton icon="digest" title="Set due date" label="Set due date" onClick={() => select('due')}/>
-      {onMenu && <IconButton icon="more" title="More" label="More" aria-haspopup="menu" onClick={() => { setRevealed(false); onMenu(thread.id); }}/>}
+      {!menuTools && tools.map(({ icon, name, title = name, href, disabled, run }) => href
+        ? <IconLink key={icon} icon={icon} className="ticket-pr-link" label={name} title={title} href={href} target="_blank" rel="noreferrer noopener"/>
+        : <IconButton key={icon} icon={icon} title={title} label={name} aria-disabled={disabled} onClick={run}/>)}
+      {(menuTools || canMark) && <IconButton icon="more" title="More" label={menuTools && asking === thread.id ? 'Asking…' : 'More'} aria-haspopup="menu" aria-expanded={menuOpen} aria-disabled={menuTools && asking === thread.id ? true : undefined}
+        onClick={() => { if (menuTools && asking === thread.id) return; setRevealed(false); onMenu(thread.id); }}/>}
     </div>}
     <div className="ticket-label">
       <CardPriority value={thread.priority}/>

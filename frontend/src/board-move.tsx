@@ -21,7 +21,10 @@ const refusals: Record<BoardLane, string> = {
 };
 const refuseLane = (lane: BoardLane) => notify(refusals[lane]);
 
-export type Drag = { id: string; from: BoardLane; over?: BoardLane; index?: number; sideways?: boolean };
+// shifts says how far each card in the lane moves to open a gap where the dragged card would land; the dragged card's own
+// shift is that gap.
+type Point = { x: number; y: number };
+export type Drag = { id: string; from: BoardLane; over?: BoardLane; index?: number; shifts?: Record<string, Point> };
 type Options = {
   // blocked says why a card cannot be moved at all, such as a sort other than Manual or a teammate's card.
   blocked: (id: string) => string | undefined;
@@ -39,12 +42,37 @@ const laneOf = (element: Element | null | undefined) => element?.closest<HTMLEle
 const cardsIn = (lane: BoardLane) => Array.from(document.querySelectorAll<HTMLElement>(`.ticket-board [data-lane="${lane}"] .request-card`));
 const idOf = (card: Element) => card.querySelector<HTMLElement>('.ticket-open')?.dataset.threadId;
 
+// places are where the cards sit without their shifts, so an opening gap never moves the gap the pointer is over.
+function places(cards: HTMLElement[]) {
+  const parent = cards[0]?.offsetParent?.getBoundingClientRect();
+  return cards.map((card) => ({ left: (parent?.left ?? 0) + card.offsetLeft, top: (parent?.top ?? 0) + card.offsetTop, width: card.offsetWidth, height: card.offsetHeight }));
+}
+
+// shiftsFor lays the lane out as it would be after the drop. Cards side by side trade places; stacked cards keep their
+// own heights.
+function shiftsFor(cards: HTMLElement[], at: number, index: number) {
+  const boxes = places(cards);
+  const order = cards.map((_, i) => i).filter((i) => i !== at);
+  order.splice(index > at ? index - 1 : index, 0, at);
+  const sideways = isSideways(cards);
+  const gap = boxes[1].top - boxes[0].top - boxes[0].height;
+  const shifts: Record<string, Point> = {};
+  let top = boxes[0].top;
+  order.forEach((i, to) => {
+    const shift = sideways ? { x: boxes[to].left - boxes[i].left, y: boxes[to].top - boxes[i].top } : { x: 0, y: top - boxes[i].top };
+    top += boxes[i].height + gap;
+    const id = idOf(cards[i]);
+    if (id && (shift.x || shift.y)) shifts[id] = shift;
+  });
+  return shifts;
+}
+
 // slotAt is the gap between cards nearest the pointer: 0 is above the first card. The Run failed group sets cards side
 // by side, so there the pointer's side of a card counts.
 function slotAt(cards: HTMLElement[], x: number, y: number) {
-  const boxes = cards.map((card) => card.getBoundingClientRect());
+  const boxes = places(cards);
   const sideways = isSideways(cards);
-  const next = boxes.findIndex((box) => sideways ? y < box.top || (y <= box.bottom && x < box.left + box.width / 2) : y < box.top + box.height / 2);
+  const next = boxes.findIndex((box) => sideways ? y < box.top || (y <= box.top + box.height && x < box.left + box.width / 2) : y < box.top + box.height / 2);
   return next < 0 ? cards.length : next;
 }
 const isSideways = (cards: HTMLElement[]) => cards.length > 1 && cards[0].offsetTop === cards[1].offsetTop;
@@ -78,15 +106,19 @@ export function useBoardMove(enabled: boolean, options: Options) {
     const locate = () => {
       const over = laneOf(document.elementFromPoint(point.x, point.y));
       let index: number | undefined;
+      let shifts: Drag['shifts'];
       if (over === from) {
         const cards = cardsIn(from);
         const at = cards.indexOf(card);
         const [first, last] = latest.current.spots(id, from);
         const slot = Math.max(first, Math.min(last, slotAt(cards, point.x, point.y)));
         // The gaps right above and below the card are where it already is.
-        if (slot !== at && slot !== at + 1) index = slot;
+        if (slot !== at && slot !== at + 1) {
+          index = slot;
+          shifts = shiftsFor(cards, at, slot);
+        }
       }
-      show({ id, from, over, index, sideways: over === from && isSideways(cardsIn(from)) });
+      show({ id, from, over, index, shifts });
     };
     const follow = () => {
       if (!ghost) return;
@@ -126,7 +158,8 @@ export function useBoardMove(enabled: boolean, options: Options) {
       if (next.pointerId !== event.pointerId) return;
       point = { x: next.clientX, y: next.clientY };
       if (!ghost && (Math.hypot(point.x - start.x, point.y - start.y) < startDistance || !begin())) return;
-      ghost!.style.transform = `translate(${box.left + point.x - start.x}px, ${box.top + point.y - start.y}px)`;
+      // The copy is a little smaller and set aside, so the place it would land stays in view beside it.
+      ghost!.style.transform = `translate(${box.left + point.x - start.x + 24}px, ${box.top + point.y - start.y + 14}px) scale(.92)`;
       locate();
     };
     const end = () => {

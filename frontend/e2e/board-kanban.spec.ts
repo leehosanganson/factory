@@ -1,5 +1,6 @@
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { openAccount } from './controls.js';
 import { expect, test } from './fixture.js';
 import { card, lane, lanes, mockEvents, mockTickets, signIn, todoRow, type Row } from './tickets-mock.js';
 
@@ -35,13 +36,26 @@ async function lift(page: Page, id: string) {
   await page.mouse.move(from.x + 4, from.y + 10, { steps: 3 });
 }
 
-test('drags a card inside its lane with an insertion line, and Z puts it back', async ({ page }, info) => {
+test('drags a card into a gap its own size, and Z puts it back', async ({ page }, info) => {
   const state = await open(page, info);
   expect(await order(page)).toEqual(['Alpha', 'Bravo', 'Charlie']);
   await lift(page, 'c');
   const top = await middle(card(page, 'a'));
+  const first = (await card(page, 'a').boundingBox())!;
   await page.mouse.move(top.x, top.top, { steps: 5 });
-  await expect(card(page, 'a')).toHaveAttribute('data-insert', 'above');
+  // The gap opens at the top of the lane at the card's own size, and the card it pushes down is not marked.
+  const slot = page.locator('.request-card.is-moving');
+  await expect.poll(async () => Math.round((await slot.boundingBox())!.y)).toBe(Math.round(first.y));
+  const gap = (await slot.boundingBox())!;
+  await expect.poll(async () => (await card(page, 'a').boundingBox())!.y).toBeGreaterThanOrEqual(gap.y + gap.height);
+  await page.mouse.move(top.x, top.top + 60, { steps: 5 });
+  await page.mouse.move(top.x, top.top, { steps: 5 });
+  const edges = await page.evaluate(() => [...document.querySelectorAll('.ticket-board .request-card')].map((element) => getComputedStyle(element).borderColor));
+  expect(new Set(edges).size).toBe(2);
+  // The copy under the pointer leaves the gap's top and left edges in view.
+  const ghost = (await page.locator('.card-ghost').boundingBox())!;
+  expect(ghost.x - gap.x).toBeGreaterThan(8);
+  expect(ghost.width).toBeLessThan(gap.width);
   await page.mouse.up();
   await expect.poll(() => order(page)).toEqual(['Charlie', 'Alpha', 'Bravo']);
   await expect(page.locator('.request-peek')).toHaveCount(0);
@@ -141,7 +155,7 @@ test('sets priority and labels from the card menu, the shortcuts and the sheet',
   await expect(card(page, 'a').locator('.label-chip:visible')).toHaveText(['Ops', 'Brand new']);
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-thread-id="a"]')).toBeFocused();
-  expect(state.fieldPuts.map((put) => put.body)).toEqual([{ priority: 'urgent' }, { labels: ['Ops'] }, { labels: ['Ops', 'Brand new'] }]);
+  await expect.poll(() => state.fieldPuts.map((put) => put.body)).toEqual([{ priority: 'urgent' }, { labels: ['Ops'] }, { labels: ['Ops', 'Brand new'] }]);
   await card(page, 'a').click();
   const sheet = page.locator('.request-peek');
   await sheet.getByRole('button', { name: 'Urgent priority' }).click();
@@ -196,6 +210,51 @@ test('filters by priority and label, and sorts; dragging says why it is off', as
   expect(state.fieldPuts).toEqual([]);
 });
 
+test('leaves out the label filter while no card has a label', async ({ page }, info) => {
+  const state = await open(page, info, boardRows().map((row) => ({ ...row, labels: undefined })));
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await expect(page.locator('label[for="board-priority-filter"]')).toBeVisible();
+  await expect(page.locator('label[for="board-label-filter"]')).toHaveCount(0);
+  state.rows = boardRows();
+  await expect(page.locator('label[for="board-label-filter"]')).toBeVisible({ timeout: 9000 });
+});
+
+test('keeps a refused ticket after the field closes, and Retry sends the same key', async ({ page }, info) => {
+  const state = await open(page, info, boardRows().filter((row) => row.status !== 'todo'), { width: 1000, height: 800 });
+  // Below four lanes an empty Todo is hidden, so one ticket brings its add button.
+  state.rows = [todoRow('t', 'Tango', { position: 90 }), ...state.rows];
+  await expect(page.getByRole('button', { name: 'Add to Todo' })).toBeVisible({ timeout: 9000 });
+  const keys: (string | undefined)[] = [];
+  let fail = () => {};
+  await page.route('**/ui/api/v1/threads', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    keys.push(route.request().headers()['idempotency-key']);
+    if (keys.length > 1) return route.fallback();
+    await new Promise<void>((done) => { fail = done; });
+    await route.abort();
+  });
+  await page.getByRole('button', { name: 'Add to Todo' }).click();
+  await page.keyboard.type('Uniform');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => keys.length).toBe(1);
+  // The field closes and the lane empties while the ticket is on its way; the failure still shows.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.quick-add')).toHaveCount(0);
+  state.rows = state.rows.filter((row) => row.id !== 't');
+  fail();
+  const failed = page.getByRole('list', { name: 'Tickets not added' });
+  await expect(failed).toContainText('Uniform');
+  await page.getByRole('button', { name: 'Add to Todo' }).click();
+  await expect(failed).toContainText('Uniform');
+  await page.keyboard.press('Escape');
+  await failed.getByRole('button', { name: 'Retry' }).click();
+  await expect.poll(() => order(page)).toEqual(['Uniform']);
+  await expect(failed).toHaveCount(0);
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+});
+
 test('adds tickets one after another from the head of Todo', async ({ page }, info) => {
   const state = await open(page, info, boardRows().filter((row) => row.status !== 'todo'));
   await expect(lanes(page).first()).toHaveText('Todo');
@@ -213,7 +272,7 @@ test('adds tickets one after another from the head of Todo', async ({ page }, in
   await page.keyboard.type('Third');
   await page.keyboard.press('Enter');
   await page.keyboard.type('Half typed');
-  const failed = page.locator('.quick-add .draft-error');
+  const failed = page.locator('.failed-tickets');
   await expect(failed).toContainText('Third');
   await failed.getByRole('button', { name: 'Retry' }).click();
   await expect.poll(() => order(page)).toContain('Third');
@@ -247,10 +306,143 @@ test('follows ticket events without moving a dragged card or losing typed text',
   await expect.poll(() => order(page)).toEqual(['Echo', 'Charlie', 'Delta', 'Alpha', 'Bravo']);
 });
 
+// Without a live stream the list is read every 5 seconds; while it is live, only every 30.
+test('a refused event stream leaves the timed refresh in charge', async ({ page }, info) => {
+  let asked = 0;
+  const state = await open(page, info, boardRows(), laptop, () => page.route('**/ui/api/v1/threads/events', (route) => { asked++; return route.fulfill({ status: 503, json: {} }); }));
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  state.rows = [todoRow('d', 'Delta', { position: 60 }), ...state.rows];
+  await expect(card(page, 'd')).toBeVisible({ timeout: 9000 });
+});
+
+test('a dropped event stream falls back to the timed refresh', async ({ page }, info) => {
+  let events!: Awaited<ReturnType<typeof mockEvents>>;
+  const state = await open(page, info, boardRows(), laptop, async () => { events = await mockEvents(page); });
+  // The answer to send ends the connection, and the next one never says it is ready.
+  const before = events.connections();
+  await events.send(['a']);
+  await expect.poll(() => events.connections()).toBeGreaterThan(before);
+  state.rows = [todoRow('d', 'Delta', { position: 60 }), ...state.rows];
+  await expect(card(page, 'd')).toBeVisible({ timeout: 9000 });
+});
+
+test('signing out closes the event stream', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    const sources: EventSource[] = [];
+    const Native = window.EventSource;
+    window.EventSource = class extends Native { constructor(url: string | URL) { super(url); sources.push(this); } };
+    Object.assign(window, { streams: () => sources.map((source) => source.readyState) });
+  });
+  await open(page, info, boardRows(), laptop, async () => { await mockEvents(page); });
+  const streams = () => page.evaluate(() => (window as unknown as { streams: () => number[] }).streams());
+  await expect.poll(async () => (await streams()).filter((state) => state !== 2).length).toBe(1);
+  await openAccount(page);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByLabel('Access token')).toBeVisible();
+  // The page did not reload, so these are the same streams.
+  const after = await streams();
+  expect(after.length).toBeGreaterThan(0);
+  expect(after.every((state) => state === 2)).toBe(true);
+});
+
+// What a card's tools cover, on the card itself or another one.
+type Box = { left: number; right: number; top: number; bottom: number };
+const covered = (page: Page, id: string) => card(page, id).evaluate((article) => {
+  const box = (range: Element) => { const { left, right, top, bottom } = range.getBoundingClientRect(); return { left, right, top, bottom }; };
+  const words = (element: Element) => { const range = document.createRange(); range.selectNodeContents(element); return [...range.getClientRects()]; };
+  const hit = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const own = box(article);
+  const wrong: string[] = [];
+  for (const tool of article.querySelectorAll('.card-tools > *')) {
+    const at = box(tool);
+    if (at.left < own.left || at.right > own.right || at.top < own.top || at.bottom > own.bottom) wrong.push(`${tool.getAttribute('aria-label')} leaves its card`);
+    for (const part of article.querySelectorAll('.ticket-open > span, .ticket-label > *, .ticket-reason')) {
+      if (words(part).some((line) => line.width && hit(at, line))) wrong.push(`${tool.getAttribute('aria-label')} covers ${part.className || 'the title'}`);
+    }
+  }
+  return wrong;
+});
+
+test('card tools never cover what a card says or reach over another card', async ({ page }, info) => {
+  const rows = [todoRow('long', 'Move the login form to the new form library and check it on every page that uses it', { position: 60, due_date: '2027-01-14' }), ...crowded()];
+  await open(page, info, rows);
+  for (const row of rows) {
+    await card(page, row.id).scrollIntoViewIfNeeded();
+    await card(page, row.id).hover();
+    await expect(card(page, row.id).locator('.card-tools')).toBeVisible();
+    expect(await covered(page, row.id), row.id).toEqual([]);
+  }
+  await page.setViewportSize(phone);
+  await page.mouse.move(0, 0);
+  for (const row of rows) {
+    await page.locator(`[data-thread-id="${row.id}"]`).focus();
+    await page.keyboard.press('Shift');
+    const tools = card(page, row.id).locator('.card-tools');
+    await expect(tools).toBeVisible();
+    expect(await covered(page, row.id), `${row.id} on a phone`).toEqual([]);
+    for (const tool of await tools.locator('button, a').all()) {
+      const box = (await tool.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+  }
+});
+
+test('the open menu\'s card is the marked one', async ({ page }, info) => {
+  await open(page, info);
+  const edge = (id: string) => card(page, id).evaluate((element) => getComputedStyle(element).borderColor);
+  await page.locator('[data-thread-id="b"]').focus();
+  await page.keyboard.press('l');
+  await expect(page.getByRole('combobox', { name: 'Find or create a label' })).toBeFocused();
+  await card(page, 'a').hover();
+  await expect(card(page, 'a').locator('.card-tools')).toBeHidden();
+  expect(await edge('b')).not.toBe(await edge('a'));
+  expect(await edge('a')).toBe(await edge('c'));
+});
+
+test('a waiting card says why in whole words', async ({ page }, info) => {
+  await open(page, info, crowded(), { width: 1000, height: 800 });
+  const reason = card(page, 'ask').locator('.ticket-reason');
+  await expect(reason).toHaveText('The agent asked you a question');
+  expect(await reason.evaluate((element) => element.scrollHeight <= element.clientHeight + 1 && element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+});
+
+test('a finished row keeps its due date and time apart', async ({ page }, info) => {
+  await open(page, info, crowded());
+  const gaps = await card(page, 'done').locator('.ticket-label').evaluate((row) => {
+    const boxes = [...row.children].map((item) => item.getBoundingClientRect()).filter((box) => box.width);
+    return boxes.slice(1).map((box, index) => Math.round(box.left - boxes[index].right));
+  });
+  expect(gaps.length).toBeGreaterThan(2);
+  for (const gap of gaps) expect(gap).toBe(16);
+});
+
+test('labels a narrow card leaves out show as a count', async ({ page }, info) => {
+  await open(page, info, crowded(), { width: 1000, height: 800 });
+  const due = card(page, 'due');
+  await expect(due.locator('.label-chip:visible')).toHaveCount(0);
+  await expect(due.locator('.label-more:visible')).toContainText('+2');
+});
+
+test('labels in the sheet are easy to press on a phone', async ({ page }, info) => {
+  await open(page, info, boardRows(), phone);
+  await card(page, 'b').click();
+  const marks = page.locator('.request-peek .ticket-marks');
+  for (const button of await marks.getByRole('button').all()) {
+    const box = (await button.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  }
+  await marks.getByRole('button', { name: 'Launch' }).click();
+  await expect(page.getByRole('combobox', { name: 'Find or create a label' })).toBeVisible();
+});
+
 test('an older server keeps today\'s board', async ({ page }, info) => {
   const rows = boardRows().map((row) => ({ ...row, position: undefined, priority: undefined, labels: undefined }));
   const state = await open(page, info, rows);
-  await expect(page.getByRole('button', { name: 'More', exact: true })).toHaveCount(0);
+  // More keeps the due date; it has no priority, labels or moves.
+  await card(page, 'a').hover();
+  await card(page, 'a').getByRole('button', { name: 'More', exact: true }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Set due date']);
+  await page.keyboard.press('Escape');
   await lift(page, 'c');
   await expect(page.locator('.card-ghost')).toHaveCount(0);
   await page.mouse.up();
@@ -285,7 +477,7 @@ test.describe('phone', () => {
     await touch('touchEnd');
     await expect(page.locator('.request-peek')).toHaveCount(0);
     for (const item of await sheet.getByRole('menuitem').all()) expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await expect(sheet.getByRole('menuitem')).toHaveText(['Priority', 'Labels', 'Move to Working', 'Move to top', 'Move up']);
+    await expect(sheet.getByRole('menuitem')).toHaveText(['Set due date', 'Priority', 'Labels', 'Move to Working', 'Move to top', 'Move up']);
     await sheet.getByRole('menuitem', { name: 'Move to top' }).tap();
     await expect.poll(() => order(page)).toEqual(['Charlie', 'Alpha', 'Bravo']);
     expect(state.fieldPuts).toHaveLength(1);
@@ -372,13 +564,22 @@ test('kanban screenshots', async ({ page }, info) => {
     }
     for (const view of ['p', 'l']) {
       await page.locator('[data-thread-id="b"]').focus();
+      await page.mouse.move(0, 0);
       await page.keyboard.press(view);
       await shot(view === 'p' ? 'priority' : 'labels');
       await page.keyboard.press('Escape');
     }
+    await page.route('**/ui/api/v1/threads', (route) => route.request().method() === 'POST' ? route.abort() : route.fallback(), { times: 1 });
     await page.getByRole('button', { name: 'Add to Todo' }).click();
+    await page.keyboard.type('Check the footer links');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.failed-tickets')).toBeVisible();
+    await page.keyboard.type('Write the ');
     await shot('quick-add');
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.press('Delete');
     await page.keyboard.press('Escape');
+    await page.locator('.failed-tickets').getByRole('button', { name: 'Discard' }).click();
     await page.locator('[data-thread-id="b"]').focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('.request-peek')).toBeVisible();
