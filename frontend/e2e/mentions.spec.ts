@@ -3,7 +3,7 @@ import { expect, test, type Page, type Route } from './fixture.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // steer.now says whether the running agent can read a note now; steer.notes are extra timeline rows.
-type Steer = { now?: () => boolean; notes?: () => unknown[] };
+type Steer = { now?: () => boolean; notes?: () => unknown[]; ended?: () => boolean };
 
 async function discussion(page: Page, replyState?: () => string, teammate = false, steer: Steer = {}) {
   const runtime: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
@@ -29,7 +29,7 @@ async function discussion(page: Page, replyState?: () => string, teammate = fals
         reply_state: state, reply_to: 'comment', requested_by: 'alex', requested_by_name: 'Alex Smith',
         body: state === 'done' ? '**Ready** <img src=x onerror=alert(1)>' : 'private detail' },
     ] : [...entries, ...extra];
-    return route.fulfill({ json: { entries: rows, steerable_job_id: teammate ? undefined : 'notes', steerable_now: !teammate && (steer.now?.() ?? true), mention_choices: choices, has_more: false } });
+    return route.fulfill({ json: { entries: rows, steerable_job_id: teammate || steer.ended?.() ? undefined : 'notes', steerable_now: !teammate && !steer.ended?.() && (steer.now?.() ?? true), mention_choices: choices, has_more: false } });
   });
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.submitterToken);
@@ -141,6 +141,25 @@ test('the run ending while Now is chosen keeps the text and falls back to Next r
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(input).toHaveValue('');
   expect(sent).toEqual([{ body: 'Keep the old copy' }]);
+});
+
+test('a run that ends while Now is chosen falls back and says the run ended', async ({ page }) => {
+  const sent: Record<string, unknown>[] = [];
+  let ended = false;
+  const input = await discussion(page, undefined, false, { ended: () => ended });
+  await page.route('**/threads/mentions/comments', async route => {
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({ json: { entry: noteEntry('late', 'Check the links', { kind: 'comment', delivery: 'next_run' }) } });
+  });
+  await page.getByRole('radiogroup', { name: 'Agent reads it' }).getByRole('radio', { name: 'Now' }).check();
+  await input.fill('Check the links');
+  ended = true;
+  await expect(page.getByText('The run ended, so this goes to the next run.')).toBeVisible({ timeout: 8000 });
+  await expect(input).toHaveValue('Check the links');
+  await expect(page.getByRole('radiogroup', { name: 'Agent reads it' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(input).toHaveValue('');
+  expect(sent).toEqual([{ body: 'Check the links' }]);
 });
 
 test('a failed send keeps the text and the Now choice', async ({ page }) => {

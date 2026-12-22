@@ -80,7 +80,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   const [steerable, setSteerable] = useState<string>();
   const [steerableNow, setSteerableNow] = useState(false);
   const [readNow, setReadNow] = useState<'now' | 'next'>('next');
-  const [fellBack, setFellBack] = useState(false);
+  const [fallback, setFallback] = useState('');
   const [notice, setNotice] = useState('');
   const liveSeen = useRef(new Map<string, string>());
   const attempt = useRef<{ text: string; key: string; steerJob?: string } | undefined>(undefined);
@@ -170,11 +170,12 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   // If the run ends or can no longer read notes while "Now" is chosen, the text stays and the choice falls back to "Next run".
   useEffect(() => {
     if (readNow === 'now' && !canReadNow) {
+      const words = running ? "The agent can't read it now, so it will be sent as a next-run note." : 'The run ended, so this goes to the next run.';
       setReadNow('next');
-      setFellBack(true);
-      setNotice("The agent can't read it now, so it will be sent as a next-run note.");
+      setFallback(words);
+      setNotice(words);
     }
-  }, [readNow, canReadNow]);
+  }, [readNow, canReadNow, running]);
   function change(value: string) {
     setText(value);
     saveFollowup(thread.id, value);
@@ -186,7 +187,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
     if (attempt.current?.text !== body || attempt.current.steerJob !== steerJob) attempt.current = { text: body, key: crypto.randomUUID(), steerJob };
     if (await sendComment(body, attempt.current.key, steerJob)) {
       setReadNow('next');
-      setFellBack(false);
+      setFallback('');
       attempt.current = undefined;
       clearSentNotes(thread.id, going);
       change('');
@@ -235,15 +236,15 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
           {([['now', 'Now'], ['next', 'Next run']] as const).map(([value, label]) => (
             <label key={value}>
               <input type="radio" name="read-choice" value={value} checked={readNow === value} disabled={threadPending}
-                onChange={() => { setReadNow(value); setFellBack(false); }} />
+                onChange={() => { setReadNow(value); setFallback(''); }} />
               {label}
             </label>
           ))}
         </div>
         {readNow === 'now' && <p className="muted read-choice-note">The agent pauses, reads this note and carries on with its work kept.</p>}
       </div>}
-      {running && !canReadNow && <p className="muted read-choice-note">The agent sees this on its next run.</p>}
-      {fellBack && readNow === 'next' && <p className="muted read-choice-note">The agent can't read it now, so it will be sent as a next-run note.</p>}
+      {running && !canReadNow && !fallback && <p className="muted read-choice-note">The agent sees this on its next run.</p>}
+      {fallback && readNow === 'next' && <p className="muted read-choice-note">{fallback}</p>}
       {!threadReadOnly && <NotesToSend threadID={thread.id} notes={notes} jobs={noteJobs} going={!!going.length} closed={requestStatus(thread).key === 'done'} length={[...message].length} />}
       {(tooLong && !going.length) || tooLarge ? <p className="error">{tooLong && !going.length ? 'Use 4,000 characters or fewer.' : 'Shorten the steer note to 8,192 bytes.'}</p> : kept && text && <p className="draft-kept" role="note">Draft kept</p>}
     </form>
