@@ -412,6 +412,22 @@ func TestInstalledBackupRestore(t *testing.T) {
 	options.Replace = false
 	options.Out = &target.out
 	t.Setenv("FACTORY_IMAGE_TAG", "target")
+	// A damaged backup fails after the new installation is saved, and must not block the next try.
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	damaged := options
+	damaged.Bundle = filepath.Join(t.TempDir(), filepath.Base(file))
+	if err := os.WriteFile(damaged.Bundle, data[:len(data)-10], 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RestoreServer(t.Context(), "dev", damaged); err == nil {
+		t.Fatal("restored a damaged backup")
+	}
+	if _, exists, err := loadInstallation(target.home); !exists || err != nil {
+		t.Fatalf("the damaged backup was refused too early for this test: %v", err)
+	}
 	if err := RestoreServer(t.Context(), "dev", options); err != nil {
 		t.Fatal(err)
 	}
@@ -427,6 +443,15 @@ func TestInstalledBackupRestore(t *testing.T) {
 		if serverRead(t, target.home, "runtime/"+name) != serverRead(t, s.home, "runtime/"+name) {
 			t.Error(name)
 		}
+	}
+	// An existing server keeps its own coding agent.
+	target.run(t, InstallFlags{Harness: "claude"})
+	options.Replace = true
+	if err := RestoreServer(t.Context(), "dev", options); err != nil {
+		t.Fatal(err)
+	}
+	if saved, _, err := loadInstallation(target.home); err != nil || saved.Harness != "claude" {
+		t.Fatalf("the restore changed the coding agent: %+v %v", saved, err)
 	}
 }
 
