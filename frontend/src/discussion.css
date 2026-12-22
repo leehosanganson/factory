@@ -32,11 +32,11 @@
 .workbench .comment-composer button.secondary:disabled:not(.icon-action) { border-color: var(--control-line); box-shadow: none; }
 .comment-composer .read-choice { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 44px; font-size: .875rem; }
 .read-choice-label { color: var(--ink-soft); }
-.read-choice-options { display: inline-flex; padding: 2px; border-radius: var(--radius); background: var(--sunk); }
-.read-choice-options label { position: relative; display: grid; place-items: center; min-width: 44px; height: 36px; padding-inline: 12px; border-radius: var(--radius); color: var(--ink-soft); cursor: pointer; }
-.read-choice-options label:hover { color: var(--ink); }
+.read-choice-options { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.read-choice-options label { position: relative; display: grid; place-items: center; min-width: 44px; height: 36px; padding-inline: 12px; border-radius: var(--radius); color: var(--ink-soft); font-weight: 500; cursor: pointer; }
+.read-choice-options label:hover { background: var(--hover); }
 .read-choice-options input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.read-choice-options label:has(:checked) { color: var(--accent); background: var(--accent-tint-strong); box-shadow: inset 0 0 0 1px var(--accent); }
+.read-choice-options label:has(:checked) { color: var(--on-action); background: var(--action); }
 .read-choice-options label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
 .comment-composer .read-choice-note { flex-basis: 100%; }
 .comment-composer p { margin: 0; grid-column: 1 / -1; }

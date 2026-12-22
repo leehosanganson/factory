@@ -103,7 +103,7 @@ test('timeline says what happened to each steer note', async ({ page }) => {
     'The agent has this',
     'We could not confirm this reached the agent. It goes to the next run.',
     'We could not confirm this reached the agent. The next run has it.',
-    'Steer note · Waiting for next run',
+    'The agent will see this on its next run',
   ]);
 });
 
@@ -136,7 +136,7 @@ test('the run ending while Now is chosen keeps the text and falls back to Next r
   await page.getByRole('radiogroup', { name: 'Agent reads it' }).getByRole('radio', { name: 'Now' }).check();
   await input.fill('Keep the old copy');
   now = false;
-  await expect(page.getByText("The agent can't read it now, so it will be sent as a next-run note.")).toBeVisible({ timeout: 8000 });
+  await expect(page.getByText("The agent can't read it now. It will go to the next run.")).toBeVisible({ timeout: 8000 });
   await expect(input).toHaveValue('Keep the old copy');
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(input).toHaveValue('');
@@ -154,7 +154,7 @@ test('a run that ends while Now is chosen falls back and says the run ended', as
   await page.getByRole('radiogroup', { name: 'Agent reads it' }).getByRole('radio', { name: 'Now' }).check();
   await input.fill('Check the links');
   ended = true;
-  await expect(page.getByText('The run ended, so this goes to the next run.')).toBeVisible({ timeout: 8000 });
+  await expect(page.getByText('The run ended. This will go to the next run.')).toBeVisible({ timeout: 8000 });
   await expect(input).toHaveValue('Check the links');
   await expect(page.getByRole('radiogroup', { name: 'Agent reads it' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();

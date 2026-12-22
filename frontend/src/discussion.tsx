@@ -57,7 +57,7 @@ function steerWords(entry: Entry) {
     case 'live': return 'The agent has this';
     case 'uncertain': return entry.delivery === 'delivered' ? 'We could not confirm this reached the agent. The next run has it.' : 'We could not confirm this reached the agent. It goes to the next run.';
   }
-  return entry.delivery === 'delivered' ? 'Steer note · Seen by the agent' : 'Steer note · Waiting for next run';
+  return entry.delivery === 'delivered' ? 'Seen by the agent' : 'The agent will see this on its next run';
 }
 
 // Keep the owner's current reply and question available if the discussion read fails.
@@ -170,7 +170,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   // If the run ends or can no longer read notes while "Now" is chosen, the text stays and the choice falls back to "Next run".
   useEffect(() => {
     if (readNow === 'now' && !canReadNow) {
-      const words = running ? "The agent can't read it now, so it will be sent as a next-run note." : 'The run ended, so this goes to the next run.';
+      const words = running ? "The agent can't read it now. It will go to the next run." : 'The run ended. This will go to the next run.';
       setReadNow('next');
       setFallback(words);
       setNotice(words);
@@ -246,7 +246,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
       {running && !canReadNow && !fallback && <p className="muted read-choice-note">The agent sees this on its next run.</p>}
       {fallback && readNow === 'next' && <p className="muted read-choice-note">{fallback}</p>}
       {!threadReadOnly && <NotesToSend threadID={thread.id} notes={notes} jobs={noteJobs} going={!!going.length} closed={requestStatus(thread).key === 'done'} length={[...message].length} />}
-      {(tooLong && !going.length) || tooLarge ? <p className="error">{tooLong && !going.length ? 'Use 4,000 characters or fewer.' : 'Shorten the steer note to 8,192 bytes.'}</p> : kept && text && <p className="draft-kept" role="note">Draft kept</p>}
+      {(tooLong && !going.length) || tooLarge ? <p className="error">{tooLong && !going.length ? 'Use 4,000 characters or fewer.' : 'This note is too long. Shorten it.'}</p> : kept && text && <p className="draft-kept" role="note">Draft kept</p>}
     </form>
   </>;
 }
