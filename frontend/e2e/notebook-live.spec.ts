@@ -555,6 +555,21 @@ test('another person shows with a named cursor and a face, and this tab sends it
   await expect(page.getByRole('list', { name: 'Also on this page' })).toHaveCount(0);
 });
 
+test('leaving the page takes this tab\'s cursor off it at once', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  const editor = await openPlan(page, mock);
+  await placePageCursor(editor, 3);
+  await expect.poll(() => mock.cursorSent).toMatchObject({ head: title.length + 3 });
+  // Closing or reloading the tab ends in pagehide. The mock does not see a request made to outlive its tab.
+  const last = page.waitForRequest((request) => request.url().endsWith('/presence') && request.postDataJSON().cursor === null);
+  await page.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pagehide')); });
+  await last;
+  await placePageCursor(editor, 5);
+  await expect.poll(() => mock.cursorSent).toMatchObject({ head: title.length + 5 });
+  await page.getByRole('link', { name: 'Goals', exact: true }).click();
+  await expect.poll(() => mock.cursorSent).toBeNull();
+});
+
 test('an agent at work shows with its activity, and its suggestions arrive when it finishes', async ({ page }) => {
   const mock = new LiveMock(planText);
   mock.delegate('working', 'Reading the page');

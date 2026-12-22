@@ -771,6 +771,10 @@ func (h *Handler) restoreVersion(w http.ResponseWriter, r *http.Request, name, p
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
+	if live := h.live.lookup(name, pagePath); live != nil {
+		h.restoreLivePage(w, r, live, version, input.BaseHash, principal)
+		return
+	}
 	data, err := h.pages.Restore(r.Context(), name, pagePath, version, input.BaseHash, h.pageCredits(principal, ""))
 	writePageAnswer(w, data, err)
 }

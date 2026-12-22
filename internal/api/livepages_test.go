@@ -750,25 +750,14 @@ func TestLivePageLastLeaveCheckpointsThenDrops(t *testing.T) {
 	x.mustStep("admin", admin, 0, "a1", `[3,[0,"d"]]`)
 	stepsOf(t, stream.next())
 	stream.cancel()
-	live := x.handler.live.lookup("plan", "pages/welcome.md")
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-		live.mu.Lock()
-		open := len(live.streams)
-		live.mu.Unlock()
-		if open == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the stream did not end")
-		}
-	}
-	x.clock.Advance(liveLeaveAfter - time.Second)
-	if x.pages.saveCount() != 0 {
-		t.Fatal("saved before the client left")
-	}
-	x.clock.Advance(time.Second)
-	if x.pages.saveCount() != 1 || x.pages.disk() != "abcd" || len(x.session().Participants()) != 0 {
+	x.waitForStreams(0)
+	x.clock.Advance(liveSaveAfterLast)
+	if x.pages.saveCount() != 1 || x.pages.disk() != "abcd" || len(x.session().Participants()) != 1 {
 		t.Fatalf("saves %v, disk %q", x.pages.saves, x.pages.disk())
+	}
+	x.clock.Advance(liveLeaveAfter - liveSaveAfterLast)
+	if x.pages.saveCount() != 1 || len(x.session().Participants()) != 0 {
+		t.Fatalf("saves %v after the client left", x.pages.saves)
 	}
 	x.clock.Advance(liveDropAfter)
 	if x.handler.live.lookup("plan", "pages/welcome.md") != nil {
@@ -777,6 +766,38 @@ func TestLivePageLastLeaveCheckpointsThenDrops(t *testing.T) {
 	// Opening again starts a new session from the saved page.
 	if again := x.open("admin"); again.Epoch == admin.Epoch || again.Text != "abcd" || again.Rev != 0 {
 		t.Fatalf("reopened %+v", again)
+	}
+}
+
+func TestLivePageIsNotSavedWhenAStreamReconnects(t *testing.T) {
+	x := newLiveHarness(t, "abc")
+	admin := x.open("admin")
+	stream := x.streamFor("admin", admin)
+	x.mustStep("admin", admin, 0, "a1", `[3,[0,"d"]]`)
+	stream.cancel()
+	x.waitForStreams(0)
+	x.streamFor("admin", admin)
+	x.waitForStreams(1)
+	x.clock.Advance(liveLeaveAfter)
+	if x.pages.saveCount() != 0 || len(x.session().Participants()) != 1 {
+		t.Fatalf("saves %v", x.pages.saves)
+	}
+}
+
+// waitForStreams waits until count clients have an event stream on the page.
+func (x *liveHarness) waitForStreams(count int) {
+	x.t.Helper()
+	live := x.handler.live.lookup("plan", "pages/welcome.md")
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		live.mu.Lock()
+		open := len(live.streams)
+		live.mu.Unlock()
+		if open == count {
+			return
+		}
+		if time.Now().After(deadline) {
+			x.t.Fatalf("%d streams, want %d", open, count)
+		}
 	}
 }
 
@@ -844,6 +865,39 @@ func TestLivePagePlainPutIsRefusedWhileStepsAreUnsaved(t *testing.T) {
 	}
 	if state := x.session().State(); state.Text != "new text" || state.SavedRev != state.Rev {
 		t.Fatalf("state %+v", state)
+	}
+}
+
+func TestLivePageRestoreReachesOpenPagesAtOnce(t *testing.T) {
+	x := newLiveHarness(t, "new")
+	version := strings.Repeat("a", 40)
+	x.pages.versions = map[string]string{version: "old"}
+	restore := func(base string) int {
+		status, _, _ := x.send("admin", http.MethodPost, "/v1/folder/notebooks/plan/pages/welcome.md/history/"+version+"/restore", "", fmt.Sprintf(`{"base_hash":%q}`, base))
+		return status
+	}
+	admin := x.open("admin")
+	stream := x.streamFor("admin", admin)
+	if status := restore(textHash("new")); status != http.StatusOK || x.pages.disk() != "old" {
+		t.Fatalf("restore %d, disk %q", status, x.pages.disk())
+	}
+	if event := stepsOf(t, stream.next()); event.Steps[0].Author != livepage.DiskUser {
+		t.Fatalf("restore step %+v", event)
+	}
+	if event := savedOf(t, stream.next()); event.Rev != 1 {
+		t.Fatalf("saved %+v", event)
+	}
+	if state := x.session().State(); state.Text != "old" || state.Rev != state.SavedRev {
+		t.Fatalf("session %+v", state)
+	}
+
+	// Text not yet saved is saved first, and the restore, made for the page without it, is refused.
+	x.mustStep("admin", admin, 1, "a1", `[3,[0,"er"]]`)
+	if status := restore(textHash("old")); status != http.StatusConflict || x.pages.disk() != "older" {
+		t.Fatalf("restore over new text %d, disk %q", status, x.pages.disk())
+	}
+	if status := restore(textHash("older")); status != http.StatusOK || x.session().State().Text != "old" {
+		t.Fatalf("second restore %d", status)
 	}
 }
 
