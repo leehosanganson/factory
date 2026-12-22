@@ -222,3 +222,17 @@ func TestRemoteHarnessWithoutQuestionStillNeedsPublication(t *testing.T) {
 		t.Fatalf("status = %s; want failed", finished.Status)
 	}
 }
+
+// The marker is internal. Neither the stored reply nor the pull request shows
+// it, and the question is not said twice.
+func TestRemoteHarnessHidesAskMarker(t *testing.T) {
+	thread := newAskThread(t)
+	finished := thread.run(&askRunner{reply: "I wrote a draft.\n" + askDateReply, writes: "draft"})
+	wantAskedDate(t, finished)
+	if finished.Evidence.Reply != "I wrote a draft." {
+		t.Fatalf("reply = %q", finished.Evidence.Reply)
+	}
+	if summary := thread.publisher.last.Summary; strings.Contains(summary, "FACTORY-ASK") || !strings.Contains(summary, "I wrote a draft.") {
+		t.Fatalf("pull request shows the marker:\n%s", summary)
+	}
+}

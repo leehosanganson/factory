@@ -172,9 +172,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	harnessSucceeded := err == nil
 	var awaitingAnswer *restjobs.AwaitingAnswer
 	if harnessSucceeded && askOwner {
-		if question, asked := harness.ParseAsk(reply.Text, nonce); asked {
+		question, asked := harness.ParseAsk(reply.Text, nonce)
+		if asked {
 			awaitingAnswer = &restjobs.AwaitingAnswer{Question: question}
 		}
+		// The marker is internal, so it goes before the reply reaches the pull request or the Controller.
+		reply.Text = harness.HideAskMarkers(reply.Text, question)
 	}
 	evidence := remoteCheckEvidence(config.VerificationChecks)
 	switch {

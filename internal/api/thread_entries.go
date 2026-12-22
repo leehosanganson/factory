@@ -252,7 +252,7 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 			continue
 		}
 		if job.Status.Terminal() && job.Verification != nil {
-			if reply := job.Verification.Reply; reply != "" {
+			if reply := shownReply(job.Verification); reply != "" {
 				add("result", reply, job.UpdatedAt)
 			}
 			if job.AwaitingAnswer() {

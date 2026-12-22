@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
 )
@@ -409,7 +410,7 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]age
 		}
 	}
 	if job.Status == restjobs.StatusSucceeded && job.Verification != nil {
-		result.Reply, result.ReplyTruncated = job.Verification.Reply, job.Verification.ReplyTruncated
+		result.Reply, result.ReplyTruncated = shownReply(job.Verification), job.Verification.ReplyTruncated
 		result.AwaitingAnswer = job.Verification.AwaitingAnswer
 	}
 	if job.Status.Terminal() && job.Verification != nil {
@@ -421,6 +422,16 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]age
 		result.PullRequest = &ownerPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
 	}
 	return result
+}
+
+// shownReply is the agent's reply as people read it. Workers remove the ask
+// marker now; replies stored before that still carry it.
+func shownReply(evidence *restjobs.VerificationEvidence) string {
+	question := ""
+	if evidence.AwaitingAnswer != nil {
+		question = evidence.AwaitingAnswer.Question
+	}
+	return harness.HideAskMarkers(evidence.Reply, question)
 }
 
 // terminalVerification is the evidence a submitter or teammate sees. It never
