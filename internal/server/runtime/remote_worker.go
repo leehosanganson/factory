@@ -70,6 +70,8 @@ type remoteWorkerClient struct {
 	research            func(context.Context, string) ([]webresearch.Page, error)
 	webResearchRejected atomic.Bool
 	replyJobsRejected   atomic.Bool
+	// isolationRejected records that the Controller rejected isolation in an agent report, so later reports omit it.
+	isolationRejected atomic.Bool
 	// folderMu guards folderPublished, results stored in projects for the next folder sync.
 	folderMu        sync.Mutex
 	folderPublished []folderPublished

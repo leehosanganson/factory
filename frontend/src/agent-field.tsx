@@ -2,8 +2,9 @@ import { Select } from './select';
 import { useEffect, useRef, useState } from 'react';
 import { AgentChip, type Thread } from './thread-card';
 
-// AgentChoice is one named agent the server lets a person pick. It has no models, keys, or Worker identity.
-export type AgentChoice = { name: string; label: string; ready: boolean; service_label?: string };
+// AgentChoice is one named agent the server lets a person pick. It has no keys or Worker identity, and it leaves out
+// the service, model or place it runs when the server does not know them.
+export type AgentChoice = { name: string; label: string; ready: boolean; service_label?: string; model?: string; isolation?: 'sandbox' | 'process' };
 
 export function agentLabel(agents: AgentChoice[] | undefined, name?: string) {
   if (!name || name === 'automatic') return 'Any agent';

@@ -1551,8 +1551,8 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		return ErrInvalidInput
 	}
 	// Bind the Worker's mode to the original Controller selection, even on a retry after settings changed.
-	var provider string
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(harness_json::jsonb->>'provider','') FROM factory_rest_remote_claims WHERE job_id=$1 AND generation=$2 AND worker_id=$3 AND boot_id=$4 AND owner_token=$5`, a.JobID, a.Generation, a.WorkerID, a.BootID, a.OwnerToken).Scan(&provider)
+	var provider, model string
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(harness_json::jsonb->>'provider',''),COALESCE(harness_json::jsonb->>'model','') FROM factory_rest_remote_claims WHERE job_id=$1 AND generation=$2 AND worker_id=$3 AND boot_id=$4 AND owner_token=$5`, a.JobID, a.Generation, a.WorkerID, a.BootID, a.OwnerToken).Scan(&provider, &model)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrStaleAttempt
 	}
@@ -1560,7 +1560,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		return errors.New("validate PostgreSQL remote claim")
 	}
 	if evidence.Run != nil {
-		evidence.Run = &RunSummary{Isolation: evidence.Run.Isolation, Service: provider}
+		evidence.Run = &RunSummary{Isolation: evidence.Run.Isolation, Service: provider, Model: model}
 	}
 	encoded, err := json.Marshal(evidence)
 	if err != nil {
@@ -1679,10 +1679,25 @@ func (s *PostgresStore) checkRemoteResultTx(ctx context.Context, tx *sql.Tx, a A
 	if storedPublication != encodedPublication {
 		return ErrInvalidTransition
 	}
-	if storedStatus != string(status) || storedEvidence != evidenceJSON {
+	if storedStatus != string(status) || storedEvidence != evidenceJSON && storedEvidence != withoutRunModel(evidenceJSON) {
 		return ErrInvalidTransition
 	}
 	return nil
+}
+
+// withoutRunModel is the evidence as a server from before the model was
+// recorded stored it, so a result it accepted still matches its retry.
+func withoutRunModel(evidenceJSON string) string {
+	var evidence VerificationEvidence
+	if json.Unmarshal([]byte(evidenceJSON), &evidence) != nil || evidence.Run == nil {
+		return evidenceJSON
+	}
+	evidence.Run.Model = ""
+	encoded, err := json.Marshal(evidence)
+	if err != nil {
+		return evidenceJSON
+	}
+	return string(encoded)
 }
 
 func (s *PostgresStore) FinishAttempt(a AttemptHandle, status Status) error {

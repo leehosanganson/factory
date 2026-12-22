@@ -309,10 +309,12 @@ type ChangedFile struct {
 	PreviewTruncated bool   `json:"preview_truncated,omitempty"`
 }
 
-// RunSummary records the execution mode and the Controller's choice of AI service.
+// RunSummary records the execution mode and the Controller's choice of AI service and model.
 type RunSummary struct {
 	Service   string `json:"service"`
 	Isolation string `json:"isolation"`
+	// Model is the one the run was claimed with. Runs from before it was recorded have none.
+	Model string `json:"model,omitempty"`
 }
 
 const (
@@ -482,6 +484,7 @@ type AttemptIdentityStore interface{ SetAttemptIdentity(AttemptHandle) error }
 
 type AttemptHandle struct {
 	service    string
+	model      string
 	JobID      string `json:"-"`
 	Generation int64  `json:"-"`
 	OwnerToken string `json:"-"`
@@ -521,16 +524,16 @@ type AttemptClaim struct {
 	ThreadPosition int
 }
 
-// ProcessAttempt passes the claim's provider to the in-process executor
+// ProcessAttempt passes the claim's provider and model to the in-process executor
 // without exposing the full harness settings to it.
 func (c AttemptClaim) ProcessAttempt() AttemptHandle {
-	c.Attempt.service = c.Harness.Provider
+	c.Attempt.service, c.Attempt.model = c.Harness.Provider, c.Harness.Model
 	return c.Attempt
 }
 
-// ProcessRun carries only the provider frozen at claim time, not live settings.
+// ProcessRun carries only the provider and model frozen at claim time, not live settings.
 func (a AttemptHandle) ProcessRun() *RunSummary {
-	return &RunSummary{Service: a.service, Isolation: IsolationProcess}
+	return &RunSummary{Service: a.service, Model: a.model, Isolation: IsolationProcess}
 }
 
 // Snapshot holds job state. Its JSON form omits private task replies.

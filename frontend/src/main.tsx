@@ -23,6 +23,7 @@ import { GitHubSettings, useIntakeStore } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
 import { EmptyRequests, FirstRunCard } from './first-run-card';
+import { TeamWork } from './team-work';
 import { factoryPromise } from './promise';
 import { FirstRequestOffer, practiceProject } from './first-request';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
@@ -45,6 +46,7 @@ import { confirmLeave, hasUnsavedText } from './notebook-page';
 import { readNotebooksOnce, refreshNotebookRepositories } from './notebook-api';
 import { RepositoryField } from './repository-field';
 import { AgentField } from './agent-field';
+import { AgentsPage } from './agents-page';
 import { NotificationChoices, useDoneAlerts } from './alerts';
 import { AppShell, type ShellPage } from './app-shell';
 import { InstallApp } from './install-app';
@@ -463,8 +465,9 @@ function App() {
         const current: Session = await response.json();
         if (!active || !mounted.current) return false;
         if (current.authenticated && current.role === session.role && current.csrf === session.csrf) {
-          // A submitter cannot change settings, but the operator's setup changes whether their sends are blocked, so the same check re-reads it.
-          if (typeof current.execution_ready === 'boolean') { const ready = current.execution_ready; setSession((previous) => previous.execution_ready === ready ? previous : { ...previous, execution_ready: ready }); }
+          // A submitter cannot change settings, but the operator's setup changes whether their sends are blocked and what runs each agent, so the same check re-reads them.
+          if (typeof current.execution_ready === 'boolean') setSession((previous) => previous.execution_ready === current.execution_ready && JSON.stringify(previous.agents ?? []) === JSON.stringify(current.agents ?? [])
+            ? previous : { ...previous, execution_ready: current.execution_ready, agents: current.agents });
           return true;
         }
         // Another tab may have replaced the shared cookie. Do not carry this tab's state, including unsent text, into that session.
@@ -1130,6 +1133,7 @@ function App() {
   if (current === 'account') return frame(<>
     {session.role === 'operator' && session.admin_name && !session.sign_in_off && <AdminName name={session.admin_name} csrf={session.csrf || ''} saved={name => setSession(previous => ({ ...previous, admin_name: name }))}/>}
     <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></>, false);
+  if (current === 'agents') return frame(<AgentsPage agents={session.agents} operator={session.role === 'operator'}/>);
   if (current === 'goals') return frame(<GoalsPage csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''}/>);
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
@@ -1219,7 +1223,10 @@ function App() {
       onRefresh={refreshBoard}
       key={session.csrf}
       threads={boardThreads}
-      emptyState={initialLoad ? <LoadingRows /> : !boardError && !firstRun && <EmptyRequests onNewRequest={openNewRequest} />}
+      emptyState={initialLoad ? <LoadingRows /> : !boardError && !firstRun && <>
+        <EmptyRequests onNewRequest={openNewRequest} />
+        {boardScope === 'mine' && session.role === 'submitter' && <TeamWork />}
+      </>}
       people={people}
       morePages={boardScope === 'project' ? projectHasMore : threadPagination.page.has_more}
       scope={boardScope}
