@@ -194,10 +194,53 @@ test('Done and Stopped rows fold away and stay folded after a reload', async ({ 
   await expect(done.locator('[data-thread-id="closed"]')).toBeVisible();
 });
 
-test('All clear stands in for Needs you, and the lanes stack in the same order on a phone', async ({ page }) => {
+for (const id of ['failed', 'stopped', 'working', 'review']) {
+  test('the board does not say All clear with only a ' + id + ' request', async ({ page }) => {
+    await openBoard(page, boardThreads.filter(row => row.id === id || row.id === 'closed'));
+    await expect(page.locator(`[data-thread-id="${id}"]`)).toBeVisible();
+    await expect(page.locator('.all-clear')).toHaveCount(0);
+  });
+}
+
+test('the board says All clear when every request is done', async ({ page }) => {
+  await openBoard(page, boardThreads.filter(row => row.id === 'closed'));
+  await expect(page.locator('.all-clear')).toContainText('All clear');
+});
+
+for (const storage of ['saved', 'blocked']) {
+  test('opening a ticket reads its notices and a later one is unread again, with browser storage ' + storage, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    if (storage === 'blocked') await page.addInitScript(() => {
+      const refuse = () => { throw new DOMException('Blocked', 'SecurityError'); };
+      Storage.prototype.getItem = refuse;
+      Storage.prototype.setItem = refuse;
+      Storage.prototype.removeItem = refuse;
+    });
+    const notice = (id: number, thread_id: string) => ({ id, thread_id, status: 'done', title: thread_id, created_at: '2026-01-01T12:00:00Z' });
+    let notifications = [notice(3, 'review'), notice(2, 'failed'), notice(1, 'review')];
+    await page.route('**/ui/api/v1/notifications*', (route) => route.fulfill({ json: { has_more: false, notifications } }));
+    await openBoard(page, boardThreads);
+    const inbox = page.locator('.sidebar').getByRole('link', { name: 'Inbox' });
+    await expect(inbox).toHaveAccessibleDescription('2 unread');
+    // A link, as in a phone alert, counts the same as a click on the card.
+    await page.evaluate(() => { location.hash = '#request/review'; });
+    await expect(inbox).toHaveAccessibleDescription('1 unread');
+    await page.evaluate(() => { location.hash = '#workbench'; });
+    await expect(inbox).toHaveAccessibleDescription('1 unread');
+    if (storage === 'saved') {
+      await reopen(page);
+      await expect(inbox).toHaveAccessibleDescription('1 unread');
+      notifications = [notice(4, 'review'), ...notifications];
+      await reopen(page);
+      await expect(inbox).toHaveAccessibleDescription('2 unread');
+    }
+  });
+}
+
+test('Interrupted runs come first, and the lanes stack in the same order on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page, boardThreads.filter((row) => row.id !== 'question'));
-  await expect(page.locator('.all-clear')).toContainText('All clear');
+  await expect(page.locator('.all-clear')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Needs you', exact: true })).toHaveCount(0);
   const lanes = page.locator('.ticket-lanes > .ticket-lane');
   await expect(lanes.locator('.lane-heading h2')).toHaveText(['Ready to review', 'Working']);

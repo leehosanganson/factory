@@ -261,7 +261,8 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
           syntaxHighlighting(highlight),
           livePreview,
           // The sticky page tools above and the formatting bar below stay clear of the cursor line.
-          EditorView.scrollMargins.of(() => ({ top: 72, bottom: 96 })),
+          // The page's title row stays on top, and so does the bar of suggestions when there is one.
+          EditorView.scrollMargins.of(() => ({ top: document.querySelector('.live-suggest-bar') ? 124 : 72, bottom: 96 })),
           settings.current.of(attributes(readOnly)),
           extensions,
           start?.extensions ?? [],

@@ -9,8 +9,9 @@ export type GitHubReady = 'connected' | 'not_connected' | 'unavailable';
 // undefined when they could not be read.
 export type ProjectSource = { github: GitHubReady; login?: string; linkURLs: Record<string, string>; linksKnown: boolean; githubAliases: string[]; notebooks?: string[] };
 
-// ProjectSourceContext carries the operator's project sources to the request forms. It is undefined for other roles.
-export const ProjectSourceContext = createContext<ProjectSource | undefined>(undefined);
+// ProjectSourceContext carries the operator's project sources to the request forms. It is undefined until they load, and null for
+// other roles, who cannot read them.
+export const ProjectSourceContext = createContext<ProjectSource | null | undefined>(undefined);
 
 // readJSON returns the parsed body of a successful GET, or undefined when the Controller refuses it.
 export async function readJSON<T>(path: string, signal: AbortSignal): Promise<T | undefined> {

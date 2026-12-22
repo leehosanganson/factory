@@ -1,6 +1,6 @@
-import { useContext, useRef } from 'react';
+import { useRef } from 'react';
 import { IconButton } from './icons';
-import { FolderProjectsContext, repositoryLabel } from './repository-field';
+import { useProjectOptions } from './repository-field';
 import { Select } from './select';
 import type { FailedTicket, QuickTicket } from './quick-tickets';
 
@@ -15,7 +15,7 @@ export function QuickAdd({ repositories, repository, onRepository, text, onText,
   onAdd: (ticket: QuickTicket) => void;
   onClose: () => void;
 }) {
-  const folders = useContext(FolderProjectsContext);
+  const { options, remember } = useProjectOptions(repositories);
   const field = useRef<HTMLInputElement>(null);
   return <form className="quick-add" aria-label="Add to Todo" onSubmit={(event) => {
     event.preventDefault();
@@ -30,8 +30,8 @@ export function QuickAdd({ repositories, repository, onRepository, text, onText,
     onClose();
   }}>
     <input ref={field} type="text" aria-label="Title" placeholder="Title" maxLength={500} autoComplete="off" enterKeyHint="done" value={text} onChange={(event) => onText(event.target.value)}/>
-    {repositories.length > 1 && <Select id="quick-add-project" listboxLabel="Project" aria-label="Project" value={repository} onChange={(event) => onRepository(event.currentTarget.value)}>
-      {repositories.map((name) => <option key={name} value={name}>{repositoryLabel(name, folders)}</option>)}
+    {repositories.length > 1 && <Select searchable id="quick-add-project" listboxLabel="Project" aria-label="Project" value={repository} onChange={(event) => { remember(event.currentTarget.value); onRepository(event.currentTarget.value); }}>
+      {options}
     </Select>}
   </form>;
 }

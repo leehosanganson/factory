@@ -44,7 +44,7 @@ import { WeeklyDigest } from './weekly-digest';
 import { NotebookScreen, NotebooksPage } from './notebooks';
 import { confirmLeave, hasUnsavedText } from './notebook-page';
 import { readNotebooksOnce, refreshNotebookRepositories } from './notebook-api';
-import { RepositoryField } from './repository-field';
+import { ProjectUser, RepositoryField } from './repository-field';
 import { AgentField } from './agent-field';
 import { AgentsPage } from './agents-page';
 import { NotificationChoices, useDoneAlerts } from './alerts';
@@ -237,6 +237,7 @@ function App() {
   const [notifications, setNotifications] = useState<Notification[]>();
   const [inboxError, setInboxError] = useState('');
   const [lastSeen, setLastSeen] = useState(0);
+  const [opened, setOpened] = useState<number[]>([]);
   const inboxRead = useRef<AbortController | null>(null);
   const refreshInbox = useCallback(async () => {
     if (inboxRead.current) return;
@@ -256,21 +257,43 @@ function App() {
   }, [session.csrf]);
   // Completion IDs are ordered, but the API has no read receipts.
   const seenKey = session.principal_id && 'factory.inbox.lastSeen.' + session.principal_id;
+  useLayoutEffect(() => { setOpened([]); setLastSeen(0); }, [seenKey]);
   useLayoutEffect(() => {
     if (!notifications) return;
     const newest = route === 'inbox' ? Math.max(0, ...notifications.map(item => item.id)) : 0;
     let seen = newest;
+    // The open ticket's latest notice counts as read, however the ticket was opened.
+    const read = notifications.find(item => item.thread_id === requestID)?.id;
+    const add = (ids: number[]) => read && !ids.includes(read) ? [...ids, read] : ids;
+    let saved: number[] = [];
     if (seenKey) {
       try {
         const value = Number(localStorage.getItem(seenKey));
+        if (newest) localStorage.removeItem(seenKey + '.opened');
+        else {
+          const listed = new Set(notifications.map(item => item.id));
+          saved = (localStorage.getItem(seenKey + '.opened') ?? '').split(',').map(Number).filter(id => listed.has(id));
+          if (read && !saved.includes(read)) localStorage.setItem(seenKey + '.opened', add(saved).join(','));
+        }
         const stored = Number.isSafeInteger(value) ? value : 0;
         seen = Math.max(stored, newest);
         if (newest > stored) localStorage.setItem(seenKey, String(newest));
       } catch { /* Keep tracking this tab when browser storage is blocked. */ }
     }
+    setOpened(previous => add([...new Set([...previous, ...saved])]));
     setLastSeen(previous => Math.max(previous, seen));
-  }, [route, notifications, seenKey]);
-  const unread = notifications?.filter(item => item.id > lastSeen).length ?? 0;
+  }, [route, requestID, notifications, seenKey]);
+  // Newest first. A comment or assignment doesn't settle an earlier question.
+  const notices = new Map<string, Notification>();
+  const transitions = new Map<string, string>();
+  for (const item of notifications ?? []) {
+    if (!notices.has(item.thread_id)) notices.set(item.thread_id, item);
+    if (!transitions.has(item.thread_id) && (item.status === 'needs_answer' || item.status === 'done')) {
+      transitions.set(item.thread_id, item.status);
+    }
+  }
+  const inboxRows = [...notices.values()];
+  const unread = inboxRows.filter(item => item.id > lastSeen && !opened.includes(item.id)).length;
   const [threadPending, setThreadPending] = useState(false);
   const threadMutationGeneration = useRef(0);
   const mounted = useRef(true);
@@ -562,7 +585,7 @@ function App() {
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++; scheduleGeneration.current++;
-      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setNotebookFirst(false); setDetail(null); setNotifications(undefined); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice(''); setFirstRequestID('');
+      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setNotebookFirst(false); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice(''); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null; scheduleAttempt.current = null; scheduleKey.current = ''; admissionAttempt.current = null; setAdmissionPending(false);
     }
@@ -1076,8 +1099,9 @@ function App() {
   const setupMessage = setupNotice && <p className="notice success" data-message="note">{setupNotice}</p>;
   const frame = (content: ReactNode, pageLayout = true) => (
     <ChangeRequestContext.Provider value={cr}>
+    <ProjectUser.Provider value={session.principal_id}>
     <FolderProjectsContext.Provider value={folderNames}>
-    <ProjectSourceContext.Provider value={projectSource}>
+    <ProjectSourceContext.Provider value={session.role === 'operator' ? projectSource : null}>
       <div className="workbench">
         <AppShell
           pages={pages}
@@ -1102,22 +1126,25 @@ function App() {
       </div>
     </ProjectSourceContext.Provider>
     </FolderProjectsContext.Provider>
+    </ProjectUser.Provider>
     </ChangeRequestContext.Provider>
   );
   const inbox = (
     <div className="notification-list">
       {inboxError && <ListError message={inboxError} retry={refreshInbox} />}
       {!notifications ? (!inboxError && <LoadingRows />) : notifications.length ? (
-        notifications.map((item) => {
-          const comment = item.status === 'comment';
+        inboxRows.map((item) => {
+          const thread = threads.find(row => row.id === item.thread_id);
+          const question = thread ? answerPending(thread) : transitions.get(item.thread_id) === 'needs_answer';
+          const comment = !question && item.status === 'comment';
           const comments = item.count && item.count > 1 ? `${item.count} new comments` : 'New comment';
-          const event = comment ? comments : item.status === 'assigned' ? 'Assigned to you' : '';
+          const event = comment ? comments : !question && item.status === 'assigned' ? 'Assigned to you' : '';
           return (
             <article className="thread-row notice-row" key={item.id}>
               <button className="thread-select" type="button" title={item.thread_id} aria-label={event ? `${event}${comment ? ' on' : ':'} ${notificationLabel(item)}` : undefined} onClick={() => selectThread(item.thread_id)}>
                 {notificationLabel(item)}
               </button>
-              {event ? <span className="notice-comments" aria-hidden="true">{event}</span> : <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>}
+              {event ? <span className="notice-comments" aria-hidden="true">{event}</span> : <StatusChip status={requestStatus(thread ?? (question ? { status: 'needs_answer' } : item))} className="status"/>}
               <time dateTime={item.created_at} title={(({ comment: 'Commented ', assigned: 'Assigned ', needs_answer: 'Asked ' } as Record<string, string>)[item.status] ?? 'Run ended ') + date(item.created_at)}>{shortDate(item.created_at)}</time>
             </article>
           );
