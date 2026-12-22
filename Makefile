@@ -70,7 +70,7 @@ CLAUDE_LOGIN := $(if $(filter claude,$(HARNESS)),$(wildcard $(patsubst ~%,$(HOME
 # otherwise the last FACTORY_PUBLIC line in .env counts. PUBLIC_CHECK refuses
 # any value other than empty, 0 or 1, so PUBLIC_MODE below only sees those.
 # SHARE=off always leaves public mode.
-PUBLIC_MODE := $(if $(filter off,$(value SHARE)),0,$(or $(strip $(FACTORY_PUBLIC)),$(shell sed -n 's/^FACTORY_PUBLIC=//p' .env 2>/dev/null | tail -n 1)))
+PUBLIC_MODE := $(if $(filter off,$(value SHARE)),0,$(or $(strip $(FACTORY_PUBLIC)),$(shell sed -n 's/^\(export \)*FACTORY_PUBLIC=//p' .env 2>/dev/null | tail -n 1)))
 # Sandbox mode runs each job's agent in its own Docker container
 # (docker-compose.sandbox.yaml) with SANDBOX_IMAGE, pinned by its image ID. It
 # is on for a new stack, one without .env. compose init records it in .env as
@@ -115,7 +115,7 @@ sandbox_init_args = $(PIN_IMAGE); sandbox_image="$$(pin '$(1)')"; \
 	  [ -n "$$docker_gid" ] || { echo '$(SANDBOX_NEEDS_DOCKER)' >&2; exit 2; }; \
 	  sandbox_args="--sandbox-image $$sandbox_image --docker-gid $$docker_gid$(2)"
 # docker-compose.public.yaml uses the !override tag, added in Compose 2.24.4.
-PUBLIC_CHECK = public="$${FACTORY_PUBLIC:-$(if $(filter off,$(value SHARE)),0,$$(sed -n 's/^FACTORY_PUBLIC=//p' .env 2>/dev/null | tail -n 1))}"; \
+PUBLIC_CHECK = public="$${FACTORY_PUBLIC:-$(if $(filter off,$(value SHARE)),0,$$(sed -n 's/^\(export \)*FACTORY_PUBLIC=//p' .env 2>/dev/null | tail -n 1))}"; \
 	case "$$public" in \
 	""|0) ;; \
 	1) $(if $(filter off,$(value SHARE)),echo 'Unset FACTORY_PUBLIC before turning sharing off.' >&2; exit 2;) version="$$($(COMPOSE) version --short 2>/dev/null)"; version="$${version\#v}"; \
@@ -262,6 +262,7 @@ compose-check:
 	  expect none '' 'up SHARE=factory.example.com FACTORY_PUBLIC=1' --share 'docker-compose.public.yaml' '!root.crt'; \
 	  expect FACTORY_PUBLIC=1 '' 'up SHARE=off' --share '!docker-compose.public.yaml' '!root.crt'; \
 	  expect FACTORY_PUBLIC=1 '' 'up SHARE=factory.example.com' --share 'docker-compose.public.yaml' '!root.crt'; \
+	  expect 'export FACTORY_PUBLIC=1' '' 'up SHARE=factory.example.com' --share 'docker-compose.public.yaml' '!root.crt'; \
 	  expect FACTORY_PUBLIC=1 '' 'up SHARE=factory.example.com FACTORY_PUBLIC=0' --share 'root.crt' '!docker-compose.public.yaml'; \
 	  expect FACTORY_PUBLIC=1 '' up 'docker-compose.public.yaml' '!--share' '!root.crt'; \
 	  expect none '' 'up HARNESS=codex' 'docker-compose.sandbox.yaml up --build' '!Your Claude Code login'; \

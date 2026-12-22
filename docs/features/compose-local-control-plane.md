@@ -67,7 +67,7 @@ make up SHARE=factory.home.arpa
 
 Use a name that points to this computer from each teammate's computer, such as a home router's DNS name or a Tailscale MagicDNS name (`factory.<tailnet>.ts.net`). Factory does not run DNS. Add the name to the router or each teammate's hosts file yourself. Use lowercase letters, digits, hyphens and dots, at most 253 characters. Do not use `localhost`, an IP address, a scheme, a port, a path or a wildcard.
 
-Factory saves the name and listens on every interface (`0.0.0.0`) unless `.env` already specifies a non-loopback address, such as a LAN or Tailscale address. Later `make up` runs keep these settings. Unset conflicting shell variables first: they override `.env`. Run `make up SHARE=off` to return to this computer only without deleting accounts or data.
+Factory saves the name and listens on every interface (`0.0.0.0`) unless `.env` already specifies a non-loopback address, such as a LAN or Tailscale address. Later `make up` runs keep these settings. Admin settings given only in the shell are not saved, so put them in `.env` yourself. Unset conflicting shell variables first: they override `.env`. Run `make up SHARE=off` to return to this computer only without deleting accounts or data.
 
 Sign in at the printed address, normally `https://factory.home.arpa:8443/ui`. If you have no account and haven't set admin credentials, Factory sets up `admin` with a random password in `.local/factory-runtime/setup/admin-password`. Keep this file private. Factory prints the path, not the password. Existing accounts and admin settings are not replaced. Keep sign-in required: `FACTORY_SIGN_IN=off` is ignored for a teammate name even on loopback.
 
@@ -83,7 +83,7 @@ Caddy signs certificates with its local certificate authority (CA). The sharing 
 docker compose cp ui:/data/caddy/pki/authorities/local/root.crt .local/factory-runtime/factory-root-ca.crt
 ```
 
-From the desktop launcher or another folder, find the UI container with `docker ps` and run `docker cp <ui-container>:/data/caddy/pki/authorities/local/root.crt factory-root-ca.crt`. Send the file to teammates through a channel you trust, so nobody can swap it for another CA. Only `root.crt` is needed; never copy the CA's private key, `root.key`, which sits beside it in the volume. The root certificate changes only if the `task-board-tls` volume is deleted, and then each teammate must trust the new file. Trust the certificate once on each computer:
+From the desktop launcher or another folder, find the UI container with `docker ps` and run `docker cp <ui-container>:/data/caddy/pki/authorities/local/root.crt factory-root-ca.crt`. Send the file to teammates through a channel you trust, so nobody can swap it for another CA. Only `root.crt` is needed; never copy the CA's private key, `root.key`, which sits beside it in the volume. The root certificate changes only if the `task-board-tls` volume is deleted, and then each teammate must trust the new file. Trust the certificate once on each computer, running the command in the folder that holds the file:
 
 - macOS: run `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain factory-root-ca.crt`, or open the file in Keychain Access, add it to the System keychain, and set it to **Always Trust**.
 - Windows: run `Import-Certificate -FilePath factory-root-ca.crt -CertStoreLocation Cert:\LocalMachine\Root` in an administrator PowerShell, or double-click the file and install it into **Trusted Root Certification Authorities**.
