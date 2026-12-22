@@ -110,7 +110,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
         const meta = card(page, id).locator('.ticket-label');
         await expect(meta.locator('.agent-face')).toBeVisible();
         const name = meta.locator('.ticket-project');
-        if (await name.isVisible()) expect(await shown(name)).toBe(project.length);
+        // A project left out stays in the page for a screen reader, one pixel wide.
+        if ((await name.boundingBox())!.width > 1) expect(await shown(name)).toBe(project.length);
         else await expect(card(page, id).locator('.ticket-open')).toHaveAttribute('title', new RegExp(`Project: ${project}`));
         // The time sits on the same line, inside the card; the whole 2d ago stays for screen readers and in its title.
         const when = meta.locator('.ticket-when');
@@ -121,7 +122,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await expect(when).toHaveText('2d ago');
         await expect(when).toHaveAttribute('title', /^2d ago, /);
       }
-      await expect(card(page, 'm-short').locator('.ticket-project')).toBeVisible();
+      expect((await card(page, 'm-short').locator('.ticket-project').boundingBox())!.width).toBeGreaterThan(1);
       expect(await noSideScroll(page)).toBe(true);
       await page.locator('[data-lane="attention"]').screenshot({ path: testInfo.outputPath(`desktop-1000-needs-you-card-${colorScheme}.png`) });
     });
