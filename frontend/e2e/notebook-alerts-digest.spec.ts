@@ -20,9 +20,12 @@ const digest = {
   next_week_start: '2026-12-14',
   current_week_start: '2026-12-07',
   timezone: 'UTC',
-  counts: { finished: 3, needs_attention: 0, in_progress: 0, waiting: 0 },
+  counts: { finished: 2, needs_attention: 0, review: 1, in_progress: 0, waiting: 0, stopped: 0 },
+  stopped: [],
+  review: [
+    { id: 'nb-review', status: 'done', state: 'review', created_at: '2026-12-10T09:00:00Z', title: 'Add the builder questions', notebook: 'house-plan', review_job_id: jobID },
+  ],
   finished: [
-    { id: 'nb-review', status: 'done', created_at: '2026-12-10T09:00:00Z', finished_at: '2026-12-10T09:30:00Z', title: 'Add the builder questions', notebook: 'house-plan', review_job_id: jobID },
     { id: 'nb-kept', status: 'done', created_at: '2026-12-09T09:00:00Z', finished_at: '2026-12-09T10:00:00Z', title: 'Tidy the garden page', notebook: 'house-plan' },
     { id: 'req-done', status: 'done', created_at: '2026-12-08T09:00:00Z', finished_at: '2026-12-08T10:00:00Z', title: 'Ship the login page', project: 'widget', pull_request: { url: 'https://github.com/acme/widget/pull/42', number: 42 } },
   ],
@@ -78,7 +81,7 @@ test.describe('notebook hand-offs in This week', () => {
     await visitPage(page, 'This week');
     await expect(page.getByRole('region', { name: 'Weekly summary' })).toBeVisible();
     const finished = page.locator('#digest-finished').locator('..');
-    const waiting = finished.locator('li[data-digest-id="nb-review"]');
+    const waiting = page.locator('#digest-ready-to-review').locator('..').locator('li[data-digest-id="nb-review"]');
     await expect(waiting.getByText('Add the builder questions')).toBeVisible();
     await expect(waiting).toContainText('Notebook house-plan');
     await expect(waiting).toContainText('Waiting for your review');

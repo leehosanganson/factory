@@ -45,6 +45,7 @@ async function mockRequest(page: Page, pullRequest: object, options: { readOnly?
   });
   const job = () => ({
     id: 'approve-job', status: 'succeeded', created_at: now, updated_at: now, changes,
+    verification: { limitations: ['Agent-reported completion is not an independent correctness verdict.', 'No operator-configured verification checks were run.'] },
     ...(options.readOnly ? {} : { reply: 'Updated the footer links.', specification: { repository: 'site', task: 'Fix the footer links' } }),
     pull_request: mock.merged
       ? { url: prLink, number: 3, review: { state: 'merged', by: 'maya', at: now } }
@@ -147,6 +148,7 @@ test.describe('Approve on the review sheet', () => {
     await signIn(page, token);
     await openRequest(page);
     const approve = approveButton(page);
+    await expect(sheet(page)).toContainText('nobody has checked its work yet');
     await approve.click();
     await expect(approve).toHaveText('Merging…');
     await expect(approve).toHaveAttribute('aria-disabled', 'true');
@@ -155,6 +157,8 @@ test.describe('Approve on the review sheet', () => {
     const decision = sheet(page).locator('.decision-block');
     await expect(decision.locator('.outcome-sentence')).toContainText('Merged by @maya');
     await expect(sheet(page).locator('.status-chip').first()).toHaveText(/Done/);
+    await expect(sheet(page)).not.toContainText('nobody has checked its work yet');
+    await expect(sheet(page)).toContainText('No automatic checks are set up for this project.');
     await expect(approveButton(page)).toHaveCount(0);
     await expect(sheet(page).getByRole('list', { name: 'Discussion' }).getByText('Merged pull request #3 (squash).')).toBeVisible();
     await expect(page.locator(`section[data-lane="done"] [data-thread-id="${id}"]`)).toHaveCount(1);

@@ -149,6 +149,23 @@ test.describe('weekly digest', () => {
     await shoot(page, 'digest-empty-week.png');
   });
 
+  test('a week with only review and stopped work includes both groups in the page and copy', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openDigest(page, () => ({
+      ...emptyWeek, counts: { ...emptyWeek.counts, review: 1, stopped: 1 },
+      review: [{ ...thisWeek.finished[0], state: 'review', finished_at: undefined }],
+      stopped: [{ ...thisWeek.in_progress[0], state: 'stopped', status: 'done' }],
+    }));
+    await expect(page.locator('.digest-counts > span')).toHaveText(['0 finished', '0 need you', '1 ready to review', '0 in progress', '0 waiting to start', '1 stopped']);
+    await expect(page.locator('.digest-group h2')).toHaveText(['Ready to review 1', 'Stopped 1']);
+    await page.getByRole('button', { name: 'Copy as text' }).click();
+    await expect(page.locator('.digest-copied')).toBeVisible();
+    const text = await page.evaluate(() => navigator.clipboard.readText());
+    expect(text).toContain('1 ready to review, 0 in progress, 0 waiting to start, 1 stopped');
+    expect(text).toContain('Ready to review\n- Ship the login page · project widget · Pull request #42');
+    expect(text).toContain('Stopped\n- Refactor billing');
+  });
+
   test('copy as text puts titles, pull request links and the count line on the clipboard, then confirms', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openDigest(page, currentWeek);
@@ -203,7 +220,12 @@ test.describe('weekly digest on a phone', () => {
   test.use({ locale: 'en-US', timezoneId: 'UTC', viewport: { width: 390, height: 844 } });
 
   test('stacks without horizontal scroll and keeps every tap target at least 44px tall', async ({ page }) => {
-    await openDigest(page, currentWeek);
+    await openDigest(page, () => ({ ...thisWeek, counts: { ...thisWeek.counts, review: 0, stopped: 0 }, review: [], stopped: [] }));
+    await expect(page.locator('.digest-counts > span')).toHaveCount(6);
+    await page.evaluate(() => document.fonts.ready);
+    const counts = (await page.locator('.digest-counts').boundingBox())!;
+    const actions = (await page.locator('.page-actions').boundingBox())!;
+    expect(counts.y).toBeGreaterThanOrEqual(actions.y + actions.height);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
     // Grouping and copying fold behind one menu, so the week's name keeps the title row.

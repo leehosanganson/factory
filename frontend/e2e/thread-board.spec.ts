@@ -558,7 +558,8 @@ test('submitted cards follow recorded Thread status without treating Finished as
   await expect(reason).toHaveText('Sandbox or AI service unavailable');
   await expect(reason).toHaveAttribute('title', 'Sandbox or AI service unavailable');
   await expect(card('closed-failed').locator('.ticket-reason')).toHaveCount(0);
-  await expect(lane(page, 'Done').locator('article.ticket', { has: page.locator('[data-thread-id="closed-failed"]') })).toContainText('Run failed');
+  await expect(lane(page, 'Done').locator('[data-thread-id="closed-failed"]')).toBeVisible();
+  await expect(card('closed-failed').locator('.status-chip')).toHaveCount(0);
   await expect(card('question').locator('.ticket-progress .ticket-agent')).toContainText('Codex');
   await expect(card('finished-by-agent')).toBeVisible();
   await expect(card('finished-by-agent').locator('.ticket-progress .ticket-agent')).toContainText('Codex');
@@ -828,8 +829,12 @@ test('opted-in owners get a notification and a tab count when a request finishes
   const { url, submitterToken } = await fixture();
   const now = new Date().toISOString();
   let status = 'in_progress';
+  let state = 'working';
   await page.route(firstPage, (route) => route.fulfill({ json: {
-    threads: [{ id: 'alert-ticket', title: 'Fix the opening hours', mine: true, status, created_at: now, updated_at: now }],
+    threads: [
+      { id: 'alert-ticket', title: 'Fix the opening hours', mine: true, status, created_at: now, updated_at: now },
+      { id: 'failed-ticket', title: 'Update the prices', mine: true, status: state === 'working' ? 'in_progress' : 'done', state, created_at: now, updated_at: now },
+    ],
   } }));
   await page.route('**/ui/api/v1/threads/alert-ticket', route => route.fulfill({ json: {
     thread: { id: 'alert-ticket', title: 'Fix the opening hours', status, created_at: now, updated_at: now },
@@ -860,12 +865,18 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
 
   await page.evaluate(() => (window as unknown as { setHidden: (value: boolean) => void }).setHidden(true));
+  state = 'failed';
+  await page.clock.runFor(5000);
+  await expect(page).toHaveTitle(/^\(1\) /);
+  const shown = () => page.evaluate(() => (window as unknown as { shown: { title: string; body?: string }[] }).shown);
+  expect(await shown()).toEqual([{ title: '"Update the prices" failed', body: 'Open Factory to see what went wrong.' }]);
+
+  state = 'done';
   status = 'done';
   await page.clock.runFor(5000);
-
-  await expect(page).toHaveTitle(/^\(1\) /);
-  const shown = await page.evaluate(() => (window as unknown as { shown: { title: string; body?: string }[] }).shown);
-  expect(shown).toEqual([{ title: '"Fix the opening hours" is finished', body: 'Check the result before you use it.' }]);
+  await expect(page).toHaveTitle(/^\(2\) /);
+  expect(await shown()).toHaveLength(2);
+  expect((await shown())[1]).toEqual({ title: '"Fix the opening hours" is ready to review', body: 'Check the result before you use it.' });
 
   await page.evaluate(() => (window as unknown as { setHidden: (value: boolean) => void }).setHidden(false));
   await expect(page).not.toHaveTitle(/^\(/);

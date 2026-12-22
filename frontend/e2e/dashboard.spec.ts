@@ -1018,13 +1018,16 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     await page.route(detailURL, async (route) => {
       const response = await route.fetch();
       const body = await response.json();
-      body.thread.status = 'need_attention';
+      body.thread.title = 'Updated on poll';
+      body.thread.status = 'done';
       body.thread.outcome = 'failed';
-      body.thread.failure_reason = 'Updated on poll';
+      body.thread.failure_reason = 'Old run failed';
       await route.fulfill({ response, json: body });
     }, { times: 1 });
     await page.clock.runFor(6000);
-    await expect(threads.locator('.decision-block .outcome-sentence')).toHaveText('Updated on poll.');
+    await expect(heading).toHaveText('Updated on poll');
+    await expect(threads.locator('.request-context .status-chip')).toHaveText('Done');
+    await expect(threads.locator('.decision-block')).not.toContainText('Old run failed');
     await expect(selection).toBeFocused();
   });
 }
