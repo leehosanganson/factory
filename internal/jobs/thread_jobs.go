@@ -42,6 +42,9 @@ func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 		}
 		return m.threadSnapshotLocked(thread), cloneSnapshot(entry.snapshot), true, nil
 	}
+	if thread.initialJobID == "" && normalized.Repository != thread.repository {
+		return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
+	}
 	if thread.completedAt != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadClosed
 	}
@@ -140,8 +143,12 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("read SQLite Thread member idempotency record")
 	}
 	var completedAt, initialJob sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT completed_at,initial_job_id FROM factory_threads WHERE id=?`, threadID).Scan(&completedAt, &initialJob); err != nil {
+	var repository string
+	if err := tx.QueryRowContext(ctx, `SELECT completed_at,initial_job_id,repository FROM factory_threads WHERE id=?`, threadID).Scan(&completedAt, &initialJob, &repository); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("read SQLite Thread completion")
+	}
+	if !initialJob.Valid && request.Repository != repository {
+		return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
 	}
 	if completedAt.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadClosed
@@ -202,7 +209,8 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 	return snapshot, added, false, nil
 }
 
-func addThreadJobPostgres(ctx context.Context, db *sql.DB, config Config, threadID, key, principalID string, request Request) (ThreadSnapshot, Snapshot, bool, error) {
+func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, principalID string, request Request) (ThreadSnapshot, Snapshot, bool, error) {
+	db, config := s.db, s.config
 	key, request, err := normalizeThreadJobAdmission(config, threadID, key, principalID, request)
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
@@ -218,10 +226,10 @@ func addThreadJobPostgres(ctx context.Context, db *sql.DB, config Config, thread
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("lock PostgreSQL Thread member capacity")
 	}
-	var submitter, owner string
+	var submitter, owner, repository string
 	var completedAt sql.NullTime
 	var initialJob sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,''),completed_at,initial_job_id FROM factory_threads WHERE id=$1 FOR UPDATE`, threadID).Scan(&submitter, &owner, &completedAt, &initialJob); errors.Is(err, sql.ErrNoRows) || err == nil && !HoldsThread(principalID, submitter, owner) {
+	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,''),completed_at,initial_job_id,repository FROM factory_threads WHERE id=$1 FOR UPDATE`, threadID).Scan(&submitter, &owner, &completedAt, &initialJob, &repository); errors.Is(err, sql.ErrNoRows) || err == nil && !HoldsThread(principalID, submitter, owner) {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("lock PostgreSQL Thread member admission")
@@ -236,27 +244,13 @@ func addThreadJobPostgres(ctx context.Context, db *sql.DB, config Config, thread
 		if !sameRequest(existing, request) {
 			return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict
 		}
-		snapshot, err := (&PostgresStore{db: db, config: config, recoveryNeeded: make(map[string]struct{})}).threadSnapshotTx(ctx, tx, threadID, "")
-		if err != nil {
-			return ThreadSnapshot{}, Snapshot{}, false, err
-		}
-		var added Snapshot
-		for _, member := range snapshot.Jobs {
-			if member.ID == jobID {
-				added = member
-				break
-			}
-		}
-		if added.ID == "" {
-			return ThreadSnapshot{}, Snapshot{}, false, ErrNotFound
-		}
-		if err := tx.Commit(); err != nil {
-			return ThreadSnapshot{}, Snapshot{}, false, errors.New("finish PostgreSQL Thread member replay")
-		}
-		return snapshot, added, true, nil
+		return s.finishThreadJob(ctx, tx, threadID, jobID, true)
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, Snapshot{}, false, fmt.Errorf("read PostgreSQL Thread member idempotency record: %w", err)
+	}
+	if !initialJob.Valid && request.Repository != repository {
+		return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
 	}
 	if completedAt.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadClosed
@@ -301,26 +295,24 @@ func addThreadJobPostgres(ctx context.Context, db *sql.DB, config Config, thread
 	if err := insertPostgresEvent(ctx, tx, jobID, "queued", "Job admitted to Thread", config.MaxEventsPerJob); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist PostgreSQL Thread member history")
 	}
-	if err := tx.Commit(); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, errors.New("commit PostgreSQL Thread member admission")
-	}
-	// Read the member snapshots after commit using the store's stable read path.
-	store := &PostgresStore{db: db, config: config, recoveryNeeded: make(map[string]struct{})}
-	snapshot, err := store.GetThread(threadID)
+	return s.finishThreadJob(ctx, tx, threadID, jobID, false)
+}
+
+func (s *PostgresStore) finishThreadJob(ctx context.Context, tx *sql.Tx, threadID, jobID string, replay bool) (ThreadSnapshot, Snapshot, bool, error) {
+	snapshot, err := s.threadSnapshotTx(ctx, tx, threadID, "")
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
-	var added Snapshot
 	for _, member := range snapshot.Jobs {
-		if member.ID == jobID {
-			added = member
-			break
+		if member.ID != jobID {
+			continue
 		}
+		if err := tx.Commit(); err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, errors.New("commit PostgreSQL Thread member admission")
+		}
+		return snapshot, member, replay, nil
 	}
-	if added.ID == "" {
-		return ThreadSnapshot{}, Snapshot{}, false, ErrNotFound
-	}
-	return snapshot, added, false, nil
+	return ThreadSnapshot{}, Snapshot{}, false, ErrNotFound
 }
 
 func normalizeThreadJobAdmission(config Config, threadID, key, principalID string, request Request) (string, Request, error) {

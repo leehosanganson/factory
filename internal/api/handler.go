@@ -744,12 +744,12 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		}
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "download" {
 			// Only the person who asked for the change can download it.
-			h.serveJobDownload(w, r, parts[0], caller.ID)
+			h.serveJobDownload(w, r, parts[0], caller)
 			return
 		}
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "files" {
 			// Only the person who asked for the change can preview its files.
-			h.serveJobFile(w, r, parts[0], caller.ID)
+			h.serveJobFile(w, r, parts[0], caller)
 			return
 		}
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "provider-recovery" {
@@ -792,7 +792,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			if caller.Role == "submitter" {
 				h.streamEventsForPrincipal(w, r, parts[0], caller.ID)
 			} else {
-				h.streamEvents(w, r, parts[0])
+				h.streamEvents(w, r, parts[0], "")
 			}
 			return
 		}
@@ -1846,10 +1846,10 @@ func (h *Handler) streamEventsForPrincipal(w http.ResponseWriter, r *http.Reques
 		h.writeManagerError(w, err)
 		return
 	}
-	h.streamEvents(w, r, id)
+	h.streamEvents(w, r, id, principalID)
 }
 
-func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id string) {
+func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id, principalID string) {
 	if r.URL.RawQuery != "" {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -1961,6 +1961,11 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id string
 			cancel()
 			if err != nil {
 				return
+			}
+			if principalID != "" {
+				if _, err := h.manager.GetForPrincipal(id, principalID); err != nil {
+					return
+				}
 			}
 			if (cursor != 0 && staleEventCursor(state.History, cursor) != "") || (cursor == 0 && state.History.Truncated && !state.Snapshot.Status.Terminal()) {
 				if writeStreamControl(w, controller, streamDeadline, "reset", `{"reason":"cursor_expired","fallback":"GET status and history"}`) != nil {

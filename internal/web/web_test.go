@@ -142,7 +142,7 @@ func TestSubmitterProxyAllowsOnlyUserWorkAndChecksCSRFAndOrigin(t *testing.T) {
 		}
 	}
 	post := func(path, origin, csrf string) *httptest.ResponseRecorder {
-		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"repository":"widget","task":"browser task"}`))
+		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"repository":"widget","task":"Public title\nbrowser task"}`))
 		request.Host = "factory.example"
 		request.Header.Set("Origin", origin)
 		request.Header.Set("X-CSRF-Token", csrf)
@@ -172,7 +172,7 @@ func TestSubmitterProxyAllowsOnlyUserWorkAndChecksCSRFAndOrigin(t *testing.T) {
 	if response := post(path, "https://factory.example", ""); response.Code != http.StatusForbidden {
 		t.Errorf("append without CSRF status=%d", response.Code)
 	}
-	if response := post(path, "https://factory.example", sessionData.CSRF); response.Code != http.StatusAccepted || strings.Contains(response.Body.String(), `"specification"`) {
+	if response := post(path, "https://factory.example", sessionData.CSRF); response.Code != http.StatusAccepted || strings.Contains(response.Body.String(), "browser task") || strings.Contains(response.Body.String(), `"specification"`) {
 		t.Fatalf("submitter append status=%d body=%s", response.Code, response.Body.String())
 	}
 }
@@ -595,7 +595,7 @@ func TestOperatorSessionUsesHttpOnlyCookieAndCSRFProtectedProxy(t *testing.T) {
 		t.Fatalf("missing CSRF status=%d body=%s", response.Code, response.Body.String())
 	}
 
-	request = httptest.NewRequest(http.MethodPost, "/ui/api/v1/threads", strings.NewReader(`{"repository":"widget","task":"safe thread task"}`))
+	request = httptest.NewRequest(http.MethodPost, "/ui/api/v1/threads", strings.NewReader(`{"repository":"widget","task":"Public title\nsafe thread task"}`))
 	request.Host = "factory.example"
 	request.Header.Set("Origin", "https://factory.example")
 	request.Header.Set("Content-Type", "application/json")
@@ -606,7 +606,7 @@ func TestOperatorSessionUsesHttpOnlyCookieAndCSRFProtectedProxy(t *testing.T) {
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("Thread create missing CSRF status=%d body=%s", response.Code, response.Body.String())
 	}
-	request = httptest.NewRequest(http.MethodPost, "/ui/api/v1/threads", strings.NewReader(`{"repository":"widget","task":"safe thread task"}`))
+	request = httptest.NewRequest(http.MethodPost, "/ui/api/v1/threads", strings.NewReader(`{"repository":"widget","task":"Public title\nsafe thread task"}`))
 	request.Host = "factory.example"
 	request.Header.Set("Origin", "https://evil.example")
 	request.Header.Set("Content-Type", "application/json")
@@ -619,7 +619,7 @@ func TestOperatorSessionUsesHttpOnlyCookieAndCSRFProtectedProxy(t *testing.T) {
 		t.Fatalf("Thread create wrong Origin status=%d body=%s", response.Code, response.Body.String())
 	}
 
-	request = httptest.NewRequest(http.MethodPost, "/ui/api/v1/threads", strings.NewReader(`{"repository":"widget","task":"safe thread task"}`))
+	request = httptest.NewRequest(http.MethodPost, "/ui/api/v1/threads", strings.NewReader(`{"repository":"widget","task":"Public title\nsafe thread task"}`))
 	request.Host = "factory.example"
 	request.Header.Set("Origin", "https://factory.example")
 	request.Header.Set("Content-Type", "application/json")
@@ -628,7 +628,7 @@ func TestOperatorSessionUsesHttpOnlyCookieAndCSRFProtectedProxy(t *testing.T) {
 	request.AddCookie(cookie)
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusAccepted || strings.Contains(response.Body.String(), `"specification"`) {
+	if response.Code != http.StatusAccepted || strings.Contains(response.Body.String(), "safe thread task") || strings.Contains(response.Body.String(), `"specification"`) {
 		t.Fatalf("Thread create status=%d body=%s", response.Code, response.Body.String())
 	}
 	var created struct {
@@ -702,7 +702,7 @@ func TestOperatorSessionUsesHttpOnlyCookieAndCSRFProtectedProxy(t *testing.T) {
 	if closedResponse.Code != http.StatusConflict || !strings.Contains(closedResponse.Body.String(), "thread_closed") {
 		t.Fatalf("closed Thread append status=%d body=%s", closedResponse.Code, closedResponse.Body.String())
 	}
-	retry := httptest.NewRequest(http.MethodPost, "/ui/api/v1/threads", strings.NewReader(`{"repository":"widget","task":"safe thread task"}`))
+	retry := httptest.NewRequest(http.MethodPost, "/ui/api/v1/threads", strings.NewReader(`{"repository":"widget","task":"Public title\nsafe thread task"}`))
 	retry.Host = "factory.example"
 	retry.Header.Set("Origin", "https://factory.example")
 	retry.Header.Set("Content-Type", "application/json")

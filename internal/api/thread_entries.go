@@ -100,7 +100,8 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 	}
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
 	repository := restjobs.ThreadRepository(snapshot)
-	if !holds && caller.Role != "operator" && !h.canReadProject(caller, repository) {
+	requireHolder := caller.Role != "operator" && !h.canReadProject(caller, repository)
+	if !holds && requireHolder {
 		h.writeManagerError(w, restjobs.ErrNotFound)
 		return
 	}
@@ -155,16 +156,23 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"body", "steer_job_id"}, &input) {
 		return
 	}
-	comment := restjobs.Comment{ThreadID: id, Author: caller.ID, Key: keys[0], Body: input.Body}
+	comment := restjobs.Comment{ThreadID: id, Author: caller.ID, Key: keys[0], Body: input.Body, RequireHolder: requireHolder}
 	if input.SteerJobID != nil {
-		if !holds {
-			writeError(w, 403, "forbidden", "Only the submitter can steer this request.")
-			return
-		}
 		if json.Unmarshal(input.SteerJobID, &comment.SteerJobID) != nil || comment.SteerJobID == "" {
 			writeError(w, 400, "invalid_request", "Specify a running Job to steer.")
 			return
 		}
+		if !holds {
+			for _, job := range snapshot.Jobs {
+				if job.ID == comment.SteerJobID && job.Submitter == caller.ID && caller.Role != "operator" {
+					h.writeManagerError(w, restjobs.ErrNotFound)
+					return
+				}
+			}
+			writeError(w, 403, "forbidden", "Only the submitter or current owner can steer this request.")
+			return
+		}
+		comment.RequireHolder = true
 		for _, job := range snapshot.Jobs {
 			if job.ID == comment.SteerJobID && !seesWholeJob(snapshot.Thread, job, caller.ID) {
 				writeError(w, 403, "forbidden", "Only the person who started this run, or the submitter, can steer it.")
@@ -246,7 +254,9 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 			entry := restjobs.ThreadEntry{ID: job.ID + ":" + kind, Kind: kind, JobID: job.ID, Body: body, AuthorKind: "agent", Author: agent, CreatedAt: at, Delivery: "none", Mentions: []restjobs.Mention{}}
 			if kind == "request" {
 				entry.AuthorKind = "person"
-				entry.Author = job.Submitter
+				if holds || job.Submitter == snapshot.Thread.Submitter {
+					entry.Author = job.Submitter
+				}
 			}
 			if kind == "status" {
 				entry.ID += ":" + body

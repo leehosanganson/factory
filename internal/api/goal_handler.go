@@ -518,7 +518,7 @@ func (h *Handler) setThreadGoal(w http.ResponseWriter, r *http.Request, threadID
 		}
 	}
 	repository := restjobs.ThreadRepository(snapshot)
-	if err := goals.SetThreadGoal(caller.ID, threadID, goalID, repository); err != nil {
+	if err := goals.SetThreadGoal(caller.ID, threadID, goalID, repository, caller.Role == "operator"); err != nil {
 		h.writeManagerError(w, err)
 		return
 	}

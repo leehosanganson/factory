@@ -123,7 +123,7 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 			if err != nil {
 				return err
 			}
-			return goals.SetThreadGoal("alice", before, goal.ID, "widget")
+			return goals.SetThreadGoal("alice", before, goal.ID, "widget", false)
 		}},
 		{"new run", func() error {
 			_, job, _, err := writer.AdmitThreadJobAs(before, "run-1", "alice", Request{Repository: "widget", Task: "work"})

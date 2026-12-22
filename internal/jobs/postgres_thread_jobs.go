@@ -124,7 +124,7 @@ func (s *PostgresStore) AdmitThreadJobAs(threadID, key, principalID string, requ
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
-	return addThreadJobPostgres(context.Background(), s.db, s.config, threadID, key, principalID, request)
+	return s.addThreadJob(context.Background(), threadID, key, principalID, request)
 }
 
 func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {

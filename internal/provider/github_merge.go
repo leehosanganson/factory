@@ -51,6 +51,11 @@ func ValidHeadSHA(sha string) bool {
 // the repository allows. A non-empty expectedHeadSHA makes GitHub refuse the
 // merge when the head moved. It never deletes branches or bypasses protection.
 func (g *GitHubPublisher) Merge(ctx context.Context, repository string, number int, expectedHeadSHA string) (MergeResult, error) {
+	return g.MergeIf(ctx, repository, number, expectedHeadSHA, nil)
+}
+
+// MergeIf checks permission after provider reads and before each merge PUT.
+func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number int, expectedHeadSHA string, authorize func() error) (MergeResult, error) {
 	if ctx == nil || !g.MergeReady() {
 		return MergeResult{}, errors.New("GitHub provider is not configured")
 	}
@@ -84,6 +89,11 @@ func (g *GitHubPublisher) Merge(ctx context.Context, repository string, number i
 
 	method := "squash"
 	for attempt := 0; ; attempt++ {
+		if authorize != nil {
+			if err := authorize(); err != nil {
+				return MergeResult{}, err
+			}
+		}
 		result, status, message, err := g.putMerge(ctx, endpoint+"/merge", method, expectedHeadSHA)
 		if err == nil {
 			g.forgetReview(repository, number)

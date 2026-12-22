@@ -11,6 +11,7 @@ type assigneeStore interface {
 	discussionStore
 	NotificationStore
 	ThreadChangeStore
+	GoalStore
 }
 
 func assigneeConfig() Config {
@@ -32,6 +33,28 @@ func TestThreadAssigneeSQLite(t *testing.T) {
 
 func TestPostgresThreadAssignee(t *testing.T) {
 	runThreadAssignee(t, postgresTicketStoreWithConfig(t, assigneeConfig()))
+}
+
+func TestPostgresThreadAppendSnapshotBeforeCommit(t *testing.T) {
+	s := postgresTicketStore(t)
+	ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Work", Repository: "widget", Owner: "bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Move the ticket at commit, after the admission snapshot but before any new read.
+	_, err = s.db.Exec(`CREATE FUNCTION move_ticket() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN UPDATE factory_threads SET owner='carol' WHERE id=NEW.thread_id; RETURN NEW; END $$;
+ CREATE CONSTRAINT TRIGGER move_ticket AFTER INSERT ON factory_thread_jobs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION move_ticket()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, job, _, err := s.AdmitThreadJobAs(ticket.Thread.ID, "first", "bob", Request{Repository: "widget", Task: "Work"})
+	if err != nil || snapshot.Thread.Owner != "bob" || len(snapshot.Jobs) != 1 || snapshot.Jobs[0].ID != job.ID {
+		t.Fatalf("admission: %+v %v", snapshot, err)
+	}
+	if after, err := s.GetThread(ticket.Thread.ID); err != nil || after.Thread.Owner != "carol" {
+		t.Fatalf("after commit: %+v %v", after, err)
+	}
 }
 
 // runThreadAssignee checks that a Thread assigned to a person is that person's too, for as long as it is
@@ -133,6 +156,9 @@ func runThreadAssignee(t *testing.T, store assigneeStore) {
 	if _, err := store.AssignThreadAgentAs(id, "", "mallory", false, "claude"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("stranger agent error=%v", err)
 	}
+	if _, _, _, err := store.AdmitThreadJobAs(id, "wrong-project", "bob", Request{Repository: "other", Task: "First"}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("cross-project first Job: %v", err)
+	}
 	started, err := store.AssignThreadAgentAs(id, "start", "bob", false, "claude")
 	if err != nil || started.Job == nil || started.Job.Submitter != "bob" || started.Thread.Thread.Submitter != "alice" {
 		t.Fatalf("assignee starts an agent = %+v %v, want a run by bob on alice's Thread", started, err)
@@ -207,6 +233,17 @@ func runThreadAssignee(t *testing.T, store assigneeStore) {
 	}
 	finishAttempt(theirs.ID)
 
+	goal, err := store.CreateGoal("alice", GoalInput{Repository: "widget", Name: "Launch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetThreadGoal("bob", id, goal.ID, "widget", false); err != nil {
+		t.Fatal(err)
+	}
+	pending := Comment{ThreadID: id, Author: "bob", Key: "pending", Body: "late", RequireHolder: true}
+	if jobs, err := store.ListForPrincipal(ctx, "bob", 0, 0, 10); err != nil || len(jobs.Jobs) != 3 {
+		t.Fatalf("before reassignment: %+v %v", jobs, err)
+	}
 	// Giving it on takes the Thread, and the notice about it, from the previous assignee.
 	assign("bob", false, "carol")
 	visible("bob")
@@ -227,19 +264,33 @@ func runThreadAssignee(t *testing.T, store assigneeStore) {
 			_, _, _, err := store.AdmitThreadJobAs(id, "late", "bob", Request{Repository: "widget", Task: "Late"})
 			return err
 		}(),
-		"complete": func() error { _, err := store.CompleteThreadAs(id, "bob", false); return err }(),
-		"owner":    func() error { _, err := store.AssignThreadOwnerAs(id, "bob", false, "bob"); return err }(),
-		"due date": func() error { _, err := store.AssignThreadDueDateAs(id, "bob", false, "2027-01-02"); return err }(),
-		"priority": func() error { _, err := store.SetThreadPriorityAs(id, "bob", false, "high"); return err }(),
-		"labels":   func() error { _, err := store.SetThreadLabelsAs(id, "bob", false, []string{"x"}); return err }(),
-		"agent":    func() error { _, err := store.AssignThreadAgentAs(id, "", "bob", false, "claude"); return err }(),
+		"goal":       store.SetThreadGoal("bob", id, goal.ID, "widget", false),
+		"clear goal": store.SetThreadGoal("bob", id, "", "widget", false),
+		"comment":    func() error { _, err := store.AddComment(ctx, pending); return err }(),
+		"complete":   func() error { _, err := store.CompleteThreadAs(id, "bob", false); return err }(),
+		"owner":      func() error { _, err := store.AssignThreadOwnerAs(id, "bob", false, "bob"); return err }(),
+		"due date":   func() error { _, err := store.AssignThreadDueDateAs(id, "bob", false, "2027-01-02"); return err }(),
+		"priority":   func() error { _, err := store.SetThreadPriorityAs(id, "bob", false, "high"); return err }(),
+		"labels":     func() error { _, err := store.SetThreadLabelsAs(id, "bob", false, []string{"x"}); return err }(),
+		"agent":      func() error { _, err := store.AssignThreadAgentAs(id, "", "bob", false, "claude"); return err }(),
 	} {
 		if !errors.Is(err, ErrNotFound) {
 			t.Errorf("former assignee %s: %v, want ErrNotFound", name, err)
 		}
 	}
-	if _, err := store.GetForPrincipal(run, "bob"); err != nil {
-		t.Fatalf("bob loses the run he started: %v", err)
+	if got, err := store.ThreadGoalID(id); err != nil || got != goal.ID {
+		t.Fatalf("goal changed: %s %v", got, err)
+	}
+	for _, jobID := range []string{run, followed.JobID, added.ID} {
+		if _, err := store.GetForPrincipal(jobID, "bob"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("bob still reads %s: %v", jobID, err)
+		}
+		if _, err := store.GetForPrincipal(jobID, "alice"); err != nil {
+			t.Fatalf("creator lost %s: %v", jobID, err)
+		}
+	}
+	if jobs, err := store.ListForPrincipal(ctx, "bob", 0, 0, 10); err != nil || len(jobs.Jobs) != 0 {
+		t.Fatalf("after reassignment: %+v %v", jobs, err)
 	}
 
 	done, err := store.CompleteThreadAs(id, "carol", false)

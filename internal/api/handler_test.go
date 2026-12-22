@@ -858,12 +858,12 @@ func TestDashboardSubmitterBridgeRequiresSubmitterAndUsesOwnerSafeRoutes(t *test
 		restserver.PrincipalConfig{ID: "bob", Role: "submitter", Enabled: true},
 	)
 
-	create := httptest.NewRequest(http.MethodPost, "/v1/threads", strings.NewReader(`{"repository":"widget","task":"private request that must not enter the browser summary"}`))
+	create := httptest.NewRequest(http.MethodPost, "/v1/threads", strings.NewReader(`{"repository":"widget","task":"Public title\nprivate request that must not enter the browser summary"}`))
 	create.Header.Set("Content-Type", "application/json")
 	create.Header.Set("Idempotency-Key", "trusted-submitter-thread")
 	created := httptest.NewRecorder()
 	handler.ServeAsDashboardSubmitter(created, create, restserver.Principal{ID: "alice", Role: "submitter"})
-	if created.Code != http.StatusAccepted || strings.Contains(created.Body.String(), `"specification"`) || strings.Contains(created.Body.String(), `"request"`) {
+	if created.Code != http.StatusAccepted || strings.Contains(created.Body.String(), "private request") || strings.Contains(created.Body.String(), `"specification"`) || strings.Contains(created.Body.String(), `"request"`) {
 		t.Fatalf("submitter create status=%d body=%s", created.Code, created.Body.String())
 	}
 	var response struct {
@@ -1013,15 +1013,15 @@ func TestDashboardPrincipalIsBoundToConfiguredOperatorAndSafeRoutes(t *testing.T
 			t.Errorf("dashboard operator %s foreign Thread status=%d body=%s, want %d", suffix, foreignResponse.Code, foreignResponse.Body.String(), want)
 		}
 	}
-	appendRequest := httptest.NewRequest(http.MethodPost, "/v1/threads/"+created.Thread.ID+"/jobs", strings.NewReader(`{"repository":"widget","task":"private append task"}`))
+	appendRequest := httptest.NewRequest(http.MethodPost, "/v1/threads/"+created.Thread.ID+"/jobs", strings.NewReader(`{"repository":"widget","task":"Public title\nprivate append task"}`))
 	appendRequest.Header.Set("Content-Type", "application/json")
 	appendRequest.Header.Set("Idempotency-Key", "dashboard-append")
 	appendResponse := httptest.NewRecorder()
 	handler.ServeAsDashboardOperator(appendResponse, appendRequest)
-	if appendResponse.Code != http.StatusAccepted || strings.Contains(appendResponse.Body.String(), `"specification"`) || strings.Contains(appendResponse.Body.String(), `"request"`) || strings.Contains(appendResponse.Body.String(), `"provider"`) {
+	if appendResponse.Code != http.StatusAccepted || strings.Contains(appendResponse.Body.String(), "private append task") || strings.Contains(appendResponse.Body.String(), `"specification"`) || strings.Contains(appendResponse.Body.String(), `"request"`) || strings.Contains(appendResponse.Body.String(), `"provider"`) {
 		t.Fatalf("dashboard append status=%d body=%s", appendResponse.Code, appendResponse.Body.String())
 	}
-	appendReplay := httptest.NewRequest(http.MethodPost, "/v1/threads/"+created.Thread.ID+"/jobs", strings.NewReader(`{"repository":"widget","task":"private append task"}`))
+	appendReplay := httptest.NewRequest(http.MethodPost, "/v1/threads/"+created.Thread.ID+"/jobs", strings.NewReader(`{"repository":"widget","task":"Public title\nprivate append task"}`))
 	appendReplay.Header.Set("Content-Type", "application/json")
 	appendReplay.Header.Set("Idempotency-Key", "dashboard-append")
 	appendReplayResponse := httptest.NewRecorder()
@@ -1082,7 +1082,7 @@ func TestDashboardThreadCreateAndInspectUseSafeProjection(t *testing.T) {
 	handler.config.DashboardOperatorID = "admin"
 
 	create := func(key string) *httptest.ResponseRecorder {
-		request := httptest.NewRequest(http.MethodPost, "/v1/threads", strings.NewReader(`{"repository":"widget","task":"sentinel private task"}`))
+		request := httptest.NewRequest(http.MethodPost, "/v1/threads", strings.NewReader(`{"repository":"widget","task":"Public title\nsentinel private task"}`))
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Idempotency-Key", key)
 		response := httptest.NewRecorder()
@@ -1104,7 +1104,7 @@ func TestDashboardThreadCreateAndInspectUseSafeProjection(t *testing.T) {
 	if created.Thread.ID == "" || created.Job.ID == "" || created.Replay {
 		t.Fatalf("dashboard Thread create response=%+v", created)
 	}
-	for _, forbidden := range []string{"specification", "request", "provider", "submitted_by", "job_ids", "completed_by", "links"} {
+	for _, forbidden := range []string{"sentinel private task", "specification", "request", "provider", "submitted_by", "job_ids", "completed_by", "links"} {
 		if strings.Contains(first.Body.String(), forbidden) {
 			t.Errorf("dashboard Thread create exposed %q: %s", forbidden, first.Body.String())
 		}
@@ -1113,7 +1113,7 @@ func TestDashboardThreadCreateAndInspectUseSafeProjection(t *testing.T) {
 	if replay.Code != http.StatusAccepted || !strings.Contains(replay.Body.String(), `"replayed":true`) || !strings.Contains(replay.Body.String(), created.Thread.ID) {
 		t.Fatalf("dashboard Thread idempotent replay status=%d body=%s", replay.Code, replay.Body.String())
 	}
-	for _, forbidden := range []string{"specification", "sentinel provider", "sentinel repository", "sentinel.invalid"} {
+	for _, forbidden := range []string{"sentinel private task", "specification", "sentinel provider", "sentinel repository", "sentinel.invalid"} {
 		if strings.Contains(replay.Body.String(), forbidden) {
 			t.Errorf("dashboard Thread idempotent replay exposed %q: %s", forbidden, replay.Body.String())
 		}
@@ -1205,7 +1205,7 @@ func TestDashboardOperatorThreadListUsesSafeProjectionAndPagination(t *testing.T
 	if firstPage.Code != http.StatusOK {
 		t.Fatalf("dashboard Thread list status=%d body=%s", firstPage.Code, firstPage.Body.String())
 	}
-	for _, private := range []string{"Completed title\nprivate completed task", "private current task", "alice", "bob", "submitted_by", "job_ids", "provider"} {
+	for _, private := range []string{"private completed task", "private current task", "alice", "bob", "submitted_by", "job_ids", "provider"} {
 		if strings.Contains(firstPage.Body.String(), private) {
 			t.Errorf("dashboard Thread list exposed %q: %s", private, firstPage.Body.String())
 		}
@@ -1289,7 +1289,7 @@ func TestDashboardOperatorThreadListUsesSafeProjectionAndPagination(t *testing.T
 		t.Fatalf("completed summary=(id %q, status %q, created %v, updated %v, completed %v), snapshot=%d; want Thread %q with completion time %v at snapshot 2",
 			completedID, completedStatus, completedCreatedAt, completedUpdatedAt, completedAt, continuationSnapshot, completed.Thread.ID, completed.Thread.CompletedAt)
 	}
-	if strings.Contains(olderPage.Body.String(), "Completed title\nprivate completed task") || strings.Contains(olderPage.Body.String(), "submitted_by") {
+	if strings.Contains(olderPage.Body.String(), "private completed task") || strings.Contains(olderPage.Body.String(), "submitted_by") {
 		t.Errorf("completed dashboard summary exposed private Thread fields: %s", olderPage.Body.String())
 	}
 }

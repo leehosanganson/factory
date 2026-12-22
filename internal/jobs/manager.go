@@ -1267,8 +1267,15 @@ func (m *LocalManager) ReadProviderRecovery(id string) (ProviderRecoveryRead, er
 	return ProviderRecoveryRead{Snapshot: cloneSnapshot(entry.snapshot), Attempt: *entry.providerAttempt}, nil
 }
 
-// GetForPrincipal returns a job principalID submitted, or a member of a Thread they
-// created, whoever ran it. Any other job, or a missing one, has the same result.
+func (m *LocalManager) readsJobLocked(entry *job, principal string) bool {
+	if entry.threadID == "" {
+		return entry.snapshot.Submitter == principal
+	}
+	thread := m.threads[entry.threadID]
+	return thread != nil && ReadsThreadJob(principal, thread.submitter, thread.owner, entry.snapshot.Submitter)
+}
+
+// GetForPrincipal hides inaccessible Jobs as missing.
 func (m *LocalManager) GetForPrincipal(id, principalID string) (Snapshot, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
@@ -1280,7 +1287,7 @@ func (m *LocalManager) GetForPrincipal(id, principalID string) (Snapshot, error)
 	if entry == nil {
 		return Snapshot{}, ErrNotFound
 	}
-	if thread := m.threads[entry.threadID]; entry.snapshot.Submitter != principalID && (thread == nil || thread.submitter != principalID) {
+	if !m.readsJobLocked(entry, principalID) {
 		return Snapshot{}, ErrNotFound
 	}
 	return cloneSnapshot(entry.snapshot), nil
@@ -1315,7 +1322,7 @@ func (m *LocalManager) listJobs(ctx context.Context, principalID string, afterSe
 	}
 	ordered := make([]*job, 0, limit+1)
 	for _, entry := range m.jobs {
-		if entry.snapshot.Request.Reply != nil || (principalID != "" && entry.snapshot.Submitter != principalID) || entry.sequence <= afterSequence || entry.sequence > snapshotSequence {
+		if entry.snapshot.Request.Reply != nil || (principalID != "" && (entry.snapshot.Submitter != principalID || !m.readsJobLocked(entry, principalID))) || entry.sequence <= afterSequence || entry.sequence > snapshotSequence {
 			continue
 		}
 		index := sort.Search(len(ordered), func(i int) bool { return ordered[i].sequence >= entry.sequence })

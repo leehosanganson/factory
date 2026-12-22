@@ -381,10 +381,9 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 	return jobs
 }
 
-// seesWholeJob reports whether callerID sees a Job of a Thread with its request, reply and agent: they started
-// it, or they created the Thread.
+// seesWholeJob includes the request, reply and agent.
 func seesWholeJob(thread restjobs.Thread, job restjobs.Snapshot, callerID string) bool {
-	return callerID != "" && (job.Submitter == callerID || thread.Submitter == callerID)
+	return restjobs.ReadsThreadJob(callerID, thread.Submitter, thread.Owner, job.Submitter)
 }
 
 // outcomesOnly is a Thread for an API token caller: other people's Jobs keep their status, checks and pull

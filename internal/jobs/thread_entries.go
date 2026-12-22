@@ -37,10 +37,11 @@ type Comment struct {
 	ThreadID, Author, Key, Body string
 	SteerJobID                  string
 	// The controller supplies a validated inherited agent and checks project access.
-	Agent     string
-	CanStart  bool
-	Directory MentionDirectory
-	Reply     *ReplyPolicy
+	Agent         string
+	CanStart      bool
+	RequireHolder bool // No independent project or operator access.
+	Directory     MentionDirectory
+	Reply         *ReplyPolicy
 }
 
 type EntryStore interface {
@@ -149,7 +150,7 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 		return ThreadEntry{}, ErrManagerClosed
 	}
 	thread := m.threads[c.ThreadID]
-	if thread == nil {
+	if thread == nil || c.RequireHolder && !HoldsThread(c.Author, thread.submitter, thread.owner) {
 		return ThreadEntry{}, ErrNotFound
 	}
 	for _, record := range m.comments {
@@ -275,15 +276,18 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if _, err = tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=completed_at WHERE id=$1`, c.ThreadID); err != nil {
 		return ThreadEntry{}, err
 	}
+	snapshot, err := store.threadSnapshotTx(ctx, tx, c.ThreadID, "")
+	if err != nil {
+		return ThreadEntry{}, err
+	}
+	if c.RequireHolder && !HoldsThread(c.Author, snapshot.Thread.Submitter, snapshot.Thread.Owner) {
+		return ThreadEntry{}, ErrNotFound
+	}
 	prior, err := scanComment(tx.QueryRowContext(ctx, commentSelect+` AND author=$2 AND idempotency_key=$3`, c.ThreadID, c.Author, c.Key))
 	if err == nil {
 		return c.replay(prior)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return ThreadEntry{}, err
-	}
-	snapshot, err := store.threadSnapshotTx(ctx, tx, c.ThreadID, "")
-	if err != nil {
 		return ThreadEntry{}, err
 	}
 	entry, request, err := c.prepare(snapshot, config.MaxTaskBytes)

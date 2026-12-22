@@ -544,7 +544,13 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	job, err := h.manager.Get(route.result)
+	var job restjobs.Snapshot
+	var err error
+	if isDashboardOperator(r) {
+		job, err = h.manager.Get(route.result)
+	} else {
+		job, err = h.manager.GetForPrincipal(route.result, principal)
+	}
 	if err != nil || job.ID != route.result || job.Request.Repository != route.name || job.Status != restjobs.StatusSucceeded ||
 		(!isDashboardOperator(r) && job.Submitter != principal) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")

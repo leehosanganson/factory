@@ -271,6 +271,7 @@ func TestReassignedTicketLeavesTheFormerAssignee(t *testing.T) {
 	hidden := f.ticket(t, "alice", "hidden", "secret", "Hidden work\nWith details.")
 	shared := f.ticket(t, "alice", "shared", "widget", "Shared work\nWith private details.")
 	own := f.ticket(t, "bob", "own", "secret", "Bob's own work")
+	var job string
 	for _, id := range []string{hidden, shared, own} {
 		creator := "alice"
 		if id == own {
@@ -280,11 +281,25 @@ func TestReassignedTicketLeavesTheFormerAssignee(t *testing.T) {
 		if id != own {
 			f.want(t, "alice", http.MethodPost, "/threads/"+id+"/comments", `{"body":"Please look"}`, http.StatusOK)
 		}
+		if id == hidden {
+			_, run, _, err := f.manager.AdmitThreadJobAs(id, "first", "bob", restjobs.Request{Repository: "secret", Task: "Hidden work\nWith details."})
+			if err != nil {
+				t.Fatal(err)
+			}
+			job = run.ID
+			f.want(t, "bob", http.MethodGet, "/jobs/"+job, "", http.StatusOK)
+		}
 		f.want(t, "bob", http.MethodPut, "/threads/"+id+"/owner", `{"owner":"dana"}`, http.StatusOK)
 		if f.assignedNotices(t, "bob", id) != 0 || f.assignedNotices(t, "dana", id) != 1 {
 			t.Errorf("notices for %s: bob %d, dana %d, want 0 and 1", id, f.assignedNotices(t, "bob", id), f.assignedNotices(t, "dana", id))
 		}
 	}
+	for _, path := range []string{"/jobs", "/jobs/" + job, "/jobs/" + job + "/events", "/jobs/" + job + "/history", "/jobs/" + job + "/download", "/jobs/" + job + "/files?path=index.html"} {
+		f.want(t, "bob", http.MethodGet, path, "", http.StatusNotFound)
+	}
+	f.want(t, "bob", http.MethodPost, "/jobs/"+job+"/cancel", "", http.StatusNotFound)
+	f.want(t, "bob", http.MethodPost, "/threads/"+hidden+"/comments", `{"body":"stop","steer_job_id":"`+job+`"}`, http.StatusNotFound)
+	f.want(t, "alice", http.MethodGet, "/jobs/"+job, "", http.StatusOK)
 	// The comment notice stays, but it no longer names a ticket that bob may not open.
 	if inbox := f.want(t, "bob", http.MethodGet, "/notifications", "", http.StatusOK); !strings.Contains(inbox, hidden) || strings.Contains(inbox, "Hidden work") || !strings.Contains(inbox, `"title":"Shared work"`) {
 		t.Errorf("former assignee's inbox = %s", inbox)

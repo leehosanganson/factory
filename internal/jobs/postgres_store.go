@@ -923,10 +923,10 @@ func (s *PostgresStore) listJobs(ctx context.Context, principal string, after, s
 			return JobPage{}, errors.New("read PostgreSQL listing snapshot")
 		}
 	}
-	q := `SELECT id,status,created_at,updated_at,queue_sequence,submitter,request_json FROM factory_jobs WHERE queue_sequence>$1 AND queue_sequence<=$2 AND request_json::jsonb->>'reply' IS NULL`
+	q := `SELECT id,status,created_at,updated_at,queue_sequence,submitter,request_json FROM factory_jobs j WHERE queue_sequence>$1 AND queue_sequence<=$2 AND request_json::jsonb->>'reply' IS NULL`
 	args := []any{after, snapshot}
 	if principal != "" {
-		q += ` AND submitter=$3`
+		q += ` AND submitter=$3 AND ` + readsJobSQL("j.submitter")
 		args = append(args, principal)
 	}
 	q += fmt.Sprintf(` ORDER BY queue_sequence LIMIT $%d`, len(args)+1)

@@ -13,6 +13,32 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
+func TestProjectDiscussionAfterReassignment(t *testing.T) {
+	h, m := ticketHandler(t)
+	id := finishedTeammateThread(t, m, "alice", "widget", "Title\nPrivate first task", restjobs.StatusSucceeded)
+	if _, err := m.AssignThreadOwnerAs(id, "alice", false, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := m.AdmitThreadJobAs(id, "again", "bob", restjobs.Request{Repository: "widget", Task: "Shared follow-up", Agent: "private-agent"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.AssignThreadOwnerAs(id, "alice", false, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, who := range []string{"bob", "dana"} {
+		res := keyedRequest(h, "GET", "/v1/threads/"+id+"/entries", "", namedPrincipalToken(who), "")
+		body := res.Body.String()
+		if res.Code != 200 || !strings.Contains(body, "Shared follow-up") || !strings.Contains(body, "private reply") {
+			t.Fatalf("discussion: %d %s", res.Code, body)
+		}
+		for _, hidden := range []string{"Private first task", "private-agent", `"author":"bob"`, "steerable_job_id"} {
+			if strings.Contains(body, hidden) {
+				t.Errorf("%s saw %s: %s", who, hidden, body)
+			}
+		}
+	}
+}
+
 func TestCommentPermissionsAndTimeline(t *testing.T) {
 	h, manager := ticketHandler(t)
 	id := finishedTeammateThread(t, manager, "alice", "widget", "secret request", restjobs.StatusSucceeded)

@@ -792,7 +792,7 @@
       "get": {
         "operationId": "listJobs",
         "summary": "List retained job summaries",
-        "description": "Read-only bearer-authenticated listing with role-dependent response and pagination. The legacy shared API key and named operator credentials receive the operator JobPage: jobs ordered by immutable admission sequence, oldest first, with snapshot_sequence and next_sequence; continue with the returned next_sequence as after and the same snapshot_sequence. Operators may instead send newest=true for the newest jobs, still oldest first within the page; has_more then says whether older jobs exist, and there is no next_sequence. Named submitter credentials receive only their own jobs in SubmitterJobPage and use the opaque next_cursor as cursor. Submitter cursors are held in process memory, bound to that principal, expire after 15 minutes, and become invalid on restart. Both page types are bounded to 1–100 items (default 50) and expose only id, status, created_at, and updated_at. The response omits request/task text, provider details, events, logs, paths, and admission sequence metadata for submitters. Status and updated_at are current per-page values; the snapshot boundary freezes membership, not lifecycle state.",
+        "description": "Read-only bearer-authenticated listing with role-dependent response and pagination. The legacy shared API key and named operator credentials receive the operator JobPage: jobs ordered by immutable admission sequence, oldest first, with snapshot_sequence and next_sequence; continue with the returned next_sequence as after and the same snapshot_sequence. Operators may instead send newest=true for the newest jobs, still oldest first within the page; has_more then says whether older jobs exist, and there is no next_sequence. Named submitter credentials receive only their own jobs (excluding jobs on Threads they no longer hold) in SubmitterJobPage and use the opaque next_cursor as cursor. Submitter cursors are held in process memory, bound to that principal, expire after 15 minutes, and become invalid on restart. Both page types are bounded to 1–100 items (default 50) and expose only id, status, created_at, and updated_at. The response omits request/task text, provider details, events, logs, paths, and admission sequence metadata for submitters. Status and updated_at are current per-page values; the snapshot boundary freezes membership, not lifecycle state.",
         "x-role-dependent-response": true,
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
@@ -1210,7 +1210,7 @@
       "get": {
         "operationId": "listThreadEntries",
         "summary": "Read the ticket timeline",
-        "description": "Oldest first. Use next_cursor as after when has_more is true. Teammates see the discussion but not the first request or execution evidence.",
+        "description": "Oldest first. Use next_cursor as after when has_more is true. The creator and current owner see the full discussion, including the first task, comments and agent replies. Other project teammates see comments, replies and follow-ups, but not the first task or execution evidence.",
         "x-allowed-roles": [
           "operator",
           "submitter (own, assigned or visible project)"
@@ -1346,7 +1346,7 @@
         "operationId": "addThreadJob",
         "summary": "Add a Job to a Thread",
         "x-allowed-roles": [ "legacy-shared operator (Threads they own)", "named operator (Threads they own)", "submitter (own Threads only)" ],
-        "description": "Atomically admits a new direct-request Job as the next ordered member of a Thread the authenticated principal created or currently owns. Operators may inspect any Thread but may append only to those they created or own. The body accepts only repository and task. Idempotency-Key is scoped to the authenticated principal and Thread; a retained retry with the same normalized body returns the same Job without duplicating membership, while changed content conflicts. Adding a Job to an open Done Thread reopens its derived status as In Progress. New Jobs cannot be added after explicit completion; exact retained retries remain idempotent. Scheduled and standalone Jobs remain outside Threads.",
+        "description": "Atomically admits a new direct-request Job as the next ordered member of a Thread the authenticated principal created or currently owns. Operators may inspect any Thread but may append only to those they created or own. The first Job of a todo ticket must use the ticket's repository or admission returns 400 invalid_request. Idempotency-Key is scoped to the authenticated principal and Thread; a retained retry with the same normalized body returns the same Job without duplicating membership, while changed content conflicts. Adding a Job to an open Done Thread reopens its derived status as In Progress. New Jobs cannot be added after explicit completion; exact retained retries remain idempotent. Scheduled and standalone Jobs remain outside Threads.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "$ref": "#/components/parameters/IdempotencyKey" } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddThreadJobRequest" } } } },
@@ -1368,7 +1368,7 @@
         "operationId": "getJob",
         "summary": "Get a job snapshot",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own jobs only)" ],
-        "description": "Returns a safe snapshot including the submitted request and bounded verification evidence. It excludes credentials, host paths, raw logs, and agent transcripts. A verification check reports only its generated label and outcome; recorded limitations can state that no checks were configured and that agent completion is not an independent correctness verdict.",
+        "description": "Returns a safe snapshot including the submitted request and bounded verification evidence. Submitters may read standalone Jobs they started, every Job on Threads they created, and their own Jobs on Threads currently assigned to them. Losing the assignment removes that access, including history, events and downloads. It excludes credentials, host paths, raw logs, and agent transcripts. A verification check reports only its generated label and outcome; recorded limitations can state that no checks were configured and that agent completion is not an independent correctness verdict.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
         "responses": {
@@ -1493,7 +1493,7 @@
         "operationId": "cancelJob",
         "summary": "Request cooperative cancellation",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own jobs only)" ],
-        "description": "Bodyless, job-scoped cancellation request. A submitter can cancel only a Job it submitted; any other Job, including one another submitter owns, returns the same 404 as an unknown Job. A submitter receives the owner projection, the same safe fields as its job snapshot except the download flag, with a boolean stopping field that is true while a running job's cancellation is pending and omitted otherwise. A queued job is canceled before execution and returns 200; a running job remains running with cancellation_requested=true and returns 202 while its worker exits. Cancellation does not erase workspaces or reverse provider side effects. If provider effects may have occurred, the outcome remains failed/inspectable for operator recovery rather than being reported as canceled or successful. This action is not a correctness verdict.",
+        "description": "Bodyless, job-scoped cancellation request. A submitter can cancel their own standalone Jobs, every Job on Threads they created and their own Jobs on Threads currently assigned to them. Other Jobs return the same 404 as an unknown Job. A submitter receives the owner projection, the same safe fields as its job snapshot except the download flag, with a boolean stopping field that is true while a running job's cancellation is pending and omitted otherwise. A queued job is canceled before execution and returns 200; a running job remains running with cancellation_requested=true and returns 202 while its worker exits. Cancellation does not erase workspaces or reverse provider side effects. If provider effects may have occurred, the outcome remains failed/inspectable for operator recovery rather than being reported as canceled or successful. This action is not a correctness verdict.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
         "responses": {

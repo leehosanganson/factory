@@ -167,11 +167,23 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	if restprovider.ValidHeadSHA(job.Provider.Commit) {
 		head = job.Provider.Commit
 	}
-	result, err := publisher.Merge(ctx, repository, number, head)
+	// An assignment may still change between this last read and GitHub accepting the PUT.
+	authorize := func() error {
+		if caller.Role == "operator" {
+			return nil
+		}
+		_, err := store.GetThreadForPrincipal(threadID, caller.ID)
+		return err
+	}
+	result, err := publisher.MergeIf(ctx, repository, number, head, authorize)
 	if errors.Is(err, restprovider.ErrMergeUnavailable) {
 		// The first call may have merged before GitHub failed to answer; a
 		// second call then reports AlreadyMerged.
-		result, err = publisher.Merge(ctx, repository, number, head)
+		result, err = publisher.MergeIf(ctx, repository, number, head, authorize)
+	}
+	if errors.Is(err, restjobs.ErrNotFound) {
+		h.writeManagerError(w, err)
+		return
 	}
 	if err != nil {
 		writeMergeError(w, err)

@@ -257,6 +257,13 @@ func TestAssignAgentOperatorAndAutomatic(t *testing.T) {
 	if err != nil || stored.Request.Agent != "" || stored.Submitter != "admin" {
 		t.Fatalf("automatic Job=(%+v,%v), want no named agent, started by the operator", stored, err)
 	}
+	if _, err := handler.jobForDownload(stored.ID, restserver.Principal{ID: "admin", Role: "operator"}); err != nil {
+		t.Fatalf("operator lost their own run: %v", err)
+	}
+	res := keyedRequest(handler, "POST", "/v1/threads/"+created.Thread.ID+"/jobs", `{"repository":"widget","task":"Again"}`, namedPrincipalToken("admin"), "again")
+	if res.Code != http.StatusNotFound {
+		t.Fatalf("operator follow-up: %d %s", res.Code, res.Body)
+	}
 }
 
 func TestClearingTheAgentNeverCancelsAJob(t *testing.T) {

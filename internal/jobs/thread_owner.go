@@ -18,8 +18,13 @@ func threadOwnerMayChange(actorID string, operator bool, submitter, owner string
 	return operator || HoldsThread(actorID, submitter, owner)
 }
 
-// readsJobSQL is the rule of GetForPrincipal for the factory_jobs row j: its submitter, or the creator of
-// its Thread. Each use of placeholder is the principal.
-func readsJobSQL(placeholder string) string {
-	return `(j.submitter=` + placeholder + ` OR EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_threads t ON t.id=m.thread_id WHERE m.job_id=j.id AND t.submitter=` + placeholder + `))`
+// ReadsThreadJob grants the creator every run and the current owner only their own.
+func ReadsThreadJob(principal, creator, owner, startedBy string) bool {
+	return HoldsThread(principal, creator, owner) && (principal == creator || principal == startedBy)
+}
+
+// readsJobSQL mirrors ReadsThreadJob for j, falling back to the submitter only for standalone Jobs.
+func readsJobSQL(p string) string {
+	return `COALESCE((SELECT t.submitter=` + p + ` OR (COALESCE(t.owner,'')=` + p + ` AND j.submitter=` + p + `)
+ FROM factory_thread_jobs m JOIN factory_threads t ON t.id=m.thread_id WHERE m.job_id=j.id), j.submitter=` + p + `)`
 }

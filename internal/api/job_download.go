@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 const (
@@ -154,14 +155,25 @@ func (h *Handler) remoteDownload(w http.ResponseWriter, r *http.Request, store R
 	writeJSON(w, http.StatusOK, map[string]string{"status": "recorded"})
 }
 
+// An operator can still download a run they started by assigning an agent,
+// even when they do not hold the ticket. Other operators get no such access.
+func (h *Handler) jobForDownload(id string, caller restserver.Principal) (restjobs.Snapshot, error) {
+	if caller.Role == "operator" {
+		if job, err := h.manager.Get(id); err == nil && job.Submitter == caller.ID {
+			return job, nil
+		}
+	}
+	return h.manager.GetForPrincipal(id, caller.ID)
+}
+
 // serveJobDownload sends the zip of a finished Job's change to the person who
 // asked for it.
-func (h *Handler) serveJobDownload(w http.ResponseWriter, r *http.Request, jobID, principalID string) {
+func (h *Handler) serveJobDownload(w http.ResponseWriter, r *http.Request, jobID string, caller restserver.Principal) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
-	job, err := h.manager.GetForPrincipal(jobID, principalID)
+	job, err := h.jobForDownload(jobID, caller)
 	if err != nil || !job.Status.Terminal() || !h.downloads.has(jobID) {
 		writeError(w, http.StatusNotFound, "not_found", "There is no download for this request.")
 		return
