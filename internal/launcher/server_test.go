@@ -541,6 +541,9 @@ func TestUpgradeFailures(t *testing.T) {
 			if err != nil || (installed.Tag == "dev") != (tc.marker != "noopen") || before != serverRead(t, s.home, ".env") {
 				t.Fatalf("wrong version or settings: %+v %v", installed, err)
 			}
+			if tc.restore != strings.Contains(s.out.String(), "The upgrade failed: the new "+tc.want) || strings.Contains(calls, "logs --no-color --tail 50 controller") != (tc.marker == "badcontroller") {
+				t.Fatal(s.out.String(), calls)
+			}
 			if tc.restore && (!strings.HasPrefix(serverRead(t, s.home, composeFileName), "# original") || !strings.Contains(calls, "--no-build "+imageRef(DefaultRegistry, "worker", "dev"))) {
 				t.Fatal(calls)
 			}
@@ -642,11 +645,17 @@ func TestStoppedUpgradeAndRetention(t *testing.T) {
 	if _, err := os.Stat(first); !os.IsNotExist(err) || len(files) != 2 || serverRead(t, filepath.Dir(first), "factory-backup-other.tar.gz") != "mine" {
 		t.Fatal(files, err)
 	}
+	calls := serverRead(t, s.bin, "calls")
+	if strings.Count(calls, "--no-build "+DefaultRegistry) != 1 {
+		t.Fatal("started a stopped server", calls)
+	}
+	// Someone started the server after the upgrade, so going back starts it too.
+	s.mark(t, "running")
 	if err := s.change(t, "rollback", "dev", true); err != nil {
 		t.Fatal(err)
 	}
-	calls := serverRead(t, s.bin, "calls")
-	if strings.Count(calls, "--no-build "+DefaultRegistry) != 1 || strings.Contains(calls, "--no-build gateway") || !strings.Contains(s.out.String(), "server is stopped") {
+	calls = serverRead(t, s.bin, "calls")
+	if strings.Count(calls, "--no-build "+DefaultRegistry) != 2 || strings.Contains(calls, "--no-build gateway") || !strings.Contains(s.out.String(), "server is stopped") {
 		t.Fatal(calls)
 	}
 }

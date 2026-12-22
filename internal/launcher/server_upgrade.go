@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -113,6 +115,18 @@ func (s installation) runSaved(ctx context.Context, out io.Writer) error {
 	return nil
 }
 
+func (s installation) running(ctx context.Context) ([]string, error) {
+	var out bytes.Buffer
+	c := s.runner(&session{home: s.Home, dockerEnv: serverEnv()}, &out)
+	if err := c.run(ctx, downTimeout, "ps", "--services", "--status", "running"); err != nil {
+		return nil, errors.New("cannot see whether the server is running; check Docker")
+	}
+	// Compose can add warnings, so keep only the names of our services.
+	return slices.DeleteFunc(strings.Fields(out.String()), func(name string) bool {
+		return !slices.Contains([]string{"postgres", "controller", "worker", "ui", "gateway"}, name)
+	}), nil
+}
+
 func (s installation) changeVersion(ctx context.Context, action, version string, yes bool, out io.Writer) error {
 	u, err := readUpgrade(s.Home)
 	if err != nil {
@@ -126,6 +140,12 @@ func (s installation) changeVersion(ctx context.Context, action, version string,
 		if !yes {
 			return errors.New("to go back, run factory server rollback --yes")
 		}
+		running, err := s.running(ctx)
+		if err != nil {
+			return err
+		}
+		// Go back to how the server is now, not to how it was at the upgrade.
+		u.Last.Running = running
 		u.Pending, u.Last = u.Last, nil
 		if err := u.save(s.Home, "restoring"); err != nil {
 			return err
@@ -214,6 +234,7 @@ func (s installation) changeVersion(ctx context.Context, action, version string,
 		err = u.save(s.Home, "opening")
 	}
 	if err != nil {
+		fmt.Fprintf(out, "The upgrade failed: %v. Going back to %s.\n", err, s.Tag)
 		if recovery := u.recover(context.WithoutCancel(ctx), s.Home, out); recovery != nil {
 			return recovery
 		}
@@ -256,18 +277,25 @@ func (s installation) checkVersion(ctx context.Context, old compose, flags []str
 		return errors.New("could not prepare the new settings")
 	}
 	if c.run(ctx, upTimeout, "up", "--detach", "--wait", "--no-build", "postgres", "controller") != nil {
-		return errors.New("the new Controller did not become ready")
+		c.logFailure(ctx, "controller")
+		return errors.New("the new Controller did not become ready; see launcher.log in the server folder")
 	}
 	if s.Sandbox == "on" && c.run(ctx, upTimeout, "up", "--detach", "--wait", "--no-build", "gateway") != nil {
-		return errors.New("the sandbox gateway did not start")
+		c.logFailure(ctx, "gateway")
+		return errors.New("the sandbox gateway did not start; see launcher.log in the server folder")
 	}
 	if c.run(ctx, downTimeout, "run", "--rm", "--no-deps", "-T", "worker", "--check") != nil {
-		return errors.New("the new Worker did not pass its startup check")
+		return errors.New("the new Worker did not pass its startup check; see launcher.log in the server folder")
 	}
 	if !running && c.run(ctx, downTimeout, "down") != nil {
 		return errors.New("could not stop the checked server")
 	}
 	return s.save()
+}
+
+// logFailure keeps the reason: going back removes the failed container.
+func (c compose) logFailure(ctx context.Context, service string) {
+	_ = c.run(context.WithoutCancel(ctx), downTimeout, "logs", "--no-color", "--tail", "50", service)
 }
 
 func (u *upgradeRecord) recover(ctx context.Context, home string, out io.Writer) error {
@@ -277,6 +305,7 @@ func (u *upgradeRecord) recover(ctx context.Context, home string, out io.Writer)
 		if stackbackup.ResumeBackup(ctx, home, s.loadStack, p.Running) != nil {
 			return errors.New("could not end the backup; check Docker and run factory server rollback")
 		}
+		fmt.Fprintf(out, "Nothing was changed. This server still uses %s.\n", s.Tag)
 	} else {
 		if err := u.putBack(ctx, home, out); err != nil {
 			_ = s.manage(context.WithoutCancel(ctx), "stop", io.Discard)
@@ -326,6 +355,7 @@ func (u *upgradeRecord) putBack(ctx context.Context, home string, out io.Writer)
 	if len(p.Running) > 0 {
 		return s.runSaved(ctx, out)
 	}
+	fmt.Fprintln(out, "The server is stopped. To start it, run factory install.")
 	return nil
 }
 
