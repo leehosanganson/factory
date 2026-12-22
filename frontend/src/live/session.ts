@@ -839,7 +839,7 @@ export class LiveSession {
     return updates.reduce((all, update) => all.compose(update.changes), ChangeSet.empty(updates[0].changes.length));
   }
 
-  // local takes one change typed in the editor, which shows the page from offset on and now holds editorText. It
+  // local takes one change typed in the bound editor, whose state is now editor. It
   // answers false when the editor no longer matched the page: its text is then kept as a held change, so nothing typed
   // is lost, and the editor is made again from the page.
   private local(changes: ChangeSet, binding: Binding, editor: EditorState): boolean {
