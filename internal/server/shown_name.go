@@ -2,19 +2,29 @@ package restserver
 
 import (
 	"strings"
+	"unicode"
 
 	"golang.org/x/text/unicode/norm"
 )
 
 var errNameTaken = &AccountError{Code: "name_taken", Message: "Someone here already uses that name. Add a last name or choose another."}
 
+var errInvalidName = &AccountError{Code: "invalid_name", Message: "Enter your name, up to 80 characters."}
+
 // usedName is a name that already stands for the person with principalID.
 type usedName struct{ principalID, name string }
 
 // sameNameKey is equal for names that read as the same name: it ignores case,
-// repeated spaces and Unicode compatibility forms such as full-width letters.
+// repeated spaces, invisible characters and Unicode compatibility forms such as full-width letters.
+// It is empty for a name nobody can see.
 func sameNameKey(name string) string {
-	folded := strings.ToLower(strings.ToUpper(norm.NFKC.String(name)))
+	visible := strings.Map(func(r rune) rune {
+		if unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point) {
+			return -1
+		}
+		return r
+	}, name)
+	folded := strings.ToLower(strings.ToUpper(norm.NFKC.String(visible)))
 	return strings.Join(strings.Fields(folded), " ")
 }
 
@@ -36,6 +46,9 @@ func configuredNames(principals []PrincipalConfig) []usedName {
 // operator, the admin. present is the name the person has now, which they may keep.
 func checkNameFree(name, present, principalID string, operator bool, used []usedName, agents []string) error {
 	key := sameNameKey(name)
+	if key == "" {
+		return errInvalidName
+	}
 	if present != "" && key == sameNameKey(present) {
 		return nil
 	}

@@ -134,3 +134,21 @@ func TestTwoPeopleCannotTakeOneNameAtOnce(t *testing.T) {
 		t.Fatalf("%d people took one name", saved)
 	}
 }
+
+func TestInvisibleCharactersDoNotMakeANewName(t *testing.T) {
+	store := nameStore(t)
+	for _, name := range []string{"Dana\u200b Lee", "\u2060Dana Lee", "Dana Lee\ufe0f", "Ad\u00admin", "Factory\u3164"} {
+		if err := store.SetTeammateName("riley", name); accountCode(err) != "name_taken" {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+	for _, name := range []string{"\u200b", "\u3164", "\u200d \u2060"} {
+		if err := store.SetTeammateName("riley", name); accountCode(err) != "invalid_name" {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+	// Persian writes some names with a character that only keeps two letters apart.
+	if err := store.SetTeammateName("riley", "علی\u200cرضا"); err != nil {
+		t.Fatal(err)
+	}
+}

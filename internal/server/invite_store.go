@@ -185,7 +185,7 @@ func chosenInviteeName(name *string) (string, error) {
 	}
 	chosen := strings.TrimSpace(*name)
 	if !ValidTeammateName(chosen) {
-		return "", &AccountError{Code: "invalid_name", Message: "Enter your name, up to 80 characters."}
+		return "", errInvalidName
 	}
 	return chosen, nil
 }
