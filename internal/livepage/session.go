@@ -1405,17 +1405,3 @@ func (s *Session) Contributors(rev int) []AuthorMark {
 	}
 	return marks
 }
-
-// CommitAuthor names who authors a checkpoint commit of the text at rev: the person behind the
-// most recent person-authored step since the last commit. It reports false when there is none,
-// for example when the checkpoint holds only disk steps.
-func (s *Session) CommitAuthor(rev int) (User, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i := len(s.authorMarks) - 1; i >= 0; i-- {
-		if s.authorMarks[i].From <= rev {
-			return s.authorMarks[i].User, true
-		}
-	}
-	return User{}, false
-}

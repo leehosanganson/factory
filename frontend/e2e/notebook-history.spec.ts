@@ -27,7 +27,7 @@ function freshMock(): Mock {
   return {
     current: currentText,
     history: [
-      { id: newestID, time: '2026-12-09T10:00:00Z', who: 'You', description: 'You edited Renovation plan', content: draftText },
+      { id: newestID, time: '2026-12-09T10:00:00Z', who: 'you', description: 'You edited Renovation plan', content: draftText },
       { id: oldestID, time: '2026-12-08T09:00:00Z', who: 'Factory', description: 'Factory started the plan', content: startText },
     ],
     truncated: false,
@@ -105,7 +105,7 @@ function namedHistory() {
   const full = 'Mira; Leo; Claude Code, kept by Mira; You';
   mock.history = [
     { who: 'Mira', description: 'Edited Renovation plan' },
-    { who: 'You', description: 'Restored an earlier version of Renovation plan' },
+    { who: 'you', description: 'Restored an earlier version of Renovation plan' },
     { who: 'Mira and Leo', description: 'Updated the budget' },
     { who: 'Claude Code, kept by Mira', description: 'Added a materials list' },
     { who: 'Mira, Leo and 2 others', full_who: full, description: 'Updated the schedule' },
@@ -119,7 +119,7 @@ test('History names writers, keepers and restorers without guessing missing name
   await open(page, mock);
   await openHistory(page);
   const rows = page.getByRole('list', { name: 'Versions' }).getByRole('listitem');
-  for (const [i, text] of ['Made by Mira', 'Made by You', 'Made by Mira and Leo', 'Made by Claude Code, kept by Mira', 'Made by Mira, Leo and 2 others', 'Before names were recorded'].entries()) {
+  for (const [i, text] of ['Made by Mira', 'Made by you', 'Made by Mira and Leo', 'Made by Claude Code, kept by Mira', 'Made by Mira, Leo and 2 others', 'Before names were recorded'].entries()) {
     await expect(rows.nth(i)).toContainText(text);
   }
   await expect(rows.last()).not.toContainText('Made by');
@@ -137,7 +137,7 @@ test('History lists each version with its time and who made it', async ({ page }
   const versions = page.getByRole('list', { name: 'Versions' }).getByRole('listitem');
   await expect(versions).toHaveCount(2);
   await expect(versions.nth(0)).toContainText('You edited Renovation plan');
-  await expect(versions.nth(0)).toContainText('Made by You');
+  await expect(versions.nth(0)).toContainText('Made by you');
   await expect(versions.nth(0).locator('time')).toHaveAttribute('dateTime', '2026-12-09T10:00:00Z');
   await expect(versions.nth(1)).toContainText('Factory started the plan');
   await expect(versions.nth(1)).toContainText('Made by Factory');

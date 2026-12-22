@@ -54,7 +54,7 @@ func (h *Handler) pageVersion(v projectsfolder.Version, reader string, hideSubje
 			name = "Someone"
 		}
 		if c.Person == reader {
-			name = "You"
+			name = "you"
 		}
 		if c.Agent != "" {
 			label := h.sharedAgentLabel(c.Agent)
