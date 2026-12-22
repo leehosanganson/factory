@@ -778,7 +778,7 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 				// A finished Thread whose only check passed names that pass and its count, never the check itself.
 				threadKeys = append(threadKeys, "check", "check_count")
 			} else {
-				threadKeys = append(threadKeys, "run_agent")
+				threadKeys = append(threadKeys, "run_agent", "run_mine")
 			}
 			threadFields := assertKeys(label+" Thread", thread, threadKeys...)
 			wantThreadStatus := restjobs.ThreadStatusInProgress
@@ -796,7 +796,11 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 			if err := json.Unmarshal(root["jobs"], &jobs); err != nil || len(jobs) != 1 {
 				t.Fatalf("decode %s Jobs: count=%d err=%v", label, len(jobs), err)
 			}
-			jobFields = assertKeys(label+" Job", jobs[0], append(jobKeys(terminal), "specification")...)
+			ownerKeys := jobKeys(terminal)
+			if !terminal {
+				ownerKeys = append(ownerKeys, "can_stop")
+			}
+			jobFields = assertKeys(label+" Job", jobs[0], append(ownerKeys, "specification")...)
 			spec := assertKeys(label+" specification", jobFields["specification"], "repository", "task")
 			if !strings.Contains(string(spec["task"]), "private request text") {
 				t.Errorf("owner specification missing: %s", spec["task"])

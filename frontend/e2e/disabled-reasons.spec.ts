@@ -128,7 +128,7 @@ test('Answer uses a placeholder and stays disabled until an answer is written', 
 test('Stop and send names what is missing and hides the line once instructions are written', async ({ page }, testInfo) => {
   const fixture = await runtime(testInfo);
   await openThread(page, fixture, 'in_progress', {
-    status: 'running', specification: { repository: 'fixture', task: 'Update the notes.' },
+    status: 'running', can_stop: true, specification: { repository: 'fixture', task: 'Update the notes.' },
   });
   await page.getByRole('button', { name: /Stop and send new instructions/ }).click();
   const form = page.locator('.stop-redirect');

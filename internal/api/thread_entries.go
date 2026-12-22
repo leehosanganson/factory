@@ -182,8 +182,7 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 				writeError(w, 403, "forbidden", "Only the person who started this run, or the submitter, can steer it.")
 				return
 			}
-			// Stopping follows the Stop action: the person who started the run, or an operator.
-			if job.ID == comment.SteerJobID && comment.Stop && caller.Role != "operator" && job.Submitter != caller.ID {
+			if job.ID == comment.SteerJobID && comment.Stop && !mayStop(job, caller) {
 				writeError(w, 403, "forbidden", "Only the person who started this run, or an admin, can stop it.")
 				return
 			}

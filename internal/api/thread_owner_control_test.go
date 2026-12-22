@@ -79,6 +79,70 @@ func TestAssignedOwnerWorksTheRequestButNotAnothersRun(t *testing.T) {
 	}
 }
 
+// The page and the card offer Stop only to the person who started the run, as the Stop action does.
+func TestOnlyThePersonWhoStartedTheRunIsOfferedStop(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { testStopOffer(t, newTestManager(t, managerConfig(4, 64, 8))) })
+	t.Run("sqlite", func(t *testing.T) { testStopOffer(t, openRunNowStore(t)) })
+}
+
+func TestPostgresOnlyThePersonWhoStartedTheRunIsOfferedStop(t *testing.T) {
+	store, _ := newPostgresRemoteWorkerHTTPFixture(t)
+	testStopOffer(t, store)
+}
+
+func testStopOffer(t *testing.T, store approvalStore) {
+	h := newTestHandler(t, store, nil)
+	created, _, err := store.AdmitThreadAs("stop-offer", "alice", restjobs.Request{Repository: "local", Task: "Tidy the notes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, jobID := created.Thread.ID, created.Jobs[0].ID
+	if _, err := store.AssignThreadOwnerAs(id, "alice", false, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	runs := 1
+	offered := func(who string) (page, card, listed bool) {
+		t.Helper()
+		caller := restserver.Principal{ID: who, Role: "submitter"}
+		var detail struct {
+			Thread struct {
+				RunMine bool `json:"run_mine"`
+			} `json:"thread"`
+			Jobs []struct {
+				CanStop bool `json:"can_stop"`
+			} `json:"jobs"`
+		}
+		res := teammateGet(t, h, "/v1/threads/"+id, caller)
+		if err := json.Unmarshal(res.Body.Bytes(), &detail); err != nil || res.Code != http.StatusOK || len(detail.Jobs) != runs {
+			t.Fatalf("%s reads the request = %d %s (%v)", who, res.Code, res.Body.String(), err)
+		}
+		list := teammateGet(t, h, "/v1/threads", caller)
+		return detail.Jobs[runs-1].CanStop, detail.Thread.RunMine, strings.Contains(list.Body.String(), `"run_mine":true`)
+	}
+	if page, card, listed := offered("alice"); !page || !card || !listed {
+		t.Errorf("alice started the run: page %v, card %v, list %v, want all true", page, card, listed)
+	}
+	if page, card, listed := offered("bob"); page || card || listed {
+		t.Errorf("bob did not start the run: page %v, card %v, list %v, want all false", page, card, listed)
+	}
+	if _, err := store.Cancel(jobID); err != nil {
+		t.Fatal(err)
+	}
+	if page, card, listed := offered("alice"); page || card || listed {
+		t.Errorf("the run ended: page %v, card %v, list %v, want all false", page, card, listed)
+	}
+	if _, _, _, err := store.AdmitThreadJobAs(id, "stop-offer-next", "bob", restjobs.Request{Repository: "local", Task: "Tidy the links"}); err != nil {
+		t.Fatal(err)
+	}
+	runs = 2
+	if page, card, listed := offered("bob"); !page || !card || !listed {
+		t.Errorf("bob started the next run: page %v, card %v, list %v, want all true", page, card, listed)
+	}
+	if page, card, listed := offered("alice"); page || card || listed {
+		t.Errorf("alice's request, bob's run: page %v, card %v, list %v, want all false", page, card, listed)
+	}
+}
+
 func TestOwnerAssignmentRejectsOversizedBody(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	created, _, err := manager.AdmitThreadAs("owner-size", "alice", restjobs.Request{Repository: "widget", Task: "owned work"})

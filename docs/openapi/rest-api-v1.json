@@ -2616,6 +2616,7 @@
           "outcome": { "type": "string", "enum": ["failed", "stopped"], "description": "Present when the latest Job failed or was canceled." },
           "completed_at": { "type": "string", "format": "date-time", "description": "Present only after an explicit completion." },
           "stopping": { "type": "boolean", "description": "The caller's own requests only: a requested stop is still being applied." },
+          "run_mine": { "type": "boolean", "description": "The caller's own requests only: the caller started the latest Job, which has not ended, so they may stop it." },
           "queued": { "type": "boolean", "description": "The caller's own requests only: the latest Job is still waiting for a Worker." },
           "mine": { "type": "boolean", "description": "True when the caller created the request or currently owns it." },
           "created_at": { "type": "string", "format": "date-time" },

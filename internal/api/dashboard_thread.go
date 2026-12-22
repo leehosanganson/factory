@@ -33,6 +33,9 @@ type dashboardThreadResponse struct {
 	Question string `json:"question,omitempty"`
 	// Stopping is true while a requested stop is still being applied. Holders only.
 	Stopping bool `json:"stopping,omitempty"`
+	// RunMine is true while the latest Job, which the caller started, has not ended. Only then does the
+	// card offer Stop. Holders only.
+	RunMine bool `json:"run_mine,omitempty"`
 	// Queued is true while the latest Job is still waiting for a Worker. Holders only.
 	Queued bool `json:"queued,omitempty"`
 	// Waiting says that a queued Thread's agent is not available. Holders only; see waitingFor.
@@ -229,6 +232,8 @@ type submitterThreadJobResponse struct {
 	Specification ownerSpecification `json:"specification"`
 	// Interrupted is true while a running Job that a restart cut off waits for an operator.
 	Interrupted bool `json:"interrupted,omitempty"`
+	// CanStop is true when this viewer may stop the Job, which has not ended.
+	CanStop bool `json:"can_stop,omitempty"`
 }
 
 type dashboardThreadAppendResponse struct {
@@ -268,6 +273,10 @@ func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.Thr
 	}
 }
 
+func runMine(thread restjobs.ThreadSummary, callerID string) bool {
+	return thread.LatestStatus != "" && !thread.LatestStatus.Terminal() && thread.LatestSubmitter == callerID
+}
+
 // projectDashboardThreadSummaries projects a listing for callerID. A Thread the caller does not hold keeps the
 // redacted card projection. Every row names its owner.
 func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSummary, callerID string) []dashboardThreadResponse {
@@ -280,6 +289,7 @@ func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSumma
 		h.setTicketFields(&row, thread.Task, thread.Agent, holds)
 		if holds {
 			row.Mine = true
+			row.RunMine = runMine(thread, callerID)
 			row.Project = thread.Repository
 			if thread.PullRequest != nil {
 				row.PullRequest = &ownerPullRequest{URL: thread.PullRequest.URL, Number: thread.PullRequest.Number}
@@ -336,6 +346,7 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, calle
 	h.setTicketFields(&row, thread.Task, thread.Agent, holds)
 	if holds {
 		row.Mine = true
+		row.RunMine = runMine(summary, callerID)
 		row.Project = summary.Repository
 	}
 	return row
@@ -373,6 +384,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			full := projectSubmitterThreadJob(job, statuses)
 			full.CanAccept = canAccept
 			full.FolderResult = folder
+			full.CanStop = !job.Status.Terminal() && mayStop(job, caller)
 			if caller.Role == "operator" {
 				// An operator keeps the check descriptions that the submitter projection removes.
 				full.Verification = operatorTerminalVerification(job)
@@ -427,6 +439,11 @@ func (h *Handler) nameMerge(ctx context.Context, threadID string, pr *ownerPullR
 			return
 		}
 	}
+}
+
+// mayStop follows the Stop action: the person who started the run, or an operator.
+func mayStop(job restjobs.Snapshot, caller restserver.Principal) bool {
+	return caller.Role == "operator" || job.Submitter == caller.ID
 }
 
 // seesWholeJob includes the request, reply and agent.

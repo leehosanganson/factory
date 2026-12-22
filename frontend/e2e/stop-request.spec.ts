@@ -11,7 +11,7 @@ async function fixture(): Promise<Runtime> {
 }
 
 type Status = 'queued' | 'running' | 'canceled' | 'succeeded';
-type Mock = { status: Status; stopping: boolean; cancelMode: 'accept' | 'already-ended'; cancels: number; followups: { task: string; key: string }[]; polls: number; instructions: { body: string; steer_job_id: string; stop: boolean; key: string }[]; delivery?: 'pending' | 'next_run' | 'delivered'; fail?: boolean; limitations?: string[] };
+type Mock = { othersRun?: boolean; status: Status; stopping: boolean; cancelMode: 'accept' | 'already-ended'; cancels: number; followups: { task: string; key: string }[]; polls: number; instructions: { body: string; steer_job_id: string; stop: boolean; key: string }[]; delivery?: 'pending' | 'next_run' | 'delivered'; fail?: boolean; limitations?: string[] };
 
 const threadID = 'stop-thread';
 const jobID = 'stop-job';
@@ -22,6 +22,7 @@ function jobPayload(mock: Mock) {
     id: jobID,
     status: mock.status,
     stopping: mock.stopping,
+    can_stop: !mock.othersRun,
     created_at: baseTime,
     updated_at: baseTime,
     specification: { repository: 'fixture', task: 'Tidy the fixture notes.' },
@@ -245,4 +246,11 @@ test('at phone width both buttons of the new instructions form fit under each ot
   expect(send.height).toBeLessThan(60);
   expect(keep.x + keep.width).toBeLessThanOrEqual(390);
   expect(keep.y).toBeGreaterThanOrEqual(send.y + send.height);
+});
+
+test('a run another person started offers no Stop, but keeps the comment box', async ({ page }) => {
+  await openRequest(page, newMock('running', { othersRun: true }));
+  await expect(page.locator('.thread-result .status').first()).toHaveText('Working');
+  await expect(page.getByRole('textbox', { name: 'Add a comment' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Stop($| and)/ })).toHaveCount(0);
 });
