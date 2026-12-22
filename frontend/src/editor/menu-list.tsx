@@ -5,7 +5,7 @@ import type { EditorMenu } from './menu';
 const labels = { insert: 'Insert', page: 'Pages' };
 const gap = 4;
 const tallest = 340;
-// The list's own padding and border, and the chevron's strip under a list that scrolls, as in style.css.
+// The list's own padding and border, and the chevron's strip under a list that scrolls, as in styles/notebook-editor.css.
 const frame = 10;
 const strip = 20;
 

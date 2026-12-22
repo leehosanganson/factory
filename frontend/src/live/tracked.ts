@@ -1,6 +1,6 @@
 // Tracked changes and presence in the live page editor: how a suggestion's range and a cursor move through a change,
 // as the server moves them (docs/roadmap/live-editing-contract.md, "Suggestions"), and the editor decorations that
-// draw them. Colours come from classes in style.css, because the Content-Security-Policy refuses style attributes.
+// draw them. Colours come from classes in styles/notebook-editor.css, because the Content-Security-Policy refuses style attributes.
 
 import type { ChangeSet } from '@codemirror/state';
 import { Decoration, WidgetType, type EditorView } from '@codemirror/view';

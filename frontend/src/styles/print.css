@@ -1,0 +1,65 @@
+/* Printing a notebook page */
+@media print {
+  body:has(.writing-page) { --paper: #fff; --panel: var(--paper); --sunk: #f2f2f2; --hover: var(--paper); --ink: #000; --ink-soft: var(--ink); --muted: #333; --line: #999; --line-strong: #666; --accent: var(--ink); --accent-strong: var(--ink); --action: var(--ink); --action-strong: var(--ink); --on-action: var(--paper); --focus: var(--ink); }
+  body:has(.writing-page), body:has(.writing-page) .workbench, body:has(.writing-page) .workbench main { background: var(--paper) !important; color: var(--ink) !important; }
+  .workbench:has(.writing-page) { padding-left: 0 !important; box-shadow: none !important; }
+  .workbench:has(.writing-page)::before, .workbench:has(.writing-page) .sidebar, .workbench:has(.writing-page) .phone-bar { display: none !important; }
+  .workbench:has(.writing-page) main { margin: 0; padding: 18mm 16mm; max-width: none; }
+  .writing-page { max-width: none; padding: 0; gap: 0; }
+  .writing-page > :not(h1):not(.page-editor-panes), .writing-page .page-editor { display: none !important; }
+  .writing-page > h1 { font-size: 22pt; margin: 0 0 14pt; break-after: avoid; }
+  .writing-page .page-body { overflow: visible; }
+  .writing-page .markdown { max-width: none; font-size: 11pt; line-height: 1.5; }
+  .writing-page .markdown h2, .writing-page .markdown h3, .writing-page .markdown h4, .writing-page .markdown h5, .writing-page .markdown h6 { break-after: avoid; }
+  .writing-page .markdown pre, .writing-page .markdown blockquote, .writing-page .markdown tr, .writing-page .markdown img { break-inside: avoid; }
+  .writing-page .markdown-table { overflow: visible; border: 0; border-radius: 0; }
+  .markdown-table-cue, .markdown-table-tools { display: none !important; }
+  .writing-page .markdown table { width: 100%; table-layout: auto; font-size: 11pt; }
+  .writing-page .markdown thead { display: table-header-group; }
+  .writing-page .markdown th, .writing-page .markdown td { overflow-wrap: anywhere; word-break: normal; min-width: 0; padding: 4pt 6pt; border-bottom: 1px solid var(--line); }
+  .writing-page .markdown th { background: var(--sunk); }
+  .writing-page .markdown a { color: var(--ink); text-decoration: underline; }
+  .writing-page .markdown pre { white-space: pre-wrap; overflow: visible; border: 1px solid var(--line); background: var(--paper); }
+}
+
+.repeat-schedule > button { min-height: 44px; }
+.schedule-prefill { margin: 12px 0 0; padding: 10px 14px; background: var(--accent-tint); border-radius: var(--radius); }
+.teammates-settings [aria-disabled="true"], .choose-password-save[aria-disabled="true"] { background: var(--sunk); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); cursor: not-allowed; }
+.teammates-settings .secondary { border-color: var(--control-line); }
+.teammates-settings .github-danger { border-color: var(--bad-line); }
+button:disabled { box-shadow: inset 0 0 0 1px var(--ink); }
+.teammates-settings [aria-disabled="true"], .choose-password-save[aria-disabled="true"] { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.workbench main button[aria-disabled="true"] { color: var(--muted); background: var(--hover); border-color: var(--line-strong); }
+/* A disabled button or select recedes: text a step below muted on a sunken fill, so it never looks like a live control, with an edge that keeps 3:1 and words that keep 4.5:1. */
+.workbench button:disabled:not(.icon-action, .shell-icon, .assignee-option, .undo-chip), .workbench select:disabled { opacity: 1; color: color-mix(in srgb, var(--muted) 88%, var(--sunk)); background-color: var(--sunk); border-color: var(--line-strong); box-shadow: inset 0 0 0 1px var(--line-strong); cursor: not-allowed; }
+.workbench button:disabled:not(.icon-action, .shell-icon, .assignee-option, .undo-chip) svg { opacity: .8; }
+/* What changed starts its own section under the result's pull request button. */
+.workbench .thread-job > .job-changes:not(:first-child) { margin-top: var(--space-3); }
+/* A failed or Needs you card's reason, at most two lines cut between words; the full reason is its tooltip and on the request page. */
+.workbench .ticket .ticket-reason { grid-column: 1 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: var(--space-1) 0 0; overflow: hidden; overflow-wrap: break-word; color: var(--muted); font-size: .875rem; }
+.invite-page input, .invite-page button, .invite-page .invite-sign-in { min-height: 44px; }
+.invite-page .invite-hint { margin: 0 0 6px; font-size: .875rem; }
+.invite-page .invite-expiry { margin: 4px 0 0; padding: 8px 12px; background: var(--accent-tint); border-radius: var(--radius); color: var(--ink-soft); }
+.invite-page .invite-error { margin: 4px 0 0; font-weight: 500; }
+.invite-page .invite-submit { margin-top: 14px; }
+.invite-page .invite-submit[aria-disabled="true"] { background: var(--sunk); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-strong); cursor: not-allowed; }
+.invite-page h1:focus { outline: none; }
+.invite-page .invite-sign-in { display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
+.teammates-link .teammates-password code { font-family: var(--font-mono); font-size: .875rem; flex: 1 1 260px; min-width: 0; }
+.teammates-link .teammates-password button { min-width: 44px; min-height: 44px; }
+.teammates-link .teammates-link-once { margin: 12px 0 4px; padding: 10px 12px; border-radius: var(--radius); background: var(--warn-tint); color: var(--warn); font-size: .875rem; }
+.teammates-settings .select-picker { max-width: 220px; }
+.teammates-settings select { min-height: 44px; }
+.teammates-invite-box { margin: 24px 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.teammates-invite-box .teammates-invite-form { margin: 0; }
+.teammates-invite-box .teammates-invite-form .github-subheading { margin-top: 0; }
+.teammates-invite-box .teammates-invites-title { margin: 28px 0 0; padding-top: 20px; border-top: 1px solid var(--line); }
+.teammates-invite-box .teammates-invites { margin: 8px 0 0; gap: 0; }
+.teammates-settings .teammates-invites .teammates-invite-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 0; }
+.teammates-settings .teammates-invites .teammates-invite-row:first-child { border-top: 0; }
+.teammates-invite-identity { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.teammates-invite-identity .muted { font-size: .875rem; }
+.teammates-invite-row .github-danger { justify-self: end; min-width: 44px; min-height: 44px; }
+@media (max-width: 640px) { .teammates-settings .select-picker { max-width: 100%; } }
+.invite-page input[aria-invalid="true"] { border-color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
+.invite-page .invite-field-error { margin: 0; color: var(--bad); font-size: .875rem; font-weight: 500; }
