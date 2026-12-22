@@ -642,6 +642,15 @@ func selectRemoteHarness(config restserver.RemoteWorkerConfig, jobID, unavailabl
 // RunRemoteWorker executes Controller-assigned jobs without local persistence.
 // Each slot resolves its claim and finish retries before claiming more work.
 func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) error {
+	return runRemoteWorker(ctx, config, false)
+}
+
+// CheckRemoteWorker checks startup without registering, syncing or claiming jobs.
+func CheckRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) error {
+	return runRemoteWorker(ctx, config, true)
+}
+
+func runRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig, check bool) error {
 	if ctx == nil {
 		return errors.New("remote Worker context must not be nil")
 	}
@@ -675,7 +684,7 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 		}
 		defer lock.Close()
 	}
-	if docker != nil {
+	if docker != nil && !check {
 		// After the lock, so a second Worker process on this host cannot
 		// remove the containers of the one already running.
 		if err := docker.Sweep(ctx); err != nil {
@@ -706,6 +715,9 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 		return err
 	}
 	client.publisher = publisher
+	if check {
+		return nil
+	}
 	return runRemoteWorkerLoop(ctx, config, client)
 }
 

@@ -35,7 +35,8 @@ type RestoreOptions struct {
 	now       func() time.Time
 	free      func(dir string) (uint64, error)
 	// step is called after each change, for tests that stop there.
-	step func(string)
+	step     func(string)
+	rollback bool
 }
 
 // Restore checks a backup and puts it in place. It leaves the stack stopped,
@@ -43,6 +44,17 @@ type RestoreOptions struct {
 // leaves the data that was there as it was. If the process is killed, the next
 // Restore of the same stack undoes or finishes what it left.
 func Restore(ctx context.Context, options RestoreOptions) (err error) {
+	return restore(ctx, options)
+}
+
+// Rollback restores a server on the same machine under its existing lock.
+// Keep the original worker identity, sandbox, access settings and account.
+func Rollback(ctx context.Context, options RestoreOptions) error {
+	options.Replace, options.rollback = true, true
+	return restore(ctx, options)
+}
+
+func restore(ctx context.Context, options RestoreOptions) (err error) {
 	if options.docker == nil {
 		options.docker = runDocker
 	}
@@ -76,11 +88,13 @@ func Restore(ctx context.Context, options RestoreOptions) (err error) {
 			return err
 		}
 	}
-	unlock, err := lockStack(options.Dir, options.Installed)
-	if err != nil {
-		return err
+	if !options.rollback {
+		unlock, err := lockStack(options.Dir, options.Installed)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 	}
-	defer unlock()
 	s, err := openStack(options.Dir, options.docker, options.Installed, manifest)
 	if err != nil {
 		return err
@@ -199,7 +213,11 @@ func Restore(ctx context.Context, options RestoreOptions) (err error) {
 	if err := os.Rename(filepath.Join(staging, entryProjects), filepath.Join(stagedRuntime, entryProjects)); err != nil {
 		return fmt.Errorf("prepare the pages: %w", err)
 	}
-	if err := localstack.AdoptRestored(localstack.Restored{
+	if options.rollback {
+		if err := keepLogins(runtimeDir, stagedRuntime, s.envFile, stagedEnv); err != nil {
+			return fmt.Errorf("keep the coding agent logins: %w", err)
+		}
+	} else if err := localstack.AdoptRestored(localstack.Restored{
 		EnvFile: stagedEnv, RuntimeDir: stagedRuntime, FinalRuntimeDir: runtimeDir,
 		ServerEnv: s.serverSettings(), Project: s.setting("COMPOSE_PROJECT_NAME"), UID: os.Getuid(), GID: os.Getgid(),
 	}); err != nil {
@@ -407,4 +425,74 @@ func present(name string) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// keepLogins carries over what a backup leaves out. The server stays on this
+// computer, so going back must not sign its coding agents out.
+func keepLogins(runtimeDir, stagedRuntime, env, stagedEnv string) error {
+	for _, name := range []string{"pi", "claude"} {
+		if err := os.MkdirAll(filepath.Join(stagedRuntime, name), 0700); err != nil {
+			return err
+		}
+		from := filepath.Join(runtimeDir, name)
+		if found, err := present(from); err != nil || !found {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		err := filepath.WalkDir(from, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(from, path)
+			if err != nil {
+				return err
+			}
+			target := filepath.Join(stagedRuntime, name, rel)
+			if entry.IsDir() {
+				// The backup has the conversations that match its database.
+				if name == "claude" && rel == "projects" {
+					return filepath.SkipDir
+				}
+				return os.MkdirAll(target, 0700)
+			}
+			if !entry.Type().IsRegular() {
+				return nil
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(target, data, 0600)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	// Compose mounts this file, even without a login.
+	placeholder := filepath.Join(stagedRuntime, "claude", "no-credentials.json")
+	if found, err := present(placeholder); err != nil {
+		return err
+	} else if !found {
+		if err := os.WriteFile(placeholder, []byte("{}\n"), 0600); err != nil {
+			return err
+		}
+	}
+	current, err := os.ReadFile(env)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	keys := onlyAgentKeys(current)
+	if len(keys) == 0 {
+		return nil
+	}
+	saved, err := os.ReadFile(stagedEnv)
+	if err != nil {
+		return err
+	}
+	if len(saved) > 0 && saved[len(saved)-1] != '\n' {
+		saved = append(saved, '\n')
+	}
+	return os.WriteFile(stagedEnv, append(saved, keys...), 0600)
 }

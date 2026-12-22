@@ -13,7 +13,7 @@ const installUsage = "usage: factory install [--share NAME] [--public] [--sandbo
 
 func installedAction(action string) bool {
 	switch action {
-	case "status", "stop", "logs", "uninstall":
+	case "status", "stop", "logs", "uninstall", "upgrade", "rollback":
 		return true
 	}
 	return false
@@ -40,6 +40,8 @@ func runInstalledServer(action string, args []string, out io.Writer) error {
 		if empty {
 			return fmt.Errorf("%s", installUsage)
 		}
+	} else if action == "rollback" && len(args) == 1 && args[0] == "--yes" {
+		options.Yes = true
 	} else if len(args) != 0 {
 		return fmt.Errorf("usage: factory server %s", action)
 	}

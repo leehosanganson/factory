@@ -30,9 +30,10 @@ type BackupOptions struct {
 	Version string
 	Out     io.Writer
 
-	Installed LoadInstallation
-	docker    dockerRunner
-	poll      time.Duration
+	Installed  LoadInstallation
+	docker     dockerRunner
+	poll       time.Duration
+	beforeStop func([]string) error
 }
 
 // runtimeFolders are saved whole. pi and claude hold agent logins, and state is
@@ -45,17 +46,28 @@ var agentKeys = []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CO
 // Backup saves the stack in one private file and returns its path. The file
 // appears under its final name only once it is complete and has been checked.
 func Backup(ctx context.Context, options BackupOptions) (file string, err error) {
+	unlock, err := lockStack(options.Dir, options.Installed)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	return backup(ctx, options)
+}
+
+// BackupForUpgrade runs under the caller's server lock. Record which services
+// to restart before touching any of them, even if the process is killed.
+func BackupForUpgrade(ctx context.Context, options BackupOptions, beforeStop func([]string) error) (string, error) {
+	options.beforeStop = beforeStop
+	return backup(ctx, options)
+}
+
+func backup(ctx context.Context, options BackupOptions) (file string, err error) {
 	if options.docker == nil {
 		options.docker = runDocker
 	}
 	if options.poll == 0 {
 		options.poll = 5 * time.Second
 	}
-	unlock, err := lockStack(options.Dir, options.Installed)
-	if err != nil {
-		return "", err
-	}
-	defer unlock()
 	s, err := openStack(options.Dir, options.docker, options.Installed, Manifest{})
 	if err != nil {
 		return "", err
@@ -138,14 +150,21 @@ func publish(partial, file string, link func(old, new string) error) error {
 }
 
 // capture stops the Controller and Worker, saves everything, and starts them
-// again whatever happens.
+// again unless the caller is managing an upgrade.
 func capture(ctx context.Context, s *stack, options BackupOptions, staging, partial, runtimeDir, projectsDir string) (manifest Manifest, err error) {
 	running, err := s.running(ctx)
 	if err != nil {
 		return Manifest{}, err
 	}
-	// Set before the first change, so an interruption at any point is undone.
+	if options.beforeStop != nil {
+		if err := options.beforeStop(running); err != nil {
+			return Manifest{}, err
+		}
+	}
 	defer func() {
+		if options.beforeStop != nil {
+			return
+		}
 		settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 		defer cancel()
 		if restartErr := resume(settle, s, running); restartErr != nil {
@@ -332,11 +351,14 @@ func skipWorkerState(rel string) bool {
 	return false
 }
 
-func withoutAgentKeys(env []byte) []byte {
+func withoutAgentKeys(env []byte) []byte { return filterAgentKeys(env, false) }
+func onlyAgentKeys(env []byte) []byte    { return filterAgentKeys(env, true) }
+
+func filterAgentKeys(env []byte, want bool) []byte {
 	var kept []string
 	for _, line := range strings.SplitAfter(string(env), "\n") {
 		name, _, _ := strings.Cut(line, "=")
-		if !slices.Contains(agentKeys, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(name), "export "))) {
+		if want == slices.Contains(agentKeys, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(name), "export "))) {
 			kept = append(kept, line)
 		}
 	}
@@ -400,7 +422,7 @@ func quiesce(ctx context.Context, s *stack, options BackupOptions, running []str
 			return err
 		}
 	}
-	if controller || worker {
+	if (controller || worker) && options.beforeStop == nil {
 		fmt.Fprintln(options.Out, "Stopping Factory while its data is copied. It starts again by itself.")
 	}
 	if controller {
@@ -424,6 +446,16 @@ func sleep(ctx context.Context, wait time.Duration) error {
 	case <-time.After(wait):
 		return nil
 	}
+}
+
+// ResumeBackup returns an interrupted upgrade backup to its original state
+// while the caller still holds the server lock.
+func ResumeBackup(ctx context.Context, dir string, load LoadInstallation, running []string) error {
+	s, err := openStack(dir, runDocker, load, Manifest{})
+	if err != nil {
+		return err
+	}
+	return resume(ctx, s, running)
 }
 
 // resume returns the stack to the services that ran before the backup.

@@ -16,7 +16,7 @@ import (
 
 type InstallFlags struct {
 	Share, Sandbox, Harness string
-	Public                  bool
+	Public, Yes             bool
 }
 
 // Record the desired settings before setup so a retry can finish a first run.
@@ -131,6 +131,29 @@ func Server(ctx context.Context, action, version string, flags InstallFlags, out
 			return err
 		}
 		defer unlock()
+		record, err := readUpgrade(home)
+		if err != nil {
+			return err
+		}
+		if record.Phase != "" {
+			if record.Phase == "opening" {
+				if action != "upgrade" {
+					return record.interrupted()
+				}
+				if err := localstack.CheckNoRestore(filepath.Join(home, envFileName)); err != nil {
+					return err
+				}
+				next, exists, err := loadInstallation(home)
+				if err != nil || !exists {
+					return errors.New("check the installation settings before running factory server upgrade")
+				}
+				return record.open(ctx, next, out)
+			}
+			if action != "rollback" {
+				return record.interrupted()
+			}
+			return record.recover(ctx, home, out)
+		}
 		if err := localstack.CheckNoRestore(filepath.Join(home, envFileName)); err != nil {
 			return err
 		}
@@ -143,13 +166,21 @@ func Server(ctx context.Context, action, version string, flags InstallFlags, out
 		if !exists {
 			return errors.New("no server here; run factory install first")
 		}
+		if action == "upgrade" || action == "rollback" {
+			return s.changeVersion(ctx, action, version, flags.Yes, out)
+		}
 		return s.manage(ctx, action, out)
 	}
 	if exists {
-		for key, saved := range map[string]string{"FACTORY_REGISTRY": s.Registry, "FACTORY_IMAGE_TAG": s.Tag} {
-			if value := os.Getenv(key); value != "" && value != saved {
-				return fmt.Errorf("%s differs from this installation, which uses %s; unset it", key, saved)
+		if value := os.Getenv("FACTORY_REGISTRY"); value != "" && value != s.Registry {
+			return fmt.Errorf("FACTORY_REGISTRY differs from this installation, which uses %s; unset it", s.Registry)
+		}
+		if target, err := s.targetTag(version); err != nil || target != s.Tag {
+			fmt.Fprintf(out, "This server uses %s. To change versions, run factory server upgrade.\n", s.Tag)
+			if flags != (InstallFlags{}) || !s.Applied {
+				return errors.New("use the installed version to change settings, or run factory server upgrade first")
 			}
+			return s.runSaved(ctx, out)
 		}
 	}
 	if flags.Public && (flags.Share == "" || flags.Share == "off") {
@@ -251,10 +282,8 @@ func (s installation) start(ctx context.Context, session *session, old installat
 			return err
 		}
 	}
-	for _, file := range append([]string{composeFileName}, c.overlays...) {
-		if err := writeDefinition(s.Home, file); err != nil {
-			return err
-		}
+	if err := c.writeDefinitions(); err != nil {
+		return err
 	}
 	env := readEnv(c.paths.env)
 	if env["FACTORY_SANDBOX"] == "1" && s.Sandbox == "off" {

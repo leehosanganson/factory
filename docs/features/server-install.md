@@ -29,6 +29,16 @@ For public HTTPS, use Compose 2.24.4 or later, point a public domain at this ser
 
 If a change fails halfway, the earlier settings may still be running. `factory server status` says so. Run `factory install` again to finish, or `factory server stop` to close the server.
 
+## Upgrade
+
+Use the new binary and run `factory server upgrade`. For local builds, build the images with a new tag and set `FACTORY_IMAGE_TAG` to it. Keep the old images and tags for rollback. A plain `factory install` starts the saved version. Use that version of the binary to change settings or restore a backup.
+
+Factory checks the images, waits up to 10 minutes for jobs and pauses the server to save a private backup under `upgrades` in the server folder. It prints the path. Keep these files private. Factory keeps the newest two upgrade backups and always protects the one needed for rollback. It does not remove your own backups.
+
+Factory checks the new Controller and Worker before opening the server. If a check fails, Factory puts the old version and data back. A stopped server stays stopped. Once the server can accept changes, Factory never goes back automatically. If interrupted, run the recovery command it prints.
+
+Run `factory server rollback` to see the time of the last upgrade. **Going back removes all changes since then from the live server.** Run `factory server rollback --yes` to confirm. Factory sets the newer files and database aside and prints their names. Coding agents stay signed in, but people may need to sign in to Factory again. Going back cannot undo outside actions such as opening a pull request.
+
 ## Back up and restore
 
 Run `factory server backup`. It waits up to 10 minutes for jobs, pauses a running server briefly and leaves a stopped one stopped. Use `--wait 1h` to wait longer or `--destination DIR` to change the default folder, `~/factory-backups`. Keep the file private and copy it off this computer. It contains passwords, saved AI keys and the secret that unlocks them. It is not encrypted.
@@ -55,6 +65,8 @@ The backup saves accounts, AI keys, pages, folder projects and [other server dat
 
 ```sh
 factory server status
+factory server upgrade
+factory server rollback   # show what going back would remove
 factory server logs
 factory server stop
 factory install           # start again, keeping the saved choices
