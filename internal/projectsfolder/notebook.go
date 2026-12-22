@@ -385,9 +385,17 @@ func (f *Folder) scanPages(ctx context.Context, name string, keep bool) (PageLis
 
 // scanPagesWithin is scanPages with a limit on the bytes it reads, shared between calls. It counts each page
 // against remaining, and stops with a truncated list and remaining at zero at the first page that does not fit.
+// With remaining set, it answers errInUse for a notebook that stays in use, and does not wait for it.
 func (f *Folder) scanPagesWithin(ctx context.Context, name string, keep bool, remaining *int64) (PageList, map[string]string, error) {
-	unlock := f.lockProject(name)
-	defer unlock()
+	if remaining == nil {
+		defer f.lockProject(name)()
+	} else {
+		unlock, ok := f.tryLockProject(name)
+		if !ok {
+			return PageList{}, nil, errInUse
+		}
+		defer unlock()
+	}
 	dir, _, err := f.openNotebookLocked(ctx, name)
 	if err != nil {
 		return PageList{}, nil, err

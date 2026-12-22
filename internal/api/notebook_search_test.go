@@ -62,7 +62,7 @@ func TestNotebookSearchQuery(t *testing.T) {
 	h := notebookTestHandler(t, &clock)
 	for _, query := range []string{"", "?q=++", "?q=" + url.QueryEscape(strings.Repeat("水", 201)), "?q=x&q=y", "?q=x&other=y", "?q=%ff"} {
 		w := operatorRequest(h, http.MethodGet, "/v1/folder/notebooks/search"+query, "")
-		if w.Code != 400 && w.Code != 404 {
+		if w.Code != 400 {
 			t.Fatalf("%s: %d", query, w.Code)
 		}
 	}

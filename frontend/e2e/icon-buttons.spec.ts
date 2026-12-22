@@ -76,6 +76,9 @@ test('Refresh shows the same hint on hover and keyboard focus', async ({ page })
   await checkFocusHint(page, refresh, 'Refresh');
   await page.keyboard.press('Escape');
   await expect(hint).toBeHidden();
+  await checkFocusHint(page, refresh, 'Refresh');
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await expect(hint, 'the button moves, so its hint goes').toBeHidden();
   await expect(refresh).toHaveAccessibleName('Refresh');
 });
 

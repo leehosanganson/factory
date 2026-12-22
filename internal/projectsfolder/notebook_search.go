@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	// maxSearchBytes is the most page text one search reads, over all notebooks.
+	// maxSearchBytes is the most page text one search reads over all notebooks, or one list of links in its notebook.
 	maxSearchBytes   = 8 << 20
 	maxSearchResults = 20
 )
@@ -69,8 +69,12 @@ func (f *Folder) SearchPages(ctx context.Context, q string) (PageSearch, error) 
 		if !entry.IsDir() || !ValidName(name) {
 			continue
 		}
-		// Don't run the project's readiness checks for unrelated code folders.
-		meta, ok, _ := f.ReadNotebookMeta(name)
+		// Don't run the project's readiness checks, or wait for its lock, for unrelated code folders.
+		dir, err := f.versionedProject(name)
+		if err != nil {
+			continue
+		}
+		meta, ok := readNotebookMeta(dir)
 		if !ok {
 			continue
 		}
@@ -81,6 +85,7 @@ func (f *Folder) SearchPages(ctx context.Context, q string) (PageSearch, error) 
 		notebooks++
 		list, contents, err := f.scanPagesWithin(ctx, name, true, &remaining)
 		if err != nil {
+			answer.Truncated = answer.Truncated || errors.Is(err, errInUse)
 			continue
 		}
 		answer.Truncated = answer.Truncated || list.Truncated
@@ -187,18 +192,16 @@ func pageSnippet(content string, words []string) string {
 }
 
 // PageLinks lists the other pages of a notebook that link to target, once each and in name order, with the first
-// line that does.
+// line that does. In a very large notebook it looks at the pages that come first by name.
 func (f *Folder) PageLinks(ctx context.Context, name, target string) ([]PageMatch, error) {
-	if !ValidPagePath(target) {
-		return nil, ErrBadPageName
-	}
-	list, contents, err := f.scanPages(ctx, name, true)
+	_, text, err := f.ReadPage(ctx, name, target)
 	if err != nil {
 		return nil, err
 	}
-	text, found := contents[target]
-	if !found {
-		return nil, ErrPageNotFound
+	remaining := int64(maxSearchBytes)
+	list, contents, err := f.scanPagesWithin(ctx, name, true, &remaining)
+	if err != nil {
+		return nil, err
 	}
 	file := strings.TrimPrefix(target, "pages/")
 	title := pageTitle(target, text)

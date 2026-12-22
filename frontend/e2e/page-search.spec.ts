@@ -69,6 +69,7 @@ test('commands come before pages and work while pages load, and Escape closes th
   answer();
   await expect(menu(page).getByRole('option')).toHaveCount(2);
   await expect(menu(page).getByRole('option').first()).toHaveText('Goals');
+  await expect(menu(page).getByRole('option', { selected: true }), 'pages that arrive do not move the choice').toHaveText('Goals');
   await page.keyboard.press('Escape');
   await expect(menu(page)).toBeHidden();
   await page.keyboard.press('Control+k');

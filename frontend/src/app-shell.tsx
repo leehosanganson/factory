@@ -75,7 +75,7 @@ function CommandMenu({ commands, close }: { commands: Command[]; close: () => vo
     if (!term || tooLong) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      findPages<PageSearch>('/search?q=' + encodeURIComponent(term), controller.signal)
+      findPages<PageSearch>('/search?' + new URLSearchParams({ q: term }), controller.signal)
         .then(data => { if (!controller.signal.aborted) setAnswer(data); })
         .catch(error => {
           if (!controller.signal.aborted) setFailure(error instanceof NotebookError && error.code === 'worker_outdated'

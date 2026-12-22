@@ -76,6 +76,7 @@ export function Tooltip({ label }: { label: string }) {
       if (tip.matches(':popover-open')) tip.hidePopover();
       window.removeEventListener('keydown', dismiss, true);
       window.removeEventListener('scroll', hide, true);
+      window.removeEventListener('resize', hide);
     }
     function dismiss(event: KeyboardEvent) {
       if (event.key === 'Escape') hide();
@@ -89,6 +90,7 @@ export function Tooltip({ label }: { label: string }) {
       tip.style.top = (box.bottom + tip.offsetHeight + 8 > innerHeight ? box.top - tip.offsetHeight - 6 : box.bottom + 6) + 'px';
       window.addEventListener('keydown', dismiss, true);
       window.addEventListener('scroll', hide, true);
+      window.addEventListener('resize', hide);
     }
     function hover(event: PointerEvent) {
       if (event.pointerType === 'mouse' && matchMedia('(hover: hover) and (pointer: fine)').matches) timer = window.setTimeout(show, 400);

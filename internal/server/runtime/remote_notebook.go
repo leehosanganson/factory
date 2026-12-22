@@ -30,7 +30,8 @@ const (
 	// notebookCallTimeout bounds one call's work in the folder.
 	notebookCallTimeout = 10 * time.Second
 	// notebookSearchTimeout is shorter, because calls run one at a time and a search is asked for while someone
-	// types. A search that takes longer answers with what it has found.
+	// types. A search that takes longer answers with what it has found. The list of links to a page has the same
+	// limit, because it is asked for each time a page opens.
 	notebookSearchTimeout = 2 * time.Second
 )
 
@@ -218,7 +219,9 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		if json.Unmarshal(call.Args, &args) != nil {
 			return nil, projectsfolder.ErrBadInput
 		}
-		links, err := folder.PageLinks(ctx, call.Notebook, args.Path)
+		linksCtx, cancel := context.WithTimeout(ctx, notebookSearchTimeout)
+		defer cancel()
+		links, err := folder.PageLinks(linksCtx, call.Notebook, args.Path)
 		if err != nil {
 			return nil, err
 		}

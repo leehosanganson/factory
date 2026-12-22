@@ -99,6 +99,33 @@ func TestSearchPageLimits(t *testing.T) {
 	if err != nil || !got.Truncated || len(got.Results) != 0 {
 		t.Fatalf("%+v %v", got, err)
 	}
+	// The same limit holds for the links to a page. The page itself may come after it.
+	writeSearchPage(t, dir, "a-first.md", "[[target]]", 1)
+	writeSearchPage(t, dir, "target.md", "# Target", 1)
+	writeSearchPage(t, dir, "z-last.md", "[[target]]", 1)
+	links, err := f.PageLinks(t.Context(), name, "pages/target.md")
+	if err != nil || len(links) != 1 || links[0].File != "a-first.md" {
+		t.Fatalf("%+v %v", links, err)
+	}
+}
+
+func TestSearchPassesByANotebookInUse(t *testing.T) {
+	root := t.TempDir()
+	f := openFolder(t, root, plentyLimits())
+	busy := newNotebookForTest(t, f, "A busy one", "blank")
+	free := newNotebookForTest(t, f, "Free", "blank")
+	for _, name := range []string{busy, free} {
+		writeSearchPage(t, filepath.Join(root, name, "pages"), "plan.md", "# Needle", 1)
+	}
+	unlock := f.lockProject(busy)
+	got, err := f.SearchPages(t.Context(), "needle")
+	if err != nil || !got.Truncated || len(got.Results) != 1 || got.Results[0].Notebook != free {
+		t.Fatalf("%+v %v", got, err)
+	}
+	unlock()
+	if got, err := f.SearchPages(t.Context(), "needle"); err != nil || got.Truncated || len(got.Results) != 2 {
+		t.Fatalf("%+v %v", got, err)
+	}
 }
 
 func TestPageSnippet(t *testing.T) {
