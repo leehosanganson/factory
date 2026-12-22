@@ -84,9 +84,9 @@ rec {
           default = [ ];
           example = lib.literalExpression "[ pkgs.go pkgs.nodejs ]";
           description = ''
-            Packages on the Worker's PATH besides git (and the docker CLI when
-            `settings.sandbox.enabled`), such as tools that verification checks
-            run.
+            Packages on the Worker's PATH besides bash and git (and the docker
+            CLI when `settings.sandbox.enabled`), such as tools that
+            verification checks run.
           '';
         };
       }
@@ -109,7 +109,11 @@ rec {
 
   workerPath =
     instance:
-    [ pkgs.git ]
+    # Claude Code runs commands only with bash.
+    [
+      pkgs.bash
+      pkgs.git
+    ]
     # The docker CLI runs ssh for an ssh:// DOCKER_HOST.
     ++ lib.optionals (sandboxEnabled instance) [
       pkgs.docker-client
