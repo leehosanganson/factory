@@ -244,6 +244,8 @@ export class LiveSession {
   private resyncing = false;
   private closed = false;
   private binding: Binding | null = null;
+  // caret is where the selection was in the whole page while the editor is made again.
+  private caret: { anchor: number; head: number; focused: boolean } | null = null;
   private cursor: Cursor | null = null;
   private sentCursor = 'null';
   private presenceTimer: number | undefined;
@@ -343,11 +345,12 @@ export class LiveSession {
 
   // editorBinding connects an editor that shows the page from offset on (after a hidden title). Its own changes are
   // sent; remote changes are applied to it. A remote change inside the hidden part calls onTitleChange with the whole
-  // text, and the editor must then be made again.
+  // text, and the editor must then be made again before it returns, so no key press is lost between the two editors.
   editorBinding(offset: number, onTitleChange: (text: string) => void): Extension {
     return [ViewPlugin.define((view) => {
       const binding: Binding = { view, offset, onTitleChange };
       this.binding = binding;
+      this.restoreCaret(binding);
       fitCaretNames(view);
       const plugin = {
         decorations: this.marks(offset, view.state.doc.length),
@@ -370,6 +373,20 @@ export class LiveSession {
       };
       return plugin;
     }, { decorations: (plugin) => plugin.decorations }), instructGapHeight, instructGap];
+  }
+
+  // restoreCaret puts the caret, and focus, where they were in the editor this one replaces. It runs just after the
+  // editor is made, which cannot be dispatched into before.
+  private restoreCaret(binding: Binding) {
+    const caret = this.caret;
+    this.caret = null;
+    if (!caret) return;
+    queueMicrotask(() => {
+      if (this.binding !== binding) return;
+      const at = (position: number) => Math.max(0, Math.min(position - binding.offset, binding.view.state.doc.length));
+      binding.view.dispatch({ selection: { anchor: at(caret.anchor), head: at(caret.head) } });
+      if (caret.focused) binding.view.focus();
+    });
   }
 
   // held is true while changes wait for the person or for the connection, when the page marks the waiting text.
@@ -835,7 +852,8 @@ export class LiveSession {
       }
       const binding = this.binding;
       this.binding = null;
-      binding?.onTitleChange(this.text());
+      // The editor is in the middle of an update here, so it is replaced just after it.
+      queueMicrotask(() => binding?.onTitleChange(this.text()));
       this.notify();
       return false;
     }
@@ -1013,6 +1031,8 @@ export class LiveSession {
       if (fromA < binding.offset) title = true;
     });
     if (title) {
+      const { anchor, head } = binding.view.state.selection.main;
+      this.caret = { anchor: changes.mapPos(anchor + binding.offset), head: changes.mapPos(head + binding.offset), focused: binding.view.hasFocus };
       this.binding = null;
       binding.onTitleChange(this.text());
       return;

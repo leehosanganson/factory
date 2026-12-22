@@ -3,6 +3,7 @@ import { confirmLayer } from './layer';
 import { phoneLayout } from './app-shell';
 import { Component, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { AgentChip } from './thread-card';
 import { Markdown } from './markdown';
 import { formatPage } from './page-format';
@@ -202,11 +203,12 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     carriedNotice = '';
   }, []);
 
-  // liveBinding connects the editor to the live session. The editor is made again when the hidden title changes.
-  const liveBinding = useMemo(() => liveSession?.editorBinding(prefix.length, (text) => {
+  // liveBinding connects the editor to the live session. The editor is made again when the hidden title changes, at
+  // once, so the next key press reaches the new one.
+  const liveBinding = useMemo(() => liveSession?.editorBinding(prefix.length, (text) => flushSync(() => {
     setDraft(text);
     setEditorGeneration((generation) => generation + 1);
-  }), [liveSession, prefix.length]);
+  })), [liveSession, prefix.length]);
 
   // The page is opened live first. A server without live editing answers 404, and the page is then read and saved by hand.
   useEffect(() => {

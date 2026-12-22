@@ -139,3 +139,17 @@ test('letters that land while the page is being redrawn stay in order', async ({
   await expect.poll(async () => [await pageValue(first), await pageValue(second), mock.text.slice(title.length)]).toEqual([expected, expected, expected]);
   await other.close();
 });
+
+test('typing goes on at the caret while the other person changes the page\'s title', async ({ page }) => {
+  const mock = new LiveMock(title + 'Buy tiles today');
+  const first = await openPage(page, mock, ana, true);
+  await placePageCursor(first, 'Buy tiles'.length);
+  await slow(page, 6);
+  const words = ' and grout and a long brush, then ask the shop on the corner whether the grey ones come in a larger size';
+  // The new title reaches the page while the letters after "brush" are typed.
+  await typeKeys(page, [words.slice(0, 27)]);
+  mock.remote(['# Renovation'.length, [0, ' big'], mock.text.length - '# Renovation'.length]);
+  await typeKeys(page, [words.slice(27)]);
+  const right = '# Renovation big plan\n\nBuy tiles' + words + ' today';
+  await expect.poll(async () => [await pageValue(first), mock.text]).toEqual([right, right]);
+});
