@@ -3,6 +3,7 @@ package restjobs
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 )
 
@@ -17,6 +18,21 @@ type liveSteerStore interface {
 
 func TestLiveSteerMemory(t *testing.T) {
 	checkLiveSteer(t, func(t *testing.T) liveSteerStore { return testManager(t, testConfig()) })
+}
+
+func TestLiveSteerSQLite(t *testing.T) {
+	checkLiveSteer(t, func(t *testing.T) liveSteerStore {
+		s, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "live.db"), testConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.CloseStore() })
+		return s
+	})
+}
+
+func TestPostgresLiveSteer(t *testing.T) {
+	checkLiveSteer(t, func(t *testing.T) liveSteerStore { return postgresTicketStore(t) })
 }
 
 // liveFixture starts one claimed Job on a new ticket. The caller finishes it.

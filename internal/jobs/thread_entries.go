@@ -131,6 +131,7 @@ func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request,
 				if c.liveAnnounced {
 					entry.liveState = liveWaiting
 				}
+				entry.LiveState = publicLiveState(entry.liveState, true)
 				return entry, nil, nil
 			}
 		}
@@ -248,18 +249,19 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 	return m.memoryPublic(entry), nil
 }
 
-const commentSelect = `SELECT id,author,body,COALESCE(job_id,''),COALESCE(delivered_job_id,''),CASE WHEN omitted_job_id IS NULL THEN delivery ELSE 'omitted' END,created_at,mentions,skipped_replies,COALESCE(steer_job_id,''),idempotency_key,stop_agent FROM factory_thread_entries WHERE thread_id=$1`
+const commentSelect = `SELECT id,author,body,COALESCE(job_id,''),COALESCE(delivered_job_id,''),CASE WHEN omitted_job_id IS NULL THEN delivery ELSE 'omitted' END,created_at,mentions,skipped_replies,COALESCE(steer_job_id,''),idempotency_key,stop_agent,COALESCE(live_state,''),COALESCE((SELECT j.status FROM factory_jobs j WHERE j.id=factory_thread_entries.steer_job_id),'') FROM factory_thread_entries WHERE thread_id=$1`
 
 func scanComment(row interface{ Scan(...any) error }) (ThreadEntry, error) {
 	entry := ThreadEntry{Kind: "comment", AuthorKind: "person", Mentions: []Mention{}}
-	var stamp, mentions, skipped string
+	var stamp, mentions, skipped, liveState, jobStatus string
 	var agent sql.NullString
-	if err := row.Scan(&entry.ID, &entry.Author, &entry.Body, &entry.JobID, &entry.DeliveredJobID, &entry.Delivery, &stamp, &mentions, &skipped, &entry.SteerJobID, &entry.Key, &agent); err != nil {
+	if err := row.Scan(&entry.ID, &entry.Author, &entry.Body, &entry.JobID, &entry.DeliveredJobID, &entry.Delivery, &stamp, &mentions, &skipped, &entry.SteerJobID, &entry.Key, &agent, &liveState, &jobStatus); err != nil {
 		return ThreadEntry{}, err
 	}
 	entry.Stop, entry.stopAgent = agent.Valid, agent.String
 	if entry.SteerJobID != "" {
 		entry.Kind = "steer_note"
+		entry.LiveState = publicLiveState(liveState, jobStatus == string(StatusRunning))
 	}
 	if skipped != "[]" {
 		if err := json.Unmarshal([]byte(skipped), &entry.SkippedReplies); err != nil {
@@ -360,6 +362,15 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if !errors.Is(err, sql.ErrNoRows) {
 		return ThreadEntry{}, err
 	}
+	if c.SteerJobID != "" {
+		ownership := "factory_worker_ownership"
+		if postgres {
+			ownership = "factory_rest_worker_ownership"
+		}
+		if c.liveAnnounced, err = liveAnnouncedTx(ctx, tx, ownership, c.SteerJobID); err != nil {
+			return ThreadEntry{}, err
+		}
+	}
 	entry, request, err := c.prepare(snapshot, config.MaxTaskBytes)
 	if err != nil {
 		return ThreadEntry{}, err
@@ -378,7 +389,7 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if c.Stop {
 		agent = &c.Agent
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO factory_thread_entries(id,thread_id,kind,author_kind,author,body,job_id,delivery,created_at,idempotency_key,mentions,steer_job_id,stop_agent) VALUES($1,$2,'comment','person',$3,$4,$5,$6,$7,$8,$9,$10,$11)`, entry.ID, c.ThreadID, c.Author, c.Body, nullableText(entry.JobID), entry.Delivery, entry.CreatedAt.Format(time.RFC3339Nano), c.Key, string(mentions), nullableText(entry.SteerJobID), agent)
+	_, err = tx.ExecContext(ctx, `INSERT INTO factory_thread_entries(id,thread_id,kind,author_kind,author,body,job_id,delivery,created_at,idempotency_key,mentions,steer_job_id,stop_agent,live_state) VALUES($1,$2,'comment','person',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, entry.ID, c.ThreadID, c.Author, c.Body, nullableText(entry.JobID), entry.Delivery, entry.CreatedAt.Format(time.RFC3339Nano), c.Key, string(mentions), nullableText(entry.SteerJobID), agent, nullableText(entry.liveState))
 	if err != nil {
 		return ThreadEntry{}, err
 	}

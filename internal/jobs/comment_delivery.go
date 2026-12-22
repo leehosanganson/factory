@@ -122,6 +122,13 @@ func claimComments(ctx context.Context, tx *sql.Tx, job *Snapshot, replay bool) 
 		return err
 	}
 	if !replay {
+		// A new claim settles live batches of earlier generations and forgets live waiting.
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_entries SET live_state='uncertain' WHERE steer_job_id=$1 AND live_state='sending'`, job.ID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_entries SET live_state=NULL WHERE steer_job_id=$1 AND live_state='waiting'`, job.ID); err != nil {
+			return err
+		}
 		result, err := tx.ExecContext(ctx, `UPDATE factory_thread_entries SET omitted_job_id=$1,
             delivery_role=CASE author WHEN $2 THEN 'submitter' WHEN $3 THEN 'owner' ELSE 'teammate' END
             WHERE thread_id=$4 AND kind='comment' AND author_kind='person' AND job_id IS NULL

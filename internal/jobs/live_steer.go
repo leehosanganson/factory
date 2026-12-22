@@ -18,19 +18,18 @@ type LiveNoteBatch struct {
 	Notes []PromptComment `json:"notes"`
 }
 
-// publicLiveState derives what the timeline may say. Waiting or sending notes are
-// only live while their Job runs; a sending batch from another generation is uncertain.
-func publicLiveState(stored string, jobRunning bool, sendingGeneration, jobGeneration int64) string {
+// publicLiveState derives what the timeline may say. A waiting or sending note is
+// live only while its Job runs. Every claim settles earlier sending batches to
+// uncertain first, so a running Job's sending batch belongs to its current generation.
+func publicLiveState(stored string, jobRunning bool) string {
 	switch stored {
-	case liveWaiting:
+	case liveWaiting, liveSending:
 		if jobRunning {
 			return liveWaiting
 		}
-	case liveSending:
-		if jobRunning && sendingGeneration == jobGeneration {
-			return liveWaiting
+		if stored == liveSending {
+			return liveUncertain
 		}
-		return liveUncertain
 	case liveDelivered, liveUncertain:
 		return stored
 	}
@@ -189,11 +188,8 @@ func (m *LocalManager) promptCommentLocked(threadID string, e ThreadEntry) Promp
 func (m *LocalManager) memoryPublic(e ThreadEntry) ThreadEntry {
 	if e.SteerJobID != "" {
 		job := m.jobs[e.SteerJobID]
-		running, generation := false, int64(0)
-		if job != nil {
-			running, generation = job.snapshot.Status == StatusRunning, job.generation
-		}
-		e.LiveState = publicLiveState(e.liveState, running, e.liveGeneration, generation)
+		running := job != nil && job.snapshot.Status == StatusRunning
+		e.LiveState = publicLiveState(e.liveState, running)
 	}
 	return e
 }
