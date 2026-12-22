@@ -50,11 +50,12 @@ func (s installation) checkDocker(ctx context.Context, exists bool) error {
 			return errors.New("public mode needs Docker Compose 2.24.4 or later; update Compose")
 		}
 	}
-	if s.Sandbox == "on" {
-		platform, err := dockerValue(ctx, "info", "--format", "{{.OSType}}")
-		if err != nil || platform != "linux" {
-			return errors.New("start a Linux Docker daemon or use --sandbox off")
-		}
+	platform, err := dockerValue(ctx, "info", "--format", "{{.OSType}}")
+	if err != nil {
+		return errors.New("cannot reach Docker; start it, check that you may use it, and try again")
+	}
+	if s.Sandbox == "on" && platform != "linux" {
+		return errors.New("use a Linux Docker daemon or --sandbox off")
 	}
 	if !exists {
 		for _, args := range [][]string{{"ps", "--all", "--quiet"}, {"volume", "ls", "--quiet"}} {
@@ -70,7 +71,7 @@ func (s installation) checkDocker(ctx context.Context, exists bool) error {
 	return nil
 }
 
-func (s installation) prepareImages(ctx context.Context, session *session) ([]string, error) {
+func (s installation) prepareImages(ctx context.Context, session *session, exists bool) ([]string, error) {
 	refs := imageRefs(s.Registry, s.Tag)
 	agent := imageRef(s.Registry, "sandbox-agent", s.Tag)
 	if s.Sandbox == "on" {
@@ -79,7 +80,8 @@ func (s installation) prepareImages(ctx context.Context, session *session) ([]st
 	skip := os.Getenv("FACTORY_SKIP_PULL") == "1"
 	for _, ref := range refs {
 		var err error
-		if skip || s.Tag == devTag {
+		// A restart must work without the registry, so it uses local images.
+		if skip || exists || s.Tag == devTag {
 			_, err = dockerValue(ctx, "image", "inspect", "--format", "{{.Id}}", ref)
 			if err == nil {
 				continue
@@ -90,9 +92,9 @@ func (s installation) prepareImages(ctx context.Context, session *session) ([]st
 		}
 		if err != nil {
 			if ref == agent {
-				return nil, fmt.Errorf("build or pull %s or use --sandbox off", ref)
+				return nil, fmt.Errorf("build or pull %s or use --sandbox off (%w)", ref, err)
 			}
-			return nil, fmt.Errorf("image %s is unavailable; build or pull it and retry", ref)
+			return nil, fmt.Errorf("image %s is unavailable; build or pull it and retry (%w)", ref, err)
 		}
 	}
 	flags := []string{"--harness", s.Harness}

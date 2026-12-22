@@ -460,7 +460,12 @@ func pullImage(ctx context.Context, image string, out io.Writer, session *sessio
 	if session.log == nil {
 		ctx, cancel := context.WithTimeout(ctx, pullTimeout)
 		defer cancel()
-		return dockerCommand(ctx, session.dockerEnv, "pull", image).Run()
+		output, err := dockerCommand(ctx, session.dockerEnv, "pull", "--quiet", image).CombinedOutput()
+		if err != nil {
+			lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+			return fmt.Errorf("Docker said: %s", lines[len(lines)-1])
+		}
+		return nil
 	}
 	both := io.MultiWriter(session.terminal(out), session)
 	return runDockerStreaming(ctx, pullTimeout, session, both, both, "pull", image)

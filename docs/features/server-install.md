@@ -25,7 +25,9 @@ Open the printed address (normally `https://localhost:8443/ui`) on the server. E
 
 Point a private DNS name at the server, restrict the port to your trusted network, then run `factory install --share factory.home.arpa`. This listens on all interfaces by default. Send teammates the exported root certificate over a trusted channel, check its fingerprint and [trust the certificate](compose-local-control-plane.md#trust-the-certificate). Invite people in **Settings > Teammate accounts**.
 
-For public HTTPS, use Compose 2.24.4 or later, point a public domain at this server and open TCP ports 80 and 443. Run `factory install --share factory.example.com --public` with your domain. Factory waits up to two minutes for a trusted certificate. A public server stays public when renamed. `factory install --share off` returns it to this computer only.
+For public HTTPS, use Compose 2.24.4 or later, point a public domain at this server and open TCP ports 80 and 443. Run `factory install --share factory.example.com --public` with your domain. Factory waits up to two minutes for a trusted certificate. A public server stays public when renamed. `factory install --share off` returns it to this computer only. To go from public to your own network, turn sharing off first, then share again without `--public`.
+
+If a change fails halfway, the earlier settings may still be running. `factory server status` says so. Run `factory install` again to finish, or `factory server stop` to close the server.
 
 ## Manage the server
 

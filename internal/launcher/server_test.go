@@ -29,12 +29,15 @@ case "$*" in
  ps*) if test -e "$bin/container"; then echo xyz; fi;;
  'volume ls'*) if test -e "$bin/volume"; then echo xyz; fi;;
  'image inspect'*)
+   test ! -e "$bin/noimages"
    case "$*" in *sandbox-agent*) test ! -e "$bin/missing";; esac
    printf 'sha256:%064d\n' 123;;
  run*stat*) test ! -e "$bin/socket"; echo 987;;
  run*)
    while test "$1" != init; do shift; done; shift
    exec "$bin/setup" -test.run=^TestServerSetupProcess$ -- "$@";;
+ compose*' restart '*) test ! -e "$bin/norestart";;
+ pull*) if test -e "$bin/offline"; then echo 'registry unreachable' >&2; exit 1; fi;;
  compose*' up '*)
    test -s runtime/setup/admin-password || test -s runtime/setup/web-passwords.json
    grep -qx FACTORY_SIGN_IN=required .env
@@ -237,6 +240,77 @@ func TestServerStartsAfterInitialPasswordIsDeleted(t *testing.T) {
 	}
 }
 
+func TestServerReportsAnUnfinishedChange(t *testing.T) {
+	s := serverFixture(t)
+	if err := os.WriteFile(filepath.Join(s.bin, "ca"), []byte("bad"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fails := func(f InstallFlags) {
+		t.Helper()
+		err := Server(t.Context(), "install", "dev", f, &s.out)
+		if err == nil || !strings.Contains(err.Error(), "may still be running") || !strings.Contains(err.Error(), "factory server stop") {
+			t.Fatalf("does not warn about the earlier settings: %v", err)
+		}
+	}
+	status := func() string {
+		t.Helper()
+		s.out.Reset()
+		if err := Server(t.Context(), "status", "dev", InstallFlags{}, &s.out); err != nil {
+			t.Fatal(err)
+		}
+		return s.out.String()
+	}
+	s.run(t, InstallFlags{})
+	fails(InstallFlags{Share: "factory.home.arpa"})
+	s.mark(t, "interrupted")
+	fails(InstallFlags{Share: "off"})
+	if out := status(); strings.Contains(out, "localhost") || !strings.Contains(out, "did not finish") {
+		t.Fatalf("claims to be private while it may be shared: %s", out)
+	}
+	if err := os.Remove(filepath.Join(s.bin, "interrupted")); err != nil {
+		t.Fatal(err)
+	}
+	s.run(t, InstallFlags{})
+	if out := status(); !strings.Contains(out, "https://localhost:") || !strings.Contains(out, "Sandbox: on") {
+		t.Fatal(out)
+	}
+
+	s.mark(t, "norestart")
+	fails(InstallFlags{Harness: "codex"})
+	if err := os.Remove(filepath.Join(s.bin, "norestart")); err != nil {
+		t.Fatal(err)
+	}
+	before := strings.Count(serverRead(t, s.bin, "calls"), " restart worker")
+	s.run(t, InstallFlags{})
+	if strings.Count(serverRead(t, s.bin, "calls"), " restart worker") != before+1 {
+		t.Fatal("the retry left the Worker on the earlier agent")
+	}
+	s.run(t, InstallFlags{})
+	if strings.Count(serverRead(t, s.bin, "calls"), " restart worker") != before+1 {
+		t.Fatal("restarted the Worker when nothing changed")
+	}
+
+	s.run(t, InstallFlags{Sandbox: "off"})
+	s.run(t, InstallFlags{Sandbox: "on"})
+	calls := strings.Split(strings.TrimSpace(serverRead(t, s.bin, "calls")), "\n")
+	if last := calls[len(calls)-1]; !strings.Contains(last, "docker-compose.sandbox.yaml up") || readEnv(filepath.Join(s.home, ".env"))["FACTORY_SANDBOX"] != "1" {
+		t.Fatalf("sandbox not back on: %s", last)
+	}
+}
+
+func TestServerExplainsAFailedPull(t *testing.T) {
+	s := serverFixture(t)
+	t.Setenv("FACTORY_SKIP_PULL", "")
+	s.mark(t, "noimages")
+	s.mark(t, "offline")
+	if err := Server(t.Context(), "install", "dev", InstallFlags{}, &s.out); err == nil || !strings.Contains(err.Error(), "registry unreachable") {
+		t.Fatalf("hides the reason: %v", err)
+	}
+	if _, err := os.Lstat(s.home); !os.IsNotExist(err) {
+		t.Fatal("wrote files before the images were ready")
+	}
+}
+
 func TestServerOwnerAndImages(t *testing.T) {
 	s := serverFixture(t)
 	t.Setenv("FACTORY_HOME", "")
@@ -261,11 +335,18 @@ func TestServerOwnerAndImages(t *testing.T) {
 	s.run(t, InstallFlags{})
 	os.Unsetenv("FACTORY_ADMIN_USERNAME")
 	os.Unsetenv("FACTORY_ADMIN_PASSWORD_FILE")
-	t.Setenv("FACTORY_REGISTRY", "different")
-	t.Setenv("FACTORY_IMAGE_TAG", "dev")
+	for _, key := range []string{"FACTORY_REGISTRY", "FACTORY_IMAGE_TAG"} {
+		saved := os.Getenv(key)
+		t.Setenv(key, "different")
+		if err := Server(t.Context(), "install", "dev", InstallFlags{}, &s.out); err == nil || !strings.Contains(err.Error(), key+" differs") {
+			t.Fatalf("%s ignored: %v", key, err)
+		}
+		t.Setenv(key, saved)
+	}
+	s.mark(t, "offline")
 	s.run(t, InstallFlags{})
 	calls := serverRead(t, s.bin, "calls")
-	if strings.Count(calls, "pull registry.example:5000/team/factory-sandbox-agent:v1.2.3") != 2 || strings.Contains(calls, "helper") {
+	if strings.Count(calls, "pull --quiet registry.example:5000/team/factory-sandbox-agent:v1.2.3") != 1 || strings.Contains(calls, "helper") {
 		t.Fatal(calls)
 	}
 	if strings.Count(s.out.String(), "Username: alice") != 2 || serverRead(t, s.home, "runtime/setup/admin-password") != password {

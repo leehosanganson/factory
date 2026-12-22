@@ -24,6 +24,16 @@ type installation struct {
 	Port                         int
 	Share, Harness, Sandbox      string
 	Public                       bool
+	// Applied is false from the start of a change until all of it is running.
+	Applied bool
+}
+
+func (s installation) save() error {
+	data, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(filepath.Join(s.Home, "installation.json"), data, 0600)
 }
 
 func serverHome() (string, error) {
@@ -63,11 +73,16 @@ func loadInstallation(home string) (installation, bool, error) {
 		}
 	}
 	data, err := os.ReadFile(filepath.Join(home, "installation.json"))
-	if err != nil || json.Unmarshal(data, &s) != nil || s.Home != home || !projectPattern.MatchString(s.Project) || !tagPattern.MatchString(s.Tag) || !registryPattern.MatchString(s.Registry) || s.Port < 1 || s.Port > 65535 {
+	if err != nil || json.Unmarshal(data, &s) != nil || s.Home != home || !projectPattern.MatchString(s.Project) || !tagPattern.MatchString(s.Tag) || !registryPattern.MatchString(s.Registry) || s.Port < 1 || s.Port > 65535 || s.Sandbox != "on" && s.Sandbox != "off" {
 		return s, false, errors.New("this folder is not a Factory server installation; choose an empty FACTORY_HOME")
 	}
 	if project := os.Getenv("FACTORY_PROJECT"); project != "" && project != s.Project {
 		return s, false, errors.New("FACTORY_PROJECT differs from this installation; unset it")
+	}
+	for key, saved := range map[string]string{"FACTORY_REGISTRY": s.Registry, "FACTORY_IMAGE_TAG": s.Tag} {
+		if value := os.Getenv(key); value != "" && value != saved {
+			return s, false, fmt.Errorf("%s differs from this installation, which uses %s; unset it", key, saved)
+		}
 	}
 	return s, true, nil
 }
@@ -161,7 +176,7 @@ func Server(ctx context.Context, action, version string, flags InstallFlags, out
 	} else if options.UIPort != "" && options.UIPort != fmt.Sprint(s.Port) {
 		return fmt.Errorf("this server uses port %d; unset FACTORY_UI_PORT", s.Port)
 	}
-	setupFlags, err := s.prepareImages(ctx, preflight)
+	setupFlags, err := s.prepareImages(ctx, preflight, exists)
 	if err != nil {
 		return err
 	}
@@ -171,11 +186,8 @@ func Server(ctx context.Context, action, version string, flags InstallFlags, out
 	if err := os.Chmod(home, 0700); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := writeFileAtomic(filepath.Join(home, "installation.json"), data, 0600); err != nil {
+	s.Applied = false
+	if err := s.save(); err != nil {
 		return err
 	}
 	session, err := serverSession(home)
@@ -184,6 +196,9 @@ func Server(ctx context.Context, action, version string, flags InstallFlags, out
 	}
 	defer session.Close()
 	if err := s.start(ctx, session, old, access, setupFlags, out); err != nil {
+		if exists {
+			err = fmt.Errorf("%w; the earlier settings, including sharing, may still be running: fix this and run factory install again, or run factory server stop", err)
+		}
 		return fmt.Errorf("%w; see %s", err, paths.log)
 	}
 	return nil
@@ -231,7 +246,7 @@ func (s installation) start(ctx context.Context, session *session, old installat
 		return errors.New("the server did not start; check the ports and run factory server logs")
 	}
 	// Compose cannot see changes inside a bind-mounted Worker configuration.
-	if old.Harness != "" && old.Harness != s.Harness {
+	if old.Home != "" && (!old.Applied || old.Harness != s.Harness) {
 		if err := c.run(ctx, downTimeout, "restart", "worker"); err != nil {
 			return errors.New("the Worker did not restart; run factory server logs")
 		}
@@ -244,6 +259,10 @@ func (s installation) start(ctx context.Context, session *session, old installat
 		if err := exportCertificate(ctx, c, out); err != nil {
 			return err
 		}
+	}
+	s.Applied = true
+	if err := s.save(); err != nil {
+		return err
 	}
 	fmt.Fprintf(out, "Factory is running at %s\nSandbox: %s\nUsername: %s\n", s.address(), s.Sandbox, access.Username())
 	password := filepath.Join(c.paths.runtime, "setup", "admin-password")
@@ -287,8 +306,10 @@ func (s installation) manage(ctx context.Context, action string, out io.Writer) 
 	if len(args) == 0 {
 		return errors.New("use factory server status, stop, logs or uninstall")
 	}
-	if action == "status" {
-		fmt.Fprintln(out, "Address:", s.address())
+	if action == "status" && s.Applied {
+		fmt.Fprintf(out, "Address: %s\nSandbox: %s\n", s.address(), s.Sandbox)
+	} else if action == "status" {
+		fmt.Fprintln(out, "The last factory install did not finish, so earlier settings, including sharing, may still be running. Run factory install again, or factory server stop. The PORTS column shows what is open now.")
 	}
 	session.serverOutput = out
 	c := s.runner(session, io.Discard)
