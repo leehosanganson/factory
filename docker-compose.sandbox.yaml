@@ -6,7 +6,7 @@
 # a sandbox" in docs/features/compose-local-control-plane.md.
 services:
   gateway:
-    image: factory-controller:local
+    image: ${FACTORY_CONTROLLER_IMAGE:-factory-controller:local}
     build:
       context: .
       target: controller

@@ -56,7 +56,7 @@ jobs:
           go-version: '1.26.12'
 
       - name: Check Go formatting
-        run: test -z "$(find cmd internal -name '*.go' -type f -print0 | xargs -0 gofmt -l)"
+        run: test -z "$(find compose.go cmd internal -name '*.go' -type f -print0 | xargs -0 gofmt -l)"
 
       - name: Build
         run: make build

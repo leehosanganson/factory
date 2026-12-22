@@ -92,7 +92,7 @@ From the desktop launcher or another folder, find the UI container with `docker 
 
 Check the address. Teammates open `https://<name>:<port>/ui` and should see the sign-in page with no certificate warning.
 
-The desktop launcher reads `FACTORY_UI_BIND` and `FACTORY_UI_HOSTNAME` from the environment it starts from and passes them to its `compose.yaml`, which carries the same settings as `docker-compose.yaml`. This path has not been run end to end on a desktop, so check it with `https://<name>:<port>/ui` before you rely on it.
+The desktop launcher reads `FACTORY_UI_BIND` and `FACTORY_UI_HOSTNAME` from the environment it starts from and passes them to its embedded copy of `docker-compose.yaml`. This path has not been run end to end on a desktop, so check it with `https://<name>:<port>/ui` before you rely on it.
 
 Cautions:
 
@@ -165,7 +165,7 @@ To leave sandbox mode, run `make up SANDBOX=off`. It records `FACTORY_SANDBOX=0`
 
 ## Projects folder
 
-`docker-compose.yaml` and the desktop launcher's `compose.yaml` both mount `${FACTORY_PROJECTS_DIR:-${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/projects}` into the Worker at `/var/lib/factory/projects`, read-write, with `create_host_path: false`. Compose does not create that folder, so create it before `docker compose up`, or start with `factory start`, which does. The Controller receives `FACTORY_PROJECTS_DISPLAY` from `.env` and shows it as the folder's path. When it is empty, the page shows only `projects`. `make compose-check` keeps both files in step.
+The shared `docker-compose.yaml` mounts `${FACTORY_PROJECTS_DIR:-${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/projects}` into the Worker at `/var/lib/factory/projects`, read-write, with `create_host_path: false`. Compose does not create that folder, so create it before `docker compose up`, or start with `factory start`, which does. The Controller receives `FACTORY_PROJECTS_DISPLAY` from `.env` and shows it as the folder's path. When it is empty, the page shows only `projects`.
 
 The agent runs inside the Worker container, and the Worker has the whole projects folder mounted read-write. A job can read or edit any project in that folder, including ignored files such as `.env`. Factory's secret rule only means Factory never commits or publishes secret-looking files; it does not isolate projects from the agent or from each other. See [Projects folder](rest-worker.md#projects-folder) for the Git hardening and folder action limits.
 

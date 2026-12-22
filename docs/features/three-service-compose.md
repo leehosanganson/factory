@@ -1,6 +1,6 @@
 # Three-service Compose layout
 
-`docker-compose.yaml` is the local stack and `docker-compose.dev.yaml` adds development watch. [Run Factory locally](compose-local-control-plane.md) covers starting it.
+`make up` and `factory start` use the same `docker-compose.yaml`. `make up` builds local images and ignores `FACTORY_CONTROLLER_IMAGE`, `FACTORY_WORKER_IMAGE` and `FACTORY_UI_IMAGE` from the shell or `.env`. The launcher sets those names to published images and skips the build. `docker-compose.dev.yaml` adds development watch. [Run Factory locally](compose-local-control-plane.md) covers starting it.
 
 ```text
 browser ──HTTPS──▶ ui ──HTTP──▶ controller ◀──HTTP polling── worker ──▶ Claude Code, Pi, Codex, OpenCode, or Gemini CLI ──▶ Git checkout

@@ -25,7 +25,11 @@ import (
 // (a download fails), FAKE_DOCKER_NOSPACE (a pull or setup run reports a full
 // disk), and FAKE_DOCKER_UP_FAILS (`up --wait` fails).
 const fakeDockerScript = `#!/bin/sh
-echo "docker $*" >> "$FAKE_DOCKER_LOG"
+if [ "$1" = compose ] && [ "$2" != version ]; then
+  echo "docker $* $FACTORY_CONTROLLER_IMAGE $FACTORY_WORKER_IMAGE $FACTORY_UI_IMAGE" >> "$FAKE_DOCKER_LOG"
+else
+  echo "docker $*" >> "$FAKE_DOCKER_LOG"
+fi
 case "$1" in
   version)
     if [ -n "$FAKE_DOCKER_DOWN" ]; then echo "Cannot connect to the Docker daemon" >&2; exit 1; fi
@@ -265,17 +269,12 @@ func TestStartWritesPrivateStateAndTheEmbeddedComposeFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(written, composeFile) {
-		t.Fatal("written Compose file differs from the embedded one")
+	root, err := os.ReadFile("../../docker-compose.yaml")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, role := range []string{"controller", "worker", "ui"} {
-		want := "image: ${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-" + role + ":${FACTORY_IMAGE_TAG}"
-		if !strings.Contains(string(written), want) {
-			t.Fatalf("Compose file lacks %q", want)
-		}
-	}
-	if strings.Contains(string(written), "build:") {
-		t.Fatal("launcher Compose file builds images; it must pull them")
+	if !bytes.Equal(written, root) {
+		t.Fatal("written Compose file differs from docker-compose.yaml at the repository root")
 	}
 	env := readEnv(filepath.Join(options.Home, ".env"))
 	if env["FACTORY_UI_PORT"] != strconv.Itoa(options.PortStart) {
@@ -295,14 +294,18 @@ func assertMode(t *testing.T, path string, want os.FileMode) {
 }
 
 func TestStartPullsThenStartsWithWait(t *testing.T) {
+	for _, name := range []string{"FACTORY_CONTROLLER_IMAGE", "FACTORY_WORKER_IMAGE", "FACTORY_UI_IMAGE"} {
+		t.Setenv(name, "unwanted:latest")
+	}
 	tools := installFakeTools(t)
 	options, out := testOptions(t)
 	if err := Start(context.Background(), options); err != nil {
 		t.Fatal(err)
 	}
 	calls := tools.dockerCalls(t)
-	if !containsCall(calls, "compose", "pull") || !containsCall(calls, "compose", "up", "--detach", "--wait") {
-		t.Fatalf("docker calls = %v, want pull then up --detach --wait", calls)
+	const images = "ghcr.io/example/factory-controller:v1.2.3 ghcr.io/example/factory-worker:v1.2.3 ghcr.io/example/factory-ui:v1.2.3"
+	if !containsCall(calls, "compose", "pull", images) || !containsCall(calls, "compose", "up", "--detach", "--wait", "--no-build", images) {
+		t.Fatalf("docker calls = %v, want pull then up --detach --wait --no-build with %s", calls, images)
 	}
 	if !strings.Contains(out.String(), "Factory is running at https://localhost:") {
 		t.Fatalf("output = %q", out.String())

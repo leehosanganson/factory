@@ -60,6 +60,12 @@ e2e-spec:
 # Recipes that use the generated .env unset POSTGRES_PASSWORD first: an
 # exported value would override the generated one and lock the Controller out.
 COMPOSE ?= docker compose
+
+# Source builds must use the local image defaults, even with image names in the shell or .env.
+override FACTORY_CONTROLLER_IMAGE :=
+override FACTORY_WORKER_IMAGE :=
+override FACTORY_UI_IMAGE :=
+export FACTORY_CONTROLLER_IMAGE FACTORY_WORKER_IMAGE FACTORY_UI_IMAGE
 PI_DIR ?=
 PI_SOURCE := $(if $(PI_DIR),$(shell cd "$(patsubst ~%,$(HOME)%,$(PI_DIR))" 2>/dev/null && pwd))
 HARNESS ?= claude
@@ -227,6 +233,13 @@ container-build:
 
 # Compose contract: the database password is required, and only the UI
 # publishes a port. Needs Docker and jq; no containers are started.
+CHECK_COMPOSE_IMAGES = .[0] as $$source | $$source.services as $$s | \
+  ([$$s | to_entries[] | select(.value.ports) | .key] == ["ui"]) and \
+  ($$s.controller.image == "factory-controller:local") and ($$s.worker.image == "factory-agent-worker:local") and \
+  ($$s.ui.image == "factory-static-web:local") and ($$s.gateway == null or $$s.gateway.image == $$s.controller.image) and \
+  (.[1] == ($$source | .services.controller.image = "controller:check" | .services.worker.image = "worker:check" | \
+    .services.ui.image = "ui:check" | if .services.gateway then .services.gateway.image = "controller:check" else . end))
+
 .PHONY: compose-check
 compose-check:
 	@! POSTGRES_PASSWORD= $(COMPOSE) --env-file /dev/null -f docker-compose.yaml config --quiet 2>/dev/null || { echo 'Compose accepts an empty POSTGRES_PASSWORD' >&2; exit 1; }
@@ -244,12 +257,19 @@ compose-check:
 		|| { echo 'docker-compose.sandbox.yaml must keep the gateway unpublished and off the web network, give only it the control address, and give only the Worker the Docker socket' >&2; exit 1; }
 	@POSTGRES_PASSWORD=check FACTORY_GATEWAY_CONTAINER=factory-gateway-check FACTORY_SANDBOX_SUBNET=10.213.0.16/28 FACTORY_GATEWAY_IP=10.213.0.18 FACTORY_DOCKER_GID=999 FACTORY_SANDBOX_IMAGE=check \
 	  $(COMPOSE) --env-file /dev/null -f docker-compose.yaml -f e2e/compose.yaml -f docker-compose.sandbox.yaml -f e2e/compose.sandbox.yaml config --quiet
-	@# The desktop launcher's Compose file must match docker-compose.yaml except for
-	@# image references, which it pulls instead of building.
-	@normalize='{services: (.services | with_entries(.value |= del(.image, .build))), networks, volumes}'; \
-	  root="$$(POSTGRES_PASSWORD=check FACTORY_RUNTIME_DIR=/factory-compose-check $(COMPOSE) --project-name factory-compose-check --env-file /dev/null -f docker-compose.yaml config --format json | jq -S "$$normalize")"; \
-	  launcher="$$(POSTGRES_PASSWORD=check FACTORY_RUNTIME_DIR=/factory-compose-check FACTORY_IMAGE_TAG=check $(COMPOSE) --project-name factory-compose-check --env-file /dev/null -f internal/launcher/compose.yaml config --format json | jq -S "$$normalize")"; \
-	  if [ "$$root" != "$$launcher" ]; then echo 'internal/launcher/compose.yaml has drifted from docker-compose.yaml; compare their services, networks and volumes' >&2; exit 1; fi
+	@# Switching to published images must change only the Factory image names.
+	@set -eu; export POSTGRES_PASSWORD=check FACTORY_UI_HOSTNAME=factory.example.com \
+	  FACTORY_GATEWAY_CONTAINER=factory-gateway-check FACTORY_SANDBOX_SUBNET=10.213.0.16/28 \
+	  FACTORY_GATEWAY_IP=10.213.0.18 FACTORY_DOCKER_GID=999 FACTORY_SANDBOX_IMAGE=check; \
+	  render() { $(COMPOSE) --env-file /dev/null -f docker-compose.yaml "$$@" config --format json; }; \
+	  check() { \
+	    local_config="$$(render "$$@")"; \
+	    published="$$(FACTORY_CONTROLLER_IMAGE=controller:check FACTORY_WORKER_IMAGE=worker:check FACTORY_UI_IMAGE=ui:check render "$$@")"; \
+	    printf '%s\n' "$$local_config" "$$published" | jq -es '$(CHECK_COMPOSE_IMAGES)' >/dev/null \
+	      || { echo "Unexpected Compose images, ports or settings: docker-compose.yaml $$*" >&2; exit 1; }; \
+	  }; \
+	  check; check -f docker-compose.sandbox.yaml; check -f docker-compose.public.yaml; \
+	  check -f docker-compose.public.yaml -f docker-compose.sandbox.yaml
 	@# Sandbox mode, from dry runs in a scratch copy: make up turns it on without an .env, keeps an .env from
 	@# before that default native with a notice, and otherwise follows SANDBOX, then FACTORY_SANDBOX; down,
 	@# logs and watch follow .env, and e2e only SANDBOX. A "!" pattern must not appear.

@@ -17,6 +17,10 @@ buildGoModule {
     fileset = lib.fileset.unions [
       ../go.mod
       ../go.sum
+      ../compose.go
+      ../docker-compose.yaml
+      ../docker-compose.sandbox.yaml
+      ../docker-compose.public.yaml
       ../cmd
       ../internal
     ];
