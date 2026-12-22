@@ -204,6 +204,9 @@ func TestTheInvitePageShowsAndSendsTheName(t *testing.T) {
 	if w := join(named, strings.Repeat("n", 81), "dana"); w.Code != http.StatusBadRequest || errorCode(t, w) != "invalid_name" {
 		t.Fatalf("a name that is too long: %d %s", w.Code, w.Body)
 	}
+	if w := join(named, "OWNER", "dana"); w.Code != http.StatusConflict || errorCode(t, w) != "name_taken" || !strings.Contains(w.Body.String(), "Someone here already uses that name. Add a last name or choose another.") {
+		t.Fatalf("a taken name: %d %s", w.Code, w.Body)
+	}
 	if w := join(named, "Dana Q. Lee", "dana"); w.Code != http.StatusOK {
 		t.Fatalf("join with a changed name: %d %s", w.Code, w.Body)
 	}

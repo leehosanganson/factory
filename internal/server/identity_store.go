@@ -185,16 +185,21 @@ func (s *AccountStore) HasPassword(username string) bool {
 // username can accept, so a sign-in provider round trip starts only when the accept can
 // work. AcceptInviteWithIdentity checks again.
 func (s *AccountStore) CheckInviteChoices(token string, name *string, username string) error {
+	agents := s.agents()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, err := s.pendingInviteLocked(token); err != nil {
 		return err
 	}
-	if _, err := chosenInviteeName(name); err != nil {
+	chosen, err := chosenInviteeName(name)
+	if err != nil {
 		return err
 	}
 	if !webUsernamePattern.MatchString(username) {
 		return errInvalidUsername
+	}
+	if err := s.chosenNameFreeLocked(chosen, username, agents); err != nil {
+		return err
 	}
 	return s.usernameFreeLocked(username)
 }
@@ -204,6 +209,7 @@ func (s *AccountStore) CheckInviteChoices(token string, name *string, username s
 // file write. The teammate signs in through the provider; an admin reset gives
 // them a password.
 func (s *AccountStore) AcceptInviteWithIdentity(token string, name *string, username string, identity Identity) (Account, error) {
+	agents := s.agents()
 	if !validIdentity(identity) {
 		return Account{}, errIdentityTaken
 	}
@@ -228,6 +234,9 @@ func (s *AccountStore) AcceptInviteWithIdentity(token string, name *string, user
 	}
 	if !webUsernamePattern.MatchString(username) {
 		return Account{}, errInvalidUsername
+	}
+	if err := s.chosenNameFreeLocked(chosen, username, agents); err != nil {
+		return Account{}, err
 	}
 	if err := s.usernameFreeLocked(username); err != nil {
 		return Account{}, err

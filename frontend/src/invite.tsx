@@ -15,6 +15,7 @@ const tooMany = 'Too many tries. Wait a few minutes, then try again.';
 // Server codes for the choices on this page, turned into plain sentences; unknown codes keep the server's message.
 const friendly: Record<string, string> = {
   invalid_name: 'Enter your name, up to 80 characters.',
+  name_taken: 'Someone here already uses that name. Add a last name or choose another.',
   invalid_username: 'Use letters, numbers, dashes or underscores for the username, starting with a letter or number, up to 64 characters.',
   username_taken: 'That username is already used on this server. Choose another.',
   invalid_password: 'Use a password of at least 16 characters.',
@@ -64,8 +65,8 @@ export function InvitePage() {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   // fieldError belongs to one field and shows under it; error is for the whole form (rate limit, network).
-  const [fieldError, setFieldError] = useState<FieldError>(() => landing.outcome === 'username' ? { field: 'username', message: inviteOutcomeMessages.username } : null);
-  const [error, setError] = useState(() => landing.outcome === 'username' ? '' : inviteOutcomeMessages[landing.outcome] || '');
+  const [fieldError, setFieldError] = useState<FieldError>(() => landing.outcome === 'name' || landing.outcome === 'username' ? { field: landing.outcome, message: inviteOutcomeMessages[landing.outcome] } : null);
+  const [error, setError] = useState(() => landing.outcome === 'name' || landing.outcome === 'username' ? '' : inviteOutcomeMessages[landing.outcome] || '');
   const [busy, setBusy] = useState(false);
   const [providerPending, setProviderPending] = useState('');
   const clearProviderPending = useCallback(() => setProviderPending(''), []);
@@ -155,7 +156,7 @@ export function InvitePage() {
       }
       if (code === 'invite_invalid') { setState({ step: 'invalid' }); return; }
       const message = friendly[code] || value.error?.message || (response.status === 429 ? tooMany : failure);
-      if (code === 'invalid_name') fail('name', message);
+      if (code === 'invalid_name' || code === 'name_taken') fail('name', message);
       else if (code === 'invalid_username' || code === 'username_taken') fail('username', message);
       else if (code === 'invalid_password') fail('password', message);
       else setError(message);
@@ -179,7 +180,7 @@ export function InvitePage() {
     setProviderPending('');
     if (refused.code === 'invite_invalid') { setState({ step: 'invalid' }); return; }
     const message = friendly[refused.code] || refused.message;
-    if (refused.code === 'invalid_name') fail('name', message);
+    if (refused.code === 'invalid_name' || refused.code === 'name_taken') fail('name', message);
     else if (refused.code === 'invalid_username' || refused.code === 'username_taken') fail('username', message);
     else setError(message);
   }

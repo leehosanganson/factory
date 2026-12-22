@@ -138,6 +138,7 @@ type AccountStore struct {
 	invites    []storedInvite
 	clock      func() time.Time
 	changeLink func(provider, username, link string) error
+	agentNames func() []string
 	// sealer seals two-step secrets; without it two-step sign-in cannot be turned on.
 	sealer cipher.AEAD
 }
@@ -673,7 +674,32 @@ func (s *AccountStore) AdminName() string {
 	return ""
 }
 
+// OnAgentNames installs the list of agent names people may not take. Set it before serving requests.
+func (s *AccountStore) OnAgentNames(names func() []string) {
+	s.agentNames = names
+}
+
+// agents reads the agent names. Call it before taking mu, so no other lock is taken under it.
+func (s *AccountStore) agents() []string {
+	if s.agentNames == nil {
+		return nil
+	}
+	return s.agentNames()
+}
+
+// nameFreeLocked checks a name the person with principalID picks for themselves.
+// Removed teammates keep their names, because their past work still shows them. The caller holds mu.
+func (s *AccountStore) nameFreeLocked(name, present, principalID string, agents []string) error {
+	used := configuredNames(s.configured)
+	for _, account := range s.accounts {
+		used = append(used, usedName{account.PrincipalID, account.DisplayName}, usedName{account.PrincipalID, account.Username})
+	}
+	return checkNameFree(name, present, principalID, principalID == s.operatorID, used, agents)
+}
+
+// SetAdminName changes the operator's shown name. The caller trims and validates name.
 func (s *AccountStore) SetAdminName(name string) error {
+	agents := s.agents()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.ensureLoadedLocked(); err != nil {
@@ -683,6 +709,9 @@ func (s *AccountStore) SetAdminName(name string) error {
 	found := false
 	for i, a := range next {
 		if a.Role == "operator" {
+			if err := s.nameFreeLocked(name, a.DisplayName, a.PrincipalID, agents); err != nil {
+				return err
+			}
 			next[i].DisplayName = name
 			found = true
 		}
@@ -696,6 +725,7 @@ func (s *AccountStore) SetAdminName(name string) error {
 // SetTeammateName changes the shown name of an enabled teammate. The caller trims
 // and validates name.
 func (s *AccountStore) SetTeammateName(username, name string) error {
+	agents := s.agents()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	index, err := s.teammateLocked(username)
@@ -704,6 +734,9 @@ func (s *AccountStore) SetTeammateName(username, name string) error {
 	}
 	if !s.accounts[index].Enabled {
 		return errTeammateRemoved
+	}
+	if err := s.nameFreeLocked(name, s.accounts[index].DisplayName, s.accounts[index].PrincipalID, agents); err != nil {
+		return err
 	}
 	next := slices.Clone(s.accounts)
 	next[index].DisplayName = name

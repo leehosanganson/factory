@@ -45,11 +45,12 @@ export function inviteLanding(): { token: string; outcome: string } {
   if (!rest.startsWith('sign-in=')) return { token, outcome: '' };
   window.history.replaceState(window.history.state, '', `/ui/invite#${token}`);
   const outcome = rest.slice('sign-in='.length);
-  return { token, outcome: ['taken', 'username', 'failed', 'locked'].includes(outcome) ? outcome : '' };
+  return { token, outcome: ['taken', 'name', 'username', 'failed', 'locked'].includes(outcome) ? outcome : '' };
 }
 
 export const inviteOutcomeMessages: Record<string, string> = {
   taken: "That sign-in is already linked to a Factory account, so it can't be used here. Use a different one, or choose a password.",
+  name: 'Someone here took the name you chose while you were signing in. Add a last name or choose another.',
   username: 'That username was taken while you were signing in. Choose another.',
   failed: "That sign-in didn't finish, so your account wasn't created. Try again, or choose a password.",
   locked: tooMany,

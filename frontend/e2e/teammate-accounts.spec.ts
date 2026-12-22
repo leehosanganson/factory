@@ -207,6 +207,9 @@ test('on a phone a teammate changes the name other people see', async ({ page })
   await name.fill('n'.repeat(81));
   await save.click();
   await expect(name).toHaveAccessibleDescription('Enter your name, up to 80 characters.');
+  await name.fill('Admin');
+  await save.click();
+  await expect(name).toHaveAccessibleDescription('Someone here already uses that name. Add a last name or choose another.');
   await name.fill('Noor Khan');
   await save.click();
   await expect(save).toBeDisabled();

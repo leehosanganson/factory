@@ -290,6 +290,11 @@ func TestTeammateChangesOnlyTheirOwnName(t *testing.T) {
 			t.Fatalf("invalid name %s: %d %s", body, w.Code, w.Body)
 		}
 	}
+	for _, body := range []string{`{"name":"EVE"}`, `{"name":"Admin"}`} {
+		if w := dana.send(t, h, http.MethodPost, accountNamePath, body); w.Code != http.StatusConflict || errorCode(t, w) != "name_taken" {
+			t.Fatalf("taken name %s: %d %s", body, w.Code, w.Body)
+		}
+	}
 	for _, body := range []string{`{"name":"Eve","username":"eve"}`, `{"name":"Eve","principal_id":"tm-eve"}`, `{"name":"Eve","username":"owner"}`, `{"name":"Dana","role":"operator"}`} {
 		if w := dana.send(t, h, http.MethodPost, accountNamePath, body); w.Code != http.StatusBadRequest {
 			t.Fatalf("request naming more than a name %s: %d", body, w.Code)

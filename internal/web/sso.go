@@ -360,6 +360,9 @@ func (h *Handler) finishInvite(w http.ResponseWriter, r *http.Request, flow *sig
 	case isAccountError(err, "identity_taken"):
 		finishFlow(w, r, flow, "taken")
 		return
+	case isAccountError(err, "name_taken"):
+		finishFlow(w, r, flow, "name")
+		return
 	case isAccountError(err, "username_taken") || isAccountError(err, "invalid_username"):
 		finishFlow(w, r, flow, "username")
 		return

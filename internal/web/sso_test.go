@@ -933,6 +933,28 @@ func TestJoiningThroughAProviderKeepsTheChosenName(t *testing.T) {
 	}
 }
 
+func TestJoiningThroughAProviderRefusesATakenName(t *testing.T) {
+	h, fake, _ := ssoHandler(t)
+	operator, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
+	token, _ := createInviteAs(t, h, operator, `{}`)
+	invitee := newBrowser("192.0.2.9")
+	start := func(name string) *httptest.ResponseRecorder {
+		return invitee.postJSON(h, "/ui/sign-in/github/start", "", map[string]string{"purpose": "invite", "token": token, "name": name, "username": "noor"})
+	}
+	if w := start("Factory"); w.Code != http.StatusConflict || errorCode(t, w) != "name_taken" {
+		t.Fatalf("a taken name: %d %s", w.Code, w.Body)
+	}
+	// Dana Lee is added while the invited person is at the provider, so the answer comes back at the field.
+	callback := fake.authorize(t, providerURL(t, start("dana lee")))
+	addTeammate(t, h, operator, "dana")
+	if landed := invitee.returnFrom(t, h, callback); landed != "/ui/invite#"+token+"&sign-in=name" {
+		t.Fatalf("the invite landed on %q", landed)
+	}
+	if landed := invitee.returnFrom(t, h, fake.authorize(t, providerURL(t, start("Noor Khan")))); landed != "/ui/" {
+		t.Fatalf("a free name landed on %q", landed)
+	}
+}
+
 func TestAnInviteWithATakenIdentityKeepsTheInvite(t *testing.T) {
 	h, fake, _ := ssoHandler(t)
 	owner := newBrowser("192.0.2.1")

@@ -1716,7 +1716,7 @@
         "description": "Browser dashboard only: GET /ui/session and successful sign-in. Unlinking an identity or removing a provider ends only sessions started through it. Each principal can have 10 live sessions; the next sign-in replaces its oldest. The overall limit is 1,000. Not a bearer-token REST route.",
         "properties": {
           "authenticated": { "type": "boolean" },
-          "account_name": { "type": "string", "description": "The signed-in person's own shown name. Only sent when they can change it with POST /ui/api/v1/account/name, whose body is {\"name\"} and which always changes the signed-in account." },
+          "account_name": { "type": "string", "description": "The signed-in person's own shown name. Only sent when they can change it with POST /ui/api/v1/account/name, whose body is {\"name\"} and which always changes the signed-in account. A name another person or an agent already uses is refused with 409 name_taken." },
           "provider": { "type": "string", "enum": ["github", "gitlab", ""], "description": "Configured publishing backend, or empty when none is configured. Only sent with full signed-in sessions." }
         }
       },

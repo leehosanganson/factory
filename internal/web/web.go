@@ -55,6 +55,9 @@ func New(api *restapi.Handler, operatorID string, passwords ...*restserver.Passw
 	h := &Handler{api: api, operatorID: operatorID, sessions: memory, localSessions: memory, enrollments: make(map[string]enrollment), tickets: make(map[string]*secondStepTicket), flows: make(map[string]*signInFlow), now: time.Now, loginSlots: make(chan struct{}, 2), limits: newSignInLimits(), logf: log.Printf}
 	if len(passwords) > 0 {
 		h.passwords = passwords[0]
+		if h.passwords != nil {
+			h.passwords.OnAgentNames(h.agentLabels)
+		}
 	}
 	return h
 }
@@ -66,7 +69,19 @@ func NewWithSetup(api *restapi.Handler, operatorID string, accounts *restserver.
 	h := New(api, operatorID)
 	h.accounts, h.front, h.providers = accounts, front, providers
 	h.bindIdentityChanges()
+	if accounts != nil {
+		accounts.OnAgentNames(h.agentLabels)
+	}
 	return h
+}
+
+// agentLabels are the agent names people see, which nobody may take as their own.
+func (h *Handler) agentLabels() []string {
+	labels := []string{}
+	for _, agent := range h.api.AgentChoices() {
+		labels = append(labels, agent.Label)
+	}
+	return labels
 }
 
 // passwordLoginEnabled reports whether the sign-in form takes a username and password.

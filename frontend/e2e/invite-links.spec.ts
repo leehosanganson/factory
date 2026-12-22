@@ -131,6 +131,14 @@ test('on a phone the invited person sees the name on the invite and can change i
     await expect(name).toHaveAttribute('aria-invalid', 'true');
     await expect(name).toHaveAccessibleDescription(/^Enter your name, up to 80 characters\./);
   }
+  // A name somebody here already uses is refused at the field, and the rest of the form stays filled in.
+  await name.fill('factory');
+  await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+  await expect(name).toHaveAccessibleDescription(/^Someone here already uses that name\. Add a last name or choose another\./);
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue('factory');
+  await expect(invited.page.getByLabel('Username', { exact: true })).toHaveValue('morgan-phone');
+  await expect(invited.page.getByLabel('Confirm password', { exact: true })).toHaveValue('morgan picks a long phrase');
   await name.fill('Morgan Diaz-Reyes');
   await expect(name).not.toHaveAttribute('aria-invalid', 'true');
   await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();

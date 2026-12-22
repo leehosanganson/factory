@@ -190,11 +190,21 @@ func chosenInviteeName(name *string) (string, error) {
 	return chosen, nil
 }
 
+// chosenNameFreeLocked checks the name an invited person chose; without one,
+// the account is named as before. The caller holds mu.
+func (s *AccountStore) chosenNameFreeLocked(chosen, username string, agents []string) error {
+	if chosen == "" {
+		return nil
+	}
+	return s.nameFreeLocked(chosen, "", TeammatePrincipalPrefix+username, agents)
+}
+
 // AcceptInvite creates an enabled teammate with the chosen name, username and
 // password and uses up the invite, in one file write. A refused choice leaves
 // the invite pending. Of several accepts of one invite, only one creates an
 // account.
 func (s *AccountStore) AcceptInvite(token string, name *string, username, password string) (Account, error) {
+	agents := s.agents()
 	s.mu.Lock()
 	_, err := s.pendingInviteLocked(token)
 	s.mu.Unlock()
@@ -220,6 +230,9 @@ func (s *AccountStore) AcceptInvite(token string, name *string, username, passwo
 	// The invite is looked up again: another accept may have used it while the password was hashed.
 	index, err := s.pendingInviteLocked(token)
 	if err != nil {
+		return Account{}, err
+	}
+	if err := s.chosenNameFreeLocked(chosen, username, agents); err != nil {
 		return Account{}, err
 	}
 	if err := s.usernameFreeLocked(username); err != nil {
