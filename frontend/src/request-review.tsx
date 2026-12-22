@@ -929,7 +929,6 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
               refresh={() => inspectThread(thread.id)}
             />
           )}
-          {job.status === 'succeeded' && !isNotebookJob(job) && <FolderAction key={'folder-' + job.id} job={job} review={review} />}
         </>
       )}
       <div className="decision-actions" data-finished={job?.status === 'succeeded'}>
@@ -955,6 +954,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
         )}
       </div>
       {(approvable || job?.folder_result?.approval_error) && approval.error}
+      {job?.status === 'succeeded' && !isNotebookJob(job) && <FolderAction key={'folder-' + job.id} job={job} review={review} />}
       {outcome && <p className="outcome-sentence" data-message="note">{outcome}</p>}
       {stoppedHere && <p className="check-next">{stoppedNextStep(open, canStartAgain)}</p>}
       {threadStopping && <p className="muted">You can send new instructions once the request has stopped.</p>}

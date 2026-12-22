@@ -234,3 +234,15 @@ func TestFolderApprovalSQLiteRestart(t *testing.T) {
 		t.Fatalf("receipt=%+v err=%v", entries, err)
 	}
 }
+
+func TestFolderApprovalTimeoutAsksForACheck(t *testing.T) {
+	started := time.Now()
+	action := &folderAction{Kind: "apply", Status: "running", UpdatedAt: started, approval: &folderApproval{threadID: "t", jobID: "j"}}
+	f := &folderRegistry{actions: []*folderAction{action}, now: func() time.Time { return started.Add(folderActionTimeout + time.Second) }}
+	if f.approving("t") {
+		t.Fatal("a Worker that went quiet still blocks the ticket")
+	}
+	if action.Status != "failed" || !strings.Contains(action.Message, "Check the project before") {
+		t.Fatalf("got %q %q", action.Status, action.Message)
+	}
+}
