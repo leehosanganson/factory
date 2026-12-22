@@ -1652,6 +1652,9 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if n, _ := res.RowsAffected(); n != 1 {
 		return ErrStaleAttempt
 	}
+	if err := settleSendingTx(ctx, tx, a.JobID); err != nil {
+		return err
+	}
 	if err = insertPostgresEvent(ctx, tx, a.JobID, string(status), "Job finished", s.config.MaxEventsPerJob); err != nil {
 		return errors.New("record PostgreSQL remote job completion")
 	}
@@ -1773,6 +1776,9 @@ func (s *PostgresStore) finish(id string, a *AttemptHandle, status Status) error
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
 		return ErrInvalidTransition
+	}
+	if err := settleSendingTx(ctx, tx, id); err != nil {
+		return err
 	}
 	if err = insertPostgresEvent(ctx, tx, id, string(status), "Job finished", s.config.MaxEventsPerJob); err != nil {
 		return errors.New("record PostgreSQL job completion")

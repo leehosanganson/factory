@@ -131,6 +131,7 @@ func (m *LocalManager) appendNotificationLocked(owner string, notice ThreadNotif
 }
 
 func (m *LocalManager) finishThreadTransitionLocked(entry *job, status Status, now time.Time) {
+	m.settleSendingLocked(entry.snapshot.ID)
 	thread := m.threads[entry.threadID]
 	var prior ThreadStatus
 	if thread != nil {
