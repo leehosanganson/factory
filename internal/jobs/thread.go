@@ -32,6 +32,7 @@ type Thread struct {
 	CreatedAt   time.Time    `json:"created_at"`
 	UpdatedAt   time.Time    `json:"updated_at"`
 	JobIDs      []string     `json:"job_ids"`
+	State       ThreadState  `json:"state,omitempty"`
 	Status      ThreadStatus `json:"status"`
 	CompletedAt *time.Time   `json:"completed_at,omitempty"`
 	CompletedBy string       `json:"completed_by,omitempty"`
@@ -67,6 +68,7 @@ type ThreadSnapshot struct {
 // ThreadSummary is the safe, compact representation returned by Thread listing.
 // Fields marked json:"-" are projection inputs: the API layer decides who sees each.
 type ThreadSummary struct {
+	State       ThreadState  `json:"state,omitempty"`
 	ID          string       `json:"id"`
 	Status      ThreadStatus `json:"status"`
 	CreatedAt   time.Time    `json:"created_at"`
@@ -760,6 +762,42 @@ func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot
 	}
 	result.Thread.Status = DeriveThreadStatus(result.Jobs, nil)
 	return result
+}
+
+// ThreadState is the ticket's display state, distinct from the aggregate run status.
+type ThreadState string
+
+const (
+	ThreadStateDone     ThreadState = "done"
+	ThreadStateFailed   ThreadState = "failed"
+	ThreadStateStopped  ThreadState = "stopped"
+	ThreadStateNeedsYou ThreadState = "needs_you"
+	ThreadStateTodo     ThreadState = "todo"
+	ThreadStateReview   ThreadState = "review"
+	ThreadStateQueued   ThreadState = "queued"
+	ThreadStateWorking  ThreadState = "working"
+)
+
+// DeriveThreadState uses the status visible to the viewer. Only a person can mark work done.
+func DeriveThreadState(s ThreadSummary) ThreadState {
+	switch {
+	case s.CompletedAt != nil:
+		return ThreadStateDone
+	case s.LatestStatus == StatusFailed:
+		return ThreadStateFailed
+	case s.LatestStatus == StatusCanceled || s.Stopping:
+		return ThreadStateStopped
+	case s.Status == ThreadStatusNeedsAnswer || s.Status == ThreadStatusNeedAttention:
+		return ThreadStateNeedsYou
+	case s.Status == ThreadStatusTodo:
+		return ThreadStateTodo
+	case s.Status == ThreadStatusDone:
+		return ThreadStateReview
+	case s.Status == ThreadStatusInProgress && !s.Queued:
+		return ThreadStateWorking
+	default:
+		return ThreadStateQueued
+	}
 }
 
 // DeriveThreadStatus projects the aggregate status from authoritative Job
