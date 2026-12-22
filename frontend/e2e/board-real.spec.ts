@@ -59,7 +59,9 @@ test('adds, marks and moves tickets on the real server, and follows a change mad
   await page.keyboard.press('Escape');
   await expect(one.locator('.label-chip')).toHaveText([`Real ${run}`]);
 
-  // The first ticket goes to the top by dragging.
+  // The first ticket goes to the top by dragging. The page may have scrolled, and a card dropped on the top bar stays
+  // where it was, so the target is brought to the middle first.
+  await named(page, titles[2]).evaluate((card) => card.scrollIntoView({ block: 'center', behavior: 'instant' }));
   const from = (await one.boundingBox())!;
   const top = (await named(page, titles[2]).boundingBox())!;
   answer = saved('position');
