@@ -70,7 +70,7 @@ export function TeamWork() {
       </ul>
     </>}
     {work.requests.length > 0 && <>
-      <h3 id="team-work-requests">Tickets</h3>
+      <h3 id="team-work-requests">Latest requests</h3>
       <ul className="notebook-list" aria-labelledby="team-work-requests">
         {work.requests.map((thread) => <li key={thread.id}><a className="notebook-link" href={`#request/${encodeURIComponent(thread.id)}`}>
           <span className="team-work-name">{threadLabel(thread)}</span>

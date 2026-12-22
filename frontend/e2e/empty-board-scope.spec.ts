@@ -51,7 +51,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await expect(empty.locator(':scope > *')).toHaveCount(3);
         await expect(empty.getByText(promise, { exact: true })).toBeVisible();
         await expect(page.getByText(promise, { exact: true })).toHaveCount(1);
-        await expect(empty.getByText('Assign it to an agent to start the work, or to a person to keep it as a ticket.', { exact: true })).toBeVisible();
+        await expect(empty.getByText('Assign it to an agent to start the work, or to the person who will do it.', { exact: true })).toBeVisible();
         // One action only, and no chat composer or Ask agent.
         await expect(empty.getByRole('button')).toHaveCount(1);
         await expect(empty.getByRole('textbox')).toHaveCount(0);
@@ -62,7 +62,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         const start = empty.getByRole('button', { name: 'New request' });
         await expect(start).toHaveCSS('background-color', colorScheme === 'light' ? 'rgb(75, 82, 196)' : 'rgb(90, 97, 214)');
         await start.click();
-        await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Task', { exact: true })).toBeFocused();
+        await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Request', { exact: true })).toBeFocused();
       });
     }
 

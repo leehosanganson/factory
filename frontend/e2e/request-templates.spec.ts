@@ -113,7 +113,7 @@ test('the composer fills the task from the saved request listbox', async ({ page
   await page.getByRole('option', { name: 'fixture' }).click();
   await page.getByLabel('Start from a saved request').click();
   await page.getByRole('option', { name: hours.name }).click();
-  await expect(page.getByLabel('Task', { exact: true })).toHaveValue(hours.task);
+  await expect(page.getByLabel('Request', { exact: true })).toHaveValue(hours.task);
 });
 
 test('starting from a saved request fills the task and agent, and both stay editable', async ({ page }) => {
@@ -127,7 +127,7 @@ test('starting from a saved request fills the task and agent, and both stay edit
   await expect(page.getByLabel('Assign to', { exact: true }).first()).toBeVisible();
   await shot(page, 'saved-request-picker-1280', picker.locator('xpath=ancestor::form[1]'));
   await chooseOption(picker, 'tpl-hours');
-  const task = page.getByLabel('Task', { exact: true }).first();
+  const task = page.getByLabel('Request', { exact: true }).first();
   await expect(task).toHaveValue('Update the opening hours on the contact page.');
   await expect(nativeField(page.getByLabel('Assign to', { exact: true }).first())).toHaveValue('codex');
   await task.fill('Update the opening hours on the contact page and the footer.');
@@ -189,7 +189,7 @@ test('saved requests can be renamed, edited and deleted only by their creator', 
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved “Opening hours”.' })).toBeVisible();
   await expect(row.locator('.template-name')).toHaveText('Opening hours');
   await row.getByRole('button', { name: 'Edit', exact: true }).click();
-  await row.getByLabel('Task', { exact: true }).fill('Update the opening hours on the contact and footer pages.');
+  await row.getByLabel('Request', { exact: true }).fill('Update the opening hours on the contact and footer pages.');
   await row.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(row.locator('.template-task')).toHaveText('Update the opening hours on the contact and footer pages.');
   await row.getByRole('button', { name: 'Delete', exact: true }).click();

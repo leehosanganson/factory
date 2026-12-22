@@ -57,7 +57,7 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
   const agent = choice.kind === 'agent' && choice.name !== anyAgent && (agents?.length ?? 0) > 1 ? choice.name : '';
   const reason = starting
     ? assignmentBlock({ repositories, agents, queueBlocked }, repository.trim(), agent) || (pending ? 'Wait for the previous request to finish sending.' : '')
-    : !repository.trim() ? 'Choose a project for this ticket.' : adding ? 'Wait for the ticket to finish adding.' : '';
+    : !repository.trim() ? 'Choose a project for this request.' : adding ? 'Wait for the request to finish adding.' : '';
   const options = assigneeOptions(people, agents);
 
   useShortcut('c', () => trigger.current?.click());
@@ -78,7 +78,7 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
     const form = event.currentTarget;
     const primary = (event.nativeEvent as SubmitEvent).submitter?.id === 'assign-request';
     if (!task.trim()) {
-      field.current?.setCustomValidity('Enter a task.');
+      field.current?.setCustomValidity('Enter a request.');
       field.current?.reportValidity();
       return;
     }
@@ -125,11 +125,11 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
         <RepositoryField id="draft-repository" label="Project" repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); }}/>
         <ResultDestination/>
         <StartFromTemplate id="draft-template"/>
-        <label htmlFor="draft-task">Task</label>
+        <label htmlFor="draft-task">Request</label>
         <textarea ref={field} id="draft-task" name="task" aria-describedby="draft-task-warning" rows={4} maxLength={262144} required value={task} placeholder="What needs doing?" onChange={({ currentTarget }) => {
           setTask(currentTarget.value);
           saveCompose(currentTarget.value);
-          currentTarget.setCustomValidity(currentTarget.value.trim() ? '' : 'Enter a task.');
+          currentTarget.setCustomValidity(currentTarget.value.trim() ? '' : 'Enter a request.');
         }}/>
         {restored && task.trim() !== '' && <p className="draft-kept" role="note">Draft kept</p>}
         <p className="muted field-note" id="draft-task-warning">Never paste passwords or API keys.</p>
@@ -142,7 +142,7 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
           <button type="button" className="secondary" onClick={() => setOpen(false)}>Cancel</button>
           <button type="submit" className="secondary">Save as draft</button>
           <button type="submit" id="assign-request" aria-describedby={reason ? 'assign-reason' : undefined} disabled={!!reason}>
-            {starting ? 'Start' : adding ? 'Adding…' : 'Add ticket'}
+            {starting ? 'Start' : adding ? 'Adding…' : 'Add request'}
           </button>
         </div>
       </form>

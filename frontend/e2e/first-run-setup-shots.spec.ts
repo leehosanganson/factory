@@ -40,7 +40,7 @@ for (const scheme of schemes) {
       await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'New request' }).click();
       await chooseProject(page, 'fixture');
-      await page.getByLabel('Task', { exact: true }).fill(task);
+      await page.getByLabel('Request', { exact: true }).fill(task);
       await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
       await page.locator('.drafts-tray summary').click();
       await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
