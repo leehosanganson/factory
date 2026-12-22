@@ -41,6 +41,14 @@ func TestNotebookCallsRoundTripThroughTheFolder(t *testing.T) {
 		t.Fatalf("create data=%s err=%v", created.Data, err)
 	}
 
+	search := deliverNow(ctx, root, notebookCallFor(t, "find", "search_pages", "", map[string]string{"q": "budget"}))
+	if !search.OK || !strings.Contains(string(search.Data), `"file":"budget.md"`) {
+		t.Fatalf("search: %+v", search)
+	}
+	links := deliverNow(ctx, root, notebookCallFor(t, "links", "page_links", made.Name, map[string]string{"path": "pages/budget.md"}))
+	if !links.OK || !strings.Contains(string(links.Data), `"links":[`) {
+		t.Fatalf("links: %+v", links)
+	}
 	listed := deliverNow(ctx, root, notebookCallFor(t, "c2", "list_pages", made.Name, map[string]string{}))
 	if !listed.OK || !strings.Contains(string(listed.Data), `"file":`) {
 		t.Fatalf("list: %+v", listed)
