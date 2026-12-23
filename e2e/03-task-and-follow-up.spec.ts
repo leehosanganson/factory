@@ -66,7 +66,7 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
   // The tour's project has no GitHub connection, and the More menu offers it.
   const more = review.locator(".decision-block").getByRole("button", { name: "More actions", exact: true });
   await more.click();
-  await expect(review.getByRole("link", { name: "Connect GitHub to get pull requests next time" })).toHaveAttribute("href", "#github");
+  await expect(review.getByRole("link", { name: "Connect GitHub", exact: true })).toHaveAttribute("href", "#github");
   await page.keyboard.press("Escape");
   await expect(more).toBeFocused();
   // Without GitHub, the owner takes the change away as a zip.
