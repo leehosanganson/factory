@@ -69,7 +69,7 @@
 /* First steps on Requests: one ordered list. Each step is a mark, its name with at most one sentence, and its action on
    the right, or below on a phone. Only the next open step has a filled button. */
 .setup-home:empty { display: none; }
-.setup-home:not(:empty) { width: 100%; max-width: 44rem; margin: 0 auto var(--space-6); }
+.setup-home:not(:empty) { width: 100%; max-width: 44rem; margin: 0 0 var(--space-6); }
 .setup-summary-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-4); border-bottom: 1px solid var(--line); }
 .workbench .setup-summary-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .setup-summary-head a, .setup-step-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
