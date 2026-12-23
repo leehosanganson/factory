@@ -44,17 +44,19 @@ type SearchResult struct {
 type PageSearch struct {
 	Results   []SearchResult `json:"results"`
 	Truncated bool           `json:"truncated"`
+	// Limited says that the search was told which notebooks to look in, so nothing here is about any other.
+	Limited bool `json:"limited,omitempty"`
 }
 
 // SearchPages finds the pages that hold every word of q in their title or text, in any case. Pages with every
 // word in the title come first, then the newest change. When ctx's deadline passes, or enough text has been
-// read, it returns what it found so far as truncated.
-func (f *Folder) SearchPages(ctx context.Context, q string) (PageSearch, error) {
+// read, it returns what it found so far as truncated. When only is not nil, it looks in those notebooks alone.
+func (f *Folder) SearchPages(ctx context.Context, q string, only []string) (PageSearch, error) {
 	if !ValidPageQuery(q) {
 		return PageSearch{}, ErrBadInput
 	}
 	words := strings.Fields(strings.ToLower(q))
-	answer := PageSearch{Results: []SearchResult{}}
+	answer := PageSearch{Results: []SearchResult{}, Limited: only != nil}
 	entries, err := os.ReadDir(f.root)
 	if err != nil {
 		return PageSearch{}, ErrRootInvalid
@@ -66,7 +68,7 @@ func (f *Folder) SearchPages(ctx context.Context, q string) (PageSearch, error) 
 			break
 		}
 		name := entry.Name()
-		if !entry.IsDir() || !ValidName(name) {
+		if !entry.IsDir() || !ValidName(name) || only != nil && !slices.Contains(only, name) {
 			continue
 		}
 		// Don't run the project's readiness checks, or wait for its lock, for unrelated code folders.
