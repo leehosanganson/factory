@@ -22,6 +22,10 @@ var ErrCanceled = errors.New("sandbox run canceled")
 // result, so whatever the agent did in it is gone.
 var ErrWorkLost = errors.New("stopped sandbox run handed back no result")
 
+// ErrNotRemoved reports a run whose sandbox could not be removed, so its
+// container may still exist. No other run may start in its place.
+var ErrNotRemoved = errors.New("sandbox could not be removed")
+
 // StopGrace is how long a run asked to stop has to hand back its result before
 // it is killed. The agent gets at most 3 seconds of it: its runner sends
 // SIGTERM, SIGKILL one second later, and waits two more for its output to
@@ -134,10 +138,17 @@ func run(ctx context.Context, stop <-chan struct{}, grace time.Duration, sb Sand
 	writeErr := <-written
 	if handle != nil {
 		defer func() {
-			if cleanupErr := handle.Cleanup(); cleanupErr != nil && err == nil {
-				_ = os.RemoveAll(bundle.Dir)
-				bundle, err = Bundle{}, cleanupErr
+			cleanupErr := handle.Cleanup()
+			if cleanupErr == nil {
+				return
 			}
+			cleanupErr = fmt.Errorf("%w: %w", ErrNotRemoved, cleanupErr)
+			if err != nil {
+				err = fmt.Errorf("%w; %w", err, cleanupErr)
+				return
+			}
+			_ = os.RemoveAll(bundle.Dir)
+			bundle, err = Bundle{}, cleanupErr
 		}()
 	}
 	// A snapshot the writer refused explains a failed Start better than the

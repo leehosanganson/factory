@@ -56,7 +56,8 @@ func (m *LocalManager) startStoppedLocked(thread *threadRecord, jobID string) {
 
 func startStoppedTx(ctx context.Context, tx *sql.Tx, store commentStore, config Config, threadID, jobID string) error {
 	const pending = ` WHERE thread_id=$1 AND steer_job_id=$2 AND delivery='pending'`
-	first, err := scanComment(tx.QueryRowContext(ctx, commentSelect+` AND steer_job_id=$2 AND delivery='pending' ORDER BY seq LIMIT 1`, threadID, jobID))
+	_, postgres := store.(*PostgresStore)
+	first, err := scanComment(tx.QueryRowContext(ctx, commentSelectSQL(postgres)+` AND steer_job_id=$2 AND delivery='pending' ORDER BY seq LIMIT 1`, threadID, jobID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
