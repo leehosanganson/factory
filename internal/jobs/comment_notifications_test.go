@@ -48,7 +48,7 @@ func checkCommentNotifications(t *testing.T, s interface {
 	}
 	check := func(owner string, count int) ThreadNotification {
 		t.Helper()
-		page, err := s.ListNotificationsForPrincipal(ctx, owner, 0, 10)
+		page, err := s.ListNotificationsForPrincipal(ctx, owner, OpenProjects{All: true}, 0, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -120,7 +120,7 @@ func checkCommentNotifications(t *testing.T, s interface {
 		t.Fatal(err)
 	}
 	add("bob", "sixth")
-	page, err := s.ListNotificationsForPrincipal(ctx, "alice", 0, 10)
+	page, err := s.ListNotificationsForPrincipal(ctx, "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Notifications) != 2 || page.Notifications[0].Count != 1 || page.Notifications[1].Count != 4 {
 		t.Fatalf("expired group: %+v %v", page, err)
 	}

@@ -535,7 +535,7 @@ func TestThreadDoneNotificationsAreOwnerFilteredAndSafe(t *testing.T) {
 	if response := principalRequest(handler, http.MethodGet, path, "", namedPrincipalToken("alice")); response.Code != http.StatusOK {
 		t.Fatalf("repeated read status=%d body=%s", response.Code, response.Body.String())
 	}
-	if page, err := manager.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10); err != nil || len(page.Notifications) != 1 {
+	if page, err := manager.ListNotificationsForPrincipal(context.Background(), "alice", restjobs.OpenProjects{All: true}, 0, 10); err != nil || len(page.Notifications) != 1 {
 		t.Fatalf("repeated API read changed inbox=(%+v,%v)", page, err)
 	}
 }

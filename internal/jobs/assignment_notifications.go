@@ -33,12 +33,16 @@ func (m *LocalManager) notifyAssignedLocked(threadID, actorID, owner string, now
 }
 
 // notifyAssignedTx is notifyAssignedLocked for a caller that holds the Thread's write lock.
-func notifyAssignedTx(ctx context.Context, tx *sql.Tx, threadID, actorID, owner string, postgres bool) error {
+func (p *projectAdmin) notifyAssignedTx(ctx context.Context, tx *sql.Tx, threadID, actorID, owner string, postgres bool) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_thread_notifications WHERE thread_id=$1 AND first_id=$2`, threadID, assignedMarker); err != nil {
 		return err
 	}
 	if owner == "" || owner == actorID {
 		return nil
+	}
+	told, err := p.noticeReaders(ctx, tx, threadID, []string{owner}, postgres)
+	if err != nil || len(told) == 0 {
+		return err
 	}
 	now := time.Now().UTC()
 	var created any = now.Format(time.RFC3339Nano)

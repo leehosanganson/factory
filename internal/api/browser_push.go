@@ -276,42 +276,54 @@ func (h *Handler) serveBrowserPush(w http.ResponseWriter, r *http.Request, calle
 // SendBrowserPush sends each subscribed browser a notification for every
 // request of its person that finished since the last one sent. A browser
 // whose push service says it is gone is forgotten. A message that keeps
-// failing is skipped after a few attempts.
+// failing is skipped after a few attempts. What each person may open is read
+// again for every round. If that fails, nothing about their projects is sent
+// and the next round tries again.
 func (h *Handler) SendBrowserPush(ctx context.Context) error {
 	push := h.push
 	if push == nil {
 		return nil
 	}
-	store, ok := h.manager.(restjobs.NotificationStore)
-	if !ok {
-		return nil
-	}
 	push.mu.Lock()
 	subscriptions := append([]pushSubscription(nil), push.subscriptions...)
 	push.mu.Unlock()
-	inboxes := map[string][]restjobs.ThreadNotification{}
+	type inbox struct {
+		entries []restjobs.ThreadNotification
+		whole   bool // Nothing is left out of entries.
+		err     error
+	}
+	inboxes := map[string]inbox{}
+	access := h.accessReader()
 	var firstErr error
 	for _, sub := range subscriptions {
-		entries, ok := inboxes[sub.Owner]
+		box, ok := inboxes[sub.Owner]
 		if !ok {
-			page, err := store.ListNotificationsForPrincipal(ctx, sub.Owner, 0, restjobs.MaxNotificationListLimit)
-			if err != nil {
-				return err
+			person := h.backgroundViewer(sub.Owner, access)
+			var page restjobs.NotificationPage
+			page, box.err = person.Notices(ctx, 0, restjobs.MaxNotificationListLimit)
+			if errors.Is(box.err, errNotificationsUnavailable) {
+				return nil
 			}
-			entries = page.Notifications
-			inboxes[sub.Owner] = entries
+			open, _ := person.openProjects()
+			box.entries, box.whole = page.Notifications, open.All
+			inboxes[sub.Owner] = box
 		}
-		if err := h.sendBrowserPushTo(ctx, push, sub, entries); err != nil && firstErr == nil {
+		err := box.err
+		if err == nil {
+			err = h.sendBrowserPushTo(ctx, push, sub, box.entries, box.whole)
+		}
+		if err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
 	return firstErr
 }
 
-func (h *Handler) sendBrowserPushTo(ctx context.Context, push *browserPush, sub pushSubscription, entries []restjobs.ThreadNotification) error {
+func (h *Handler) sendBrowserPushTo(ctx context.Context, push *browserPush, sub pushSubscription, entries []restjobs.ThreadNotification, whole bool) error {
 	after := sub.After
-	// An in-memory inbox starts again from 1 after a restart; every entry in it is then new.
-	if len(entries) > 0 && entries[0].ID < after {
+	// An in-memory inbox starts again from 1 after a restart; every entry in it is then new. An inbox with hidden
+	// entries can also end before the last one sent, and its entries are not new.
+	if whole && len(entries) > 0 && entries[0].ID < after {
 		after = 0
 	}
 	pending := make([]restjobs.ThreadNotification, 0, alertBatch)
