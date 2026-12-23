@@ -32,7 +32,7 @@ Set `FACTORY_PROXY_ADDRESS` to the address your proxy connects from. Factory the
 | On another computer | That computer's address | Leave it out | Port 8443 of this computer |
 | In a container that joins this stack's `web` network | `10.213.0.32/28` | `127.0.0.1` | `http://ui:8443` |
 
-Without `FACTORY_UI_BIND`, everyone on your network can open port 8443 and send a password without encryption. A container cannot reach `127.0.0.1` of this computer. `172.17.0.1` is Docker's own address, which only this computer and its containers reach. If yours differs, `ip address show docker0` shows it.
+Without `FACTORY_UI_BIND`, everyone on your network can open port 8443 and send a password without encryption. A container cannot reach `127.0.0.1` of this computer. `172.17.0.1` is Docker's own address: this computer and its containers reach it, and your network normally does not. If yours differs, `ip address show docker0` shows it.
 
 The proxy must keep the `Host` header. Caddy and Traefik do. For nginx, add `proxy_set_header Host $http_host;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Nginx Proxy Manager sends both already. With Caddy on another computer, this is all:
 
