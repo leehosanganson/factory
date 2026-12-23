@@ -35,9 +35,9 @@ Limits and errors:
 
 ## Dashboard
 
-- The **Goals** link in the workspace rail opens the list, with a project filter and a **Show closed goals** toggle. **New goal** opens a form for the project, goal name, and optional description; the form says everyone on the project can see the goal.
-- If the goal list cannot be loaded, the page says "Factory could not load your goals. Try again." with **Try again**. A goal page that cannot be opened says it may not exist or may not be visible to you, and offers no retry.
-- A goal page lists its progress, requests, and pull requests. Its creator and operators also see **Edit goal** (pencil), **Close goal** or **Reopen goal**, and **Delete goal** (trash can).
+- The **Goals** link in the workspace rail opens the list, with a project filter and a **Show closed goals** toggle. **New goal** opens a form for the project, goal name, and optional description; the hint on the goal name says everyone on the project can see it.
+- The list puts goals that need attention first, compares progress on aligned bars, highlights requests that need attention and marks closed goals when shown. If the list or a goal cannot load, choose **Try again**.
+- A goal page shows progress and its requests, with work that needs you first: requests that need attention, then ready to review, working or queued, to do, stopped and done. Every request you can open is a link; the response says which in `can_open`. It lists pull requests when available. An empty goal explains how to add requests while it is open. Its creator and operators also see **Edit goal** (pencil), **Close goal** or **Reopen goal**, and **Delete goal** (trash can).
 - The new-request composer has an optional **Goal** picker, with **No goal** first. The goal is attached after the draft is created and queued, so a failed attach leaves the request in place and shows a notice. If the goals cannot be loaded, the picker says so and offers **Try again**, which loads them again; the button is disabled while the load runs.
 - A request page shows its goal as a link. The request's owner, or an operator, can pick a different open goal under **Change goal** and press **Save**. Save stays disabled until a different goal is chosen.
 

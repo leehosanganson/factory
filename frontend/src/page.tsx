@@ -6,9 +6,10 @@ export function LoadingRows() {
 }
 
 export function ListError({ message, retry, pending }: { message: string; retry: () => void; pending?: boolean }) {
+  // The button stays focusable while a retry runs, so keyboard focus is still on it if the retry fails.
   return <p data-message="error" className="list-error">
     <span>{message}</span>
-    <button type="button" className="secondary" disabled={pending} onClick={retry}>Try again</button>
+    <button type="button" className="secondary" aria-disabled={pending} onClick={() => { if (!pending) retry(); }}>Try again</button>
   </p>;
 }
 

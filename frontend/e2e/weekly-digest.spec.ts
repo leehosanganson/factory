@@ -1,4 +1,5 @@
 import { visitPage } from './navigation.js';
+import { expectTapTargets } from './notebook-screens.js';
 import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -91,9 +92,9 @@ test.describe('weekly digest', () => {
     await expect(page.locator('.digest-week')).toHaveText(/Dec 7.*13, 2026/);
     // Nothing (such as a kicker line) sits above the title: the header opens with the title.
     expect(await page.locator('[data-page="digest"] .page-head').evaluate((head) => head.firstElementChild?.firstElementChild?.tagName)).toBe('H1');
-    await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '1 needs you', '1 in progress', '1 waiting to start']);
+    await expect(page.locator('.digest-counts > span')).toHaveText(['1 needs you', '1 in progress', '1 waiting to start', '1 finished']);
     // The words are on the screen, not only in a tooltip or for a screen reader, and no icon repeats them.
-    for (const words of ['1 finished', '1 needs you', '1 in progress', '1 waiting to start']) await expect(page.locator('.digest-counts').getByText(words, { exact: true })).toHaveJSProperty('childElementCount', 0);
+    for (const words of ['1 needs you', '1 in progress', '1 waiting to start', '1 finished']) await expect(page.locator('.digest-counts').getByText(words, { exact: true })).toHaveJSProperty('childElementCount', 0);
     await expect(page.locator('.digest-counts svg')).toHaveCount(0);
     const finished = page.locator('#digest-finished').locator('..');
     await expect(finished.getByText('Ship the login page')).toBeVisible();
@@ -129,7 +130,7 @@ test.describe('weekly digest', () => {
     await expect(page.locator('.digest-week')).toContainText('Nov 30');
     await expect(page.locator('.digest-week')).toHaveText(/Nov 30.*Dec 6, 2026/);
     await expect(page.locator('.digest-panel h1')).toHaveCount(1);
-    await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '0 need you', '0 in progress', '0 waiting to start']);
+    await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished']);
     await expect(page.getByText('Write the release notes')).toBeVisible();
     await expect(page.locator('.digest-group')).toHaveCount(1);
     await expect(page.getByText('Ship the login page')).toHaveCount(0);
@@ -138,14 +139,14 @@ test.describe('weekly digest', () => {
     expect(requests.slice(-1)[0]).toBe('2026-11-30');
   });
 
-  test('an older empty week shows zero counts and one empty state', async ({ page }) => {
+  test('an older empty week hides counts and shows one empty state', async ({ page }) => {
     await openDigest(page, currentWeek);
     await page.getByRole('button', { name: 'Previous week' }).click();
     await expect(page.locator('.digest-week')).toContainText('Nov 30');
     await page.getByRole('button', { name: 'Previous week' }).click();
     await expect(page.locator('.digest-week')).toContainText('Nov 23');
     await expect(page.locator('.digest-week')).toHaveText(/Nov 23.*29, 2026/);
-    await expect(page.locator('.digest-counts > span')).toHaveText(['0 finished', '0 need you', '0 in progress', '0 waiting to start']);
+    await expect(page.locator('.digest-counts > span')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'No requests that week' })).toBeVisible();
     await expect(page.locator('.digest-empty')).toHaveText('No requests that week');
     await expect(page.locator('.digest-list')).toHaveCount(0);
@@ -161,6 +162,19 @@ test.describe('weekly digest', () => {
     }
   });
 
+  test('the owner is visible before grouping and the result stays available afterwards', async ({ page }) => {
+    const owner = 'LongTeamName'.repeat(6);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openDigest(page, () => ({ ...thisWeek, finished: [{ ...thisWeek.finished[0], owner: 'pat', owner_name: owner }] }));
+    await expect(page.locator('[data-digest-id="req-done"]')).toContainText(owner);
+    await page.getByRole('button', { name: 'More week actions' }).click();
+    await page.getByRole('button', { name: 'Group by owner' }).click();
+    const group = page.getByRole('region', { name: owner });
+    await expect(group.getByRole('link', { name: 'Pull request #42' })).toHaveAttribute('href', thisWeek.finished[0].pull_request.url);
+    await expect(group).toContainText('Dec 9, 2026');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+
   test('a week with only review and stopped work includes both groups in the page and copy', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openDigest(page, () => ({
@@ -168,14 +182,125 @@ test.describe('weekly digest', () => {
       review: [{ ...thisWeek.finished[0], state: 'review', finished_at: undefined }],
       stopped: [{ ...thisWeek.in_progress[0], state: 'stopped', status: 'done' }],
     }));
-    await expect(page.locator('.digest-counts > span')).toHaveText(['0 finished', '0 need you', '1 ready to review', '0 in progress', '0 waiting to start', '1 stopped']);
+    await expect(page.locator('.digest-counts > span')).toHaveText(['1 ready to review', '1 stopped']);
     await expect(page.locator('.digest-group h2')).toHaveText(['Ready to review 1', 'Stopped 1']);
     await page.getByRole('button', { name: 'Copy as text' }).click();
     await expect(page.locator('.digest-copied')).toBeVisible();
     const text = await page.evaluate(() => navigator.clipboard.readText());
-    expect(text).toContain('1 ready to review, 0 in progress, 0 waiting to start, 1 stopped');
+    expect(text).toContain('0 need you, 1 ready to review, 0 in progress, 0 waiting to start, 1 stopped, 0 finished');
     expect(text).toContain('Ready to review\n- Ship the login page · project widget · Pull request #42');
     expect(text).toContain('Stopped\n- Refactor billing');
+  });
+
+  test('work that needs the reader comes first, and a row says its state only when its heading does not', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const row = (id: string, state: string, extra: object = {}) => ({ id, state, status: 'done', created_at: '2026-12-08T09:00:00Z', title: `Row ${id}`, ...extra });
+    await openDigest(page, () => ({
+      ...thisWeek,
+      counts: { finished: 1, needs_attention: 3, review: 1, in_progress: 1, waiting: 1, stopped: 2 },
+      finished: [row('done', 'done')],
+      needs_attention: [row('ask', 'needs_you', { needs_answer: true }), row('look', 'needs_you'), row('broke', 'failed')],
+      review: [row('ready', 'review', { notebook: 'menu', review_job_id: 'j1' })],
+      in_progress: [row('run', 'working')],
+      waiting: [row('wait', 'queued')],
+      stopped: [row('stopping', 'stopped', { stopping: true }), row('halted', 'stopped')],
+      reminders: [{ notebook: 'menu', notebook_title: 'Menu', page: 'plan.md', page_title: 'Plan', line: 1, text: 'Invite suppliers', date: '2026-12-09' }],
+    }));
+    await expect(page.locator('.digest-group h2')).toHaveText(['Needs attention 3', 'Ready to review 1', 'Coming up 1', 'In progress 1', 'Waiting to start 1', 'Stopped 2', 'Finished 1']);
+    await expect(page.locator('.digest-counts > span')).toHaveText(['3 need you', '1 ready to review', '1 in progress', '1 waiting to start', '2 stopped', '1 finished']);
+    const said: Record<string, string> = { ask: 'Needs your answer', broke: 'Run failed', ready: 'Notebook menu, Review changes', stopping: 'Stopping' };
+    for (const id of ['ask', 'look', 'broke', 'ready', 'run', 'wait', 'stopping', 'halted', 'done']) {
+      const details = page.locator(`[data-digest-id="${id}"] .digest-meta`);
+      if (said[id]) await expect(details).toHaveText(said[id]);
+      else await expect(details).toHaveCount(0);
+    }
+    await page.getByRole('button', { name: 'Copy as text' }).click();
+    await expect(page.locator('.digest-copied')).toBeVisible();
+    const text = await page.evaluate(() => navigator.clipboard.readText());
+    expect(text.split('\n').slice(1).join('\n')).toBe([
+      '3 need you, 1 ready to review, 1 in progress, 1 waiting to start, 2 stopped, 1 finished', '',
+      'Needs attention', '- Row ask · Needs your answer', '- Row look', '- Row broke · Run failed', '',
+      'Ready to review', '- Row ready · notebook menu', '',
+      'Coming up', '- Invite suppliers · Wed 9 Dec · Menu, Plan', '',
+      'In progress', '- Row run', '',
+      'Waiting to start', '- Row wait', '',
+      'Stopped', '- Row stopping · Stopping', '- Row halted', '',
+      'Finished', '- Row done', '',
+    ].join('\n'));
+  });
+
+  test('a title opens its request only when the reader may open it, and a review keeps its own link', async ({ page }) => {
+    const row = (id: string, extra: object = {}) => ({ id, state: 'done', status: 'done', created_at: '2026-12-08T09:00:00Z', title: `Row ${id}`, ...extra });
+    await openDigest(page, () => ({
+      ...thisWeek,
+      counts: { ...thisWeek.counts, review: 1 },
+      needs_attention: [row('ask', { state: 'needs_you', needs_answer: true, can_open: true })],
+      review: [row('ready', { state: 'review', can_open: true, notebook: 'menu', review_job_id: 'j1' })],
+      in_progress: [row('closed', { state: 'working', can_open: false })],
+      waiting: [row('older', { state: 'queued' })],
+    }));
+    const title = page.getByRole('link', { name: 'Row ask', exact: true });
+    await expect(title).toHaveAttribute('href', '#request/ask');
+    await expect(page.locator('[data-digest-id="ready"]').getByRole('link')).toHaveText(['Row ready', 'Review changes']);
+    for (const id of ['closed', 'older']) {
+      await expect(page.getByText(`Row ${id}`, { exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: `Row ${id}` })).toHaveCount(0);
+    }
+    // The title reads as openable by its underline, in the ink of the page rather than the accent.
+    const look = await title.evaluate((link) => ({ line: getComputedStyle(link.querySelector('.digest-title')!).textDecorationLine, ink: getComputedStyle(link).color, heading: getComputedStyle(document.querySelector('.digest-panel h1')!).color }));
+    expect(look.line).toBe('underline');
+    expect(look.ink).toBe(look.heading);
+    await title.click();
+    await expect(page).toHaveURL(/#request\/ask$/);
+  });
+
+  test('grouped by owner, work that needs attention comes first, owned or not, and rows, colours and the copied text keep the page order', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const row = (id: string, state: string, owner = '', extra: object = {}) => ({ id, state, status: 'done', created_at: '2026-12-08T09:00:00Z', title: `Row ${id}`, ...(owner ? { owner, owner_name: owner } : {}), ...extra });
+    await openDigest(page, () => ({
+      ...thisWeek,
+      counts: { finished: 2, needs_attention: 3, review: 2, in_progress: 0, waiting: 0, stopped: 2 },
+      needs_attention: [row('ask', 'needs_you', 'Zoe', { needs_answer: true }), row('broke', 'failed', 'Mia'), row('orphan', 'needs_you')],
+      review: [row('ready', 'review', 'Zoe'), row('calm', 'review', 'Amy')],
+      in_progress: [], waiting: [row('wait', 'queued', 'Amy')],
+      stopped: [row('stopping', 'stopped', 'Amy', { stopping: true }), row('halted', 'stopped', 'Amy')],
+      finished: [row('zdone', 'done', 'Zoe'), row('adone', 'done', 'Amy')],
+      reminders: [{ notebook: 'menu', notebook_title: 'Menu', page: 'plan.md', page_title: 'Plan', line: 1, text: 'Invite suppliers', date: '2026-12-09' }],
+    }));
+    await page.getByRole('button', { name: 'Group by owner', exact: true }).click();
+    await expect(page.locator('.digest-group h2')).toHaveText(['Mia 1', 'Zoe 3', 'No owner 1', 'Amy 5', 'Coming up 1']);
+    await expect(page.locator('[data-digest-id] .digest-title')).toHaveText(['Row broke', 'Row ask', 'Row ready', 'Row zdone', 'Row orphan', 'Row calm', 'Row wait', 'Row stopping', 'Row halted', 'Row adone']);
+    const tones: Record<string, string> = { broke: 'bad', ask: 'warn', orphan: 'warn', ready: 'accent', calm: 'accent', wait: 'muted', stopping: 'ink-soft', halted: 'ink-soft', zdone: 'ok' };
+    for (const [id, tone] of Object.entries(tones)) {
+      const colours = await page.locator(`[data-digest-id="${id}"] .digest-status`).evaluate((word, token) => {
+        const probe = document.createElement('i');
+        probe.style.color = `var(--${token})`;
+        word.append(probe);
+        const wanted = getComputedStyle(probe).color;
+        probe.remove();
+        return { shown: getComputedStyle(word).color, wanted };
+      }, tone);
+      expect(colours.shown, id).toBe(colours.wanted);
+    }
+    await page.getByRole('button', { name: 'Copy as text' }).click();
+    await expect(page.locator('.digest-copied')).toBeVisible();
+    const text = await page.evaluate(() => navigator.clipboard.readText());
+    expect(text.split('\n').slice(3).join('\n')).toBe([
+      'Mia', '- Row broke · Run failed', '',
+      'Zoe', '- Row ask · Needs your answer', '- Row ready · Ready to review', '- Row zdone · Done', '',
+      'No owner', '- Row orphan · Needs you', '',
+      'Amy', '- Row calm · Ready to review', '- Row wait · Queued', '- Row stopping · Stopping', '- Row halted · Stopped', '- Row adone · Done', '',
+      'Coming up', '- Invite suppliers · Wed 9 Dec · Menu, Plan', '',
+    ].join('\n'));
+  });
+
+  test('details selected on the page stay separate when copied', async ({ page }) => {
+    await openDigest(page, currentWeek);
+    const text = await page.locator('[data-digest-id="req-done"]').evaluate((row) => {
+      getSelection()!.selectAllChildren(row);
+      return getSelection()!.toString();
+    });
+    expect(text.trim().split('\n').map((line) => line.trim()).filter(Boolean)).toEqual(['Ship the login page', 'Project widget, Finished Dec 9, 2026, Pull request #42']);
   });
 
   test('copy as text puts titles, pull request links and the count line on the clipboard, then confirms', async ({ page, context }) => {
@@ -184,7 +309,7 @@ test.describe('weekly digest', () => {
     await page.getByRole('button', { name: 'Copy as text' }).click();
     await expect(page.locator('[data-message="note"]').filter({ hasText: 'Copied' })).toBeVisible();
     const text = await page.evaluate(() => navigator.clipboard.readText());
-    expect(text).toContain('1 finished, 1 needs you, 1 in progress, 1 waiting to start');
+    expect(text).toContain('1 needs you, 1 in progress, 1 waiting to start, 1 finished');
     expect(text).toContain('Ship the login page');
     expect(text).toContain('Pull request #42 https://github.com/acme/widget/pull/42');
     expect(text).toContain('Pick a database');
@@ -216,15 +341,15 @@ test.describe('weekly digest', () => {
     // With no week loaded, the heading still names the week it is asking for rather than staying empty.
     await expect(page.locator('h1 .digest-week')).toHaveText('This week');
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '1 needs you', '1 in progress', '1 waiting to start']);
+    await expect(page.locator('.digest-counts > span')).toHaveText(['1 needs you', '1 in progress', '1 waiting to start', '1 finished']);
   });
 
   test('a week the server cannot find says so, not that the account is barred, and Try again loads it', async ({ page }) => {
     await openDigest(page, () => thisWeek, 404);
-    await expect(page.locator('[data-message="error"]')).toContainText("Factory could not find this week's summary.");
+    await expect(page.locator('[data-message="error"]')).toContainText("Factory could not find this week's summary. If it keeps happening, reload the page.");
     await expect(page.locator('[data-message="error"]')).not.toContainText('account');
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '1 needs you', '1 in progress', '1 waiting to start']);
+    await expect(page.locator('.digest-counts > span')).toHaveText(['1 needs you', '1 in progress', '1 waiting to start', '1 finished']);
   });
 });
 
@@ -233,7 +358,7 @@ test.describe('weekly digest on a phone', () => {
 
   test('stacks without horizontal scroll and keeps every tap target at least 44px tall', async ({ page }) => {
     await openDigest(page, () => ({ ...thisWeek, counts: { ...thisWeek.counts, review: 0, stopped: 0 }, review: [], stopped: [] }));
-    await expect(page.locator('.digest-counts > span')).toHaveCount(6);
+    await expect(page.locator('.digest-counts > span')).toHaveCount(4);
     await page.evaluate(() => document.fonts.ready);
     const counts = (await page.locator('.digest-counts').boundingBox())!;
     const actions = (await page.locator('.page-actions').boundingBox())!;
@@ -256,6 +381,53 @@ test.describe('weekly digest on a phone', () => {
       await shoot(page, 'digest-phone.png');
       await page.locator('.digest-panel .page-actions').screenshot({ path: join(dir, 'digest-phone-controls.png') });
     }
+  });
+
+  test('every link in a row has a 44px target that leaves the other words alone, and Next week has no box while disabled', async ({ page }) => {
+    await openDigest(page, () => ({
+      ...thisWeek, counts: { ...thisWeek.counts, review: 1 },
+      finished: [{ ...thisWeek.finished[0], can_open: true }, { ...thisWeek.finished[0], id: 'req-short', title: 'Go', can_open: true }],
+      review: [{ ...thisWeek.finished[0], id: 'req-notes', state: 'review', can_open: true, finished_at: undefined, pull_request: undefined, notebook: 'launch', review_job_id: 'j1' }],
+      reminders: [{ notebook: 'menu', notebook_title: 'Menu', page: 'plan.md', page_title: 'Plan', line: 1, text: 'Invite suppliers', date: '2026-12-09' }],
+    }));
+    const next = page.getByRole('button', { name: 'Next week' });
+    await expect(next).toBeDisabled();
+    expect(await next.evaluate((button) => { const style = getComputedStyle(button); return [style.borderTopColor, style.backgroundColor, style.boxShadow]; })).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', 'none']);
+    await expectTapTargets(page, '.digest-list a');
+    const links = await page.locator('.digest-list a').evaluateAll((found) => found.map((link) => {
+      link.scrollIntoView({ block: 'center' });
+      const words = document.createRange();
+      words.selectNodeContents(link);
+      const box = words.getBoundingClientRect();
+      const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return { name: link.textContent, width: link.getBoundingClientRect().width, hitsItself: !!at && link.contains(at) };
+    }));
+    expect(links).toHaveLength(7);
+    for (const link of links) {
+      expect(link.width, link.name ?? '').toBeGreaterThanOrEqual(44);
+      expect(link.hitsItself, link.name ?? '').toBe(true);
+    }
+  });
+
+  test('every row keeps the same small gap between its title and its details, with or without a link', async ({ page }) => {
+    await openDigest(page, () => ({
+      ...thisWeek, counts: { ...thisWeek.counts, review: 1 },
+      finished: [{ ...thisWeek.finished[0], owner: 'bob', owner_name: 'Bob Lee' }],
+      review: [{ ...thisWeek.finished[0], id: 'req-notes', state: 'review', can_open: true, finished_at: undefined, pull_request: undefined, notebook: 'launch', review_job_id: 'j1' }],
+      reminders: [{ notebook: 'menu', notebook_title: 'Menu', page: 'plan.md', page_title: 'Plan', line: 1, text: 'Invite suppliers', date: '2026-12-09', overdue: true }],
+    }));
+    await expect(page.locator('.digest-meta')).toHaveCount(4);
+    const rows = await page.locator('.digest-list li:has(.digest-meta)').evaluateAll((items) => items.map((item) => {
+      const title = item.querySelector('.digest-title')!.getBoundingClientRect();
+      const details = item.querySelector('.digest-meta')!;
+      const box = details.getBoundingClientRect();
+      const lineHeight = parseFloat(getComputedStyle(details).lineHeight);
+      return { gap: Math.round(box.top - title.bottom), lines: box.height / lineHeight };
+    }));
+    expect(new Set(rows.map((row) => row.gap)).size).toBe(1);
+    // A tall tap target must not open a blank line between two lines of details.
+    for (const row of rows) expect(Math.abs(row.lines - Math.round(row.lines))).toBeLessThan(0.15);
+    expect(Math.max(...rows.map((row) => row.lines))).toBeLessThan(2.2);
   });
 
   test('a finished request shows its title on one line and its details on the next', async ({ page }) => {

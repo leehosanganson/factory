@@ -118,6 +118,9 @@ func digestTestWindow(t *testing.T) digestWindow {
 	return mustDigestWindow(t, "week_start=2026-12-07&tz=UTC", time.Time{})
 }
 
+// digestAllOpen stands in for the rule of who may open a request, which TestDigestCanOpenMatchesTheRequestPage covers.
+func digestAllOpen(restjobs.ThreadReaders) bool { return true }
+
 func digestSnapshotFor(jobs map[string][]restjobs.Snapshot) func(string) (restjobs.ThreadSnapshot, error) {
 	return func(id string) (restjobs.ThreadSnapshot, error) {
 		return restjobs.ThreadSnapshot{Jobs: jobs[id]}, nil
@@ -147,7 +150,7 @@ func TestDigestGroupsByStatusWithinWindow(t *testing.T) {
 		"done-by-completion": {{ID: "j1", Submitter: "alice", Status: restjobs.StatusSucceeded, Request: restjobs.Request{Repository: "widget"}, Provider: pullRequest}},
 		"done-by-update":     {{ID: "j2", Submitter: "alice", Status: restjobs.StatusSucceeded, Request: restjobs.Request{Repository: "widget"}}},
 	}
-	digest, err := buildDigest(restserver.Principal{ID: "alice", Role: "submitter"}, window, summaries, nil, (&Handler{}).threadOwner, digestSnapshotFor(jobs))
+	digest, err := buildDigest(restserver.Principal{ID: "alice", Role: "submitter"}, window, summaries, nil, (&Handler{}).threadOwner, digestAllOpen, digestSnapshotFor(jobs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +201,7 @@ func TestDigestExposesOwnerOnlyFieldsOnlyToOwner(t *testing.T) {
 	jobs := map[string][]restjobs.Snapshot{
 		"alice-done": {{ID: "j1", Submitter: "alice", Status: restjobs.StatusSucceeded, Request: restjobs.Request{Repository: "widget"}, Provider: &restjobs.ProviderOutcome{URL: "https://github.com/acme/widget/pull/1", Number: 1, State: "open"}}},
 	}
-	operator, err := buildDigest(restserver.Principal{ID: "admin", Role: "operator"}, window, summaries, nil, (&Handler{}).threadOwner, digestSnapshotFor(jobs))
+	operator, err := buildDigest(restserver.Principal{ID: "admin", Role: "operator"}, window, summaries, nil, (&Handler{}).threadOwner, digestAllOpen, digestSnapshotFor(jobs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +211,7 @@ func TestDigestExposesOwnerOnlyFieldsOnlyToOwner(t *testing.T) {
 	if operator.Counts.Waiting != 0 || operator.Counts.InProgress != 1 {
 		t.Errorf("operator saw queued state: %+v", operator.Counts)
 	}
-	owner, err := buildDigest(restserver.Principal{ID: "alice", Role: "submitter"}, window, summaries, nil, (&Handler{}).threadOwner, digestSnapshotFor(jobs))
+	owner, err := buildDigest(restserver.Principal{ID: "alice", Role: "submitter"}, window, summaries, nil, (&Handler{}).threadOwner, digestAllOpen, digestSnapshotFor(jobs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +221,7 @@ func TestDigestExposesOwnerOnlyFieldsOnlyToOwner(t *testing.T) {
 }
 
 func TestDigestEmptyWeekHasEmptyLists(t *testing.T) {
-	digest, err := buildDigest(restserver.Principal{ID: "alice", Role: "submitter"}, digestTestWindow(t), nil, nil, (&Handler{}).threadOwner, digestSnapshotFor(nil))
+	digest, err := buildDigest(restserver.Principal{ID: "alice", Role: "submitter"}, digestTestWindow(t), nil, nil, (&Handler{}).threadOwner, digestAllOpen, digestSnapshotFor(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

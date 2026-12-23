@@ -108,26 +108,31 @@ test('every request state is said once on the board, with the same word on the r
   await visitPage(page, 'Goals');
   const progress = page.locator('.goal-progress');
   await expect(progress).toContainText('3 of 13 done');
-  await expect(progress).toContainText('2 ready to review · 2 stopped');
+  await expect(progress).toContainText('2 ready to review, 2 stopped');
   await page.getByRole('link', { name: 'Spring menu', exact: true }).click();
   const rows = page.locator('.goal-requests li');
   await expect(rows).toHaveCount(states.length);
-  for (const [index, state] of states.entries()) {
+  // What needs the reader comes first and finished work last; the order within each is the server's.
+  const goalOrder = [['needs_you', 'failed'], ['review'], ['working', 'queued'], ['todo'], ['stopped'], ['done']];
+  for (const [index, state] of goalOrder.flatMap((keys) => states.filter((row) => keys.includes(row.key))).entries()) {
+    await expect(rows.nth(index)).toContainText(state.title);
     const chip = rows.nth(index).locator('.status-chip');
     await expect(chip).toHaveText(state.word);
     await expect(chip).toHaveAttribute('data-status', state.key);
   }
   await expect(page.locator('.status-chip svg')).toHaveCount(0);
-  await expect(progress).toContainText('2 ready to review · 2 stopped');
+  await expect(progress).toContainText('2 ready to review, 2 stopped');
   await visitPage(page, 'This week');
-  await expect(page.locator('.digest-group h2')).toHaveText(['Finished 3', 'Needs attention 3', 'Ready to review 2', 'In progress 1', 'Waiting to start 1', 'Stopped 2']);
-  await expect(page.locator('[data-digest-id="words-failed"]')).toContainText('Run failed');
+  await expect(page.locator('.digest-group h2')).toHaveText(['Needs attention 3', 'Ready to review 2', 'In progress 1', 'Waiting to start 1', 'Stopped 2', 'Finished 3']);
+  // Under a heading that already says the state, a row adds a word only when it says more.
+  const added: Record<string, string> = { 'words-failed': 'Run failed, ', 'words-stopping': 'Stopping, ' };
+  for (const state of states.filter((row) => row.key !== 'todo')) await expect(page.locator('[data-digest-id="' + state.id + '"] .digest-meta')).toHaveText((added[state.id] ?? '') + 'Project fixture');
   await page.getByRole('button', { name: 'Group by owner' }).click();
   for (const state of states) {
     const row = page.locator('[data-digest-id="' + state.id + '"]');
     // The server omits unstarted tickets from This week.
     if (state.key === 'todo') await expect(row).toHaveCount(0);
-    else await expect(row.locator('.digest-meta')).toHaveText(state.word);
+    else await expect(row.locator('.digest-meta')).toHaveText((state.id === 'words-stopping' ? 'Stopping' : state.word) + ', Project fixture');
   }
 });
 

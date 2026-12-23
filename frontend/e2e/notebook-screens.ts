@@ -23,12 +23,14 @@ export async function settle(page: Page) {
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }
 
-// Every control and link on the notebook screen is at least 44px tall, measured in one evaluate.
-export async function expectTapTargets(page: Page) {
-  const targets = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.notebook-page button, .notebook-page a.icon-action, .notebook-page a.back-link, .notebook-page a.page-action, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).filter(element => element.getClientRects().length > 0).map((element) => ({
+const notebookTargets = '.notebook-page button, .notebook-page a.icon-action, .notebook-page a.back-link, .notebook-page a.page-action, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input';
+
+// Every matching control and link, by default those on the notebook screen, is at least 44px tall, measured in one evaluate.
+export async function expectTapTargets(page: Page, selector = notebookTargets) {
+  const targets = await page.evaluate((selector) => Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(element => element.getClientRects().length > 0).map((element) => ({
     label: element.textContent?.trim() || element.id || element.tagName,
     height: element.getBoundingClientRect().height,
-  })));
+  })), selector);
   expect(targets.length).toBeGreaterThan(0);
   for (const target of targets) expect(target.height, target.label).toBeGreaterThanOrEqual(44);
 }
