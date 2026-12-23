@@ -123,7 +123,7 @@ test('stopping a queued request asks first, then cancels it at once', async ({ p
 test('a running request reads Stopped while the Worker applies the stop', async ({ page }) => {
   const mock = newMock('running', { stopping: true });
   await openRequest(page, mock);
-  await expect(page.getByText('Stopping… this can take a few seconds. The request will show as Stopped.')).toBeVisible();
+  await expect(page.locator('.thread-result').getByText('Stopping…', { exact: true })).toBeVisible();
   await expect(page.locator('.thread-result p.status')).toHaveText('Stopped');
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
   await shot(page, 'stopping-running');
@@ -133,7 +133,7 @@ test('the stopping state reads clearly at phone width', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const mock = newMock('running', { stopping: true });
   await openRequest(page, mock);
-  await expect(page.getByText('Stopping… this can take a few seconds.')).toBeVisible();
+  await expect(page.locator('.thread-result').getByText('Stopping…', { exact: true })).toBeVisible();
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);
   await shot(page, 'stopping-phone');
@@ -144,7 +144,7 @@ test('one request saves instructions that remain visible after leaving and retur
   await openRequest(page, mock);
   await page.getByRole('button', { name: 'Stop and send new instructions', exact: true }).click();
   await page.getByLabel('New instructions', { exact: true }).fill('Use the staging notes instead.');
-  await expect(page.getByText('Factory saves your instructions now and starts work when the agent stops. Factory keeps the changes it already made, or says on this request if it could not.')).toBeVisible();
+  await expect(page.getByText('Factory keeps the changes it already made, or says on this request if it could not.')).toBeVisible();
   const primary = page.locator('.stop-redirect button:not(.secondary)');
   await expect(primary).toHaveText(['Stop and send']);
   await expect(primary).toHaveCSS('background-color', 'rgb(75, 82, 196)');
@@ -220,7 +220,7 @@ test('stopping notebook work says the changes from this run are not kept', async
   const mock = newMock('running');
   await openRequest(page, mock);
   await page.getByRole('button', { name: 'Stop and send new instructions', exact: true }).click();
-  await expect(page.getByText('Factory saves your instructions now and starts work when the agent stops. Changes it made in this run are not kept.')).toBeVisible();
+  await expect(page.getByText('Changes it made in this run are not kept.')).toBeVisible();
   await page.getByRole('button', { name: 'Keep going', exact: true }).click();
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(page.getByText('The agent stops. Changes it made in this run are not kept. You can send new instructions afterwards.')).toBeVisible();

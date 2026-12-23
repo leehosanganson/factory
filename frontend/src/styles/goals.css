@@ -26,7 +26,7 @@
 .thread-goal { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 0; }
 .thread-goal p { margin: 0; width: 100%; }
 @media (width < 941px) {
-  .thread-goal .goal-actions, .thread-goal button, .decision-actions > [data-open-followup],
+  .thread-goal .goal-actions, .thread-goal button,
   .thread-review p > button.secondary:only-child, .request-composer .assignee-trigger { width: 100%; }
   .request-composer .assignee-picker { justify-self: stretch; }
   .request-composer .assignee-chevron { margin-left: auto; }
@@ -52,7 +52,8 @@
 .phone-fold[open] > summary { margin-bottom: 12px; }
 .phone-fold[open] > summary::after { transform: rotate(-135deg); }
 .phone-fold > summary[hidden] { display: none; }
-.thread-meta-line { margin: 8px 0; }
+.thread-meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); margin: 8px 0; }
+.meta-due { display: inline-flex; align-items: center; gap: 6px; }
 @media (min-width: 761px) { .phone-fold > summary { display: none; } }
 .workbench .ticket-due.is-overdue { color: var(--bad); font-weight: 500; }
 @media (max-width: 480px) {

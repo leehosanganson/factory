@@ -38,11 +38,14 @@ async function openRequest(page: Page, testInfo: { config: { metadata: Record<st
   return page.locator('.job-changes');
 }
 
-test('the changes open with one plain sentence that says what changed', async ({ page }, testInfo) => {
+test('each file is one row with the lines added and removed', async ({ page }, testInfo) => {
   const changesSection = await openRequest(page, testInfo, {});
   await expect(changesSection.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();
-  await expect(changesSection.locator('.change-summary')).toHaveText('Changed 2 files: added 3 lines to hello.txt, removed 1 line from README.md.');
-  await expect(changesSection.getByText('Green lines (+) were added; red lines (−) were removed.', { exact: true })).toBeVisible();
+  const rows = changesSection.locator('.changed-files summary');
+  await expect(rows).toHaveText(['hello.txt +3', 'README.md −1']);
+  await expect(rows.first().locator('.change-bar > [data-side="added"]')).toHaveCount(3);
+  await expect(rows.first().locator('.change-bar > [data-side="deleted"]')).toHaveCount(0);
+  await expect(rows.last().locator('.change-bar > [data-side="deleted"]')).toHaveCount(1);
 });
 
 test('each file change is readable inline without a download', async ({ page }, testInfo) => {
@@ -50,12 +53,12 @@ test('each file change is readable inline without a download', async ({ page }, 
   const greeting = changesSection.getByRole('group', { name: 'Change to hello.txt' });
   await expect(greeting).toBeVisible();
   await expect(greeting.locator('.diff-added').first()).toContainText('hello');
+  await expect(greeting.locator('.diff-number')).toHaveText(['1', '2', '3']);
   await expect(changesSection.getByRole('group', { name: 'Change to README.md' }).locator('.diff-deleted')).toContainText('old note');
 });
 
 test('a truncated change list says so and keeps the zip as the way to get the rest', async ({ page }, testInfo) => {
   const changesSection = await openRequest(page, testInfo, { changes_truncated: true });
-  await expect(changesSection.locator('.change-summary')).toHaveText('Changed at least 2 files: added 3 lines to hello.txt, removed 1 line from README.md.');
   await expect(changesSection.getByText('The list is cut short: only the first 2 files are shown. Download the changed files (.zip) to get the rest.', { exact: true })).toBeVisible();
   const zip = page.locator('.decision-block').getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
   await expect(zip).toBeVisible();
@@ -64,8 +67,8 @@ test('a truncated change list says so and keeps the zip as the way to get the re
 
 test('the check button sends one follow-up with the fixed text and disables while sending', async ({ page }, testInfo) => {
   await openRequest(page, testInfo, { verification: { checks: [] } });
-  await expect(page.locator('.check-headline')).toHaveText('Finished, but not checked: no tests or checks ran.');
-  await expect(page.locator('.check-next')).toHaveText('What to do next: Read the changes under "What changed" below and confirm they do what you wanted.');
+  await expect(page.locator('.check-mark')).toHaveAttribute('data-check', 'unchecked');
+  await expect(page.locator('.check-mark')).toContainText('Not checked');
   const followUp = page.getByPlaceholder('Add a comment');
   await followUp.fill('My own draft stays put');
 
@@ -93,8 +96,7 @@ test('the check button sends one follow-up with the fixed text and disables whil
 
 test('no check button when every check passed', async ({ page }, testInfo) => {
   await openRequest(page, testInfo, {});
-  await expect(page.locator('.check-headline')).toHaveCount(0);
-  await expect(page.locator('.safe-outcome', { hasText: 'How it was checked' })).toContainText('exact-content passed.');
+  await expect(page.locator('.check-mark')).toHaveText('Passed');
+  await expect(page.locator('.check-mark').getByRole('img', { name: 'exact-content passed', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveCount(0);
-  await expect(page.locator('.check-next')).toHaveCount(0);
 });

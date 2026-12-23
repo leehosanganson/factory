@@ -19,7 +19,6 @@ const askJobID = 'review-job-2';
 const askShots = resolve(process.cwd(), '..', '.local', 'ask-changes-shots');
 const askShotsOn = Boolean(process.env.ASK_CHANGES_SHOTS);
 const askInstruction = 'Compare these two mortgages again with a 25-year term.';
-const askHelp = 'The agent tries again from your notebook as it is now and sees the most recent earlier result in this request that changed this notebook. Its new result will wait for review. This result stays here until you keep or discard it.';
 const askSent = 'Sent. When the new result is ready, find it under Working on or on the Requests page.';
 const finishedWords = "This request is finished, so it can't take more changes. Start a new request from the notebook.";
 const reviewHandOff = { notebook: 'house-plan', job_id: jobID, thread_id: askThread, status: 'succeeded', changes_waiting: true, request: task };
@@ -55,8 +54,6 @@ type Mock = {
   ask?: Refusal;
   asks: { key: string; body: unknown }[];
 };
-const reviewKeptHelp = 'You kept these changes. You can restore the version before this from here or from History.';
-const restoreHelp = 'This puts the changed pages back the way they were before you kept them.';
 const loadFailure = "Factory couldn't load this review. Try again.";
 
 // cantKeepSentences are the server's sentence for each reason a page cannot be kept. Each says what happened and
@@ -246,27 +243,22 @@ test('the review shows new, changed and removed pages as readable Before and Aft
   await openResult(page, mock);
   const list = page.getByRole('list', { name: 'Changed pages', exact: true });
   await expect(list.locator(':scope > li')).toHaveCount(4);
-  // One plain sentence above the pages says what the result does, before any Before and After text.
-  const summary = page.locator('.review-summary');
-  await expect(summary).toHaveText('This result adds 1 page (Questions for the builder), changes 2 pages (Renovation plan and Shared links) and removes 1 page (Old notes).');
-  const summaryBox = await summary.boundingBox();
-  const listBox = await list.boundingBox();
-  expect(summaryBox && listBox && summaryBox.y + summaryBox.height <= listBox.y).toBe(true);
   const added = list.locator(':scope > li').filter({ hasText: 'Questions for the builder' });
-  await expect(added.getByText('New page', { exact: true })).toBeVisible();
-  await expect(added.getByText('Added', { exact: true })).toBeVisible();
+  await expect(added.getByRole('img', { name: 'New page', exact: true })).toBeVisible();
+  await expect(added.locator('.review-after')).toContainText('Added');
   await expect(added).toContainText('Who is the builder?');
   await expect(added).not.toContainText('- Who is the builder?');
   await expect(added).not.toContainText('# Questions');
   const changed = list.locator(':scope > li').filter({ hasText: 'Renovation plan' });
-  await expect(changed.getByText('Changed', { exact: true })).toBeVisible();
-  await expect(changed.getByText('Before', { exact: true })).toBeVisible();
-  await expect(changed.getByText('After', { exact: true })).toBeVisible();
+  // The marks carry the state for the eye, and the words stay for a screen reader.
+  await expect(changed.getByRole('img', { name: 'Changed', exact: true })).toBeVisible();
+  await expect(changed.locator('.review-block').first()).toContainText('Before');
+  await expect(changed.locator('.review-after')).toContainText('After');
   await expect(changed).toContainText('The kitchen needs new cabinets and a sink.');
   const removed = list.locator(':scope > li').filter({ hasText: 'Old notes' });
-  await expect(removed.locator('.review-status')).toHaveText('Removed');
-  await expect(removed.locator('.review-label')).toHaveText('Before');
-  await expect(removed.locator('.review-label', { hasText: 'Removed' })).toHaveCount(0);
+  await expect(removed.getByRole('img', { name: 'Removed', exact: true })).toBeVisible();
+  await expect(removed.locator('.review-status')).toHaveCount(0);
+  await expect(removed.locator('.review-block')).toContainText('Before');
   await expect(removed).toContainText('Check the boiler.');
   const problem = list.locator(':scope > li').filter({ hasText: 'Shared links' });
   await expect(problem.locator('.review-status')).toHaveText('Will be left out');
@@ -298,7 +290,6 @@ test('each reason a page cannot be kept gives its sentence, and the result offer
   await openResult(page, mock);
   const list = page.getByRole('list', { name: 'Changed pages', exact: true });
   await expect(list.locator(':scope > li')).toHaveCount(5);
-  await expect(page.locator('.review-summary')).toHaveText('This result changes 4 pages and 1 file (notes.txt, Shared link page, Picture page and 2 more).');
   for (const reason of reasons) {
     const item = list.locator(':scope > li').filter({ hasText: reason.title });
     await expect(item.locator('.review-status')).toHaveText("Can't keep");
@@ -351,11 +342,9 @@ test('Keep asks first, then keeps the result, names the changed pages and offers
   await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: keptNotice })).toBeVisible();
   await expect(page.locator('[data-message="note"]').filter({ hasText: keptNotice })).toBeFocused();
-  await expect(page.locator('.review-intro')).toHaveText(reviewKeptHelp);
-  await expect(page.getByText('Changed pages:', { exact: true })).toBeVisible();
-  await expect(page.locator('.review-summary')).toHaveCount(0);
   expect(mock.calls).toEqual(['review', 'keep']);
-  const links = page.getByRole('list', { name: 'Changed pages in your notebook', exact: true });
+  // A kept page's name opens it in the notebook.
+  const links = page.getByRole('list', { name: 'Changed pages', exact: true }).getByRole('heading');
   await expect(links.getByRole('link', { name: 'Questions for the builder', exact: true })).toHaveAttribute('href', '#notebook/house-plan/questions.md');
   await expect(links.getByRole('link', { name: 'Renovation plan', exact: true })).toHaveAttribute('href', '#notebook/house-plan/plan.md');
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
@@ -432,7 +421,6 @@ test('Restore the version before this asks first, then restores the pages and sa
   mock.kept = true;
   await openResult(page, mock);
   await expect(page.locator('[data-message="note"]').filter({ hasText: keptStateNotice })).toBeVisible();
-  await expect(page.getByText(restoreHelp, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Restore the version before this', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Yes, restore it', exact: true })).toBeFocused();
   await expect(page.getByText("The pages this result changed go back to how they were before it was kept.")).toBeVisible();
@@ -519,7 +507,7 @@ for (const applied of [false, true]) {
     };
     await openThread(page, runtime.token, mock, codeJob);
     const thread = page.locator('.thread-result');
-    await expect(thread.getByText(applied ? 'The changes are now in “site”.' : 'The changes are kept apart from “site” until someone approves them.')).toBeVisible();
+    await expect(thread.getByRole('img', { name: applied ? 'The changes are now in “site”.' : 'The changes are kept apart from “site” until someone approves them.', exact: true })).toBeVisible();
     await expect(thread.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(applied ? 0 : 1);
     await expect(thread.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(applied ? 1 : 0);
     await expect(thread.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toHaveCount(0);
@@ -631,8 +619,9 @@ test('a mixed result offers Keep the pages that can be kept, asks first, and kee
   await expect(notice).toBeFocused();
   expect(mock.calls).toEqual(['review', 'keep-rest']);
   expect(mock.kept).toBe(true);
-  const links = page.getByRole('list', { name: 'Changed pages in your notebook', exact: true });
-  await expect(links.locator(':scope > li')).toHaveCount(2);
+  // A kept page's name opens it in the notebook.
+  const links = page.getByRole('list', { name: 'Changed pages', exact: true }).getByRole('heading');
+  await expect(links.getByRole('link')).toHaveCount(2);
   await expect(links.getByRole('link', { name: 'Questions for the builder', exact: true })).toHaveAttribute('href', '#notebook/house-plan/questions.md');
   await expect(links.getByRole('link', { name: 'Renovation plan', exact: true })).toHaveAttribute('href', '#notebook/house-plan/plan.md');
   await expect(links.getByRole('link', { name: 'Shared links', exact: true })).toHaveCount(0);
@@ -653,7 +642,6 @@ test('a mixed result with a file outside pages/ keeps the pages that can be kept
   mock.pages.push({ path: 'notes.txt', title: 'Notes.txt', status: 'added', problem: cantKeepSentences.outside, regions: [] });
   mock.keep = { status: 422, code: 'result_unsupported', message: keepRefusedUnsupported };
   await openResult(page, mock);
-  await expect(page.locator('.review-summary')).toHaveText('This result adds 1 page and 1 file (Questions for the builder and notes.txt), changes 2 pages (Renovation plan and Shared links) and removes 1 page (Old notes).');
   await expect(page.locator('.review-cannot-keep')).toHaveText("1 page and 1 file can't be kept (Shared links and notes.txt), so they will be left out if you keep the rest. The other 3 pages can be kept.");
   const changed = page.getByRole('list', { name: 'Changed pages', exact: true });
   const outside = changed.locator(':scope > li').filter({ has: page.getByRole('heading', { name: 'notes.txt', exact: true }) });
@@ -675,8 +663,9 @@ test('a mixed result with a file outside pages/ keeps the pages that can be kept
   expect(mock.kept).toBe(true);
   await expect(outside.locator('.review-status')).toHaveText('Left out');
   await expect(page.locator('.review-problem')).toHaveCount(0);
-  const links = page.getByRole('list', { name: 'Changed pages in your notebook', exact: true });
-  await expect(links.locator(':scope > li')).toHaveCount(2);
+  // A kept page's name opens it in the notebook.
+  const links = page.getByRole('list', { name: 'Changed pages', exact: true }).getByRole('heading');
+  await expect(links.getByRole('link')).toHaveCount(2);
   await expect(links.getByRole('link', { name: 'notes.txt' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toBeVisible();
 });
@@ -704,11 +693,10 @@ const sandboxed = { agent: 'Claude Code', run: { service_label: 'Anthropic', iso
 test('review names the agent and service and explains the skipped checks', async ({ page }) => {
   await openResult(page, { ...keepableMock(), trust: sandboxed });
   const line = page.locator('.review .trust-line');
-  await expect(line).toContainText('Done by');
   await expect(line.getByRole('img', { name: 'Claude Code' })).toBeVisible();
   await expect(line).toContainText('Anthropic');
-  await expect(line).toContainText('Sandboxed on your server');
-  await expect(line).toContainText('No automatic checks — read the changes before you keep them');
+  await expect(line.getByRole('img', { name: 'Sandboxed on your server', exact: true })).toBeVisible();
+  await expect(page.locator('.review .check-mark')).toHaveText('No automatic checks');
   await expect(page.locator('.review')).not.toContainText(/passed/i);
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
@@ -723,16 +711,16 @@ test('older reviews omit unknown run details', async ({ page }) => {
   await openResult(page, { ...keepableMock(), trust: { agent: 'Pi', checks_skipped: true } });
   const line = page.locator('.review .trust-line');
   await expect(line.getByRole('img', { name: 'Pi' })).toBeVisible();
-  await expect(line).not.toContainText(/on your server|Anthropic/i);
+  await expect(line).not.toContainText(/without a sandbox|Anthropic/i);
+  await expect(page.locator('.review .run-place')).toHaveCount(0);
 });
 
 test('review decisions fit on the first phone screen before the end of the changes', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const mock = keepableMock();
   // Keep the review longer than one screen even with compact spacing.
-  mock.pages.splice(1, 0,
-    { ...mock.pages[0], title: 'Questions for the plumber', path: 'pages/plumber.md' },
-    { ...mock.pages[0], title: 'Questions for the builder', path: 'pages/builder.md' });
+  mock.pages.splice(1, 0, ...['plumber', 'builder', 'painter', 'tiler', 'roofer', 'joiner', 'glazier', 'surveyor', 'plasterer']
+    .map((trade) => ({ ...mock.pages[0], title: `Questions for the ${trade}`, path: `pages/${trade}.md` })));
   mock.handOffs = [reviewHandOff];
   mock.trust = sandboxed;
   await openResult(page, mock);
@@ -790,7 +778,6 @@ test('an operator can send back on an open result, and the change goes to the sa
   await ask.click();
   const field = page.getByLabel('What should change?', { exact: true });
   await expect(field).toBeFocused();
-  await expect(page.getByText(askHelp, { exact: true })).toBeVisible();
   await field.fill(askInstruction);
   await checkScreen(page, 'ask-open', { shoot: askShotsOn, dir: askShots });
   await page.getByRole('button', { name: 'Send', exact: true }).click();

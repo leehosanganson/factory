@@ -200,7 +200,7 @@ const actionNames = (section: Locator) => section.evaluate((root) => Array.from(
 
 test('a website change offers the download first and keeps Preview by each file', async ({ page }) => {
   const section = await openResult(page, pageChanges);
-  expect(await actionNames(section)).toEqual(['Download the changed files (.zip) (primary)', 'Preview', 'Preview']);
+  expect(await actionNames(section)).toEqual(['Download (primary)', 'Preview', 'Preview']);
   const preview = section.locator('.changed-files > li').filter({ hasText: 'index.html' }).getByRole('button', { name: 'Preview', exact: true });
   const download = section.getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
   const background = (target: Locator) => target.evaluate((element) => getComputedStyle(element).backgroundColor);
@@ -215,7 +215,7 @@ test('a website change offers the download first and keeps Preview by each file'
 
 test('a change with no web page keeps the download as the primary action', async ({ page }) => {
   const section = await openResult(page, [{ path: 'notes.txt', added: 1, deleted: 0 }]);
-  expect(await actionNames(section)).toEqual(['Download the changed files (.zip) (primary)']);
+  expect(await actionNames(section)).toEqual(['Download (primary)']);
   if (shotDir) {
     await checkScreen(page, 'result-download-only', { dir: shotDir, dark: true, tap: false, scope: '.page-frame' });
     await cropScreen(page, section, 'result-download-only', { dir: shotDir, dark: true });
