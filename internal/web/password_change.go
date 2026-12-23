@@ -85,7 +85,8 @@ func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request, current
 			return
 		}
 		credential, err = h.accounts.ReplaceStartingPassword(current.username, current.credential, input.NewPassword)
-		if isAccountError(err, "invalid_password") || isAccountError(err, "same_password") || isAccountError(err, "unavailable") {
+		retry := isAccountError(err, "invalid_password") || isAccountError(err, "same_password") || isAccountError(err, "unavailable")
+		if retry && h.now().Before(expires) {
 			h.mu.Lock()
 			h.startingPasswords[current.hash] = expires
 			h.mu.Unlock()
