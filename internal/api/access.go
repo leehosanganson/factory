@@ -922,7 +922,9 @@ func (v viewer) pageSearch(q string) map[string]any {
 	args := map[string]any{"q": q}
 	if open, err := v.openProjects(); err != nil || !open.All {
 		// Never null, which asks for every notebook. The empty alias stands for work without a project.
-		args["notebooks"] = slices.DeleteFunc(append([]string{}, open.Aliases...), func(alias string) bool { return alias == "" })
+		names := slices.DeleteFunc(append([]string{}, open.Aliases...), func(alias string) bool { return alias == "" })
+		slices.Sort(names)
+		args["notebooks"] = names
 	}
 	return args
 }

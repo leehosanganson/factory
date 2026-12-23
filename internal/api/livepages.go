@@ -865,9 +865,10 @@ func (h *Handler) streamLivePage(w http.ResponseWriter, r *http.Request, noteboo
 		case <-r.Context().Done():
 			return
 		}
+		signedIn := sessionStillValid(r)
 		now := person.recent()
 		_, unread := now.openProjects()
-		if !sessionStillValid(r) || unread == nil && !now.CanOpen(notebook) {
+		if !signedIn || unread == nil && !now.CanOpen(notebook) {
 			h.leaveLivePage(live, clientID)
 			return
 		}
