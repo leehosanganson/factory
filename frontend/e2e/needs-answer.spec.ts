@@ -160,8 +160,11 @@ for (const [label, viewport] of viewports) {
       await expect(decision.getByLabel('Your answer')).toBeVisible();
       await expect(decision.getByRole('button', { name: 'Answer', exact: true })).toBeDisabled();
       await expect(page.locator('.submitted-specification .specification-text')).toBeHidden();
-      await expect(page.locator('.discussion-question strong')).toBeVisible();
-      await expect(page.getByText(question, { exact: true })).toBeVisible();
+      // The question leads, and its answer field is right under it.
+      const asked = page.locator('.discussion-question');
+      await expect(asked).toContainText(question);
+      await expect(page.getByText(question, { exact: true })).toHaveCount(1);
+      expect(await asked.evaluate((element) => element.nextElementSibling?.matches('.comment-composer'))).toBe(true);
       await expect(page.locator('.thread-result p.status', { hasText: 'Needs you' })).toBeVisible();
       await expect(page.getByRole('textbox', { name: 'Follow-up task', exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: /Check this work/ })).toHaveCount(0);
@@ -181,10 +184,12 @@ for (const [label, viewport] of viewports) {
       await expect.poll(() => seen.followups.length).toBe(1);
       expect(seen.followups[0]).toEqual({ thread: 'ask-thread', task: 'Switch to the new grammar.' });
       await expect(page.getByText('Answer sent. The agent is working on it.')).toBeVisible();
+      // The field moves below the comments, and the typing person stays in it.
+      await expect(page.getByLabel('Add a comment', { exact: true })).toBeFocused();
       await page.getByText('Earlier attempts', { exact: true }).click();
       await expect(page.locator('[data-kind=question]')).toBeVisible();
       await expect(page.locator('[data-kind=comment]').getByText('Switch to the new grammar.')).toBeVisible();
-      await expect(page.locator('.discussion-question strong')).toHaveCount(0);
+      await expect(page.locator('.discussion-question')).toHaveCount(0);
       await expect(page.locator('.thread-result p.status', { hasText: 'Needs you' })).toHaveCount(0);
       await capture(page, label, 'answer-sent');
     });
@@ -215,7 +220,7 @@ for (const [label, viewport] of viewports) {
       await page.mouse.move(0, 0);
       await expect(stop).toHaveCSS('background-color', 'rgb(255, 255, 255)');
       await expect(stop).toHaveCSS('border-top-width', '1px');
-      await expect(page.locator('.submitted-specification .specification-text')).toBeVisible();
+      await expect(page.locator('.submitted-specification .specification-text')).toBeHidden();
       const redirect = page.getByRole('button', { name: 'Stop and send new instructions' });
       expect((await redirect.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
       expect(await redirect.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
@@ -317,8 +322,7 @@ for (const [label, viewport] of viewports) {
       await expect(queuedCard).toHaveText('Queued');
       await expect(queuedCard).toHaveCSS('color', waitingGrey);
       await expect(page.locator('.thread-result p.status')).toHaveCSS('color', waitingGrey);
-      await expect(page.locator('[data-message="note"]', { hasText: 'Waiting to start' })).toHaveText('Waiting to start. Factory will pick this up shortly.');
-      await expect(page.locator('[data-message="note"]', { hasText: 'Worker' })).toHaveCount(0);
+      await expect(page.locator('.decision-block [data-message="note"]')).toHaveCount(0);
       await expect(page.getByRole('textbox', { name: 'Follow-up task', exact: true })).toHaveCount(0);
       await capture(page, label, 'queued-followup-folded');
       await expect(page.getByPlaceholder('Add a comment')).toBeVisible();

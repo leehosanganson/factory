@@ -65,11 +65,11 @@ test('Agent reads it defaults to Next run, and Now sends a steer note', async ({
 
   await input.fill('Use the blue copy');
   await group.getByRole('radio', { name: 'Now' }).check();
-  await expect(page.getByText('The agent pauses, reads this note and carries on with its work kept.')).toBeVisible();
+  await expect(group).toHaveAccessibleDescription('The agent pauses, reads this note and carries on with its work kept.');
   await page.getByRole('button', { name: 'Send now', exact: true }).click();
   await expect(input).toHaveValue('');
   expect(sent[1]).toEqual({ body: 'Use the blue copy', steer_job_id: 'notes' });
-  await expect(page.locator('[data-kind=steer_note]').last()).toContainText('Waiting for the agent to read this');
+  await expect(page.locator('[data-kind=steer_note]').last().getByRole('img', { name: 'Waiting for the agent to read this' })).toBeVisible();
   await expect(group.getByRole('radio', { name: 'Next run' })).toBeChecked();
 });
 
@@ -78,7 +78,7 @@ test('no choice when the agent cannot read now, and a plain comment is sent', as
   const input = await discussion(page, undefined, false, { now: () => false });
   await expect(page.getByRole('radiogroup')).toHaveCount(0);
   await expect(page.getByText('Agent reads it')).toHaveCount(0);
-  await expect(page.getByText('The agent sees this on its next run.')).toBeVisible();
+  await expect(page.getByText('Read on the next run')).toBeVisible();
   await page.route('**/threads/mentions/comments', async route => {
     sent.push(route.request().postDataJSON());
     await route.fulfill({ json: { entry: noteEntry('plain', 'Ask me first', { kind: 'comment', delivery: 'next_run' }) } });
@@ -98,28 +98,28 @@ test('timeline says what happened to each steer note', async ({ page }) => {
     noteEntry('n-plain', 'Plain note', { delivery: 'next_run' }),
   ];
   await discussion(page, undefined, false, { notes: () => notes });
-  await expect(page.locator('.steer-state')).toHaveText([
-    'Waiting for the agent to read this',
-    'Seen by the agent',
-    'The agent may have missed this. It also goes to the next run.',
-    'The agent may have missed this. The next run got it too.',
-    'The agent will see this on its next run',
-  ]);
+  const state = (index: number) => page.locator('[data-kind=steer_note]').nth(index).locator('.steer-state');
+  await expect(state(0)).toHaveAccessibleName('Waiting for the agent to read this');
+  await expect(state(1)).toHaveAccessibleName('Seen by the agent');
+  // What did not go as expected is in words.
+  await expect(state(2)).toHaveText('The agent may have missed this. It also goes to the next run.');
+  await expect(state(3)).toHaveText('The agent may have missed this. The next run got it too.');
+  await expect(state(4)).toHaveAccessibleName('The agent will see this on its next run');
 });
 
 test('a waiting note becomes live within a few seconds and is announced', async ({ page }) => {
   const notes: unknown[] = [noteEntry('n-wait', 'Waiting note', { delivery: 'next_run', live_state: 'waiting' })];
   await discussion(page, undefined, false, { notes: () => notes });
-  await expect(page.locator('.steer-state')).toHaveText('Waiting for the agent to read this');
+  await expect(page.locator('.steer-state')).toHaveAccessibleName('Waiting for the agent to read this');
   notes[0] = noteEntry('n-wait', 'Waiting note', { delivery: 'delivered', live_state: 'live' });
-  await expect(page.locator('.steer-state')).toHaveText('Seen by the agent', { timeout: 8000 });
+  await expect(page.locator('.steer-state')).toHaveAccessibleName('Seen by the agent', { timeout: 8000 });
   await expect(page.locator('[data-announcer="polite"]')).toContainText('The agent has your note.');
 });
 
 test('a waiting note that is not confirmed says so and is announced', async ({ page }) => {
   const notes: unknown[] = [noteEntry('n-wait', 'Waiting note', { delivery: 'next_run', live_state: 'waiting' })];
   await discussion(page, undefined, false, { notes: () => notes });
-  await expect(page.locator('.steer-state')).toHaveText('Waiting for the agent to read this');
+  await expect(page.locator('.steer-state')).toHaveAccessibleName('Waiting for the agent to read this');
   notes[0] = noteEntry('n-wait', 'Waiting note', { delivery: 'next_run', live_state: 'uncertain' });
   await expect(page.locator('.steer-state')).toHaveText('The agent may have missed this. It also goes to the next run.', { timeout: 8000 });
   await expect(page.locator('[data-announcer="polite"]')).toContainText('The agent may have missed this.');
@@ -181,7 +181,7 @@ test('the choice works from the keyboard', async ({ page }) => {
   await page.keyboard.press('ArrowLeft');
   await expect(group.getByRole('radio', { name: 'Now' })).toBeChecked();
   await expect(group.getByRole('radio', { name: 'Now' })).toBeFocused();
-  await expect(page.getByText('The agent pauses, reads this note and carries on with its work kept.')).toBeVisible();
+  await expect(group).toHaveAccessibleDescription('The agent pauses, reads this note and carries on with its work kept.');
   await page.keyboard.press('ArrowRight');
   await expect(group.getByRole('radio', { name: 'Next run' })).toBeChecked();
 });
@@ -190,7 +190,7 @@ test('teammates can comment but cannot steer', async ({ page }) => {
   const input = await discussion(page, undefined, true);
   await expect(input).toBeEditable();
   await expect(page.getByRole('radiogroup', { name: 'Agent reads it' })).toHaveCount(0);
-  await expect(page.getByText('The agent sees this on its next run.')).toHaveCount(0);
+  await expect(page.getByText('Read on the next run')).toHaveCount(0);
 });
 
 test('mention list supports keyboard selection and leaves unknown text escaped', async ({ page }) => {

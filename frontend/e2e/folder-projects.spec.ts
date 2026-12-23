@@ -233,7 +233,7 @@ for (const teammate of [true, false]) {
     await expect(approve).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Apply to project' })).toHaveCount(0);
     await expect(sheet.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
-    await expect(sheet.getByText(/Finished, but not checked/).first()).toBeVisible();
+    await expect(sheet.locator('.check-mark')).toContainText('Not checked');
     for (const size of widths) {
       await page.setViewportSize({ width: size.width, height: size.height });
       await expectNoHorizontalScroll(page);
@@ -246,7 +246,7 @@ for (const teammate of [true, false]) {
     mock.pending = '';
     mock.applied = true;
     await expect(sheet.locator('.request-context')).toContainText('Done', { timeout: 10000 });
-    await expect(sheet.getByText('The changes are now in “site”.')).toBeVisible();
+    await expect(sheet.getByRole('img', { name: 'The changes are now in “site”.', exact: true })).toBeVisible();
     const undo = sheet.getByRole('button', { name: 'Undo', exact: true });
     if (teammate) await expect(undo).toHaveCount(0);
     else {
@@ -262,8 +262,8 @@ test('a change that is not waiting for approval is described as a separate copy'
   await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock: { ...freshMock(), closed: true }, withThread: true });
   await page.locator('[data-thread-id="thread-1"]').click();
   const sheet = page.locator('.thread-result');
-  await expect(sheet.getByText('The changes are saved as a separate copy for “site”.', { exact: true })).toBeVisible();
-  await expect(sheet.getByText(/until someone approves them/)).toHaveCount(0);
+  await expect(sheet.getByRole('img', { name: 'The changes are saved as a separate copy for “site”.', exact: true })).toBeVisible();
+  await expect(sheet.getByRole('img', { name: /until someone approves them/ })).toHaveCount(0);
   await expect(sheet.getByRole('button', { name: /^(Approve|Undo)$/ })).toHaveCount(0);
 });
 
@@ -277,8 +277,8 @@ for (const later of ['answered', 'failed'] as const) {
     await expect(approve).toBeVisible();
     await expect(outcome.getByText('Approve applies the change from an earlier run.')).toBeVisible();
     await expect(outcome.getByText('contact.html', { exact: true })).toBeVisible();
-    // The sentence says what happens to the change; its branch name is for people who look in Details.
-    await expect(outcome.getByText('The changes are kept apart from “site” until someone approves them.', { exact: true })).toBeVisible();
+    // The mark says what happens to the change; its branch name is for people who look in Details.
+    await expect(outcome.getByRole('img', { name: 'The changes are kept apart from “site” until someone approves them.', exact: true })).toBeVisible();
     await expect(outcome.getByText(branch)).toHaveCount(0);
     await expect(page.getByText(branch)).toBeHidden();
     await page.locator('.technical-details > summary', { hasText: 'Details' }).first().click();
@@ -295,7 +295,7 @@ for (const later of ['answered', 'failed'] as const) {
     mock.pending = '';
     mock.applied = true;
     await expect(page.locator('.request-context')).toContainText('Done', { timeout: 10000 });
-    await expect(outcome.getByText('The changes are now in “site”.')).toBeVisible();
+    await expect(outcome.getByRole('img', { name: 'The changes are now in “site”.', exact: true })).toBeVisible();
     await expect(approve).toHaveCount(0);
     expect(mock.actions).toEqual(['approve']);
   });

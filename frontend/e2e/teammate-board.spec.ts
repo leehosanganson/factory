@@ -20,7 +20,7 @@ const otherDetail = {
   jobs: [{
     id: 'teammate-other-job', specification: { task: 'Private original request', repository: 'fixture' }, status: 'succeeded', created_at: created, updated_at: created,
     pull_request: { url: 'https://github.com/example/fixture/pull/12', number: 12 },
-    changes, verification: { checks: [{ name: 'tests', outcome: 'passed' }] },
+    changes, verification: { checks: [{ name: 'tests', outcome: 'passed' }], limitations: ['Agent-reported completion is not an independent correctness verdict.', 'The sandbox or model gateway on the Worker failed, not the agent.'] },
   }],
 };
 const waitingDetail = {
@@ -124,11 +124,15 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       const review = page.getByRole('dialog', { name: 'Request review', exact: true });
       await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
       await expect(review.getByText('Read only. You can comment', { exact: false })).toBeVisible();
-      await expect(review.locator('.trust-line')).toHaveCount(0);
+      await expect(review.locator('.trust-line, .run-place')).toHaveCount(0);
       await expect(review.locator('.outcome-sentence')).toHaveCount(0);
       await expect(review.locator('.request-context .ticket-agent')).toHaveAccessibleName('Claude Code');
       await expect(review.getByRole('img', { name: 'Any agent' }).locator('svg')).toBeVisible();
       await expect(review).not.toContainText(/Waiting for your review|Approved by|Changes requested by|Merged by|closed without merging/);
+      // The limits of the checks are for the person who holds the request; a teammate reads the results only.
+      await review.locator('.check-mark').click();
+      await expect(review.locator('.check-results > li')).toHaveText(['Project tests passed.']);
+      await expect(review).not.toContainText(/correctness verdict|model gateway/);
       const link = review.getByRole('link', { name: 'Open pull request #12', exact: true });
       await expect(link).toHaveAttribute('href', 'https://github.com/example/fixture/pull/12');
       await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();
@@ -143,8 +147,8 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await review.getByPlaceholder('Add a comment').fill('Use the second heading.');
       await review.getByRole('button', { name: 'Comment', exact: true }).click();
       await expect(review.getByText('Use the second heading.')).toBeVisible();
-      await expect(review.getByText('Seen by the agent')).toBeVisible();
-      await expect(review.getByText('The agent will see this on its next run')).toBeVisible();
+      await expect(review.getByRole('img', { name: 'Seen by the agent', exact: true })).toBeVisible();
+      await expect(review.getByRole('img', { name: 'The agent will see this on its next run', exact: true })).toBeVisible();
       await expect(review).not.toContainText('Private original request');
       await await shot(page, review, testInfo.outputPath(`teammate-request-${name}.png`));
 
@@ -154,7 +158,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(review.getByRole('button', { name: 'Answer', exact: true })).toHaveCount(0);
       await expect(review.getByRole('heading', { level: 2 })).toHaveText('Tighten the README wording');
       await expect(review.getByText('Working', { exact: true })).toHaveCount(1);
-      await expect(review.locator('.trust-line')).toHaveCount(0);
+      await expect(review.locator('.trust-line, .run-place')).toHaveCount(0);
       await expect(review).not.toContainText('Done by');
       await await shot(page, review, testInfo.outputPath(`teammate-waiting-request-${name}.png`));
     });
@@ -170,7 +174,7 @@ test('a teammate request stays redacted on its full page', async ({ page }, test
   await expect(review.getByRole('heading', { level: 2 })).toHaveText(failedTeammate.title);
   await expect(review).toContainText('Read only. You can comment');
   await expect(review).not.toContainText(/Private reason|Private agent|Private task|Private question|Partway through/);
-  await expect(review.locator('.decision-block, .submitted-specification, .comment-composer:has([placeholder="Answer the question"])')).toHaveCount(0);
+  await expect(review.locator('.decision-block, .submitted-specification, .comment-composer[data-answering]')).toHaveCount(0);
 });
 
 // A teammate's failed request shows the same caution and closed disclosure, and still no owner controls.
@@ -226,7 +230,7 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   const review = page.getByRole('dialog', { name: 'Request review', exact: true });
   await expect(review.getByText('Read only. You can comment', { exact: false })).toBeVisible();
   await expect(review).not.toContainText(/Private reason|Private agent|Private task|Private question|Partway through/);
-  await expect(review.locator('.decision-block, .submitted-specification, .comment-composer:has([placeholder="Answer the question"])')).toHaveCount(0);
+  await expect(review.locator('.decision-block, .submitted-specification, .comment-composer[data-answering]')).toHaveCount(0);
   await expect(review.locator('.unfinished-caution')).toHaveText("Don't use these changes yet. They are unfinished.");
   await expect(review.locator('.unfinished-changes')).not.toHaveAttribute('open', '');
   await expect(review.locator('.changed-files')).toBeHidden();

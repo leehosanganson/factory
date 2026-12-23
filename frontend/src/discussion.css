@@ -3,6 +3,10 @@
 .ticket-discussion time { color: var(--muted); font-weight: 400; margin-left: auto; white-space: nowrap; }
 .discussion-byline, .ticket-discussion .discussion-event { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .discussion-byline { font-weight: 500; }
+/* A request that says no more than its title is only who asked and when. */
+.ticket-discussion > .is-bare:not(:last-child) { padding-bottom: 0; }
+.is-bare > .discussion-byline { color: var(--muted); font-weight: 400; }
+.is-bare + li { border-top: 0; }
 .comment-avatar { display: grid; place-items: center; width: var(--face-size); height: var(--face-size); color: var(--ink-soft); background: var(--hover); border-radius: 50%; font-size: var(--face-text); font-weight: 500; white-space: nowrap; }
 .comment-avatar.agent { border-radius: var(--radius); color: var(--accent); background: var(--accent-tint); }
 .ticket-discussion .discussion-event { padding: 5px 0; color: var(--muted); text-transform: capitalize; }
@@ -10,10 +14,16 @@
 .discussion-event::before { content: ''; width: 6px; height: 6px; margin-inline: 9px; border-radius: 50%; background: var(--control-line); }
 .ticket-discussion .discussion-text { white-space: pre-wrap; margin: 6px 0 0; }
 .ticket-discussion .task-reply { margin-top: 6px; }
-.ticket-discussion .ticket-agent { gap: 8px; color: var(--ink); }
+.ticket-discussion .ticket-agent, .discussion-question .ticket-agent { gap: 8px; color: var(--ink); }
 .discussion-delivery { display: block; color: var(--muted); font-size: .875rem; margin-top: 2px; }
-.ticket-discussion .discussion-question { padding: 12px; border-radius: var(--radius); background: var(--warn-tint); }
-.discussion-question strong { color: var(--warn); font-weight: 500; }
+/* Who has read a comment, beside its time. */
+.delivery-mark { display: inline-flex; color: var(--muted); }
+/* The open question leads the page, with the field for its answer right under it. */
+.discussion-question { padding-top: var(--space-4); overflow-wrap: anywhere; }
+.discussion-question time { margin-left: auto; color: var(--muted); font-size: .875rem; font-weight: 400; }
+.discussion-question .discussion-text { margin: var(--space-2) 0 0; font-size: 18px; font-weight: 500; line-height: 1.4; white-space: pre-wrap; }
+.comment-composer[data-answering] { border-top: 0; }
+.workbench .answer-button { display: grid; place-items: center; width: 44px; min-width: 44px; padding: 0; }
 .mention { padding: 1px 3px 1px 2px; border-radius: var(--radius); color: var(--accent-strong); background: var(--accent-tint); font-weight: 500; box-decoration-break: clone; }
 .mention svg { vertical-align: -3px; margin-right: 3px; }
 .mention-list { position: absolute; bottom: calc(100% + 4px); left: 0; width: min(100%, 300px); max-height: min(240px, 32dvh); overflow: auto; overscroll-behavior: contain; padding: 4px; font-size: .875rem; }
@@ -27,18 +37,16 @@
 /* One line of text makes the box exactly as tall as the button beside it; longer text grows it (CommentField). */
 .comment-composer textarea { min-height: var(--button-height); max-height: 28dvh; padding-block: calc((var(--button-height) - 1.5em - 2px) / 2); font-size: .875rem; line-height: 1.5; }
 /* Answering a question is the page's main action, so its box and button stay tall at every width. */
-.comment-composer:has(> button:not(.secondary)) { --button-height: 44px; }
+.comment-composer[data-answering] { --button-height: 44px; }
 /* While the box is empty the button is off, with the same light edge as when it is on. */
 .workbench .comment-composer button.secondary:disabled:not(.icon-action) { border-color: var(--control-line); box-shadow: none; }
-.comment-composer .read-choice { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 44px; font-size: .875rem; }
-.read-choice-label { color: var(--ink-soft); }
+.comment-composer .read-choice { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: var(--button-height); font-size: .875rem; }
 .read-choice-options { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
-.read-choice-options label { position: relative; display: grid; place-items: center; min-width: 44px; height: 36px; padding-inline: 12px; border-radius: var(--radius); color: var(--ink-soft); font-weight: 500; cursor: pointer; }
+.read-choice-options label { position: relative; display: grid; place-items: center; min-width: 44px; height: calc(var(--button-height) - 6px); padding-inline: 10px; border-radius: var(--radius); color: var(--ink-soft); font-weight: 500; cursor: pointer; }
 .read-choice-options label:hover { background: var(--hover); }
 .read-choice-options input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.read-choice-options label:has(:checked) { color: var(--on-action); background: var(--action); }
+.read-choice-options label:has(:checked) { color: var(--ink); background: var(--hover); }
 .read-choice-options label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
-.comment-composer .read-choice-note { flex-basis: 100%; }
 .comment-composer p { margin: 0; grid-column: 1 / -1; }
 .request-peek:has(.comment-composer) { scroll-padding-bottom: 100px; }
 @media (max-width: 640px) {

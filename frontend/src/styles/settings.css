@@ -1,5 +1,4 @@
 /* ===== Project check presets (project-checks.tsx) — start ===== */
-.check-headline.chosen { color: var(--ink, inherit); font-weight: 500; }
 .project-checks-choice-wrap { margin: 8px 0; }
 .project-checks-open { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .project-checks-panel { margin-top: 8px; max-width: 100%; box-sizing: border-box; }

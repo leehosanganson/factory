@@ -107,16 +107,15 @@ for (const width of widths) {
 test.describe(`at ${width}px`, () => {
 test.use({ viewport: { width, height: 800 } });
 
-test('Answer uses a placeholder and stays disabled until an answer is written', async ({ page }, testInfo) => {
+test('Answer stays disabled until an answer is written', async ({ page }, testInfo) => {
   const fixture = await runtime(testInfo);
   await openThread(page, fixture, 'needs_answer', {
     status: 'succeeded', specification: { repository: 'fixture', task: 'Update the notes.' },
     awaiting_answer: { question: 'Which file should I edit?' },
   });
-  const form = page.locator('.comment-composer:has([placeholder="Answer the question"])');
+  const form = page.locator('.comment-composer[data-answering]');
   const send = form.getByRole('button', { name: 'Answer', exact: true });
   await expect(send).toBeDisabled();
-  await expect(form.getByLabel('Your answer')).toHaveAttribute('placeholder', 'Answer the question');
   // Capture the whole section so the heading above the form is in the picture.
   await shot(page, 'answer-reason', page.locator('.comment-composer'));
   await form.getByLabel('Your answer').fill('notes.md');
@@ -125,7 +124,7 @@ test('Answer uses a placeholder and stays disabled until an answer is written', 
   await expect(send).not.toHaveAttribute('aria-describedby', /.+/);
 });
 
-test('Stop and send names what is missing and hides the line once instructions are written', async ({ page }, testInfo) => {
+test('Stop and send names what is missing until instructions are written', async ({ page }, testInfo) => {
   const fixture = await runtime(testInfo);
   await openThread(page, fixture, 'in_progress', {
     status: 'running', can_stop: true, specification: { repository: 'fixture', task: 'Update the notes.' },
@@ -133,29 +132,30 @@ test('Stop and send names what is missing and hides the line once instructions a
   await page.getByRole('button', { name: /Stop and send new instructions/ }).click();
   const form = page.locator('.stop-redirect');
   const stopAndSend = form.getByRole('button', { name: 'Stop and send', exact: true });
-  const reason = form.locator('.disabled-reason');
-  await expectReason(stopAndSend, reason, 'Write new instructions to send them.');
+  await expect(stopAndSend).toBeDisabled();
+  await expect(stopAndSend).toHaveAccessibleDescription('Write new instructions to send them.');
   await expect(form.getByRole('button', { name: 'Keep going', exact: true })).toBeVisible();
   await shot(page, 'stop-and-send-reason', form);
   await form.getByLabel('New instructions').fill('Use the other file.');
-  await expect(reason).toHaveCount(0);
   await expect(stopAndSend).toBeEnabled();
+  await expect(stopAndSend).not.toHaveAccessibleDescription(/new instructions/);
 });
 
-test('Save for reuse names what is missing and hides the line once a name is written', async ({ page }, testInfo) => {
+test('Save for reuse names what is missing until a name is written', async ({ page }, testInfo) => {
   const fixture = await runtime(testInfo);
   await openThread(page, fixture, 'done', {
     status: 'succeeded', specification: { repository: 'fixture', task: 'Update the notes.' }, reply: 'Done.',
   });
+  await page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true }).click();
   await page.getByRole('button', { name: 'Save for reuse', exact: true }).click();
   const form = page.getByRole('form', { name: 'Save for reuse' });
   const save = form.getByRole('button', { name: 'Save', exact: true });
-  const reason = form.locator('.disabled-reason');
-  await expectReason(save, reason, 'Enter a name to save it.');
+  await expect(save).toBeDisabled();
+  await expect(save).toHaveAccessibleDescription('Enter a name to save it.');
   await shot(page, 'template-save-reason', form);
   await form.getByLabel('Name for this saved request').fill('Update notes');
-  await expect(reason).toHaveCount(0);
   await expect(save).toBeEnabled();
+  await expect(save).not.toHaveAccessibleDescription(/Enter a name/);
 });
   test('Add link needs a public https link', async ({ page }, testInfo) => {
     const fixture = await runtime(testInfo);

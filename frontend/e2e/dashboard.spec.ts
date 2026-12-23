@@ -847,7 +847,7 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
 
   await page.getByRole('button', { name: 'Send back', exact: true }).click();
   // The sent notice clears itself once the quick fixture job finishes, so check the request instead.
-  await expect(page.locator('.submitted-specification')).toContainText('Keep this follow-up text');
+  await expect(page.locator('.submitted-specification .specification-text').last()).toHaveText('Keep this follow-up text');
   await expect(followUp).toHaveValue('');
   await reopen(page);
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
@@ -903,10 +903,9 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   expect(threadID).toBeTruthy();
   const job = page.locator('.thread-job').first();
   await expect(page.locator('.thread-result p.status')).toContainText('Ready to review', { timeout: 30_000 });
-  await expect(job.getByRole('heading', { name: 'How it was checked', exact: true })).toBeVisible();
-  const passedCheck = job.locator('.safe-outcome').getByText('Project check 1 passed.', { exact: true });
+  const passedCheck = job.locator('.check-mark').getByRole('img', { name: 'Project check 1 passed', exact: true });
   await expect(passedCheck).toBeVisible();
-  await expect(job.locator('.check-headline')).toHaveCount(0);
+  await expect(job.locator('.check-mark')).toHaveText('Passed');
   await expect(page.locator('.notification-list').getByRole('button', { name: sourceEditTask })).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.ticket-board').getByText(sourceEditTask).first()).toBeVisible();
@@ -919,7 +918,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.submitted-specification script')).toHaveCount(0);
   await expect(passedCheck).toBeVisible();
-  await expect(job.locator('.check-headline')).toHaveCount(0);
+  await expect(job.locator('.check-mark')).toHaveText('Passed');
   await expect(page.locator('.notification-list').getByRole('button', { name: sourceEditTask })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Schedules' })).toHaveCount(0);
 });

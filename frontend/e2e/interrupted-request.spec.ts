@@ -43,7 +43,8 @@ test('an interrupted request says Factory restarted, shows no work in progress, 
   await expect(job.getByText(restartWords, { exact: true })).toBeVisible();
   await expect(page.getByText(/Factory is working on this now/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Stop/ })).toHaveCount(0);
-  await expect(job.locator('.check-next')).toHaveText('Start again to retry, or send back with new instructions.');
+  await expect(job.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
+  await expect(job.locator('.check-next')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeVisible();
 
   let body: unknown;

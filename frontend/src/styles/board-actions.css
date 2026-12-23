@@ -7,9 +7,9 @@
 .workbench .request-card .ticket-open::after { content: ''; position: absolute; inset: 0; }
 .ticket-when { font-variant-numeric: tabular-nums; }
 .ticket-progress .agent-name { display: none; }
-[data-live="true"] .agent-face, .request-context .agent-byline .agent-face { outline: 1px solid var(--accent); outline-offset: 2px; }
+[data-live="true"] .agent-face { outline: 1px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
-  [data-live="true"] .agent-face, .request-context .agent-byline .agent-face { animation: live-agent 1.6s ease-in-out alternate infinite; }
+  [data-live="true"] .agent-face { animation: live-agent 1.6s ease-in-out alternate infinite; }
 }
 @keyframes live-agent { to { outline-color: transparent; outline-offset: 4px; } }
 /* In light mode the jump takes the stronger amber fill and an amber edge, so it reads as a chip on the pale page;
@@ -47,10 +47,17 @@
 .peek-handle { display: none; }
 .thread-review .task-reply > .markdown { grid-template-columns: minmax(0, 1fr); }
 .thread-review .task-reply :is(a, p, li, code) { overflow-wrap: anywhere; }
-.decision-actions .icon-action, .decision-actions .close-options { width: 44px; }
-.close-options { position: relative; }
-.close-options-menu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 4; }
-.close-options-menu > button.secondary { width: max-content; box-shadow: var(--shadow); }
+.decision-actions .icon-action { width: 44px; }
+/* The mark reads before the decision, while the keyboard reaches Approve first. */
+.decision-actions > .check-mark { order: -1; }
+.close-options { position: relative; margin-left: auto; }
+/* On a ticket the menu stands beside the title, in line with Close above it. The keyboard still reaches it after the decision. */
+.thread-result { position: relative; }
+.thread-result .close-options { position: absolute; z-index: 1; top: calc(12px - var(--icon-size) / 2); right: -4px; width: var(--icon-size); }
+@media (width < 941px) { .thread-result .close-options { right: -8px; } }
+.thread-result .close-options > .icon-action { width: var(--icon-size); }
+.thread-result:has(.close-options) > h2 { padding-right: var(--icon-size); }
+.decision-actions:has(> .close-options:only-child), .workbench .current-attempt:has(> .decision-block:only-child > .decision-actions:only-child > .close-options:only-child) { display: contents; }
 @media (width < 941px) {
   .peek-handle { position: absolute; left: 50%; transform: translateX(-50%); width: 100px; height: 44px; display: grid; place-items: center; touch-action: none; cursor: ns-resize; }
   .peek-handle::before { content: ''; width: 44px; height: 4px; border-radius: var(--radius); background: var(--line-strong); }
@@ -62,11 +69,9 @@
   /* A tapped card shows no tools, but Tab still goes to them, and then they show. */
   .request-card:not([data-revealed="true"], :has(:focus-visible)):focus-within .card-tools { display: flex; position: absolute; right: 0; bottom: 0; opacity: 0; pointer-events: none; }
   .workbench .card-tools .icon-action { width: 44px; min-width: 44px; min-height: 44px; }
-  .decision-actions[data-finished="true"] { flex-wrap: nowrap; gap: var(--space-1); }
-  /* Approve has its own row, so the words of the link beside it never wrap. */
-  .decision-actions[data-finished="true"]:has(> .approve-button) { flex-wrap: wrap; row-gap: var(--space-2); }
-  .workbench .decision-actions[data-finished="true"] > .approve-button { flex: 1 0 100%; min-width: 0; width: auto; }
-  .workbench .decision-actions[data-finished="true"] > a:not(.icon-action) { flex: 1; min-width: 0; width: auto; padding-inline: var(--space-2); font-size: .875rem; }
+  /* The mark has its own row, then Approve takes the room its small neighbours leave. */
+  .decision-actions > .check-mark { flex: 1 0 100%; }
+  .workbench .decision-actions > .approve-button { flex: 1 1 8rem; }
 }
 /* A stopped row's Restart is a small text button in the card's tools: it shows with them on a computer and always on a phone. */
 .workbench .card-tools .row-restart { min-height: 32px; padding: 0 var(--space-2); background: transparent; color: var(--accent); font-size: .875rem; }
@@ -131,11 +136,11 @@ summary:not(:has(> svg), .phone-fold > summary, .worker-sessions-disclosure > su
   border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg);
 }
 details[open] > summary::before { transform: rotate(45deg); }
+/* On a ticket the arrow takes the place of a 16px icon, so the words line up with those beside icons. */
+.thread-result summary:not(:has(> svg))::before { margin: 0 12.5px 2px 4.5px; }
 summary:hover { color: var(--accent); }
 .muted, .page-subtitle, .disabled-reason { text-wrap: pretty; }
 textarea::-webkit-resizer { background: transparent; }
-.workbench .decision-actions [data-open-followup] { background: var(--hover); color: var(--ink); border-color: transparent; }
-.workbench .decision-actions [data-open-followup]:hover { background: var(--accent-tint); color: var(--accent); }
 .ticket-face, .team-avatar { aspect-ratio: 1; align-self: center; flex: none; }
 /* Two wide letters, such as MW, keep clear of the edge of the 24px faces too. */
 .workbench .live-face { font-size: 10px; }
@@ -145,8 +150,6 @@ textarea::-webkit-resizer { background: transparent; }
 .assignee-picker.is-compact .assignee-trigger:hover { background: var(--hover); }
 @media (width < 941px) {
   .workbench .ticket-lane .request-card:not(.is-selected, :focus-within) { border-color: var(--control-line); }
-  .decision-actions > [data-open-followup] { flex: 1; }
-  .close-options-menu { left: auto; right: 0; }
   .workbench .close-options > button, .workbench .page-more > button { min-width: 44px; min-height: 44px; }
   .page-actions:has(.page-more) { flex-wrap: nowrap; }
   .assignee-sheet::before, .request-composer::before { content: ''; display: block; margin: -6px auto 12px; width: 44px; height: 4px; border-radius: var(--radius); background: var(--control-line); }
@@ -175,7 +178,6 @@ textarea::-webkit-resizer { background: transparent; }
 /* Sheet hierarchy */
 .thread-result > .request-context { margin: var(--space-2) 0; gap: var(--space-2); }
 .request-context .assignee-field { max-width: 100%; }
-.decision-block .stop-trigger { color: var(--muted); border-color: transparent; }
 .thread-result > .request-details { margin-top: 0; border-top: 1px solid var(--line); }
 .thread-result > .request-details > summary { width: 100%; color: var(--ink); }
 .request-details > :is(.thread-goal, .thread-due, .job-meta) { margin-block: var(--space-4); }

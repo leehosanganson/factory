@@ -36,6 +36,7 @@ test.describe('in London in summer', () => {
       { specification: { repository: 'fixture', task: firstTask } },
       { specification: { repository: 'fixture', task: 'Make it shorter.' } },
     ]);
+    await page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByRole('button', { name: 'Repeat on a schedule', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Tasks and schedules', exact: true })).toBeVisible();
     const sheet = page.getByRole('dialog', { name: 'New schedule', exact: true });
@@ -66,11 +67,14 @@ test.describe('in London in summer', () => {
 
 test('a teammate does not see Repeat on a schedule', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'submitter', [{ specification: { repository: 'fixture', task: firstTask } }]);
+  await page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save for reuse', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Repeat on a schedule', exact: true })).toHaveCount(0);
 });
 
 test('a failed request has no Repeat on a schedule', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'operator', [{ status: 'failed', specification: { repository: 'fixture', task: firstTask } }]);
+  await page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Close request', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Repeat on a schedule', exact: true })).toHaveCount(0);
 });

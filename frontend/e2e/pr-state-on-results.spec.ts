@@ -92,7 +92,7 @@ test.describe('pull request state on results', () => {
   });
 
   for (const [state, sentence, link] of [
-    ['waiting', 'Waiting for your review on GitHub.', 'Review on GitHub (#3)'],
+    ['waiting', '', 'Review on GitHub (#3)'],
     ['approved', 'Approved by @maya on GitHub, 5m ago.', 'Open pull request #3'],
     ['changes_requested', 'Changes requested by @maya on GitHub.', 'Review on GitHub (#3)'],
     ['merged', 'Merged by @maya, 5m ago.', 'Open pull request #3'],
@@ -107,7 +107,9 @@ test.describe('pull request state on results', () => {
       await signIn(page, token);
       await page.locator('[data-thread-id="pr-review"]').click();
       const decision = page.locator('.thread-result .decision-block');
-      await expect(decision.locator('.outcome-sentence')).toHaveText(sentence);
+      // The link itself says that a review is waiting.
+      if (sentence) await expect(decision.locator('.outcome-sentence')).toHaveText(sentence);
+      else await expect(decision.locator('.outcome-sentence')).toHaveCount(0);
       await expect(decision.getByRole('link', { name: link, exact: true })).toHaveAttribute('href', prLink);
       const help = 'Closes this request in Factory. It does not approve or merge the pull request.';
       const close = decision.getByRole('button', { name: 'Close request', exact: true });
@@ -145,7 +147,6 @@ test.describe('pull request state on results', () => {
     await page.locator('[data-thread-id="pr-result"]').click();
     const line = page.locator('.thread-result .decision-block');
     await expect(line).toHaveCount(1);
-    await expect(line.locator('.outcome-sentence')).toHaveText('Pull request #3 is open.');
     await expect(line.getByRole('link', { name: 'Open pull request #3' })).toHaveAttribute('href', prLink);
   });
 
@@ -161,13 +162,12 @@ test.describe('pull request state on results', () => {
     expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   });
 
-  test('a result without GitHub says the change is a zip to download', async ({ page }) => {
+  test('a result without GitHub offers the change as a zip', async ({ page }) => {
     const { url, submitterToken } = await fixture();
     await mockRequest(page, 'zip-result', [job('zip', { changes, download: true })]);
     await page.goto(url);
     await signIn(page, submitterToken);
     await page.locator('[data-thread-id="zip-result"]').click();
-    await expect(page.locator('.decision-block .outcome-sentence')).toHaveText('Ready to download as a zip.');
     await expect(page.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toBeVisible();
   });
 
@@ -178,7 +178,8 @@ test.describe('pull request state on results', () => {
     await signIn(page, submitterToken);
     await page.locator('[data-thread-id="no-change"]').click();
     await expect(page.locator('.thread-result').getByRole('heading', { level: 2 })).toBeVisible();
-    await expect(page.locator('.decision-block .outcome-sentence')).toHaveText('Finished.');
+    await expect(page.locator('.thread-result .status')).toHaveText('Done');
+    await expect(page.locator('.decision-block .outcome-sentence')).toHaveCount(0);
     await expect(page.locator('.decision-block a')).toHaveCount(0);
   });
 
@@ -221,11 +222,11 @@ test.describe('pull request state on results', () => {
     const sheet = page.getByRole('dialog', { name: 'Request review' });
     await expect(sheet.locator('.task-reply')).toContainText(reply);
     expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    const centers = await sheet.locator('.decision-actions > *').evaluateAll(items => items.map(item => {
+    const centers = await sheet.locator('.decision-actions > :not(.close-options)').evaluateAll(items => items.map(item => {
       const rect = item.getBoundingClientRect();
       return Math.round(rect.y + rect.height / 2);
     }));
-    expect(centers).toHaveLength(3);
+    expect(centers).toHaveLength(2);
     await expect(sheet.locator('.comment-composer').getByRole('button', { name: 'Send back' })).toBeVisible();
     expect(new Set(centers).size).toBe(1);
   });

@@ -127,7 +127,6 @@ test('the review names the sources the hand-off gave and which ones the changed 
   const list = page.getByRole('list', { name: 'Sources you gave the agent' });
   // a.md is part of data.md in the changed text, which does not name it.
   await expect(list.getByRole('listitem')).toHaveText(['Survey 2026.pdf (named in these changes: p. 4, pp. 7–8, p. 9)', 'Budget 2026.docx (named in these changes: section 2)', 'interview-notes.txt (named in these changes, with no page or section)', 'a.md (not named in these changes)']);
-  await expect(page.getByText('Named means the file name appears in the changed text.', { exact: false })).toBeVisible();
   // Only the South row states a number with no source: the cited lines, the web link line, the table rule, the
   // numbered step and the dated task are left out.
   const unsourced = page.locator('.review-unsourced');

@@ -94,7 +94,7 @@ test.describe('Approve on the review sheet', () => {
     await expect(approve).toHaveText('Approve');
     const link = sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review on GitHub (#3)' });
     await expect(link).toHaveAttribute('href', prLink);
-    await expect(link).toHaveClass(/secondary/);
+    await expect(link).toHaveText('#3');
     // The review happens here, so nothing says it waits on GitHub.
     await expect(sheet(page)).not.toContainText('Waiting for your review');
     await expect(sheet(page).locator('.outcome-sentence')).toHaveCount(0);
@@ -122,7 +122,7 @@ test.describe('Approve on the review sheet', () => {
       await openRequest(page);
       await expect(sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review on GitHub (#3)' })).toBeVisible();
       await expect(approveButton(page)).toHaveCount(0);
-      await expect(sheet(page).locator('.outcome-sentence')).toHaveText('Waiting for your review on GitHub.');
+      await expect(sheet(page).locator('.outcome-sentence')).toHaveCount(0);
     });
   }
 
@@ -161,7 +161,7 @@ test.describe('Approve on the review sheet', () => {
       const result = readOnly ? sheet(page) : decision;
       await expect(result.getByRole('link', { name: 'Open pull request #3' })).toHaveAttribute('href', prLink);
       await expect(result).toContainText('footer.html');
-      await expect(result.getByRole('link', { name: 'Open pull request #3' })).toHaveClass(/secondary/);
+      await expect(result.getByRole('link', { name: 'Open pull request #3' })).toHaveText('#3');
       if (!readOnly) {
         await expect(decision.getByRole('button', { name: 'Start again' })).toHaveClass(/secondary/);
         await expect(decision.locator('.decision-actions').locator('button, a').first()).toHaveText('Approve');
@@ -182,7 +182,7 @@ test.describe('Approve on the review sheet', () => {
     await signIn(page, token);
     await openRequest(page);
     const approve = approveButton(page);
-    await expect(sheet(page).getByText('Finished, but not checked: no tests or checks ran.')).toBeVisible();
+    await expect(sheet(page).locator('.check-mark')).toContainText('Not checked');
     await approveAnyway(page);
     await expect(approve).toHaveText('Merging…');
     await expect(approve).toHaveAttribute('aria-disabled', 'true');
@@ -191,7 +191,7 @@ test.describe('Approve on the review sheet', () => {
     const decision = sheet(page).locator('.decision-block');
     await expect(decision.locator('.outcome-sentence')).toContainText('Merged by @maya');
     await expect(sheet(page).locator('.status-chip').first()).toHaveText(/Done/);
-    await expect(sheet(page)).toContainText('Finished, but not checked: no tests or checks ran.');
+    await expect(sheet(page).locator('.check-mark')).toContainText('Not checked');
     await expect(approveButton(page)).toHaveCount(0);
     await expect(sheet(page).getByRole('list', { name: 'Discussion' }).getByText('Merged pull request #3 (squash).')).toBeVisible();
     await expect(page.locator(`section[data-lane="done"] [data-thread-id="${id}"]`)).toHaveCount(1);
@@ -340,11 +340,10 @@ for (const width of [390, 1280]) {
       const review = sheet(page);
       const approve = approveButton(page);
       const download = review.getByRole('link', { name: 'Download the changed files (.zip)' });
-      const note = review.locator('.decision-block .outcome-sentence');
       await expect(approve).toBeVisible();
       if (width === 390) await expect(review.locator('button, a, summary').first()).toHaveText('Approve');
       if (kind === 'practice') {
-        await expect(note).toContainText('Your files stay as they are.');
+        await expect(approve).toHaveAttribute('title', 'Approve marks this as done. Your files stay as they are.');
         await expect(download).toHaveClass(/secondary/);
         mock.refuse = true;
         await approveAnyway(page);
@@ -352,7 +351,7 @@ for (const width of [390, 1280]) {
         await expect(review.getByText('Ready to review', { exact: true })).toBeVisible();
         mock.refuse = false;
       } else {
-        await expect(note).toHaveText('Approve marks this answer as done.');
+        await expect(approve).toHaveAttribute('title', 'Approve marks this answer as done.');
         await expect(review.getByText('The footer links already work.')).toBeVisible();
         await expect(download).toHaveCount(0);
       }

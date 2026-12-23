@@ -131,9 +131,16 @@ export function ProjectSetupChecks({ project, csrf, onDone }: { project: string;
   );
 }
 
-// ProjectChecksChoice is the "Tell Factory how to check this project" control shown on a
-// finished result that was not checked. Only the operator sees it.
-export function ProjectChecksChoice({ project, csrf, label = 'Tell Factory how to check this project', hideWhenOpen = false }: { project: string; csrf: string; label?: string; hideWhenOpen?: boolean }) {
+// ProjectChecksPanel is the same form on a finished result that was not checked. The ticket's More menu opens it, for
+// the operator only. Focus starts on the current choice.
+export function ProjectChecksPanel({ project, csrf, onClose }: { project: string; csrf: string; onClose: () => void }) {
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => { panel.current?.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.focus(); }, []);
+  return <div ref={panel} className="project-checks-panel"><ProjectChecksForm project={project} csrf={csrf} onCancel={onClose} cancelLabel="Close" /></div>;
+}
+
+// ProjectChecksChoice is the Change control beside one project in Settings.
+export function ProjectChecksChoice({ project, csrf, label, hideWhenOpen = false }: { project: string; csrf: string; label: string; hideWhenOpen?: boolean }) {
   const [open, setOpen] = useState(false);
   const panelID = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);

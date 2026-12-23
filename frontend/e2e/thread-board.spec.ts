@@ -410,6 +410,27 @@ test('refresh preserves focus on a ticket that moves lanes without scrolling or 
   await expect(task).toBeFocused();
 });
 
+test('a working request shows its last recorded step as one line', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  const now = new Date().toISOString();
+  const thread = { id: 'step-line', title: 'Tidy the notes', status: 'in_progress', created_at: now, updated_at: now };
+  await page.route(firstPage, (route) => route.fulfill({ json: { threads: [thread] } }));
+  await page.route('**/ui/api/v1/threads/step-line', (route) => route.fulfill({ json: { thread, jobs: [
+    { id: 'step-job', status: 'running', created_at: now, updated_at: now, recorded_progress: { stage: 'review', state: 'started' } },
+  ] } }));
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await page.locator('[data-thread-id="step-line"]').click();
+  const line = page.locator('.step-line');
+  await expect(line).toHaveText('Checking the change');
+  await expect(line.getByRole('img', { name: 'Last recorded step: checking the change, started.', exact: true })).toBeVisible();
+  const steps = line.locator('.step-track > span');
+  await expect(steps).toHaveCount(4);
+  await expect(line.locator('[data-state="completed"]')).toHaveCount(2);
+  await expect(steps.nth(2)).toHaveAttribute('data-state', 'started');
+  await expect(steps.nth(3)).not.toHaveAttribute('data-state');
+});
+
 test('owner activity shows recorded stages without claiming live harness visibility', async ({ page }, testInfo) => {
   const { url, submitterToken } = await fixture();
   const now = new Date().toISOString();
@@ -426,13 +447,11 @@ test('owner activity shows recorded stages without claiming live harness visibil
   await page.locator(`[data-thread-id="recorded-activity"]`).click();
   await page.getByText('Earlier attempts', { exact: true }).click();
   const jobs = page.locator('.thread-job');
-  await expect(jobs.nth(1)).toContainText('Factory is working on this now. The result appears here when it finishes. Last recorded step: making the change, started.');
-  await expect(jobs.nth(2)).toContainText('Waiting to start. Factory will pick this up shortly.');
-  await expect(jobs.nth(3)).toContainText('Factory is working on this now. The result appears here when it finishes.');
-  await expect(jobs.nth(3)).not.toContainText('Last recorded step');
-  const byline = jobs.nth(3).locator('.trust-line .agent-byline');
-  await expect(byline).toHaveText(/^Run by\s*CX\s*Codex$/);
-  await expect(byline.getByRole('img', { name: 'Codex', exact: true }).locator('.agent-face')).toHaveText('CX');
+  await expect(jobs.nth(1).locator('.status')).toHaveText('Working');
+  await expect(jobs.nth(2).locator('.status')).toHaveText('Queued');
+  const byline = jobs.nth(3).locator('.trust-line');
+  await expect(byline).toContainText('Codex');
+  await expect(byline.locator('.agent-face')).toHaveText('CX');
   await expect(jobs.nth(0)).not.toContainText('Worker');
   await expect(jobs.nth(0)).not.toContainText('writing up');
   await expect(page.getByText('No steps recorded yet.')).toHaveCount(0);
@@ -460,11 +479,11 @@ test('finished project checks name the checks in plain words and say when none w
   await page.getByText('Earlier attempts', { exact: true }).click();
   const jobs = page.locator('.thread-job');
   const outcome = jobs.nth(1).locator('.safe-outcome');
-  await expect(outcome.getByText('Project tests passed.', { exact: true })).toBeVisible();
+  await expect(jobs.nth(1).getByRole('img', { name: 'Project tests passed', exact: true })).toBeVisible();
   await expect(outcome.getByText('Project lint check failed.', { exact: true })).toBeVisible();
   await expect(outcome.getByText('Go code check did not finish.', { exact: true })).toBeVisible();
   await expect(outcome.getByText('Project build was canceled.', { exact: true })).toBeVisible();
-  await expect(jobs.nth(0).locator('.safe-outcome').getByText('Finished, but not checked: no tests or checks ran.', { exact: true })).toBeVisible();
+  await expect(jobs.nth(0).locator('.check-mark')).toContainText('Not checked');
 });
 
 test('Thread ID search filters across lanes and clearing restores cards', async ({ page }) => {
@@ -928,7 +947,7 @@ test('the Sent toast stays 10 seconds while the request waits, then ends', async
   await lane(page, 'Drafts').getByRole('button', { name: 'Send', exact: true }).click();
   const notice = page.locator('#root').getByText(`Sent: ${task}`);
   await expect(notice).toBeVisible();
-  await expect(page.locator('.thread-review [data-message="note"]', { hasText: 'Waiting to start' })).toHaveText('Waiting to start. Factory will pick this up shortly.');
+  await expect(page.locator('.thread-review p.status')).toHaveText('Queued');
   await page.clock.runFor(5000);
   await expect(notice).toBeVisible();
   status = 'done';
@@ -971,7 +990,7 @@ test('the Follow-up sent toast stays 10 seconds, then ends', async ({ page }) =>
   await expect(notice).toHaveCount(0);
 });
 
-test('a finished request without GitHub says why no pull request was opened', async ({ page }) => {
+test('only an attempt with a pull request links to one', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   const now = new Date().toISOString();
   const thread = { id: 'delivery-ticket', title: 'Fix the footer', status: 'done', created_at: now, updated_at: now };
@@ -990,8 +1009,6 @@ test('a finished request without GitHub says why no pull request was opened', as
   await page.getByText('Earlier attempts', { exact: true }).click();
   const jobs = page.locator('.thread-job');
   await expect(jobs).toHaveCount(4);
-  const note = 'No pull request was opened for this project.';
-  await expect(jobs.nth(1)).toContainText(note);
   await expect(jobs.nth(2).getByRole('link', { name: 'Open pull request #3' })).toBeVisible();
-  for (const index of [0, 2, 3]) await expect(jobs.nth(index)).not.toContainText(note);
+  for (const index of [0, 1, 3]) await expect(jobs.nth(index).getByRole('link')).toHaveCount(0);
 });

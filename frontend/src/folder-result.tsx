@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Icon } from './icons';
 import { explain, runFolderResultAction } from './folder-settings';
 import { runAction } from './actions';
 
@@ -36,10 +37,13 @@ export function FolderResultLine({ jobID, result, operator, csrf, refresh }: { j
     setBusy(false);
   };
 
-  return <div className="folder-result">
-    <p className="folder-result-line">{folderResultWords(result)}</p>
-    {operator && result.applied && <p className="folder-result-actions">
-      <button type="button" className="secondary" disabled={busy} onClick={() => void undo()}>Undo</button>
-    </p>}
+  // The picture is where the change is: on its way to the folder, in it, or kept apart from it.
+  return <div className="folder-result" data-state={result.applied ? 'applied' : result.can_approve ? 'waiting' : 'apart'}>
+    <span className="result-place" role="img" aria-label={folderResultWords(result)} title={folderResultWords(result)}>
+      {result.applied ? <Icon name="check"/> : result.can_approve && <Icon name="arrow"/>}
+      <Icon name="folder"/><span className="result-place-name">{result.project}</span>
+    </span>
+    {!result.applied && !result.can_approve && <span className="muted">Separate copy</span>}
+    {operator && result.applied && <button type="button" className="secondary" disabled={busy} onClick={() => void undo()}>Undo</button>}
   </div>;
 }

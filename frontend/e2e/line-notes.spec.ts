@@ -22,6 +22,7 @@ test('notes sit under their line, by the right file\'s number, and can be change
     await expect(greet.getByRole('button', { name: 'Add a note to ' + line, exact: true })).toBeAttached();
   }
   await expect(greet.locator('.diff-hunk .line-note-add')).toHaveCount(0);
+  await expect(greet.locator('.diff-number')).toHaveText(['10', '11', '11', '12', '13', '14']);
 
   const added = greet.locator('.diff-line', { hasText: 'again' });
   const add = added.getByRole('button');
@@ -29,7 +30,7 @@ test('notes sit under their line, by the right file\'s number, and can be change
   await added.hover();
   await expect(add).toHaveCSS('opacity', '1');
   // The control stands before the line's own + or - mark, not on it.
-  const mark = await added.evaluate((line) => line.getBoundingClientRect().left + parseFloat(getComputedStyle(line).paddingLeft));
+  const mark = (await added.locator('.diff-sign').boundingBox())!.x;
   const control = (await add.boundingBox())!;
   expect(control.x + control.width).toBeLessThanOrEqual(mark);
   await addNote(page, 'line 12', 'Once is enough.');
@@ -259,7 +260,6 @@ test.describe('on a phone', () => {
 
   test('a tap on a line opens the note box', async ({ page }) => {
     await openReview(page);
-    await expect(page.getByText('Tap a line to add a note.', { exact: true })).toBeVisible();
     await diff(page).locator('.diff-line', { hasText: 'again' }).tap();
     const box = page.getByLabel('Note on line 12', { exact: true });
     await expect(box).toBeFocused();

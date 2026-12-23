@@ -59,13 +59,16 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
   await expect(review.getByRole("heading", { level: 2, name: task })).toBeVisible();
   await expect(review.locator(".submitted-specification")).toContainText(task);
   await expect(review.getByText("Created hello.txt.")).toBeVisible();
-  await expect(review.getByText("Finished, but not checked: no tests or checks ran.")).toBeVisible();
+  await expect(review.locator(".check-mark")).toContainText("Not checked");
   // The Worker records the change itself, so the owner can read it without opening git.
   const diff = review.getByRole("group", { name: "Change to hello.txt" });
   await expect(diff.locator(".diff-added")).toContainText("hello from e2e");
-  // The tour's project has no GitHub connection, and the page says so.
-  await expect(review.getByText("No pull request was opened, because GitHub is not connected to Factory.", { exact: false })).toBeVisible();
-  await expect(review.getByRole("link", { name: "Connect GitHub to get pull requests next time" })).toHaveAttribute("href", "#github");
+  // The tour's project has no GitHub connection, and the More menu offers it.
+  const more = review.locator(".decision-block").getByRole("button", { name: "More actions", exact: true });
+  await more.click();
+  await expect(review.getByRole("link", { name: "Connect GitHub", exact: true })).toHaveAttribute("href", "#github");
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
   // Without GitHub, the owner takes the change away as a zip.
   const link = review.getByRole("link", { name: "Download the changed files (.zip)" });
   await expect(link).toBeVisible();

@@ -32,22 +32,11 @@
 .github-confirm { display: grid; gap: 8px; max-width: 560px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .github-confirm p { margin: 0; }
 .github-settings .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.folder-result-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
-.folder-result-actions > button { min-height: 44px; }
-@media (max-width: 640px) {
-  .folder-result-actions { flex-direction: column; align-items: stretch; }
-  .folder-result-actions > button { width: 100%; }
-}
 .github-settings .danger { background: var(--bad); color: var(--on-accent); border: 0; }
 .github-settings .danger:hover { background: var(--bad-strong); }
 .workbench .github-settings .github-danger { min-height: 44px; padding: 10px 14px; background: var(--panel); color: var(--bad); border: 1px solid var(--bad-line); font-weight: 500; }
 .workbench .github-settings .github-danger:hover { background: var(--bad-tint); color: var(--bad-strong); }
-.check-headline { font-weight: 500; }
-.check-headline.unchecked { color: var(--warn); }
-.check-headline.stopped { color: var(--muted); font-weight: 400; }
-.thread-job > .check-next { grid-column: 1 / -1; margin: 8px 0 0; }
 .thread-job > .interrupted-note { grid-column: 1 / -1; margin: 8px 0 0; }
-.start-again { grid-column: 1 / -1; margin: 8px 0 0; }
 @media (pointer: coarse) {
   .start-again button { min-height: 44px; }
 }
@@ -56,5 +45,4 @@
 .decision-actions .approve-button { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
 .workbench main .decision-actions .approve-button[aria-disabled="true"] { cursor: wait; }
 .decision-block > .approve-error { color: var(--bad); }
-.check-next { margin-top: 8px; color: var(--ink); }
 .harness-ready { color: var(--ok); font-weight: 500; }

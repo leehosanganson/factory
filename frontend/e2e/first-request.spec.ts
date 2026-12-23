@@ -19,7 +19,7 @@ const projectLine = 'Project: Practice project (empty)';
 const readyTask = 'Add a short welcome note to a new file called README.md.';
 const editedTask = 'Add a short welcome note to a new file called README.md, signed by the team.';
 const sendButton = 'Send a first request';
-const sentLine = 'Sent. Factory will start shortly; progress shows here.';
+const sentLine = 'Sent. Factory will start shortly.';
 const notReadyLine = 'Factory is starting up or busy. Nothing was sent. Try again.';
 const created = '2026-12-14T09:00:00Z';
 const shots = process.env.FIRST_REQUEST_SHOT_DIR;
@@ -97,7 +97,8 @@ test('the offer appears after the first passing model test, and the edited task 
   expect(posted[0].body).toEqual({ repository: 'local', task: editedTask });
   await expect(page).toHaveURL(/#request\/first-request-1$/);
   await expect(review(page).getByRole('heading', { name: editedTask, exact: true })).toBeFocused();
-  await expect(review(page).locator('[data-message="note"]').filter({ hasText: sentLine })).toHaveText(sentLine);
+  await expect(page.locator('[data-announcer="polite"]')).toContainText(sentLine);
+  await expect(review(page).locator('p.status')).toHaveText('Queued');
   await expect(review(page).getByText('Factory could not load the goals', { exact: false })).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
   // Settings' cards are gone, not left behind on the Requests page.
@@ -202,7 +203,8 @@ test('with a ready model and no requests, the Requests page offers the ready-mad
   await expect.poll(() => posted.length).toBe(1);
   expect(posted[0].body).toEqual({ repository: 'local', task: readyTask });
   await expect(review(page).getByRole('heading', { name: readyTask, exact: true })).toBeVisible();
-  await expect(review(page).locator('[data-message="note"]').filter({ hasText: sentLine })).toHaveText(sentLine);
+  await expect(page.locator('[data-announcer="polite"]')).toContainText(sentLine);
+  await expect(review(page).locator('p.status')).toHaveText('Queued');
   await expect(offer(page)).toHaveCount(0);
 });
 
@@ -263,8 +265,9 @@ test('saving a practice project request for reuse names the project in plain wor
   await page.getByRole('button', { name: 'Add a welcome note', exact: true }).click();
   await page.locator('.request-details > summary').click();
   await expect(review(page).locator('.request-details').getByText(projectLine, { exact: true })).toBeVisible();
+  await review(page).getByRole('button', { name: 'More actions', exact: true }).click();
   await review(page).getByRole('button', { name: 'Save for reuse', exact: true }).click();
-  await expect(page.locator('#save-template-help')).toHaveText('Keep it short, like “Update opening hours”. Anyone who can start requests in Practice project (empty) can use it.');
+  await expect(page.locator('#save-template-help')).toHaveText('Everyone on Practice project (empty) can use it.');
 });
 
 test('without the practice project there is no offer', async ({ page }) => {
