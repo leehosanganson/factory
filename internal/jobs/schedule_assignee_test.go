@@ -158,7 +158,7 @@ func checkScheduleKinds(t *testing.T, store scheduleKindStore) {
 	}
 	// The agent stays away: its first run waits, and later occurrences are skipped, not queued behind it.
 	for minute := 1; minute <= 2; minute++ {
-		if err := store.DispatchDueScheduleKinds(t.Context(), due.Add(time.Duration(minute)*time.Minute), 8, []string{"person", "agent"}); err != nil {
+		if err := store.DispatchDueScheduleKinds(t.Context(), due.Add(time.Duration(minute)*time.Minute+30*time.Second), 8, []string{"person", "agent"}); err != nil {
 			t.Fatal(err)
 		}
 	}
