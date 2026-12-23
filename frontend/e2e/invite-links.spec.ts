@@ -16,7 +16,7 @@ async function runtime(): Promise<Runtime> {
 // A member who may invite gets only the invite part, titled Invite a teammate.
 const teammateCard = (page: Page) => page.getByRole('region', { name: /^(Teammates|Invite a teammate)$/ });
 const linkPanel = (page: Page) => page.getByRole('region', { name: /^Invite link/ });
-const pendingInvites = (page: Page) => teammateCard(page).getByRole('list', { name: 'Pending invites', exact: true });
+const pendingInvites = (page: Page) => teammateCard(page).getByRole('list', { name: 'Open invites', exact: true });
 
 async function signInOperator(page: Page) {
   const { url, operatorPassword } = await runtime();
@@ -111,7 +111,8 @@ test('an admin sends an invite link once, and the invited person chooses their o
   await signInOperator(page);
   const link = await createInvite(page, 'Morgan Diaz');
   await expect(linkPanel(page).getByRole('heading', { name: 'Invite link for Morgan Diaz', exact: true })).toBeVisible();
-  await expect(linkPanel(page).getByText(/It works once, until /)).toBeVisible();
+  await expect(linkPanel(page).getByText(/Works once, until /)).toBeVisible();
+  await expect(linkPanel(page).getByText('Shown only once', { exact: true })).toBeVisible();
   await linkPanel(page).getByRole('button', { name: 'Copy link', exact: true }).click();
   await expect(linkPanel(page).getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);
@@ -122,12 +123,12 @@ test('an admin sends an invite link once, and the invited person chooses their o
 
   const invited = await openInvite(browser, link);
   await expect(invited.page.getByRole('heading', { name: /invited you to Factory$|^You're invited to Factory$/ })).toBeVisible();
-  await expect(invited.page.getByText(/This link works once, until /)).toBeVisible();
+  await expect(invited.page.getByText(/Works once, until /)).toBeVisible();
   // The username follows the name on the invite, so the person can keep it or choose another.
   await expect(invited.page.getByLabel('Username', { exact: true })).toHaveValue('morgan-diaz');
   await invited.page.getByLabel('Username', { exact: true }).fill('morgan');
   await invited.page.getByLabel('Password', { exact: true }).fill('short');
-  await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+  await invited.page.getByRole('button', { name: 'Join', exact: true }).click();
   const passwordField = invited.page.getByLabel('Password', { exact: true });
   await expect(passwordField).toBeFocused();
   await expect(passwordField).toHaveAttribute('aria-invalid', 'true');
@@ -136,14 +137,14 @@ test('an admin sends an invite link once, and the invited person chooses their o
   const chosen = 'morgan picks a long phrase';
   await invited.page.getByLabel('Username', { exact: true }).fill('operator');
   await invited.page.getByLabel('Password', { exact: true }).fill(chosen);
-  await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+  await invited.page.getByRole('button', { name: 'Join', exact: true }).click();
   const usernameField = invited.page.getByLabel('Username', { exact: true });
   await expect(usernameField).toBeFocused();
   await expect(usernameField).toHaveAttribute('aria-invalid', 'true');
   await expect(usernameField).toHaveAccessibleDescription(/^That username is already used on this server\. Choose another\./);
   await expect(passwordField).not.toHaveAttribute('aria-invalid', 'true');
   await invited.page.getByLabel('Username', { exact: true }).fill('morgan');
-  await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+  await invited.page.getByRole('button', { name: 'Join', exact: true }).click();
   await expect(invited.page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await openAccount(invited.page);
   await expect(invited.page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
@@ -172,7 +173,7 @@ test('on a phone the invited person sees the name on the invite and can change i
   await expect(name).toHaveValue('Morgan D');
   await expect(name).toHaveAccessibleDescription('Your teammates see this name.');
   // Joining fits one phone screen, down to the button.
-  await expect(invited.page.getByRole('button', { name: 'Create account and sign in', exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(invited.page.getByRole('button', { name: 'Join', exact: true })).toBeInViewport({ ratio: 1 });
   // The name is the first field in the form.
   await expect(invited.page.locator('form input').first()).toHaveAttribute('id', 'invite-name');
   expect((await name.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
@@ -183,14 +184,14 @@ test('on a phone the invited person sees the name on the invite and can change i
   // The page refuses an empty or too long name, and the server refuses a control character; each shows at the field.
   for (const wrong of ['  ', 'n'.repeat(81), 'Morgan\u0007Diaz']) {
     await name.fill(wrong);
-    await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+    await invited.page.getByRole('button', { name: 'Join', exact: true }).click();
     await expect(name).toBeFocused();
     await expect(name).toHaveAttribute('aria-invalid', 'true');
     await expect(name).toHaveAccessibleDescription(/^Enter your name, up to 80 characters\./);
   }
   // A name somebody here already uses is refused at the field, and the rest of the form stays filled in.
   await name.fill('factory');
-  await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+  await invited.page.getByRole('button', { name: 'Join', exact: true }).click();
   await expect(name).toHaveAccessibleDescription(/^Someone here already uses that name\. Add a last name or choose another\./);
   await expect(name).toBeFocused();
   await expect(name).toHaveValue('factory');
@@ -198,7 +199,7 @@ test('on a phone the invited person sees the name on the invite and can change i
   await expect(invited.page.getByLabel('Password', { exact: true })).toHaveValue('morgan picks a long phrase');
   await name.fill('Morgan Diaz-Reyes');
   await expect(name).not.toHaveAttribute('aria-invalid', 'true');
-  await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+  await invited.page.getByRole('button', { name: 'Join', exact: true }).click();
   await expect(invited.page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await invited.context.close();
 
@@ -216,7 +217,7 @@ test('an invite without a name lets the person leave the name empty and uses the
   await expect(name).toHaveAccessibleDescription('Your teammates see this name. Leave it empty to use your username.');
   await invited.page.getByLabel('Username', { exact: true }).fill('riley-no-name');
   await invited.page.getByLabel('Password', { exact: true }).fill('riley picks a long phrase');
-  await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+  await invited.page.getByRole('button', { name: 'Join', exact: true }).click();
   await expect(invited.page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await invited.context.close();
   await reopen(page);
@@ -247,7 +248,7 @@ test('the admin lets members invite: a member invites someone who joins, and tur
     await joined.page.getByLabel('Your name', { exact: true }).fill(name);
     await joined.page.getByLabel('Username', { exact: true }).fill(username);
     await joined.page.getByLabel('Password', { exact: true }).fill(password);
-    await joined.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+    await joined.page.getByRole('button', { name: 'Join', exact: true }).click();
     await expect(joined.page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
     return joined;
   };
@@ -282,7 +283,7 @@ test('the admin lets members invite: a member invites someone who joins, and tur
   await reopen(page);
   await visitSettings(page, 'teammates');
   await expect(teammateCard(page).locator('.teammates-list li', { hasText: 'Ana Silva' })).toContainText('Invited by Tom Becker');
-  await expect(pendingInvites(page).locator('li', { hasText: 'Max Berg' })).toContainText('From Tom Becker');
+  await expect(pendingInvites(page).locator('li', { hasText: 'Max Berg' })).toContainText(/From TB\s*Tom Becker/);
 
   await allow.click();
   const confirm = page.getByRole('group', { name: 'Turn off invites from members' });

@@ -65,8 +65,6 @@
 .settings-page .intake-row button { background: transparent; color: var(--accent); border-color: transparent; }
 .settings-page .intake-row button:hover { background: var(--hover); }
 .settings-page .notify-choice, .settings-page .intake-row { border-bottom: 1px solid var(--line); }
-.settings-page .teammates-list:not(.teammates-invites) li { min-height: 36px; padding: 0; }
-.settings-page .team-avatar { width: 30px; height: 30px; }
 .settings-page .setup-step.is-todo.is-required .setup-step-link { font-weight: 600; }
 .settings-page .settings-list, .project-directory { font-size: .875rem; }
 

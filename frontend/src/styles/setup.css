@@ -49,13 +49,10 @@
 .team-actions button { min-height: 44px; }
 .project-checks-choices .project-checks-choice { border: none; flex: 1; }
 .setting-state, .model-state { color: var(--muted); }
-.setting-state[data-tone=todo], .model-state[data-state=Blocked], .teammates-reach.label-hint { color: var(--warn); }
+.setting-state[data-tone=todo], .model-state[data-state=Blocked] { color: var(--warn); }
 .model-state[data-state=Failed] { color: var(--bad); }
-.github-settings .teammates-list:not(.teammates-invites) li { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
 .team-avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; font-weight: 500; background: var(--hover); color: var(--ink-soft); }
-.teammate-identity { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); overflow-wrap: anywhere; }
-.teammate-identity .teammate-status, .goal-requests .status { display: inline-flex; align-items: center; gap: var(--space-1); margin: 0; }
-.teammates-confirm { grid-column: 1 / -1; }
+.goal-requests .status { display: inline-flex; align-items: center; gap: var(--space-1); margin: 0; }
 .goal-requests { grid-template-columns: minmax(0, 1fr) auto; }
 .goal-requests li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; overflow-wrap: anywhere; }
 .goal-requests .status { justify-self: end; }
