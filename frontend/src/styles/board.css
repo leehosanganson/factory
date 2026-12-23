@@ -65,7 +65,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .draft-form button { margin-top: 6px; }
 .workbench .ticket-stack { display: grid; gap: 8px; margin-top: 8px; }
 .workbench .ticket-stack:empty { display: none; }
-.workbench .ticket, .workbench .panel.narrow, .workbench .layout > .panel, .workbench .layout ~ .panel,
+.workbench .ticket, .workbench .panel.narrow,
 .goal-card, .workbench .digest-group, .workbench .digest-empty, .notify-choice,
 .notebook-link, .page-link, .working-on, .new-notebook {
   min-width: 0;

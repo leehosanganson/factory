@@ -266,7 +266,7 @@ func TestScheduleOpenAPIExposesDispatchStateWithoutInternalFields(t *testing.T) 
 		t.Fatal(err)
 	}
 	properties := document.Components.Schemas["Schedule"].Properties
-	for _, field := range []string{"pending_occurrence_at", "skipped_occurrences"} {
+	for _, field := range []string{"next_run_at", "pending_occurrence_at", "skipped_occurrences"} {
 		if _, ok := properties[field]; !ok {
 			t.Errorf("Schedule schema lacks %q", field)
 		}

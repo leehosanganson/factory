@@ -6,9 +6,10 @@
   .goal-link, .delivery-line a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 
-/* A wide table on a phone keeps each column wide enough for a few words and scrolls sideways inside its box, instead of squeezing every column to one word a line. */
+/* A wide table on a phone keeps each column wide enough for a few words and scrolls sideways inside its box, instead of squeezing every column to one word a line. A short cell stays on one line and needs no more than its words, so a small table fits. */
 @media (max-width: 760px) {
-  .markdown th, .markdown td { min-width: 14ch; }
+  .markdown :is(th, td):not(.is-short) { min-width: 14ch; }
+  .markdown :is(th, td).is-short { white-space: nowrap; }
 }
 
 /* Setup checklist: at the top of Settings for the operator. Each step says Done or Not done in words, and the mark repeats it. Folded, it is one line that opens again. */

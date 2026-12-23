@@ -65,6 +65,7 @@ test('schedule form before and after the time label change, desktop and phone', 
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'New schedule', exact: true }).click();
   const form = page.locator('.schedule-form').first();
   await chooseOption(form.getByLabel('How often'), 'weekdays');
   await shoot(page, 'schedule-form', desktop, form);

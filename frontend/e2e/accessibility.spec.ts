@@ -123,6 +123,17 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     },
   },
   {
+    name: 'new schedule',
+    open: async (page, fixture) => {
+      await signIn(page, fixture, fixture.token);
+      await visitPage(page, 'Tasks and schedules');
+      await page.locator('.schedule-open').first().click();
+      await expect(page.locator('.schedule-more').first()).toBeVisible();
+      await page.getByRole('button', { name: 'New schedule', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: 'New schedule', exact: true })).toBeVisible();
+    },
+  },
+  {
     name: 'this week',
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
@@ -219,8 +230,10 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
       await page.getByRole('button', { name: 'Page options', exact: true }).click();
       await page.getByRole('link', { name: 'History', exact: true }).click();
-      await page.getByRole('link', { name: 'You edited Renovation plan', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'Old version', exact: true, level: 1 })).toBeVisible();
+      await page.getByRole('link', { name: 'Leo updated the budget', exact: true }).click();
+      await expect(page.locator('.old-version h1')).toHaveText(/^Version from /);
+      await expect(page.getByRole('article', { name: 'Page changes' }).locator('ins')).toHaveCount(1);
+      await expect(page.getByRole('button', { name: /^Show .*unchanged/ })).toBeVisible();
     },
   },
   {
@@ -337,6 +350,13 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
   },
 ];
 
+// The middle version differs from the one before it, so its Changes view shows tracked changes and a fold.
+const pageVersions = [
+  { id: 'c'.repeat(40), time: '2026-12-10T09:00:00Z', who: 'You', description: 'You edited Renovation plan' },
+  { id: 'b'.repeat(40), time: '2026-12-09T09:00:00Z', who: 'Leo', description: 'Leo updated the budget' },
+  { id: 'a'.repeat(40), time: '2026-12-08T09:00:00Z', who: 'You', description: 'You started the plan' },
+];
+
 // mockNotebooks answers the notebook routes with one notebook, one page and one skipped file. Saves are
 // refused as stale, so the stale state can be scanned.
 async function mockNotebooks(page: Page) {
@@ -354,8 +374,9 @@ async function mockNotebooks(page: Page) {
     }
     if (path.endsWith('/pages')) return route.fulfill({ json: { pages: [info], truncated: false, skipped: [{ file: 'archive.md', problem: 'This file is larger than 256 KB.' }] } });
     if (request.method() === 'PUT') return route.fulfill({ status: 409, json: { error: { code: 'page_changed', message: 'This page changed while you were editing. Reload it to see the new version.' } } });
-    if (path.endsWith('/history')) return route.fulfill({ json: { versions: [{ id: 'c'.repeat(40), time: updated, who: 'You', description: 'You edited Renovation plan' }], truncated: false } });
-    if (path.includes('/history/')) return route.fulfill({ json: { version: { id: 'c'.repeat(40), time: updated, who: 'You', description: 'You edited Renovation plan' }, content: '# Renovation plan\n\nAn old version for the accessibility check.' } });
+    if (path.endsWith('/history')) return route.fulfill({ json: { versions: pageVersions, truncated: false } });
+    const version = pageVersions.find((entry) => path.endsWith('/history/' + entry.id));
+    if (version) return route.fulfill({ json: { version, content: `# Renovation plan\n\nAn old version for the accessibility check.\n\n## Budget\n\nThe kitchen costs ${version.who === 'Leo' ? 'more' : 'less'} than the bathroom.` } });
     return route.fulfill({ json: { page: info, content } });
   });
 }
@@ -392,7 +413,7 @@ test('secondary pages share one content width on desktop', async ({ page }, test
     ['Goals', '.goals-page'],
     ['This week', '.digest-panel'],
     ['Notifications', '.notifications-page'],
-    ['Tasks and schedules', '.layout'],
+    ['Tasks and schedules', '.schedules-panel'],
     ['Settings', 'section[aria-labelledby="settings-title"]'],
   ]) {
     if (name === 'Settings') await visitSettings(page, 'ai-model');

@@ -37,8 +37,9 @@ export async function expectTapTargets(page: Page, selector = notebookTargets) {
 
 // checkScreen runs the layout, wording and (for notebook screens) tap target checks at both widths, and saves a
 // screenshot per width when the state is named. A scope limits the wording scan to one region.
+// tap: 'phone' checks the tap targets at the phone width only, for a screen with compact desktop controls.
 // dark also repeats the checks and screenshots in the dark color scheme, saved as <state>-dark-<width>.png.
-export async function checkScreen(page: Page, state: string, options: { tap?: boolean; shoot?: boolean; scope?: string; dir?: string; dark?: boolean } = {}) {
+export async function checkScreen(page: Page, state: string, options: { tap?: boolean | 'phone'; shoot?: boolean; scope?: string; dir?: string; dark?: boolean } = {}) {
   const { tap = true, shoot = true, scope, dir = screenshotDir, dark = false } = options;
   const schemes: { label: string; scheme: 'light' | 'dark' }[] = [{ label: '', scheme: 'light' }];
   if (dark) schemes.push({ label: 'dark-', scheme: 'dark' });
@@ -48,7 +49,7 @@ export async function checkScreen(page: Page, state: string, options: { tap?: bo
       await page.setViewportSize({ width: size.width, height: size.height });
       await settle(page);
       await expectNoHorizontalScroll(page);
-      if (tap) await expectTapTargets(page);
+      if (tap === true || (tap && size.width < 941)) await expectTapTargets(page);
       await expectNoBannedNotebookWords(page, scope);
       if (shoot) {
         mkdirSync(dir, { recursive: true });

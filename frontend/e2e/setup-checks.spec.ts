@@ -141,9 +141,8 @@ test('the main screens use plain words for Factory\'s helper', async ({ page }, 
   const settings = page.getByRole('region', { name: 'AI model', exact: true });
   await expect(settings).not.toContainText('Worker');
   await page.getByRole("link", { name: "Tasks and schedules", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Send a request", exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Send request', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Queue a request' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New schedule', exact: true })).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('Worker');
 });
 
 async function mockGitHub(page: Page) {
@@ -246,9 +245,10 @@ for (const width of [1280, 390]) {
       await review.screenshot({ path: `${dir}/request-review-${width}-${scheme}.png` });
 
       await visitPage(page, 'Tasks and schedules');
-      const form = page.locator('section.admission');
-      await expect(form.getByRole('button', { name: 'Send request', exact: true })).toBeVisible();
-      await form.screenshot({ path: `${dir}/request-form-${width}-${scheme}.png` });
+      await page.getByRole('button', { name: 'New schedule', exact: true }).click();
+      const form = page.getByRole('dialog', { name: 'New schedule', exact: true });
+      await expect(form.getByRole('button', { name: 'Create schedule', exact: true })).toBeVisible();
+      await form.screenshot({ path: `${dir}/schedule-form-${width}-${scheme}.png` });
     });
   }
 }
