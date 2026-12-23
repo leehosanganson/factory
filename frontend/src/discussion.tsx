@@ -1,5 +1,5 @@
 import { requestStatus } from './status';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Face } from './face';
 import { AgentChip, updatedAgo, type Thread } from './thread-card';
 import { loadAnswer, loadFollowup, saveAnswer, saveFollowup } from './draft-storage';
@@ -120,6 +120,11 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   const canStart = submitter && !steerJob && !!latest && !threadJobs.some(job => ['running', 'queued'].includes(job.status));
   const hasAgent = !!(thread.agent || thread.assigned_agent || latest?.agent);
   const answering = canStart && !!latest?.awaiting_answer;
+  // The form changes place when a question is settled, which takes the focus out of it; the typing person keeps it.
+  const held = composer.current?.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
+  useLayoutEffect(() => {
+    if (held && held.isConnected && document.activeElement !== held) held.focus({ preventScroll: true });
+  }, [answering]);
   const action = steerJob ? 'Send now' : answering ? 'Answer' : canStart ? 'Send back' : 'Comment';
   // Notes on lines go only with Send back, together with the typed text as one message.
   const notes = useLineNotes(thread.id);
@@ -284,7 +289,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   </form>;
 
   return <>
-    {/* Keys keep the field, its text and its focus when the order changes. */}
+    {/* Keys keep the field and its text when the order changes. */}
     {answering ? [question, form, list] : [list, form]}
     {failed && <p className="muted">Could not refresh comments. Retrying shortly.</p>}
   </>;

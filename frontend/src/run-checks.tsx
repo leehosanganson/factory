@@ -43,7 +43,8 @@ const shownMarks = 6;
 // useRunChecks gives a run's checks as two parts: the mark, which stands beside the decision, and what goes below it.
 // Below, a check that did not pass is always in words. The mark opens the rest, because a phone has no tooltips.
 // While Approve asks about the same checks, only their results stay, so the page says the warning once.
-export function useRunChecks(job?: Job, { words = {}, asking = false }: { words?: Record<string, string>; asking?: boolean } = {}) {
+// words puts the run's limitations in plain words; without it, as for a teammate, only the results are shown.
+export function useRunChecks(job?: Job, { words, asking = false }: { words?: Record<string, string>; asking?: boolean } = {}) {
   const [openFor, setOpenFor] = useState<string>();
   const panel = useId();
   const state = job && checkState(job);
@@ -53,8 +54,8 @@ export function useRunChecks(job?: Job, { words = {}, asking = false }: { words?
   const limitations = job.verification?.limitations ?? [];
   const open = openFor === job.id && checks.length > 0;
   const review = job.pull_request?.review?.state;
-  const readFirst = open && job.status === 'succeeded' && review !== 'approved' && review !== 'merged' && limitations.includes(agentNotVerdictLimitation);
-  const said = limitations.filter((limitation) => !saidByMark.includes(limitation));
+  const readFirst = words && open && job.status === 'succeeded' && review !== 'approved' && review !== 'merged' && limitations.includes(agentNotVerdictLimitation);
+  const said = words ? limitations.filter((limitation) => !saidByMark.includes(limitation)) : [];
   const mark = asking && state.tone !== 'passed' && state.tone !== 'quiet' || job.failure_reason && !checks.length ? null : checks.length ? (
     <button type="button" className="check-mark" data-check={state.tone} aria-expanded={open} aria-controls={open ? panel : undefined} onClick={() => setOpenFor(open ? undefined : job.id)}>
       {checks.slice(0, shownMarks).map((check) => (
@@ -77,7 +78,7 @@ export function useRunChecks(job?: Job, { words = {}, asking = false }: { words?
   const below = !!(listed.length || said.length) && (
     <div className="safe-outcome" id={panel}>
       <CheckList checks={listed} commands={open} />
-      {said.map((limitation) => <p className="muted" key={limitation}>{words[limitation] ?? limitation}</p>)}
+      {said.map((limitation) => <p className="muted" key={limitation}>{words?.[limitation] ?? limitation}</p>)}
       {readFirst && <p className="muted">{words[agentNotVerdictLimitation] ?? agentNotVerdictLimitation}</p>}
     </div>
   );

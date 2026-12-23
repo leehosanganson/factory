@@ -695,6 +695,7 @@ export function RequestReview(props: ReviewProps) {
       {agent && (working || ran?.agent) && (!showingAgent || approvalFirst) && (
         <span className="agent-byline" data-live={working || undefined}><AgentChip name={agent} avatarOnly={!!showingAgent}/></span>
       )}
+      {ran?.run?.service_label && <span className="muted">{ran.run.service_label}</span>}
       <RunPlace run={ran?.run}/>
     </div>
   );

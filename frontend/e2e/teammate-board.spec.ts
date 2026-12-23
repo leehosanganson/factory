@@ -20,7 +20,7 @@ const otherDetail = {
   jobs: [{
     id: 'teammate-other-job', specification: { task: 'Private original request', repository: 'fixture' }, status: 'succeeded', created_at: created, updated_at: created,
     pull_request: { url: 'https://github.com/example/fixture/pull/12', number: 12 },
-    changes, verification: { checks: [{ name: 'tests', outcome: 'passed' }] },
+    changes, verification: { checks: [{ name: 'tests', outcome: 'passed' }], limitations: ['Agent-reported completion is not an independent correctness verdict.', 'The sandbox or model gateway on the Worker failed, not the agent.'] },
   }],
 };
 const waitingDetail = {
@@ -129,6 +129,10 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(review.locator('.request-context .ticket-agent')).toHaveAccessibleName('Claude Code');
       await expect(review.getByRole('img', { name: 'Any agent' }).locator('svg')).toBeVisible();
       await expect(review).not.toContainText(/Waiting for your review|Approved by|Changes requested by|Merged by|closed without merging/);
+      // The limits of the checks are for the person who holds the request; a teammate reads the results only.
+      await review.locator('.check-mark').click();
+      await expect(review.locator('.check-results > li')).toHaveText(['Project tests passed.']);
+      await expect(review).not.toContainText(/correctness verdict|model gateway/);
       const link = review.getByRole('link', { name: 'Open pull request #12', exact: true });
       await expect(link).toHaveAttribute('href', 'https://github.com/example/fixture/pull/12');
       await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();

@@ -52,12 +52,13 @@ for (const scheme of ['light', 'dark'] as const) {
     const context = page.locator('.request-context');
     await expect(context.locator('.agent-face')).toHaveText('CX');
     await expect(context.getByRole('img', { name: 'Sandboxed on your server', exact: true })).toBeVisible();
-    await expect(context).not.toContainText(/Done by|sandbox/i);
+    // Who read the text is always in view, also on a phone; the model is one press away.
+    await expect(context.getByText('OpenAI', { exact: true })).toBeVisible();
+    await expect(context).not.toContainText(/Done by|sandbox|gpt/i);
     const mark = page.locator('.check-mark');
     await expect(mark).toHaveText('Passed');
     for (const name of ['Project tests passed', 'Go code check passed', 'Project build passed']) await expect(mark.getByRole('img', { name, exact: true })).toBeVisible();
     await expect(page.locator('.safe-outcome')).toHaveCount(0);
-    // The service and the model are one press away.
     await page.locator('.request-details > summary').click();
     await expect(page.locator('.request-details').getByText('OpenAI · gpt-5.6-sol', { exact: true })).toBeVisible();
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
