@@ -90,6 +90,16 @@ const comingUp = (page: Page) => page.locator('#digest-coming-up').locator('..')
 test.describe('weekly digest reminders', () => {
   test.use({ locale: 'en-US', timezoneId: 'UTC', viewport: { width: 1280, height: 900 } });
 
+  test('due goals link to the goal in the same list as dated notes', async ({ page }) => {
+    await openDigest(page, () => ({ ...thisWeek, due_goals: [{ id: 'goal_menu', name: 'New menu', due_date: '2026-12-06', overdue: true }] }));
+    const section = comingUp(page);
+    await expect(section.locator('li')).toHaveCount(3);
+    const goal = section.locator('li').nth(1);
+    await expect(goal).toContainText('New menu');
+    await expect(goal).toContainText('Overdue');
+    await expect(goal.getByRole('link', { name: 'Open goal' })).toHaveAttribute('href', '#goal/goal_menu');
+  });
+
   test('shows the Coming up list with each line, its day and its notebook and page', async ({ page }) => {
     await openDigest(page, () => withRequests);
     const section = comingUp(page);
