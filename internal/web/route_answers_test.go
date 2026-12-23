@@ -85,10 +85,9 @@ func routeAnswerSession(t *testing.T, handler http.Handler, token string) func(m
 	}
 }
 
-// The file holds the answers the dashboard gives for every path in the API's file of the same name, with
-// every {name} in a path set to x. To add a route, add it there first, then run this test with
-// -update-route-answers and read the change.
-func TestRouteAnswers(t *testing.T) {
+// apiPaths are the paths of the API's file of route answers.
+func apiPaths(t *testing.T) []string {
+	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "api", "testdata", "route_answers.txt"))
 	if err != nil {
 		t.Fatal(err)
@@ -99,6 +98,14 @@ func TestRouteAnswers(t *testing.T) {
 			paths = append(paths, line)
 		}
 	}
+	return paths
+}
+
+// The file holds the answers the dashboard gives for every path in the API's file of the same name, with
+// every {name} in a path set to x. To add a route, add it there first, then run this test with
+// -update-route-answers and read the change.
+func TestRouteAnswers(t *testing.T) {
+	paths := apiPaths(t)
 	handler := testWebHandler(t)
 	callers := []struct {
 		name string
@@ -150,7 +157,7 @@ func TestRouteAnswers(t *testing.T) {
 		}
 		return
 	}
-	data, err = os.ReadFile(file)
+	data, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}

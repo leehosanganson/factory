@@ -620,7 +620,8 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		mux.Handle("/", ui)
 		if config.WebUI.LocalReadOnlyPreview {
 			threadStore, _ := store.(restjobs.ThreadStore)
-			mux.Handle("/ui/preview", restweb.NewLocalPreview(manager, threadStore))
+			access, _ := store.(restjobs.ProjectAccessStore)
+			mux.Handle("/ui/preview", restweb.NewLocalPreview(manager, threadStore, access))
 		}
 		httpHandler = mux
 	}

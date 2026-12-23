@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Schedule rows and their Edit sheet, against a small in-memory schedule store served by mocked calls.
-type Row = { assignee?: { kind: string; agent?: string; owner?: string }; needs_assignee?: boolean; id: string; status: string; cron: string; revision: number; repository: string; task: string; owner?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
+type Row = { assignee?: { kind: string; agent?: string; owner?: string }; needs_assignee?: boolean; id: string; status: string; cron: string; revision: number; repository: string; task: string; owner?: string; pause_reason?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
 type Run = { occurrence_at: string; status: string; job_id?: string; thread_id?: string; waiting?: string };
 
 const row = (id: string, change: Partial<Row> = {}): Row => ({ id, status: 'active', cron: '0 9 * * *', revision: 1, repository: 'fixture', task: `Task of ${id}`, ...change });
@@ -202,6 +202,24 @@ test('a closed row says when runs were skipped, one is waiting, or the last one 
   await expect(listed(page, 'skipped').locator('.schedule-more')).not.toContainText('skipped 3 runs');
   await listed(page, 'waiting').locator('.schedule-open').click();
   await expect(listed(page, 'waiting').locator('.schedule-more')).toContainText('Waiting to start: the run due');
+});
+
+test('a schedule Factory paused has an amber mark that says why, and the words when opened', async ({ page }) => {
+  const reason = 'The owner can no longer open this project.';
+  await openRows(page, [row('stopped', { status: 'paused', pause_reason: reason }), row('mine', { status: 'paused' }), row('again', { pause_reason: reason })]);
+  const mark = (id: string) => listed(page, id).locator('.schedule-mark');
+  await expect(mark('stopped')).toHaveAccessibleName(reason);
+  await expect(mark('stopped')).toHaveAttribute('title', reason);
+  await expect(mark('stopped')).toHaveAttribute('data-tone', 'warn');
+  await expect(mark('mine')).toHaveAccessibleName('Paused');
+  expect(await mark('stopped').locator('svg').innerHTML()).not.toBe(await mark('mine').locator('svg').innerHTML());
+  await expect(mark('mine')).not.toHaveAttribute('data-tone');
+  await expect(mark('again')).toHaveAccessibleName('Active');
+  // The words are inside, so the closed row stays a picture.
+  await expect(listed(page, 'stopped')).not.toContainText(reason);
+  for (const id of ['stopped', 'mine']) await listed(page, id).locator('.schedule-open').click();
+  await expect(listed(page, 'stopped').locator('.schedule-more').getByText(reason, { exact: true })).toBeVisible();
+  await expect(listed(page, 'mine').locator('.schedule-more')).not.toContainText('open this project');
 });
 
 test('another person\'s schedule is named by who set it up', async ({ page }) => {

@@ -34,6 +34,17 @@ func (s *previewStore) ListThreads(ctx context.Context, snapshot, before uint64,
 	return restjobs.ThreadPage{Threads: []restjobs.ThreadSummary{{ID: "thread-safe", Status: restjobs.ThreadStatusInProgress}}, HasMore: true}, nil
 }
 
+func (*previewStore) ProjectAccess(context.Context) (restjobs.ProjectAccessState, error) {
+	return restjobs.ProjectAccessState{AllOpen: true}, nil
+}
+
+// unreadAccess fails, and says that everything is open.
+type unreadAccess struct{}
+
+func (unreadAccess) ProjectAccess(context.Context) (restjobs.ProjectAccessState, error) {
+	return restjobs.ProjectAccessState{AllOpen: true}, errors.New("private storage error")
+}
+
 func TestPreviewRequestBoundary(t *testing.T) {
 	for _, tc := range []struct {
 		name, peer, host, path, method string
@@ -55,7 +66,7 @@ func TestPreviewRequestBoundary(t *testing.T) {
 			request.Header.Set("X-Forwarded-For", "127.0.0.1")
 			request.Header.Set("X-Forwarded-Host", "localhost")
 			response := httptest.NewRecorder()
-			NewLocalPreview(store, store).ServeHTTP(response, request)
+			NewLocalPreview(store, store, store).ServeHTTP(response, request)
 			if response.Code != tc.status {
 				t.Fatalf("status = %d, want %d", response.Code, tc.status)
 			}
@@ -80,12 +91,25 @@ func TestPreviewRequestBoundary(t *testing.T) {
 }
 
 func TestPreviewStorageErrorsAreRedacted(t *testing.T) {
-	store := &previewStore{fail: true}
-	request := httptest.NewRequest("GET", "/ui/preview", nil)
-	request.RemoteAddr, request.Host = "127.0.0.1:1234", "localhost"
-	response := httptest.NewRecorder()
-	NewLocalPreview(store, store).ServeHTTP(response, request)
-	if response.Code != http.StatusServiceUnavailable || strings.Contains(response.Body.String(), "private") {
-		t.Fatalf("unsafe error response: %d %s", response.Code, response.Body.String())
+	for _, tc := range []struct {
+		name   string
+		fail   bool
+		access previewAccess
+		calls  int
+	}{
+		{"runs cannot be read", true, &previewStore{}, 1},
+		{"access cannot be read", false, unreadAccess{}, 0},
+		{"no access store", false, nil, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &previewStore{fail: tc.fail}
+			request := httptest.NewRequest("GET", "/ui/preview", nil)
+			request.RemoteAddr, request.Host = "127.0.0.1:1234", "localhost"
+			response := httptest.NewRecorder()
+			NewLocalPreview(store, store, tc.access).ServeHTTP(response, request)
+			if response.Code != http.StatusServiceUnavailable || strings.Contains(response.Body.String(), "private") || store.calls != tc.calls {
+				t.Fatalf("unsafe error response after %d reads: %d %s", store.calls, response.Code, response.Body.String())
+			}
+		})
 	}
 }

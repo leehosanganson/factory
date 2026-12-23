@@ -83,6 +83,7 @@ const states: [string, { sources: Source[] } | Reply, GitHubStatus, boolean | nu
   ['intake-issues-forbidden', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'issues_forbidden' })] }, githubConnected, true, null, 'GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.'],
   ['intake-token-rejected', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] }, githubConnected, true, null, 'GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.'],
   ['intake-rate-limited', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'rate_limited' })] }, githubConnected, true, null, 'GitHub asked Factory to slow down. It will try again later.'],
+  ['intake-owner-no-access', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'owner_no_access' })] }, githubConnected, true, null, 'The person these issues are for cannot open this project.'],
   ['intake-github-not-connected', { sources: [project({ enabled: false })] }, githubNotConnected, null, null, 'Factory needs GitHub to watch issues. Connect GitHub'],
   ['intake-github-not-set-up', { sources: [project({ enabled: false })] }, githubNotSetUp, null, null, notSetUpCopy],
   ['intake-not-available', { status: 503, body: { error: { code: 'durable_store_required', message: 'Issue intake needs the PostgreSQL store.' } } }, githubConnected, null, null, unavailableCopy],

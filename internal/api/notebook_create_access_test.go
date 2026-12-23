@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -37,11 +38,15 @@ func (f *createWorker) answer(op notebookOpDeliver) (any, bool) {
 	return map[string]string{"name": op.Notebook, "title": args.Title}, true
 }
 
-// made asks for a notebook and returns its folder name.
+// made asks for a notebook and returns its folder name. The answer holds nothing but the name and the title.
 func (w *leakWorld) made(caller leakCaller, title string) string {
 	w.t.Helper()
 	var notebook notebookSummary
-	w.check(json.Unmarshal(w.must(caller, "POST", "/v1/folder/notebooks", `{"title":"`+title+`"}`).Body.Bytes(), &notebook))
+	body := w.must(caller, "POST", "/v1/folder/notebooks", `{"title":"`+title+`"}`).Body.String()
+	w.check(json.Unmarshal([]byte(body), &notebook))
+	if want := fmt.Sprintf(`{"name":%q,"title":%q}`, notebook.Name, strings.TrimSpace(title)); strings.TrimSpace(body) != want {
+		w.t.Errorf("a new notebook answers %s, want %s", body, want)
+	}
 	return notebook.Name
 }
 

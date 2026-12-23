@@ -18,12 +18,17 @@ type previewJobs interface {
 	ListJobs(context.Context, uint64, uint64, int) (restjobs.JobPage, error)
 }
 
+type previewAccess interface {
+	ProjectAccess(context.Context) (restjobs.ProjectAccessState, error)
+}
+
 type previewThreads interface {
 	ListThreads(context.Context, uint64, uint64, int) (restjobs.ThreadPage, error)
 }
 
-// NewLocalPreview renders only status summaries. Mount it only on a loopback listener.
-func NewLocalPreview(jobs previewJobs, threads previewThreads) http.Handler {
+// NewLocalPreview renders only status summaries, and only while every project is open to everyone: it cannot
+// tell who reads it. Mount it only on a loopback listener.
+func NewLocalPreview(jobs previewJobs, threads previewThreads, access previewAccess) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		secureHeaders(w)
 		if r.URL.EscapedPath() != "/ui/preview" || r.URL.RawQuery != "" || !previewLocalRequest(r) {
@@ -36,6 +41,14 @@ func NewLocalPreview(jobs previewJobs, threads previewThreads) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
+		if access == nil {
+			http.Error(w, "Preview data unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if state, err := access.ProjectAccess(ctx); err != nil || !state.AllOpen {
+			http.Error(w, "Preview data unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		var data struct {
 			Jobs    restjobs.JobPage
 			Threads restjobs.ThreadPage

@@ -39,6 +39,7 @@ function lastErrorText(code: string): string {
     case 'poller_busy': return 'Another Factory process is checking issues right now. Factory will try again. If this keeps happening, close the other Factory copy that uses this database.';
     case 'project_disconnected': return 'This project is no longer connected. Add it again to keep checking its issues.';
     case 'owner_changed': return 'Another copy of Factory already uses this label for this project.';
+    case 'owner_no_access': return 'The person these issues are for cannot open this project.';
     default: return 'Factory could not check GitHub issues. It will try again.';
   }
 }
