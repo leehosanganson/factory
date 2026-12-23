@@ -13,35 +13,31 @@ function MakerFace({ name, agent }: { name: string; agent: boolean }) {
 
 type Shown = { name: string; agent?: boolean; approved?: boolean };
 
-// cut keeps the first room names. One name over takes no more room than its count would, so it stays.
-const cut = (names: Shown[], room: number) => names.length > room + 1 ? names.slice(0, Math.max(1, room)) : names;
-
-function MakerNames({ names, room }: { names: Shown[]; room: number }) {
-  const shown = cut(names, room);
-  return <>
-    {shown.map(({ name, agent = false, approved }, i) => <Fragment key={i}>
-      {approved && <span className="maker-approved"><Icon name="check"/></span>}
-      <span className="maker"><MakerFace name={name} agent={agent}/><span className="maker-name">{name === 'you' ? 'You' : name}</span></span>
-    </Fragment>)}
-    {shown.length < names.length && <span className="maker-more">+{names.length - shown.length}</span>}
-  </>;
+function MakerNames({ names }: { names: Shown[] }) {
+  return names.map(({ name, agent = false, approved }, i) => <Fragment key={i}>
+    {approved && <span className="maker-approved"><Icon name="check"/></span>}
+    <span className="maker"><MakerFace name={name} agent={agent}/><span className="maker-name">{name === 'you' ? 'You' : name}</span></span>
+  </Fragment>);
 }
 
 // Makers draws who made a version: a face and a name each, with a tick between an agent and the people who approved its
-// changes. most cuts a long row to about that many names and counts the rest, but the people make room first: a count
-// after them never hides that an agent took part. Screen readers hear the full sentences instead.
+// changes. most shortens a long row to about that many names. Only people who wrote are counted instead of named: an agent
+// and who approved it always show. Screen readers hear the full sentences instead.
 export function Makers({ who, makers = [], most = Infinity }: { who: string; makers?: Maker[]; most?: number }) {
   const { people, groups } = makerGroups(makers.length ? makers : [{ name: who }]);
   const agents = groups.flatMap(({ agents, by }): Shown[] => [
     ...agents.map((name) => ({ name, agent: true })),
     ...by.map((name, i) => ({ name, approved: i === 0 })),
   ]);
-  const agentRoom = people.length ? most - 1 : most;
+  const room = Math.max(1, most - agents.length);
+  // One person over takes no more room than the count would.
+  const named = people.length > room + 1 ? people.slice(0, room) : people;
   return <span className="makers">
     <span className="sr-only">{makerWords(who, makers).join(' ')}</span>
     <span className="maker-row" aria-hidden="true">
-      <MakerNames names={people.map((name) => ({ name }))} room={Math.max(1, most - cut(agents, agentRoom).length)}/>
-      <MakerNames names={agents} room={agentRoom}/>
+      <MakerNames names={named.map((name) => ({ name }))}/>
+      {named.length < people.length && <span className="maker-more">+{people.length - named.length}</span>}
+      <MakerNames names={agents}/>
     </span>
   </span>;
 }

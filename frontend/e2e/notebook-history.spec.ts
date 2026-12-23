@@ -236,6 +236,21 @@ function namedHistory() {
   return mock;
 }
 
+test('a long History row names every agent and who approved it', async ({ page }) => {
+  const mock = freshMock();
+  const agents = [{ name: 'Mira', agent: 'Claude Code' }, { name: 'Leo', agent: 'Codex' }, { name: 'Ana', agent: 'Pi' }];
+  const people = ['Mira', 'Leo', 'you', 'Ana'].map((name) => ({ name }));
+  mock.history = [[...people, ...agents], agents].map((makers, index) => ({ who: 'Several', makers, description: 'Updated the schedule', id: String(index + 1).repeat(40), time: `2026-12-0${9 - index}T09:00:00Z`, content: draftText }));
+  await open(page, mock);
+  await openHistory(page);
+  const rows = page.getByRole('list', { name: 'Versions' }).getByRole('listitem');
+  const parts = (i: number) => rows.nth(i).locator('.maker-name, .maker-approved, .maker-more').evaluateAll((all) => all.map((part) => part.className === 'maker-approved' ? 'approved' : part.textContent));
+  const approved = ['Claude Code', 'approved', 'Mira', 'Codex', 'approved', 'Leo', 'Pi', 'approved', 'Ana'];
+  await expect(rows).toHaveCount(2);
+  expect(await parts(0)).toEqual(['Mira', '+3', ...approved]);
+  expect(await parts(1)).toEqual(approved);
+});
+
 test('History names writers, approvers and restorers without guessing missing names', async ({ page }) => {
   const mock = namedHistory();
   await open(page, mock);
@@ -250,7 +265,7 @@ test('History names writers, approvers and restorers without guessing missing na
   const names = (i: number) => rows.nth(i).locator('.maker-name, .maker-approved, .maker-more').evaluateAll((parts) => parts.map((part) => part.className === 'maker-approved' ? 'approved' : part.textContent));
   expect(await names(1)).toEqual(['You']);
   expect(await names(3)).toEqual(['Claude Code', 'approved', 'Mira']);
-  // The people make room, so an agent and who approved it are never behind the count.
+  // Only people are counted, so an agent and who approved it are never behind the count.
   expect(await names(4)).toEqual(['Mira', '+3', 'Claude Code', 'approved', 'Mira']);
   await expect(rows.nth(3).locator('.agent-face')).toHaveCount(1);
   // The title shows when it says more than who edited this page.
