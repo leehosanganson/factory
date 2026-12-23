@@ -14,7 +14,7 @@ import { customTiming, describeCron, type Fact, Facts, nextWords, plainCron, Sch
 import { jobStatus, StatusChip, type StatusKey } from './status';
 import type { Person } from './thread-owner';
 
-export type Schedule = { assignee?: ScheduleAssignee; needs_assignee?: boolean; id: string; status: string; cron: string; revision: number; next_run_at?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
+export type Schedule = { assignee?: ScheduleAssignee; needs_assignee?: boolean; id: string; status: string; cron: string; revision: number; pause_reason?: string; next_run_at?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
 type ScheduleRun = { occurrence_at: string; status: string; waiting?: string } & ({ job_id: string; thread_id?: never } | { thread_id: string; job_id?: never });
 
 // The mark in front of a row is its newest run. The words name the run, so they are never read as the schedule being
@@ -194,6 +194,8 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   const last = !removed && runs?.length && !runs[0].thread_id ? jobStatus(runs[0]) : null;
   const lastWords = last && lastRunWords[last.key];
   const mark: { icon: IconName; words: string; tone?: string } = removed ? { icon: 'trash', words: 'Removed' }
+    // Factory paused it, so a person has to look at why.
+    : paused && schedule.pause_reason ? { icon: 'warning', words: schedule.pause_reason, tone: 'warn' }
     : paused ? { icon: 'pause', words: 'Paused' }
     : last && lastWords ? { icon: last.icon, words: lastWords, tone: last.tone } : { icon: 'clock', words: 'Active' };
   const next = schedule.status === 'active' ? nextWords(schedule.cron, schedule.next_run_at) : '';
@@ -235,6 +237,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
         </MenuButton>}
       </div>
       {open && <div className="schedule-more" id={more}>
+        {paused && schedule.pause_reason && <p>{schedule.pause_reason}</p>}
         {/* In one column the face has no tooltip to name it. */}
         {(assigned || automatic) && <p className="muted schedule-who">{assigned || 'Any agent'}</p>}
         {schedule.needs_assignee && !removed && <p className="muted">New tickets have no assignee.</p>}
