@@ -26,7 +26,7 @@ func TestLineSuggestionsAreSmallAndRebuildTheResult(t *testing.T) {
 		name, before, after string
 		want                []SuggestionInput
 	}{
-		{"one word", "# Plan\n\nWeekly sync is on Monday.\n", "# Plan\n\nWeekly sync is on Tuesday.\n", []SuggestionInput{{From: 26, To: 29, Insert: "Tues"}}},
+		{"one word", "# Plan\n\nWeekly sync is on Monday.\n", "# Plan\n\nWeekly sync is on Tuesday.\n", []SuggestionInput{{From: 26, To: 32, Insert: "Tuesday"}}},
 		{"two places", "a\nb\nc\nd\ne\n", "a\nB\nc\nd\nE\n", []SuggestionInput{{From: 2, To: 3, Insert: "B"}, {From: 8, To: 9, Insert: "E"}}},
 		{"added line", "a\nc\n", "a\nb\nc\n", []SuggestionInput{{From: 2, To: 2, Insert: "b\n"}}},
 		{"removed line", "a\nb\nc\n", "a\nc\n", []SuggestionInput{{From: 2, To: 4, Insert: ""}}},
