@@ -196,7 +196,7 @@ function AskForCheck({ review, secondary }: { review: OwnerProps; secondary?: bo
       disabled={review.threadPending}
       onClick={() => void review.sendFollowup({ repository: review.threadRepository, task: checkRequestTask })}
     >
-      Ask Factory to check this work
+      Check this work
     </button>
   );
 }
@@ -205,7 +205,7 @@ function uncheckedNextStep(job: Job, canAskForCheck: boolean, noun: string) {
   const look = job.pull_request
     ? `Open the ${noun} and read the changes before you merge it.`
     : job.changes?.length
-      ? 'Read the changes under "What changed" below and confirm they do what you asked.'
+      ? 'Read the changes under "What changed" below and confirm they do what you wanted.'
       : 'Look at the project and confirm the work is there.';
   // Where Factory can check the work, the button under this line says so.
   return canAskForCheck ? look : `${look} If something looks wrong, send a follow-up.`;
@@ -250,7 +250,7 @@ const shownLimitations = (job: Job, done: boolean) =>
       !(checkVerdict(job).tone === 'unchecked' && saidByHeadline.includes(limitation)) &&
       !(limitation === agentNotVerdictLimitation && (done || job.status !== 'succeeded' || job.pull_request?.review?.state === 'approved' || job.pull_request?.review?.state === 'merged')),
   );
-// The fixed follow-up sent by "Ask Factory to check this work". Plain words, so the owner can read what was asked.
+// The fixed follow-up sent by "Check this work". Plain words, so the owner can read what was sent.
 export const checkRequestTask =
   'Add a test that proves this change works, or run the test that already covers it. Report what the test showed in your reply.';
 type ChangedFile = { path: string; added: number; deleted: number; binary?: boolean; preview?: string; preview_truncated?: boolean };
@@ -867,7 +867,7 @@ export function RequestReview(props: ReviewProps) {
         <OwnerApprove job={approval} latestID={latest?.id} key={latest?.id} approve={props.approveThread} admin={session.role === 'operator'} />
       )}
       {threadReadOnly && approvalFirst && metadata}
-      {threadReadOnly && !thread.owner_mine && status.key === 'review' && latest?.status === 'succeeded' && !isNotebookJob(latest) && <p className="muted">The person who asked, the owner or an admin can approve.</p>}
+      {threadReadOnly && !thread.owner_mine && status.key === 'review' && latest?.status === 'succeeded' && !isNotebookJob(latest) && <p className="muted">The person who sent it, the owner or an admin can approve.</p>}
       {threadReadOnly && thread.failure && thread.failure_reason && <p className="outcome-sentence">{thread.failure_reason}</p>}
       {threadReadOnly ? <TeammateJobs jobs={threadJobs} status={status} checkedAbove={thread.owner_mine ? approval?.id : undefined} /> : todo ? <TodoTicket review={props}/> : (
         <article className="thread-job current-attempt" data-status={latest?.status}>
@@ -1077,7 +1077,7 @@ function FolderAction({ review, job }: { review: OwnerProps; job: Job }) {
 const offersChecksChoice = (job: Job) =>
   job.status === 'succeeded' && !!job.specification && checkVerdict(job).tone === 'unchecked' && !job.verification?.checks?.length &&
   !!job.verification?.limitations?.some((limitation) => limitation === noProjectChecksLimitation || limitation === noWebPagesLimitation);
-// canAskForCheck says whether Ask Factory to check this work is offered: on the latest finished result, when it was not checked.
+// canAskForCheck says whether Check this work is offered: on the latest finished result, when it was not checked.
 function canAskForCheck({ thread, threadJobs, threadRepository, session }: OwnerProps, job: Job) {
   // Factory does not offer to check a change in the projects folder again.
   const inFolder = !!job.folder_result || (session.folder_projects ?? []).includes(threadRepository);
@@ -1152,7 +1152,7 @@ function OwnerOptions(review: OwnerProps) {
       )}
       {threadJobs.some((row) => row.specification) && (
         <details className="submitted-specification" open={!!waiting}>
-          <summary>What you asked</summary>
+          <summary>Instructions</summary>
           {threadJobs.map(
             (job, index) =>
               job.specification && (

@@ -122,6 +122,6 @@ export function SetupGate({ children }: { children: ReactNode }) {
       {error?.field === 'form' && <p className="error" data-message="error">{error.message}</p>}
       <button type="submit" aria-disabled={pending}>{pending ? 'Creating account…' : 'Create account'}</button>
     </form>}
-    <p className="entry-hint">The AI model signs in separately, so you never type its login here. Factory runs the tasks you give it on this computer, so only ask for work you would do yourself.</p>
+    <p className="entry-hint">The AI model signs in separately, so you never type its login here. Factory runs the tasks you give it on this computer, so only give it work you would do yourself.</p>
   </EntryPage>;
 }
