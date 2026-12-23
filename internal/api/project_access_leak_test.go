@@ -480,6 +480,7 @@ var leakExamples = map[string][]leakCall{
 	// Anyone.
 	"GET /healthz": {{}},
 	"GET /readyz":  {{}},
+	// Only that an unsigned delivery is refused. background_access_test.go reads the signed ones.
 	"POST " + githubIssueWebhookPath: {
 		{body: `{"action":"labeled","label":{"name":"ready"},"issue":{"number":4,"title":"Paint","state":"open","labels":[{"name":"ready"}]},"repository":{"full_name":"example/{project}"}}`},
 	},
@@ -1289,7 +1290,17 @@ func TestUnreadProjectAccessRefuses(t *testing.T) {
 	w.store.fail.Store(true)
 	refused := func(route route, method string, call leakCall) {
 		if !asksAccess(route) {
-			return // TestLimitedProjectsAnswerLikeMissingOnes shows that these answer without it.
+			// These answer without it. One that starts to ask needs a call of its own below, as the inbox has.
+			for _, caller := range append([]leakCaller{{"admin", true}, {"admin", false}, signedOut}, outsiders...) {
+				w.store.reads.Store(0)
+				for _, target := range w.targetsOf(route) {
+					w.both(caller, method, call, target)
+				}
+				if got := w.store.reads.Load(); got != 0 {
+					t.Errorf("%s: %s %s read the project access %d times, want 0", caller, method, call.path, got)
+				}
+			}
+			return
 		}
 		code := `"thread_unavailable"`
 		if route.access == accessProject || route.access == accessNotebook {
@@ -1317,6 +1328,8 @@ func TestUnreadProjectAccessRefuses(t *testing.T) {
 		route, _, _ := findRoute(strings.Split(path, "?")[0])
 		refused(route, http.MethodGet, leakCall{path: path})
 	}
+	// The inbox is the caller's own, but what is in it is about tickets.
+	refused(route{callers: signedIn, access: accessTicket}, http.MethodGet, leakCall{path: "/v1/notifications"})
 	refused(route{callers: dashboard, access: accessNotebook}, http.MethodPost, leakCall{"/v1/folder/notebooks", `{"title":"Mine"}`})
 	if now := w.stored(); !reflect.DeepEqual(now, stored) {
 		t.Error("a refused call changed the store")
