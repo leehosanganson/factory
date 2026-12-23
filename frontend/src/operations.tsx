@@ -38,30 +38,31 @@ export function RecoveryCount({ refresh, csrf }: { refresh: number; csrf: string
   // With nothing to recover this is one quiet line: the count, then how the helper is.
   return <section className={'panel recovery-panel' + (count === 0 && !retrying ? ' recovery-none' : '')} aria-labelledby="recovery-count-title">
     <div className="section-heading"><h2 id="recovery-count-title">Requests needing recovery</h2><span data-message="note">{count === 'loading' ? 'Loading…' : count === 'unavailable' ? 'Not loaded' : count}</span></div>
-    <HelperStatus csrf={csrf} refresh={refresh} />
+    <HelperStatus csrf={csrf} refresh={refresh} brief={count === 0 || count === 'loading'} />
     {(count === 'unavailable' || retrying) && <p className="muted">Factory could not load this count. <button type="button" className="secondary" disabled={retrying} onClick={() => { setRetrying(true); setAttempt((value) => value + 1); }}>Try again</button></p>}
     {typeof count === 'number' && count > 0 && <p className="muted">A request needs recovery when Factory restarted while its work was running. Factory does not run it again, because it may already have changed something outside Factory. Open each request under Recent requests and check what it did before choosing a recovery action.</p>}
   </section>;
 }
 
 type HelperCheck = { worker_online?: boolean; helper_checked_at?: string | null; helper_mode?: 'in_process' | 'separate'; execution_ready?: boolean };
-type HelperLine = { tone: 'ok' | 'warn' | 'neutral'; text: string; link?: { label: string; href: string } };
+type HelperLine = { tone: 'ok' | 'warn' | 'neutral'; text: string; short?: string; link?: { label: string; href: string } };
 
 const helperName = "Factory's helper, the program that carries out requests,";
+const helperReady = "Factory's helper is ready.";
 const helperRetryLimit = 3;
 // helperFreshSeconds matches the server's worker_online window, so contact inside it is never called stale.
 const helperFreshSeconds = 15;
 
 // helperStatusLine words the helper state from the server snapshot; the age is read from the browser clock.
-// worker_online is the server's own freshness rule. An in-process helper sends no reports, so its line describes whether the server can take requests.
+// short is said instead while nothing needs attention. worker_online is the server's own freshness rule. An in-process helper sends no reports, so its line describes whether the server can take requests.
 function helperStatusLine(check: HelperCheck, now: number): HelperLine {
   if (check.helper_mode === 'in_process') {
-    if (check.execution_ready) return { tone: 'ok', text: `${helperName} is part of this server and takes requests while Factory is running.` };
+    if (check.execution_ready) return { tone: 'ok', text: `${helperName} is part of this server and takes requests while Factory is running.`, short: helperReady };
     return { tone: 'warn', text: `${helperName} is part of this server, but AI model setup is not finished, so requests cannot be sent yet.`, link: { label: 'Finish setup in AI model settings', href: '#harness' } };
   }
-  if (!check.helper_checked_at) return { tone: 'neutral', text: "Factory has had no check-in from a separate helper, the program that carries out requests, since this server started. Not every helper checks in here; open a request under Recent requests to see whether it ran." };
+  if (!check.helper_checked_at) return { tone: 'neutral', text: "Factory has had no check-in from a separate helper, the program that carries out requests, since this server started. Not every helper checks in here; open a request under Recent requests to see whether it ran.", short: 'No helper has checked in yet. That is normal for some helpers.' };
   const seconds = Math.max(0, Math.floor((now - Date.parse(check.helper_checked_at)) / 1000));
-  if (check.worker_online) return { tone: 'ok', text: `${helperName} is running. It checked in ${plural(seconds, 'second')} ago.` };
+  if (check.worker_online) return { tone: 'ok', text: `${helperName} is running. It checked in ${plural(seconds, 'second')} ago.`, short: helperReady };
   // A recent report that does not match the server's settings revision is contact without confirmation: never call it "not checked in".
   if (seconds < helperFreshSeconds) return { tone: 'warn', text: `${helperName} checked in ${plural(seconds, 'second')} ago, but its AI model settings are not confirmed yet.`, link: { label: 'Open AI model settings', href: '#harness' } };
   const since = seconds < 120 ? plural(seconds, 'second') : plural(Math.floor(seconds / 60), 'minute');
@@ -69,7 +70,8 @@ function helperStatusLine(check: HelperCheck, now: number): HelperLine {
 }
 
 // HelperStatus polls the snapshot while the page is visible, keeps the last good answer through brief failures, and ignores responses that arrive out of order.
-function HelperStatus({ csrf, refresh }: { csrf: string; refresh: number }) {
+// brief is true while no request needs recovery: then a helper that is well gets one short line.
+function HelperStatus({ csrf, refresh, brief }: { csrf: string; refresh: number; brief: boolean }) {
   const [state, setState] = useState<{ check?: HelperCheck; failures: number }>({ failures: 0 });
   const [now, setNow] = useState(() => Date.now());
 
@@ -112,7 +114,7 @@ function HelperStatus({ csrf, refresh }: { csrf: string; refresh: number }) {
     return <StatusRow tone="warn" text="Factory could not read whether its helper is running. Try Refresh." />;
   }
   const line = helperStatusLine(state.check, now);
-  return <StatusRow tone={line.tone} text={line.text} link={line.link} />;
+  return <StatusRow tone={line.tone} text={(brief && line.short) || line.text} link={line.link} />;
 }
 
 // StatusRow is a plain line beside the count; the dot carries the state, and the text stays the muted body colour for contrast.

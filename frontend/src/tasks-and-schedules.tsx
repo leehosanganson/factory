@@ -33,7 +33,7 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
   onInspect: (id: string) => void;
   onCloseDetail: () => void;
   onRefresh: () => void;
-  refreshSchedules: () => Promise<Schedule[]>;
+  refreshSchedules: () => Promise<Schedule[] | null>;
   refreshJobs: () => Promise<void>;
   onError: (message: string, tone?: 'error' | 'success') => void;
   onUse: (template: RequestTemplate) => void;

@@ -24,7 +24,8 @@ async function openRows(page: Page, rows: Row[], runs: Record<string, Run[]> = {
     const ifMatch = request.headers()['if-match'];
     state.saves.push({ ifMatch, body });
     if (ifMatch !== `"${item.revision}"`) return route.fulfill({ status: 409, json: { error: { code: 'revision_conflict', message: 'Schedule was changed.' } } });
-    Object.assign(item, { cron: body.cron, repository: body.repository, task: body.task, revision: item.revision + 1 });
+    const status = { pause: 'paused', resume: 'active' }[body.action];
+    Object.assign(item, status ? { status } : { cron: body.cron, repository: body.repository, task: body.task }, { revision: item.revision + 1 });
     return route.fulfill({ json: item });
   });
   await page.route('**/ui/api/v1/schedules/*/runs?*', (route) => route.fulfill({ json: { runs: runs[new URL(route.request().url()).pathname.split('/').at(-2)!] ?? [] } }));
@@ -36,6 +37,17 @@ async function openRows(page: Page, rows: Row[], runs: Record<string, Run[]> = {
   await page.goto(`${fixture.url}/ui#operations`);
   await expect(page.locator('.schedules-panel .schedule-row').first()).toBeVisible();
   return state;
+}
+
+// textContrast is a text's contrast against the first solid colour behind it.
+function textContrast(element: Element) {
+  const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+  const read = (colour: string) => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = colour; canvas.fillRect(0, 0, 1, 1); return [...canvas.getImageData(0, 0, 1, 1).data]; };
+  const light = (rgb: number[]) => rgb.slice(0, 3).map((part) => part / 255).map((part) => part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4).reduce((sum, part, index) => sum + part * [0.2126, 0.7152, 0.0722][index], 0);
+  let behind: Element | null = element;
+  while (behind && read(getComputedStyle(behind).backgroundColor)[3] !== 255) behind = behind.parentElement;
+  const [high, low] = [light(read(getComputedStyle(element).color)), light(read(getComputedStyle(behind!).backgroundColor))].sort((a, b) => b - a);
+  return (high + 0.05) / (low + 0.05);
 }
 
 const listed = (page: Page, id: string) => page.locator('.schedule-row').filter({ has: page.locator(`.schedule-id[title="${id}"]`) });
@@ -79,7 +91,14 @@ test('an edit in the way of a newer version keeps the text, and saves over it on
   const message = sheet.locator('.schedule-conflict');
   await expect(message).toHaveText('This schedule changed while you were editing. Your changes are not saved. It now reads “Their wording”, every hour, on the hour, in fixture.');
   await expect(sheet.getByLabel('Request', { exact: true })).toHaveValue('My longer wording.');
-  await expect(sheet.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  // The safe choice has the focus and says what it does; replacing is the quieter one.
+  await expect(sheet.getByRole('button', { name: 'Discard my changes', exact: true })).toBeFocused();
+  await expect(sheet.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    const replace = sheet.getByRole('button', { name: 'Replace newer version', exact: true });
+    await expect.poll(() => replace.evaluate(textContrast)).toBeGreaterThanOrEqual(4.5);
+  }
   expect(state.store.get('one')!.task).toBe('Their wording');
 
   // A third version arrives before the second yes, so that save is stopped as well.
@@ -95,14 +114,14 @@ test('an edit in the way of a newer version keeps the text, and saves over it on
   expect(state.saves.map((save) => save.ifMatch)).toEqual(['"1"', '"2"', '"3"']);
 });
 
-test('cancelling after a conflict keeps the newer version and returns to the row', async ({ page }) => {
+test('discarding after a conflict keeps the newer version and returns to the row', async ({ page }) => {
   const state = await openRows(page, [row('one')]);
   const sheet = await openEdit(page, 'one');
   await sheet.getByLabel('Request', { exact: true }).fill('My longer wording.');
   Object.assign(state.store.get('one')!, { task: 'Their wording', revision: 2 });
   await sheet.getByRole('button', { name: 'Save schedule', exact: true }).click();
   await expect(sheet.locator('.schedule-conflict')).toBeVisible();
-  await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Discard my changes', exact: true }).click();
   await expect(sheet).toHaveCount(0);
   await expect(listed(page, 'one').locator('h3')).toHaveText('Their wording');
   await expect(listed(page, 'one').getByRole('button', { name: /^More for / })).toBeFocused();
@@ -147,6 +166,22 @@ test('a closed row says when runs were skipped, one is waiting, or the last one 
   const facts = (id: string) => listed(page, id).locator('.schedule-facts span');
   const chip = (id: string) => listed(page, id).locator('.schedule-line .status');
   await expect(facts('skipped').last()).toHaveText('skipped 3 runs');
+  // Trouble is coloured as well as said, and stays readable; waiting is not trouble.
+  const colour = (id: string) => facts(id).last().evaluate((element) => getComputedStyle(element).color);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    const token = (name: string) => page.locator('.schedules-panel').evaluate((panel, value) => {
+      const probe = panel.appendChild(document.createElement('i'));
+      probe.style.color = `var(${value})`;
+      const seen = getComputedStyle(probe).color;
+      probe.remove();
+      return seen;
+    }, name);
+    await expect.poll(() => colour('skipped')).toBe(await token('--warn'));
+    await expect.poll(() => colour('paused')).toBe(await token('--bad'));
+    await expect.poll(() => colour('waiting')).toBe(await token('--muted'));
+    for (const id of ['skipped', 'paused']) expect(await facts(id).last().evaluate(textContrast)).toBeGreaterThanOrEqual(4.5);
+  }
   await expect(facts('waiting').last()).toHaveText('waiting to start');
   await expect(chip('failed')).toHaveText('Last run failed');
   await expect(chip('failed')).toHaveAttribute('data-tone', 'bad');
@@ -157,7 +192,8 @@ test('a closed row says when runs were skipped, one is waiting, or the last one 
   await expect(facts('paused').last()).toHaveText('last run failed');
   // The dates are inside.
   await listed(page, 'skipped').locator('.schedule-open').click();
-  await expect(listed(page, 'skipped').locator('.schedule-more')).toContainText(/Skipped 3 runs, from .+ to .+/);
+  await expect(listed(page, 'skipped').locator('.schedule-more')).toContainText(/^Between .+ and .+/);
+  await expect(listed(page, 'skipped').locator('.schedule-more')).not.toContainText('kipped');
   await listed(page, 'waiting').locator('.schedule-open').click();
   await expect(listed(page, 'waiting').locator('.schedule-more')).toContainText('Waiting to start: the run due');
 });
@@ -217,3 +253,105 @@ for (const width of [1280, 390]) {
     await expect(link).toHaveCSS('text-decoration-line', 'underline');
   });
 }
+
+test('a phone row gives its title the whole width and keeps its chip with the facts', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openRows(page, [row('one', { task: 'Write the weekly summary' })], { one: [{ occurrence_at: '2026-01-15T09:00:00Z', status: 'failed', job_id: 'run-1' }] });
+  await expect(listed(page, 'one').locator('.schedule-line .status')).toHaveText('Last run failed');
+  const box = async (selector: string) => (await listed(page, 'one').locator(selector).first().boundingBox())!;
+  const title = listed(page, 'one').locator('.schedule-open > span');
+  await expect(title).toHaveText('Write the weekly summary');
+  expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  const [heading, chip, facts, menu] = [await box('h3'), await box('.schedule-line .status'), await box('.schedule-facts'), await box('.page-more')];
+  expect(chip.y).toBeGreaterThanOrEqual(heading.y + heading.height - 1);
+  expect(Math.abs(chip.y - facts.y)).toBeLessThan(4);
+  expect(menu.x - (heading.x + heading.width)).toBeLessThan(12);
+});
+
+test('on a phone the skipped dates are as wide as the runs', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openRows(page, [row('one', { skipped_occurrences: { count: 3, first_at: '2026-01-12T09:00:00Z', last_at: '2026-01-14T09:00:00Z' } })], { one: [{ occurrence_at: '2026-01-15T09:00:00Z', status: 'succeeded', job_id: 'run-1' }] });
+  await listed(page, 'one').locator('.schedule-open').click();
+  const edge = (selector: string) => listed(page, 'one').locator(selector).first().evaluate((element) => element.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight));
+  expect(Math.abs(await edge('.schedule-skipped') - await edge('.schedule-runs'))).toBeLessThan(1.5);
+});
+
+test('a save answered after its sheet was closed leaves the next sheet alone', async ({ page }) => {
+  const state = await openRows(page, [row('one')]);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/ui/api/v1/schedules/one', async (route) => { if (route.request().method() === 'PATCH') await held; await route.fallback(); });
+  const first = await openEdit(page, 'one');
+  await first.getByLabel('Request', { exact: true }).fill('My first wording.');
+  Object.assign(state.store.get('one')!, { task: 'Their wording', revision: 2 });
+  await first.getByRole('button', { name: 'Save schedule', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(first).toHaveCount(0);
+
+  const second = await openEdit(page, 'one');
+  await second.getByLabel('Request', { exact: true }).fill('My second wording.');
+  release();
+  await expect(page.locator('main').getByText('This schedule changed while you were editing, so your changes were not saved.')).toBeVisible();
+  await expect(second.locator('.schedule-conflict')).toHaveCount(0);
+  await expect(second.getByLabel('Request', { exact: true })).toHaveValue('My second wording.');
+  await second.getByRole('button', { name: 'Save schedule', exact: true }).click();
+  await expect(second).toHaveCount(0);
+  expect(state.store.get('one')!.task).toBe('My second wording.');
+});
+
+test('a newer version that cannot be read keeps the old name and offers Try again', async ({ page }) => {
+  await page.clock.install();
+  const state = await openRows(page, [row('one')]);
+  await expect(listed(page, 'one').locator('h3')).toHaveText('Task of one');
+  await listed(page, 'one').locator('.schedule-open').click();
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  state.failReads = true;
+  Object.assign(state.store.get('one')!, { task: 'Their wording', revision: 2 });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(listed(page, 'one')).toContainText('This schedule changed, and Factory could not load the newer request.');
+  await expect(listed(page, 'one').locator('h3')).toHaveText('Task of one');
+  state.failReads = false;
+  await listed(page, 'one').getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(listed(page, 'one').locator('h3')).toHaveText('Their wording');
+  await expect(listed(page, 'one').getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+});
+
+test('Pause works when another refresh overtakes its own, and tells a failed read from a removed schedule', async ({ page }) => {
+  await page.clock.install();
+  const state = await openRows(page, [row('one')]);
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  const choose = async (name: 'Pause' | 'Resume') => {
+    await listed(page, 'one').getByRole('button', { name: /^More for / }).click();
+    await page.getByRole('button', { name, exact: true }).click();
+  };
+  let mode: 'hold' | 'fail' | 'gone' | '' = 'fail';
+  let asked = () => {};
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/ui/api/v1/schedules', async (route) => {
+    const now = mode;
+    if (now === 'fail') return route.fulfill({ status: 500, json: { error: { message: 'Failed.' } } });
+    if (now === 'gone') return route.fulfill({ json: { schedules: [] } });
+    if (now === 'hold') { mode = ''; asked(); await held; }
+    return route.fallback();
+  });
+  await choose('Pause');
+  await expect(page.locator('main').getByText('Factory could not read your schedules, so nothing was done. Try again.')).toBeVisible();
+  expect(state.saves).toHaveLength(0);
+
+  // Pause waits for its own read of the list while Refresh starts and finishes a later one.
+  const waiting = new Promise<void>((resolve) => { asked = resolve; });
+  mode = 'hold';
+  await choose('Pause');
+  await waiting;
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.locator('.schedules-panel')).not.toContainText('Factory could not load your schedules.');
+  release();
+  await expect.poll(() => state.saves.map((save) => save.body.action)).toEqual(['pause']);
+  await expect(listed(page, 'one').locator('.schedule-line .status')).toHaveText('Paused');
+  await expect(page.locator('main').getByText('Schedule is no longer available.', { exact: false })).toHaveCount(0);
+
+  mode = 'gone';
+  await choose('Resume');
+  await expect(page.locator('main').getByText('Schedule is no longer available. The list has been refreshed.')).toBeVisible();
+});

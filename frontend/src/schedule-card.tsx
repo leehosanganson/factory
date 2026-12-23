@@ -8,17 +8,18 @@ import { ListError } from './page';
 import { shorten } from './recent-requests';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
 import { EditScheduleSheet, type ScheduleDefinition } from './schedule-sheet';
-import { describeCron, Facts, nextWords } from './schedule-words';
+import { describeCron, type Fact, Facts, nextWords, plainCron } from './schedule-words';
 import { jobStatus, StatusChip, type StatusKey } from './status';
 import type { Person } from './thread-owner';
 
-export type Schedule = { id: string; status: string; cron: string; revision: number; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
+export type Schedule = { id: string; status: string; cron: string; revision: number; next_run_at?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
 type ScheduleRun = { occurrence_at: string; status: string; job_id: string };
 
 // The newest run is worth a chip on the row only when it asks for attention or is still going. The words name the run,
 // so they are never read as the schedule being switched on.
 const lastRunWords: Partial<Record<StatusKey, string>> = { failed: 'Last run failed', needs_you: 'Last run needs you', working: 'Running now' };
 const definitionFailure = 'Factory could not load this request.';
+const staleFailure = 'This schedule changed, and Factory could not load the newer request.';
 
 const changedMeanwhile = (error: unknown) => ['revision_conflict', 'precondition_required'].includes((error as ApiError).code ?? '');
 
@@ -32,7 +33,7 @@ export function ScheduleCard({ schedule, repositories, people, me, revision, csr
   revision: number;
   csrf: string;
   onInspect: (id: string) => void;
-  onRefresh: () => Promise<Schedule[]>;
+  onRefresh: () => Promise<Schedule[] | null>;
   onError: (message: string, tone?: 'error' | 'success') => void;
   // onEditing says whether this schedule's Edit sheet is open, so the page keeps the row, and the typed text, until it closes.
   onEditing: (open: boolean) => void;
@@ -43,7 +44,9 @@ export function ScheduleCard({ schedule, repositories, people, me, revision, csr
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState<{ definition: ScheduleDefinition; etag: string; newer?: ScheduleDefinition } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const sheet = useRef<typeof edit>(null);
   const unread = useRef(false);
+  const [stale, setStale] = useState(false);
   const row = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
@@ -57,9 +60,10 @@ export function ScheduleCard({ schedule, repositories, people, me, revision, csr
   // tried again whenever the list is read again, and from the open row.
   useEffect(() => {
     let active = true;
+    const read = (failed: boolean) => { unread.current = failed; setStale(failed); };
     api<ScheduleDefinition>(path, {}, csrf)
-      .then((value) => { if (active) { unread.current = false; setDefinition(value); } })
-      .catch(() => { if (active) { unread.current = true; setDefinition((known) => known ?? null); } });
+      .then((value) => { if (active) { read(false); setDefinition(value); } })
+      .catch(() => { if (active) { read(true); setDefinition((known) => known ?? null); } });
     return () => { active = false; };
   }, [path, schedule.revision, csrf, attempt]);
   useEffect(() => { if (unread.current) setAttempt((value) => value + 1); }, [revision]);
@@ -87,6 +91,7 @@ export function ScheduleCard({ schedule, repositories, people, me, revision, csr
   }
 
   function showEdit(next: typeof edit) {
+    sheet.current = next;
     setEdit(next);
     onEditing(!!next);
   }
@@ -97,20 +102,29 @@ export function ScheduleCard({ schedule, repositories, people, me, revision, csr
   });
 
   // saveEdit saves over the version the sheet knows. When a newer one is in the way nothing is saved: the sheet stays
-  // open with the typed text, shows the newer version, and only a second, knowing save replaces it.
+  // open with the typed text, shows the newer version, and only a second, knowing save replaces it. An answer that comes
+  // after its sheet was closed never touches a sheet opened since; it is told as a notice.
   async function saveEdit(values: { cron: string; repository: string; task: string }) {
     if (!edit) return;
+    const showing = () => mounted.current && sheet.current === edit;
     try {
       await write('PATCH', edit.etag, { action: 'edit', ...values });
     } catch (error) {
-      if (!changedMeanwhile(error)) throw error;
-      const newer = await readLatest().catch(() => { throw new Error('This schedule changed while you were editing, and Factory could not load the newer version. Your changes are not saved. Try again.'); });
-      if (mounted.current) setEdit((open) => open && { ...open, etag: newer.etag, newer: newer.definition });
+      const conflict = changedMeanwhile(error);
+      const newer = conflict && showing() ? await readLatest().catch(() => null) : null;
+      if (!showing()) {
+        if (mounted.current) onError(conflict ? 'This schedule changed while you were editing, so your changes were not saved.' : `Your changes to the schedule were not saved. ${(error as Error).message}`);
+        void onRefresh();
+        return;
+      }
+      if (!conflict) throw error;
+      if (!newer) throw new Error('This schedule changed while you were editing, and Factory could not load the newer version. Your changes are not saved. Try again.', { cause: error });
+      showEdit({ ...edit, etag: newer.etag, newer: newer.definition });
       void onRefresh();
       return;
     }
     if (!mounted.current) return;
-    showEdit(null);
+    if (showing()) showEdit(null);
     onError('Schedule updated.', 'success');
     await onRefresh();
   }
@@ -145,7 +159,9 @@ export function ScheduleCard({ schedule, repositories, people, me, revision, csr
   }
 
   const change = (action: 'pause' | 'resume' | 'remove') => act(async () => {
-    const current = (await onRefresh()).find((item) => item.id === schedule.id);
+    const rows = await onRefresh();
+    if (!rows) throw new Error('Factory could not read your schedules, so nothing was done. Try again.');
+    const current = rows.find((item) => item.id === schedule.id);
     if (!current) throw new Error('Schedule is no longer available. The list has been refreshed.');
     const etag = `"${current.revision}"`;
     if (action === 'remove') await send('DELETE', etag, 'removed');
@@ -162,7 +178,9 @@ export function ScheduleCard({ schedule, repositories, people, me, revision, csr
     setAttempt((value) => value + 1);
   }
 
-  useAnnounce(open && definition === null && definitionFailure, 'assertive');
+  // A name read earlier stays when a newer version could not be read; the open row says so.
+  const failure = definition === null ? definitionFailure : stale && staleFailure;
+  useAnnounce(open && failure, 'assertive');
   const when = describeCron(schedule.cron);
   // Another person's request is named by who set it up; opening the row shows its words.
   const other = definition?.owner && definition.owner !== me ? definition.owner : '';
@@ -172,19 +190,19 @@ export function ScheduleCard({ schedule, repositories, people, me, revision, csr
   const whole = !!definition && !other && shorten(definition.task) === definition.task.trim();
   const last = !removed && runs?.length ? jobStatus(runs[0]) : null;
   const lastWords = last && lastRunWords[last.key];
-  const next = schedule.status === 'active' ? nextWords(schedule.cron) : '';
+  const next = schedule.status === 'active' ? nextWords(schedule.cron, schedule.next_run_at) : '';
   const skipped = schedule.skipped_occurrences;
-  const facts = [when === 'Custom timing' ? `Custom timing (${schedule.cron}, UTC)` : when, definition && repositoryLabel(definition.repository, folders), next,
+  const facts = [when, definition && repositoryLabel(definition.repository, folders), next,
     schedule.pending_occurrence_at && 'waiting to start',
-    skipped && `skipped ${skipped.count} run${skipped.count === 1 ? '' : 's'}`,
+    skipped && { words: `skipped ${skipped.count} run${skipped.count === 1 ? '' : 's'}`, tone: 'warn' },
     // A row has one chip. A paused schedule spends it on Paused, so its last run is said here.
-    paused && lastWords && lastWords.toLowerCase()].filter((fact): fact is string => !!fact);
+    paused && last && lastWords && (last.key === 'failed' ? { words: lastWords.toLowerCase(), tone: 'bad' } : lastWords.toLowerCase())].filter((fact): fact is Fact => !!fact);
   const more = `schedule-more-${schedule.id}`;
   return (
     <article className="schedule-row" ref={row}>
       <div className="schedule-line">
         <div className="schedule-words">
-          <h3 title={`Stored as ${schedule.cron} (UTC)`}>
+          <h3>
             <button type="button" className="schedule-open" data-whole={whole || undefined} aria-expanded={open} aria-controls={open ? more : undefined} onClick={() => setOpen(!open)}><span>{name}</span><Icon name="next"/></button>
           </h3>
           <Facts facts={facts}/>
@@ -200,12 +218,14 @@ export function ScheduleCard({ schedule, repositories, people, me, revision, csr
         </MenuButton>}
       </div>
       {open && <div className="schedule-more" id={more}>
-        {definition && !whole && <p className="schedule-task">{definition.task}</p>}
-        {definition === null && <ListError message={definitionFailure} retry={retryDefinition}/>}
-        {schedule.pending_occurrence_at && <p className="muted">Waiting to start: the run due <time dateTime={schedule.pending_occurrence_at} title={date(schedule.pending_occurrence_at)}>{shortDate(schedule.pending_occurrence_at)}</time></p>}
-        {skipped && <p className="muted" title={`${date(skipped.first_at)} to ${date(skipped.last_at)}`}>
-          Skipped {skipped.count} run{skipped.count === 1 ? '' : 's'}, from {shortDate(skipped.first_at)} to {shortDate(skipped.last_at)}
+        {/* The closed line says how many runs were skipped; these are their dates, right under it. */}
+        {skipped && <p className="muted schedule-skipped" title={`${date(skipped.first_at)} to ${date(skipped.last_at)}`}>
+          {skipped.count === 1 ? shortDate(skipped.first_at) : `Between ${shortDate(skipped.first_at)} and ${shortDate(skipped.last_at)}`}
         </p>}
+        {definition && !whole && <p className="schedule-task">{definition.task}</p>}
+        {failure && <ListError message={failure} retry={retryDefinition}/>}
+        {schedule.pending_occurrence_at && <p className="muted">Waiting to start: the run due <time dateTime={schedule.pending_occurrence_at} title={date(schedule.pending_occurrence_at)}>{shortDate(schedule.pending_occurrence_at)}</time></p>}
+        {!plainCron(schedule.cron) && <p className="muted">Set as cron, in UTC: <code>{schedule.cron}</code></p>}
         <h4>Recent runs</h4>
         {!runs ? <p className="muted">{runsFailed ? 'Factory could not load the runs. Try Refresh.' : 'Loading…'}</p>
           : !runs.length ? <p className="muted">No runs yet.</p>

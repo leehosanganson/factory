@@ -139,8 +139,8 @@ export function EditScheduleSheet({ definition, newer, repositories, onClose, on
     <h2 id="edit-schedule-title">Edit schedule</h2>
     <form className="schedule-form" aria-label={`Edit schedule ${definition.id}`} autoComplete="off" onSubmit={(event) => void save(event)}>
       <ScheduleFields picker={`edit-${definition.id}`} repositoryID={`edit-repository-${definition.id}`} taskID={`edit-task-${definition.id}`} repositories={repositories} initial={definition} run={(newer ?? definition).status === 'paused' ? 'Paused' : 'Next'} error={error} note={conflict && <p className="schedule-conflict" data-message="error">{conflict}</p>}>
-        <button ref={cancel} type="button" className="secondary" onClick={onClose}>{removed ? 'Close' : 'Cancel'}</button>
-        {!removed && <button type="submit" className={newer ? 'danger' : undefined} disabled={pending}>{pending ? 'Saving…' : newer ? 'Replace newer version' : 'Save schedule'}</button>}
+        <button ref={cancel} type="button" className="secondary" onClick={onClose}>{removed ? 'Close' : newer ? 'Discard my changes' : 'Cancel'}</button>
+        {!removed && <button type="submit" className={newer ? 'secondary schedule-replace' : undefined} disabled={pending}>{pending ? 'Saving…' : newer ? 'Replace newer version' : 'Save schedule'}</button>}
       </ScheduleFields>
     </form>
   </Sheet>;

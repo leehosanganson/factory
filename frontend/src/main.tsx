@@ -379,17 +379,19 @@ function App() {
     }
   }, [session.csrf, session.role]);
 
-  const refreshSchedules = useCallback(async (): Promise<Schedule[]> => {
+  // refreshSchedules gives the rows it read even when a later refresh is the one that shows, and null when it could not
+  // read them, so a caller can tell that from a schedule that is gone.
+  const refreshSchedules = useCallback(async (): Promise<Schedule[] | null> => {
     const generation = ++scheduleRefreshGeneration.current;
     const current = () => generation === scheduleRefreshGeneration.current;
     try {
       const page = await api<{ schedules?: Schedule[] }>('/v1/schedules', {}, session.csrf);
-      if (!current() || !mounted.current) return [];
       const rows = page.schedules || [];
+      if (!current() || !mounted.current) return rows;
       setSchedules({ rows });
       setScheduleRevision(generation);
       return rows;
-    } catch (error) { if (current() && mounted.current) { const reason = (error as Error).message; setSchedules(({ rows }) => ({ rows, error: reason })); } return []; }
+    } catch (error) { if (current() && mounted.current) { const reason = (error as Error).message; setSchedules(({ rows }) => ({ rows, error: reason })); } return null; }
   }, [session.csrf]);
 
   async function inspect(id: string) {

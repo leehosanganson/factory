@@ -507,12 +507,15 @@ test('operator can create, edit, pause and remove a schedule', { tag: '@core' },
   await page.getByLabel('Cron (UTC)').fill('0 9 * * 1-5');
   await chooseOption(page.locator('#schedule-repository'), 'fixture');
   await page.getByRole('button', { name: 'Create schedule' }).click();
-  const createdRow = page.locator('.schedule-row').filter({ has: page.locator('h3[title="Stored as 0 9 * * 1-5 (UTC)"]') });
+  const createdRow = page.locator('.schedule-row').filter({ has: page.getByRole('heading', { name: marker, exact: true }) });
   await expect(createdRow).toBeVisible();
   const scheduleID = await createdRow.locator('.schedule-id').getAttribute('title');
   expect(scheduleID).toBeTruthy();
   const row = page.locator('.schedule-row').filter({ has: page.locator(`.schedule-id[title="${scheduleID!}"]`) });
   await expect(row.locator('h3')).toHaveText(marker);
+  // The row gives the stored UTC time in the browser's own.
+  const clock = (hour: number, minute: number) => page.evaluate(([h, m]) => { const at = new Date(); at.setUTCHours(h, m); return at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }, [hour, minute]);
+  await expect(row.locator('.schedule-facts')).toContainText(`at ${await clock(9, 0)}`);
 
   const more = row.getByRole('button', { name: /^More for / });
   const choose = async (name: string) => {
@@ -527,7 +530,7 @@ test('operator can create, edit, pause and remove a schedule', { tag: '@core' },
   await editForm.getByLabel('Request', { exact: true }).fill('updated schedule task');
   await editForm.getByRole('button', { name: 'Save schedule' }).click();
   await expect(editForm).toHaveCount(0);
-  await expect(row.locator('h3')).toHaveAttribute('title', 'Stored as 30 10 * * 1-5 (UTC)');
+  await expect(row.locator('.schedule-facts')).toContainText(`at ${await clock(10, 30)}`);
   await expect(row.locator('h3')).toHaveText('updated schedule task');
 
   await choose('Pause');
