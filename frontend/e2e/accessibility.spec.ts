@@ -123,6 +123,17 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     },
   },
   {
+    name: 'new schedule',
+    open: async (page, fixture) => {
+      await signIn(page, fixture, fixture.token);
+      await visitPage(page, 'Tasks and schedules');
+      await page.locator('.schedule-open').first().click();
+      await expect(page.locator('.schedule-more').first()).toBeVisible();
+      await page.getByRole('button', { name: 'New schedule', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: 'New schedule', exact: true })).toBeVisible();
+    },
+  },
+  {
     name: 'this week',
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
@@ -392,7 +403,7 @@ test('secondary pages share one content width on desktop', async ({ page }, test
     ['Goals', '.goals-page'],
     ['This week', '.digest-panel'],
     ['Notifications', '.notifications-page'],
-    ['Tasks and schedules', '.layout'],
+    ['Tasks and schedules', '.schedules-panel'],
     ['Settings', 'section[aria-labelledby="harness-title"]'],
   ]) {
     if (name === 'Settings') await visitSettings(page, 'ai-model');

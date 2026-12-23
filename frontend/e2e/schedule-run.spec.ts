@@ -17,8 +17,9 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
   const schedule = page.getByRole('region', { name: 'Schedules' }).getByRole('article').filter({
     has: page.locator(`.schedule-id[title="${scheduleID}"]`),
   });
+  await schedule.locator('.schedule-open').click();
   const shown = await page.evaluate((value) => new Date(value).toLocaleString(), occurrence);
-  const run = schedule.getByRole('listitem').filter({ hasText: shown });
+  const run = schedule.getByRole('listitem').filter({ has: page.locator(`[title="${shown}"]`) });
   await expect(run.getByText('Done', { exact: true })).toBeVisible({ timeout: 20_000 });
 
   const runsResponse = await page.request.get(`${fixture.url}/ui/api/v1/schedules/${scheduleID}/runs?limit=5`);
@@ -32,7 +33,7 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
   await expect(detail).toHaveCount(0);
   const jobResponse = page.waitForResponse((response) => response.request().method() === 'GET'
     && response.url() === new URL(`/ui/api/v1/jobs/${jobID}`, fixture.url).href);
-  await run.getByRole('link', { name: `Open request ${jobID}`, exact: true }).click();
+  await schedule.locator(`[data-job-id="${jobID}"]`).click();
   const response = await jobResponse;
   expect(response.ok()).toBe(true);
   expect(await response.json()).toMatchObject({
@@ -44,6 +45,10 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
   await expect(detail.getByRole('heading', { level: 2 })).toBeVisible();
   await expect(detail.getByText('Done', { exact: true })).toBeVisible();
   await expect(detail.getByText('Project check 1: passed', { exact: true })).toBeVisible();
+  // Closing the details returns to the run that opened them.
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(detail).toHaveCount(0);
+  await expect(schedule.locator(`[data-job-id="${jobID}"]`)).toBeFocused();
 });
 
 test('operator runs a schedule now once and sees the new run under Recent runs', async ({ page }) => {
@@ -75,14 +80,15 @@ test('operator runs a schedule now once and sees the new run under Recent runs',
   });
   // The runs list needs the signed-in session cookie.
   const before = await jobIDs();
-  const runNow = schedule.getByRole('button', { name: 'Run now', exact: true });
-  await runNow.dblclick();
-  await expect(runNow).toBeDisabled();
+  const more = schedule.getByRole('button', { name: /^More for / });
+  await more.click();
+  await page.getByRole('button', { name: 'Run now', exact: true }).click();
+  await expect(more).toBeDisabled();
   await expect(page.locator('.action-toast')).toHaveText('Run started now. It appears under Recent runs.');
   await page.waitForTimeout(200);
   expect(runRequests).toBe(1);
 
   const added = (await jobIDs()).filter((id) => !before.includes(id));
   expect(added).toHaveLength(1);
-  await expect(schedule.getByRole('link', { name: `Open request ${added[0]}`, exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(schedule.locator(`[data-job-id="${added[0]}"]`)).toBeVisible({ timeout: 20_000 });
 });

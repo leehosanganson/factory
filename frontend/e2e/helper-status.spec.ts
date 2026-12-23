@@ -11,6 +11,8 @@ const operationsURL = '**/ui/api/v1/operations';
 const panelName = 'Requests needing recovery';
 const shotsDir = process.env.FACTORY_HELPER_SHOTS_DIR;
 
+// With nothing wrong and nothing to recover, one short line is enough.
+const ready = "Factory's helper is ready.";
 const sentences = {
   running: /^Factory's helper, the program that carries out requests, is running\. It checked in \d+ seconds ago\.$/,
   stale: "Factory's helper, the program that carries out requests, has not checked in for 6 minutes. Check that its process is still running.",
@@ -49,6 +51,8 @@ const states = {
   inProcessReady: { recovery: 0, harness: () => snapshot({ worker_online: false, helper_checked_at: null, helper_mode: 'in_process', execution_ready: true }) },
   inProcessNotReady: { recovery: 0, harness: () => snapshot({ worker_online: false, helper_checked_at: null, helper_mode: 'in_process', execution_ready: false }) },
   runningWithRecovery: { recovery: 2, harness: () => snapshot({ worker_online: true, helper_checked_at: recentCheckIn() }) },
+  neverReportedWithRecovery: { recovery: 1, harness: () => snapshot({ worker_online: false, helper_checked_at: null }) },
+  inProcessReadyWithRecovery: { recovery: 1, harness: () => snapshot({ worker_online: false, helper_checked_at: null, helper_mode: 'in_process', execution_ready: true }) },
 } as const;
 
 async function mockState(page: Page, name: keyof typeof states) {
@@ -57,9 +61,25 @@ async function mockState(page: Page, name: keyof typeof states) {
   await page.route(harnessURL, (route: Route) => route.fulfill({ json: state.harness() }));
 }
 
-test('a helper that checked in recently is named as running, with its age', async ({ page }) => {
+for (const name of ['running', 'inProcessReady'] as const) {
+  test(`a helper that is well gets one short line: ${name}`, async ({ page }) => {
+    const fixture = await runtime();
+    await mockState(page, name);
+    await openTasks(page, fixture);
+    await expect(page.getByRole('region', { name: panelName }).locator('.helper-status')).toHaveText(ready);
+  });
+}
+
+test('a helper that never checked in gets one short neutral line while nothing needs recovery', async ({ page }) => {
   const fixture = await runtime();
-  await mockState(page, 'running');
+  await mockState(page, 'neverReported');
+  await openTasks(page, fixture);
+  await expect(page.getByRole('region', { name: panelName }).locator('.helper-status')).toHaveText('No helper has checked in yet. That is normal for some helpers.');
+});
+
+test('with requests to recover, a helper that checked in recently is named as running, with its age', async ({ page }) => {
+  const fixture = await runtime();
+  await mockState(page, 'runningWithRecovery');
   await openTasks(page, fixture);
   const panel = page.getByRole('region', { name: panelName });
   await expect(panel.locator('.helper-status')).toHaveText(sentences.running);
@@ -85,14 +105,14 @@ test('a helper that has not checked in for minutes is named as stale, with a pla
 
 test('a separate helper that has never checked in is named neutrally, not as a fault', async ({ page }) => {
   const fixture = await runtime();
-  await mockState(page, 'neverReported');
+  await mockState(page, 'neverReportedWithRecovery');
   await openTasks(page, fixture);
   await expect(page.getByRole('region', { name: panelName }).locator('.helper-status')).toHaveText(sentences.neverReported);
 });
 
 test('an in-process helper that can take requests is described as part of this server', async ({ page }) => {
   const fixture = await runtime();
-  await mockState(page, 'inProcessReady');
+  await mockState(page, 'inProcessReadyWithRecovery');
   await openTasks(page, fixture);
   await expect(page.getByRole('region', { name: panelName }).locator('.helper-status')).toHaveText(sentences.inProcessReady);
 });
@@ -125,6 +145,8 @@ const shotNames: Record<keyof typeof states, string> = {
   inProcessReady: 'in-process-ready',
   inProcessNotReady: 'in-process-not-ready',
   runningWithRecovery: 'running-recovery-2',
+  neverReportedWithRecovery: 'never-reported-recovery-1',
+  inProcessReadyWithRecovery: 'in-process-ready-recovery-1',
 };
 
 for (const scheme of ['light', 'dark'] as const) {

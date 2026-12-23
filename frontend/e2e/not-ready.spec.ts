@@ -1,3 +1,4 @@
+import { chooseOption } from './controls.js';
 import { expect, test } from './fixture.js';
 import type { Page, Route, TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -82,17 +83,18 @@ test('a read that keeps getting not_ready shows the final sentence once', async 
 test('a write that gets not_ready is not retried', async ({ page }, testInfo) => {
   const fixture = await runtime(testInfo);
   let posts = 0;
-  await page.route('**/ui/api/v1/jobs**', (route: Route) => {
-    if (route.request().method() !== 'POST') return route.fulfill({ json: { jobs: [], has_more: false } });
+  await page.route('**/ui/api/v1/schedules', (route: Route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: { schedules: [] } });
     posts++;
     return route.fulfill(notReady);
   });
 
   await signInAsOperator(page, fixture);
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Send a request' })).toBeVisible();
-  await page.getByLabel('Request', { exact: true }).first().fill('Tidy the notes.');
-  await page.getByRole('button', { name: 'Send request' }).click();
+  await page.getByRole('button', { name: 'New schedule', exact: true }).click();
+  await chooseOption(page.locator('#schedule-repository'), 'fixture');
+  await page.locator('#schedule-task').fill('Tidy the notes.');
+  await page.getByRole('button', { name: 'Create schedule' }).click();
 
   await expect(page.locator('#root').getByText(writeMessage)).toBeVisible();
   await page.waitForTimeout(4_500);

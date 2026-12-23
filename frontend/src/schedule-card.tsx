@@ -1,186 +1,247 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { useAnnounce } from './announcer';
 import { type ApiError, api } from './api';
-import { IconButton } from './icons';
-import { confirmLayer } from './layer';
-import { RepositoryField } from './repository-field';
-import { SchedulePicker, describeCron } from './schedule-words';
-import { jobStatus, StatusChip } from './status';
+import { date, shortDate } from './dates';
+import { Icon } from './icons';
+import { confirmLayer, MenuButton } from './layer';
+import { ListError } from './page';
+import { shorten } from './recent-requests';
+import { FolderProjectsContext, repositoryLabel } from './repository-field';
+import { EditScheduleSheet, type ScheduleDefinition } from './schedule-sheet';
+import { describeCron, type Fact, Facts, nextWords, plainCron } from './schedule-words';
+import { jobStatus, StatusChip, type StatusKey } from './status';
+import type { Person } from './thread-owner';
 
-export type Schedule = { id: string; status: string; cron: string; revision: number; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
-type ScheduleDefinition = { id: string; status: string; cron: string; repository: string; task: string };
+export type Schedule = { id: string; status: string; cron: string; revision: number; next_run_at?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
+type ScheduleRun = { occurrence_at: string; status: string; job_id: string };
 
-export function ScheduleCard({ schedule, repositories, revision, csrf, onInspect, onRefresh, onError }: { schedule: Schedule; repositories?: string[]; revision: number; csrf: string; onInspect: (id: string) => void; onRefresh: () => Promise<Schedule[]>; onError: (message: string, tone?: 'error' | 'success') => void }) {
-  const [runs, setRuns] = useState<{ occurrence_at: string; status: string; job_id: string }[]>([]);
-  const [edit, setEdit] = useState<ScheduleDefinition | null>(null);
-  const [editETag, setEditETag] = useState('');
+// The newest run is worth a chip on the row only when it asks for attention or is still going. The words name the run,
+// so they are never read as the schedule being switched on.
+const lastRunWords: Partial<Record<StatusKey, string>> = { failed: 'Last run failed', needs_you: 'Last run needs you', working: 'Running now' };
+const definitionFailure = 'Factory could not load this request.';
+const staleFailure = 'This schedule changed, and Factory could not load the newer request.';
+
+const changedMeanwhile = (error: unknown) => ['revision_conflict', 'precondition_required'].includes((error as ApiError).code ?? '');
+
+// ScheduleCard is one schedule: what it does, when and where, and its next run. The row opens in place for the whole
+// request and its recent runs.
+export function ScheduleCard({ schedule, repositories, people, me, revision, csrf, onInspect, onRefresh, onError, onEditing }: {
+  schedule: Schedule;
+  repositories?: string[];
+  people: Person[];
+  me?: string;
+  revision: number;
+  csrf: string;
+  onInspect: (id: string) => void;
+  onRefresh: () => Promise<Schedule[] | null>;
+  onError: (message: string, tone?: 'error' | 'success') => void;
+  // onEditing says whether this schedule's Edit sheet is open, so the page keeps the row, and the typed text, until it closes.
+  onEditing: (open: boolean) => void;
+}) {
+  const [runs, setRuns] = useState<ScheduleRun[]>();
+  const [runsFailed, setRunsFailed] = useState(false);
+  const [definition, setDefinition] = useState<ScheduleDefinition | null>();
+  const [open, setOpen] = useState(false);
+  const [edit, setEdit] = useState<{ definition: ScheduleDefinition; etag: string; newer?: ScheduleDefinition } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const sheet = useRef<typeof edit>(null);
+  const unread = useRef(false);
+  const [stale, setStale] = useState(false);
+  const row = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
+  const folders = useContext(FolderProjectsContext);
+  const path = `/v1/schedules/${encodeURIComponent(schedule.id)}`;
+  const removed = schedule.status === 'removed';
+  const paused = schedule.status === 'paused';
+
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  useEffect(() => { let active = true; void api<{ runs?: typeof runs }>(`/v1/schedules/${encodeURIComponent(schedule.id)}/runs?limit=5`, {}, csrf).then((page) => { if (active) setRuns(page.runs || []); }).catch((error) => { if (active) onError((error as Error).message); }); return () => { active = false; }; }, [schedule.id, revision, csrf, onError]);
-  async function openEdit() {
-    setBusy(true);
-    try {
-      let etag = '';
-      const definition = await api<ScheduleDefinition>(`/v1/schedules/${encodeURIComponent(schedule.id)}`, {}, csrf, (response) => { etag = response.headers.get('ETag') || ''; });
-      if (!etag) throw new Error('The schedule response did not include a revision ETag. Refresh and try again.');
-      if (mounted.current) { setEdit(definition); setEditETag(etag); }
-    } catch (error) { if (mounted.current) onError((error as Error).message); }
-    finally { if (mounted.current) setBusy(false); }
-  }
-  async function runNow() {
+  // The list leaves out what a schedule does, so each row reads it once for every saved version. A read that failed is
+  // tried again whenever the list is read again, and from the open row.
+  useEffect(() => {
+    let active = true;
+    const read = (failed: boolean) => { unread.current = failed; setStale(failed); };
+    api<ScheduleDefinition>(path, {}, csrf)
+      .then((value) => { if (active) { read(false); setDefinition(value); } })
+      .catch(() => { if (active) { read(true); setDefinition((known) => known ?? null); } });
+    return () => { active = false; };
+  }, [path, schedule.revision, csrf, attempt]);
+  useEffect(() => { if (unread.current) setAttempt((value) => value + 1); }, [revision]);
+  useEffect(() => {
+    let active = true;
+    api<{ runs?: ScheduleRun[] }>(`${path}/runs?limit=5`, {}, csrf)
+      .then((page) => { if (active) { setRuns(page.runs || []); setRunsFailed(false); } })
+      .catch(() => { if (active) setRunsFailed(true); });
+    return () => { active = false; };
+  }, [path, revision, csrf]);
+
+  async function act(work: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
-    try {
-      await api(`/v1/schedules/${encodeURIComponent(schedule.id)}/run`, { method: 'POST' }, csrf);
-      if (!mounted.current) return;
-      onError('Run started now. It appears under Recent runs.', 'success');
-      const page = await api<{ runs?: typeof runs }>(`/v1/schedules/${encodeURIComponent(schedule.id)}/runs?limit=5`, {}, csrf);
-      if (mounted.current) setRuns(page.runs || []);
-    } catch (error) { if (mounted.current) onError((error as Error).message); }
+    try { await work(); }
+    catch (error) { if (mounted.current) onError((error as Error).message); }
     finally { if (mounted.current) setBusy(false); }
   }
-  async function mutate(action: 'edit' | 'pause' | 'resume' | 'remove', form?: HTMLFormElement) {
-    if (busy) return;
-    setBusy(true);
+
+  async function readLatest() {
+    let etag = '';
+    const latest = await api<ScheduleDefinition>(path, {}, csrf, (response) => { etag = response.headers.get('ETag') || ''; });
+    if (!etag) throw new Error('The schedule response did not include a revision ETag. Refresh and try again.');
+    return { definition: latest, etag };
+  }
+
+  function showEdit(next: typeof edit) {
+    sheet.current = next;
+    setEdit(next);
+    onEditing(!!next);
+  }
+
+  const openEdit = () => act(async () => {
+    const latest = await readLatest();
+    if (mounted.current) showEdit(latest);
+  });
+
+  // saveEdit saves over the version the sheet knows. When a newer one is in the way nothing is saved: the sheet stays
+  // open with the typed text, shows the newer version, and only a second, knowing save replaces it. An answer that comes
+  // after its sheet was closed never touches a sheet opened since; it is told as a notice.
+  async function saveEdit(values: { cron: string; repository: string; task: string }) {
+    if (!edit) return;
+    const showing = () => mounted.current && sheet.current === edit;
     try {
-      let etag = editETag;
-      if (action !== 'edit') {
-        const latest = await onRefresh();
-        const current = latest.find((item) => item.id === schedule.id);
-        if (!current) throw new Error('Schedule is no longer available. The list has been refreshed.');
-        etag = `"${current.revision}"`;
-      }
-      let body: string | undefined;
-      if (action === 'edit' && form) {
-        const values = new FormData(form);
-        body = JSON.stringify({ action, cron: String(values.get('cron') || '').trim(), repository: String(values.get('repository') || '').trim(), task: String(values.get('task') || '') });
-      } else if (action !== 'remove') body = JSON.stringify({ action });
-      await api(`/v1/schedules/${encodeURIComponent(schedule.id)}`, { method: action === 'remove' ? 'DELETE' : 'PATCH', headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), 'If-Match': etag }, ...(body ? { body } : {}) }, csrf);
-      if (!mounted.current) return;
-      setEdit(null); setEditETag(''); onError(`Schedule ${action === 'remove' ? 'removed' : action === 'pause' ? 'paused' : action === 'resume' ? 'resumed' : 'updated'}.`, 'success'); await onRefresh();
+      await write('PATCH', edit.etag, { action: 'edit', ...values });
     } catch (error) {
-      if (!mounted.current) return;
-      const failure = error as ApiError;
-      if (failure.code === 'revision_conflict' || failure.code === 'precondition_required') {
-        setEdit(null); setEditETag('');
-        await onRefresh();
-        onError(failure.code === 'revision_conflict' ? 'Schedule changed since this view was loaded. The list is refreshed; review it and open edit again before trying again.' : 'The server requires a current revision. The list is refreshed; review it and try the action again.');
-      } else onError(failure.message);
-    } finally { if (mounted.current) setBusy(false); }
+      const conflict = changedMeanwhile(error);
+      const newer = conflict && showing() ? await readLatest().catch(() => null) : null;
+      if (!showing()) {
+        if (mounted.current) onError(conflict ? 'This schedule changed while you were editing, so your changes were not saved.' : `Your changes to the schedule were not saved. ${(error as Error).message}`);
+        void onRefresh();
+        return;
+      }
+      if (!conflict) throw error;
+      if (!newer) throw new Error('This schedule changed while you were editing, and Factory could not load the newer version. Your changes are not saved. Try again.', { cause: error });
+      showEdit({ ...edit, etag: newer.etag, newer: newer.definition });
+      void onRefresh();
+      return;
+    }
+    if (!mounted.current) return;
+    if (showing()) showEdit(null);
+    onError('Schedule updated.', 'success');
+    await onRefresh();
   }
+
+  const runNow = () => act(async () => {
+    await api(`${path}/run`, { method: 'POST' }, csrf);
+    if (!mounted.current) return;
+    setOpen(true);
+    onError('Run started now. It appears under Recent runs.', 'success');
+    const page = await api<{ runs?: ScheduleRun[] }>(`${path}/runs?limit=5`, {}, csrf);
+    if (mounted.current) setRuns(page.runs || []);
+  });
+
+  const write = (method: 'PATCH' | 'DELETE', etag: string, body?: object) =>
+    api(path, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), 'If-Match': etag }, ...(body ? { body: JSON.stringify(body) } : {}) }, csrf);
+
+  // send makes one change from the menu to the version the list shows. A newer version in the way stops it.
+  async function send(method: 'PATCH' | 'DELETE', etag: string, done: string, body?: object) {
+    try {
+      await write(method, etag, body);
+    } catch (error) {
+      if (!changedMeanwhile(error)) throw error;
+      await onRefresh();
+      onError('This schedule changed meanwhile, so nothing was done. The list is up to date now. Check it and try again.');
+      return;
+    }
+    if (!mounted.current) return;
+    onError(`Schedule ${done}.`, 'success');
+    await onRefresh();
+    // The removed row took its menu with it, so focus goes to the list's heading.
+    if (method === 'DELETE') document.getElementById('schedules-title')?.focus();
+  }
+
+  const change = (action: 'pause' | 'resume' | 'remove') => act(async () => {
+    const rows = await onRefresh();
+    if (!rows) throw new Error('Factory could not read your schedules, so nothing was done. Try again.');
+    const current = rows.find((item) => item.id === schedule.id);
+    if (!current) throw new Error('Schedule is no longer available. The list has been refreshed.');
+    const etag = `"${current.revision}"`;
+    if (action === 'remove') await send('DELETE', etag, 'removed');
+    else await send('PATCH', etag, `${action}d`, { action });
+  });
+
+  async function remove() {
+    if (await confirmLayer({ title: 'Remove schedule?', body: 'Requests it already started are not changed.', action: 'Remove', danger: true })) await change('remove');
+  }
+
+  // The Try again button goes away once the request is read, so focus moves to the row first.
+  function retryDefinition() {
+    row.current?.querySelector<HTMLElement>('.schedule-open')?.focus();
+    setAttempt((value) => value + 1);
+  }
+
+  // A name read earlier stays when a newer version could not be read; the open row says so.
+  const failure = definition === null ? definitionFailure : stale && staleFailure;
+  useAnnounce(open && failure, 'assertive');
+  const when = describeCron(schedule.cron);
+  // Another person's request is named by who set it up; opening the row shows its words.
+  const other = definition?.owner && definition.owner !== me ? definition.owner : '';
+  const name = other ? `Schedule by ${people.find((person) => person.id === other)?.name || 'another person'}`
+    : definition ? definition.task.trim().split('\n')[0].slice(0, 300) : definition === null ? 'Schedule' : 'Loading…';
+  // A short request is its own title, which wraps when the row opens; a longer one is shown whole inside.
+  const whole = !!definition && !other && shorten(definition.task) === definition.task.trim();
+  const last = !removed && runs?.length ? jobStatus(runs[0]) : null;
+  const lastWords = last && lastRunWords[last.key];
+  const next = schedule.status === 'active' ? nextWords(schedule.cron, schedule.next_run_at) : '';
+  const skipped = schedule.skipped_occurrences;
+  const facts = [when, definition && repositoryLabel(definition.repository, folders), next,
+    schedule.pending_occurrence_at && 'waiting to start',
+    skipped && { words: `skipped ${skipped.count} run${skipped.count === 1 ? '' : 's'}`, tone: 'warn' },
+    // A row has one chip. A paused schedule spends it on Paused, so its last run is said here.
+    paused && last && lastWords && (last.key === 'failed' ? { words: lastWords.toLowerCase(), tone: 'bad' } : lastWords.toLowerCase())].filter((fact): fact is Fact => !!fact);
+  const more = `schedule-more-${schedule.id}`;
   return (
-    <article className="schedule-row">
-      <div className="schedule-heading">
-        <h3 title={`Stored as ${schedule.cron} (UTC)`}>{describeCron(schedule.cron)}</h3>
-        <span className={`status ${schedule.status}`}>{schedule.status.charAt(0).toUpperCase() + schedule.status.slice(1)}</span>
+    <article className="schedule-row" ref={row}>
+      <div className="schedule-line">
+        <div className="schedule-words">
+          <h3>
+            <button type="button" className="schedule-open" data-whole={whole || undefined} aria-expanded={open} aria-controls={open ? more : undefined} onClick={() => setOpen(!open)}><span>{name}</span><Icon name="next"/></button>
+          </h3>
+          <Facts facts={facts}/>
+        </div>
+        <span className="schedule-id" title={schedule.id} hidden />
+        {paused ? <span className="status-chip status" data-status="paused">Paused</span>
+          : last && lastWords && <span className="status-chip status" data-status={last.key} data-tone={last.tone}>{lastWords}</span>}
+        {!removed && <MenuButton label={`More for ${shorten(name)}`} className="page-more" menuClassName="page-more-menu" disabled={busy}>
+          <button type="button" onClick={() => void runNow()}>Run now</button>
+          <button type="button" onClick={() => void openEdit()}>Edit</button>
+          <button type="button" onClick={() => void change(paused ? 'resume' : 'pause')}>{paused ? 'Resume' : 'Pause'}</button>
+          <button type="button" className="danger-text" onClick={() => void remove()}>Remove</button>
+        </MenuButton>}
       </div>
-      <span className="schedule-id" title={schedule.id} hidden />
-      {schedule.pending_occurrence_at && (
-        <p className="schedule-summary">Waiting to start: the run due {new Date(schedule.pending_occurrence_at).toLocaleString()}</p>
-      )}
-      {schedule.skipped_occurrences && (
-        <p className="schedule-summary">
-          Skipped {schedule.skipped_occurrences.count} run{schedule.skipped_occurrences.count === 1 ? '' : 's'}{', from '}
-          {new Date(schedule.skipped_occurrences.first_at).toLocaleString()}{' to '}
-          {new Date(schedule.skipped_occurrences.last_at).toLocaleString()}
-        </p>
-      )}
-      <div className="actions" aria-label={`Schedule ${schedule.id} controls`}>
-        <IconButton icon="edit" label="Edit" disabled={busy || schedule.status === 'removed'} onClick={() => void openEdit()} />
-        {schedule.status !== 'removed' && (
-          <button className="secondary" type="button" disabled={busy} onClick={() => void runNow()}>
-            Run now
-          </button>
-        )}
-        {schedule.status !== 'removed' && (
-          <button
-            className="secondary"
-            type="button"
-            disabled={busy}
-            onClick={() => void mutate(schedule.status === 'paused' ? 'resume' : 'pause')}
-          >
-            {schedule.status === 'paused' ? 'Resume' : 'Pause'}
-          </button>
-        )}
-        {schedule.status !== 'removed' && (
-          <IconButton icon="trash" label={`Remove schedule ${describeCron(schedule.cron)}`} disabled={busy}
-            onClick={() => {
-              void confirmLayer({ title: 'Remove schedule?', body: 'Requests it already started are not changed.', action: 'Remove', danger: true })
-                .then((ok) => { if (ok) void mutate('remove'); });
-            }}
-          />
-        )}
-      </div>
-      {edit && (
-        <form
-          className="schedule-form schedule-edit"
-          aria-label={`Edit schedule ${schedule.id}`}
-          onSubmit={(event) => {
-            event.preventDefault();
-            void mutate('edit', event.currentTarget);
-          }}
-        >
-          <h4>Edit schedule</h4>
-          <SchedulePicker id={`edit-${schedule.id}`} initialCron={edit.cron} />
-          <RepositoryField
-            id={`edit-repository-${schedule.id}`}
-            label="Project"
-            repositories={repositories}
-            value={edit.repository}
-            onChange={(repository) => setEdit({ ...edit, repository })}
-          />
-          <label htmlFor={`edit-task-${schedule.id}`}>Request</label>
-          <textarea
-            id={`edit-task-${schedule.id}`}
-            name="task"
-            rows={4}
-            maxLength={262144}
-            required
-            value={edit.task}
-            onChange={(event) => setEdit({ ...edit, task: event.target.value })}
-          />
-          <div className="actions">
-            <button type="submit" disabled={busy}>
-              Save schedule
-            </button>
-            <button
-              className="secondary"
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setEdit(null);
-                setEditETag('');
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      )}
-      <h4 className="schedule-runs-title">Recent runs</h4>
-      {runs.length === 0 ? (
-        <p className="muted">No runs yet.</p>
-      ) : (
-        <ul className="schedule-runs">
-          {runs.map((run) => (
-            <li key={run.job_id}>
-              <span className="schedule-run-time">{new Date(run.occurrence_at).toLocaleString()}</span>
-              <StatusChip status={jobStatus(run)} className="status"/>
-              <a
-                className="schedule-run-link"
-                href={`#job-${encodeURIComponent(run.job_id)}`}
-                aria-label={`Open request ${run.job_id}`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  onInspect(run.job_id);
-                }}
-              >
-                Open
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
+      {open && <div className="schedule-more" id={more}>
+        {/* The closed line says how many runs were skipped; these are their dates, right under it. */}
+        {skipped && <p className="muted schedule-skipped" title={`${date(skipped.first_at)} to ${date(skipped.last_at)}`}>
+          {skipped.count === 1 ? shortDate(skipped.first_at) : `Between ${shortDate(skipped.first_at)} and ${shortDate(skipped.last_at)}`}
+        </p>}
+        {definition && !whole && <p className="schedule-task">{definition.task}</p>}
+        {failure && <ListError message={failure} retry={retryDefinition}/>}
+        {schedule.pending_occurrence_at && <p className="muted">Waiting to start: the run due <time dateTime={schedule.pending_occurrence_at} title={date(schedule.pending_occurrence_at)}>{shortDate(schedule.pending_occurrence_at)}</time></p>}
+        {!plainCron(schedule.cron) && <p className="muted">Set as cron, in UTC: <code>{schedule.cron}</code></p>}
+        <h4>Recent runs</h4>
+        {!runs ? <p className="muted">{runsFailed ? 'Factory could not load the runs. Try Refresh.' : 'Loading…'}</p>
+          : !runs.length ? <p className="muted">No runs yet.</p>
+            : <ul className="schedule-runs">
+              {runs.map((run) => <li key={run.job_id}>
+                <a className="schedule-run-link" href={`#job-${encodeURIComponent(run.job_id)}`} title={date(run.occurrence_at)} aria-label={`Open run from ${shortDate(run.occurrence_at)}`} data-job-id={run.job_id}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    onInspect(run.job_id);
+                  }}>{shortDate(run.occurrence_at)}</a>
+                <StatusChip status={jobStatus(run)} className="status"/>
+              </li>)}
+            </ul>}
+      </div>}
+      {edit && <EditScheduleSheet definition={edit.definition} newer={edit.newer} repositories={repositories} onClose={() => showEdit(null)} onSave={saveEdit}
+        returnFocus={() => row.current?.querySelector<HTMLElement>('.page-more > button') ?? document.getElementById('schedules-title')}/>}
     </article>
   );
 }

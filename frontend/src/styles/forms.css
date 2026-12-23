@@ -30,15 +30,12 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 }
 .panel p a { color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
 .workbench .panel p a { color: var(--accent); }
-.workbench .layout { gap: var(--space-4); }
-.workbench .layout ~ .panel { margin-top: var(--space-4); }
 .workbench .threads-panel:has(#inbox-title) { padding: var(--space-4) 0; }
 .workbench .schedule-form { max-width: none; }
 .job-id { overflow-wrap: anywhere; }
 .narrow form { display: grid; gap: 10px; margin: 16px 0; }
 .narrow form button { margin-top: 6px; }
 .narrow pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: .875rem; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
-.layout > .jobs-panel { align-self: stretch; }
 .workbench .narrow { margin: 0 auto; }
 /* Hidden for the first 300ms so a fast session read shows no text at all; no motion, so reduced-motion needs nothing extra. */
 .session-opening { margin: var(--space-8) 0 0; color: var(--muted); }

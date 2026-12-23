@@ -1174,6 +1174,7 @@ function OwnerOptions(review: OwnerProps) {
               task={job.specification.task}
               agent={job.requested_agent ?? ''}
               agents={session.agents}
+              admin={session.role === 'operator'}
             />
           )}
           {session.role === 'operator' && job.status === 'succeeded' && job.specification && !isNotebookJob(job) && (

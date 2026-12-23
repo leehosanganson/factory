@@ -159,8 +159,9 @@ test('the projects folder card shows the path, each state, and the picker label'
     await shot(page, `folder-card-${size.name}`);
   }
   await visitPage(page, 'Tasks and schedules');
-  await expect(page.getByRole('heading', { name: 'Send a request' })).toBeVisible();
-  await expect(page.locator('option', { hasText: 'site' }).first()).toHaveCount(1);
+  await page.getByRole('button', { name: 'New schedule', exact: true }).click();
+  await expect(page.locator('#schedule-repository').locator('..').locator('option', { hasText: 'site' })).toHaveCount(1);
+  await page.keyboard.press('Escape');
   // A draft card names the folder project the same way the picker does.
   await visitPage(page, 'Requests');
   await page.getByRole('button', { name: 'New request' }).click();

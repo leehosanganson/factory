@@ -4,8 +4,12 @@ import { Icon, IconButton } from './icons';
 import type { FormEvent, RefObject } from 'react';
 import { agentLabel, AgentField, type AgentChoice } from './agent-field';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
-import { confirmLayer } from './layer';
+import { confirmLayer, MenuButton, Sheet } from './layer';
 import { useAnnounce } from './announcer';
+import { notify } from './actions';
+import { ListError, LoadingRows } from './page';
+import { shorten } from './recent-requests';
+import { Facts } from './schedule-words';
 
 // RequestTemplate is saved request wording for one project. can_edit is true for its creator and for operators.
 export type RequestTemplate = { id: string; project: string; name: string; task: string; agent: string; can_edit: boolean; created_by?: string; created_at: string; updated_at: string };
@@ -138,7 +142,7 @@ export function StartFromTemplate({ id }: { id: string }) {
 }
 
 // SaveAsTemplate turns a finished request's first task into a saved request for its project.
-export function SaveAsTemplate({ csrf, project, task, agent, agents }: { csrf: string; project: string; task: string; agent: string; agents?: AgentChoice[] }) {
+export function SaveAsTemplate({ csrf, project, task, agent, agents, admin }: { csrf: string; project: string; task: string; agent: string; agents?: AgentChoice[]; admin: boolean }) {
   const folders = useContext(FolderProjectsContext);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
@@ -157,7 +161,7 @@ export function SaveAsTemplate({ csrf, project, task, agent, agents }: { csrf: s
     try {
       await call(csrf, '', 'POST', { project, name: trimmed, task, agent: keptAgent });
       announceTemplatesChanged();
-      setSaved(`Saved as “${trimmed}”. Find it under Saved requests.`);
+      setSaved(`Saved as “${trimmed}”. Find it on ${admin ? 'Tasks and schedules' : 'Requests'}.`);
       setName('');
       setOpen(false);
     } catch (failure) {
@@ -294,4 +298,115 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
       </section>;
     })}
   </details>;
+}
+
+// nextStart is a saved request on its way to New request, which takes it the next time it opens.
+let nextStart: RequestTemplate | null = null;
+export function startNextRequestFrom(template: RequestTemplate) {
+  nextStart = template;
+}
+export function takeNextStart() {
+  const start = nextStart;
+  nextStart = null;
+  return start;
+}
+
+const failureWords = (failure: unknown) => failure instanceof RequestFailure && failure.message ? failure.message : saveFailure;
+
+// SavedRequests lists saved requests as rows on Tasks and schedules. A row opens in place for the whole request; Use
+// opens New request filled in, and Repeat opens New schedule filled in.
+export function SavedRequests({ csrf, agents, onUse, onRepeat }: { csrf: string; agents?: AgentChoice[]; onUse: (template: RequestTemplate) => void; onRepeat: (template: RequestTemplate) => void }) {
+  const { templates, failed, pending, retry } = useRequestTemplates();
+  const [editing, setEditing] = useState<RequestTemplate | null>(null);
+
+  async function remove(template: RequestTemplate) {
+    if (!(await confirmLayer({ title: `Delete “${template.name}”?`, body: 'Requests already queued from it are not changed.', action: 'Delete', danger: true }))) return;
+    try {
+      await call(csrf, `/${encodeURIComponent(template.id)}`, 'DELETE');
+      announceTemplatesChanged();
+      notify(`Deleted “${template.name}”.`);
+      document.getElementById('saved-title')?.focus();
+    } catch (failure) {
+      notify(failureWords(failure), 'error');
+    }
+  }
+
+  // A server that does not offer saved requests gets no empty heading.
+  if (!templates && !failed && !pending) return null;
+  return <section className="panel saved-requests" aria-labelledby="saved-title">
+    <h2 id="saved-title" tabIndex={-1}>Saved requests</h2>
+    {!templates && !failed && pending && <LoadingRows/>}
+    {!templates && failed && <ListError message={loadFailure} retry={retry} pending={pending}/>}
+    {templates?.length === 0 && <p className="muted">Save a finished request to reuse it.</p>}
+    {templates?.map((template) => <SavedRequest key={template.id} template={template} agents={agents} onUse={onUse} onRepeat={onRepeat} onEdit={setEditing} onDelete={(row) => void remove(row)}/>)}
+    {editing && <EditSavedRequest key={editing.id} csrf={csrf} agents={agents} template={editing} onClose={() => setEditing(null)}/>}
+  </section>;
+}
+
+function SavedRequest({ template, agents, onUse, onRepeat, onEdit, onDelete }: { template: RequestTemplate; agents?: AgentChoice[] } & Record<'onUse' | 'onRepeat' | 'onEdit' | 'onDelete', (template: RequestTemplate) => void>) {
+  const folders = useContext(FolderProjectsContext);
+  const [open, setOpen] = useState(false);
+  const more = `saved-more-${template.id}`;
+  return <article className="schedule-row" data-template-id={template.id}>
+    <div className="schedule-line">
+      <div className="schedule-words">
+        <h3><button type="button" className="schedule-open" aria-expanded={open} aria-controls={open ? more : undefined} data-whole onClick={() => setOpen(!open)}><span>{template.name}</span><Icon name="next"/></button></h3>
+        <Facts facts={[repositoryLabel(template.project, folders), ...(template.agent ? [agentLabel(agents, template.agent)] : [])]}/>
+      </div>
+      <button type="button" className="secondary" aria-label={`Use ${template.name}`} onClick={() => onUse(template)}>Use</button>
+      <MenuButton label={`More for ${shorten(template.name)}`} className="page-more" menuClassName="page-more-menu">
+        <button type="button" onClick={() => onRepeat(template)}>Repeat on a schedule</button>
+        {template.can_edit && <>
+          <button type="button" onClick={() => onEdit(template)}>Edit</button>
+          <button type="button" className="danger-text" onClick={() => onDelete(template)}>Delete</button>
+        </>}
+      </MenuButton>
+    </div>
+    {open && <div className="schedule-more" id={more}><p className="schedule-task">{template.task}</p></div>}
+  </article>;
+}
+
+function EditSavedRequest({ csrf, agents, template, onClose }: { csrf: string; agents?: AgentChoice[]; template: RequestTemplate; onClose: () => void }) {
+  const [agent, setAgent] = useState(template.agent);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useAnnounce(error, 'assertive');
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const data = new FormData(event.currentTarget);
+    const body = { project: template.project, name: String(data.get('name')).trim(), task: String(data.get('task')).trim(), agent };
+    if (!body.name || !body.task) {
+      setError(body.name ? 'Enter a request to save it.' : 'Enter a name to save it.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await call(csrf, `/${encodeURIComponent(template.id)}`, 'PUT', body);
+      announceTemplatesChanged();
+      onClose();
+      notify(`Saved “${body.name}”.`);
+    } catch (failure) {
+      setError(failureWords(failure));
+      setBusy(false);
+    }
+  }
+
+  return <Sheet open onClose={onClose} className="request-composer schedule-sheet" labelledBy="edit-saved-title">
+    <h2 id="edit-saved-title">Edit saved request</h2>
+    <form autoComplete="off" onSubmit={(event) => void save(event)}>
+      <label htmlFor="saved-name">Name</label>
+      <input id="saved-name" name="name" maxLength={80} required defaultValue={template.name}/>
+      <label htmlFor="saved-task">Request</label>
+      <textarea id="saved-task" name="task" rows={4} maxLength={262144} required defaultValue={template.task}/>
+      <AgentField id="saved-agent" agents={agents} value={agent} onChange={setAgent}/>
+      {error && <p className="error" data-message="error">{error}</p>}
+      <div className="composer-actions">
+        <button type="button" className="secondary" disabled={busy} onClick={onClose}>Cancel</button>
+        <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
+      </div>
+    </form>
+  </Sheet>;
 }

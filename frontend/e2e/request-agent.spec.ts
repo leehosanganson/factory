@@ -1,4 +1,3 @@
-import { chooseOption, nativeField } from './controls.js';
 import { visitPage } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
@@ -27,7 +26,7 @@ async function shot(page: Page, name: string) {
 
 type Submitted = { body: Record<string, unknown> | null };
 
-async function openDashboard(page: Page, sessionAgents: typeof agents, submitted: Submitted) {
+async function openDashboard(page: Page, sessionAgents: typeof agents) {
   const runtime = await fixture();
   // Sign-in reads its session from the login response, so both reads carry the agent list.
   for (const path of ['**/ui/session', '**/ui/login']) {
@@ -37,21 +36,17 @@ async function openDashboard(page: Page, sessionAgents: typeof agents, submitted
       await route.fulfill({ response, json: { ...body, agents: sessionAgents, execution_ready: sessionAgents.some(agent => agent.ready) } });
     });
   }
-  await page.route('**/ui/api/v1/jobs**', (route: Route) => {
-    if (route.request().method() !== 'POST') return route.fulfill({ json: { jobs: [], has_more: false } });
-    submitted.body = JSON.parse(route.request().postData() || '{}');
-    return route.fulfill({ status: 202, json: { job: { id: 'agent-job', status: 'queued', created_at: baseTime, updated_at: baseTime }, replayed: false } });
-  });
+  await page.route('**/ui/api/v1/jobs**', (route: Route) => route.fulfill({ json: { jobs: [], has_more: false } }));
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await visitPage(page, 'Tasks and schedules');
-  await expect(page.getByRole('heading', { name: 'Send a request' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Recent requests' })).toBeVisible();
 }
 
 test('Start sends the chosen available agent from the request dialog', async ({ page }) => {
-  await openDashboard(page, agents, { body: null });
+  await openDashboard(page, agents);
   await visitPage(page, 'Requests');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
@@ -73,38 +68,19 @@ test('Start sends the chosen available agent from the request dialog', async ({ 
   await expect(dialog).toBeHidden();
 });
 
-test('the agent choice appears with two agents and sends the picked agent', async ({ page }) => {
-  const submitted: Submitted = { body: null };
-  await openDashboard(page, agents, submitted);
-  const select = page.getByLabel('Assign to', { exact: true }).first();
-  await expect(select).toBeVisible();
-  await expect(nativeField(select)).toHaveValue('');
-  await expect(nativeField(select).locator('option').nth(0)).toHaveText('Any agent');
-  await expect(nativeField(select).locator('option', { hasText: 'Claude Code (not ready)' })).toHaveCount(1);
-  await expect(nativeField(select).locator('option', { hasText: 'Codex (not ready)' })).toHaveCount(0);
-  await shot(page, 'agent-select-desktop');
-  await chooseOption(select, 'codex');
-  await page.getByLabel('Request', { exact: true }).first().fill('Tidy the notes.');
-  await page.getByRole('button', { name: 'Send request' }).click();
-  await expect.poll(() => submitted.body).not.toBeNull();
-  expect(submitted.body).toMatchObject({ task: 'Tidy the notes.', agent: 'codex' });
-});
-
-test('an automatic request sends no agent field', async ({ page }) => {
-  const submitted: Submitted = { body: null };
-  await openDashboard(page, agents, submitted);
-  await page.getByLabel('Request', { exact: true }).first().fill('Use whichever agent is free.');
-  await page.getByRole('button', { name: 'Send request' }).click();
-  await expect.poll(() => submitted.body).not.toBeNull();
-  expect(submitted.body).not.toHaveProperty('agent');
+test('an unassigned request sends no agent field', async ({ page }) => {
+  await openDashboard(page, agents);
+  await visitPage(page, 'Requests');
+  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  const dialog = page.getByRole('dialog', { name: 'New request' });
+  await dialog.getByLabel('Request', { exact: true }).fill('Use whichever agent is free.');
+  const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/v1/threads'));
+  await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+  expect((await sent).postDataJSON()).not.toHaveProperty('agent');
 });
 
 test('a single agent configuration shows no agent choice', async ({ page }) => {
-  const submitted: Submitted = { body: null };
-  await openDashboard(page, [agents[1]], submitted);
-  await expect(page.getByLabel('Assign to', { exact: true })).toHaveCount(0);
-  await expect(page.locator('.agent-single')).toContainText('Codex');
-  await shot(page, 'agent-single-desktop');
+  await openDashboard(page, [agents[1]]);
   await visitPage(page, 'Requests');
   await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   // The only agent is picked at first, and Any agent is left out of the list.
@@ -116,7 +92,7 @@ test('a single agent configuration shows no agent choice', async ({ page }) => {
 });
 
 test('without agents the request dialog has no recipient or picker', async ({ page }) => {
-  await openDashboard(page, [], { body: null });
+  await openDashboard(page, []);
   await visitPage(page, 'Requests');
   await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   const dialog = page.getByRole('dialog');
@@ -184,7 +160,7 @@ test('one configured agent is not attributed to redacted or teammate requests', 
   const threads = [{ ...row, id: 'redacted', title: "A colleague's request" }, { ...row, id: 'other', mine: false, title: 'Another request' }];
   await page.route('**/ui/api/v1/threads?limit=50', route => route.fulfill({ json: { threads } }));
   await page.route('**/ui/api/v1/threads/redacted', route => route.fulfill({ json: { thread: threads[0], jobs: [{ ...row, id: 'job', status: 'succeeded' }] } }));
-  await openDashboard(page, [agents[1]], { body: null });
+  await openDashboard(page, [agents[1]]);
   await visitPage(page, 'Requests');
   await expect(page.locator('.ticket-progress')).toHaveCount(2);
   await expect(page.locator('.ticket-progress .ticket-agent')).toHaveCount(0);
@@ -241,15 +217,4 @@ test('the job card and follow-up form fit a phone', async ({ page }) => {
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);
   await shot(page, 'job-done-by-phone');
-});
-
-test('the agent choice fits a phone without sideways scroll', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const submitted: Submitted = { body: null };
-  await openDashboard(page, agents, submitted);
-  const select = page.getByLabel('Assign to', { exact: true }).first();
-  await expect(select).toBeVisible();
-  const width = await page.evaluate(() => document.documentElement.scrollWidth);
-  expect(width).toBeLessThanOrEqual(390);
-  await shot(page, 'agent-select-phone');
 });

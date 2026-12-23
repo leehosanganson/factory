@@ -9,7 +9,7 @@ import { setupBlockedReason } from './draft-setup';
 import { loadCompose, saveCompose, type StoredDraft } from './draft-storage';
 import { GoalSelect } from './goals';
 import { RepositoryField } from './repository-field';
-import { StartFromTemplate } from './request-templates';
+import { StartFromTemplate, takeNextStart } from './request-templates';
 import { ResultDestination } from './result-destination';
 
 type Availability = { repositories?: string[]; agents?: AgentChoice[]; queueBlocked: boolean };
@@ -110,7 +110,15 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
     <button hidden id="board-new-request" ref={trigger} type="button" aria-haspopup="dialog" aria-keyshortcuts="c" onClick={() => {
       onOpen();
       leaveToast();
-      setRestored(task.trim() !== '');
+      const start = takeNextStart();
+      if (start) {
+        setTask(start.task);
+        saveCompose(start.task);
+        setProject(start.project);
+        setGoal('');
+        setAssignee(agents?.some((item) => item.name === start.agent) ? agentValue(start.agent) : startingAgent(agents));
+      }
+      setRestored(!start && task.trim() !== '');
       setOpen(true);
     }}>New request</button>
     <Sheet open={open} onClose={() => setOpen(false)} className="request-composer" labelledBy="composer-title"

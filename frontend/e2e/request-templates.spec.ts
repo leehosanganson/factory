@@ -1,4 +1,4 @@
-import { chooseOption, nativeField } from './controls.js';
+import { nativeField } from './controls.js';
 import { visitPage } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
 import type { Locator, Page, Route } from '@playwright/test';
@@ -80,7 +80,7 @@ async function openTasks(page: Page) {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await visitPage(page, 'Tasks and schedules');
-  await expect(page.getByRole('heading', { name: 'Send a request' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Saved requests' })).toBeVisible();
 }
 
 // openWorkbench signs in as a submitter, who sees saved requests on the Requests page.
@@ -116,39 +116,134 @@ test('the composer fills the task from the saved request listbox', async ({ page
   await expect(page.getByLabel('Request', { exact: true })).toHaveValue(hours.task);
 });
 
-test('starting from a saved request fills the task and agent, and both stay editable', async ({ page }) => {
+test('Use opens New request filled in from a saved request, and the text stays editable', async ({ page }) => {
   const writes = await mockTemplates(page, [hours]);
-  const submitted = await mockJobs(page);
-  await page.setViewportSize({ width: 1280, height: 800 });
   await openTasks(page);
-  const picker = page.getByLabel('Start from a saved request', { exact: true });
-  await chooseOption(page.getByLabel('Project', { exact: true }).first(), 'fixture');
-  await expect(picker).toBeVisible();
-  await expect(page.getByLabel('Assign to', { exact: true }).first()).toBeVisible();
-  await shot(page, 'saved-request-picker-1280', picker.locator('xpath=ancestor::form[1]'));
-  await chooseOption(picker, 'tpl-hours');
-  const task = page.getByLabel('Request', { exact: true }).first();
-  await expect(task).toHaveValue('Update the opening hours on the contact page.');
-  await expect(nativeField(page.getByLabel('Assign to', { exact: true }).first())).toHaveValue('codex');
+  const saved = page.getByRole('region', { name: 'Saved requests' });
+  await saved.getByRole('button', { name: hours.name, exact: true }).click();
+  await expect(saved.getByText(hours.task)).toBeVisible();
+  await saved.getByRole('button', { name: `Use ${hours.name}`, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'New request' });
+  const task = dialog.getByLabel('Request', { exact: true });
+  await expect(task).toHaveValue(hours.task);
+  await expect(dialog.getByRole('button', { name: /^Assignee:/ })).toHaveAccessibleName('Assignee: Codex');
   await task.fill('Update the opening hours on the contact page and the footer.');
-  await page.getByRole('button', { name: 'Send request' }).click();
-  await expect.poll(() => submitted.body).not.toBeNull();
-  expect(submitted.body).toMatchObject({ task: 'Update the opening hours on the contact page and the footer.', agent: 'codex' });
+  const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/v1/threads'));
+  await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+  expect((await sent).postDataJSON()).toEqual({ repository: 'fixture', task: 'Update the opening hours on the contact page and the footer.', agent: 'codex' });
   expect(writes).toHaveLength(0);
 });
 
-test('the picker fits a phone and shows saved requests for the chosen project', async ({ page }) => {
+test('Use asks before it replaces an unsent request', async ({ page }) => {
   await mockTemplates(page, [hours]);
-  await mockJobs(page);
-  await page.setViewportSize({ width: 390, height: 844 });
   await openTasks(page);
-  await chooseOption(page.getByLabel('Project', { exact: true }).first(), 'fixture');
-  const picker = page.getByLabel('Start from a saved request', { exact: true });
-  await expect(picker).toBeVisible();
-  await shot(page, 'saved-request-picker-390', picker.locator('xpath=ancestor::form[1]'));
+  await visitPage(page, 'Requests');
+  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  const dialog = page.getByRole('dialog', { name: 'New request' });
+  await dialog.getByLabel('Request', { exact: true }).fill('My own words.');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await visitPage(page, 'Tasks and schedules');
+  const use = page.getByRole('button', { name: `Use ${hours.name}`, exact: true });
+  await use.click();
+  const confirm = page.getByRole('dialog', { name: 'Replace your unsent request?', exact: true });
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await use.click();
+  await confirm.getByRole('button', { name: 'Replace', exact: true }).click();
+  await expect(dialog.getByLabel('Request', { exact: true })).toHaveValue(hours.task);
 });
 
-test('saving a finished request asks for a name and keeps its task', async ({ page }) => {
+test('a saved request chosen just before leaving does not fill in a later New request', async ({ page }) => {
+  await mockTemplates(page, [hours]);
+  await openTasks(page);
+  // Use, then another page in the same moment: the board is never shown, so nothing takes the saved request.
+  await page.getByRole('button', { name: `Use ${hours.name}`, exact: true }).evaluate((button: HTMLButtonElement) => {
+    button.click();
+    window.location.hash = '#goals';
+  });
+  await expect(page.getByRole('heading', { level: 1, name: 'Goals', exact: true })).toBeVisible();
+  await page.locator('#new-request').click();
+  const dialog = page.getByRole('dialog', { name: 'New request' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Request', { exact: true })).toHaveValue('');
+});
+
+test('Repeat on a schedule asks before it replaces an unsent schedule', async ({ page }) => {
+  await mockTemplates(page, [hours]);
+  await openTasks(page);
+  await page.getByRole('button', { name: 'New schedule', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'New schedule', exact: true });
+  await page.locator('#schedule-task').fill('My own words.');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  const repeat = async () => {
+    await page.locator(`[data-template-id="${hours.id}"]`).getByRole('button', { name: `More for ${hours.name}`, exact: true }).click();
+    await page.getByRole('button', { name: 'Repeat on a schedule', exact: true }).click();
+  };
+  const confirm = page.getByRole('dialog', { name: 'Replace your unsent schedule?', exact: true });
+  await repeat();
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('#schedule-task')).toHaveValue('My own words.');
+  await repeat();
+  await confirm.getByRole('button', { name: 'Replace', exact: true }).click();
+  await expect(sheet).toBeVisible();
+  await expect(page.locator('#schedule-task')).toHaveValue(hours.task);
+  // The same request again asks nothing.
+  await page.keyboard.press('Escape');
+  await repeat();
+  await expect(sheet).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+});
+
+test('a server without saved requests shows no empty heading', async ({ page }) => {
+  await page.route('**/ui/api/v1/templates**', (route) => route.fulfill({ status: 404, json: { error: { message: 'Not found.' } } }));
+  const runtime = await fixture();
+  await page.goto(runtime.url);
+  await page.getByLabel('Access token').fill(runtime.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const read = page.waitForResponse('**/ui/api/v1/templates**');
+  await visitPage(page, 'Tasks and schedules');
+  await read;
+  await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Saved requests' })).toHaveCount(0);
+});
+
+test('a saved request is repeated, edited and deleted from its row on a phone', async ({ page }) => {
+  const writes = await mockTemplates(page, [hours]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openTasks(page);
+  const row = page.locator(`[data-template-id="${hours.id}"]`);
+  const more = row.getByRole('button', { name: `More for ${hours.name}`, exact: true });
+  expect((await more.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await more.click();
+  await page.getByRole('button', { name: 'Repeat on a schedule', exact: true }).click();
+  const schedule = page.getByRole('dialog', { name: 'New schedule', exact: true });
+  await expect(page.locator('#schedule-task')).toHaveValue(hours.task);
+  await expect(nativeField(page.locator('#schedule-repository'))).toHaveValue('fixture');
+  await expect(page.locator('#schedule-repeat')).toBeFocused();
+  await shot(page, 'saved-request-repeat-390');
+  await page.keyboard.press('Escape');
+  await expect(schedule).toBeHidden();
+
+  await more.click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit saved request', exact: true });
+  await edit.getByLabel('Name', { exact: true }).fill('Opening hours');
+  await edit.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(row.getByRole('heading')).toHaveText('Opening hours');
+
+  await row.getByRole('button', { name: 'More for Opening hours', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Delete “Opening hours”?', exact: true }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByText('Save a finished request to reuse it.', { exact: true })).toBeVisible();
+  expect(writes.map((write) => write.method)).toEqual(['PUT', 'DELETE']);
+});
+
+for (const [role, place] of [['submitter', 'Requests'], ['operator', 'Tasks and schedules']] as const) test(`saving a finished request asks for a name, keeps its task and tells the ${role} where it is`, async ({ page }) => {
   const runtime = await fixture();
   const threadID = 'template-source-thread';
   const thread = { id: threadID, status: 'done', created_at: created, updated_at: created };
@@ -157,7 +252,7 @@ test('saving a finished request asks for a name and keeps its task', async ({ pa
   await page.route(`**/ui/api/v1/threads/${threadID}`, (route) => route.fulfill({ json: { thread, jobs: [job] } }));
   const writes = await mockTemplates(page, []);
   await page.goto(runtime.url);
-  await page.getByLabel('Access token').fill(runtime.submitterToken);
+  await page.getByLabel('Access token').fill(role === 'operator' ? runtime.token : runtime.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await reopen(page);
@@ -168,7 +263,7 @@ test('saving a finished request asks for a name and keeps its task', async ({ pa
   await page.getByLabel('Name for this saved request', { exact: true }).fill('Tidy notes');
   await shot(page, 'saved-request-save-form-390', page.getByRole('form', { name: 'Save for reuse' }));
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved as “Tidy notes”' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: `Saved as “Tidy notes”. Find it on ${place}.` })).toBeVisible();
   expect(writes).toEqual([{ method: 'POST', body: { project: 'fixture', name: 'Tidy notes', task: 'Tidy the notes.', agent: '' } }]);
 });
 

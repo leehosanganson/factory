@@ -120,6 +120,16 @@ type SkippedScheduleOccurrences struct {
 }
 
 func (s Schedule) NextOccurrence() time.Time { return s.nextOccurrenceAt }
+
+// NextRunAt is when the schedule runs next, or nil when it is paused or removed. The stores keep a cursor for those
+// too, but nothing runs from it.
+func (s Schedule) NextRunAt() *time.Time {
+	if s.Status != ScheduleActive || s.nextOccurrenceAt.IsZero() {
+		return nil
+	}
+	value := s.nextOccurrenceAt
+	return &value
+}
 func (s Schedule) PendingOccurrence() *time.Time {
 	if s.pendingOccurrenceAt == nil {
 		return nil

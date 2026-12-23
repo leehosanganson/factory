@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { announce } from './announcer';
-import { date } from './dates';
-import { EmptyRequests } from './first-run-card';
+import { date, shortDate } from './dates';
 import type { Job } from './request-review';
 import { jobStatus, StatusChip } from './status';
 import { updatedAgo } from './thread-card';
@@ -12,7 +11,7 @@ const recentRequestsStep = 10;
 // RecentRequests lists the loaded requests newest first. It shows the first 10 and adds 10 more each time
 // Show more requests is pressed, so the page stays short. When the last ones are shown the button goes away,
 // so focus moves to the first request it revealed.
-export function RecentRequests({ jobs, onOpen, onNewRequest }: { onNewRequest: () => void; jobs: Job[]; onOpen: (id: string) => void }) {
+export function RecentRequests({ jobs, onOpen }: { jobs: Job[]; onOpen: (id: string) => void }) {
   const [shown, setShown] = useState(recentRequestsStep);
   const list = useRef<HTMLDivElement>(null);
   const focusAt = useRef<number | null>(null);
@@ -49,7 +48,7 @@ export function RecentRequests({ jobs, onOpen, onNewRequest }: { onNewRequest: (
           </article>
         ))
       ) : (
-        <EmptyRequests onNewRequest={onNewRequest} />
+        <p className="muted">No requests yet.</p>
       )}
     </div>
     {newest.length > recentRequestsStep && <div className="job-more">
@@ -64,7 +63,7 @@ export function RecentRequests({ jobs, onOpen, onNewRequest }: { onNewRequest: (
 export function jobLabel(job: Job) {
   const line = job.title || (job.specification ? shorten(job.specification.task) : '');
   if (line) return line;
-  return job.submitter_name ? `Request by ${job.submitter_name}, ${date(job.created_at)}` : `Request from ${date(job.created_at)}`;
+  return job.submitter_name ? `Request by ${job.submitter_name}, ${shortDate(job.created_at)}` : `Request from ${shortDate(job.created_at)}`;
 }
 
 export function shorten(text: string): string {

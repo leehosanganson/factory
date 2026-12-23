@@ -9,29 +9,32 @@ test("an operator schedules a weekday task in plain words, runs it now, and sees
   await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Tasks and schedules", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Schedules", exact: true })).toBeVisible();
 
+  await page.getByRole("button", { name: "New schedule", exact: true }).click();
+  await page.locator("#schedule-task").fill("Check the project each weekday and write a short status note.");
   await page.getByLabel("How often", { exact: true }).click();
-  await page.getByRole("option", { name: "Every weekday (Monday to Friday)" }).click();
-  await page.getByLabel(/^Time \((UTC|your time zone: .+)\)$/).fill("08:30");
+  await page.getByRole("option", { name: "every weekday", exact: true }).click();
+  await page.getByLabel("Time", { exact: true }).fill("08:30");
   await page.locator("#schedule-repository").click();
   await page.getByRole("option", { name: "Practice project (empty)" }).click();
-  await page.locator("#schedule-task").fill("Check the project each weekday and write a short status note.");
   await page.getByRole("button", { name: "Create schedule" }).click();
 
   // The tour's stack has no schedules before this one, so the only row is the new one.
-  const rows = page.locator(".schedule-row");
+  const rows = page.locator(".schedules-panel .schedule-row");
   await expect(rows).toHaveCount(1);
   const row = rows.first();
-  await expect(row).toContainText("Every weekday (Monday to Friday)");
-  await expect(row.locator(".schedule-heading .status")).toHaveText("Active");
+  await expect(row).toContainText("Every weekday at 8:30 AM");
 
-  // Run it now instead of waiting for 08:30. The run appears first under Recent runs and
-  // its status updates on the list's regular refresh until it finishes.
-  await row.getByRole("button", { name: "Run now", exact: true }).click();
+  // Run it now instead of waiting for 08:30. The row opens on its Recent runs, and
+  // the run's status updates on the list's regular refresh until it finishes.
+  const more = row.getByRole("button", { name: /^More for / });
+  await more.click();
+  await page.getByRole("button", { name: "Run now", exact: true }).click();
   const latestRun = row.locator(".schedule-runs li").first();
   await expect(latestRun.locator(".status")).toHaveText("Done", { timeout: 120_000 });
   await shot(page, "18-schedule");
 
   // Pause it so no run is started by this schedule while the rest of the tour runs.
-  await row.getByRole("button", { name: "Pause" }).click();
-  await expect(row.locator(".schedule-heading .status")).toHaveText("Paused");
+  await more.click();
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(row.locator(".schedule-line .status")).toHaveText("Paused");
 });

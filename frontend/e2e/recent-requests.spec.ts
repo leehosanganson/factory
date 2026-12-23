@@ -109,7 +109,7 @@ test('a request someone else sent is named by who sent it and when, not by its p
   await visitPage(page, 'Tasks and schedules');
   await expect(titles(page)).toHaveCount(2);
   await expect(titles(page).first()).toHaveText(label(1));
-  const shown = await page.evaluate((value) => new Date(value).toLocaleString(), at);
+  const shown = await page.evaluate((value) => new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), at);
   await expect(titles(page).last()).toHaveText(`Request by Alice, ${shown}`);
 });
 

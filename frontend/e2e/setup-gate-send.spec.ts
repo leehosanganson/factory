@@ -1,4 +1,3 @@
-import { chooseOption } from './controls.js';
 import { visitPage } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
@@ -8,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { mockAISetup } from './ai-setup-mocks.js';
 
-// A send from the notebook hand-off or from Tasks while AI model setup is not finished. The send is disabled with the
+// A send from the notebook hand-off while AI model setup is not finished. The send is disabled with the
 // plain reason, the operator finishes setup in place, and the typed text is kept and sent. Readiness is mocked; no model is called.
 const reason = 'AI model setup is not finished, so this request cannot be sent yet.';
 const finish = 'Finish AI model setup here';
@@ -33,19 +32,13 @@ async function serveFolder(route: Route) {
   return route.fulfill({ json: { page: pageInfo(), content: pageText } });
 }
 
-// mockSends records each admission the page makes. The hand-off starts a Thread; Tasks posts a job.
+// mockSends records each admission the page makes. The hand-off starts a Thread.
 async function mockSends(page: Page, posted: { body: unknown }[], refusal?: { status: number; json: unknown }) {
   await page.route('**/ui/api/v1/threads', async (route: Route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     posted.push({ body: route.request().postDataJSON() });
     if (refusal) return route.fulfill(refusal);
     return route.fulfill({ status: 201, json: { thread: { id: 'gate-thread-1' }, job: { id: 'gate-job-1', status: 'queued', created_at: created, updated_at: created } } });
-  });
-  await page.route('**/ui/api/v1/jobs', async (route: Route) => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    posted.push({ body: route.request().postDataJSON() });
-    if (refusal) return route.fulfill(refusal);
-    return route.fulfill({ status: 201, json: { job: { id: 'gate-job-2', status: 'queued', created_at: created, updated_at: created } } });
   });
 }
 
@@ -64,12 +57,6 @@ async function openHandOff(page: Page, url: string, token: string) {
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Assign to an agent', exact: true, level: 2 })).toBeVisible();
-}
-
-async function openTasks(page: Page, url: string, token: string) {
-  await signIn(page, url, token);
-  await visitPage(page, 'Tasks and schedules');
-  await expect(page.getByRole('heading', { name: 'Send a request', exact: true })).toBeVisible();
 }
 
 test('setup blocks Start but allows saving a draft', async ({ page }) => {
@@ -153,43 +140,6 @@ test('ready AI model setup shows no reason and no setup control on a notebook ha
   await expect(page.getByRole('button', { name: finish, exact: true })).toHaveCount(0);
 });
 
-test('an operator finishes setup from Tasks, and the typed request is sent', async ({ page }) => {
-  const { url, token } = await fixture();
-  await mockAISetup(page);
-  const posted: { body: unknown }[] = [];
-  await mockSends(page, posted);
-  await openTasks(page, url, token);
-  await chooseOption(page.locator('#repository'), 'fixture');
-  await page.locator('#task').fill(requestTask);
-  const send = page.getByRole('button', { name: 'Send request', exact: true });
-  await expect(send).toBeDisabled();
-  await expect(send).toHaveAccessibleDescription(/AI model setup is not finished, so this request cannot be sent yet/);
-
-  await page.getByRole('button', { name: finish, exact: true }).click();
-  await expect(page.getByRole('region', { name: 'AI model settings', exact: true })).toBeVisible();
-  await expect(page.locator('#task')).toHaveValue(requestTask);
-
-  await page.getByRole('region', { name: 'AI model settings', exact: true }).getByRole('button', { name: 'Use this model' }).click();
-  await expect(send).toBeEnabled({ timeout: 15000 });
-  await expect(page.getByRole('button', { name: finish, exact: true })).toHaveCount(0);
-  await send.click();
-  await expect.poll(() => posted.length).toBe(1);
-  expect(posted[0].body).toMatchObject({ repository: 'fixture', task: requestTask });
-});
-
-test('a Tasks request that the server refuses as not ready says nothing was sent and keeps the text', async ({ page }) => {
-  const { url, token } = await fixture();
-  await mockAISetup(page, { ready: true });
-  const posted: { body: unknown }[] = [];
-  await mockSends(page, posted, notReady);
-  await openTasks(page, url, token);
-  await chooseOption(page.locator('#repository'), 'fixture');
-  await page.locator('#task').fill(requestTask);
-  await page.getByRole('button', { name: 'Send request', exact: true }).click();
-  await expect(page.locator('[data-message="error"]').filter({ hasText: 'Nothing was sent. Try again.' })).toBeVisible();
-  await expect(page.locator('#task')).toHaveValue(requestTask);
-});
-
 // Screenshots of the blocked send states at 1280 and 390, in light and dark. Saved only when SETUP_GATE_SHOTS names a folder.
 const shotFolder = process.env.SETUP_GATE_SHOTS;
 test.describe('setup gate screenshots', () => {
@@ -211,23 +161,6 @@ test.describe('setup gate screenshots', () => {
         await page.getByRole('button', { name: finish, exact: true }).click();
         await expect(page.getByRole('region', { name: 'AI model settings', exact: true })).toBeVisible();
         await page.locator('section.hand-off').screenshot({ path: `${shotFolder}/notebook-setup-open-${scheme}-${width}.png` });
-      });
-
-      test(`setup gate Tasks send ${scheme} at ${width}`, async ({ page }) => {
-        const { url, token } = await fixture();
-        mkdirSync(shotFolder!, { recursive: true });
-        await page.emulateMedia({ colorScheme: scheme });
-        await page.setViewportSize({ width, height: 1000 });
-        await mockAISetup(page);
-        await mockSends(page, []);
-        await openTasks(page, url, token);
-        await chooseOption(page.locator('#repository'), 'fixture');
-        await page.locator('#task').fill(requestTask);
-        await expect(page.getByRole('button', { name: 'Send request', exact: true })).toBeDisabled();
-        await page.locator('section.admission').screenshot({ path: `${shotFolder}/tasks-not-ready-${scheme}-${width}.png` });
-        await page.getByRole('button', { name: finish, exact: true }).click();
-        await expect(page.getByRole('region', { name: 'AI model settings', exact: true })).toBeVisible();
-        await page.locator('section.admission').screenshot({ path: `${shotFolder}/tasks-setup-open-${scheme}-${width}.png` });
       });
     }
   }
