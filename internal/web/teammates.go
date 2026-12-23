@@ -16,13 +16,14 @@ const (
 	teammateResetPath  = "/ui/api/v1/teammates/reset"
 	teammateRemovePath = "/ui/api/v1/teammates/remove"
 	teamNamePath       = "/ui/api/v1/teammates/team-name"
+	memberInvitesPath  = "/ui/api/v1/teammates/member-invites"
 	accountNamePath    = "/ui/api/v1/account/name"
 	changePasswordPath = "/ui/api/v1/account/password"
 )
 
 func isAccountPath(path string) bool {
 	switch path {
-	case accountNamePath, teammatesPath, teamNamePath, teammateResetPath, teammateRemovePath, teammateTwoStepResetPath, changePasswordPath, invitesPath, inviteRevokePath:
+	case accountNamePath, teammatesPath, teamNamePath, memberInvitesPath, teammateResetPath, teammateRemovePath, teammateTwoStepResetPath, changePasswordPath, invitesPath, inviteRevokePath:
 		return true
 	}
 	return isTwoStepPath(path) || isAccountSignInPath(path)
@@ -30,8 +31,9 @@ func isAccountPath(path string) bool {
 
 // serveAccounts handles the operator's teammate and invite calls, and the
 // signed-in person's own password and name. Teammate calls are hidden from
-// everyone else, invite calls refuse them with 403, and a password change is the
-// only call a session that must change its password may make.
+// everyone else, invite calls refuse them with 403 unless the admin lets members
+// invite, and a password change is the only call a session that must change its
+// password may make.
 func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
 	current, err := h.getSession(r)
 	if errors.Is(err, errSessionsUnavailable) {
@@ -51,6 +53,7 @@ func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	operator := current.principal.Role == "operator"
+	isInvitePath := r.URL.Path == invitesPath || r.URL.Path == inviteRevokePath
 	switch {
 	case r.URL.Path == accountNamePath && r.Method == http.MethodPost && h.ownName(current) != "":
 		h.saveOwnName(w, r, current)
@@ -60,24 +63,28 @@ func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
 		h.addTeammate(w, r)
 	case r.URL.Path == teamNamePath && r.Method == http.MethodPost && operator:
 		h.saveTeamName(w, r)
+	case r.URL.Path == memberInvitesPath && r.Method == http.MethodPost && operator:
+		h.saveMemberInvites(w, r, current)
 	case r.URL.Path == teammateResetPath && r.Method == http.MethodPost && operator:
 		h.resetTeammate(w, r)
 	case r.URL.Path == teammateRemovePath && r.Method == http.MethodPost && operator:
-		h.removeTeammate(w, r)
+		h.removeTeammate(w, r, current)
 	case r.URL.Path == teammateTwoStepResetPath && r.Method == http.MethodPost && operator:
 		h.resetTeammateTwoStep(w, r, current)
 	case isTwoStepPath(r.URL.Path):
 		h.serveTwoStep(w, r, current)
 	case isAccountSignInPath(r.URL.Path):
 		h.serveAccountSignIn(w, r, current)
-	case (r.URL.Path == invitesPath || r.URL.Path == inviteRevokePath) && !operator:
-		writeAccountError(w, http.StatusForbidden, "forbidden", "Only the admin can manage invites.")
+	case isInvitePath && !operator && !h.accounts.CanInvite(current.username):
+		writeAccountError(w, http.StatusForbidden, "forbidden", "Only the admin can invite people here.")
+	case isInvitePath && h.mustChangePassword(current):
+		writeAccountError(w, http.StatusForbidden, "password_change_required", "Choose a new password before using Factory.")
 	case r.URL.Path == invitesPath && r.Method == http.MethodGet:
-		h.listInvites(w)
+		h.listInvites(w, current)
 	case r.URL.Path == invitesPath && r.Method == http.MethodPost:
 		h.createInvite(w, r, current)
 	case r.URL.Path == inviteRevokePath && r.Method == http.MethodPost:
-		h.revokeInvite(w, r)
+		h.revokeInvite(w, r, current)
 	case r.URL.Path == changePasswordPath && r.Method == http.MethodPost && current.username != "":
 		h.changePassword(w, r, current)
 	default:
@@ -144,7 +151,9 @@ type teammateView struct {
 	Enabled            bool   `json:"enabled"`
 	MustChangePassword bool   `json:"must_change_password"`
 	CreatedAt          string `json:"created_at,omitempty"`
-	TwoStep            bool   `json:"two_step"`
+	// InvitedBy is the shown name of the person whose invite made the account, when it is known.
+	InvitedBy string `json:"invited_by,omitempty"`
+	TwoStep   bool   `json:"two_step"`
 	// SignInProviders names the linked providers only; the operator never sees the identities.
 	SignInProviders []string `json:"sign_in_providers"`
 }
@@ -157,9 +166,11 @@ func (h *Handler) listTeammates(w http.ResponseWriter) {
 	teammates := h.accounts.Teammates()
 	views := make([]teammateView, 0, len(teammates))
 	for _, teammate := range teammates {
-		views = append(views, viewTeammate(teammate))
+		view := viewTeammate(teammate)
+		view.InvitedBy = h.accounts.ShownName(teammate.InvitedBy)
+		views = append(views, view)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"teammates": views, "team_name": h.accounts.TeamName()})
+	writeJSON(w, http.StatusOK, map[string]any{"teammates": views, "team_name": h.accounts.TeamName(), "members_can_invite": h.accounts.MembersCanInvite()})
 }
 
 // saveTeamName sets the name invite links show for this server's team; an empty name removes it.
@@ -180,6 +191,32 @@ func (h *Handler) saveTeamName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"name": name})
+}
+
+// saveMemberInvites turns invites made by members on or off. The reply says how
+// many of their open invites turning it off cancelled.
+func (h *Handler) saveMemberInvites(w http.ResponseWriter, r *http.Request, current session) {
+	var input struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if !decodeAccountBody(w, r, &input) {
+		return
+	}
+	if input.Enabled == nil {
+		writeAccountError(w, http.StatusBadRequest, "invalid_request", "The request is not valid for this action.")
+		return
+	}
+	cancelled, err := h.accounts.SetMembersCanInvite(*input.Enabled)
+	if err != nil {
+		writeAccountFailure(w, err)
+		return
+	}
+	state := "off"
+	if *input.Enabled {
+		state = "on"
+	}
+	h.logf("member invites turned %s: %d open invites cancelled, by account %s", state, cancelled, h.accountDigest(current.username))
+	writeJSON(w, http.StatusOK, map[string]any{"members_can_invite": *input.Enabled, "cancelled": cancelled})
 }
 
 func (h *Handler) addTeammate(w http.ResponseWriter, r *http.Request) {
@@ -214,18 +251,21 @@ func (h *Handler) resetTeammate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"teammate": viewTeammate(teammate), "starting_password": password})
 }
 
-func (h *Handler) removeTeammate(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) removeTeammate(w http.ResponseWriter, r *http.Request, current session) {
 	var input struct {
 		Username string `json:"username"`
 	}
 	if !decodeAccountBody(w, r, &input) {
 		return
 	}
-	teammate, err := h.accounts.RemoveTeammate(input.Username)
+	teammate, cancelled, err := h.accounts.RemoveTeammate(input.Username)
 	h.endSessions(r, input.Username)
 	if err != nil {
 		writeAccountFailure(w, err)
 		return
+	}
+	if cancelled > 0 {
+		h.logf("%d open invites cancelled with their maker's removal: account %s, by %s", cancelled, h.accountDigest(input.Username), h.accountDigest(current.username))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"teammate": viewTeammate(teammate)})
 }
@@ -257,7 +297,7 @@ func writeAccountFailure(w http.ResponseWriter, err error) {
 	switch accountErr.Code {
 	case "invalid_name", "invalid_username", "invalid_password", "same_password", "invalid_expiry", "invalid_team_name":
 		status = http.StatusBadRequest
-	case "wrong_password", "wrong_code":
+	case "wrong_password", "wrong_code", "forbidden":
 		status = http.StatusForbidden
 	case "not_found", "invite_invalid":
 		status = http.StatusNotFound

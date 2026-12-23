@@ -273,6 +273,12 @@ func validatePasswordJSON(data []byte, extended bool) error {
 				} else if _, ok := value.(string); !ok {
 					return errors.New("expected string")
 				}
+			} else if name == "members_can_invite" && extended {
+				if value, err := dec.Token(); err != nil {
+					return errors.New("expected value")
+				} else if _, ok := value.(bool); !ok {
+					return errors.New("expected boolean")
+				}
 			} else if name == "invites" && extended {
 				if err := array(func() error { return object(inviteObject) }); err != nil {
 					return err

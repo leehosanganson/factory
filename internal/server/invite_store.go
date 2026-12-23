@@ -17,8 +17,11 @@ const (
 	// DefaultInviteDays is how long an invite works when the operator does not choose.
 	DefaultInviteDays = 7
 	// MaxInviteDays is the longest an invite can work.
-	MaxInviteDays     = 14
-	maxPendingInvites = 50
+	MaxInviteDays = 14
+	// maxMemberInviteDays and maxMemberInvites bound the invites of everyone but the operator.
+	maxMemberInviteDays = 7
+	maxMemberInvites    = 5
+	maxPendingInvites   = 50
 	// maxStoredInvites bounds the file: pending invites plus used or revoked ones kept until their expiry.
 	maxStoredInvites = 200
 	inviteTokenBytes = 32
@@ -29,17 +32,21 @@ const (
 
 var inviteFieldNames = map[string]bool{"id": true, "token_hash": true, "name": true, "created_by": true, "created_at": true, "expires_at": true, "used_at": true, "used_by": true, "revoked_at": true}
 
+var errMembersCannotInvite = &AccountError{Code: "forbidden", Message: "Only the admin can invite people here."}
+
 // errInviteInvalid is the one refusal for an expired, used, revoked or unknown
 // invite, so the reply never says which it was.
 var errInviteInvalid = &AccountError{Code: "invite_invalid", Message: "This invite link doesn't work any more. Ask the person who invited you for a new one."}
 
-// Invite is a pending invite as the operator sees it. It carries no token material.
+// Invite is a pending invite as the operator or the person who made it sees it. It carries no token material.
 type Invite struct {
 	ID        string
 	Name      string
 	CreatedBy string
 	CreatedAt time.Time
 	ExpiresAt time.Time
+	// FromMember is set in a list for an invite that somebody other than the operator made.
+	FromMember bool
 }
 
 // InviteCheck is what the invite page may show someone who holds a working link.
@@ -86,7 +93,8 @@ func (i storedInvite) view() Invite {
 }
 
 // CreateInvite records a one-time invite that works for days days and returns
-// its token once. Only the token's hash is stored.
+// its token once. Only the token's hash is stored. While members can invite, everyone
+// but the operator may have only a few invites open, each for a shorter time.
 func (s *AccountStore) CreateInvite(name, createdBy string, days int) (Invite, string, error) {
 	name = strings.TrimSpace(name)
 	if name != "" && !ValidTeammateName(name) {
@@ -111,16 +119,32 @@ func (s *AccountStore) CreateInvite(name, createdBy string, days int) (Invite, s
 	if err := s.ensureLoadedLocked(); err != nil {
 		return Invite{}, "", errAccountsUnavailable
 	}
+	if !s.canInviteLocked(createdBy) {
+		return Invite{}, "", errMembersCannotInvite
+	}
+	member := !s.operatorLocked(createdBy)
+	if member && days > maxMemberInviteDays {
+		return Invite{}, "", &AccountError{Code: "invalid_expiry", Message: "Choose an expiry of 1 to 7 days."}
+	}
 	now := s.clock().UTC().Truncate(time.Second)
-	pending, stored := 0, 0
+	pending, stored, own := 0, 0, 0
 	for _, invite := range s.invites {
-		if invite.pending(now) {
+		if s.usableLocked(invite, now) {
 			pending++
+			if invite.CreatedBy == createdBy {
+				own++
+			}
 		}
 		// The next write drops invites past their expiry, so they do not count.
 		if now.Before(invite.ExpiresAt) {
 			stored++
 		}
+	}
+	if member && own >= maxMemberInvites {
+		return Invite{}, "", &AccountError{Code: "invite_limit", Message: "You have 5 open invites, the most you can have. Revoke one to make another."}
+	}
+	if member && pending >= maxPendingInvites {
+		return Invite{}, "", &AccountError{Code: "invite_limit", Message: "This server has 50 invites waiting, the most it can hold. Ask the admin to revoke some."}
 	}
 	if pending >= maxPendingInvites {
 		return Invite{}, "", &AccountError{Code: "invite_limit", Message: "This server has 50 invites waiting. Revoke one before creating another."}
@@ -139,8 +163,10 @@ func (s *AccountStore) CreateInvite(name, createdBy string, days int) (Invite, s
 	return record.view(), token, nil
 }
 
-// PendingInvites lists the invites that can still be used, oldest first.
-func (s *AccountStore) PendingInvites() []Invite {
+// PendingInvites lists the invites that can still be used, oldest first: all of
+// them for the operator, and only viewer's own for anyone else. The caller says who
+// is the operator, because an operator signed in without an account has no username.
+func (s *AccountStore) PendingInvites(viewer string, operator bool) []Invite {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ensureLoadedLocked() != nil {
@@ -149,24 +175,33 @@ func (s *AccountStore) PendingInvites() []Invite {
 	now := s.clock()
 	invites := []Invite{}
 	for _, invite := range s.invites {
-		if invite.pending(now) {
-			invites = append(invites, invite.view())
+		if s.usableLocked(invite, now) && (operator || invite.CreatedBy == viewer) {
+			view := invite.view()
+			view.FromMember = !s.operatorLocked(invite.CreatedBy)
+			invites = append(invites, view)
 		}
 	}
 	return invites
 }
 
-// RevokeInvite stops a pending invite from working.
-func (s *AccountStore) RevokeInvite(id string) error {
+// RevokeInvite stops a pending invite from working. Only the operator can revoke
+// another person's invite; to anyone else it does not exist.
+func (s *AccountStore) RevokeInvite(id, by string, operator bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.ensureLoadedLocked(); err != nil {
 		return errAccountsUnavailable
 	}
 	now := s.clock()
-	index := slices.IndexFunc(s.invites, func(invite storedInvite) bool { return invite.ID == id && invite.pending(now) })
+	index := slices.IndexFunc(s.invites, func(invite storedInvite) bool {
+		return invite.ID == id && s.usableLocked(invite, now) && (operator || invite.CreatedBy == by)
+	})
 	if index < 0 {
 		return &AccountError{Code: "not_found", Message: "That invite is no longer waiting. Reload the page to see the current list."}
+	}
+	if !s.operatorLocked(s.invites[index].CreatedBy) {
+		// Dropped, not kept as revoked: a member must not fill the file by making and revoking invites.
+		return s.commitLocked(s.accounts, slices.Delete(slices.Clone(s.invites), index, index+1))
 	}
 	next := slices.Clone(s.invites)
 	next[index].RevokedAt = now.UTC().Truncate(time.Second)
@@ -202,12 +237,13 @@ func chosenInviteeName(name *string) (string, error) {
 }
 
 // inviteeNameFreeLocked checks the name a person joins with: the one they chose or, when neither they
-// nor the invite gave one, the username. A name the admin put on the invite is not checked. The caller holds mu.
+// nor the invite gave one, the username. A name the admin put on the invite is not checked, but one
+// from a member is, so a member cannot make an account that carries somebody else's name. The caller holds mu.
 func (s *AccountStore) inviteeNameFreeLocked(invite storedInvite, chosen, username string, agents []string) error {
-	if chosen == "" && invite.Name != "" {
+	if chosen == "" && invite.Name != "" && s.operatorLocked(invite.CreatedBy) {
 		return nil
 	}
-	return s.nameFreeLocked(cmp.Or(chosen, username), "", TeammatePrincipalPrefix+username, agents)
+	return s.nameFreeLocked(cmp.Or(chosen, invite.Name, username), "", TeammatePrincipalPrefix+username, agents)
 }
 
 // AcceptInvite creates an enabled teammate with the chosen name, username and
@@ -250,7 +286,7 @@ func (s *AccountStore) AcceptInvite(token string, name *string, username, passwo
 		return Account{}, err
 	}
 	now := s.clock().UTC().Truncate(time.Second)
-	record := storedAccount{Username: username, PrincipalID: TeammatePrincipalPrefix + username, Role: "submitter", Salt: salt, Hash: hash, DisplayName: cmp.Or(chosen, s.invites[index].Name, username), Enabled: true, CreatedAt: now.Format(time.RFC3339), teammate: true}
+	record := storedAccount{Username: username, PrincipalID: TeammatePrincipalPrefix + username, Role: "submitter", Salt: salt, Hash: hash, DisplayName: cmp.Or(chosen, s.invites[index].Name, username), Enabled: true, CreatedAt: now.Format(time.RFC3339), InvitedBy: s.invites[index].CreatedBy, teammate: true}
 	invites := slices.Clone(s.invites)
 	invites[index].UsedAt, invites[index].UsedBy = now, username
 	if err := s.commitLocked(append(slices.Clone(s.accounts), record), invites); err != nil {
@@ -259,7 +295,7 @@ func (s *AccountStore) AcceptInvite(token string, name *string, username, passwo
 	return Account{Username: username, Principal: Principal{ID: record.PrincipalID, Role: record.Role}, generation: s.generation, credential: record.credential()}, nil
 }
 
-// pendingInviteLocked finds the pending invite for token. Every stored hash is
+// pendingInviteLocked finds the invite that token can still use. Every stored hash is
 // compared in constant time, so the time taken does not depend on which
 // invite, if any, matched. The caller holds mu.
 func (s *AccountStore) pendingInviteLocked(token string) (int, error) {
@@ -273,7 +309,7 @@ func (s *AccountStore) pendingInviteLocked(token string) (int, error) {
 	now := s.clock()
 	found := -1
 	for i, invite := range s.invites {
-		if subtle.ConstantTimeCompare(invite.TokenHash, want) == 1 && invite.pending(now) {
+		if subtle.ConstantTimeCompare(invite.TokenHash, want) == 1 && s.usableLocked(invite, now) {
 			found = i
 		}
 	}

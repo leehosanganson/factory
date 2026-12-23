@@ -598,7 +598,7 @@ func TestSessionsEndWhenAnAccountChangesWithoutTheHandler(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("sign-in after reset: %d", status)
 	}
-	if _, err := h.accounts.RemoveTeammate("dana"); err != nil {
+	if _, _, err := h.accounts.RemoveTeammate("dana"); err != nil {
 		t.Fatal(err)
 	}
 	if reply := second.send(t, h, http.MethodGet, "/ui/session", ""); !strings.Contains(reply.Body.String(), `"authenticated":false`) {
