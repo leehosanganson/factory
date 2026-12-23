@@ -22,6 +22,7 @@ import (
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 const (
@@ -437,7 +438,8 @@ func NotebookRouteQueryAllowed(path, method string, query url.Values) bool {
 	return true
 }
 
-func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principal string) {
+func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
+	principal, person := caller.ID, h.viewer(r, caller)
 	route, ok := parseNotebookRoute(r.URL.Path)
 	if !ok || !notebookRouteAllowed(r.URL.Path, r.Method) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
@@ -449,27 +451,30 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principa
 			writeError(w, http.StatusBadRequest, "invalid_request", "Enter 1 to 200 characters to search pages.")
 			return
 		}
-		h.notebookCall(w, r, http.StatusOK, "search_pages", "", map[string]string{"q": q})
+		if data, ok := h.awaitNotebookCall(w, r, "search_pages", "", map[string]string{"q": q}); ok {
+			writeNotebookAnswer(w, person.OpenPages(data))
+		}
 		return
 	}
 	if route.working {
-		h.listWorkingHandOffs(w, r, principal)
+		h.listWorkingHandOffs(w, r, caller)
 		return
 	}
 	if route.root {
 		if r.Method == http.MethodGet {
-			h.listNotebooks(w)
+			listNotebooks(w, person)
 			return
 		}
 		h.createNotebook(w, r)
 		return
 	}
-	if !projectsfolder.ValidName(route.name) {
+	// Every route below reads or changes this one notebook, so this is the gate for all of them.
+	if !projectsfolder.ValidName(route.name) || !person.CanOpen(route.name) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
 	if route.result != "" {
-		h.serveNotebookResult(w, r, route, principal)
+		h.serveNotebookResult(w, r, route, caller)
 		return
 	}
 	if route.delegations {
@@ -538,20 +543,15 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principa
 // serveNotebookResult answers the review of an agent result in a notebook, and its Keep,
 // Discard and restore-before actions. The job must be a succeeded job of this notebook. The
 // Worker checks the saved result itself, so a result that is gone is answered there.
-func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, route notebookRoute, principal string) {
+func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, route notebookRoute, caller restserver.Principal) {
+	principal := caller.ID
 	if !remoteJobIDPattern.MatchString(route.result) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	var job restjobs.Snapshot
-	var err error
-	if isDashboardOperator(r) {
-		job, err = h.manager.Get(route.result)
-	} else {
-		job, err = h.jobForSubmitter(route.result, principal)
-	}
+	job, err := h.viewer(r, caller).Job(route.result)
 	if err != nil || job.ID != route.result || job.Request.Repository != route.name || job.Status != restjobs.StatusSucceeded ||
-		(!isDashboardOperator(r) && job.Submitter != principal) {
+		(caller.Role == "submitter" && job.Submitter != principal) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -751,21 +751,15 @@ type notebookSummary struct {
 }
 
 // listNotebooks answers from the Worker's last folder report, so it needs no call.
-func (h *Handler) listNotebooks(w http.ResponseWriter) {
-	f := h.folders
-	f.mu.Lock()
-	fresh := f.freshLocked()
-	projects := append([]FolderProject(nil), f.projects...)
-	f.mu.Unlock()
-	if !fresh {
+func listNotebooks(w http.ResponseWriter, person viewer) {
+	ready := person.Notebooks()
+	if ready == nil {
 		writeError(w, http.StatusServiceUnavailable, "folder_unavailable", folderUnavailable)
 		return
 	}
 	notebooks := []notebookSummary{}
-	for _, project := range projects {
-		if project.Kind == projectsfolder.NotebookKind && project.State == string(projectsfolder.StateReady) {
-			notebooks = append(notebooks, notebookSummary{Name: project.Name, Title: project.Title})
-		}
+	for _, notebook := range ready {
+		notebooks = append(notebooks, notebookSummary{Name: notebook.Name, Title: notebook.Title})
 	}
 	writeJSON(w, http.StatusOK, map[string][]notebookSummary{"notebooks": notebooks})
 }

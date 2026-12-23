@@ -28,7 +28,7 @@ func (s *pagedThreadStore) ListThreads(_ context.Context, _, _ uint64, limit int
 
 func TestDigestScanStopsAtPageCapAndReportsTruncation(t *testing.T) {
 	store := &pagedThreadStore{ThreadStore: nil, pages: digestMaxThreadPages + 5}
-	summaries, truncated, err := listAllThreadSummaries(context.Background(), store, restserver.Principal{ID: "admin", Role: "operator"})
+	summaries, truncated, err := listAllThreadSummaries(context.Background(), (&Handler{manager: store}).viewerOf(restserver.Principal{ID: "admin", Role: "operator"}))
 	if err != nil {
 		t.Fatalf("listAllThreadSummaries error: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestStartOfDigestWeekUsesViewerZoneDay(t *testing.T) {
 
 func TestDigestScanReportsCompleteListing(t *testing.T) {
 	store := &pagedThreadStore{ThreadStore: nil, pages: 2}
-	summaries, truncated, err := listAllThreadSummaries(context.Background(), store, restserver.Principal{ID: "admin", Role: "operator"})
+	summaries, truncated, err := listAllThreadSummaries(context.Background(), (&Handler{manager: store}).viewerOf(restserver.Principal{ID: "admin", Role: "operator"}))
 	if err != nil {
 		t.Fatalf("listAllThreadSummaries error: %v", err)
 	}
