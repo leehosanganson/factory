@@ -103,7 +103,7 @@ func TestAdminIssuesAndRevokesGrantsWithPerGrantKeys(t *testing.T) {
 	}
 	wantStatus(t, s.post(t, "/anthropic/v1/messages", issued.Token, `{}`), http.StatusTooManyRequests)
 
-	if err := client.Revoke(context.Background(), issued.Token); err != nil {
+	if _, err := client.Revoke(context.Background(), issued.Token); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
 	if held := gateway.HeldKeys(s.gw); held != 0 {
@@ -112,8 +112,8 @@ func TestAdminIssuesAndRevokesGrantsWithPerGrantKeys(t *testing.T) {
 	wantStatus(t, s.post(t, "/anthropic/v1/messages", issued.Token, `{}`), http.StatusUnauthorized)
 	// Revoking again, or an unknown token, is not an error.
 	for _, token := range []string{issued.Token, "fxgw_unknown"} {
-		if err := client.Revoke(context.Background(), token); err != nil {
-			t.Fatalf("Revoke(%q) again: %v", token, err)
+		if left, err := client.Revoke(context.Background(), token); err != nil || left != nil {
+			t.Fatalf("Revoke(%q) again = %+v, %v", token, left, err)
 		}
 	}
 	logs := s.logs.String()

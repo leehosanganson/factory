@@ -138,6 +138,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var plan remoteCheckPlan
 	var sandboxChecks []sandbox.CheckResult
 	agent, sandboxed := runner.(sandboxAgent)
+	live := liveNotesFor(client, claim, thread && !notebook)
 	if sandboxed {
 		// The checks run in the sandbox right after the agent, so they are
 		// planned from the project as it was before the agent ran.
@@ -145,16 +146,18 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		// Only a ticket's next run continues in this workspace. A notebook's
 		// starts in a new one, so there is nothing to keep the work for.
 		if thread && !notebook {
-			agent.keep = &keepOnStop{parent: parent, confirmLease: func() error {
+			agent.keep = &keepOnStop{parent: parent, attempt: ctx, confirmLease: func() error {
 				ctx, cancel := context.WithTimeout(parent, sandboxLeaseTimeout)
 				defer cancel()
 				_, err := client.heartbeat(ctx, claim.Attempt)
 				return err
 			}}
 		}
-		reply, sandboxChecks, err = agent.runAttempt(ctx, job.ID, claim.Attempt.Generation, harnessTask, sandboxCheckSpecs(plan), ws.OutputPath)
+		turns := &sandboxTurns{agent: agent, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx}
+		reply, err = runLiveTurns(ctx, turns, harnessTask, live)
+		sandboxChecks = turns.checkResults
 	} else {
-		reply, err = runHarnessTask(ctx, runner, harnessTask)
+		reply, err = runLiveTurns(ctx, runner, harnessTask, live)
 	}
 	if combine != nil {
 		// The helper files are not part of the result, so they go before checks and the result commit.
@@ -211,6 +214,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	default:
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
 		evidence, err = runRemoteCheckPlan(ctx, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
+	}
+	if live.workLost() {
+		evidence.Limitations = append(evidence.Limitations, restjobs.LimitationNotePausedWorkNotKept)
 	}
 	// A check often fails on half-done work. When the agent asked a question, the
 	// failed check is recorded and nothing is published; the changes stay in the
