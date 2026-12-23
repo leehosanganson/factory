@@ -50,8 +50,20 @@ func TestDashboardPreviewsAChangedPage(t *testing.T) {
 
 	files := "/jobs/" + job.ID + "/files"
 	preview := files + "?path=pages%2Fopening%20hours.html"
-	if body := f.want(t, "alice", http.MethodGet, preview, "", http.StatusOK); body != page {
-		t.Errorf("preview = %q, want the changed page", body)
+	response := f.call(t, "alice", http.MethodGet, preview, "")
+	if response.Code != http.StatusOK || response.Body.String() != page {
+		t.Errorf("preview = %d %q, want the changed page", response.Code, response.Body)
+	}
+	// Opened on its own, the text must not run as a page of the dashboard.
+	for name, want := range map[string]string{
+		"Content-Type":            "text/plain; charset=utf-8",
+		"X-Content-Type-Options":  "nosniff",
+		"Content-Security-Policy": "sandbox; default-src 'none'",
+		"Cache-Control":           "no-store",
+	} {
+		if got := response.Header().Values(name); len(got) != 1 || got[0] != want {
+			t.Errorf("preview %s = %q, want %q", name, got, want)
+		}
 	}
 	for _, who := range []string{"admin", "bob"} {
 		if body := f.want(t, who, http.MethodGet, preview, "", http.StatusNotFound); strings.Contains(body, "Hours") {
@@ -70,6 +82,10 @@ func TestDashboardAdminManagesLinkProjects(t *testing.T) {
 		config.GitHubProjectsRemote = true
 	})
 	const link = `{"url":"https://gitlab.com/group/site"}`
+	admin := f.session["admin"]
+	f.session["admin"] = webSession{cookie: admin.cookie, csrf: "wrong"}
+	f.want(t, "admin", http.MethodPost, "/git/projects", link, http.StatusForbidden)
+	f.session["admin"] = admin
 	f.want(t, "admin", http.MethodPost, "/git/projects", link, http.StatusCreated)
 	if body := f.want(t, "admin", http.MethodGet, "/git/projects", "", http.StatusOK); !strings.Contains(body, `"alias":"site"`) {
 		t.Errorf("link projects = %s", body)

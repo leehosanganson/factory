@@ -23,6 +23,10 @@ test('configured password login preserves roles and sign-out login mode', async 
   await openAccount(page);
   await page.getByRole('link', { name: 'Account settings' }).click();
   await expect(page.getByLabel('Your name')).toHaveCount(0);
+  // Factory never writes this server's password file, so the page says where the password is set.
+  const password = page.getByRole('region', { name: 'Password', exact: true });
+  await expect(password).toContainText("Your password is set in a file on the server, so you can't change it here. Ask your Factory admin to change it.");
+  await expect(password.getByRole('button')).toHaveCount(0);
   await openAccount(page);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByLabel('Username', { exact: true })).toBeVisible();
@@ -34,11 +38,12 @@ test('configured password login preserves roles and sign-out login mode', async 
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
   await openAccount(page);
   await page.getByRole('link', { name: 'Account settings' }).click();
+  await expect(password).toContainText("Your password is set in the server's password file, so you can't change it here.");
   const name = page.getByLabel('Your name', { exact: true });
   await name.fill('Mira Chen');
   await page.route('**/ui/api/v1/account/name', route => route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Factory can\'t change its password file.' } } }), { times: 1 });
   await page.getByRole('button', { name: 'Save name' }).click();
-  await expect(page.locator('#name-error')).toHaveText("Factory can't change its password file.");
+  await expect(page.locator('#account-name-error')).toHaveText("Factory can't change its password file.");
   await expect(name).toHaveValue('Mira Chen');
   const posted = page.waitForResponse('**/ui/api/v1/account/name');
   await page.getByRole('button', { name: 'Save name' }).click();
