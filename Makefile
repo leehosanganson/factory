@@ -242,18 +242,27 @@ CHECK_COMPOSE_IMAGES = .[0] as $$source | $$source.services as $$s | \
 
 # deploy/compose is a file of its own, so it must keep what matters the same as the stack from a checkout:
 # .[0] is that stack with its sandbox, .[1] deploy/compose alone and .[2] deploy/compose behind a proxy.
-CHECK_DEPLOY_COMPOSE = def targets($$s): [.services[$$s].volumes[]?.target] | sort; \
-  def socket: [.services | to_entries[] | select(any(.value.volumes[]?; .source == "/var/run/docker.sock")) | .key]; \
+# `wanted` holds every difference in who a service runs as, which folders it sees, and what it waits for.
+CHECK_DEPLOY_COMPOSE = def part($$s): .services[$$s] | {user, networks, health: .healthcheck.test, \
+    after: ((.depends_on // {}) | map_values(.condition)), \
+    mounts: ([.volumes[]? | {(.target): ((.source | sub(".*/(factory-runtime|deploy/compose/data|deploy/compose)/"; "")) + (if .read_only then ":ro" else "" end))}] | add)}; \
+  def parts: . as $$c | [["postgres", "controller", "gateway", "worker", "ui"][] | {(.): (. as $$s | $$c | part($$s))}] | add; \
+  def wanted: {prepare: "service_completed_successfully"} as $$made | parts | \
+    .postgres.after += $$made | .controller.after += $$made | .gateway.after += $$made | \
+    .postgres.mounts = {"/var/lib/postgresql": "postgres", "/run/factory-secrets": "postgres-secret:ro"} | \
+    .gateway.mounts = {"/etc/factory": "gateway:ro", "/run/factory-secrets": "gateway-secret:ro"} | \
+    .ui.mounts = {"/data": "caddy"} | \
+    .worker.user = "0:0" | del(.worker.mounts["/var/lib/factory/claude/.credentials.json"]); \
+  def mount($$s; $$folder; $$target): .services[$$s].volumes |= (map(select(.target != $$target)) + [{source: $$folder, target: $$target, read_only: true}]); \
   .[0] as $$a | .[1] as $$d | .[2] as $$p | \
+  all($$d, $$p; parts == ($$a | wanted)) and \
+  all(($$d | mount("ui"; "shared"; "/shared")), ($$d | mount("gateway"; "shared"; "/run/factory-secrets")), ($$d | mount("worker"; "controller"; "/controller")); parts != ($$a | wanted)) and \
   ([$$d.services[] | select(.build)] == []) and \
   ([$$d.services[].image] | unique == ["postgres:18", "registry.test/factory-controller:v9", "registry.test/factory-sandbox-agent:v9", "registry.test/factory-ui:v9", "registry.test/factory-worker:v9"]) and \
   ($$d.services.postgres.image == $$a.services.postgres.image) and \
   ([$$d.services | to_entries[] | select(.value.ports) | .key] == ["ui"]) and \
-  (($$d | socket) == ["prepare", "worker"]) and \
-  all("postgres", "controller", "worker", "ui", "gateway"; . as $$s | $$d.services[$$s].networks == $$a.services[$$s].networks and $$d.services[$$s].healthcheck.test == $$a.services[$$s].healthcheck.test) and \
+  ([$$d.services | to_entries[] | select(any(.value.volumes[]?; .source == "/var/run/docker.sock")) | .key] == ["prepare", "worker"]) and \
   ($$d.services.prepare.network_mode == "none") and ($$d.networks["sandbox-control"].internal) and ($$d.networks.web.ipam.config[0].gateway == "10.213.0.33") and \
-  all("controller", "ui"; . as $$s | ($$d | targets($$s)) == ($$a | targets($$s))) and \
-  (($$d | targets("worker")) == (($$a | targets("worker")) - ["/var/lib/factory/claude/.credentials.json"])) and \
   ($$d.services.gateway.entrypoint == $$a.services.gateway.entrypoint) and \
   ($$a.services.worker.environment == ($$d.services.worker.environment | del(.FACTORY_UID, .FACTORY_GID))) and \
   all($$d, $$p; .services.controller.environment | .FACTORY_SIGN_IN == "required" and .FACTORY_WEB_FRONT_HOST == "ui" and .FACTORY_ADMIN_USERNAME == "admin") and \
@@ -297,8 +306,8 @@ compose-check:
 	  check; check -f docker-compose.sandbox.yaml; check -f docker-compose.public.yaml; \
 	  check -f docker-compose.public.yaml -f docker-compose.sandbox.yaml
 	@# The stack from ready-made images: only the name is left to set, and it agrees with the one above.
-	@! $(COMPOSE) --env-file deploy/compose/.env.example -f deploy/compose/compose.yaml config --quiet 2>/dev/null || { echo 'deploy/compose must ask for FACTORY_UI_HOSTNAME' >&2; exit 1; }
-	@set -eu; export POSTGRES_PASSWORD=check FACTORY_GATEWAY_CONTAINER=factory-gateway-check FACTORY_SANDBOX_SUBNET=10.213.0.16/28 \
+	@$(COMPOSE) --env-file deploy/compose/.env.example -f deploy/compose/compose.yaml config --quiet 2>&1 | grep -q 'Set FACTORY_UI_HOSTNAME in .env' || { echo 'deploy/compose must ask for FACTORY_UI_HOSTNAME' >&2; exit 1; }
+	@set -eu; export POSTGRES_PASSWORD=check FACTORY_UID=1000 FACTORY_GID=1000 FACTORY_GATEWAY_CONTAINER=factory-gateway-check FACTORY_SANDBOX_SUBNET=10.213.0.16/28 \
 	  FACTORY_GATEWAY_IP=10.213.0.18 FACTORY_WORKER_IP=10.213.0.19 FACTORY_DOCKER_GID=999 FACTORY_SANDBOX_IMAGE=check FACTORY_UI_HOSTNAME=factory.example.com; \
 	  deploy() { env "$$@" FACTORY_REGISTRY=registry.test FACTORY_VERSION=v9 $(COMPOSE) --env-file deploy/compose/.env.example -f deploy/compose/compose.yaml config --format json; }; \
 	  { $(COMPOSE) --env-file /dev/null -f docker-compose.yaml -f docker-compose.sandbox.yaml config --format json; \
