@@ -121,7 +121,7 @@ var routes = append([]route{
 		case c.r.Method == http.MethodPost:
 			h.createThread(c.w, c.r, c.caller)
 		case c.submitter():
-			h.listThreadsForPrincipal(c.w, c.r, c.caller.ID)
+			h.listThreadsForPrincipal(c.w, c.r, c.caller)
 		default:
 			h.listThreads(c.w, c.r, c.caller)
 		}

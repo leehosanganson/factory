@@ -4,34 +4,7 @@ import (
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
-	restserver "github.com/leehosanganson/factory/internal/server"
 )
-
-// canReadProject reports whether a principal may read the requests of a project
-// alias. A signed-in submitter may read every project it may submit to; it can
-// read but never control another submitter's request. Other roles get no project
-// reads from this rule.
-func (h *Handler) canReadProject(principal restserver.Principal, alias string) bool {
-	return principal.Role == "submitter" && h.repositoryAllowed(alias)
-}
-
-// readableProjects lists the project aliases canReadProject accepts for a
-// submitter. Callers pass only submitter principals.
-func (h *Handler) readableProjects() []string {
-	aliases := make([]string, 0, len(h.config.RepositoryAliases))
-	for alias := range h.config.RepositoryAliases {
-		aliases = append(aliases, alias)
-	}
-	if h.config.GitHubProjectsRemote && h.github != nil {
-		unlock := h.github.lockForClaim()
-		aliases = append(aliases, h.github.projectAliasesLocked()...)
-		unlock()
-	}
-	if h.gitLinkOffered() {
-		aliases = append(aliases, h.gitLinks.aliases()...)
-	}
-	return aliases
-}
 
 // teammateThreadRow is a Thread listed in a project for a caller who may read but
 // not own it. Mine marks the Threads the caller created or is assigned, which open

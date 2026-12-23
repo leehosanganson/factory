@@ -382,16 +382,10 @@ func digestProjectAndPullRequest(thread restjobs.ThreadSnapshot) (string, *diges
 
 // listAllThreadSummaries pages through the caller's Thread listing, up to digestMaxThreadPages. The listing
 // already applies visibility. truncated reports that more Threads existed than the scan read.
-func listAllThreadSummaries(ctx context.Context, store restjobs.ThreadStore, caller restserver.Principal) (all []restjobs.ThreadSummary, truncated bool, err error) {
+func listAllThreadSummaries(ctx context.Context, person viewer) (all []restjobs.ThreadSummary, truncated bool, err error) {
 	var before, snapshot uint64
 	for pages := 1; ; pages++ {
-		var page restjobs.ThreadPage
-		var err error
-		if caller.Role == "submitter" {
-			page, err = store.ListThreadsForPrincipal(ctx, caller.ID, before, snapshot, restjobs.MaxThreadListLimit)
-		} else {
-			page, err = store.ListThreads(ctx, before, snapshot, restjobs.MaxThreadListLimit)
-		}
+		page, err := person.OwnThreads(ctx, before, snapshot, restjobs.MaxThreadListLimit)
 		if err != nil {
 			return nil, false, err
 		}
@@ -419,25 +413,16 @@ func (h *Handler) getDigest(w http.ResponseWriter, r *http.Request, caller rests
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	threadStore, ok := h.manager.(restjobs.ThreadStore)
-	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	summaries, truncated, err := listAllThreadSummaries(ctx, threadStore, caller)
+	person := h.viewer(r, caller)
+	summaries, truncated, err := listAllThreadSummaries(ctx, person)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
 	notebooks := h.digestNotebooksFor(r, caller, summaries, window)
-	digest, err := buildDigest(caller, window, summaries, notebooks, h.threadOwner, h.visibleThreads(r, caller), func(id string) (restjobs.ThreadSnapshot, error) {
-		if caller.Role == "submitter" {
-			return threadStore.GetThreadForPrincipal(id, caller.ID)
-		}
-		return threadStore.GetThread(id)
-	})
+	digest, err := buildDigest(caller, window, summaries, notebooks, h.threadOwner, person.SeesThreads(), person.OwnThread)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return

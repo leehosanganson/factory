@@ -203,7 +203,9 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 	if directory, ok := manager.(interface {
 		SetScheduleDirectory(restjobs.ScheduleDirectory)
 	}); ok {
-		directory.SetScheduleDirectory(restjobs.ScheduleDirectory{Assignable: h.assignableOwner, Sessions: config.RemoteWorkerAPI != nil})
+		// A schedule names no project here. The rule must learn it before projects can be limited.
+		assignable := func(id string) bool { return h.assignableOwner(id, "") }
+		directory.SetScheduleDirectory(restjobs.ScheduleDirectory{Assignable: assignable, Sessions: config.RemoteWorkerAPI != nil})
 	}
 	h.pages = workerPages{h: h}
 	h.live = newLivePages(systemLiveClock{})
@@ -738,9 +740,8 @@ func (h *Handler) authenticate(r *http.Request) (restserver.Principal, bool) {
 }
 
 func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
-	threadStore, ok := h.manager.(restjobs.ThreadStore)
+	threadStore, ok := h.threadWriter(w)
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 		return
 	}
 	keyValues := r.Header.Values("Idempotency-Key")
@@ -883,12 +884,7 @@ type threadLinksDTO struct {
 }
 
 func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
-	threadStore, ok := h.manager.(restjobs.ThreadStore)
-	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
-		return
-	}
-	snapshot, teammateView, err := h.readableThread(r, threadStore, id, caller)
+	snapshot, teammateView, err := h.viewer(r, caller).Thread(id)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -1650,6 +1646,8 @@ func validProvenanceShape(raw json.RawMessage) bool {
 
 func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errThreadsUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 	case errors.Is(err, restjobs.ErrGoalForbidden):
 		writeError(w, http.StatusForbidden, "goal_forbidden", "You cannot make this change to the goal.")
 	case errors.Is(err, restjobs.ErrGoalLimit):

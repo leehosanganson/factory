@@ -209,12 +209,12 @@ func (h *Handler) goalStores(w http.ResponseWriter) (restjobs.GoalStore, restjob
 // Goal; submitters read Goals in projects they may submit to. Others get a 404 so
 // a hidden Goal's existence stays hidden.
 func (h *Handler) goalReadable(caller restserver.Principal, goal restjobs.Goal) bool {
-	return caller.Role == "operator" || h.canReadProject(caller, goal.Repository)
+	return h.viewerOf(caller).ReadsProject(goal.Repository)
 }
 
 // goalProjectWritable reports whether the caller may start a Goal in a project.
 func (h *Handler) goalProjectWritable(caller restserver.Principal, alias string) bool {
-	return h.repositoryAllowed(alias) && (caller.Role == "operator" || h.canReadProject(caller, alias))
+	return h.repositoryAllowed(alias) && h.viewerOf(caller).ReadsProject(alias)
 }
 
 // goalRequests loads the requests in a Goal, oldest first.
@@ -344,7 +344,7 @@ func (h *Handler) createGoal(w http.ResponseWriter, r *http.Request, caller rest
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	owner, due, ok := h.goalAssignment(w, body.Owner, body.DueDate)
+	owner, due, ok := h.goalAssignment(w, input.Repository, body.Owner, body.DueDate)
 	if !ok {
 		return
 	}
@@ -365,14 +365,14 @@ func (h *Handler) createGoal(w http.ResponseWriter, r *http.Request, caller rest
 }
 
 // goalAssignment distinguishes omitted fields from explicit nulls (clear).
-func (h *Handler) goalAssignment(w http.ResponseWriter, rawOwner, rawDue json.RawMessage) (owner, due *string, ok bool) {
+func (h *Handler) goalAssignment(w http.ResponseWriter, alias string, rawOwner, rawDue json.RawMessage) (owner, due *string, ok bool) {
 	if rawOwner != nil {
 		var id string
 		if json.Unmarshal(rawOwner, &id) != nil {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return nil, nil, false
 		}
-		if id != "" && !h.assignableOwner(id) {
+		if id != "" && !h.assignableOwner(id, alias) {
 			writeError(w, http.StatusBadRequest, "invalid_owner", "Choose an enabled teammate or admin, or clear the owner.")
 			return nil, nil, false
 		}
@@ -419,7 +419,7 @@ func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restser
 	rows := make([]goalRequestRow, 0, len(snapshots))
 	pulls := []goalPullRequest{}
 	dashboard := isDashboardOperator(r) || isDashboardSubmitter(r)
-	visible := h.visibleThreads(r, caller)
+	visible := h.viewer(r, caller).SeesThreads()
 	for _, snapshot := range snapshots {
 		row := goalRequestView(snapshot, caller, dashboard)
 		row.CanOpen = visible(restjobs.ThreadReaders{Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, Repository: restjobs.ThreadRepository(snapshot)})
@@ -472,7 +472,7 @@ func (h *Handler) updateGoal(w http.ResponseWriter, r *http.Request, id string, 
 	if !h.validGoalFields(w, name, description) {
 		return
 	}
-	owner, due, ok := h.goalAssignment(w, body.Owner, body.DueDate)
+	owner, due, ok := h.goalAssignment(w, existing.Repository, body.Owner, body.DueDate)
 	if !ok {
 		return
 	}

@@ -74,7 +74,7 @@ type scheduleResponse struct {
 
 // scheduleNeedsAssignee reports that the schedule's person can no longer be assigned, so its tickets have no assignee.
 func (h *Handler) scheduleNeedsAssignee(schedule restjobs.Schedule) bool {
-	return schedule.Assignee.Kind == "person" && !h.assignableOwner(schedule.Assignee.Owner)
+	return schedule.Assignee.Kind == "person" && !h.assignableOwner(schedule.Assignee.Owner, schedule.Repository)
 }
 
 func (h *Handler) scheduleView(schedule restjobs.Schedule) scheduleResponse {
@@ -407,7 +407,7 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request, caller 
 	if !decodeScheduleJSON(w, r, h.config.MaxRequestBodyBytes, &body) {
 		return
 	}
-	assignee, valid := h.scheduleAssignee(w, body.Assignee)
+	assignee, valid := h.scheduleAssignee(w, body.Repository, body.Assignee)
 	if !valid {
 		return
 	}
@@ -465,7 +465,7 @@ func (h *Handler) mutateSchedule(w http.ResponseWriter, r *http.Request, id stri
 	if !decodeScheduleJSON(w, r, h.config.MaxRequestBodyBytes, &body) {
 		return
 	}
-	assignee, valid := h.scheduleAssignee(w, body.Assignee)
+	assignee, valid := h.scheduleAssignee(w, body.Repository, body.Assignee)
 	if !valid {
 		return
 	}
@@ -584,14 +584,14 @@ func decodeScheduleJSON(w http.ResponseWriter, r *http.Request, max int, destina
 	return true
 }
 
-func (h *Handler) scheduleAssignee(w http.ResponseWriter, raw json.RawMessage) (*restjobs.ScheduleAssignee, bool) {
+func (h *Handler) scheduleAssignee(w http.ResponseWriter, alias string, raw json.RawMessage) (*restjobs.ScheduleAssignee, bool) {
 	if raw == nil {
 		return nil, true
 	}
 	var a restjobs.ScheduleAssignee
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&a) != nil || !a.Valid() || a.Kind == "person" && !h.assignableOwner(a.Owner) {
+	if decoder.Decode(&a) != nil || !a.Valid() || a.Kind == "person" && !h.assignableOwner(a.Owner, alias) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Choose an agent or a teammate.")
 		return nil, false
 	}

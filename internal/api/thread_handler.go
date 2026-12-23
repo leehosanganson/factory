@@ -67,13 +67,13 @@ func (h *Handler) listNotifications(w http.ResponseWriter, r *http.Request, call
 		return
 	}
 	response := notificationPageResponse{Notifications: make([]notificationResponse, 0, len(page.Notifications)), HasMore: page.HasMore, NextCursor: page.NextCursor}
-	threads, _ := h.manager.(restjobs.ThreadStore)
+	person := h.viewer(r, caller)
 	titles := make(map[string]string, len(page.Notifications))
 	for _, notice := range page.Notifications {
 		title, read := titles[notice.ThreadID]
-		if !read && threads != nil {
+		if !read {
 			// A Thread the caller may not open, or that is gone, keeps its notice without a title.
-			if snapshot, _, err := h.readableThread(r, threads, notice.ThreadID, caller); err == nil {
+			if snapshot, _, err := person.Thread(notice.ThreadID); err == nil {
 				title = restjobs.SnapshotTitle(snapshot)
 			}
 			titles[notice.ThreadID] = title
@@ -93,14 +93,9 @@ func (h *Handler) listThreads(w http.ResponseWriter, r *http.Request, caller res
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	threadStore, ok := h.manager.(restjobs.ThreadStore)
-	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	page, err := threadStore.ListThreads(ctx, query.before, query.snapshot, query.limit)
+	page, err := h.viewer(r, caller).OwnThreads(ctx, query.before, query.snapshot, query.limit)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -115,7 +110,8 @@ func (h *Handler) listThreads(w http.ResponseWriter, r *http.Request, caller res
 	writeJSON(w, http.StatusOK, page)
 }
 
-func (h *Handler) listThreadsForPrincipal(w http.ResponseWriter, r *http.Request, principalID string) {
+func (h *Handler) listThreadsForPrincipal(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
+	principalID := caller.ID
 	if _, hasBefore := r.URL.Query()["before_sequence"]; hasBefore {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -154,18 +150,14 @@ func (h *Handler) listThreadsForPrincipal(w http.ResponseWriter, r *http.Request
 		}
 		query.before, query.snapshot = state.after, state.snapshot
 	}
-	threadStore, ok := h.manager.(restjobs.ThreadStore)
-	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
+	person := h.viewer(r, caller)
 	var page restjobs.ThreadPage
 	if projectScope {
-		page, err = threadStore.ListThreadsForRepositories(ctx, h.readableProjects(), query.before, query.snapshot, query.limit)
+		page, err = person.ProjectThreads(ctx, query.before, query.snapshot, query.limit)
 	} else {
-		page, err = threadStore.ListThreadsForPrincipal(ctx, principalID, query.before, query.snapshot, query.limit)
+		page, err = person.OwnThreads(ctx, query.before, query.snapshot, query.limit)
 	}
 	if err != nil {
 		h.writeManagerError(w, err)
@@ -173,6 +165,7 @@ func (h *Handler) listThreadsForPrincipal(w http.ResponseWriter, r *http.Request
 	}
 	cursor := ""
 	if page.HasMore {
+		var ok bool
 		cursor, ok = h.storeSubmitterCursorKind(principalID, kind, page.NextSequence, page.SnapshotSequence)
 		if !ok {
 			writeError(w, http.StatusServiceUnavailable, "cursor_capacity", "Pagination capacity is full.")
@@ -250,14 +243,13 @@ func (h *Handler) completeThread(w http.ResponseWriter, r *http.Request, threadI
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	threadStore, ok := h.manager.(restjobs.ThreadStore)
+	threadStore, ok := h.threadWriter(w)
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 		return
 	}
 	if h.folders != nil && h.folders.approving(threadID) {
 		if caller.Role != "operator" {
-			if _, err := threadStore.GetThreadForPrincipal(threadID, caller.ID); err != nil {
+			if _, err := h.viewer(r, caller).OwnThread(threadID); err != nil {
 				h.writeManagerError(w, err)
 				return
 			}
@@ -287,14 +279,8 @@ type addThreadJobResponse struct {
 // to the Thread when one is, or else the explicit choice the Thread's latest Job carried. An
 // Automatic run or assignment never pins a name, and a choice the Controller no longer knows
 // falls back to Automatic instead of stranding the follow-up.
-func (h *Handler) inheritedAgent(store restjobs.ThreadStore, threadID string, caller restserver.Principal) string {
-	var thread restjobs.ThreadSnapshot
-	var err error
-	if caller.Role == "submitter" {
-		thread, err = store.GetThreadForPrincipal(threadID, caller.ID)
-	} else {
-		thread, err = store.GetThread(threadID)
-	}
+func (h *Handler) inheritedAgent(threadID string, caller restserver.Principal) string {
+	thread, err := h.viewerOf(caller).OwnThread(threadID)
 	if err != nil {
 		return ""
 	}
@@ -312,9 +298,8 @@ func (h *Handler) inheritedAgent(store restjobs.ThreadStore, threadID string, ca
 }
 
 func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
-	threadStore, ok := h.manager.(restjobs.ThreadStore)
+	threadStore, ok := h.threadWriter(w)
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 		return
 	}
 	keys := r.Header.Values("Idempotency-Key")
@@ -383,7 +368,7 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 	}
 	principalID := caller.ID
 	if _, named := fields["agent"]; !named {
-		request.Agent = h.inheritedAgent(threadStore, threadID, caller)
+		request.Agent = h.inheritedAgent(threadID, caller)
 	}
 	snapshot, job, replayed, err := threadStore.AdmitThreadJobAs(threadID, keys[0], principalID, request)
 	if err != nil {
