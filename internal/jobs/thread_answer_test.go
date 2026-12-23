@@ -66,7 +66,7 @@ func TestMemoryNeedsAnswerNotifiesOwnerWithoutQuestionAndFollowUpClearsIt(t *tes
 	if err != nil || asked.Thread.Status != ThreadStatusNeedsAnswer {
 		t.Fatalf("Thread after ask = (%+v, %v); want needs_answer", asked.Thread, err)
 	}
-	page, err := manager.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	page, err := manager.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Notifications) != 1 {
 		t.Fatalf("inbox after ask = (%+v, %v); want one notification", page, err)
 	}
@@ -98,7 +98,7 @@ func TestMemoryNeedsAnswerNotifiesOwnerWithoutQuestionAndFollowUpClearsIt(t *tes
 	if err != nil || done.Thread.Status != ThreadStatusDone {
 		t.Fatalf("Thread after answered Job = (%+v, %v); want done", done.Thread, err)
 	}
-	page, err = manager.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	page, err = manager.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Notifications) != 2 || page.Notifications[0].Status != ThreadStatusDone || page.Notifications[0].NeedsAnswer {
 		t.Fatalf("inbox after answer = (%+v, %v); want a Done notification after the question one", page, err)
 	}
@@ -130,7 +130,7 @@ func TestSQLiteAttemptNeedsAnswerNotifiesOnceAndPersistsStatus(t *testing.T) {
 	if err != nil || asked.Thread.Status != ThreadStatusNeedsAnswer {
 		t.Fatalf("SQLite Thread after ask = (%+v, %v); want needs_answer", asked.Thread, err)
 	}
-	page, err := store.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	page, err := store.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Notifications) != 1 || !page.Notifications[0].NeedsAnswer || page.Notifications[0].Status != ThreadStatusNeedsAnswer {
 		t.Fatalf("SQLite inbox after ask = (%+v, %v); want one needs_answer notification", page, err)
 	}

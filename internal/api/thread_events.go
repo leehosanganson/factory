@@ -158,7 +158,8 @@ func sessionStillValid(r *http.Request) bool {
 
 // streamThreadEvents serves GET /v1/threads/events: a ready event once later changes will be seen, then a
 // threads event with the IDs of changed Threads the caller may read, at most one per gap. It sends nothing
-// else about a Thread, and nothing at all when only hidden Threads changed. There is no replay.
+// else about a Thread, and nothing at all when only hidden Threads changed. While the project access cannot be
+// read it holds the changes back and tries again. There is no replay.
 func (h *Handler) streamThreadEvents(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
 	if r.URL.RawQuery != "" || r.URL.ForceQuery {
 		writeError(w, http.StatusBadRequest, "invalid_request", "This stream takes no query parameters.")
@@ -231,7 +232,10 @@ func (h *Handler) streamThreadEvents(w http.ResponseWriter, r *http.Request, cal
 			}
 			person := h.viewer(r, caller).fresh()
 			if _, err := person.openProjects(); err != nil {
-				return
+				// The changes stay pending, and only an open stream can send them later. A client that
+				// reconnects could not read the list now either.
+				next = time.After(events.gap)
+				continue
 			}
 			ids := sub.take(person.SeesThreads())
 			if len(ids) == 0 {

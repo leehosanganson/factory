@@ -366,7 +366,7 @@ func TestAgentReplyTimeline(t *testing.T) {
 	if rows := get("?after=" + trigger.ID).Entries; len(rows) != 2 || rows[0].ID != skipped.ID || !slices.Equal(rows[0].SkippedReplies, want) || rows[1].ID != reply.ID || !rows[1].CreatedAt.After(skipped.CreatedAt) {
 		t.Fatalf("after completion: %+v", rows)
 	}
-	if inbox, err := m.ListNotificationsForPrincipal(context.Background(), "bob", 0, 10); err != nil || len(inbox.Notifications) != 2 || inbox.Notifications[1].Status != restjobs.NotificationAssigned || inbox.Notifications[0].Status != restjobs.NotificationComment || inbox.Notifications[0].ThreadID != ticket.Thread.ID {
+	if inbox, err := m.ListNotificationsForPrincipal(context.Background(), "bob", restjobs.OpenProjects{All: true}, 0, 10); err != nil || len(inbox.Notifications) != 2 || inbox.Notifications[1].Status != restjobs.NotificationAssigned || inbox.Notifications[0].Status != restjobs.NotificationComment || inbox.Notifications[0].ThreadID != ticket.Thread.ID {
 		t.Fatalf("asker inbox: %+v %v", inbox, err)
 	}
 	retry := post("retry", "@codex @helper again")

@@ -539,7 +539,7 @@ func (s *SQLiteStore) RunScheduleNow(id, actor string, operator bool) (ScheduleR
 	// Truncate to microseconds, the precision PostgreSQL stores, so the 201 response matches the runs listing.
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	key := scheduleRunNowKey(schedule.ID, schedule.Revision, now)
-	targetID, err := admitSQLiteScheduleRun(context.Background(), tx, s.config, s.resolve(schedule), now, key)
+	targetID, err := s.admitScheduleRun(context.Background(), tx, s.resolve(schedule), now, key)
 	if err != nil {
 		return ScheduleRun{}, err
 	}

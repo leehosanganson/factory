@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"time"
 )
 
@@ -117,6 +118,41 @@ func (p projectSQL) jobOpen(placeholder string) string {
 // earlier run can name another project than its schedule does now.
 func (p projectSQL) scheduleRunOpen(placeholder string) string {
 	return `(j.id IS NULL OR ` + p.jobOpen(placeholder) + `) AND (t.id IS NULL OR ` + p.threadOpen(placeholder) + `)`
+}
+
+// projectAdmin is what a store needs from the server to ask who may open a project while no one makes a request.
+// The memory store needs none of this, because it cannot limit a project.
+type projectAdmin struct {
+	isAdmin atomic.Pointer[func(personID string) bool]
+}
+
+// SetProjectAdmin tells the store who the admin is. isAdmin runs inside a transaction, so it must not use the store.
+func (p *projectAdmin) SetProjectAdmin(isAdmin func(personID string) bool) { p.isAdmin.Store(&isAdmin) }
+
+// projectRule is who may open which project, as of one read.
+type projectRule struct {
+	access  ProjectAccessState
+	isAdmin func(personID string) bool // nil where the server did not say, and then nobody is the admin.
+}
+
+// readProjectRule reads the rule for one piece of background work, in the transaction that does it. The work goes ahead
+// only for the people it lets in, and an error means trying again later.
+func (p *projectAdmin) readProjectRule(ctx context.Context, tx *sql.Tx) (projectRule, error) {
+	access, err := readProjectAccess(ctx, tx)
+	if err != nil {
+		return projectRule{}, err
+	}
+	rule := projectRule{access: access}
+	if isAdmin := p.isAdmin.Load(); isAdmin != nil {
+		rule.isAdmin = *isAdmin
+	}
+	return rule, nil
+}
+
+// mayOpen reports whether a person may open every one of the projects. Work that names no project is open.
+func (r projectRule) mayOpen(personID string, aliases ...string) bool {
+	closed := func(alias string) bool { return alias != "" && !r.access.CanOpen(alias, personID) }
+	return !slices.ContainsFunc(aliases, closed) || r.isAdmin != nil && r.isAdmin(personID)
 }
 
 // ProjectAccessChange replaces the access of one project.
@@ -310,7 +346,7 @@ func changeProjectAccess(ctx context.Context, db *sql.DB, lock string, change fu
 }
 
 // readProjectAccess uses one statement, so the projects and members are from the same moment.
-func readProjectAccess(ctx context.Context, db *sql.DB) (ProjectAccessState, error) {
+func readProjectAccess(ctx context.Context, db replyReader) (ProjectAccessState, error) {
 	ctx, cancel := context.WithTimeout(ctx, projectAccessTimeout)
 	defer cancel()
 	rows, err := db.QueryContext(ctx, `SELECT a.alias,a.limited,a.revision,a.changed_by,a.changed_at,m.person_id

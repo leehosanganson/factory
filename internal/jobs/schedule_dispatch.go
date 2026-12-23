@@ -180,7 +180,7 @@ func (s *SQLiteStore) dispatchScheduleOccurrence(ctx context.Context, now time.T
 		if !slices.Contains(kinds, schedule.Assignee.Kind) {
 			return nil
 		}
-		if err := dispatchSQLiteSchedule(ctx, tx, s.config, s.resolve(schedule), now.UTC()); err != nil {
+		if err := s.dispatchSchedule(ctx, tx, s.resolve(schedule), now.UTC()); err != nil {
 			return err
 		}
 	}
@@ -251,7 +251,7 @@ func (s *PostgresStore) dispatchScheduleOccurrence(ctx context.Context, now time
 		if !slices.Contains(kinds, schedule.Assignee.Kind) {
 			return nil
 		}
-		if err := dispatchPostgresSchedule(ctx, tx, s.config, s.resolve(schedule), now.UTC()); err != nil {
+		if err := s.dispatchSchedule(ctx, tx, s.resolve(schedule), now.UTC()); err != nil {
 			return err
 		}
 	}
@@ -264,7 +264,7 @@ func (s *PostgresStore) dispatchScheduleOccurrence(ctx context.Context, now time
 	return nil
 }
 
-func dispatchSQLiteSchedule(ctx context.Context, tx *sql.Tx, config Config, schedule Schedule, now time.Time) error {
+func (s *SQLiteStore) dispatchSchedule(ctx context.Context, tx *sql.Tx, schedule Schedule, now time.Time) error {
 	occurrence := schedule.nextOccurrenceAt
 	if schedule.pendingOccurrenceAt != nil {
 		occurrence = *schedule.pendingOccurrenceAt
@@ -303,7 +303,7 @@ func dispatchSQLiteSchedule(ctx context.Context, tx *sql.Tx, config Config, sche
 	if err != nil {
 		return err
 	}
-	_, admitErr := admitSQLiteScheduleRun(ctx, tx, config, schedule, occurrence, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence))
+	_, admitErr := s.admitScheduleRun(ctx, tx, schedule, occurrence, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence))
 	if admitErr != nil && !errors.Is(admitErr, ErrQueueFull) {
 		return admitErr
 	}
@@ -387,7 +387,7 @@ func skipMissedSQLiteOccurrences(ctx context.Context, tx *sql.Tx, schedule Sched
 	return schedule, nil
 }
 
-func dispatchPostgresSchedule(ctx context.Context, tx *sql.Tx, config Config, schedule Schedule, now time.Time) error {
+func (s *PostgresStore) dispatchSchedule(ctx context.Context, tx *sql.Tx, schedule Schedule, now time.Time) error {
 	occurrence := schedule.nextOccurrenceAt
 	if schedule.pendingOccurrenceAt != nil {
 		occurrence = *schedule.pendingOccurrenceAt
@@ -426,7 +426,7 @@ func dispatchPostgresSchedule(ctx context.Context, tx *sql.Tx, config Config, sc
 	if err != nil {
 		return err
 	}
-	_, admitErr := admitPostgresScheduleRun(ctx, tx, config, schedule, occurrence, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence))
+	_, admitErr := s.admitScheduleRun(ctx, tx, schedule, occurrence, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence))
 	if admitErr != nil && !errors.Is(admitErr, ErrQueueFull) {
 		return admitErr
 	}
@@ -495,11 +495,11 @@ func skipMissedPostgresOccurrences(ctx context.Context, tx *sql.Tx, schedule Sch
 	return schedule, nil
 }
 
-func admitSQLiteScheduleRun(ctx context.Context, tx *sql.Tx, config Config, schedule Schedule, occurrence time.Time, key string) (string, error) {
+func (s *SQLiteStore) admitScheduleRun(ctx context.Context, tx *sql.Tx, schedule Schedule, occurrence time.Time, key string) (string, error) {
 	if schedule.Assignee.Kind == "person" {
-		return admitScheduleTicket(ctx, tx, schedule, occurrence, false)
+		return admitScheduleTicket(ctx, s.insertTicket, tx, schedule, occurrence, false)
 	}
-	request, err := normalizeScheduleRequest(schedule, config.MaxTaskBytes)
+	request, err := normalizeScheduleRequest(schedule, s.config.MaxTaskBytes)
 	if err != nil {
 		return "", err
 	}
@@ -507,7 +507,7 @@ func admitSQLiteScheduleRun(ctx context.Context, tx *sql.Tx, config Config, sche
 	if err != nil {
 		return "", ErrInvalidInput
 	}
-	if err := checkQueueCapacityTx(ctx, tx, config); err != nil {
+	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
 		return "", err
 	}
 	var sequence int64
@@ -528,17 +528,17 @@ func admitSQLiteScheduleRun(ctx context.Context, tx *sql.Tx, config Config, sche
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_schedule_runs(schedule_id,occurrence_at,schedule_revision,job_id) VALUES(?,?,?,?)`, schedule.ID, occurrence.UTC().Format(time.RFC3339Nano), schedule.Revision, id); err != nil {
 		return "", errors.New("persist SQLite schedule run provenance")
 	}
-	if err := insertEvent(ctx, tx, id, "queued", "Job admitted", now, config.MaxEventsPerJob); err != nil {
+	if err := insertEvent(ctx, tx, id, "queued", "Job admitted", now, s.config.MaxEventsPerJob); err != nil {
 		return "", errors.New("persist SQLite scheduled Job history")
 	}
 	return id, nil
 }
 
-func admitPostgresScheduleRun(ctx context.Context, tx *sql.Tx, config Config, schedule Schedule, occurrence time.Time, key string) (string, error) {
+func (s *PostgresStore) admitScheduleRun(ctx context.Context, tx *sql.Tx, schedule Schedule, occurrence time.Time, key string) (string, error) {
 	if schedule.Assignee.Kind == "person" {
-		return admitScheduleTicket(ctx, tx, schedule, occurrence, true)
+		return admitScheduleTicket(ctx, s.insertTicket, tx, schedule, occurrence, true)
 	}
-	request, err := normalizeScheduleRequest(schedule, config.MaxTaskBytes)
+	request, err := normalizeScheduleRequest(schedule, s.config.MaxTaskBytes)
 	if err != nil {
 		return "", err
 	}
@@ -546,7 +546,7 @@ func admitPostgresScheduleRun(ctx context.Context, tx *sql.Tx, config Config, sc
 	if err != nil {
 		return "", ErrInvalidInput
 	}
-	if err := checkQueueCapacityTx(ctx, tx, config); err != nil {
+	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
 		return "", err
 	}
 	var sequence int64
@@ -567,7 +567,7 @@ func admitPostgresScheduleRun(ctx context.Context, tx *sql.Tx, config Config, sc
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_schedule_runs(schedule_id,occurrence_at,schedule_revision,job_id) VALUES($1,$2,$3,$4)`, schedule.ID, occurrence.UTC(), schedule.Revision, id); err != nil {
 		return "", errors.New("persist PostgreSQL schedule run provenance")
 	}
-	if err := insertPostgresEvent(ctx, tx, id, "queued", "Job admitted", config.MaxEventsPerJob); err != nil {
+	if err := insertPostgresEvent(ctx, tx, id, "queued", "Job admitted", s.config.MaxEventsPerJob); err != nil {
 		return "", errors.New("persist PostgreSQL scheduled Job history")
 	}
 	return id, nil
@@ -684,18 +684,18 @@ func scheduleRunNow(schedule Schedule, id string, now time.Time) ScheduleRun {
 	return run
 }
 
+type ticketInsert func(ctx context.Context, tx *sql.Tx, threadID, principalID string, ticket Ticket) error
+
 // The occurrence key, ticket, assignment notice and cursor commit together. No public Thread key is consumed.
-func admitScheduleTicket(ctx context.Context, tx *sql.Tx, schedule Schedule, occurrence time.Time, postgres bool) (string, error) {
+func admitScheduleTicket(ctx context.Context, insert ticketInsert, tx *sql.Tx, schedule Schedule, occurrence time.Time, postgres bool) (string, error) {
 	id, err := newJobID()
 	if err != nil {
 		return "", err
 	}
 	ticket := Ticket{Repository: schedule.Repository, Task: schedule.Task, Owner: schedule.Assignee.Owner, Sessions: schedule.ticketSessions}
-	insert := insertSQLiteTicket
 	query := `INSERT INTO factory_schedule_runs(schedule_id,occurrence_at,schedule_revision,thread_id) VALUES(?,?,?,?)`
 	var at any = occurrence.UTC().Format(time.RFC3339Nano)
 	if postgres {
-		insert = insertPostgresTicket
 		query = `INSERT INTO factory_schedule_runs(schedule_id,occurrence_at,schedule_revision,thread_id) VALUES($1,$2,$3,$4)`
 		at = occurrence.UTC()
 	}

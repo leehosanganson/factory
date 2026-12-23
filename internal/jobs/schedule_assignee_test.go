@@ -61,7 +61,7 @@ func checkScheduleAssignee(t *testing.T, store interface {
 			t.Fatalf("ticket %+v %v", ticket, err)
 		}
 	}
-	notices, err := store.ListNotificationsForPrincipal(t.Context(), "bob", 0, 10)
+	notices, err := store.ListNotificationsForPrincipal(t.Context(), "bob", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(notices.Notifications) != 2 {
 		t.Fatalf("notices %+v %v", notices, err)
 	}

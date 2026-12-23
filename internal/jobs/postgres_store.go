@@ -28,6 +28,7 @@ const postgresStoreMigrationLock int64 = 0x464143544F5253 // "FACTORS"
 // status authority for admission, lifecycle, history, and worker fencing.
 type PostgresStore struct {
 	scheduleDirectory
+	projectAdmin
 	stopPolicy
 	db                  *sql.DB
 	config              Config
