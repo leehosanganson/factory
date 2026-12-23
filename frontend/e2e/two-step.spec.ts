@@ -76,21 +76,21 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   const password = 'sasha keeps the lighthouse 2026';
   await signInWithPassword(page, url, 'sasha', starting);
   await page.getByLabel('New password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
+  await page.getByRole('button', { name: 'Save password', exact: true }).click();
   await openAccount(page);
   await expect(signOut(page)).toBeVisible();
 
   // Turning it on needs the password and a code from the new secret; the recovery codes are shown once.
   await openAccount(page);
   await page.getByRole('link', { name: 'Account settings', exact: true }).click();
-  await expect(twoStepCard(page).getByText('Two-step sign-in is off.', { exact: false })).toBeVisible();
+  await expect(twoStepCard(page).getByText('Two-step sign-in is Off')).toBeVisible();
   await twoStepCard(page).getByRole('button', { name: 'Turn on two-step sign-in', exact: true }).click();
   await expect(twoStepCard(page).getByRole('img', { name: /QR code/ })).toBeVisible();
   await expect(twoStepCard(page).getByRole('link', { name: /Open in an authenticator app/ })).toHaveAttribute('href', /^otpauth:\/\/totp\/Factory:sasha\?/);
   const secret = ((await twoStepCard(page).locator('.two-step-key code').textContent()) ?? '').replace(/\s/g, '');
   expect(secret).toMatch(/^[A-Z2-7]{32}$/);
   const enrolled = stepNow();
-  const enableField = twoStepCard(page).getByLabel('Enter the 6-digit code the app shows', { exact: true });
+  const enableField = twoStepCard(page).getByLabel('6-digit code the app shows', { exact: true });
   await expect(enableField).toHaveAttribute('inputmode', 'numeric');
   await expect(enableField).toHaveAttribute('autocomplete', 'one-time-code');
   const enablePassword = twoStepCard(page).getByLabel('Password', { exact: true });
@@ -102,12 +102,13 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await twoStepCard(page).getByRole('button', { name: 'Turn on', exact: true }).click();
   const recovery = page.getByRole('region', { name: /Save your recovery codes/ });
   await expect(recovery.getByRole('heading')).toBeFocused();
+  await expect(recovery.getByText('Shown only once', { exact: true })).toBeVisible();
   const codes = await recovery.locator('.two-step-codes code').allTextContents();
   expect(codes).toHaveLength(10);
   await recovery.getByRole('button', { name: 'Copy codes', exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(codes.join('\n'));
   await recovery.getByRole('button', { name: 'Done, I have saved them', exact: true }).click();
-  await expect(twoStepCard(page).getByText('10 recovery codes left.')).toBeVisible();
+  await expect(twoStepCard(page).getByText('10 recovery codes left')).toBeVisible();
 
   // Mistakes on the other forms are explained under their own field.
   await twoStepCard(page).getByRole('button', { name: 'New recovery codes', exact: true }).click();
@@ -124,7 +125,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await expectFieldError(page, offPassword, 'two-step-off-password-error', 'That password is not right.');
   await twoStepCard(page).getByRole('button', { name: 'Keep it on', exact: true }).click();
   await reopen(page);
-  await expect(twoStepCard(page).getByText('Two-step sign-in is on.', { exact: false })).toBeVisible();
+  await expect(twoStepCard(page).getByText('Two-step sign-in is On')).toBeVisible();
   for (const code of codes) await expect(page.getByText(code)).toHaveCount(0);
   await openAccount(page);
   await signOut(page).click();
@@ -133,7 +134,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await signInWithPassword(page, url, 'sasha', password);
   await expect(page.getByRole('heading', { name: 'Enter your code', exact: true })).toBeVisible();
   await expect(signOut(page)).toHaveCount(0);
-  const codeField = page.getByLabel('6-digit code', { exact: true });
+  const codeField = page.getByLabel('6-digit code from your authenticator app', { exact: true });
   await expect(codeField).toBeFocused();
   await expect(codeField).toHaveAttribute('inputmode', 'numeric');
   await expect(codeField).toHaveAttribute('autocomplete', 'one-time-code');
@@ -159,7 +160,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   // A recovery code works once.
   for (const attempt of ['first', 'again']) {
     await signInWithPassword(page, url, 'sasha', password);
-    await page.getByRole('button', { name: 'Use a recovery code instead', exact: true }).click();
+    await page.getByRole('button', { name: 'Use a recovery code', exact: true }).click();
     const recoveryField = page.getByLabel('Recovery code', { exact: true });
     await expect(recoveryField).toBeFocused();
     await recoveryField.fill(codes[0]);
@@ -169,7 +170,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
       await expect(signOut(page)).toBeVisible();
       await openAccount(page);
       await page.getByRole('link', { name: 'Account settings', exact: true }).click();
-      await expect(twoStepCard(page).getByText('9 recovery codes left.')).toBeVisible();
+      await expect(twoStepCard(page).getByText('9 recovery codes left')).toBeVisible();
       await openAccount(page);
       await signOut(page).click();
     } else {

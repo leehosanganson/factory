@@ -94,7 +94,8 @@ test('Settings shows current status and opens just the chosen section', async ({
     await expect(page.getByRole('heading', { name, level: 1 })).toBeFocused();
     await expect(page.locator('.settings-list')).toHaveCount(section === 'code' ? 1 : 0);
     if (section === 'teammates') {
-      await expect(page.locator('.team-avatar')).toHaveText(['JP', 'RC']);
+      await expect(page.getByRole('list', { name: 'Teammates', exact: true }).locator('.team-avatar')).toHaveText(['JP', 'RC']);
+      await expect(page.getByRole('list', { name: 'Open invites', exact: true }).locator('.team-avatar')).toHaveText(['SO']);
       await expect(page.getByLabel('Username to sign in with')).toBeHidden();
       await page.getByText('Add with a starting password').click();
       await expect(page.getByLabel('Username to sign in with')).toBeVisible();

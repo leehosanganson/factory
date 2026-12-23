@@ -160,13 +160,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
-test('sign-in and the empty Requests board explain the work before a new request', async ({ page }) => {
+test('the empty Requests board explains the work before a new request, and sign-in does not', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const { url, token } = await fixture();
   await mockAISetup(page, { ready: true, repositories: ['fixture'] });
   await mockRequests(page);
   await page.goto(url);
-  await expect(page.getByText(promise, { exact: true })).toBeInViewport({ ratio: 1 });
+  // Someone who signs in already has an account, so the promise waits for the board.
+  await expect(page.getByLabel('Access token')).toBeVisible();
+  await expect(page.getByText(promise, { exact: true })).toHaveCount(0);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   const board = page.getByRole('region', { name: 'Your requests' });

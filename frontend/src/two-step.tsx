@@ -3,6 +3,7 @@ import type { FormEvent, Ref } from 'react';
 import { QrCode } from './qr-code';
 import { announce, useAnnounce } from './announcer';
 import { EntryPage, unreachable } from './entry-page';
+import { Icon, IconButton } from './icons';
 
 const base = '/ui/api/v1/account/two-step';
 const wrongCode = "That code didn't work. Try again.";
@@ -38,13 +39,12 @@ function groups(text: string) {
   return text.match(/.{1,4}/g) ?? [text];
 }
 
-function CodeField({ id, label, value, onChange, error, recovery = false, readOnly, inputRef, hint }: { id: string; label: string; value: string; onChange: (value: string) => void; error: string; recovery?: boolean; readOnly?: boolean; inputRef?: Ref<HTMLInputElement>; hint?: string }) {
-  const described = [error ? `${id}-error` : '', hint ? `${id}-hint` : ''].filter(Boolean).join(' ') || undefined;
+// CodeField is one input. For a code from the app it is drawn as six boxes, so its shape says six digits.
+function CodeField({ id, label, value, onChange, error, recovery = false, readOnly, inputRef }: { id: string; label: string; value: string; onChange: (value: string) => void; error: string; recovery?: boolean; readOnly?: boolean; inputRef?: Ref<HTMLInputElement> }) {
   useAnnounce(error, 'assertive');
   return <>
     <label htmlFor={id}>{label}</label>
-    {hint && <p className="muted two-step-hint" id={`${id}-hint`}>{hint}</p>}
-    <input
+    <div className={recovery ? undefined : 'code-boxes'}><input
       id={id}
       className={recovery ? 'two-step-code is-recovery' : 'two-step-code'}
       ref={inputRef}
@@ -54,11 +54,12 @@ function CodeField({ id, label, value, onChange, error, recovery = false, readOn
       autoComplete={recovery ? 'off' : 'one-time-code'}
       autoCapitalize="none"
       spellCheck={false}
-      maxLength={recovery ? 32 : 6}
+      // The browser would cut a pasted "482 913" before the space is taken out, so onChange keeps the six digits.
+      maxLength={recovery ? 32 : undefined}
       readOnly={readOnly}
       aria-invalid={error ? true : undefined}
-      aria-describedby={described}
-    />
+      aria-describedby={error ? `${id}-error` : undefined}
+    /></div>
     {error && <p className="two-step-field-error" id={`${id}-error`} data-message="error">{error}</p>}
   </>;
 }
@@ -103,16 +104,15 @@ export function SignInCode<S>({ onSignedIn, onStartOver }: { onSignedIn: (sessio
     }
   }
 
-  return <EntryPage titleID="two-step-title" title="Enter your code" className="two-step-sign-in">
-    <p className="entry-lead">{recovery ? 'Enter one of the recovery codes you saved when you turned on two-step sign-in. Each one works once. If you have none left, ask the person who runs this Factory to reset two-step sign-in.' : 'Open your authenticator app and enter the code it shows for Factory.'}</p>
+  return <EntryPage titleID="two-step-title" title={recovery ? 'Enter a recovery code' : 'Enter your code'} className="two-step-sign-in" mark={recovery ? 'key' : 'shield'} foot={<>
+    <button type="button" className="link-button" onClick={() => { setRecovery(!recovery); setCode(''); setError(''); }}>{recovery ? 'Use a code from your app' : 'Use a recovery code'}</button>
+    <button type="button" className="link-button" onClick={() => onStartOver('')}>Start over</button>
+  </>}>
+    {recovery && <p className="entry-lead">Each works once. None left? Ask the person who runs this Factory to reset two-step sign-in.</p>}
     <form onSubmit={submit} noValidate>
-      <CodeField id="sign-in-code" label={recovery ? 'Recovery code' : '6-digit code'} value={code} onChange={(value) => { setCode(value); if (error) setError(''); }} error={error} recovery={recovery} readOnly={busy} inputRef={field}/>
+      <CodeField id="sign-in-code" label={recovery ? 'Recovery code' : '6-digit code from your authenticator app'} value={code} onChange={(value) => { setCode(value); if (error) setError(''); }} error={error} recovery={recovery} readOnly={busy} inputRef={field}/>
       <button type="submit" aria-disabled={busy}>{busy ? 'Checking…' : 'Sign in'}</button>
     </form>
-    <div className="two-step-links">
-      <button type="button" className="link-button" onClick={() => { setRecovery(!recovery); setCode(''); setError(''); }}>{recovery ? 'Use a code from your app instead' : 'Use a recovery code instead'}</button>
-      <button type="button" className="link-button" onClick={() => onStartOver('')}>Start over</button>
-    </div>
   </EntryPage>;
 }
 
@@ -270,6 +270,12 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
     {error?.field === 'password' && <p className="two-step-field-error" id={`${id}-error`} data-message="error">{error.message}</p>}
   </>;
 
+  // now is the row that says whether two-step sign-in is on and what a sign-in asks for.
+  const now = (on: boolean) => <>
+    <span className="two-step-mark" data-on={on || undefined}><Icon name="shield"/></span>
+    <p tabIndex={on ? -1 : undefined} ref={on ? heading : undefined}><strong><span className="sr-only">Two-step sign-in is </span>{on ? 'On' : 'Off'}</strong><span className="muted">{on ? 'Password and a code from your app' : 'Password only'}</span></p>
+  </>;
+
   let body;
   switch (state.step) {
     case 'loading':
@@ -286,35 +292,34 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
       break;
     case 'off':
       body = <>
-        <p>Two-step sign-in is <strong>off</strong>. Turn it on to ask for a code from an authenticator app on your phone after your password, so a stolen password alone can't open your account.</p>
+        <div className="two-step-row">
+          {now(false)}
+          <button type="button" aria-label={busy ? undefined : 'Turn on two-step sign-in'} aria-disabled={busy} onClick={() => void start()}>{busy ? 'Starting…' : 'Turn on'}</button>
+        </div>
         {notice && <p className="muted" data-message="note">{notice}</p>}
         {formError}
-        <div className="actions"><button type="button" aria-disabled={busy} onClick={() => void start()}>{busy ? 'Starting…' : 'Turn on two-step sign-in'}</button></div>
       </>;
       break;
     case 'setup': {
       // On a phone the app is usually on the same device, which cannot scan its own screen.
       const onPhone = window.matchMedia('(pointer: coarse)').matches;
-      const openHere = <p className="two-step-open"><a href={state.uri}>Open in an authenticator app on this device</a></p>;
+      const openHere = <a className="two-step-open" href={state.uri}>Open in an authenticator app</a>;
       body = <>
-        <h3 className="github-subheading" id="two-step-setup-title" tabIndex={-1} ref={heading}>Add Factory to your authenticator app</h3>
+        <h3 className="github-subheading" id="two-step-setup-title" tabIndex={-1} ref={heading}>Scan with your authenticator app</h3>
         <ol className="two-step-steps">
           <li>
             {onPhone && openHere}
-            <p>{onPhone ? 'Or scan this code with a phone that has your authenticator app.' : "Scan this code with an authenticator app, such as the one built into your phone's password manager."}</p>
             <div className="two-step-qr"><QrCode text={state.uri} label="QR code that adds Factory to an authenticator app"/></div>
             {!onPhone && openHere}
             <details className="two-step-by-hand">
-              <summary>Can't scan it?</summary>
-              <p>In your app, choose to enter a setup key, and type this key:</p>
-              <div className="teammates-password two-step-key"><code aria-label={`Setup key ${state.secret.split('').join(' ')}`}>{groups(state.secret).map((group, index) => <span key={index}>{group}</span>)}</code><button type="button" className="secondary" onClick={() => copy(state.secret, 'key')}>{copied === 'key' ? 'Copied' : 'Copy key'}</button></div>
+              <summary>Type a key instead</summary>
+              <div className="two-step-key"><code aria-label={`Setup key ${state.secret.split('').join(' ')}`}>{groups(state.secret).map((group, index) => <span key={index}>{group}</span>)}</code><IconButton icon={copied === 'key' ? 'check' : 'copy'} label={copied === 'key' ? 'Copied' : 'Copy key'} onClick={() => copy(state.secret, 'key')}/></div>
             </details>
           </li>
           <li>
             <form className="github-form two-step-form" onSubmit={enable} noValidate>
-              <p>Confirm with your password and the code the app shows.</p>
               {passwordInput('two-step-enable-password')}
-              <CodeField id="two-step-enable-code" label="Enter the 6-digit code the app shows" value={code} onChange={(value) => { setCode(value); if (codeError) setError(null); }} error={codeError} readOnly={busy} inputRef={codeField}/>
+              <CodeField id="two-step-enable-code" label="6-digit code the app shows" value={code} onChange={(value) => { setCode(value); if (codeError) setError(null); }} error={codeError} readOnly={busy} inputRef={codeField}/>
               {formError}
               <div className="actions">
                 <button type="submit" aria-disabled={busy}>{busy ? 'Checking…' : 'Turn on'}</button>
@@ -329,23 +334,28 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
     case 'codes':
       body = <section className="teammates-issued two-step-recovery" aria-labelledby="two-step-codes-title">
         <h3 id="two-step-codes-title" tabIndex={-1} ref={codesHeading}>{state.fresh ? 'Two-step sign-in is on. Save your recovery codes' : 'Your new recovery codes'}</h3>
-        <p>If you lose your phone, sign in with one of these instead of a code. Each works once.{state.fresh ? '' : ' Your old recovery codes no longer work.'}</p>
-        <p className="two-step-save-now">Save them now, in a password manager or on paper. They won't be shown again.</p>
+        <p>For when you lose your phone. Each works once.{state.fresh ? '' : ' Your old recovery codes no longer work.'}</p>
         <ol className="two-step-codes">{state.codes.map((value) => <li key={value}><code>{value}</code></li>)}</ol>
-        <div className="actions"><button type="button" className="secondary" onClick={() => copy(state.codes.join('\n'), 'codes')}>{copied === 'codes' ? 'Copied' : 'Copy codes'}</button></div>
+        <p className="shown-once"><Icon name="warning"/>Shown only once</p>
         {formError}
-        <div className="actions"><button type="button" onClick={() => { reset(); setState({ step: 'on', left: state.codes.length }); setFocusNext('heading'); }}>Done, I have saved them</button></div>
+        <div className="actions">
+          <button type="button" onClick={() => copy(state.codes.join('\n'), 'codes')}>{copied === 'codes' ? 'Copied' : 'Copy codes'}</button>
+          <button type="button" className="secondary" onClick={() => { reset(); setState({ step: 'on', left: state.codes.length }); setFocusNext('heading'); }}>Done, I have saved them</button>
+        </div>
       </section>;
       break;
     case 'on':
       body = <>
-        <p tabIndex={-1} ref={heading}>Two-step sign-in is <strong>on</strong>. After your password, Factory asks for a code from your authenticator app.</p>
-        <p className={state.left <= 2 ? 'two-step-left is-low' : 'two-step-left muted'}>{state.left === 1 ? '1 recovery code left.' : `${state.left} recovery codes left.`}{state.left <= 2 ? ' Make new ones so you are not locked out.' : ''}</p>
+        <div className="two-step-row">
+          {now(true)}
+          {open === '' && <button type="button" className="secondary" onClick={() => { reset(); setOpen('off'); setFocusNext('password'); }}>Turn off</button>}
+        </div>
+        <div className="two-step-row">
+          <span className="two-step-mark"><Icon name="key"/></span>
+          <p className={state.left <= 2 ? 'two-step-left is-low' : 'two-step-left muted'}>{state.left === 1 ? '1 recovery code left' : `${state.left} recovery codes left`}{state.left <= 2 ? '. Make new ones so you are not locked out.' : ''}</p>
+          {open === '' && <button type="button" className="secondary" onClick={() => { reset(); setOpen('codes'); setFocusNext('code'); }}>New recovery codes</button>}
+        </div>
         {notice && <p className="muted" data-message="note">{notice}</p>}
-        {open === '' && <div className="actions">
-          <button type="button" className="secondary" onClick={() => { reset(); setOpen('codes'); setFocusNext('code'); }}>New recovery codes</button>
-          <button type="button" className="secondary" onClick={() => { reset(); setOpen('off'); setFocusNext('password'); }}>Turn off</button>
-        </div>}
         {open === 'codes' && <form className="github-form two-step-form" onSubmit={replaceCodes} noValidate aria-labelledby="two-step-new-codes-title">
           <h3 className="github-subheading" id="two-step-new-codes-title">New recovery codes</h3>
           <p className="muted">Your old recovery codes stop working when you make new ones.</p>
