@@ -123,8 +123,8 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   // The form changes place when a question is settled, which takes the focus out of it; the typing person keeps it.
   const held = composer.current?.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
   useLayoutEffect(() => {
-    if (held && held.isConnected && document.activeElement !== held) held.focus({ preventScroll: true });
-  }, [answering]);
+    if (held?.isConnected && document.activeElement === document.body) held.focus({ preventScroll: true });
+  }, [answering, held]);
   const action = steerJob ? 'Send now' : answering ? 'Answer' : canStart ? 'Send back' : 'Comment';
   // Notes on lines go only with Send back, together with the typed text as one message.
   const notes = useLineNotes(thread.id);
