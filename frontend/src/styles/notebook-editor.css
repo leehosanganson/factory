@@ -1,9 +1,4 @@
 /* Notebook writing surface, menus and inline review */
-.notebook-list { gap: 0; }
-.notebook-list .notebook-link, .notebook-page .working-on { background: none; padding: var(--space-2) 0; border: 0; border-radius: 0; box-shadow: none; }
-.notebook-list .notebook-link { border-bottom: 1px solid var(--line); }
-.working-on .working-list li { flex-wrap: nowrap; padding: var(--space-2) 0; }
-.working-list .status { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; }
 .writing-page { grid-template-columns: minmax(0, 1fr); align-content: start; }
 .writing-page .page-tools { position: sticky; top: 0; z-index: 5; flex-wrap: nowrap; gap: var(--space-1); padding: var(--space-1); border-bottom: 1px solid var(--line); background: var(--paper); }
 
@@ -336,8 +331,9 @@ button.live-roster-row:is(:hover, :focus-visible) { background: var(--hover); }
 .writing-page .review { position: relative; gap: var(--space-2); margin: 0; padding: var(--space-3); border: 0; }
 .writing-page .review-page:first-child { padding-top: 0; border: 0; }
 .writing-page .review-page h3 { padding-right: var(--space-12); }
-.writing-page .review-page:only-child .review-status { margin-top: 0; }
-.writing-page .inline-review-link { position: absolute; top: 0; right: 0; }
+.review .inline-review-link { position: absolute; top: calc((var(--button-height) - var(--icon-size)) / 2); right: -4px; }
+.writing-page .review .inline-review-link { top: calc(25px - var(--icon-size) / 2); right: calc(20px - var(--icon-size) / 2); }
+@media (width >= 941px) { .writing-page .review .inline-review-link { top: var(--space-3); } }
 .writing-page .review > :first-child:not(.sr-only), .writing-page .review > .sr-only + *:not(.review-pages) { padding-right: var(--space-12); }
 .review-actions .download-options { bottom: 100%; top: auto; }
 .review-actions .page-download .icon-action { width: 44px; }

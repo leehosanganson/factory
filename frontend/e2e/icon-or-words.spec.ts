@@ -17,6 +17,7 @@ const allowed = [
   { icon: '.request-templates-panel > summary > svg:last-child', reason: 'chevron: says the section opens' },
   { icon: '.rows-toggle > svg', reason: 'group heading: its status mark is the legend for the marks on cards, and its chevron says it opens' },
   { icon: '.settings-list a > svg:last-child', reason: 'chevron: says the row opens a section' },
+  { icon: '.setting-mark > svg', reason: 'state: says a setting is on, beside its shortest detail' },
   { icon: '[role="option"][aria-selected="true"] > svg:last-child', reason: 'tick: marks the chosen option' },
   { icon: ':is(.ticket-face, .comment-avatar) > svg', reason: 'face: stands for a person or agent beside the name' },
   { icon: '.mention-list [role="option"] > svg:first-child', reason: 'face: tells a person from an agent' },
@@ -156,7 +157,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await open(page);
       await visitPage(page, 'Notebooks');
       await expect(page.getByRole('link', { name: 'Spring at the cafe', exact: true })).toBeVisible();
-      await expectIconOrWords(page, 'notebooks', 'Spring at the cafe');
+      await expectIconOrWords(page, 'notebooks', 'SSpring at the cafe');
       await page.getByRole('link', { name: 'Spring at the cafe', exact: true }).click();
       await page.getByRole('link', { name: 'Menu planning', exact: true }).click();
       await page.getByRole('button', { name: 'Page options', exact: true }).click();

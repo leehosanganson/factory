@@ -58,6 +58,9 @@ type route struct {
 	handle  func(h *Handler, c routeCall)
 	// checksMethod is set when handle answers a wrong method itself, because another refusal comes first.
 	checksMethod bool
+	// typing is set for what a browser sends many times a second while someone types on a live page. Such requests
+	// share a recent read of the project access instead of each reading it.
+	typing bool
 	// apiOnly is set when the dashboard's proxy does not pass the route on.
 	apiOnly bool
 }
@@ -206,7 +209,7 @@ var routes = append([]route{
 func notebookTableRoutes() []route {
 	var table []route
 	for _, spec := range notebookRoutes {
-		table = append(table, route{path: spec.path(), methods: strings.Join(spec.methods, ", "), callers: dashboard, access: accessNotebook, handle: folderRoute})
+		table = append(table, route{path: spec.path(), methods: strings.Join(spec.methods, ", "), callers: dashboard, access: accessNotebook, typing: slices.Contains(notebookTypingRoutes, spec.pattern), handle: folderRoute})
 	}
 	return table
 }

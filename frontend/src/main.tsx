@@ -10,8 +10,10 @@ import { Announcer, useAnnounce, announce } from './announcer';
 import { leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { ListError, LoadingRows, Page, PageNotices } from './page';
-import { threadLabel, type CardAction, type Thread } from './thread-card';
-import { answerPending, requestStatus, StatusChip } from './status';
+import { InboxList, type Notification } from './inbox';
+import { type CardAction, type Thread } from './thread-card';
+import { answerPending, requestStatus } from './status';
+import { threadAgentLabel } from './agent-field';
 import { usePeople } from './thread-owner';
 import type { TicketRequest } from './request-composer';
 import { boardLabels, dropQueuedWrites } from './ticket-fields';
@@ -54,7 +56,6 @@ import type { EntryPage } from './discussion';
 import { ProjectSourceContext, useProjectSource } from './project-source';
 import { FolderProjectsContext } from './repository-field';
 import { type ApiError, passwordChangeRequiredEvent, api, idempotency } from './api';
-import { date, shortDate } from './dates';
 import { limitationWords } from './limitation-words';
 import type { History } from './operations';
 import { shorten } from './recent-requests';
@@ -69,7 +70,6 @@ import './style.css';
 // BoardFollowup is a follow-up a board card sends without opening its request: a check, or Start again.
 type BoardFollowup = 'check' | 'restart';
 const threadListTimeoutMs = 10_000;
-type Notification = { id: number; thread_id: string; title?: string; status: string; count?: number; created_at: string };
 
 const landingWaitMs = 1500;
 const noFolders: string[] = [];
@@ -244,6 +244,8 @@ function App() {
   const [inboxError, setInboxError] = useState('');
   const [lastSeen, setLastSeen] = useState(0);
   const [opened, setOpened] = useState<number[]>([]);
+  // What had been read when the Inbox opened. Its rows keep their unread marks until the person leaves the page.
+  const [visit, setVisit] = useState<{ seen: number }>();
   const inboxRead = useRef<AbortController | null>(null);
   const refreshInbox = useCallback(async () => {
     if (inboxRead.current) return;
@@ -263,8 +265,9 @@ function App() {
   }, [session.csrf]);
   // Completion IDs are ordered, but the API has no read receipts.
   const seenKey = session.principal_id && 'factory.inbox.lastSeen.' + session.principal_id;
-  useLayoutEffect(() => { setOpened([]); setLastSeen(0); }, [seenKey]);
+  useLayoutEffect(() => { setOpened([]); setLastSeen(0); setVisit(undefined); }, [seenKey]);
   useLayoutEffect(() => {
+    if (route !== 'inbox') setVisit(undefined);
     if (!notifications) return;
     const newest = route === 'inbox' ? Math.max(0, ...notifications.map(item => item.id)) : 0;
     let seen = newest;
@@ -272,23 +275,23 @@ function App() {
     const read = notifications.find(item => item.thread_id === requestID)?.id;
     const add = (ids: number[]) => read && !ids.includes(read) ? [...ids, read] : ids;
     let saved: number[] = [];
+    let stored = 0;
     if (seenKey) {
       try {
         const value = Number(localStorage.getItem(seenKey));
+        const listed = new Set(notifications.map(item => item.id));
+        saved = (localStorage.getItem(seenKey + '.opened') ?? '').split(',').map(Number).filter(id => listed.has(id));
         if (newest) localStorage.removeItem(seenKey + '.opened');
-        else {
-          const listed = new Set(notifications.map(item => item.id));
-          saved = (localStorage.getItem(seenKey + '.opened') ?? '').split(',').map(Number).filter(id => listed.has(id));
-          if (read && !saved.includes(read)) localStorage.setItem(seenKey + '.opened', add(saved).join(','));
-        }
-        const stored = Number.isSafeInteger(value) ? value : 0;
+        else if (read && !saved.includes(read)) localStorage.setItem(seenKey + '.opened', add(saved).join(','));
+        stored = Number.isSafeInteger(value) ? value : 0;
         seen = Math.max(stored, newest);
         if (newest > stored) localStorage.setItem(seenKey, String(newest));
       } catch { /* Keep tracking this tab when browser storage is blocked. */ }
     }
     setOpened(previous => add([...new Set([...previous, ...saved])]));
+    if (route === 'inbox') setVisit(previous => previous ?? { seen: Math.max(stored, lastSeen) });
     setLastSeen(previous => Math.max(previous, seen));
-  }, [route, requestID, notifications, seenKey]);
+  }, [route, requestID, notifications, seenKey, lastSeen]);
   // Newest first. A comment or assignment doesn't settle an earlier question.
   const notices = new Map<string, Notification>();
   const transitions = new Map<string, string>();
@@ -299,7 +302,8 @@ function App() {
     }
   }
   const inboxRows = [...notices.values()];
-  const unread = inboxRows.filter(item => item.id > lastSeen && !opened.includes(item.id)).length;
+  const unreadSince = (seen: number) => (item: Notification) => item.id > seen && !opened.includes(item.id);
+  const unread = inboxRows.filter(unreadSince(lastSeen)).length;
   const [threadPending, setThreadPending] = useState(false);
   const threadMutationGeneration = useRef(0);
   const mounted = useRef(true);
@@ -321,11 +325,11 @@ function App() {
   const refreshJobs = useCallback(async () => {
     const generation = ++jobRefreshGeneration.current;
     try {
-      const page = await api<{ jobs?: Job[] }>('/v1/jobs?newest=true&limit=50', {}, session.csrf);
+      const page = await api<{ jobs?: Job[]; has_more?: boolean }>('/v1/jobs?newest=true&limit=50', {}, session.csrf);
       if (generation !== jobRefreshGeneration.current || !mounted.current) return;
-      setJobs({ rows: page.jobs || [] });
+      setJobs({ rows: page.jobs || [], more: page.has_more });
       if (activeSelection.current) await inspect(activeSelection.current);
-    } catch (error) { if (generation === jobRefreshGeneration.current && mounted.current) { const reason = (error as Error).message; setJobs(({ rows }) => ({ rows, error: reason })); } }
+    } catch (error) { if (generation === jobRefreshGeneration.current && mounted.current) { const reason = (error as Error).message; setJobs((last) => ({ ...last, error: reason })); } }
     // inspect is a new function each render; depending on it would rebuild this callback and restart polling every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.csrf, setNotice]);
@@ -977,7 +981,6 @@ function App() {
     openNewRequest();
   }
 
-  const notificationLabel = (item: Notification) => { const match = threads.find((row) => row.id === item.thread_id); return match ? threadLabel(match) : item.title || `Request from ${date(item.created_at)}`; };
 
   // A new operator with a ready AI model and no requests is offered one ready-made request to the practice project.
   // threadPagination gains extended after the first list read, so the offer never shows before the list is known.
@@ -1073,31 +1076,15 @@ function App() {
     </ProjectUser.Provider>
     </ChangeRequestContext.Provider>
   );
-  const inbox = (
-    <div className="notification-list">
-      {inboxError && <ListError message={inboxError} retry={refreshInbox} />}
-      {!notifications ? (!inboxError && <LoadingRows />) : notifications.length ? (
-        inboxRows.map((item) => {
-          const thread = threads.find(row => row.id === item.thread_id);
-          const question = thread ? answerPending(thread) : transitions.get(item.thread_id) === 'needs_answer';
-          const comment = !question && item.status === 'comment';
-          const comments = item.count && item.count > 1 ? `${item.count} new comments` : 'New comment';
-          const event = comment ? comments : !question && item.status === 'assigned' ? 'Assigned to you' : '';
-          return (
-            <article className="thread-row notice-row" key={item.id}>
-              <button className="thread-select" type="button" title={item.thread_id} aria-label={event ? `${event}${comment ? ' on' : ':'} ${notificationLabel(item)}` : undefined} onClick={() => selectThread(item.thread_id)}>
-                {notificationLabel(item)}
-              </button>
-              {event ? <span className="notice-comments" aria-hidden="true">{event}</span> : <StatusChip status={requestStatus(thread ?? (question ? { status: 'needs_answer' } : item))} className="status"/>}
-              <time dateTime={item.created_at} title={(({ comment: 'Commented ', assigned: 'Assigned ', needs_answer: 'Asked ' } as Record<string, string>)[item.status] ?? 'Run ended ') + date(item.created_at)}>{shortDate(item.created_at)}</time>
-            </article>
-          );
-        })
-      ) : (
-        <p className="muted">Nothing new yet.</p>
-      )}
-    </div>
-  );
+  // agentOf names the agent on a loaded request, or nobody when the request is not loaded or any agent may take it.
+  const agentOf = (threadID: string) => {
+    const thread = threads.find(row => row.id === threadID);
+    const name = thread && threadAgentLabel(session.agents, thread);
+    return name === 'Any agent' ? undefined : name;
+  };
+  const inbox = <InboxList rows={notifications && inboxRows} asked={(id) => transitions.get(id) === 'needs_answer'}
+    unread={unreadSince(visit?.seen ?? lastSeen)} threads={threads} agentOf={agentOf} error={inboxError} retry={() => void refreshInbox()}
+    open={(id) => void selectThread(id)}/>;
   const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
   if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={notificationLink}>{inbox}</Page>);
   if (current === 'digest') return frame(<WeeklyDigest />);
@@ -1107,8 +1094,8 @@ function App() {
     <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></Page>);
   if (current === 'agents') return frame(<AgentsPage agents={session.agents} operator={session.role === 'operator'} failed={sessionFailed} retry={() => void refreshReadiness()}/>);
   if (current === 'goals') return frame(<GoalsPage people={people} creator={session.principal_id} csrf={session.csrf || ''} repositories={session.repositories}/>);
-  if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''}/>);
-  if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
+  if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''} agentOf={agentOf}/>);
+  if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} agentOf={agentOf} setup={{ agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
   if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage people={people} key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   const review = (
     <section className="thread-review" aria-label={fullPage ? "Request review" : undefined}>

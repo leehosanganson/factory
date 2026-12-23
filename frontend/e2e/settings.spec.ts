@@ -25,10 +25,29 @@ async function openOverview(page: Page) {
   await visitPage(page, 'Settings');
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
   await expect(page.locator('#setup-checklist')).toHaveCount(0);
-  await expect(page.locator('.settings-list span')).toHaveText([
-    'Ready · Anthropic / sonnet', '2 active · 1 invite pending', 'Blocked by this browser', '1 project', 'Connected as octo-operator · 2 repositories', '1 project · Automatic', 'On for 1 project',
-  ]);
+  const state = page.locator('.settings-list .setting-state');
+  await expect(state).toHaveText(['sonnet', /^JP\s*RC\s*\+1$/, 'Blocked by this browser', '1 project', '2 repositories', 'Automatic', '1 project']);
+  // The state is also a mark, and the team's faces are named.
+  for (const row of ['ai-model', 'issues']) await expect(page.locator(`.settings-list a[href="#settings/${row}"]`).getByRole('img', { name: 'On', exact: true })).toBeVisible();
+  await expect(page.locator('.settings-list a[href="#github"]').getByRole('img', { name: 'On', exact: true })).toBeVisible();
+  await expect(state.nth(1).getByRole('img', { name: '2 active, 1 invite pending' })).toBeVisible();
 }
+
+test('a failed model test is red in the list and on its page', async ({ page }) => {
+  const { url, token }: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
+  const settings = { revision: 1, validation: 1, provider: 'anthropic', model: 'sonnet', status: 'failed', confirmed: false, failure_reason: 'timeout' };
+  await page.route('**/ui/api/v1/harness', route => route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: [{ provider: 'anthropic', model: 'sonnet' }] } }));
+  await page.goto(url + '#settings');
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  const row = page.locator('.settings-list a[href="#settings/ai-model"]');
+  await expect(row.locator('.setting-state')).toHaveText('Model test failed');
+  const colour = (element: Element) => getComputedStyle(element).color;
+  const listed = await row.locator('.setting-state').evaluate(colour);
+  await row.click();
+  await expect(page.locator('.model-state')).toHaveText('Failed');
+  expect(await page.locator('.model-state').evaluate(colour)).toBe(listed);
+});
 
 test('Notebook-only settings lead to code setup without counting notebooks as projects', async ({ page }) => {
   const { url, token }: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
@@ -46,7 +65,8 @@ test('Notebook-only settings lead to code setup without counting notebooks as pr
   await page.locator('#setup-checklist summary').click();
   await expect(page.locator('.setup-step-name', { hasText: 'Notebooks' })).toBeVisible();
   await page.locator('#setup-checklist summary').click();
-  await page.getByRole('link', { name: /Connect GitHub/ }).click();
+  await expect(page.locator('.settings-list a[href="#settings/ai-model"]').locator('.setting-state')).toHaveAttribute('data-tone', 'todo');
+  await page.getByRole('link', { name: /^GitHub Connect/ }).click();
   await expect(page).toHaveURL(/#github$/);
   await expect(page.getByRole('heading', { level: 1, name: 'GitHub' })).toBeInViewport();
   await page.getByRole('link', { name: 'Back to Code' }).click();
@@ -131,7 +151,7 @@ test('GitHub and AI load failures leave usable settings', async ({ page }) => {
   await expect(retry).toBeVisible();
   await page.route('**/ui/api/v1/harness', route => route.fulfill({ json: { settings: {}, worker_online: true, worker_models: [] } }));
   await retry.click();
-  await expect(page.getByText('AI service name', { exact: true })).toBeVisible();
+  await expect(page.getByText('AI service', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Back to Settings' }).click();
   await expect(retry).toHaveCount(1);
   for (const name of ['GitHub', 'Issue intake']) await expect(page.getByRole('link', { name: name + ' Status unavailable' })).toBeVisible();
@@ -167,7 +187,7 @@ test('a network failure offers one retry for the directory', async ({ page }) =>
   await expect(retry).toHaveCount(1);
   await expect(page.locator('.settings-list a[href="#github"]')).toContainText('Status unavailable');
   await retry.click();
-  await expect(page.locator('.settings-list a[href="#github"]')).toContainText('Connected');
+  await expect(page.locator('.settings-list a[href="#github"]')).toContainText('2 repositories');
   await expect(retry).toHaveCount(0);
 });
 

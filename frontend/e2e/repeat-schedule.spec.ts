@@ -1,4 +1,4 @@
-import { chooseOption, nativeField } from './controls.js';
+import { nativeField } from './controls.js';
 import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -36,11 +36,12 @@ test.describe('in London in summer', () => {
       { specification: { repository: 'fixture', task: firstTask } },
       { specification: { repository: 'fixture', task: 'Make it shorter.' } },
     ]);
+    await page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByRole('button', { name: 'Repeat on a schedule', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Tasks and schedules', exact: true })).toBeVisible();
     const sheet = page.getByRole('dialog', { name: 'New schedule', exact: true });
     await expect(sheet).toBeVisible();
-    await expect(page.locator('#schedule-repeat')).toBeFocused();
+    await expect(page.locator('#schedule-repeat').getByRole('radio', { name: 'Days', exact: true })).toBeFocused();
     await expect(nativeField(page.locator('#schedule-repository'))).toHaveValue('fixture');
     await expect(page.locator('#schedule-task')).toHaveValue(firstTask);
 
@@ -50,7 +51,7 @@ test.describe('in London in summer', () => {
       posted = route.request().postDataJSON() as typeof posted;
       return route.fulfill({ json: { schedule: { id: 'repeat-schedule' } } });
     });
-    await chooseOption(page.locator('#schedule-repeat'), 'daily');
+    for (const day of ['Saturday', 'Sunday']) await sheet.getByRole('button', { name: day, exact: true }).click();
     await expect(sheet.getByLabel('Time', { exact: true })).toHaveValue('09:00');
     await page.getByRole('button', { name: 'Create schedule', exact: true }).click();
     await expect(page.getByText('Schedule created. It runs every day at 9:00 AM.', { exact: true })).toBeVisible();
@@ -66,11 +67,14 @@ test.describe('in London in summer', () => {
 
 test('a teammate does not see Repeat on a schedule', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'submitter', [{ specification: { repository: 'fixture', task: firstTask } }]);
+  await page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save for reuse', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Repeat on a schedule', exact: true })).toHaveCount(0);
 });
 
 test('a failed request has no Repeat on a schedule', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'operator', [{ status: 'failed', specification: { repository: 'fixture', task: firstTask } }]);
+  await page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Close request', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Repeat on a schedule', exact: true })).toHaveCount(0);
 });

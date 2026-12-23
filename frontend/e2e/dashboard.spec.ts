@@ -161,12 +161,12 @@ test('AI model settings picks the AI service and model from the Worker list', { 
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
   // The saved service is preselected, and the Model list shows only its models.
-  const service = page.getByLabel('AI service name', { exact: true });
+  const service = page.getByLabel('AI service', { exact: true });
   await expect(nativeField(service)).toHaveValue('litellm');
   await expect(nativeField(service).locator('option')).toHaveText(['local', 'litellm', 'Other (type a name)']);
   await expect(nativeField(page.getByLabel('Model', { exact: true }))).toHaveValue('1');
   await expect(nativeField(page.getByLabel('Model', { exact: true })).locator('option')).toHaveText(['chatgpt/gpt-6-astra', 'Type a different model…']);
-  await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Other AI service', { exact: true })).toHaveCount(0);
 
   // Picking a service starts from its first model, so the operator only has to choose the service.
   await chooseOption(service, 'local');
@@ -175,7 +175,7 @@ test('AI model settings picks the AI service and model from the Worker list', { 
 
   // Other reveals a typed name for a local or self-hosted service, and an unlisted spelling gets a hint.
   await chooseOption(service, 'other');
-  const typed = page.getByLabel('Other AI service name', { exact: true });
+  const typed = page.getByLabel('Other AI service', { exact: true });
   await expect(typed).toBeVisible();
   await expect(page.getByLabel('Model name', { exact: true })).toBeVisible();
   await typed.fill('openia');
@@ -193,13 +193,13 @@ test('a misspelled AI service name offers the listed service it most likely mean
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
-  await chooseOption(page.getByLabel('AI service name', { exact: true }), 'other');
-  const typed = page.getByLabel('Other AI service name', { exact: true });
+  await chooseOption(page.getByLabel('AI service', { exact: true }), 'other');
+  const typed = page.getByLabel('Other AI service', { exact: true });
   // A name far from every listed service gets the spelling hint but no guess.
   await typed.fill('my-local-llm');
   await expect(page.getByText(/does not list an AI service named "my-local-llm"/)).toBeVisible();
   // The hint names the listed services as the list above shows them, and points there to pick one.
-  await expect(page.locator('#harness-provider-hint')).toContainText('It lists: Anthropic, OpenAI. To use one of those, choose it under AI service name.');
+  await expect(page.locator('#harness-provider-hint')).toContainText('It lists: Anthropic, OpenAI. To use one of those, choose it under AI service.');
   await expect(page.getByText(/Did you mean/)).toHaveCount(0);
   // Two swapped letters point to OpenAI, and the typed model is kept when the helper lists it for that service.
   await typed.fill('openia');
@@ -214,8 +214,8 @@ test('a misspelled AI service name offers the listed service it most likely mean
     }
   }
   await page.getByRole('button', { name: 'Use OpenAI', exact: true }).click();
-  await expect(nativeField(page.getByLabel('AI service name', { exact: true }))).toHaveValue('openai');
-  await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveCount(0);
+  await expect(nativeField(page.getByLabel('AI service', { exact: true }))).toHaveValue('openai');
+  await expect(page.getByLabel('Other AI service', { exact: true })).toHaveCount(0);
   await expect(nativeField(page.getByLabel('Model', { exact: true })).locator('option:checked')).toHaveText('gpt-4o');
   await expect(page.getByText(/Did you mean/)).toHaveCount(0);
 });
@@ -230,12 +230,12 @@ test('a saved AI service the Worker does not report keeps every model in the Mod
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
   // The saved name is typed, so the Model list still offers every reported model and a different one can be picked.
-  await expect(nativeField(page.getByLabel('AI service name', { exact: true }))).toHaveValue('other');
-  await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveValue('openia');
+  await expect(nativeField(page.getByLabel('AI service', { exact: true }))).toHaveValue('other');
+  await expect(page.getByLabel('Other AI service', { exact: true })).toHaveValue('openia');
   await expect(nativeField(page.getByLabel('Model', { exact: true })).locator('option')).toHaveText(['local — safe-model', 'litellm — chatgpt/gpt-6-astra', 'Type a different model…']);
   await chooseOption(page.getByLabel('Model', { exact: true }), { label: 'litellm — chatgpt/gpt-6-astra' });
-  await expect(nativeField(page.getByLabel('AI service name', { exact: true }))).toHaveValue('litellm');
-  await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveCount(0);
+  await expect(nativeField(page.getByLabel('AI service', { exact: true }))).toHaveValue('litellm');
+  await expect(page.getByLabel('Other AI service', { exact: true })).toHaveCount(0);
 });
 
 test('AI model settings offers known services and explains a model name until the helper reports its list', { tag: '@core' }, async ({ page }) => {
@@ -255,9 +255,9 @@ test('AI model settings offers known services and explains a model name until th
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
-  const service = page.getByLabel('AI service name', { exact: true });
+  const service = page.getByLabel('AI service', { exact: true });
   await expect(nativeField(service).locator('option')).toHaveText(['Choose a service', 'Anthropic', 'OpenAI', 'Google', 'Other (type a name)']);
-  await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Other AI service', { exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Model name', { exact: true })).toHaveAccessibleDescription(/Use the name from your AI service/);
   await chooseOption(service, 'openai');
   await page.getByLabel('Model name', { exact: true }).fill('gpt-6.2-sol');
@@ -268,7 +268,7 @@ test('AI model settings offers known services and explains a model name until th
 
   // Other still takes a typed name for a local or self-hosted service.
   await chooseOption(service, 'other');
-  await page.getByLabel('Other AI service name', { exact: true }).fill('local');
+  await page.getByLabel('Other AI service', { exact: true }).fill('local');
   await page.getByLabel('Model name', { exact: true }).fill('safe-model');
   await page.getByRole('button', { name: 'Use this model', exact: true }).click();
   await expect.poll(() => saves.length).toBe(2);
@@ -335,7 +335,7 @@ test('operator saves an API key that is never shown again, then removes it',{ ta
       const input = route.request().postDataJSON(); posts.push(input);
       if (input.action === 'save') {
         settings = { ...settings, revision: settings.revision + 1, status: 'unvalidated', failure_reason: '' };
-        if (input.api_key) savedKeys = [{ provider: input.provider, saved_at: '2026-12-08T10:00:00Z' }];
+        if (input.api_key) savedKeys = [{ provider: input.provider, saved_at: new Date().toISOString() }];
         if (input.remove_key) savedKeys = [];
       }
       if (input.action === 'validate') settings = { ...settings, validation: settings.validation + 1, status: 'pending' };
@@ -349,20 +349,20 @@ test('operator saves an API key that is never shown again, then removes it',{ ta
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
-  await expect(page.getByText(/If this page shows an API key box, paste your key there and save/)).toBeVisible();
+  await expect(page.getByText("Factory's helper has no login or key for Anthropic. Paste a key in the API key box.", { exact: true })).toBeVisible();
   const key = page.getByLabel('API key for Anthropic', { exact: true });
   await expect(key).toHaveAttribute('type', 'password');
-  await expect(page.getByText("No key saved. Factory will try the server’s own sign-in, if it has one.", { exact: true })).toBeVisible();
+  await expect(page.getByText("No key. Uses the server’s own sign-in, if any.", { exact: true })).toBeVisible();
   await key.fill('sk-ant-e2e-0123456789');
   await expect(page.getByText('Unsaved', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Use this model', exact: true }).click();
-  await expect(page.getByText(/^A key is saved \(since .*\)\.$/)).toBeVisible();
+  await expect(page.getByText(/^Saved \D+ \d+$/)).toBeVisible();
   await expect(key).toHaveValue('');
   expect(posts.map((input) => input.action)).toEqual(['save', 'validate']);
   expect(posts[0].api_key).toBe('sk-ant-e2e-0123456789');
   expect(await page.locator('main').innerText()).not.toContain('sk-ant-e2e');
   await page.getByRole('button', { name: 'Remove saved key', exact: true }).click();
-  await expect(page.getByText("No key saved. Factory will try the server’s own sign-in, if it has one.", { exact: true })).toBeVisible();
+  await expect(page.getByText("No key. Uses the server’s own sign-in, if any.", { exact: true })).toBeVisible();
   expect(posts[2]).toMatchObject({ action: 'save', provider: 'anthropic', model: 'sonnet', remove_key: true });
   expect(posts[2].api_key).toBeUndefined();
 });
@@ -377,16 +377,16 @@ test('AI model settings labels every field and says why actions are off', { tag:
   await openAiModelSettings(page);
   await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
   const section = page.getByRole('region', { name: 'AI model', exact: true });
-  await expect(section).toContainText('AI service name');
-  await expect(page.getByLabel('AI service name', { exact: true })).toBeVisible();
+  await expect(section).toContainText('AI service');
+  await expect(page.getByLabel('AI service', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Model name', { exact: true })).toBeVisible();
   const save = page.getByRole('button', { name: 'Use this model', exact: true });
   await expect(save).toBeDisabled();
   await expect(page.getByText('Choose an AI service and a model to test.', { exact: true })).toBeVisible();
   await expect(page.getByText('Not tested', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Use this model for new work', exact: true })).toHaveCount(0);
-  await chooseOption(page.getByLabel('AI service name', { exact: true }), 'other');
-  await page.getByLabel('Other AI service name', { exact: true }).fill('local');
+  await chooseOption(page.getByLabel('AI service', { exact: true }), 'other');
+  await page.getByLabel('Other AI service', { exact: true }).fill('local');
   await page.getByLabel('Model name', { exact: true }).fill('safe-model');
   await expect(save).toBeEnabled();
   await expect(page.getByText('Unsaved', { exact: true })).toBeVisible();
@@ -483,10 +483,49 @@ test('operator sees a specific message for a failed Worker check', { tag: '@core
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
-  await expect(page.getByText(/has no login or key for litellm/)).toBeVisible();
-  await expect(page.getByText(/restart Factory's helper with make up/)).toBeVisible();
+  await expect(page.getByText("Factory's helper has no login or key for litellm. Sign in with claude for Claude Code, or add the key to Pi's models.json or auth.json, then restart the helper with make up.", { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Use this model for new work', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Use this model', exact: true })).toBeEnabled();
+});
+
+for (const [reason, words] of [
+  ['authentication_rejected', "Anthropic did not accept the helper's login or key. Replace the key or sign the helper in again."],
+  ['model_unavailable', 'Anthropic does not offer sonnet. Pick another model.'],
+  ['provider_unreachable', "Factory's helper could not connect to Anthropic. Check its internet connection and the AI service address."],
+  ['timeout', 'Anthropic took too long to answer. Wait a few minutes.'],
+  ['unknown_provider', "Factory's helper does not know an AI service named Anthropic. Choose one from the list or correct the name."],
+  ['something_new', "The test failed for an unknown reason. Check the helper's lines in make logs."],
+]) {
+  test(`a failed model test says what happened and what to do: ${reason}`, async ({ page }) => {
+    const fixture = await runtime();
+    const settings = { revision: 1, validation: 1, provider: 'anthropic', model: 'sonnet', status: 'failed', confirmed: false, failure_reason: reason };
+    await page.route('**/ui/api/v1/harness', (route) => route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: [{ provider: 'anthropic', model: 'sonnet' }], saved_keys: [{ provider: 'anthropic', saved_at: '2020-12-07T12:00:00Z' }], api_key_providers: ['anthropic'] } }));
+    await page.goto(fixture.url);
+    await page.getByLabel('Access token').fill(fixture.token);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await openAiModelSettings(page);
+    await expect(page.locator('.settings-page p.error')).toHaveText(words);
+    await expect(page.getByText('New tasks wait until a model passes.', { exact: true })).toBeVisible();
+    // Nothing was in use, so nothing is said to be paused. A key from another year is dated with it.
+    await expect(page.getByText('is paused too')).toHaveCount(0);
+    await expect(page.getByText(/^Saved .*2020/)).toBeVisible();
+  });
+}
+
+test('a failed test of the model in use says that it is paused too', async ({ page }) => {
+  const fixture = await runtime();
+  let settings = { revision: 1, validation: 1, provider: 'anthropic', model: 'sonnet', status: 'passed', confirmed: true, failure_reason: '' };
+  await page.route('**/ui/api/v1/harness', async (route) => {
+    if (route.request().method() === 'POST') settings = { ...settings, validation: 2, status: 'failed', confirmed: false, failure_reason: 'timeout' };
+    await route.fulfill({ json: route.request().method() === 'POST' ? settings : { settings, worker_online: true, execution_ready: settings.confirmed, worker_models: [{ provider: 'anthropic', model: 'sonnet' }] } });
+  });
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await openAiModelSettings(page);
+  await page.getByRole('button', { name: 'Test again', exact: true }).click();
+  await expect(page.locator('.settings-page p.error')).toHaveText('Anthropic took too long to answer. Wait a few minutes.');
+  await expect(page.getByText('The model that was in use is paused too. New tasks wait until a model passes.', { exact: true })).toBeVisible();
 });
 
 test('operator can create, edit, pause and remove a schedule', { tag: '@core' }, async ({ page }) => {
@@ -504,7 +543,7 @@ test('operator can create, edit, pause and remove a schedule', { tag: '@core' },
 
   await page.getByRole('button', { name: 'New schedule', exact: true }).click();
   await page.locator('#schedule-task').fill(marker);
-  await chooseOption(page.locator('#schedule-repeat'), 'custom');
+  await page.locator('#schedule-repeat').getByRole('radio', { name: 'Custom', exact: true }).check();
   await page.getByLabel('Cron (UTC)').fill('0 9 * * 1-5');
   await chooseOption(page.locator('#schedule-repository'), 'fixture');
   await page.getByRole('button', { name: 'Create schedule' }).click();
@@ -516,7 +555,8 @@ test('operator can create, edit, pause and remove a schedule', { tag: '@core' },
   await expect(row.locator('h3')).toHaveText(marker);
   // The row gives the stored UTC time in the browser's own.
   const clock = (hour: number, minute: number) => page.evaluate(([h, m]) => { const at = new Date(); at.setUTCHours(h, m); return at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }, [hour, minute]);
-  await expect(row.locator('.schedule-facts')).toContainText(`at ${await clock(9, 0)}`);
+  const when = row.locator('.schedule-line .schedule-when');
+  await expect(when).toHaveAccessibleName(new RegExp(` at ${await clock(9, 0)}`));
 
   const more = row.getByRole('button', { name: /^More for / });
   const choose = async (name: string) => {
@@ -526,22 +566,23 @@ test('operator can create, edit, pause and remove a schedule', { tag: '@core' },
   await choose('Edit');
   const editForm = page.getByRole('form', { name: `Edit schedule ${scheduleID}` });
   await expect(editForm.getByLabel('Request', { exact: true })).toHaveValue(marker);
-  await chooseOption(editForm.getByLabel('How often'), 'custom');
+  await editForm.getByRole('radio', { name: 'Custom', exact: true }).check();
   await editForm.getByLabel('Cron (UTC)').fill('30 10 * * 1-5');
   await editForm.getByLabel('Request', { exact: true }).fill('updated schedule task');
   await editForm.getByRole('button', { name: 'Save schedule' }).click();
   await expect(editForm).toHaveCount(0);
-  await expect(row.locator('.schedule-facts')).toContainText(`at ${await clock(10, 30)}`);
+  await expect(when).toHaveAccessibleName(new RegExp(` at ${await clock(10, 30)}`));
   await expect(row.locator('h3')).toHaveText('updated schedule task');
 
   await choose('Pause');
-  await expect(row.locator('.schedule-line .status')).toHaveText('Paused');
-  await expect(row.locator('.schedule-facts')).not.toContainText('next');
+  const mark = row.locator('.schedule-mark');
+  await expect(mark).toHaveAccessibleName('Paused');
+  await expect(when).not.toHaveAccessibleName(/next/);
   await expect(page.locator('.action-toast')).toHaveText('Schedule paused.');
   await expect(page.locator('.action-toast')).toHaveAttribute('data-toast', 'note');
   await choose('Resume');
-  await expect(row.locator('.schedule-line .status')).toHaveCount(0);
-  await expect(row.locator('.schedule-facts')).toContainText('next');
+  await expect(mark).not.toHaveAccessibleName('Paused');
+  await expect(when).toHaveAccessibleName(/next/);
   const confirm = page.getByRole('dialog', { name: 'Remove schedule?', exact: true });
   await choose('Remove');
   await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -575,8 +616,11 @@ test('operator sees the recovery count and can refresh it without inferring Work
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Requests needing recovery' });
   const count = panel.locator('[data-message="note"]');
-  await expect(count).toHaveText('0');
-  await expect(panel.locator('.helper-status')).toBeVisible();
+  const recent = page.getByRole('region', { name: 'Recent requests' });
+  // With nothing to recover the page starts with schedules, and recent requests are at most a closed fold.
+  await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('.job-link:visible')).toHaveCount(0);
 
   // Each answer stays until it is removed, not { times: 1 }: a background read of the count could use up a one-time
   // answer before the Refresh click, and the click would then get the real count.
@@ -586,11 +630,16 @@ test('operator sees the recovery count and can refresh it without inferring Work
     expect(route.request().method()).toBe('GET');
     await route.fulfill({ json: { recovery_needed: 3, running: 9 } });
   });
-  // The explanation is there only while a request needs it.
-  await expect(panel).not.toContainText('Factory does not run it again');
   await refresh.click();
   await expect(count).toHaveText('3');
-  await expect(panel).toContainText('Factory does not run it again');
+  // What recovery means is one press away, beside the count.
+  const meaning = panel.getByText(/Factory does not run it again/);
+  await expect(meaning).toBeHidden();
+  await panel.getByRole('button', { name: 'About recovery' }).click();
+  await expect(meaning).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(recent).toBeVisible();
+  await expect(recent.getByRole('heading')).toHaveText('Recent requests');
   await page.unroute(operationsURL);
 
   await page.route(operationsURL, (route) => route.fulfill({ status: 503, json: { error: { message: 'private diagnostic' } } }));
@@ -600,7 +649,8 @@ test('operator sees the recovery count and can refresh it without inferring Work
   await page.unroute(operationsURL);
 
   await refresh.click();
-  await expect(count).toHaveText('0');
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('.job-link:visible')).toHaveCount(0);
   await page.route(operationsURL, (route) => route.fulfill({ json: { running: 9 } }));
   await refresh.click();
   await expect(count).toHaveText('Not loaded');
@@ -614,7 +664,7 @@ test('a recovery count that cannot be read says so, and Try again reads it', asy
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Requests needing recovery' });
   const count = panel.locator('[data-message="note"]');
-  await expect(count).toHaveText('0');
+  await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
 
   // Each answer stays until it is removed, so a background read of the count cannot use it up before the click.
   const operationsURL = '**/ui/api/v1/operations';
@@ -636,7 +686,8 @@ test('a recovery count that cannot be read says so, and Try again reads it', asy
   const held = new Promise<void>((resolve) => { release = resolve; });
   await page.route(operationsURL, async (route) => { await held; await route.fulfill({ json: { recovery_needed: 3, running: 1 } }); });
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-  await expect(count).toHaveText('Loading…');
+  // The last count stays while the next one is read.
+  await expect(count).toHaveText('2');
   await expect(panel).not.toContainText('could not load');
   release();
   await expect(count).toHaveText('3');
@@ -655,7 +706,6 @@ test('signing out cancels a pending recovery count before entering the submitter
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   const route = await pending;
   const panel = page.getByRole('region', { name: 'Requests needing recovery' });
-  await expect(panel.locator('[data-message="note"]')).toHaveText('Loading…');
   const canceled = page.waitForEvent('requestfailed', (request) => request === route.request());
   await openAccount(page);
   await page.getByRole('button', { name: 'Sign out' }).click();
@@ -694,6 +744,11 @@ test('operator can inspect worker session summaries through the read-only dashbo
   await expect(panel.getByRole('cell', { name: 'active' }).first()).toBeVisible();
   await expect(panel.getByRole('cell', { name: '—' }).first()).toBeVisible();
   await expect(panel.getByText('hidden-boot-id')).toHaveCount(0);
+  const caveat = panel.getByText('It does not prove that the helper is running now.');
+  await expect(caveat).toBeHidden();
+  await panel.getByRole('columnheader', { name: /^Last seen/ }).getByRole('button', { name: 'About last seen' }).click();
+  await expect(caveat).toBeVisible();
+  await page.keyboard.press('Escape');
   const rendered = await panel.innerText();
   for (const forbidden of ['boot_id', 'capability', 'offline', 'assignment', 'progress']) expect(rendered).not.toContain(forbidden);
   expect(requests.some((request) => request.method !== 'GET')).toBe(false);
@@ -792,7 +847,7 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
 
   await page.getByRole('button', { name: 'Send back', exact: true }).click();
   // The sent notice clears itself once the quick fixture job finishes, so check the request instead.
-  await expect(page.locator('.submitted-specification')).toContainText('Keep this follow-up text');
+  await expect(page.locator('.submitted-specification .specification-text').last()).toHaveText('Keep this follow-up text');
   await expect(followUp).toHaveValue('');
   await reopen(page);
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
@@ -848,10 +903,9 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   expect(threadID).toBeTruthy();
   const job = page.locator('.thread-job').first();
   await expect(page.locator('.thread-result p.status')).toContainText('Ready to review', { timeout: 30_000 });
-  await expect(job.getByRole('heading', { name: 'How it was checked', exact: true })).toBeVisible();
-  const passedCheck = job.locator('.safe-outcome').getByText('Project check 1 passed.', { exact: true });
+  const passedCheck = job.locator('.check-mark').getByRole('img', { name: 'Project check 1 passed', exact: true });
   await expect(passedCheck).toBeVisible();
-  await expect(job.locator('.check-headline')).toHaveCount(0);
+  await expect(job.locator('.check-mark')).toHaveText('Passed');
   await expect(page.locator('.notification-list').getByRole('button', { name: sourceEditTask })).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.ticket-board').getByText(sourceEditTask).first()).toBeVisible();
@@ -864,7 +918,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.submitted-specification script')).toHaveCount(0);
   await expect(passedCheck).toBeVisible();
-  await expect(job.locator('.check-headline')).toHaveCount(0);
+  await expect(job.locator('.check-mark')).toHaveText('Passed');
   await expect(page.locator('.notification-list').getByRole('button', { name: sourceEditTask })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Schedules' })).toHaveCount(0);
 });
@@ -1058,6 +1112,8 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   await page.getByRole('dialog', { name: 'New request' }).getByRole('button', { name: 'Start', exact: true }).click();
   const jobID = (await (await admission).json() as { job: { id: string } }).job.id;
   expect(jobID).toBeTruthy();
+  // Recent requests is on the page while a request needs recovery.
+  await page.route('**/ui/api/v1/operations', (route) => route.fulfill({ json: { recovery_needed: 1, running: 0 } }));
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   const jobLink = page.locator(`.job-link[title="${jobID}"]`);
   await expect(jobLink).toBeVisible({ timeout: 10_000 });

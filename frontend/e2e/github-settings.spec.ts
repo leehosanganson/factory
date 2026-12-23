@@ -79,22 +79,18 @@ test('a submitter does not see the GitHub section', { tag: '@core' }, async ({ p
   await expect(page.getByRole('heading', { name: 'GitHub', exact: true })).toHaveCount(0);
 });
 
-test('not connected: numbered token steps, a password field hidden from autofill, and a cleared field after connecting', { tag: '@core' }, async ({ page }) => {
+test('not connected: a picture of what connecting does, a password field hidden from autofill, and a cleared field after connecting', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   const github = await stubGitHub(page, notConnected);
   await signInAsOperator(page, fixture);
   const csrf = await sessionCsrf(page);
-  await expect(page.getByText('Connect GitHub so finished work opens a pull request — a proposed change someone can review and merge — in your repository.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Agents turn finished work into pull requests on GitHub' })).toBeVisible();
+  // What a phone cannot look up in a tooltip is on the page.
+  await expect(page.getByText('Pick your repositories. Shown only once.', { exact: true })).toBeVisible();
   await page.getByText('Set permissions by hand').click();
   await expect(page.getByRole('link', { name: "GitHub's token page" })).toHaveAttribute('href', 'https://github.com/settings/personal-access-tokens/new');
-  const steps = page.locator('.github-settings ol li');
-  await expect(steps).toHaveCount(3);
-  await expect(steps.nth(0)).toContainText('GitHub opens in a new tab');
-  await expect(steps.nth(1)).toContainText('Choose the repositories Factory may use.');
-  await expect(steps.nth(2)).toContainText('Select "Generate token" and copy it right away');
-  await expect(steps.nth(2)).toContainText('GitHub shows it only once');
-  await expect(page.getByRole('button', { name: 'Connect GitHub', exact: true })).toBeDisabled();
-  await expect(page.getByText('To do it by hand, open', { exact: false })).toContainText('Contents: Read and write, Issues: Read and write, and Pull requests: Read and write');
+  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeDisabled();
+  await expect(page.locator('.github-by-hand li')).toHaveText(['ContentsRead and write', 'IssuesRead and write', 'Pull requestsRead and write']);
   // The main action is a link that opens GitHub's token form in a new tab, pre-filled with Factory's name, expiry and permissions.
   const tokenLink = page.getByRole('link', { name: 'Create a GitHub token', exact: true });
   await expect(tokenLink).toHaveAttribute('target', '_blank');
@@ -112,9 +108,10 @@ test('not connected: numbered token steps, a password field hidden from autofill
   const field = page.getByLabel('GitHub token', { exact: true });
   await expect(field).toHaveAttribute('type', 'password');
   await expect(field).toHaveAttribute('autocomplete', 'off');
-  const connect = page.getByRole('button', { name: 'Connect GitHub', exact: true });
+  const connect = page.getByRole('button', { name: 'Connect', exact: true });
   await expect(connect).toBeDisabled();
-  await expect(page.getByText('Factory stores the token encrypted and never shows it again.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Stored encrypted', { exact: true })).toBeVisible();
+  await expect(field).toHaveAccessibleDescription('Stored encrypted');
   github.answer(connected);
   await field.fill(secret);
   await expect(connect).toBeEnabled();
@@ -137,7 +134,7 @@ test('a rejected token is explained under the token field, and the field is clea
   github.answer({ status: 400, body: { error: { code: 'invalid_request', message: 'GitHub did not accept this token. Create a new token and paste it again.' } } });
   const field = page.getByLabel('GitHub token', { exact: true });
   await field.fill(secret);
-  await page.getByRole('button', { name: 'Connect GitHub', exact: true }).click();
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const alert = page.locator('[data-message="error"]').filter({ hasText: 'GitHub did not accept this token.' });
   await expect(alert).toBeVisible();
   // The message sits in the token form, beside the field it is about.
@@ -254,7 +251,7 @@ for (const [name, reply] of [
     await expect(githubRegion(page).getByRole('button', { name: 'Paste a public link', exact: true })).toBeVisible();
     await expect(githubRegion(page).getByRole('button', { name: 'Use your projects folder', exact: true })).toBeVisible();
     await expect(page.getByLabel('GitHub token', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Connect GitHub', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(0);
   });
 }
 
@@ -262,7 +259,7 @@ test('the connection screen on the real fixture is explained, not a broken form'
   const fixture = await runtime();
   await signInAsOperator(page, fixture);
   await expect(page.getByRole('heading', { level: 1, name: 'GitHub', exact: true })).toBeVisible();
-  await expect(page.getByText(/This copy of Factory was started without GitHub support|Connect GitHub so finished work/).first()).toBeVisible();
+  await expect(page.getByText(/This copy of Factory was started without GitHub support/).or(page.locator('.github-picture')).first()).toBeVisible();
 });
 
 const linkPath = /\/ui\/api\/v1\/git\/projects$/;
@@ -303,7 +300,7 @@ test('a token GitHub rejects offers a new token link that opens in a new tab', {
   await signInAsOperator(page, fixture);
   github.answer({ status: 422, body: { error: { code: 'github_token_rejected', message: 'GitHub did not accept that token.' } } });
   await page.getByLabel('GitHub token', { exact: true }).fill(secret);
-  await page.getByRole('button', { name: 'Connect GitHub', exact: true }).click();
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await expect(page.locator('[data-message="error"]').filter({ hasText: 'GitHub did not accept that token.' })).toBeVisible();
   const link = githubRegion(page).getByRole('link', { name: 'Create a new GitHub token', exact: true });
   await expect(link).toHaveAttribute('href', tokenLinkHref);
@@ -311,8 +308,8 @@ test('a token GitHub rejects offers a new token link that opens in a new tab', {
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   // A rejected token shows one primary new-token link; the first-time steps and the grey link are hidden.
   await expect(githubRegion(page).getByRole('link', { name: 'Create a GitHub token', exact: true })).toHaveCount(0);
-  await expect(githubRegion(page).locator('ol li')).toHaveCount(0);
-  await expect(page.getByText('Factory stores the token encrypted and never shows it again.', { exact: true })).toBeVisible();
+  await expect(githubRegion(page).locator('.github-picture, .github-by-hand')).toHaveCount(0);
+  await expect(page.getByText('Stored encrypted', { exact: true })).toBeVisible();
   await elementShot(page, 'github-token-rejected-new-token-link');
 });
 
@@ -445,7 +442,7 @@ test('screenshots of the GitHub states for review', async ({ page }) => {
     await shot(label, 'not-connected');
 
     github.answer({ status: 400, body: { error: { code: 'invalid_request', message: 'GitHub did not accept this token. Create a new token and paste it again.' } } });
-    await page.getByRole('button', { name: 'Connect GitHub', exact: true }).click();
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
     await expect(page.locator('[data-message="error"]').filter({ hasText: 'GitHub did not accept this token.' })).toBeVisible();
     await shot(label, 'not-connected-token-error');
 

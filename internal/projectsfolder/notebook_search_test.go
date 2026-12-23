@@ -56,7 +56,7 @@ func TestSearchPages(t *testing.T) {
 	if err := os.Symlink(filepath.Join(root, name), filepath.Join(root, "linked-notebook")); err != nil {
 		t.Fatal(err)
 	}
-	got, err := f.SearchPages(t.Context(), "  BUDGET  café  ")
+	got, err := f.SearchPages(t.Context(), "  BUDGET  café  ", nil)
 	if err != nil || got.Truncated || len(got.Results) != 3 {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -70,12 +70,12 @@ func TestSearchPages(t *testing.T) {
 	}
 	late, stop := context.WithDeadline(t.Context(), time.Unix(1, 0))
 	defer stop()
-	if got, err := f.SearchPages(late, "budget"); err != nil || !got.Truncated || got.Results == nil {
+	if got, err := f.SearchPages(late, "budget", nil); err != nil || !got.Truncated || got.Results == nil {
 		t.Fatalf("a search out of time answers with what it has: %+v %v", got, err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := f.SearchPages(ctx, "hi"); !errors.Is(err, context.Canceled) {
+	if _, err := f.SearchPages(ctx, "hi", nil); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }
@@ -88,14 +88,14 @@ func TestSearchPageLimits(t *testing.T) {
 	for i := range 21 {
 		writeSearchPage(t, dir, fmt.Sprintf("match%d.md", i), "# Needle", int64(i))
 	}
-	got, err := f.SearchPages(t.Context(), "needle")
+	got, err := f.SearchPages(t.Context(), "needle", nil)
 	if err != nil || !got.Truncated || len(got.Results) != 20 || got.Results[0].File != "match20.md" {
 		t.Fatalf("%+v %v", got, err)
 	}
 	for i := range maxSearchBytes / MaxPageBytes {
 		writeSearchPage(t, dir, fmt.Sprintf("big%d.md", i), strings.Repeat("x", MaxPageBytes), 1)
 	}
-	got, err = f.SearchPages(t.Context(), "needle")
+	got, err = f.SearchPages(t.Context(), "needle", nil)
 	if err != nil || !got.Truncated || len(got.Results) != 0 {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -118,13 +118,58 @@ func TestSearchPassesByANotebookInUse(t *testing.T) {
 		writeSearchPage(t, filepath.Join(root, name, "pages"), "plan.md", "# Needle", 1)
 	}
 	unlock := f.lockProject(busy)
-	got, err := f.SearchPages(t.Context(), "needle")
+	got, err := f.SearchPages(t.Context(), "needle", nil)
 	if err != nil || !got.Truncated || len(got.Results) != 1 || got.Results[0].Notebook != free {
 		t.Fatalf("%+v %v", got, err)
 	}
 	unlock()
-	if got, err := f.SearchPages(t.Context(), "needle"); err != nil || got.Truncated || len(got.Results) != 2 {
+	if got, err := f.SearchPages(t.Context(), "needle", nil); err != nil || got.Truncated || len(got.Results) != 2 {
 		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// A search told where to look says nothing about any other notebook, also when that one alone would fill its limits.
+func TestSearchLooksOnlyInTheNotebooksItIsGiven(t *testing.T) {
+	root := t.TempDir()
+	limits := plentyLimits()
+	limits.MaxProjects = 1
+	f := openFolder(t, root, limits)
+	other := newNotebookForTest(t, f, "A first one", "blank")
+	open := newNotebookForTest(t, f, "Open", "blank")
+	for i := range maxSearchResults + 1 {
+		writeSearchPage(t, filepath.Join(root, other, "pages"), fmt.Sprintf("match%d.md", i), "# Needle", 9)
+	}
+	writeSearchPage(t, filepath.Join(root, open, "pages"), "plan.md", "# Needle", 1)
+	defer f.lockProject(other)()
+	for _, tc := range []struct {
+		only  []string
+		files int
+	}{{[]string{open, "missing"}, 1}, {[]string{}, 0}} {
+		got, err := f.SearchPages(t.Context(), "needle", tc.only)
+		if err != nil || got.Truncated || !got.Limited || got.Results == nil || len(got.Results) != tc.files {
+			t.Errorf("only %q: %+v %v", tc.only, got, err)
+		}
+	}
+	if got, err := f.SearchPages(t.Context(), "needle", nil); err != nil || !got.Truncated || got.Limited {
+		t.Errorf("everywhere: %+v %v", got, err)
+	}
+}
+
+// Links stay inside a notebook, so a page never lists the pages of another one, whose names and text may be hidden.
+func TestPageLinksStayInTheirNotebook(t *testing.T) {
+	root := t.TempDir()
+	f := openFolder(t, root, plentyLimits())
+	open, other := newNotebookForTest(t, f, "Open", "blank"), newNotebookForTest(t, f, "Other", "blank")
+	link := "[Budget](budget.md) [[Budget]] [There](../../" + other + "/pages/budget.md)"
+	for _, name := range []string{open, other} {
+		writeSearchPage(t, filepath.Join(root, name, "pages"), "budget.md", "# Budget", 1)
+	}
+	writeSearchPage(t, filepath.Join(root, open, "pages"), "plan.md", link, 1)
+	writeSearchPage(t, filepath.Join(root, other, "pages"), "secret.md", link, 1)
+	for name, want := range map[string]string{open: "plan.md", other: "secret.md"} {
+		if links, err := f.PageLinks(t.Context(), name, "pages/budget.md"); err != nil || len(links) != 1 || links[0].File != want {
+			t.Errorf("%s: %+v %v, want %s", name, links, err, want)
+		}
 	}
 }
 
@@ -149,7 +194,7 @@ func TestSearchSnippetLeavesOutTheTitle(t *testing.T) {
 	f := openFolder(t, root, plentyLimits())
 	name := newNotebookForTest(t, f, "Search", "blank")
 	writeSearchPage(t, filepath.Join(root, name, "pages"), "budget.md", "# Budget\n\nRent is 900.", 1)
-	got, err := f.SearchPages(t.Context(), "budget")
+	got, err := f.SearchPages(t.Context(), "budget", nil)
 	if err != nil || len(got.Results) != 1 || got.Results[0].Title != "Budget" || got.Results[0].Snippet != "Rent is 900." {
 		t.Fatalf("%+v %v", got, err)
 	}

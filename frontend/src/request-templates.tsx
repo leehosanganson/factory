@@ -9,7 +9,7 @@ import { useAnnounce } from './announcer';
 import { notify } from './actions';
 import { ListError, LoadingRows } from './page';
 import { shorten } from './recent-requests';
-import { Facts } from './schedule-words';
+import { Face } from './face';
 
 // RequestTemplate is saved request wording for one project. can_edit is true for its creator and for operators.
 export type RequestTemplate = { id: string; project: string; name: string; task: string; agent: string; can_edit: boolean; created_by?: string; created_at: string; updated_at: string };
@@ -141,16 +141,16 @@ export function StartFromTemplate({ id }: { id: string }) {
   </div>;
 }
 
-// SaveAsTemplate turns a finished request's first task into a saved request for its project.
-export function SaveAsTemplate({ csrf, project, task, agent, agents, admin }: { csrf: string; project: string; task: string; agent: string; agents?: AgentChoice[]; admin: boolean }) {
+// SaveAsTemplate turns a finished request's first task into a saved request for its project. The ticket's More menu opens it.
+export function SaveAsTemplate({ csrf, project, task, agent, agents, admin, onClose }: { csrf: string; project: string; task: string; agent: string; agents?: AgentChoice[]; admin: boolean; onClose: () => void }) {
   const folders = useContext(FolderProjectsContext);
-  const [open, setOpen] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [saved, setSaved] = useState('');
   // An agent this server no longer offers is not kept, so the save still goes through with any available agent.
   const keptAgent = agents?.some((choice) => choice.name === agent) ? agent : '';
+  useEffect(() => { field.current?.focus(); }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -161,33 +161,24 @@ export function SaveAsTemplate({ csrf, project, task, agent, agents, admin }: { 
     try {
       await call(csrf, '', 'POST', { project, name: trimmed, task, agent: keptAgent });
       announceTemplatesChanged();
-      setSaved(`Saved as “${trimmed}”. Find it on ${admin ? 'Tasks and schedules' : 'Requests'}.`);
-      setName('');
-      setOpen(false);
+      notify(`Saved as “${trimmed}”. Find it on ${admin ? 'Tasks and schedules' : 'Requests'}.`);
+      onClose();
     } catch (failure) {
       setError(failure instanceof RequestFailure && failure.message ? failure.message : saveFailure);
-    } finally {
       setBusy(false);
     }
   }
 
-  useAnnounce(saved);
   useAnnounce(error, 'assertive');
-  if (!open) {
-    return <div className="save-template">
-      <button type="button" className="secondary" onClick={() => { setSaved(''); setOpen(true); }}>Save for reuse</button>
-      {saved && <p className="muted" data-message="note">{saved}</p>}
-    </div>;
-  }
   return <form className="save-template template-form" aria-label="Save for reuse" onSubmit={(event) => void submit(event)}>
     <label htmlFor="save-template-name">Name for this saved request</label>
-    <input id="save-template-name" maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} aria-describedby="save-template-help"/>
-    <p className="muted" id="save-template-help">Keep it short, like “Update opening hours”. Anyone who can start requests in {repositoryLabel(project, folders)} can use it.</p>
+    <input ref={field} id="save-template-name" maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} aria-describedby="save-template-help"/>
+    <p className="muted" id="save-template-help">Everyone on {repositoryLabel(project, folders)} can use it.</p>
     {error && <p className="error" data-message="error">{error}</p>}
     <div className="actions">
       <button type="submit" disabled={busy || !name.trim()} aria-describedby={!busy && !name.trim() ? 'save-template-reason' : undefined}>{busy ? 'Saving…' : 'Save'}</button>
-      {!busy && !name.trim() && <p className="muted disabled-reason" id="save-template-reason">Enter a name to save it.</p>}
-      <button type="button" className="secondary" disabled={busy} onClick={() => { setOpen(false); setError(''); }}>Cancel</button>
+      {!busy && !name.trim() && <span className="visually-hidden" id="save-template-reason">Enter a name to save it.</span>}
+      <button type="button" className="secondary" disabled={busy} onClick={onClose}>Cancel</button>
     </div>
   </form>;
 }
@@ -349,9 +340,13 @@ function SavedRequest({ template, agents, onUse, onRepeat, onEdit, onDelete }: {
   const more = `saved-more-${template.id}`;
   return <article className="schedule-row" data-template-id={template.id}>
     <div className="schedule-line">
-      <div className="schedule-words">
+      <span className="schedule-mark" aria-hidden="true"><Icon name="bookmark"/></span>
+      <div className="schedule-name">
         <h3><button type="button" className="schedule-open" aria-expanded={open} aria-controls={open ? more : undefined} data-whole onClick={() => setOpen(!open)}><span>{template.name}</span><Icon name="next"/></button></h3>
-        <Facts facts={[repositoryLabel(template.project, folders), ...(template.agent ? [agentLabel(agents, template.agent)] : [])]}/>
+      </div>
+      <div className="schedule-glance">
+        <span className="schedule-project">{repositoryLabel(template.project, folders)}</span>
+        {template.agent && <Face name={agentLabel(agents, template.agent)} agent/>}
       </div>
       <button type="button" className="secondary" aria-label={`Use ${template.name}`} onClick={() => onUse(template)}>Use</button>
       <MenuButton label={`More for ${shorten(template.name)}`} className="page-more" menuClassName="page-more-menu">
