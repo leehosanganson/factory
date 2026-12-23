@@ -335,7 +335,8 @@ test('the header of an old version holds its tools, with Restore as the one soli
     // One line of tools, and no sideways scroll.
     expect(Math.abs(boxes[0].top - boxes[2].top)).toBeLessThanOrEqual(3);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
-    expect((await page.getByRole('article').boundingBox())!.y).toBeLessThan(220);
+    // Just after a resize the menu can still be on its way out of the page, so wait for the text to settle.
+    await expect.poll(async () => (await page.getByRole('article').boundingBox())!.y).toBeLessThan(220);
   }
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
   await expect.poll(solid).toEqual(['Restore']);
