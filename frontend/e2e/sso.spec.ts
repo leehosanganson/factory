@@ -110,6 +110,8 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   const invited = await freshPage(browser);
   await invited.page.goto(link);
   await expect(invited.page.getByRole('heading', { name: 'Join Factory', exact: true })).toBeVisible();
+  await expect(invited.page.getByLabel('Username', { exact: true })).toHaveValue('noor-haddad');
+  await invited.page.getByLabel('Username', { exact: true }).fill('');
   await invited.page.getByRole('button', { name: 'Continue with GitHub', exact: true }).click();
   await expect(invited.page.locator('#invite-username-error')).toHaveText(/Use letters, numbers/);
   await expect(invited.page.getByLabel('Your name', { exact: true })).toHaveValue('Noor Haddad');

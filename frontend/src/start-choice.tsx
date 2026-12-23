@@ -15,6 +15,9 @@ export function hasCodeProject(repositories: string[], notebooks: NotebookSummar
   return repositories.some((name) => name !== 'local' && !notebookNames.has(name));
 }
 
+// Enough to pick up recent writing without pushing the board off the screen; All notebooks has the rest.
+const shownNotebooks = 5;
+
 // StartChoice shows on the Requests page to an operator with no projects. With no notebooks either, it offers
 // the two ways to begin as cards. With notebooks but no projects, it lists the notebooks. Teammates never see it.
 // When it offers neither, the fallback (the software setup block) is shown instead, so the two never appear together.
@@ -36,10 +39,9 @@ export function StartChoice({ repositories, folders, fallback = null }: { reposi
   if (hasCodeProject(repositories, notebooks)) return <>{fallback}</>;
   if (notebooks.length > 0) {
     return <section className="panel start-choice" aria-labelledby="your-notebooks-title">
-      <p className="eyebrow">Notebooks</p>
       <h2 id="your-notebooks-title">Your notebooks</h2>
       <ul className="notebook-list" aria-label="Your notebooks">
-        {notebooks.map((notebook) => <li key={notebook.name}><a className="notebook-link" href={notebookHref(notebook.name)}>{notebook.title || notebook.name}</a></li>)}
+        {notebooks.slice(0, shownNotebooks).map((notebook) => <li key={notebook.name}><a className="notebook-link" href={notebookHref(notebook.name)}>{notebook.title || notebook.name}</a></li>)}
       </ul>
       <div className="actions">
         <a className="secondary" href="#notebooks">All notebooks</a>

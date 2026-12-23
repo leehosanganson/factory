@@ -77,7 +77,6 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await signInWithPassword(page, url, 'sasha', starting);
   await page.getByLabel('Starting password', { exact: true }).fill(starting);
   await page.getByLabel('New password', { exact: true }).fill(password);
-  await page.getByLabel('Confirm new password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
   await openAccount(page);
   await expect(signOut(page)).toBeVisible();

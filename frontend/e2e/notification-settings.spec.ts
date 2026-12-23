@@ -109,7 +109,7 @@ test('the setup checklist links to Settings › Notifications', async ({ page })
   await expect(checklist).toBeVisible();
   // With the required steps done, the list folds to one line; its summary opens the steps again.
   if (await checklist.locator('details').getAttribute('open') === null) await checklist.locator('summary').click();
-  const link = checklist.getByRole('link', { name: 'Go to Notification settings', exact: true });
+  const link = checklist.getByRole('link', { name: 'Set up alerts', exact: true });
   await expect(link).toHaveAttribute('href', '#settings/notifications');
   await link.click();
   await expect(page).toHaveURL(/#settings\/notifications$/);

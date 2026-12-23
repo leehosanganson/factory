@@ -1,6 +1,8 @@
 import { gitLabSetup, useChangeRequest } from './change-request';
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { practiceProject } from './first-request';
+import { Icon } from './icons';
 import { usePhoneAlerts } from './phone-alerts';
 import type { GitHubReady } from './project-source';
 import { repositoryLabel } from './repository-field';
@@ -21,20 +23,47 @@ export function setupNeeds(executionReady: boolean | undefined, repositories: st
   return needs;
 }
 
-export function SetupSummary({ needs, checking = false }: { needs: string[]; checking?: boolean }) {
+// GetStarted is the operator's first steps on Requests, in order: an AI model, one practice request when Factory can
+// already work, then a project. children are the ways to add a project or open a notebook. Once nothing is needed, only
+// the practice request and the children stay.
+export function GetStarted({ needs, checking = false, practice, children }: { needs: string[]; checking?: boolean; practice?: ReactNode; children: ReactNode }) {
   // A step finishing in the background is read once; the first summary on load is not.
   useAnnounceChange(needs.length ? `Still needed: ${joinWords(needs)}.` : 'Setup is done.');
-  if (!needs.length) return null;
+  if (!needs.length) return <>{practice}{children}</>;
   const model = needs.includes('an AI model');
   const project = needs.includes('your own project');
-  return <div className="setup-summary">
-    <a href="#setup" aria-label="See all setup steps" title="See all setup steps">
-      <span className={checking ? '' : model ? 'next' : 'done'}>AI model</span>
-      <span className={!project ? 'done' : model || checking ? '' : 'next'}>Project</span>
-    </a>
+  return <section className="setup-summary" aria-labelledby="get-started-title">
+    <div className="setup-summary-head">
+      <h2 id="get-started-title">Get started</h2>
+      <a href="#setup">See all setup steps</a>
+    </div>
     <span className="sr-only" data-message="note">Still needed: {joinWords(needs)}.</span>
-    {model && <a className="setup-primary" href="#settings/ai-model">Choose an AI model</a>}
+    <ol>
+      <li>
+        <StepMark done={!model && !checking}/>
+        <span className={checking ? '' : model ? 'next' : 'done'}>AI model</span>
+        {model && <a className="setup-primary" href="#settings/ai-model">Choose an AI model</a>}
+      </li>
+      {practice && <li className="setup-practice"><StepMark/>{practice}</li>}
+      <li className="setup-project">
+        <StepMark done={!project}/>
+        <span className={!project ? 'done' : model || checking ? '' : 'next'}>Project</span>
+        {children}
+      </li>
+    </ol>
+  </section>;
+}
+
+// SetupReminder sits above a request form while no request can start.
+export function SetupReminder() {
+  return <div className="setup-summary setup-reminder">
+    <p data-message="note">Requests cannot start until you choose an AI model.</p>
+    <a className="setup-primary" href="#settings/ai-model">Choose an AI model</a>
   </div>;
+}
+
+function StepMark({ done = false }: { done?: boolean }) {
+  return <span className={done ? 'setup-step-mark is-done' : 'setup-step-mark'} aria-hidden="true">{done && <Icon name="check"/>}</span>;
 }
 
 type Team = { state: 'checking' | 'hidden' | 'failed' } | { state: 'known'; teammates: number; invites: number };
@@ -105,21 +134,21 @@ export function SetupChecklist({ csrf, team, executionReady, repositories, folde
   const projects = ownProjects(repositories);
   const steps: Step[] = [
     {
-      key: 'ai-model', name: 'AI model', required: true, href: '#ai-model', link: 'Go to AI model settings',
+      key: 'ai-model', name: 'AI model', required: true, href: '#ai-model', link: executionReady === false ? 'Choose an AI model' : 'AI model settings',
       ...(executionReady === undefined ? { state: 'checking', detail: 'Checking the AI model.' }
         : executionReady ? { state: 'done', detail: 'Ready. Requests can start.' }
           : { state: 'todo', detail: 'Requests cannot start until you choose and test an AI model.' }),
     },
     {
-      key: 'projects', name: 'Your projects', required: true, href: '#add-project', link: 'Go to project settings',
+      key: 'projects', name: 'Your projects', required: true, href: '#add-project', link: projects.length ? 'Project settings' : 'Add a project',
       ...(projects.length ? { state: 'done', detail: projectsLine(projects, folders) }
         : { state: 'todo', detail: 'Only the empty practice project is set up. Add a project to work on your own code.' }),
     },
     cr.gitlab ? { key: 'gitlab', name: 'GitLab', required: false, state: 'done', detail: gitLabSetup }
-      : { key: 'github', name: 'GitHub', required: false, href: '#github', link: 'Go to GitHub settings', ...githubStep(github) },
-    ...(team.state === 'hidden' ? [] : [{ key: 'teammates', name: 'Teammates', required: false, href: '#teammates', link: 'Go to teammate settings', ...teamStep(team) }]),
+      : { key: 'github', name: 'GitHub', required: false, href: '#github', link: github === 'not_connected' ? 'Connect GitHub' : 'GitHub settings', ...githubStep(github) },
+    ...(team.state === 'hidden' ? [] : [{ key: 'teammates', name: 'Teammates', required: false, href: '#teammates', link: team.state === 'known' && !team.teammates ? 'Invite teammates' : 'Teammate settings', ...teamStep(team) }]),
     {
-      key: 'alerts', name: 'Phone alerts', required: false, href: '#settings/notifications', link: 'Go to Notification settings',
+      key: 'alerts', name: 'Phone alerts', required: false, href: '#settings/notifications', link: phone.checked && !phone.linked && !alertsOn ? 'Set up alerts' : 'Notification settings',
       ...(phone.linked ? { state: 'done', detail: 'On. Alerts go to your phone when work finishes or needs your answer.' }
         : alertsOn ? { state: 'done', detail: 'On in this browser. You can also send alerts to your phone.' }
           : !phone.checked ? { state: 'checking', detail: 'Checking your alerts.' }
@@ -137,19 +166,18 @@ export function SetupChecklist({ csrf, team, executionReady, repositories, folde
         <span className="setup-checklist-count">{done} of {steps.length} done{requiredDone && done < steps.length ? '. Required steps done' : ''}</span>
         <span className="setup-checklist-toggle" aria-hidden="true">{open ? 'Hide steps' : 'Show steps'}</span>
       </summary>
-      {!requiredDone && <p className="muted setup-checklist-note">Finish the required steps first. The optional steps can wait.</p>}
       <ol className="setup-steps">
         {steps.map((step) => <li key={step.key} className={`setup-step is-${step.state} ${step.required ? 'is-required' : 'is-optional'}`}>
-          <span className="setup-step-mark" aria-hidden="true">{step.state === 'done' ? '✓' : ''}</span>
+          <StepMark done={step.state === 'done'}/>
           <div className="setup-step-body">
             <p className="setup-step-head">
               <strong className="setup-step-name">{step.name}</strong>
               <span className="setup-step-need">{step.required ? 'Required' : 'Optional'}</span>
-              <span className="setup-step-status">{stateWords[step.state]}</span>
+              <span className="sr-only setup-step-status">{stateWords[step.state]}</span>
             </p>
             <p className="muted setup-step-detail">{step.detail}</p>
-            {step.href && <a className="setup-step-link" href={step.href}>{step.link}</a>}
           </div>
+          {step.href && <a className="setup-step-link" href={step.href}>{step.link}</a>}
         </li>)}
       </ol>
     </details>

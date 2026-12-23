@@ -69,19 +69,19 @@ test('an admin sends an invite link once, and the invited person chooses their o
   const invited = await openInvite(browser, link);
   await expect(invited.page.getByRole('heading', { name: 'Join Factory', exact: true })).toBeVisible();
   await expect(invited.page.getByText(/This link works once, until /)).toBeVisible();
+  // The username follows the name on the invite, so the person can keep it or choose another.
+  await expect(invited.page.getByLabel('Username', { exact: true })).toHaveValue('morgan-diaz');
   await invited.page.getByLabel('Username', { exact: true }).fill('morgan');
   await invited.page.getByLabel('Password', { exact: true }).fill('short');
-  await invited.page.getByLabel('Confirm password', { exact: true }).fill('short');
   await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
   const passwordField = invited.page.getByLabel('Password', { exact: true });
   await expect(passwordField).toBeFocused();
   await expect(passwordField).toHaveAttribute('aria-invalid', 'true');
   await expect(passwordField).toHaveAccessibleDescription(/^Use a password of at least 16 characters\./);
-  await expect(invited.page.locator('[data-message="error"]')).toHaveCount(0);
+  await expect(invited.page.locator('.entry-page .error')).toHaveCount(0);
   const chosen = 'morgan picks a long phrase';
   await invited.page.getByLabel('Username', { exact: true }).fill('operator');
   await invited.page.getByLabel('Password', { exact: true }).fill(chosen);
-  await invited.page.getByLabel('Confirm password', { exact: true }).fill(chosen);
   await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
   const usernameField = invited.page.getByLabel('Username', { exact: true });
   await expect(usernameField).toBeFocused();
@@ -115,6 +115,8 @@ test('on a phone the invited person sees the name on the invite and can change i
   const name = invited.page.getByLabel('Your name', { exact: true });
   await expect(name).toHaveValue('Morgan D');
   await expect(name).toHaveAccessibleDescription('Your teammates see this name.');
+  // Joining fits one phone screen, down to the button.
+  await expect(invited.page.getByRole('button', { name: 'Create account and sign in', exact: true })).toBeInViewport({ ratio: 1 });
   // The name is the first field in the form.
   await expect(invited.page.locator('form input').first()).toHaveAttribute('id', 'invite-name');
   expect((await name.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
@@ -122,7 +124,6 @@ test('on a phone the invited person sees the name on the invite and can change i
 
   await invited.page.getByLabel('Username', { exact: true }).fill('morgan-phone');
   await invited.page.getByLabel('Password', { exact: true }).fill('morgan picks a long phrase');
-  await invited.page.getByLabel('Confirm password', { exact: true }).fill('morgan picks a long phrase');
   // The page refuses an empty or too long name, and the server refuses a control character; each shows at the field.
   for (const wrong of ['  ', 'n'.repeat(81), 'Morgan\u0007Diaz']) {
     await name.fill(wrong);
@@ -138,7 +139,7 @@ test('on a phone the invited person sees the name on the invite and can change i
   await expect(name).toBeFocused();
   await expect(name).toHaveValue('factory');
   await expect(invited.page.getByLabel('Username', { exact: true })).toHaveValue('morgan-phone');
-  await expect(invited.page.getByLabel('Confirm password', { exact: true })).toHaveValue('morgan picks a long phrase');
+  await expect(invited.page.getByLabel('Password', { exact: true })).toHaveValue('morgan picks a long phrase');
   await name.fill('Morgan Diaz-Reyes');
   await expect(name).not.toHaveAttribute('aria-invalid', 'true');
   await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
@@ -159,7 +160,6 @@ test('an invite without a name lets the person leave the name empty and uses the
   await expect(name).toHaveAccessibleDescription('Your teammates see this name. Leave it empty to use your username.');
   await invited.page.getByLabel('Username', { exact: true }).fill('riley-no-name');
   await invited.page.getByLabel('Password', { exact: true }).fill('riley picks a long phrase');
-  await invited.page.getByLabel('Confirm password', { exact: true }).fill('riley picks a long phrase');
   await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
   await expect(invited.page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await invited.context.close();

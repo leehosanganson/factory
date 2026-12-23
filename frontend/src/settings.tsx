@@ -89,6 +89,7 @@ export function SettingsOverview({ session, source, alertsOn, showSetup }: Props
   const check = useStatus<{ preset: ProjectCheckPreset }>(repositories.length === 1 ? projectChecksPath(repositories[0]) : undefined);
   const choice = presetChoices.find(option => option.value === check?.preset);
   return <>
+    {(showSetup || setupNeeds(ready, repositories).length > 0) && <SetupChecklist csrf={csrf} team={team} executionReady={ready} repositories={repositories} folders={folders} github={source?.github} alertsOn={alertsOn}/>}
     <ul className="settings-list">
       <Row section="ai-model" tone={model === undefined ? 'idle' : model?.execution_ready ? 'ok' : 'todo'} status={modelStatus(model)}/>
       <CodeRow source={source} folders={folders}/>
@@ -97,6 +98,5 @@ export function SettingsOverview({ session, source, alertsOn, showSetup }: Props
       {intake && source && source.github !== 'unavailable' && <Row section="issues" tone={source.github !== 'connected' ? 'todo' : enabled ? 'ok' : 'idle'} status={source.github !== 'connected' ? 'Connect GitHub first' : enabled ? `On for ${plural(enabled, 'project')}` : 'Off'}/>}
       <Row section="notifications" tone={alertsOn ? 'ok' : 'idle'} status={alertsOn ? 'On in this browser' : 'Browser and phone alerts'}/>
     </ul>
-    {(showSetup || setupNeeds(ready, repositories).length > 0) && <SetupChecklist csrf={csrf} team={team} executionReady={ready} repositories={repositories} folders={folders} github={source?.github} alertsOn={alertsOn}/>}
   </>;
 }

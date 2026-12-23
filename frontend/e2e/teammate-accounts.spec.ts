@@ -66,7 +66,6 @@ async function chooseOwnPassword(page: Page, starting: string, chosen: string) {
   await expect(page.getByRole('heading', { name: 'Choose your password', exact: true })).toBeVisible();
   await page.getByLabel('Starting password', { exact: true }).fill(starting);
   await page.getByLabel('New password', { exact: true }).fill(chosen);
-  await page.getByLabel('Confirm new password', { exact: true }).fill(chosen);
   await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
 }
 
@@ -168,13 +167,11 @@ test('a teammate who must choose a password sees only that screen until it is do
   await expect(page.getByRole('button', { name: 'Reset password', exact: true })).toHaveCount(0);
   await page.getByLabel('Starting password', { exact: true }).fill(starting);
   await page.getByLabel('New password', { exact: true }).fill('short one');
-  await page.getByLabel('Confirm new password', { exact: true }).fill('short one');
   await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
   await expect(page.locator('[data-message="error"]')).toContainText('Use a new password of at least 16 characters.');
   await expect(page.getByLabel('New password', { exact: true })).toBeFocused();
 
   await page.getByLabel('New password', { exact: true }).fill('jo keeps a longer phrase');
-  await page.getByLabel('Confirm new password', { exact: true }).fill('jo keeps a longer phrase');
   await page.getByLabel('Starting password', { exact: true }).fill('not the starting one 1');
   await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
   await expect(page.locator('[data-message="error"]')).toContainText('The starting password is not right.');
