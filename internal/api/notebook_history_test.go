@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -65,11 +66,18 @@ func TestHistoryResolvesNamesForEachReader(t *testing.T) {
 	for _, tc := range []struct {
 		credits      []projectsfolder.Contribution
 		reader, want string
+		makers       []pageMaker
 	}{
-		{writers[:1], "p1", "you"}, {writers[:1], "admin", "Mira"}, {writers[:2], "admin", "Mira and Leo"}, {writers[2:3], "admin", "Claude Code, kept by Mira"}, {writers, "admin", "Mira, Leo and 2 others"},
+		{writers[:1], "p1", "you", []pageMaker{{Name: "you"}}},
+		{writers[:1], "admin", "Mira", []pageMaker{{Name: "Mira"}}},
+		{writers[:2], "admin", "Mira and Leo", []pageMaker{{Name: "Mira"}, {Name: "Leo"}}},
+		{writers[2:3], "admin", "Claude Code, approved by Mira", []pageMaker{{Name: "Mira", Agent: "Claude Code"}}},
+		{writers, "admin", "Mira, Leo and 2 others", []pageMaker{{Name: "Mira"}, {Name: "Leo"}, {Name: "Mira", Agent: "Claude Code"}, {Name: "you"}}},
+		{[]projectsfolder.Contribution{{Person: "p9", Name: "Mira; Leo"}}, "admin", "Mira; Leo", []pageMaker{{Name: "Mira; Leo"}}},
+		{nil, "admin", projectsfolder.BeforeNames, nil},
 	} {
 		v := h.pageVersion(projectsfolder.Version{Credits: projectsfolder.EncodeContributors(tc.credits)}, tc.reader, false)
-		if v.Who != tc.want || v.Credits != "" || len(tc.credits) == 4 && v.FullWho != "Mira; Leo; Claude Code, kept by Mira; you" {
+		if v.Who != tc.want || v.Credits != "" || !slices.Equal(v.Makers, tc.makers) {
 			t.Fatalf("version: %+v", v)
 		}
 	}

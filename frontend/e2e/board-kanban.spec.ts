@@ -39,9 +39,11 @@ async function lift(page: Page, id: string) {
 test('drags a card into a gap its own size, and Z puts it back', async ({ page }, info) => {
   const state = await open(page, info);
   expect(await order(page)).toEqual(['Alpha', 'Bravo', 'Charlie']);
-  await lift(page, 'c');
+  // The lanes slide in when the board opens. Measure the top card once its lane is still, before the lift.
+  await lane(page, 'todo').evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
   const top = await middle(card(page, 'a'));
   const first = (await card(page, 'a').boundingBox())!;
+  await lift(page, 'c');
   await page.mouse.move(top.x, top.top, { steps: 5 });
   // The gap opens at the top of the lane at the card's own size, and the card it pushes down is not marked.
   const slot = page.locator('.request-card.is-moving');

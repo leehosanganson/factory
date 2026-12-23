@@ -2,7 +2,7 @@ import { isolateHistory } from '@codemirror/commands';
 import type { ChangeSpec, EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { announce } from '../announcer';
-import { tableStart } from '../markdown';
+import { tableStart } from '../markdown-lines';
 import { cellAt, cellsOf, cellStart, place } from './tables';
 
 // Copying and pasting cells. Cells leave a grid as tab-separated text, which spreadsheets read too, and tab-separated

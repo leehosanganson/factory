@@ -1,11 +1,14 @@
 // The notebook HTTP calls: every request the notebook screens send to the dashboard's notebook routes under
 // /ui/api/v1/folder/notebooks and the request routes under /ui/api, with the shapes they answer and the downloads.
 
+import type { Maker } from './version-makers';
+
 export type NotebookSummary = { name: string; title: string };
 export type PageInfo = { file: string; title: string; hash: string; size: number; updated_at: string };
 export type PageList = { pages: PageInfo[]; truncated: boolean; skipped: { file: string; problem: string }[] };
 export type PageRead = { page: PageInfo; content: string };
-type Version = { id: string; time: string; who: string; full_who?: string; description: string };
+// makers is missing when no names were recorded, and who still says so.
+export type Version = { id: string; time: string; who: string; makers?: Maker[]; description: string };
 export type VersionList = { versions: Version[]; truncated: boolean };
 export type VersionRead = { version: Version; content: string };
 export type JobStatus = { id: string; status: string };

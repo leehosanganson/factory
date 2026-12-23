@@ -1812,13 +1812,23 @@
       },
       "NotebookPageVersion": {
         "type": "object",
-        "description": "Dashboard only: GET /ui/api/v1/folder/notebooks/{notebook}/pages/{file}/history returns versions newest first. GET .../history/{version} returns one version and its content. A restore records the person who restored it.",
+        "description": "Dashboard only: GET /ui/api/v1/folder/notebooks/{notebook}/pages/{file}/history returns versions newest first. GET .../history/{version} returns one version and its content. The dashboard compares it with the next entry in the list when available. A restore records the person who restored it.",
         "properties": {
           "id": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
           "time": { "type": "string", "format": "date-time" },
           "description": { "type": "string" },
-          "who": { "type": "string", "description": "Writers and kept agent changes with their keepers, using current display names and You for the reader. Without names: Before names were recorded or Factory." },
-          "full_who": { "type": "string", "description": "All names when who is shortened." }
+          "who": { "type": "string", "description": "A short line of the writers, and of agents with the people who approved their changes, using current display names and you for the reader. Without names: Before names were recorded or Factory." },
+          "makers": {
+            "type": "array",
+            "description": "Everyone who made the version, one entry each. Missing when no names were recorded.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string", "description": "The person who wrote in it, or who approved the agent's changes. The reader is you." },
+                "agent": { "type": "string", "description": "The agent whose changes the person approved. Missing when the person wrote in the page." }
+              }
+            }
+          }
         }
       },
       "NotebookSourceListing": {
