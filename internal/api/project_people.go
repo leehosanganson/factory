@@ -23,7 +23,7 @@ const (
 )
 
 var limitRefusals = map[string]string{
-	limitNeedsStorage: "Choosing who can open a project needs SQLite or PostgreSQL storage.",
+	limitNeedsStorage: "Choosing who can open a project needs PostgreSQL storage.",
 	limitNeedsWorker:  "Choosing who can open a project needs a connected Worker.",
 	limitNeedsSandbox: "Choosing who can open a project needs every Worker to use the sandbox.",
 	limitNeedsNames:   "Factory does not know every project yet. Try again when the Worker with the projects folder has reported.",
