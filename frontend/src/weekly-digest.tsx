@@ -37,6 +37,8 @@ export type Digest = {
   due_goals?: { id: string; name: string; due_date: string; overdue: boolean }[];
   reminders?: DigestReminder[];
   reminders_truncated?: boolean;
+  // The answer did not wait for the notebooks, so the dated lines and the review links are still to come.
+  notebooks_skipped?: boolean;
 };
 
 // dayFrom reads a YYYY-MM-DD week day as a local calendar day, so the label matches the viewer's zone.
@@ -48,6 +50,15 @@ function dayFrom(value: string) {
 // reminderDay names a reminder's date as "Fri 18 Dec", whatever the viewer's language.
 function reminderDay(value: string) {
   return dayFrom(value).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+// lastDates holds the days of a week's dated lines when they were last read, so the rows that wait for them again take the same room.
+const lastDates = new Map<string, string[]>();
+
+// waitingItems are the rows that keep the place of dated lines which are still to come. On a first visit their number is a guess.
+function waitingItems(digest: Digest) {
+  const dates = lastDates.get(digest.week_start) ?? [digest.week_start, digest.week_start];
+  return dates.map((date, index) => ({ key: `waiting-${index}`, date, waiting: true as const }));
 }
 
 function comingItems(digest: Digest) {
@@ -202,10 +213,10 @@ function digestOwnerGroups(digest: Digest) {
     .map(([key, group]) => ({ key, ...group }));
 }
 
-// DigestGroup is one headed list: a group of work, or the work of one owner.
-function DigestGroup({ id, heading, count, children }: { id: string; heading: string; count: number; children: ReactNode }) {
-  return <section className="digest-group" aria-labelledby={id}>
-    <h2 id={id}><span className="two-lines" title={heading}>{heading}</span> <span className="digest-count">{count}</span></h2>
+// DigestGroup is one headed list: a group of work, or the work of one owner. It has no count while rows are still to come.
+function DigestGroup({ id, heading, count, children }: { id: string; heading: string; count?: number; children: ReactNode }) {
+  return <section className="digest-group" aria-labelledby={id} aria-busy={count === undefined || undefined}>
+    <h2 id={id}><span className="two-lines" title={heading}>{heading}</span> {count !== undefined && <span className="digest-count">{count}</span>}</h2>
     {children}
   </section>;
 }
@@ -230,11 +241,28 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
     if (weekStart) params.set('week_start', weekStart);
     setLoading(true);
     setCopied('');
-    fetch(`/ui/api/v1/digest?${params}`, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(String(response.status));
-        setDigest(await response.json() as Digest);
+    const read = async (query: string) => {
+      const response = await fetch(`/ui/api/v1/digest?${query}`, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+      if (!response.ok) throw new Error(String(response.status));
+      const answer = await response.json() as Digest;
+      controller.signal.throwIfAborted();
+      return answer;
+    };
+    // The requests of the week come first. What only the notebooks know follows, and when it fails the rest stays.
+    const readNotebooks = async (first: Digest) => {
+      try {
+        const whole = await read(params.toString());
+        lastDates.set(whole.week_start, (whole.reminders ?? []).map((note) => note.date));
+        setDigest(whole);
+      } catch {
+        if (!controller.signal.aborted) setDigest({ ...first, notebooks_skipped: false });
+      }
+    };
+    read(`${params}&notebooks=skip`)
+      .then((first) => {
+        setDigest(first);
         setError('');
+        if (first.notebooks_skipped) void readNotebooks(first);
       })
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return;
@@ -247,6 +275,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
 
   const empty = !!digest && lanes.every(([key]) => !digest.counts[key]);
   const byOwner = groupByOwner && !empty;
+  const waiting = !!digest?.notebooks_skipped && !error;
 
   async function copyText() {
     if (!digest) return;
@@ -276,9 +305,10 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
       item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">{cr.label(item.pull_request.number)}</a>,
     ]} />;
   };
-  const items = digest ? comingItems(digest) : [];
-  const comingUp = digest && items.length > 0 && <DigestGroup id="digest-coming-up" heading="Coming up" count={items.length}>
-    <ul className="digest-list">{items.map((item) => <li key={item.key} data-reminder>
+  const notes = digest ? comingItems(digest) : [];
+  const items = digest && waiting ? [...waitingItems(digest), ...notes].sort((a, b) => a.date.localeCompare(b.date)) : notes;
+  const comingUp = digest && items.length > 0 && <DigestGroup id="digest-coming-up" heading="Coming up" count={waiting ? undefined : items.length}>
+    <ul className="digest-list">{items.map((item) => 'waiting' in item ? <li key={item.key} data-waiting aria-hidden="true"><span className="digest-title"/><span className="digest-meta"/></li> : <li key={item.key} data-reminder>
       <Line title={item.title} meta={[
         item.when, item.source,
         item.overdue && <span className={item.goal ? 'digest-tag goal-overdue' : 'digest-tag'}>Overdue</span>,
@@ -298,13 +328,14 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
       <IconButton icon="previous" label="Previous week" title="Previous week" disabled={!digest} onClick={() => digest && setWeekStart(digest.previous_week_start)} />
       <IconButton icon="next" label="Next week" title="Next week" disabled={!digest || nextIsFuture} onClick={() => digest && setWeekStart(digest.next_week_start)} />
       {digest && !viewingCurrent && <IconButton icon="digest" label="This week" title="This week" onClick={() => setWeekStart(null)}/>}
+      {/* The copied text has the dated lines, so it waits for them. */}
       {/* On a phone the title row keeps room for the week: grouping and copying fold behind one menu. */}
       {digest && (phone ? <MenuButton label="More week actions" className="page-more" menuClassName="page-more-menu">
         {!empty && <button type="button" aria-pressed={groupByOwner} onClick={() => setGroupByOwner(!groupByOwner)}>Group by owner</button>}
-        <button type="button" onClick={() => void copyText()}>Copy as text</button>
+        <button type="button" disabled={waiting} onClick={() => void copyText()}>Copy as text</button>
       </MenuButton> : <>
         {!empty && <IconButton icon="person" label="Group by owner" title="Group by owner" aria-pressed={groupByOwner} onClick={() => setGroupByOwner(!groupByOwner)}/>}
-        <IconButton icon="copy" label="Copy as text" title="Copy as text" onClick={() => void copyText()}/>
+        <IconButton icon="copy" label="Copy as text" title="Copy as text" disabled={waiting} onClick={() => void copyText()}/>
       </>)}
     </>}
     messages={<>
