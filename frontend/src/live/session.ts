@@ -101,7 +101,7 @@ export type LivePeople = {
   agents: { id: string; agent: User; activity: string; about: string; place: string | null }[];
   // finished lists the delegations that ended while this tab was open, until the person dismisses them.
   finished: FinishedDelegation[];
-  suggestions: { id: string; author: User; outdated: boolean; label: string }[];
+  suggestions: { id: string; author: User; createdAt: string; outdated: boolean; label: string }[];
   // active is the suggestion whose Keep and Drop are offered now, and activeAt where it starts in the page's text.
   active: string | null;
   activeAt: number;
@@ -375,7 +375,7 @@ export class LiveSession {
       this.binding = binding;
       fitCaretNames(view);
       const plugin = {
-        decorations: this.marks(offset, view.state.doc.length),
+        decorations: this.marks(offset, view.state.doc),
         update: (update: ViewUpdate) => {
           if (this.binding !== binding) return;
           for (const transaction of update.transactions) {
@@ -386,7 +386,7 @@ export class LiveSession {
             this.moveCursor(view, offset);
             if (view.hasFocus) this.activateAtCaret(view.state.selection.main.head, offset, update.state.doc.length);
           }
-          plugin.decorations = this.marks(offset, update.state.doc.length);
+          plugin.decorations = this.marks(offset, update.state.doc);
           fitCaretNames(view);
         },
         destroy: () => {
@@ -403,15 +403,16 @@ export class LiveSession {
   }
 
   // marks are the waiting-text marks, the suggestions and the other participants' cursors for an editor that shows
-  // the page from offset on and is length long.
-  private marks(offset: number, length: number): DecorationSet {
+  // the page from offset on as doc.
+  private marks(offset: number, doc: Text): DecorationSet {
+    const { length } = doc;
     const ranges = this.held() ? this.waitingRanges() : [];
     this.marksShown = this.marksKey();
     const marks = ranges
       .map(([from, to]) => [Math.max(0, from - offset), Math.min(length, to - offset)])
       .filter(([from, to]) => from < to)
       .map(([from, to]) => waitingMark.range(from, to));
-    const tracked = trackedDecorations(this.shownSuggestions(offset, length), this.shownCursors(offset, length), (id) => this.activate(id));
+    const tracked = trackedDecorations(doc, this.shownSuggestions(offset, length), this.shownCursors(offset, length), (id) => this.activate(id));
     return Decoration.set([...marks, ...tracked], true);
   }
 
@@ -1408,7 +1409,7 @@ export class LiveSession {
       })),
       suggestions: shown.map((s) => {
         const outdated = s.status === 'outdated' || (!!local && touchesInside(local, s.from, s.to));
-        return { id: s.id, author: s.author, outdated, label: suggestionLabel(s, outdated) };
+        return { id: s.id, author: s.author, createdAt: s.created_at, outdated, label: suggestionLabel(s, outdated) };
       }),
       active: this.active,
       activeAt: this.active && this.suggestions.has(this.active) ? (local ? local.mapPos(this.suggestions.get(this.active)!.from, 1) : this.suggestions.get(this.active)!.from) : -1,

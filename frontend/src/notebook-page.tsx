@@ -25,7 +25,7 @@ import { NotebookReview, PageMenu } from './notebook-review';
 import { LiveSession, type FinishedDelegation } from './live/session';
 import { livePath, openLive, pageTitle } from './live/transport';
 import { LiveGate, LiveStatusWord, useLiveStatus } from './live/live-status';
-import { LiveAgents, LivePeopleStack, SuggestionBar, SuggestionPopover, useLivePeople } from './live/live-people';
+import { LiveAgents, LivePeopleStack, SuggestionBar, SuggestionPopover, useLivePeople, useReplies } from './live/live-people';
 import { InstructField, ReplyField } from './live/delegate';
 import { sectionSpan } from './live/sections';
 import type { AgentChoice } from './agent-field';
@@ -462,8 +462,10 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     };
   }, [liveSession]);
 
-  // replyTo is the reply note on an agent's finished work.
-  const replyTo = (done: FinishedDelegation) => liveSession && <ReplyField session={liveSession} file={file} agents={setup.agents ?? []} done={done} />;
+  // replyTo is the reply box on an agent's finished work.
+  const replies = useReplies(livePeople);
+  const replyTo = (done: FinishedDelegation) => liveSession && <ReplyField session={liveSession} file={file} agents={setup.agents ?? []} done={done}
+    text={replies.draft(done.id)} onText={(text) => replies.write(done.id, text)} onFocus={() => replies.stay(done.id)} />;
 
   // Clicking anywhere outside the text and its field dismisses the field and leaves the selection as it was.
   const instructShown = !!liveSession && !!instructAt && instructAt !== dismissedAt;
@@ -761,8 +763,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       {handJob?.status === 'succeeded' && <NotebookReview key={handJob.id} name={name} jobID={handJob.id} csrf={csrf} level={2} threadID={handThread} onUpdate={() => setRevision(n => n + 1)} />}
       {notice && <p data-message="note" className="notebook-status">{notice}</p>}
       {liveSession && liveStatus && <LiveGate session={liveSession} status={liveStatus} />}
-      {liveSession && livePeople && <LiveAgents session={liveSession} people={livePeople} reply={replyTo} />}
-      {liveSession && livePeople && <SuggestionBar reviewOne={reviewOne} session={liveSession} people={livePeople} reply={replyTo} />}
+      {liveSession && livePeople && <LiveAgents session={liveSession} people={livePeople} replies={replies} reply={replyTo} />}
+      {liveSession && livePeople && <SuggestionBar reviewOne={reviewOne} session={liveSession} people={livePeople} replies={replies} reply={replyTo} />}
       {offer !== null && (
         <section className="draft-offer" aria-label="Unsaved text from earlier">
           <p>You have unsaved text from earlier. Restore it to edit it, or discard it.</p>

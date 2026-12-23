@@ -1,6 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { Icon } from '../icons';
 import { announce, useAnnounce } from '../announcer';
+import { date, shortAgo } from '../dates';
 import type { User } from './contract';
 import type { Decision, FinishedDelegation, LivePeople, LiveSession } from './session';
 import { Face } from '../face';
@@ -112,26 +114,57 @@ export function LivePeopleStack({ session, people }: { session: LiveSession; peo
   );
 }
 
-// withOpenSuggestions is true for finished work whose suggestions are still waiting. The suggestion bar shows it,
-// with its reply note, so its count is said once.
+// withOpenSuggestions is true for finished work whose suggestions are still waiting. The suggestion bar shows it, so
+// its count is said once.
 function withOpenSuggestions(done: FinishedDelegation, people: LivePeople): boolean {
   return done.status === 'done' && people.suggestions.some((suggestion) => done.suggestionIDs.includes(suggestion.id));
 }
 
-// Reply is a reply note on an agent's finished work.
+// noteOf is what the server says about an agent's work beside how many suggestions it made, which the page counts.
+const noteOf = (done: FinishedDelegation) => done.message.replace(/^(One change|\d+ changes) to review\.\s*/, '');
+
+// Replies is who the one reply box on the page is for, and the text typed for each finished work.
+export type Replies = { to: string; draft: (id: string) => string; write: (id: string, text: string) => void; stay: (id: string) => void; open: (id: string) => void; close: () => void };
+
+// settled is true for work with nothing left for the person: every suggestion is kept or dropped, the server said
+// nothing else, and no reply is typed for it. Such work leaves the page by itself.
+const settled = (done: FinishedDelegation, people: LivePeople, replies: Replies) =>
+  done.status === 'done' && done.suggestionIDs.length > 0 && !withOpenSuggestions(done, people) && !noteOf(done) && !replies.draft(done.id).trim();
+
+// useReplies gives the page's one reply box to the newest work whose suggestions wait. It stays with work the person
+// chose or is writing to, so a result that arrives meanwhile never moves their text.
+export function useReplies(people: LivePeople | null): Replies {
+  const [chosen, setChosen] = useState('');
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const finished = people?.finished ?? [];
+  const newest = finished.filter((done) => withOpenSuggestions(done, people!)).at(-1)?.id ?? '';
+  return {
+    to: finished.some((done) => done.id === chosen) ? chosen : newest,
+    draft: (id) => drafts[id] ?? '',
+    write: (id, text) => setDrafts((all) => ({ ...all, [id]: text })),
+    stay: setChosen,
+    open: (id) => {
+      flushSync(() => setChosen(id));
+      document.getElementById(`live-reply-${id}`)?.focus();
+    },
+    close: () => setChosen(''),
+  };
+}
+
+// Reply is the reply box for an agent's finished work.
 type Reply = (done: FinishedDelegation) => ReactNode;
 
 // LiveAgents says what each agent working on the page is doing now, in its own words and about which text, with
 // Cancel for people who can edit. Nothing is typed for it: its changes arrive as suggestions when it finishes, and the
-// suggestion bar takes over. Work that ended without suggestions waiting shows why until it is dismissed, with a
-// reply note for a follow-up.
-export function LiveAgents({ session, people, reply }: { session: LiveSession; people: LivePeople; reply?: Reply }) {
+// suggestion bar takes over. Work that ended without suggestions shows why on one line until it is dismissed, and its
+// reply box opens from there.
+export function LiveAgents({ session, people, replies, reply }: { session: LiveSession; people: LivePeople; replies: Replies; reply: Reply }) {
   const [stopping, setStopping] = useState('');
   const [error, setError] = useState('');
   const latest = people.finished[people.finished.length - 1];
-  useAnnounce(latest ? `${latest.agent.name}: ${outcomeWords(latest, people)}` : '');
+  useAnnounce(latest && !settled(latest, people, replies) ? `${latest.agent.name}: ${outcomeWords(latest, people)}` : '');
   useAnnounce(error, 'assertive');
-  const ended = people.finished.filter((done) => !withOpenSuggestions(done, people));
+  const ended = people.finished.filter((done) => !withOpenSuggestions(done, people) && !settled(done, people, replies));
   if (!people.agents.length && !ended.length && !error) return null;
   async function cancel(id: string) {
     setStopping(id);
@@ -159,8 +192,12 @@ export function LiveAgents({ session, people, reply }: { session: LiveSession; p
               <Face name={done.agent.name} agent={done.agent.kind === 'agent'} className="live-face" captioned/>
               <span className="live-agent-name">{done.agent.name}</span>
               <span className="live-agent-activity"><span className="live-agent-words">{outcomeWords(done, people)}</span></span>
-              <span className="live-agent-tools"><Dismiss done={done} session={session} /></span>
-              {people.canEdit && reply?.(done)}
+              <span className="live-agent-tools">
+                {people.canEdit && <button type="button" className="live-ghost live-agent-icon" aria-label={replyWords(done)} title={replyWords(done)} aria-expanded={replies.to === done.id}
+                  onClick={() => (replies.to === done.id ? replies.close() : replies.open(done.id))}><Icon name="reply" /></button>}
+                <Dismiss done={done} session={session} />
+              </span>
+              {people.canEdit && replies.to === done.id && reply(done)}
             </li>
           ))}
         </ul>}
@@ -170,26 +207,28 @@ export function LiveAgents({ session, people, reply }: { session: LiveSession; p
   );
 }
 
+const replyWords = (done: FinishedDelegation) => `Tell ${done.agent.name} what to change`;
+
 function Dismiss({ done, session }: { done: FinishedDelegation; session: LiveSession }) {
-  return <button type="button" className="live-ghost live-agent-dismiss" aria-label={`Dismiss ${done.agent.name}'s result`} title="Dismiss" onClick={() => session.dismissDelegation(done.id)}><Icon name="close" /></button>;
+  return <button type="button" className="live-ghost live-agent-icon" aria-label={`Dismiss ${done.agent.name}'s result`} title="Dismiss" onClick={() => session.dismissDelegation(done.id)}><Icon name="close" /></button>;
 }
 
-// outcomeWords says how an agent's work ended: the suggestions it made, the server's line when it made none, or why it
+// outcomeWords says how an agent's work ended: the suggestions it made, the server's line in short when it made none, or why it
 // stopped.
 function outcomeWords(done: FinishedDelegation, people: LivePeople): string {
   if (done.status === 'cancelled') return 'Cancelled';
   if (done.status === 'failed') return done.activity || "The agent couldn't finish this";
-  if (!done.suggestionIDs.length) return done.message || 'Done, with no changes';
-  const open = done.suggestionIDs.filter((id) => people.suggestions.some((suggestion) => suggestion.id === id)).length;
-  return open ? count(done.suggestionIDs.length) : `${count(done.suggestionIDs.length)}, all decided`;
+  if (!done.suggestionIDs.length) return done.message.replace(/^No changes: the agent left the page as it was\./, 'No changes.') || 'Done, with no changes';
+  return withOpenSuggestions(done, people) ? count(done.suggestionIDs.length) : noteOf(done) || `${count(done.suggestionIDs.length)}, all decided`;
 }
 
 const count = (n: number) => `${n} ${n === 1 ? 'suggestion' : 'suggestions'}`;
 
 // SuggestionBar counts the suggestions waiting, and the outdated ones among them, and offers Keep all (the ones that can
 // still be kept) and Drop all, for exactly the ones it shows.
-// Finished agent work whose suggestions are waiting adds its reply note under the bar, so its count is said once.
-export function SuggestionBar({ session, people, reply, reviewOne }: { reviewOne: RefObject<HTMLButtonElement | null>; session: LiveSession; people: LivePeople; reply?: Reply }) {
+// Finished agent work whose suggestions are waiting has the one reply box under the bar; the faces of the other agents
+// beside it move the box to their work.
+export function SuggestionBar({ session, people, replies, reply, reviewOne }: { reviewOne: RefObject<HTMLButtonElement | null>; session: LiveSession; people: LivePeople; replies: Replies; reply: Reply }) {
   useAnnounce(people.error, 'assertive');
   const shown = people.suggestions;
   // The place of the change last offered: once it is decided, the one after it has that place.
@@ -201,11 +240,14 @@ export function SuggestionBar({ session, people, reply, reviewOne }: { reviewOne
   const outdated = shown.filter((suggestion) => suggestion.outdated).length;
   const words = (authors.length === 1 ? `${count(shown.length)} from ${authors[0]}` : count(shown.length)) + (outdated ? ` · ${outdated} outdated` : '');
   const author = shown[0]?.author;
+  const oldest = shown.map((suggestion) => suggestion.createdAt).sort()[0];
+  const waiting = people.canEdit ? people.finished.filter((done) => withOpenSuggestions(done, people)) : [];
+  const answering = waiting.find((done) => done.id === replies.to);
   const keepable = shown.filter((suggestion) => !suggestion.outdated).map((suggestion) => suggestion.id);
   return (
     <section className="live-suggest-bar" aria-label="Suggestions">
       {shown.length > 0 && <>
-        <p className="live-suggest-count">{author && authors.length === 1 && <Face name={author.name} agent={author.kind === 'agent'} className="live-face" captioned/>}<span>{words}{people.canEdit && <small className="review-hint">Select a change to keep or drop it.</small>}</span></p>
+        <p className="live-suggest-count">{author && authors.length === 1 && <Face name={author.name} agent={author.kind === 'agent'} className="live-face" captioned/>}<span>{words}</span>{oldest && <When at={oldest} />}</p>
         <div className="live-suggest-actions">
           <button ref={reviewOne} type="button" className="secondary" onClick={() => shown.length && session.showSuggestion(shown[(index >= 0 ? index + 1 : place.current) % shown.length].id)}>
             {!people.canEdit ? 'Next suggestion' : people.active ? 'Review next' : 'Review one'}
@@ -217,14 +259,22 @@ export function SuggestionBar({ session, people, reply, reviewOne }: { reviewOne
         </div>
       </>}
       {people.error && <p data-message="error" className="notebook-error">{people.error}</p>}
-      {people.canEdit && people.finished.filter((done) => withOpenSuggestions(done, people)).map((done) => (
-        <div key={done.id} className="live-suggest-reply">
-          {reply?.(done)}
-          <Dismiss done={done} session={session} />
-        </div>
-      ))}
+      {waiting.length > 0 && <div className="live-suggest-reply">
+        {answering && <Fragment key={answering.id}>{reply(answering)}<Dismiss done={answering} session={session} /></Fragment>}
+        {waiting.filter((done) => done !== answering).map((done) => (
+          <button key={done.id} type="button" className="live-ghost live-agent-icon" aria-label={replyWords(done)} title={replyWords(done)} onClick={() => replies.open(done.id)}>
+            <Face name={done.agent.name} agent={done.agent.kind === 'agent'} className="live-face" captioned/>
+          </button>
+        ))}
+      </div>}
     </section>
   );
+}
+
+// When is how long ago a suggestion was made, with the full time in its tooltip. A new one shows no time.
+function When({ at }: { at: string }) {
+  const ago = shortAgo(at);
+  return ago === 'now' ? null : <time className="live-suggest-when" dateTime={at} title={date(at)}>{ago}</time>;
 }
 
 type Place = { sheet: true } | { sheet: false; top: number; left: number };
@@ -286,7 +336,7 @@ export function SuggestionPopover({ session, people, container, reviewOne }: { r
         event.preventDefault();
         session.dismiss();
       }}>
-      <p className="live-suggest-by"><Face name={suggestion.author.name} agent={suggestion.author.kind === 'agent'} className="live-face" captioned/><span>{suggestion.author.name}</span>{suggestion.outdated && <span className="live-suggest-tag">Outdated</span>}</p>
+      <p className="live-suggest-by"><Face name={suggestion.author.name} agent={suggestion.author.kind === 'agent'} className="live-face" captioned/><span>{suggestion.author.name}</span><When at={suggestion.createdAt} />{suggestion.outdated && <span className="live-suggest-tag">Outdated</span>}</p>
       {suggestion.outdated && <p className="live-suggest-why">{outdatedWords}. It can only be dropped.</p>}
       {people.canEdit && <div className="live-suggest-pop-actions">
         {!suggestion.outdated && <button type="button" aria-disabled={people.busy} onClick={() => void decide('keep')}>Keep</button>}
