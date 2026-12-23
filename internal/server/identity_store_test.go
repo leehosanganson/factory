@@ -131,7 +131,7 @@ func TestIdentitySignInKeepsTwoStepAndRefusesRemovedTeammates(t *testing.T) {
 	if !ok || !account.NeedsSecondStep() {
 		t.Fatalf("two-step account signed in with the identity alone: %+v", account)
 	}
-	if _, err := store.RemoveTeammate("dana"); err != nil {
+	if _, _, err := store.RemoveTeammate("dana"); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := store.SignInWithIdentity("google", danaGoogle.Subject); ok {
@@ -200,7 +200,7 @@ func TestInviteWithATakenIdentityKeepsTheInvite(t *testing.T) {
 	if _, err := store.AcceptInviteWithIdentity(token, nil, "dana", danaGoogle); accountCode(err) != "identity_taken" {
 		t.Fatalf("invite with a taken identity: %v", err)
 	}
-	if len(store.PendingInvites()) != 1 || len(store.Teammates()) != 0 {
+	if len(store.PendingInvites("owner", true)) != 1 || len(store.Teammates()) != 0 {
 		t.Fatal("a refused invite accept changed the accounts")
 	}
 }

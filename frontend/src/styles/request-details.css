@@ -134,5 +134,4 @@
 .workbench .thread-review :is(.pr-link:not(.result-place), .download-link):hover { background: var(--action-strong); }
 .workbench .thread-review :is(.pr-link, .download-link).secondary { background: var(--panel); color: var(--ink-soft); border: 1px solid var(--control-line); }
 .workbench .thread-review :is(.pr-link, .download-link).secondary:hover { background: var(--hover); }
-.schedule-picker { display: grid; gap: 10px; margin-bottom: 10px; }
-.schedule-picker .schedule-preview { margin: -4px 0 0; font-size: .875rem; }
+.result-destination { margin: 0; font-size: .875rem; }

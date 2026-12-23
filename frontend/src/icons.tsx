@@ -63,6 +63,10 @@ const icons = {
   pageNew: 'M14 3H5v18h14V8z M14 3v5h5 M12 11.5v6 M9 14.5h6',
   pageChanged: 'M12 21H5V3h9l5 5v3 M14 3v5h5 M14 21l.8-3 5-5 2.2 2.2-5 5z',
   pageRemoved: 'M14 3H5v18h14V8z M14 3v5h5 M9 14.5h6',
+  bookmark: 'M6 3h12v18l-6-5-6 5z',
+  pause: 'M8 5v14 M16 5v14',
+  key: 'M12 15.5a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M10.5 12L20 2.5 M16 6.5l3.5 3.5',
+  pullRequest: 'M9 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M21 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M6 9v12 M13 6h3q2 0 2 2v7',
 };
 
 export function Icon({ name }: { name: keyof typeof icons }) {

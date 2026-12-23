@@ -478,7 +478,7 @@ test('after GitHub is reconnected, the token notice does not come back', { tag: 
   await page.getByRole('button', { name: 'Yes, disconnect GitHub', exact: true }).click();
   await expect(page.locator('#github-new-token')).toHaveCount(0);
   await page.getByLabel('GitHub token', { exact: true }).fill('github_pat_example');
-  await page.getByRole('button', { name: 'Connect GitHub', exact: true }).click();
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await expect(page.locator('#github-disconnect')).toBeVisible();
   await expect.poll(() => intakeReadsAfterConnect).toBeGreaterThan(0);
   await expect(card.getByText('GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.', { exact: true })).toHaveCount(0);

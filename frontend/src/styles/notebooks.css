@@ -317,16 +317,12 @@
 .settings-page .panel.narrow > .eyebrow { display: none; }
 .settings-list { margin: 0; padding: 0; list-style: none; border-block: 1px solid var(--line); }
 .settings-list li + li { border-top: 1px solid var(--line); }
-.settings-list a { display: grid; grid-template-columns: 10rem minmax(0, 1fr) 16px; align-items: center; gap: 8px; min-height: var(--row-height); padding: 7px 12px; text-decoration: none; color: var(--ink); }
+.settings-list a { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) 16px; align-items: center; gap: var(--space-3); min-height: var(--row-height); padding: 0; text-decoration: none; color: var(--ink); }
 .settings-list a:hover, .settings-list a:focus-visible { background: var(--hover); }
 .settings-list svg { color: var(--muted); }
 .settings-list span { font-size: .875rem; overflow-wrap: anywhere; }
 .starting-password summary { font-weight: 500; cursor: pointer; padding-block: 12px; }
 .github-form:has(#github-repository) p { margin-block: 0; }
-@media (max-width: 640px) {
-  .settings-list a { grid-template-columns: minmax(0, 1fr) 16px; gap: 4px 12px; padding: 16px 2px; }
-  .settings-list svg { grid-area: 1 / 2 / 3; }
-}
 .settings-page, #add-project { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .workbench .settings-page .narrow { max-width: none; width: 100%; margin-block: 0; }
 .thread-result > :is(.earlier-attempts, .submitted-specification, .save-template, .repeat-schedule, .thread-goal, .technical-details) { margin: var(--space-4) 0 0; }
@@ -357,9 +353,7 @@
 .helper-status { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 14px; }
 .helper-status p { margin: 0; font-size: 14px; }
 .helper-status a { color: var(--accent); font-weight: 500; }
-.helper-dot { width: 9px; height: 9px; margin-top: .4em; border-radius: 50%; background: var(--muted); flex: none; }
-.helper-status-ok .helper-dot { background: var(--ok); }
-.helper-status-warn .helper-dot { background: var(--warn); }
+.helper-dot { width: 9px; height: 9px; margin-top: .4em; border-radius: 50%; background: var(--warn); flex: none; }
 .draft-setup { margin: 0 0 16px; }
 .draft-setup-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); }
 .draft-setup-bar p { margin: 0; }
