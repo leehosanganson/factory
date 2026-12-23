@@ -157,6 +157,14 @@ export function plainInline(text: string): string {
   return text.replace(inlinePattern, (_, code, label, _address, ...rest) => code ?? plainInline(label ?? rest.slice(0, 4).find((words) => words !== undefined)));
 }
 
+// takeTask reads the box off the start of a list item's text, as in "[ ] Call" or "[x] Call". task is the box as a picture, which nobody can press.
+export function takeTask(text: string): { task?: ReactNode; rest: string } {
+  const mark = /^\s*\[([ xX])\](?:\s+|$)/.exec(text);
+  if (!mark) return { rest: text };
+  const done = mark[1] !== ' ';
+  return { task: <span className="task-box" role="img" aria-label={done ? 'Done' : 'Not done'} data-done={done || undefined} />, rest: text.slice(mark[0].length) };
+}
+
 const headingTags = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
 
 // TableDownload saves one rendered table. number counts the tables from 1 in page order.
@@ -182,11 +190,14 @@ function renderBlock(block: Block, index: number, shift: number, tables?: TableT
       const Tag = block.ordered ? 'ol' : 'ul';
       return (
         <Tag key={key} {...lines}>
-          {block.items.map((item, itemIndex) => (
-            <li key={`${key}-${itemIndex}`} data-line-start={item.start} data-line-end={item.end}>
-              {renderInline(item.text, `${key}-${itemIndex}`)}
-            </li>
-          ))}
+          {block.items.map((item, itemIndex) => {
+            const { task, rest } = takeTask(item.text);
+            return (
+              <li key={`${key}-${itemIndex}`} data-line-start={item.start} data-line-end={item.end}>
+                {task}{renderInline(rest, `${key}-${itemIndex}`)}
+              </li>
+            );
+          })}
         </Tag>
       );
     }

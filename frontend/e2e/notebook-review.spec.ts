@@ -86,7 +86,7 @@ function freshMock(): Mock {
         path: 'pages/questions.md',
         title: 'Questions for the builder',
         status: 'added',
-        regions: [{ before_start: 1, before_end: 0, after_start: 1, after_end: 3, before: '', after: '# Questions for the builder\n\n- Who is the builder?' }],
+        regions: [{ before_start: 1, before_end: 0, after_start: 1, after_end: 4, before: '', after: '# Questions for the builder\n\n- Who is the builder?\n- [ ] Agree who decides' }],
       },
       {
         path: 'pages/plan.md',
@@ -248,6 +248,8 @@ test('the review shows new, changed and removed pages as readable Before and Aft
   await expect(added.locator('.review-after')).toContainText('Added');
   await expect(added).toContainText('Who is the builder?');
   await expect(added).not.toContainText('- Who is the builder?');
+  await expect(added.getByRole('listitem').filter({ hasText: 'Agree who decides' }).getByRole('img', { name: 'Not done', exact: true })).toBeVisible();
+  await expect(added).not.toContainText('[ ]');
   await expect(added).not.toContainText('# Questions');
   const changed = list.locator(':scope > li').filter({ hasText: 'Renovation plan' });
   // The marks carry the state for the eye, and the words stay for a screen reader.

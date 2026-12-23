@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { headingTag, markdownBlocks, MarkdownTable, renderInline } from './markdown';
+import { headingTag, markdownBlocks, MarkdownTable, renderInline, takeTask } from './markdown';
 import { cellClass } from './markdown-lines';
 import { listLine, type Change, type Piece, type TableChange } from './page-changes';
 
@@ -16,7 +16,10 @@ function ListItem({ mark, children }: { mark: string; children: ReactNode }) {
 // SameBlock is a block that did not change, drawn as the page draws it.
 export function SameBlock({ text, shift }: { text: string; shift: number }) {
   const mark = listLine.exec(text)?.[0];
-  if (mark) return <ListItem mark={mark}>{renderInline(text.slice(mark.length).trim(), 'item')}</ListItem>;
+  if (mark) {
+    const { task, rest } = takeTask(text.slice(mark.length).trim());
+    return <ListItem mark={mark}>{task}{renderInline(rest, 'item')}</ListItem>;
+  }
   return <>{markdownBlocks(text, shift)}</>;
 }
 
@@ -44,10 +47,14 @@ function EditedBlock({ pieces, shift }: { pieces: Piece[]; shift: number }) {
   const heading = /^[ \t]{0,3}(#{1,6})[ \t]+/.exec(text);
   const mark = heading?.[0] ?? listLine.exec(text)?.[0];
   if (!mark) return <p className="edited-text"><Marks pieces={pieces} /></p>;
-  const content = <Marks pieces={[{ ...first, text: text.slice(mark.length) }, ...rest]} />;
-  if (!heading) return <ListItem mark={mark}>{content}</ListItem>;
+  const words = text.slice(mark.length);
+  const draw = (start: string) => <Marks pieces={[{ ...first, text: start }, ...rest]} />;
+  if (!heading) {
+    const { task, rest: start } = takeTask(words);
+    return <ListItem mark={mark}>{task}{draw(start)}</ListItem>;
+  }
   const Tag = headingTag(heading[1].length, shift);
-  return <Tag>{content}</Tag>;
+  return <Tag>{draw(words)}</Tag>;
 }
 
 // ChangedTable is one table with its changed columns, rows and cells marked. A table that came or went is marked throughout.
