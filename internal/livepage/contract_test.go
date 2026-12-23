@@ -29,6 +29,18 @@ type emojiExample struct {
 	ExpectedText string       `json:"expected_text"`
 }
 
+// suggestionsExample pins what an agent's result becomes: the change from base_text to result_text
+// as suggestions on base_text. The browser specs draw the same ones.
+type suggestionsExample struct {
+	BaseText    string `json:"base_text"`
+	ResultText  string `json:"result_text"`
+	Suggestions []struct {
+		From   int    `json:"from"`
+		To     int    `json:"to"`
+		Insert string `json:"insert"`
+	} `json:"suggestions"`
+}
+
 // fixtureTypes maps every fixture file (by name prefix) to the type it must decode into.
 // Event fixtures are listed by their event type in eventTypes.
 var fixtureTypes = map[string]func() any{
@@ -50,6 +62,7 @@ var fixtureTypes = map[string]func() any{
 	"request-delegation-send-back.json": func() any { return &DelegationRequest{} },
 	"response-delegation.json":          func() any { return &Delegation{} },
 	"example-emoji-step.json":           func() any { return &emojiExample{} },
+	"example-suggestions.json":          func() any { return &suggestionsExample{} },
 }
 
 var eventTypes = map[string]func() any{
