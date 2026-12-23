@@ -443,7 +443,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "description": "Readiness or durable storage unavailable.",
+            "description": "Readiness or durable storage unavailable, or the server cannot read its projects now (projects_unavailable).",
             "content": {
               "application/json": {
                 "schema": {
@@ -522,7 +522,7 @@
             "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "503": {
-            "description": "Durable storage is required or unavailable.",
+            "description": "Durable storage is required or unavailable, or the server cannot read its projects now (projects_unavailable).",
             "content": {
               "application/json": {
                 "schema": {
@@ -554,7 +554,7 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "500": { "$ref": "#/components/responses/InternalError" },
-          "503": { "description": "Durable storage is required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "503": { "description": "Durable storage is required, or the server cannot read its projects now (projects_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Only GET is supported." }
         }
       }
@@ -574,7 +574,7 @@
           "405": { "description": "Only POST is supported." },
           "409": { "description": "The schedule has been removed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "500": { "$ref": "#/components/responses/InternalError" },
-          "503": { "$ref": "#/components/responses/NotReady" }
+          "503": { "description": "The service is not accepting requests, or the server cannot read its projects now (projects_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
       }
     },
@@ -596,7 +596,7 @@
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only GET is supported." },
           "500": { "description": "An unexpected store error occurred.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "503": { "description": "Durable storage is required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+          "503": { "description": "Durable storage is required, or the server cannot read its projects now (projects_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
       }
     },
@@ -640,7 +640,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "503": {
-            "description": "Durable storage is required.",
+            "description": "Durable storage is required, or the server cannot read its projects now (projects_unavailable).",
             "content": {
               "application/json": {
                 "schema": {
@@ -718,7 +718,7 @@
             "description": "If-Match is required."
           },
           "503": {
-            "description": "Durable storage is required.",
+            "description": "Durable storage is required, or the server cannot read its projects now (projects_unavailable).",
             "content": {
               "application/json": {
                 "schema": {
@@ -783,7 +783,7 @@
             "description": "If-Match is required."
           },
           "503": {
-            "description": "Durable storage is required.",
+            "description": "Durable storage is required, or the server cannot read its projects now (projects_unavailable).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1220,7 +1220,7 @@
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "500": { "$ref": "#/components/responses/InternalError" },
-          "503": { "$ref": "#/components/responses/NotReady" },
+          "503": { "description": "The service is not accepting requests, or the server cannot read its projects now (projects_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Only GET is supported.", "headers": { "Allow": { "schema": { "type": "string", "enum": [ "GET" ] } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
       }
