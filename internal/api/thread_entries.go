@@ -47,9 +47,8 @@ func (l *commentLimiter) allow(id string) bool {
 	return true
 }
 
-func (h *Handler) mentionDirectory(repository string, policy *restjobs.ReplyPolicy) restjobs.MentionDirectory {
+func (h *Handler) mentionDirectory(r *http.Request, repository string, policy *restjobs.ReplyPolicy) restjobs.MentionDirectory {
 	var directory restjobs.MentionDirectory
-	shared := h.canReadProject(restserver.Principal{Role: "submitter"}, repository)
 	for _, p := range h.people() {
 		if policy != nil {
 			if policy.Names == nil {
@@ -58,7 +57,7 @@ func (h *Handler) mentionDirectory(repository string, policy *restjobs.ReplyPoli
 			policy.Names[p.ID] = h.PersonName(p.ID)
 		}
 		if p.Enabled && (p.Role == "submitter" || p.Role == "operator") {
-			directory = append(directory, restjobs.MentionCandidate{Mention: restjobs.Mention{Kind: "person", ID: p.ID, Name: h.PersonName(p.ID)}, RequiresMembership: p.Role != "operator" && !shared})
+			directory = append(directory, restjobs.MentionCandidate{Mention: restjobs.Mention{Kind: "person", ID: p.ID, Name: h.PersonName(p.ID)}, RequiresMembership: !h.viewer(r, restserver.Principal{ID: p.ID, Role: p.Role}).ReadsProject(repository)})
 		}
 	}
 	for _, a := range h.AgentChoices() {
@@ -74,33 +73,21 @@ func (h *Handler) mentionDirectory(repository string, policy *restjobs.ReplyPoli
 }
 
 func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resource string, caller restserver.Principal) {
-	store, ok := h.manager.(interface {
-		restjobs.ThreadStore
-		restjobs.EntryStore
-	})
+	person := h.viewer(r, caller)
+	store, ok := h.discussionWriter(w, person)
 	if !ok {
-		writeError(w, 503, "thread_unavailable", "Thread operations are unavailable.")
 		return
 	}
-	snapshot, err := store.GetThread(id)
+	snapshot, err := person.Discussion(id)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
 	repository := restjobs.ThreadRepository(snapshot)
-	requireHolder := caller.Role != "operator" && !h.canReadProject(caller, repository)
-	if !holds && requireHolder {
-		h.writeManagerError(w, restjobs.ErrNotFound)
-		return
-	}
+	requireHolder := !person.ReadsProject(repository)
 	if resource == "entries" {
-		comments, err := store.ThreadComments(r.Context(), id)
-		if err != nil {
-			h.writeManagerError(w, err)
-			return
-		}
-		replies, err := store.ThreadReplies(r.Context(), id)
+		comments, replies, err := person.Entries(r.Context(), snapshot)
 		if err != nil {
 			h.writeManagerError(w, err)
 			return
@@ -118,7 +105,7 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		}
 		var choices []restjobs.Mention
 		if r.URL.Query().Get("after") == "" {
-			choices = h.mentionDirectory(repository, nil).Visible(snapshot.Thread)
+			choices = h.mentionDirectory(r, repository, nil).Visible(snapshot.Thread)
 		}
 		var steerable string
 		if holds && snapshot.Thread.CompletedAt == nil {
@@ -191,10 +178,10 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		if ready && !comment.Stop {
 			comment.Reply = &restjobs.ReplyPolicy{Repository: repository}
 		}
-		comment.Directory = h.mentionDirectory(repository, comment.Reply)
+		comment.Directory = h.mentionDirectory(r, repository, comment.Reply)
 	}
 	if holds && (comment.SteerJobID == "" || comment.Stop) {
-		comment.Agent = h.inheritedAgent(store, id, caller)
+		comment.Agent = h.inheritedAgent(id, person)
 		comment.CanStart = ready
 	}
 	entry, err := store.AddComment(r.Context(), comment)

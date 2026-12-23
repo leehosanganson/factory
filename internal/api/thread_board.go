@@ -2,7 +2,6 @@ package restapi
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -32,15 +31,14 @@ type threadBoardResponse struct {
 }
 
 // threadBoardSetting is one Thread field with its own PUT route, /v1/threads/{id}/{name}.
-type threadBoardSetting func(h *Handler, w http.ResponseWriter, r *http.Request, store restjobs.ThreadStore, threadID string, caller restserver.Principal) (restjobs.ThreadSnapshot, bool)
+type threadBoardSetting func(h *Handler, w http.ResponseWriter, r *http.Request, store threadWriter, threadID string, caller restserver.Principal) (restjobs.ThreadSnapshot, bool)
 
 // setThreadBoardField serves the priority, labels and position routes. The submitter, the current owner,
 // or an operator may change them, as for the owner label; anyone else gets 404. The answer holds the
 // Thread's three board fields.
 func (h *Handler) setThreadBoardField(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal, set threadBoardSetting) {
-	store, ok := h.manager.(restjobs.ThreadStore)
+	store, ok := h.threadWriter(w, h.viewer(r, caller))
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 		return
 	}
 	if snapshot, ok := set(h, w, r, store, threadID, caller); ok {
@@ -57,7 +55,7 @@ func (h *Handler) boardSettingResult(w http.ResponseWriter, snapshot restjobs.Th
 }
 
 // setThreadPriority reads {"priority": "urgent"|"high"|"medium"|"low"|null}; null or "" clears it.
-func (h *Handler) setThreadPriority(w http.ResponseWriter, r *http.Request, store restjobs.ThreadStore, threadID string, caller restserver.Principal) (restjobs.ThreadSnapshot, bool) {
+func (h *Handler) setThreadPriority(w http.ResponseWriter, r *http.Request, store threadWriter, threadID string, caller restserver.Principal) (restjobs.ThreadSnapshot, bool) {
 	var input struct {
 		Priority json.RawMessage `json:"priority"`
 	}
@@ -78,7 +76,7 @@ func (h *Handler) setThreadPriority(w http.ResponseWriter, r *http.Request, stor
 }
 
 // setThreadLabels reads {"labels": ["Design"]}; an empty list clears them.
-func (h *Handler) setThreadLabels(w http.ResponseWriter, r *http.Request, store restjobs.ThreadStore, threadID string, caller restserver.Principal) (restjobs.ThreadSnapshot, bool) {
+func (h *Handler) setThreadLabels(w http.ResponseWriter, r *http.Request, store threadWriter, threadID string, caller restserver.Principal) (restjobs.ThreadSnapshot, bool) {
 	var input struct {
 		Labels []*string `json:"labels"`
 	}
@@ -108,7 +106,7 @@ func (h *Handler) setThreadLabels(w http.ResponseWriter, r *http.Request, store 
 // moveThread reads {"above": id|null, "below": id|null} and places the Thread directly under above and
 // directly over below. At least one is set, and the caller must see both, or the answer is the same 404
 // as for a neighbour that does not exist.
-func (h *Handler) moveThread(w http.ResponseWriter, r *http.Request, store restjobs.ThreadStore, threadID string, caller restserver.Principal) (restjobs.ThreadSnapshot, bool) {
+func (h *Handler) moveThread(w http.ResponseWriter, r *http.Request, store threadWriter, threadID string, caller restserver.Principal) (restjobs.ThreadSnapshot, bool) {
 	var input struct {
 		Above json.RawMessage `json:"above"`
 		Below json.RawMessage `json:"below"`
@@ -126,7 +124,7 @@ func (h *Handler) moveThread(w http.ResponseWriter, r *http.Request, store restj
 		if neighbour == "" {
 			continue
 		}
-		if _, _, err := h.readableThread(r, store, neighbour, caller); err != nil {
+		if _, _, err := h.viewer(r, caller).Thread(neighbour); err != nil {
 			h.writeManagerError(w, err)
 			return restjobs.ThreadSnapshot{}, false
 		}
@@ -157,23 +155,4 @@ func optionalThreadID(raw json.RawMessage) (string, bool) {
 	}
 	id, ok := nullableString(raw)
 	return id, ok && strings.TrimSpace(id) != ""
-}
-
-// readableThread reads a Thread the caller may open. A submitter opens what they created or are
-// assigned; teammate is true when they only read it from a project they may submit to, with no controls. Missing and hidden Threads are both ErrNotFound.
-func (h *Handler) readableThread(r *http.Request, store restjobs.ThreadStore, id string, caller restserver.Principal) (snapshot restjobs.ThreadSnapshot, teammate bool, err error) {
-	if caller.Role != "submitter" {
-		snapshot, err = store.GetThread(id)
-		return snapshot, false, err
-	}
-	snapshot, err = store.GetThreadForPrincipal(id, caller.ID)
-	if !errors.Is(err, restjobs.ErrNotFound) || !isDashboardSubmitter(r) {
-		return snapshot, false, err
-	}
-	snapshot, err = store.GetThreadForRepositories(id, h.readableProjects())
-	// The store already filtered by project; this repeats the rule at the handler so it stays the gate.
-	if err == nil && !h.canReadProject(caller, restjobs.ThreadRepository(snapshot)) {
-		return restjobs.ThreadSnapshot{}, false, restjobs.ErrNotFound
-	}
-	return snapshot, err == nil, err
 }

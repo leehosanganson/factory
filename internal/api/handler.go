@@ -203,7 +203,12 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 	if directory, ok := manager.(interface {
 		SetScheduleDirectory(restjobs.ScheduleDirectory)
 	}); ok {
-		directory.SetScheduleDirectory(restjobs.ScheduleDirectory{Assignable: h.assignableOwner, Sessions: config.RemoteWorkerAPI != nil})
+		// A schedule names no project here. The rule must learn it before projects can be limited.
+		assignable := func(id string) bool {
+			person, ok := h.enabledPerson(id)
+			return ok && h.viewerOf(person).CanOpen("")
+		}
+		directory.SetScheduleDirectory(restjobs.ScheduleDirectory{Assignable: assignable, Sessions: config.RemoteWorkerAPI != nil})
 	}
 	h.pages = workerPages{h: h}
 	h.live = newLivePages(systemLiveClock{})
@@ -435,6 +440,14 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		methodNotAllowed(w, route.methods)
 		return
 	}
+	r = h.withAccess(r)
+	if route.access == accessTicket || route.access == accessJob {
+		// Nothing about a ticket or run is answered without the project access, not even that it does not exist.
+		if _, err := h.viewer(r, caller).openProjects(); err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+	}
 	route.handle(h, routeCall{w: w, r: r, caller: caller, params: params})
 }
 
@@ -526,7 +539,8 @@ type jobListQuery struct {
 	newest   bool
 }
 
-func (h *Handler) listJobsForPrincipal(w http.ResponseWriter, r *http.Request, principalID string) {
+func (h *Handler) listJobsForPrincipal(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
+	principalID := caller.ID
 	values, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -558,7 +572,7 @@ func (h *Handler) listJobsForPrincipal(w http.ResponseWriter, r *http.Request, p
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	page, err := h.manager.ListForPrincipal(ctx, principalID, after, snapshot, limit)
+	page, err := h.viewer(r, caller).OwnJobs(ctx, after, snapshot, limit)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -738,9 +752,9 @@ func (h *Handler) authenticate(r *http.Request) (restserver.Principal, bool) {
 }
 
 func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
-	threadStore, ok := h.manager.(restjobs.ThreadStore)
+	person := h.viewer(r, caller)
+	threadStore, ok := h.threadWriter(w, person)
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 		return
 	}
 	keyValues := r.Header.Values("Idempotency-Key")
@@ -789,7 +803,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 			return
 		}
 	}
-	ticket, ok := h.ticketFields(w, fields)
+	ticket, ok := h.ticketFields(w, r, person, fields)
 	if !ok {
 		return
 	}
@@ -826,13 +840,17 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		return
 	}
 	if request.WebResearch {
-		if message := h.webResearchError(request.Repository); message != "" {
+		project := request.Repository
+		if !person.CanOpen(project) {
+			project = "" // The answer for a project that does not exist.
+		}
+		if message := h.webResearchError(project); message != "" {
 			writeError(w, http.StatusBadRequest, "invalid_request", message)
 			return
 		}
 	}
 	allowed, folder := h.repositoryAdmission(request.Repository)
-	if !allowed {
+	if !allowed || !person.CanOpen(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -847,14 +865,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 	}
 	admit := threadStore.AdmitThreadAs
 	if sessions {
-		sessionStore, ok := threadStore.(interface {
-			AdmitSessionThreadAs(string, string, restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
-		})
-		if !ok {
-			writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
-			return
-		}
-		admit = sessionStore.AdmitSessionThreadAs
+		admit = threadStore.AdmitSessionThreadAs
 	}
 	snapshot, replayed, err := admit(keyValues[0], caller.ID, request)
 	if err != nil {
@@ -883,17 +894,13 @@ type threadLinksDTO struct {
 }
 
 func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
-	threadStore, ok := h.manager.(restjobs.ThreadStore)
-	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
-		return
-	}
-	snapshot, teammateView, err := h.readableThread(r, threadStore, id, caller)
+	person := h.viewer(r, caller)
+	snapshot, teammateView, err := person.Thread(id)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
-	goal := h.threadGoalRef(caller, snapshot.Thread.ID)
+	goal := threadGoalRef(person, snapshot.Thread.ID)
 	if teammateView {
 		response := h.projectTeammateThreadDetail(snapshot, caller.ID)
 		response.Goal = goal
@@ -979,7 +986,8 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller rests
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	if !h.repositoryAllowed(request.Repository) {
+	person := h.viewer(r, caller)
+	if !person.CanStartIn(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -996,7 +1004,9 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller rests
 			return
 		}
 	}
-	snapshot, replayed, err := h.manager.AdmitAs(keyValues[0], caller.ID, request)
+	snapshot, replayed, err := h.jobWriter().AdmitAs(keyValues[0], caller.ID, request)
+	// The key may name an earlier run that has since closed to the person.
+	snapshot, err = person.openedJob(snapshot, err)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -1052,11 +1062,11 @@ func (h *Handler) resolveInterrupted(w http.ResponseWriter, r *http.Request, id,
 	writeJSON(w, http.StatusOK, snapshot)
 }
 
-// cancelJob requests cancellation. A non-empty submitterID limits the request to
-// that submitter's own Jobs; another submitter's Job gets the same not-found as a read.
-func (h *Handler) cancelJob(w http.ResponseWriter, r *http.Request, id, submitterID string) {
-	if submitterID != "" {
-		if _, err := h.jobForSubmitter(id, submitterID); err != nil {
+// cancelJob requests cancellation. A submitter stops only a Job they may open;
+// another submitter's Job gets the same not-found as a read.
+func (h *Handler) cancelJob(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
+	if caller.Role == "submitter" {
+		if _, err := h.viewer(r, caller).Job(id); err != nil {
 			h.writeManagerError(w, err)
 			return
 		}
@@ -1070,7 +1080,7 @@ func (h *Handler) cancelJob(w http.ResponseWriter, r *http.Request, id, submitte
 	if h.config.CancelJob != nil {
 		snapshot, err = h.config.CancelJob(r.Context(), id)
 	} else {
-		snapshot, err = h.manager.Cancel(id)
+		snapshot, err = h.jobWriter().Cancel(id)
 	}
 	if err != nil {
 		if errors.Is(err, restjobs.ErrInvalidTransition) {
@@ -1084,7 +1094,7 @@ func (h *Handler) cancelJob(w http.ResponseWriter, r *http.Request, id, submitte
 	if snapshot.Status == restjobs.StatusCanceled {
 		status = http.StatusOK
 	}
-	if submitterID != "" {
+	if caller.Role == "submitter" {
 		writeJSON(w, status, projectSubmitterDashboardJob(snapshot, h.agentStatuses()))
 		return
 	}
@@ -1124,43 +1134,11 @@ func bodyless(r *http.Request) bool {
 	return err == nil && len(body) == 0
 }
 
-// Only the API knows which projects a submitter can read. A requester who
-// still has discussion access through the project keeps their own reply Job.
-func (h *Handler) jobForSubmitter(id, principalID string) (restjobs.Snapshot, error) {
-	job, err := h.manager.GetForPrincipal(id, principalID)
-	if !errors.Is(err, restjobs.ErrNotFound) {
-		return job, err
-	}
-	store, ok := h.manager.(restjobs.ThreadStore)
-	if !ok {
-		return restjobs.Snapshot{}, err
-	}
-	job, err = h.manager.Get(id)
-	if err != nil {
-		return restjobs.Snapshot{}, err
-	}
-	if job.Submitter != principalID || job.Request.Reply == nil || !h.repositoryAllowed(job.Request.Repository) {
-		return restjobs.Snapshot{}, restjobs.ErrNotFound
-	}
-	if _, err := store.GetThreadForRepositories(job.Request.Reply.ThreadID, []string{job.Request.Repository}); err != nil {
-		return restjobs.Snapshot{}, err
-	}
-	return job, nil
-}
-
-func (h *Handler) getJobForPrincipal(w http.ResponseWriter, r *http.Request, id, principalID string) {
-	snapshot, err := h.jobForSubmitter(id, principalID)
+func (h *Handler) getJobForPrincipal(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
+	snapshot, err := h.viewer(r, caller).JobDetail(id)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
-	}
-	if history, historyErr := h.manager.History(id); historyErr == nil {
-		if snapshot.Worker == nil {
-			snapshot.Worker = history.Worker
-		}
-		if snapshot.Progress == nil {
-			snapshot.Progress = history.Progress
-		}
 	}
 	if isDashboardSubmitter(r) {
 		projected := projectSubmitterDashboardJob(snapshot, h.agentStatuses())
@@ -1297,17 +1275,8 @@ func safeProviderCommit(value string) bool {
 	return true
 }
 
-func (h *Handler) getIssueProvenanceForPrincipal(w http.ResponseWriter, id, principalID string) {
-	snapshot, err := h.jobForSubmitter(id, principalID)
-	if err != nil {
-		h.writeManagerError(w, err)
-		return
-	}
-	writeIssueProvenance(w, snapshot)
-}
-
-func (h *Handler) getIssueProvenance(w http.ResponseWriter, id string) {
-	snapshot, err := h.manager.Get(id)
+func (h *Handler) getIssueProvenance(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
+	snapshot, err := h.viewer(r, caller).Job(id)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -1323,30 +1292,14 @@ func writeIssueProvenance(w http.ResponseWriter, snapshot restjobs.Snapshot) {
 	writeJSON(w, http.StatusOK, issueProvenanceResponse{JobID: snapshot.ID, Provenance: *snapshot.Request.IssueProvenance})
 }
 
-func (h *Handler) getHistoryForPrincipal(w http.ResponseWriter, id, principalID string) {
-	if _, err := h.jobForSubmitter(id, principalID); err != nil {
-		h.writeManagerError(w, err)
-		return
-	}
-	h.getHistory(w, id)
-}
-
-func (h *Handler) getJob(w http.ResponseWriter, r *http.Request, id, callerID string) {
-	snapshot, err := h.manager.Get(id)
+func (h *Handler) getJob(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
+	snapshot, err := h.viewer(r, caller).JobDetail(id)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
-	if history, historyErr := h.manager.History(id); historyErr == nil {
-		if snapshot.Worker == nil {
-			snapshot.Worker = history.Worker
-		}
-		if snapshot.Progress == nil {
-			snapshot.Progress = history.Progress
-		}
-	}
 	if isDashboardOperator(r) {
-		h.writeDashboardJob(w, r.Context(), snapshot, callerID)
+		h.writeDashboardJob(w, r.Context(), snapshot, caller.ID)
 		return
 	}
 	writeJSON(w, http.StatusOK, jobSnapshotView{Snapshot: snapshot, FolderResult: h.folderResultFor(snapshot)})
@@ -1372,8 +1325,8 @@ func latestProgress(events []restjobs.Event) *restjobs.ProgressSummary {
 	return nil
 }
 
-func (h *Handler) getHistory(w http.ResponseWriter, id string) {
-	history, err := h.manager.History(id)
+func (h *Handler) getHistory(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
+	history, err := h.viewer(r, caller).JobHistory(id)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -1396,15 +1349,14 @@ func (h *Handler) getHistory(w http.ResponseWriter, id string) {
 	writeJSON(w, http.StatusOK, history)
 }
 
-func (h *Handler) streamEventsForPrincipal(w http.ResponseWriter, r *http.Request, id, principalID string) {
-	if _, err := h.jobForSubmitter(id, principalID); err != nil {
-		h.writeManagerError(w, err)
-		return
+func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
+	person := h.viewer(r, caller)
+	if caller.Role == "submitter" {
+		if _, err := person.Job(id); err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
 	}
-	h.streamEvents(w, r, id, principalID)
-}
-
-func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id, principalID string) {
 	if r.URL.RawQuery != "" {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -1432,12 +1384,13 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id, princ
 		return
 	}
 	readCtx, cancel := context.WithTimeout(r.Context(), eventStreamWriteTimeout)
-	initial, err := h.readStreamState(readCtx, id)
+	job, history, err := person.JobStream(readCtx, id)
 	cancel()
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
+	initial := streamState{Snapshot: job, History: history}
 	if (hasCursor && staleEventCursor(initial.History, cursor) != "") || (!hasCursor && initial.History.Truncated && !initial.Snapshot.Status.Terminal()) {
 		writeError(w, http.StatusConflict, "cursor_expired", "Event history is incomplete; fetch job status and history before reconnecting.")
 		return
@@ -1512,16 +1465,12 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id, princ
 			}
 		case <-ticker.C:
 			pollCtx, cancel := context.WithTimeout(r.Context(), eventStreamWriteTimeout)
-			state, err = h.readStreamState(pollCtx, id)
+			job, history, err := person.JobStream(pollCtx, id)
 			cancel()
 			if err != nil {
 				return
 			}
-			if principalID != "" {
-				if _, err := h.jobForSubmitter(id, principalID); err != nil {
-					return
-				}
-			}
+			state = streamState{Snapshot: job, History: history}
 			if (cursor != 0 && staleEventCursor(state.History, cursor) != "") || (cursor == 0 && state.History.Truncated && !state.Snapshot.Status.Terminal()) {
 				if writeStreamControl(w, controller, streamDeadline, "reset", `{"reason":"cursor_expired","fallback":"GET status and history"}`) != nil {
 					return
@@ -1565,16 +1514,6 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id, princ
 type streamState struct {
 	Snapshot restjobs.Snapshot
 	History  restjobs.History
-}
-
-func (h *Handler) readStreamState(ctx context.Context, id string) (streamState, error) {
-	readCtx, cancel := context.WithTimeout(ctx, eventStreamWriteTimeout)
-	defer cancel()
-	snapshot, history, err := h.manager.EventStreamState(readCtx, id)
-	if err != nil {
-		return streamState{}, err
-	}
-	return streamState{Snapshot: snapshot, History: history}, nil
 }
 
 func staleEventCursor(history restjobs.History, cursor uint64) string {
@@ -1650,6 +1589,12 @@ func validProvenanceShape(raw json.RawMessage) bool {
 
 func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errThreadsUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
+	case errors.Is(err, errGoalsUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "goals_unavailable", "Goals are not available on this server.")
+	case errors.Is(err, errTemplatesUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "templates_unavailable", "Request templates are not available on this server.")
 	case errors.Is(err, restjobs.ErrGoalForbidden):
 		writeError(w, http.StatusForbidden, "goal_forbidden", "You cannot make this change to the goal.")
 	case errors.Is(err, restjobs.ErrGoalLimit):

@@ -373,7 +373,7 @@ func (h *Handler) checkDelegation(notebook string, request livepage.DelegationRe
 		return delegationRequest{}, liveError(livepage.CodeNotSupported, "Cards are not available yet; delegate a selection or a section of a page.")
 	}
 	if request.Result == livepage.ResultPR {
-		return delegationRequest{}, liveError(livepage.CodeNotSupported, "Pull request results are not available yet; ask for suggestions instead.")
+		return delegationRequest{}, liveError(livepage.CodeNotSupported, "Pull request results are not available yet; choose suggestions instead.")
 	}
 	checked.pagePath = "pages/" + request.Page
 	if !projectsfolder.ValidPagePath(checked.pagePath) {

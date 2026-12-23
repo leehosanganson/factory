@@ -52,7 +52,7 @@ func runThreadTicketStore(t *testing.T, store ThreadStore) {
 	if row := page.Threads[0]; row.Status != ThreadStatusTodo || row.Task != "Fix the login page" || row.Repository != "widget" || row.Title != "Fix the login page" {
 		t.Fatalf("ticket row=%+v", row)
 	}
-	scoped, err := store.ListThreadsForRepositories(ctx, []string{"widget"}, 0, 0, 10)
+	scoped, err := store.ListThreadsForRepositories(ctx, []string{"widget"}, OpenProjects{All: true}, 0, 0, 10)
 	if err != nil || len(scoped.Threads) != 2 {
 		t.Fatalf("project listing=(%d,%v), want both Threads", len(scoped.Threads), err)
 	}

@@ -23,7 +23,7 @@ type ticketInput struct {
 // Thread created with a run, the default, and writes the error itself when the body is invalid.
 // A ticket takes a task, a repository and an optional owner; it never names an agent, since
 // assigning one is what starts the first Job.
-func (h *Handler) ticketFields(w http.ResponseWriter, fields map[string]json.RawMessage) (*ticketInput, bool) {
+func (h *Handler) ticketFields(w http.ResponseWriter, r *http.Request, person viewer, fields map[string]json.RawMessage) (*ticketInput, bool) {
 	start := true
 	if raw, ok := fields["start"]; ok {
 		if string(raw) == "null" || json.Unmarshal(raw, &start) != nil {
@@ -55,12 +55,17 @@ func (h *Handler) ticketFields(w http.ResponseWriter, fields map[string]json.Raw
 		return nil, false
 	}
 	input := &ticketInput{}
+	var alias string
+	_ = json.Unmarshal(fields["repository"], &alias) // The caller refuses a bad project after the owner.
+	if alias = strings.TrimSpace(alias); !person.CanOpen(alias) {
+		alias = "" // The answer about the owner must not tell that the project exists.
+	}
 	if hasOwner {
 		if json.Unmarshal(fields["owner"], &input.owner) != nil {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return nil, false
 		}
-		if input.owner != "" && !h.assignableOwner(input.owner) {
+		if input.owner != "" && !h.assignableOwner(r, input.owner, alias) {
 			writeError(w, http.StatusBadRequest, "invalid_owner", "Owner must be an enabled teammate or admin on this server, or empty to clear the owner.")
 			return nil, false
 		}
@@ -74,7 +79,7 @@ type ticketLinksDTO struct {
 
 // createTicket creates a todo Thread with no Job. The response has the shape of a Thread
 // created with a run, with a null job.
-func (h *Handler) createTicket(w http.ResponseWriter, r *http.Request, store restjobs.ThreadStore, key string, caller restserver.Principal, ticket restjobs.Ticket) {
+func (h *Handler) createTicket(w http.ResponseWriter, r *http.Request, store threadWriter, key string, caller restserver.Principal, ticket restjobs.Ticket) {
 	snapshot, replayed, err := store.CreateTicketAs(key, caller.ID, ticket)
 	if err != nil {
 		h.writeManagerError(w, err)
@@ -109,9 +114,8 @@ type threadAgentResponse struct {
 // On a todo Thread, setting an agent starts the first Job, as the caller, with the ticket's task. On a Thread
 // with Jobs it only pins the agent that later follow-ups use, and clearing it never stops a Job.
 func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
-	threadStore, ok := h.manager.(restjobs.ThreadStore)
+	threadStore, ok := h.threadWriter(w, h.viewer(r, caller))
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 		return
 	}
 	keyValues := r.Header.Values("Idempotency-Key")
@@ -170,9 +174,8 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 	}
 	if agent != "" {
 		// Only a todo Thread starts a Job; pinning or clearing an agent needs no Worker or project.
-		current, err := threadStore.GetThread(threadID)
-		mayChange := err == nil && (caller.Role == "operator" || restjobs.HoldsThread(caller.ID, current.Thread.Submitter, current.Thread.Owner))
-		starts := mayChange && len(current.Jobs) == 0 && current.Thread.CompletedAt == nil
+		current, err := h.viewer(r, caller).OwnThread(threadID)
+		starts := err == nil && len(current.Jobs) == 0 && current.Thread.CompletedAt == nil
 		if starts && !h.repositoryAllowed(current.Thread.Repository) {
 			writeError(w, http.StatusBadRequest, "invalid_request", "You cannot start an agent in this project.")
 			return

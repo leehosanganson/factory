@@ -254,11 +254,13 @@ type ThreadStore interface {
 	AdmitThreadJobAs(threadID, idempotencyKey, principalID string, request Request) (ThreadSnapshot, Snapshot, bool, error)
 	GetThread(id string) (ThreadSnapshot, error)
 	IsInitialThreadJob(jobID string) bool
+	// JobThreadID is the Thread a Job runs or replies in, or empty when it has none.
+	JobThreadID(ctx context.Context, jobID string) (string, error)
 	GetThreadForPrincipal(id, principalID string) (ThreadSnapshot, error)
 	GetThreadForRepositories(id string, repositories []string) (ThreadSnapshot, error)
 	ListThreads(ctx context.Context, before, snapshotSequence uint64, limit int) (ThreadPage, error)
-	ListThreadsForPrincipal(ctx context.Context, principalID string, before, snapshotSequence uint64, limit int) (ThreadPage, error)
-	ListThreadsForRepositories(ctx context.Context, repositories []string, before, snapshotSequence uint64, limit int) (ThreadPage, error)
+	ListThreadsForPrincipal(ctx context.Context, principalID string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error)
+	ListThreadsForRepositories(ctx context.Context, repositories []string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error)
 	CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error)
 	// A nonempty jobID requires that run to still be the latest at commit.
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error)
@@ -274,10 +276,11 @@ type ThreadStore interface {
 // threadFilter narrows a Thread listing or lookup. A non-empty holder keeps
 // only the Threads that person created or is assigned; see HoldsThread. A non-nil projects set keeps only Threads whose
 // first Job names one of its repository aliases; a nil set does not filter, and
-// an empty non-nil set matches nothing.
+// an empty non-nil set matches nothing. open keeps only Threads whose own project and those of all their Jobs are open.
 type threadFilter struct {
 	holder   string
 	projects map[string]struct{}
+	open     OpenProjects
 }
 
 func projectSet(repositories []string) map[string]struct{} {
@@ -336,21 +339,21 @@ var _ ThreadStore = (*LocalManager)(nil)
 // ListThreads returns bounded Thread summaries in board order, highest Position first. before is the
 // Position the page starts under. snapshotSequence keeps Threads admitted later out of the later pages.
 func (m *LocalManager) ListThreads(ctx context.Context, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	return m.listThreads(ctx, threadFilter{}, before, snapshotSequence, limit)
+	return m.listThreads(ctx, threadFilter{open: OpenProjects{All: true}}, before, snapshotSequence, limit)
 }
 
 // ListThreadsForPrincipal keeps only the Threads principalID holds, before paging; see HoldsThread.
-func (m *LocalManager) ListThreadsForPrincipal(ctx context.Context, principalID string, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+func (m *LocalManager) ListThreadsForPrincipal(ctx context.Context, principalID string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
 		return ThreadPage{}, err
 	}
-	return m.listThreads(ctx, threadFilter{holder: principalID}, before, snapshotSequence, limit)
+	return m.listThreads(ctx, threadFilter{holder: principalID, open: open}, before, snapshotSequence, limit)
 }
 
-// ListThreadsForRepositories filters Threads to the given project aliases before paging.
-func (m *LocalManager) ListThreadsForRepositories(ctx context.Context, repositories []string, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	return m.listThreads(ctx, threadFilter{projects: projectSet(repositories)}, before, snapshotSequence, limit)
+// ListThreadsForRepositories filters Threads to the given project aliases, and to open, before paging.
+func (m *LocalManager) ListThreadsForRepositories(ctx context.Context, repositories []string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	return m.listThreads(ctx, threadFilter{projects: projectSet(repositories), open: open}, before, snapshotSequence, limit)
 }
 
 func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
@@ -372,7 +375,7 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 			continue
 		}
 		sequence, repository, ok := m.threadOrderLocked(thread)
-		if !ok || sequence > snapshotSequence || before != 0 && uint64(thread.position) >= before || !filter.matchesProject(repository) {
+		if !ok || sequence > snapshotSequence || before != 0 && uint64(thread.position) >= before || !filter.matchesProject(repository) || !m.threadOpenLocked(thread, filter.open) {
 			continue
 		}
 		index := sort.Search(len(entries), func(i int) bool { return entries[i].position <= thread.position })
@@ -396,6 +399,14 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 		page.NextSequence = 0
 	}
 	return page, nil
+}
+
+// threadOpenLocked reports whether the project of a Thread and those of all its Jobs are open.
+func (m *LocalManager) threadOpenLocked(thread *threadRecord, open OpenProjects) bool {
+	return open.All || open.has(thread.repository) && !slices.ContainsFunc(thread.jobIDs, func(id string) bool {
+		entry := m.jobs[id]
+		return entry != nil && !open.has(entry.snapshot.Request.Repository)
+	})
 }
 
 // threadOrderLocked returns the admission sequence and project of a Thread. A Thread created

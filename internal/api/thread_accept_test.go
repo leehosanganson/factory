@@ -19,6 +19,12 @@ func TestPostgresAcceptResult(t *testing.T) {
 	testAcceptResult(t, store)
 }
 
+type approvalStore interface {
+	restjobs.ThreadStore
+	restjobs.EntryStore
+	restjobs.ProjectAccessStore
+}
+
 // Change the thread after the handler has read it but before the store locks it.
 type beforeAcceptance struct {
 	approvalStore

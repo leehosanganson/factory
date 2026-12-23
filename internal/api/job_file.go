@@ -42,7 +42,7 @@ func (h *Handler) serveJobFile(w http.ResponseWriter, r *http.Request, jobID str
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
-	job, err := h.jobForDownload(jobID, caller)
+	job, err := h.viewer(r, caller).DownloadJob(jobID)
 	if err != nil || !job.Status.Terminal() || !h.downloads.has(jobID) {
 		writeError(w, http.StatusNotFound, "not_found", "There is no file to preview for this request.")
 		return

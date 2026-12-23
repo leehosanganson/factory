@@ -6,20 +6,14 @@ import (
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
-	restserver "github.com/leehosanganson/factory/internal/server"
 )
-
-type approvalStore interface {
-	restjobs.ThreadStore
-	restjobs.EntryStore
-}
 
 // folderApproval applies the change of jobID while latestID is still the Thread's latest run.
 type folderApproval struct {
 	h                         *Handler
-	store                     restjobs.ThreadStore
+	store                     threadWriter
 	threadID, jobID, latestID string
-	caller                    restserver.Principal
+	approver                  viewer
 }
 
 func (f *folderRegistry) approving(threadID string) bool {
@@ -35,8 +29,8 @@ func (f *folderRegistry) approving(threadID string) bool {
 }
 
 func (a *folderApproval) current() bool {
-	s, err := a.store.GetThread(a.threadID)
-	if err != nil || !mayApprove(s.Thread, a.caller) || len(s.Jobs) == 0 || s.Jobs[len(s.Jobs)-1].ID != a.latestID {
+	s, err := a.approver.fresh().OwnThread(a.threadID)
+	if err != nil || len(s.Jobs) == 0 || s.Jobs[len(s.Jobs)-1].ID != a.latestID {
 		return false
 	}
 	change := a.h.waitingFolderChange(s)
@@ -110,7 +104,7 @@ func (h *Handler) notebookResult(job restjobs.Snapshot) bool {
 	})
 }
 
-func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjobs.ThreadSnapshot, job restjobs.Snapshot, caller restserver.Principal, store approvalStore) {
+func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjobs.ThreadSnapshot, job restjobs.Snapshot, approver viewer, store discussionWriter) {
 	name := job.Request.Repository
 	if !folderChange(job) || !projectsfolder.ValidName(name) {
 		writeError(w, 422, "not_available", "There is no project change to approve.")
@@ -135,7 +129,7 @@ func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjo
 		writeError(w, 409, "folder_state", "The project is not ready. "+project.Reason+" Ask an admin to check it in Settings.")
 		return
 	}
-	a := &folderApproval{h: h, store: store, threadID: s.Thread.ID, jobID: job.ID, latestID: s.Jobs[len(s.Jobs)-1].ID, caller: caller}
+	a := &folderApproval{h: h, store: store, threadID: s.Thread.ID, jobID: job.ID, latestID: s.Jobs[len(s.Jobs)-1].ID, approver: approver}
 	f := h.folders
 	f.mu.Lock()
 	if result := f.results[job.ID[:8]]; result != nil && (result.Applied || result.Project != name) {
@@ -154,7 +148,7 @@ func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, s restjo
 	f.mu.Unlock()
 	// The queue is volatile. Leave a durable receipt before the Worker can take the action.
 	_, err := store.AddComment(r.Context(), restjobs.Comment{
-		ThreadID: a.threadID, Author: caller.ID, RecordOnly: true, RequireHolder: caller.Role != "operator",
+		ThreadID: a.threadID, Author: approver.caller.ID, RecordOnly: true, RequireHolder: !approver.operator(),
 		Key:  "approve-" + action.ID,
 		Body: "Approved these changes. If Factory restarts before it adds them to the project, check the project before you approve again.",
 	})

@@ -50,9 +50,8 @@ func readDueDate(w http.ResponseWriter, raw json.RawMessage) (string, bool) {
 // setThreadDueDate sets or clears a Thread's due date, a calendar day written as YYYY-MM-DD.
 // The submitter, the current owner, or an operator may change it, as for the owner label; anyone else gets 404.
 func (h *Handler) setThreadDueDate(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
-	threadStore, ok := h.manager.(restjobs.ThreadStore)
+	threadStore, ok := h.threadWriter(w, h.viewer(r, caller))
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 		return
 	}
 	var input threadDueDateInput

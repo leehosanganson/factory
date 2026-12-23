@@ -688,7 +688,7 @@ type Store interface {
 	Get(id string) (Snapshot, error)
 	GetForPrincipal(id, principalID string) (Snapshot, error)
 	ListJobs(ctx context.Context, afterSequence, snapshotSequence uint64, limit int) (JobPage, error)
-	ListForPrincipal(ctx context.Context, principalID string, afterSequence, snapshotSequence uint64, limit int) (JobPage, error)
+	ListForPrincipal(ctx context.Context, principalID string, open OpenProjects, afterSequence, snapshotSequence uint64, limit int) (JobPage, error)
 	RecentJobs(ctx context.Context, limit int) (JobPage, error)
 	UnfinishedJobs(ctx context.Context) ([]Snapshot, error)
 	CombineRuns(ctx context.Context, repository, original string) (int, error)
@@ -1315,19 +1315,19 @@ func (m *LocalManager) GetForPrincipal(id, principalID string) (Snapshot, error)
 // ListJobs returns summaries in immutable admission order. The first page captures
 // a ceiling so subsequent admissions cannot shift a client's traversal.
 func (m *LocalManager) ListJobs(ctx context.Context, afterSequence, snapshotSequence uint64, limit int) (JobPage, error) {
-	return m.listJobs(ctx, "", afterSequence, snapshotSequence, limit)
+	return m.listJobs(ctx, "", OpenProjects{All: true}, afterSequence, snapshotSequence, limit)
 }
 
-// ListForPrincipal filters by submitter before pagination is applied.
-func (m *LocalManager) ListForPrincipal(ctx context.Context, principalID string, afterSequence, snapshotSequence uint64, limit int) (JobPage, error) {
+// ListForPrincipal filters by submitter and open project before pagination is applied. A Job is as open as its Thread.
+func (m *LocalManager) ListForPrincipal(ctx context.Context, principalID string, open OpenProjects, afterSequence, snapshotSequence uint64, limit int) (JobPage, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
 		return JobPage{}, err
 	}
-	return m.listJobs(ctx, principalID, afterSequence, snapshotSequence, limit)
+	return m.listJobs(ctx, principalID, open, afterSequence, snapshotSequence, limit)
 }
 
-func (m *LocalManager) listJobs(ctx context.Context, principalID string, afterSequence, snapshotSequence uint64, limit int) (JobPage, error) {
+func (m *LocalManager) listJobs(ctx context.Context, principalID string, open OpenProjects, afterSequence, snapshotSequence uint64, limit int) (JobPage, error) {
 	if err := validateJobPageRequest(ctx, afterSequence, snapshotSequence, limit); err != nil {
 		return JobPage{}, err
 	}
@@ -1341,7 +1341,7 @@ func (m *LocalManager) listJobs(ctx context.Context, principalID string, afterSe
 	}
 	ordered := make([]*job, 0, limit+1)
 	for _, entry := range m.jobs {
-		if entry.snapshot.Request.Reply != nil || (principalID != "" && (entry.snapshot.Submitter != principalID || !m.readsJobLocked(entry, principalID))) || entry.sequence <= afterSequence || entry.sequence > snapshotSequence {
+		if entry.snapshot.Request.Reply != nil || (principalID != "" && (entry.snapshot.Submitter != principalID || !m.readsJobLocked(entry, principalID))) || entry.sequence <= afterSequence || entry.sequence > snapshotSequence || !m.jobOpenLocked(entry, open) {
 			continue
 		}
 		index := sort.Search(len(ordered), func(i int) bool { return ordered[i].sequence >= entry.sequence })
@@ -1372,6 +1372,14 @@ func (m *LocalManager) listJobs(ctx context.Context, principalID string, afterSe
 		page.NextSequence = 0
 	}
 	return page, nil
+}
+
+func (m *LocalManager) jobOpenLocked(entry *job, open OpenProjects) bool {
+	if open.All {
+		return true
+	}
+	thread := m.threads[entry.threadID]
+	return open.has(entry.snapshot.Request.Repository) && (thread == nil || m.threadOpenLocked(thread, open))
 }
 
 // jobPageRequestSQL adds RequestStatus and RequestClosed to a page of Jobs in one statement. status is the store's
