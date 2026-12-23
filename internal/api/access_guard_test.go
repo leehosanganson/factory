@@ -59,7 +59,6 @@ var rawReadsAllowed = map[string]string{
 	// Each limits the answer to the person in another way.
 	"thread_handler.go listNotifications": "the person's own notices",
 	"thread_events.go streamThreadEvents": "SeesThreads filters the changes",
-	"schedule_handler.go scheduleStore":   "the store checks who owns a schedule",
 	"dashboard_thread.go nameMerge":       "a ticket that is already open",
 	"dashboard_thread.go interrupted":     "a ticket that is already open",
 	"dashboard_job.go writeDashboardJob":  "a run that is already open",

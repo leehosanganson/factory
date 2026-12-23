@@ -155,6 +155,9 @@ func (v viewer) openNames(aliases []string) []string {
 	return slices.DeleteFunc(aliases, func(alias string) bool { return !v.CanOpen(alias) })
 }
 
+// errProjectsUnavailable answers a request for what projects hold, such as goals, when the project access cannot be read.
+var errProjectsUnavailable = errors.New("projects are unavailable")
+
 // errThreadsUnavailable answers a server whose store has no tickets.
 var errThreadsUnavailable = errors.New("thread operations are unavailable")
 
@@ -732,6 +735,136 @@ func (h *Handler) templateChanges(w http.ResponseWriter) (templateChanges, bool)
 		h.writeManagerError(w, errTemplatesUnavailable)
 	}
 	return store, ok
+}
+
+// errSchedulesUnavailable answers a server whose store has no schedules.
+var errSchedulesUnavailable = errors.New("schedules are unavailable")
+
+func (v viewer) schedules() (restjobs.ScheduleStore, error) {
+	store, ok := v.h.manager.(restjobs.ScheduleStore)
+	if !ok {
+		return nil, errSchedulesUnavailable
+	}
+	return store, nil
+}
+
+// Schedule reads a schedule the person created, or any for an operator. Missing and hidden schedules are both ErrNotFound.
+func (v viewer) Schedule(id string) (restjobs.Schedule, error) {
+	store, err := v.schedules()
+	if err != nil {
+		return restjobs.Schedule{}, err
+	}
+	schedule, err := store.GetSchedule(id)
+	if err == nil && (!v.operator() && schedule.Owner != v.caller.ID || !v.CanOpen(schedule.Repository)) {
+		return restjobs.Schedule{}, restjobs.ErrNotFound
+	}
+	return schedule, err
+}
+
+// Schedules lists what Schedule reads.
+func (v viewer) Schedules() ([]restjobs.Schedule, error) {
+	store, err := v.schedules()
+	if err != nil {
+		return nil, err
+	}
+	if v.operator() {
+		return store.ListAllSchedules()
+	}
+	schedules, err := store.ListSchedules(v.caller.ID)
+	return slices.DeleteFunc(schedules, func(schedule restjobs.Schedule) bool { return !v.CanOpen(schedule.Repository) }), err
+}
+
+// RecentSchedules lists the newest schedules for the operator's dashboard.
+func (v viewer) RecentSchedules(limit int) ([]restjobs.Schedule, error) {
+	store, err := v.schedules()
+	if err != nil || !v.operator() {
+		return nil, err
+	}
+	return store.ListRecentSchedules(limit)
+}
+
+// ScheduleRuns lists the runs of a schedule that Schedule reads. An earlier run can name another project, so the
+// store leaves out what the person may not open before it cuts a page.
+func (v viewer) ScheduleRuns(id string, before uint64, limit int) (restjobs.ScheduleRunPage, error) {
+	store, err := v.schedules()
+	if err != nil {
+		return restjobs.ScheduleRunPage{}, err
+	}
+	if _, err := v.Schedule(id); err != nil {
+		return restjobs.ScheduleRunPage{}, err
+	}
+	open, err := v.openProjects()
+	if err != nil {
+		return restjobs.ScheduleRunPage{}, err
+	}
+	return store.ListScheduleRuns(id, v.caller.ID, v.operator(), open, before, limit)
+}
+
+// ScheduleHistory lists the changes to a schedule that Schedule reads. They name no project.
+func (v viewer) ScheduleHistory(id string, after int64, limit int) (restjobs.ScheduleAuditPage, error) {
+	store, err := v.schedules()
+	if err != nil {
+		return restjobs.ScheduleAuditPage{}, err
+	}
+	if _, err := v.Schedule(id); err != nil {
+		return restjobs.ScheduleAuditPage{}, err
+	}
+	return store.ListScheduleHistory(id, v.caller.ID, v.operator(), after, limit)
+}
+
+// scheduleChanges changes the schedules the person may open. The store refuses one they did not create.
+type scheduleChanges struct {
+	person viewer
+	store  restjobs.ScheduleStore
+}
+
+// scheduleWriter returns the schedule changes for the person, or writes 503 when the store has no schedules.
+func (h *Handler) scheduleWriter(w http.ResponseWriter, person viewer) (scheduleChanges, bool) {
+	store, err := person.schedules()
+	if err != nil {
+		h.writeManagerError(w, err)
+	}
+	return scheduleChanges{person: person, store: store}, err == nil
+}
+
+// openID is the ID to change, or none for a schedule the person may not open. The store then answers as it does for
+// one that does not exist, whatever else is wrong with the change.
+func (s scheduleChanges) openID(id string) (string, error) {
+	schedule, err := s.store.GetSchedule(id)
+	switch {
+	case errors.Is(err, restjobs.ErrNotFound):
+		return id, nil
+	case err != nil:
+		return "", err
+	case !s.person.CanOpen(schedule.Repository):
+		return "", nil
+	}
+	return id, nil
+}
+
+// Create hides the schedule of an earlier request with the same key when it has since closed to the person.
+func (s scheduleChanges) Create(key string, input restjobs.ScheduleInput) (restjobs.Schedule, bool, error) {
+	schedule, replayed, err := s.store.CreateSchedule(s.person.caller.ID, key, input)
+	if err == nil && !s.person.CanOpen(schedule.Repository) {
+		return restjobs.Schedule{}, false, restjobs.ErrNotFound
+	}
+	return schedule, replayed, err
+}
+
+func (s scheduleChanges) Mutate(id string, revision int64, mutation restjobs.ScheduleMutation, input *restjobs.ScheduleInput) (restjobs.Schedule, error) {
+	id, err := s.openID(id)
+	if err != nil {
+		return restjobs.Schedule{}, err
+	}
+	return s.store.MutateScheduleAs(id, s.person.caller.ID, s.person.operator(), revision, mutation, input)
+}
+
+func (s scheduleChanges) RunNow(id string) (restjobs.ScheduleRun, error) {
+	id, err := s.openID(id)
+	if err != nil {
+		return restjobs.ScheduleRun{}, err
+	}
+	return s.store.RunScheduleNow(id, s.person.caller.ID, s.person.operator())
 }
 
 // Notebooks lists the ready notebooks the person may open, or returns nil when the folder report is stale.

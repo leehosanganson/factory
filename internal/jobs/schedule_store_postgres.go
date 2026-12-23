@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -215,7 +216,7 @@ func (s *PostgresStore) ListScheduleHistory(id, actor string, operator bool, aft
 	return page, nil
 }
 
-func (s *PostgresStore) ListScheduleRuns(id, actor string, operator bool, beforeSequence uint64, limit int) (ScheduleRunPage, error) {
+func (s *PostgresStore) ListScheduleRuns(id, actor string, operator bool, open OpenProjects, beforeSequence uint64, limit int) (ScheduleRunPage, error) {
 	if err := s.checkOpen(); err != nil {
 		return ScheduleRunPage{}, err
 	}
@@ -237,6 +238,14 @@ func (s *PostgresStore) ListScheduleRuns(id, actor string, operator bool, before
 	if beforeSequence > 0 {
 		query += ` AND COALESCE(j.queue_sequence,t.list_sequence)<$3`
 		args = append(args, beforeSequence)
+	}
+	if !open.All {
+		param, err := open.param()
+		if err != nil {
+			return ScheduleRunPage{}, err
+		}
+		query += ` AND ` + postgresProjectSQL.scheduleRunOpen(fmt.Sprintf("$%d", len(args)+1))
+		args = append(args, param)
 	}
 	query += ` ORDER BY COALESCE(j.queue_sequence,t.list_sequence) DESC LIMIT $` + strconv.Itoa(len(args)+1)
 	args = append(args, limit+1)
