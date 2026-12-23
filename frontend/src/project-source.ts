@@ -21,10 +21,17 @@ export async function readJSON<T>(path: string, signal: AbortSignal): Promise<T 
 
 type GitHubInfo = { available?: boolean; connected?: boolean; login?: string; projects?: { alias?: string }[] };
 
+// GitHubNotReady means Factory is starting or busy, not that the read failed.
+export class GitHubNotReady extends Error {}
+
 export async function readGitHub(signal: AbortSignal): Promise<GitHubInfo> {
   const response = await fetch('/ui/api/v1/github', { credentials: 'same-origin', cache: 'no-store', signal });
   if (response.ok) return response.json();
-  if (response.status === 404 || (response.status === 503 && (await response.json()).error?.code === 'github_unavailable')) return { available: false };
+  if (response.status === 404) return { available: false };
+  if (response.status === 503) {
+    if ((await response.json().catch(() => ({}))).error?.code === 'github_unavailable') return { available: false };
+    throw new GitHubNotReady();
+  }
   throw new Error('Factory could not check GitHub.');
 }
 

@@ -94,7 +94,7 @@ test('with the required steps done, the checklist folds to one line that opens a
   await summary.click();
   await expect(summary.locator('..')).toHaveAttribute('open', '');
   await expectStep(page, 'AI model', 'Done', 'Ready');
-  await expectStep(page, 'Your projects', 'Done', 'fixture');
+  await expectStep(page, 'Your projects', 'Done', '1 project');
   await expectStep(page, 'GitHub', 'Not done');
   await expectStep(page, 'Teammates', 'Not done');
   await expectStep(page, 'Phone alerts', 'Not done');
@@ -111,7 +111,7 @@ test('with every step done, the checklist reads 5 of 5 done and each step is mar
   await expect(summary).toContainText('5 of 5 done');
   await expect(checklist(page).locator('details')).not.toHaveAttribute('open', '');
   await summary.click();
-  await expectStep(page, 'Your projects', 'Done', 'fixture, acme-site, docs and 1 more');
+  await expectStep(page, 'Your projects', 'Done', '4 projects');
   await expectStep(page, 'GitHub', 'Done', 'Pull requests');
   await expectStep(page, 'Teammates', 'Done', '2 teammates');
   await expectStep(page, 'Phone alerts', 'Done', 'On');

@@ -228,7 +228,8 @@ test('an operator who already has a request is not offered a first request', asy
   await expect(offer(page)).toHaveCount(0);
   await visitSettings(page, 'ai-model');
   await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
-  await expect(page.getByText(/^Factory's helper: connected\./)).toBeVisible();
+  await expect(page.locator('.model-state')).toBeVisible();
+  await expect(page.getByText(/^Factory's helper is not connected/)).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
   await visitPage(page, 'Requests');
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
@@ -258,7 +259,8 @@ test('without the practice project there is no offer', async ({ page }) => {
   await expect(page.locator('#new-request')).toBeVisible();
   await expect(page.getByRole('button', { name: sendButton, exact: true })).toHaveCount(0);
   await visitSettings(page, 'ai-model');
-  await expect(page.getByText(/^Factory's helper: connected\./)).toBeVisible();
+  await expect(page.locator('.model-state')).toBeVisible();
+  await expect(page.getByText(/^Factory's helper is not connected/)).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
 });
 

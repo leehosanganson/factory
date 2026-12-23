@@ -244,6 +244,20 @@ test('a Factory that is starting is not called unavailable, and Try again reload
   expect(fetches).toBeGreaterThan(before);
 });
 
+test('issue settings say Factory is starting when the GitHub read is not ready either', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  let starting = true;
+  const notReady = { status: 503, json: { error: { code: 'not_ready', message: 'The server is not accepting requests.' } } };
+  await page.route(githubPath, (route) => route.fulfill(starting ? notReady : { json: githubConnected }));
+  await page.route(intakePath, (route) => route.fulfill(starting ? notReady : { json: { sources: [project()] } }));
+  await signInAsOperator(page, fixture);
+  const region = intakeRegion(page);
+  await expect(region.locator('[data-message="error"] span')).toHaveText('Factory is starting or busy. Wait a moment.');
+  starting = false;
+  await region.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(projectSwitch(region, 'octo/widgets')).toBeVisible();
+});
+
 test('a failed load of issue settings says so briefly and offers Try again', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await stubGitHub(page, githubConnected);

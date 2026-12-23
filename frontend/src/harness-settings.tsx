@@ -11,6 +11,8 @@ type SavedKey = { provider: string; saved_at: string };
 type AgentView = { name: string; label: string; adapter: string; ready: boolean; settings: Settings; worker_models?: WorkerModel[]; api_key_providers?: string[] };
 export type Snapshot = { settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[]; saved_keys?: SavedKey[]; api_key_providers?: string[]; agents?: AgentView[] };
 
+const loadFailure = 'Factory could not load AI model settings. Check your connection.';
+
 // withLinks turns web addresses in plain text, such as platform.openai.com, into links.
 function withLinks(text: string) {
   return text.split(/((?:https?:\/\/)?(?:[a-z0-9-]+\.)+(?:com|org|io|net|dev)(?:\/[^\s.,;)]*)?)/i).map((part, index) => {
@@ -68,13 +70,12 @@ export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: str
     const refresh = async () => {
       try {
         const response = await fetch('/ui/api/v1/harness', { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
-        if (!response.ok) throw new Error('Could not load AI model settings. Check your connection.');
+        if (!response.ok) throw new Error(loadFailure);
         const value: Snapshot = await response.json();
         if (!controller.signal.aborted) { setSnapshot(value); setPollError(''); }
-      } catch (cause) {
+      } catch {
         // A failed refresh keeps the last known status and says so, instead of showing it as current.
-        const message = cause instanceof TypeError ? 'Could not reach Factory. Check your connection.' : (cause as Error).message;
-        if (!controller.signal.aborted) setPollError(message);
+        if (!controller.signal.aborted) setPollError(loadFailure);
       }
     };
     void refresh();
@@ -87,6 +88,7 @@ export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: str
   useAnnounce(pollError && !snapshot && pollError, 'assertive');
   return <section className={embedded ? 'harness-embedded' : 'panel narrow'} aria-labelledby={embedded ? 'harness-title' : 'settings-title'}>
     {embedded && <h3 id="harness-title">AI model settings</h3>}
+    {pollError && !snapshot && <ListError message={pollError} retry={() => setAttempt(value => value + 1)}/>}
     {!snapshot && !pollError && <LoadingRows />}
     {agents.length > 1 && <div className="harness-form">
       <div className="label-hint"><label htmlFor="harness-agent">Agent</label><Hint id="agent-hint" label="About agents">Each agent has its own settings.</Hint></div>
@@ -96,7 +98,6 @@ export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: str
     </div>}
 
     {snapshot && <AgentHarnessSettings key={agentName ?? ''} csrf={csrf} snapshot={snapshot} agentName={agentName} agents={agents} setSnapshot={setSnapshot} />}
-    {pollError && !snapshot && <ListError message={pollError} retry={() => setAttempt(value => value + 1)}/>}
     {pollError && snapshot && <p className="muted">Can't reach Factory right now; showing the last known status.</p>}
   </section>;
 }
@@ -213,7 +214,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     for (let attempt = 1; ; attempt++) {
       try {
         const response = await fetch('/ui/api/v1/harness', { signal, cache: 'no-store', credentials: 'same-origin' });
-        if (!response.ok) throw new Error('Could not load AI model settings. Check your connection.');
+        if (!response.ok) throw new Error(loadFailure);
         return await response.json();
       } catch (cause) {
         if (signal.aborted) throw cause;
@@ -319,12 +320,12 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
         <div className="label-hint"><label htmlFor="harness-model">Model name</label><Hint id="harness-model-help" label="About model names">Use the name from your AI service's list of models.</Hint></div>
         <input id="harness-model" value={model} onChange={(event) => setModel(event.target.value)} required maxLength={128} placeholder="Paste the model's name" aria-describedby="harness-model-help" />
       </>}
-      <p data-message="note" className="model-state" data-state={status}>{agentLabel && agentLabel + ': '}{status}</p>
+      <p className="muted">Model status: <span data-message="note" className="model-state" data-state={status}>{agentLabel && agentLabel + ': '}{status}</span></p>
       {keyOffered && <>
-        <div className="label-hint"><label htmlFor="harness-api-key">API key for {serviceLabel(provider)}</label><Hint id="key-info" label="About API keys">An API key is a private code that lets your agent use your AI account. Factory encrypts it and shares it only with its helper.</Hint></div>
+        <div className="label-hint"><label htmlFor="harness-api-key">API key for {serviceLabel(provider)}</label><Hint id="key-info" label="About API keys">An API key is a private code that lets your agent use your AI account. Factory encrypts it, never shows it again and shares it only with its helper.</Hint></div>
         <input id="harness-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value.trim())} maxLength={512} placeholder={savedKey ? 'Paste a new key to replace the saved one' : 'Paste your API key'} aria-describedby="key-info harness-api-key-help" />
-        <p id="harness-api-key-help" className="muted">Factory won’t show your key again. {withLinks(savedKey
-          ? `A key is saved (since ${new Date(savedKey.saved_at).toLocaleDateString()}). Leave this box empty to keep it.`
+        <p id="harness-api-key-help" className="muted">{withLinks(savedKey
+          ? `A key is saved (since ${new Date(savedKey.saved_at).toLocaleDateString()}).`
           : provider === 'openai' ? "OpenAI requires a key. Create one at platform.openai.com." : "No key saved. Factory will try the server’s own sign-in, if it has one.")}</p>
         {sharedWith.length > 0 && <p className="muted">Removing or replacing this key also affects {sharedWith.join(', ')}.</p>}
         {savedKey && provider === settings?.provider && <div className="actions"><button type="button" className="secondary" disabled={Boolean(pending)} onClick={removeKey}>Remove saved key</button></div>}
@@ -337,7 +338,8 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     {noneReady && <p className="error">Set up at least one agent to start tasks.</p>}
     {failure && <p className="error">{withLinks(failure)}</p>}
     {failure && <p className="muted">{wasInUse ? 'The model that was in use before this test is paused too. New tasks wait until a model passes its test and is in use again.' : 'New tasks wait until a model passes its test and is in use.'}</p>}
-    <p className="muted">Factory&apos;s helper: {snapshot.worker_online ? 'connected' : 'not connected'}.{' '}{settings?.checked_at && `Last test: ${new Date(settings.checked_at).toLocaleString()}.`}</p>
+    {!snapshot.worker_online && status !== 'Blocked' && status !== 'Passed' && <p className="muted">Factory&apos;s helper is not connected, so models cannot be tested. Check that it is running.</p>}
+    {settings?.checked_at && <p className="muted">Last test: {new Date(settings.checked_at).toLocaleString()}</p>}
 
     {settings?.status === 'passed' && !settings.confirmed && <>
       <div className="actions"><button type="button" disabled={Boolean(confirmReason)} onClick={confirm}>Use this model for new work</button></div>

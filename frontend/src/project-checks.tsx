@@ -180,13 +180,13 @@ export function ProjectChecksSettings({ csrf, projects, folders = [], notebooks 
     }
     return () => { active = false; };
   }, [csrf, projects, attempt]);
-  const message = Object.values(presets).includes(null) ? 'Factory could not read the current choice. Check your connection.' : '';
+  const message = Object.values(presets).includes(null) ? 'Factory could not load project checks. Check your connection.' : '';
   useAnnounce(message, 'assertive');
   return (
     <section className="panel narrow project-checks-settings" aria-labelledby="settings-title">
-      {projects.length > 0 && <p className="muted">Changes apply to future requests only.</p>}
-      {projects.every(name => notebooks?.includes(name)) && <p>No projects yet. <a href="#settings/code">Add a project</a></p>}
       {message && <ListError message={message} retry={() => setAttempt(value => value + 1)}/>}
+      {projects.length > 0 && <p className="muted">Factory checks each finished request. Automatic runs the project’s own tests, or checks a website’s pages and links if it has none.</p>}
+      {projects.every(name => notebooks?.includes(name)) && <p>No projects yet. <a href="#settings/code">Add a project</a></p>}
       <ul className="project-checks-list">
         {projects.map((project) => {
           const preset = presets[project];

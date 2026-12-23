@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { practiceProject } from './first-request';
 import { usePhoneAlerts } from './phone-alerts';
 import type { GitHubReady } from './project-source';
-import { repositoryLabel } from './repository-field';
+import { plural } from './request-review';
 import { useAnnounceChange } from './announcer';
 
 
@@ -40,7 +40,7 @@ export function SetupSummary({ needs, checking = false }: { needs: string[]; che
 type Team = { state: 'checking' | 'hidden' | 'failed' } | { state: 'known'; teammates: number; invites: number };
 
 // useTeam counts the enabled teammates and the invites not used yet. A server without teammate accounts has no such
-// route, so the step is left out, as the Teammate accounts card is. It reads again when the window gets focus.
+// route, so the step is left out, as the Teammates page is. It reads again when the window gets focus.
 export function useTeam(csrf: string): Team {
   const [team, setTeam] = useState<Team>({ state: 'checking' });
   const [attempt, setAttempt] = useState(0);
@@ -71,16 +71,11 @@ export function useTeam(csrf: string): Team {
   return team;
 }
 
-type StepState = 'done' | 'todo' | 'checking' | 'off';
+type StepState = 'done' | 'todo' | 'checking' | 'off' | 'unknown';
 type Step = { key: string; name: string; required: boolean; state: StepState; detail: string; href?: string; link?: string };
-const stateWords: Record<StepState, string> = { done: 'Done', todo: 'Not done', checking: 'Checking', off: 'Not available' };
-
-// projectsLine names up to three of the operator's projects, so the step says what is connected.
-function projectsLine(projects: string[], folders: string[]) {
-  const shown = projects.slice(0, 3).map((name) => repositoryLabel(name, folders));
-  const more = projects.length - shown.length;
-  return `${joinWords(more ? [...shown, `${more} more`] : shown)}`;
-}
+const stateWords: Record<StepState, string> = { done: 'Done', todo: 'Not done', checking: 'Checking', off: 'Not available', unknown: 'Not known' };
+// failedStep is a step whose state could not be read, so it counts as neither done nor not done.
+const failedStep: Pick<Step, 'state' | 'detail'> = { state: 'unknown', detail: 'Status unavailable' };
 
 // githubStep reads the GitHub state the dashboard already loads for its project notes. undefined is still loading.
 function githubStep(state?: GitHubReady): Pick<Step, 'state' | 'detail'> {
@@ -91,14 +86,14 @@ function githubStep(state?: GitHubReady): Pick<Step, 'state' | 'detail'> {
 }
 
 function teamStep(team: Team): Pick<Step, 'state' | 'detail'> {
-  if (team.state !== 'known') return team.state === 'failed' ? { state: 'todo', detail: 'Status unavailable' } : { state: 'checking', detail: 'Checking teammates.' };
+  if (team.state !== 'known') return team.state === 'failed' ? failedStep : { state: 'checking', detail: 'Checking teammates.' };
   if (team.teammates) return { state: 'done', detail: `${team.teammates === 1 ? '1 teammate' : `${team.teammates} teammates`}` };
   const waiting = team.invites ? ` ${team.invites === 1 ? '1 invite is' : `${team.invites} invites are`} not used yet.` : '';
   return { state: 'todo', detail: `No teammates yet${waiting}` };
 }
 
 // Open unfinished steps for #setup, but keep the Settings directory compact.
-export function SetupChecklist({ csrf, team, executionReady, repositories, folders, github, alertsOn, expanded, notebooks, loading, githubFailed }: { loading: boolean; githubFailed?: boolean; expanded: boolean; notebooks?: string[]; csrf: string; team: Team; executionReady?: boolean; repositories: string[]; folders: string[]; github?: GitHubReady; alertsOn: boolean }) {
+export function SetupChecklist({ csrf, team, modelFailed, executionReady, repositories, folders, github, alertsOn, expanded, notebooks, loading, githubFailed }: { loading: boolean; githubFailed?: boolean; expanded: boolean; notebooks?: string[]; csrf: string; team: Team; modelFailed: boolean; executionReady?: boolean; repositories: string[]; folders: string[]; github?: GitHubReady; alertsOn: boolean }) {
   const cr = useChangeRequest();
   const phone = usePhoneAlerts(csrf, true);
   const projects = ownProjects(repositories);
@@ -106,21 +101,22 @@ export function SetupChecklist({ csrf, team, executionReady, repositories, folde
   const steps: Step[] = [
     {
       key: 'ai-model', name: 'AI model', required: true, href: '#ai-model', link: 'Go to AI model settings',
-      ...(executionReady === undefined ? { state: 'checking', detail: 'Checking the AI model.' }
+      ...(modelFailed ? failedStep : executionReady === undefined ? { state: 'checking', detail: 'Checking the AI model.' }
         : executionReady ? { state: 'done', detail: 'Ready' }
           : { state: 'todo', detail: 'Needed to start requests' }),
     },
     {
       key: 'projects', name: loading ? 'Checking…' : notebookOnly ? 'Notebooks' : 'Your projects', required: true, href: notebookOnly ? '#notebooks' : '#add-project', link: notebookOnly ? 'Open notebooks' : 'Go to project settings',
-      ...(loading ? { state: 'checking', detail: '' } : projects.length ? { state: 'done', detail: projectsLine(notebookOnly ? projects : projects.filter(name => !notebooks?.includes(name)), folders) }
+      ...(loading ? { state: 'checking', detail: '' } : folders.length && !notebooks ? failedStep
+        : projects.length ? { state: 'done', detail: notebookOnly ? plural(projects.length, 'notebook') : plural(projects.filter(name => !notebooks?.includes(name)).length, 'project') }
         : { state: 'todo', detail: 'Practice only' }),
     },
     cr.gitlab ? { key: 'gitlab', name: 'GitLab', required: false, state: 'done', detail: gitLabSetup }
-      : { key: 'github', name: 'GitHub', required: false, href: '#github', link: 'Go to GitHub settings', ...(githubFailed ? { state: 'todo' as const, detail: 'Status unavailable' } : githubStep(github)) },
+      : { key: 'github', name: 'GitHub', required: false, href: '#github', link: 'Go to GitHub settings', ...(githubFailed ? failedStep : githubStep(github)) },
     ...(team.state === 'hidden' ? [] : [{ key: 'teammates', name: 'Teammates', required: false, href: '#teammates', link: 'Go to teammate settings', ...teamStep(team) }]),
     {
       key: 'alerts', name: 'Phone alerts', required: false, href: '#settings/notifications', link: 'Go to Notification settings',
-      ...(phone.failed ? { state: 'todo', detail: 'Status unavailable' } : phone.linked ? { state: 'done', detail: 'On' }
+      ...(phone.failed ? failedStep : phone.linked ? { state: 'done', detail: 'On' }
         : alertsOn ? { state: 'done', detail: 'Browser only' }
           : !phone.checked ? { state: 'checking', detail: 'Checking your alerts.' }
             : { state: 'todo', detail: 'Off' }),
@@ -128,13 +124,14 @@ export function SetupChecklist({ csrf, team, executionReady, repositories, folde
   ];
   const requiredDone = steps.every((step) => !step.required || step.state === 'done');
   const done = steps.filter((step) => step.state === 'done').length;
+  const unknown = steps.some((step) => step.state === 'unknown');
   const [open, setOpen] = useState(expanded && !requiredDone);
   useEffect(() => { setOpen(expanded && !requiredDone); }, [expanded, requiredDone]);
   return <section id="setup-checklist" className="panel narrow setup-checklist" aria-labelledby="setup-checklist-title">
     <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
         <h2 id="setup-checklist-title" tabIndex={-1} className="setup-checklist-title">Set up Factory</h2>
-        <span className="setup-checklist-count">{done} of {steps.length} done{requiredDone && done < steps.length ? '. Required steps done' : ''}</span>
+        <span className={unknown ? 'setup-checklist-count is-unknown' : 'setup-checklist-count'}>{unknown ? 'Status unavailable' : `${done} of ${steps.length} done${requiredDone && done < steps.length ? '. Required steps done' : ''}`}</span>
       </summary>
       <ol className="setup-steps">
         {steps.map((step) => <li key={step.key} className={`setup-step is-${step.state} ${step.required ? 'is-required' : 'is-optional'}`}>
@@ -142,7 +139,7 @@ export function SetupChecklist({ csrf, team, executionReady, repositories, folde
           <span className="setup-step-need">{step.required ? 'Required' : 'Optional'}</span>
           <span className="sr-only setup-step-status">{stateWords[step.state]}</span>
           <span className="muted setup-step-detail" title={step.detail}>{step.detail}</span>
-          {step.href && step.state !== 'checking' && <a className="setup-step-link" aria-label={`${step.state === 'done' ? 'View' : 'Set up'}: ${step.link}`} href={step.href}>{step.state === 'done' ? 'View' : 'Set up'}</a>}
+          {step.href && step.state !== 'checking' && <a className="setup-step-link" aria-label={`${step.state === 'done' || step.state === 'unknown' ? 'View' : 'Set up'}: ${step.link}`} href={step.href}>{step.state === 'done' || step.state === 'unknown' ? 'View' : 'Set up'}</a>}
         </li>)}
       </ol>
     </details>

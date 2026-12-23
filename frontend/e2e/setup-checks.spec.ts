@@ -11,7 +11,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 const shotDir = process.env.SETUP_SHOT_DIR;
 const baseTime = '2026-12-12T09:00:00Z';
 const unchecked = 'Factory found no tests or checks to run in this project.';
-const helperStatus = /^Factory's helper: not connected\./;
+const helperStatus = /^Factory's helper is not connected, so models cannot be tested\./;
 
 type Presets = { current: string; saves: string[] };
 

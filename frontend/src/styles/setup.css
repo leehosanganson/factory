@@ -18,6 +18,7 @@
 .setup-checklist > details > summary:focus-visible { border-radius: var(--radius); }
 .setup-checklist-title { font-size: .875rem; font-weight: 500; }
 .setup-checklist-count { color: var(--ink-soft); font-weight: 500; }
+.setup-checklist-count.is-unknown { color: var(--muted); font-weight: 400; }
 .setup-steps { list-style: none; padding: 0; margin: 12px 0 0; }
 .setup-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); }
 .setup-step-name { overflow-wrap: anywhere; }

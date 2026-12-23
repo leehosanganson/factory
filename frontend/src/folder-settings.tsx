@@ -1,4 +1,4 @@
-import { ListError } from './page';
+import { Breakable, ListError } from './page';
 import { Hint } from './hint';
 import { useEffect, useState } from 'react';
 import { IconButton } from './icons';
@@ -11,7 +11,7 @@ type FolderView = { path: string; available: boolean; projects: FolderProject[];
 type FolderAction = { id: string; status: string; message: string };
 
 const base = '/ui/api/v1/folder/projects';
-const loadFailure = 'Factory could not load your projects folder.';
+const loadFailure = 'Factory could not load your projects folder. Check your connection.';
 const stateWords: Record<string, string> = {
   ready: 'Ready',
   needs_version_control: 'Not tracking changes yet',
@@ -81,11 +81,11 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
         const response = await fetch(base, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
         // Without the Compose setup or a Worker with the folder mounted, the card is not offered.
         if (response.status === 404 || response.status === 503) { setHidden(true); return; }
-        if (!response.ok) throw new RequestFailure(response.status, loadFailure);
+        if (!response.ok) throw new Error(loadFailure);
         const value: FolderView = await response.json();
         if (!controller.signal.aborted) setView(value);
-      } catch (cause) {
-        if (!controller.signal.aborted) setLoadError(explain(cause, loadFailure));
+      } catch {
+        if (!controller.signal.aborted) setLoadError(loadFailure);
       }
     };
     void load();
@@ -131,11 +131,11 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
   useAnnounce(note);
   useAnnounce(error, 'assertive');
   return <section className="panel narrow github-settings" aria-labelledby="settings-title">
+    {loadError && <ListError message={loadError} retry={() => setReload(value => value + 1)}/>}
     <p>Each folder on your server holds a project or notebook. Project changes wait for approval.</p>
     {view?.path && <p className="folder-path"><span>Projects folder: <code>{view.path}</code></span> <IconButton icon="copy" label="Copy" onClick={() => void navigator.clipboard.writeText(view.path).then(() => setNote('Copied the folder path.'), () => setError('Could not copy the path. Select it and copy it by hand.'))} /></p>}
     {hidden && <p>The projects folder is not available on this server.</p>}
     {!hidden && !view && !loadError && <p data-message="note">Loading your projects folder...</p>}
-    {loadError && <ListError message={loadError} retry={() => setReload(value => value + 1)}/>}
     {view && !view.available && <p className="muted">{view.message || 'Your projects folder is not available yet. Check that Factory was started with its projects folder, then refresh this page.'}</p>}
     {view?.available && <>
       {view.refresh_pending && <p className="muted" data-message="note">Checking the folder again...</p>}
@@ -143,7 +143,7 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
       {view.projects.length === 0 && <p className="muted">No projects yet. Create an empty project below, or add one to the folder yourself.</p>}
       <ul className="github-repositories" aria-label="Projects in your folder">
         {view.projects.filter(project => project.state !== 'ready' || project.reason).map((project) => <li key={project.name}>
-          <strong title={project.name}>{project.name}</strong><span className="folder-state">{stateWords[project.state] || 'Not available'}</span>{project.reason && <span className="folder-reason">{project.reason}</span>}
+          <strong title={project.name}><Breakable name={project.name}/></strong><span className="folder-state">{stateWords[project.state] || 'Not available'}</span>{project.reason && <span className="folder-reason">{project.reason}</span>}
           {project.state === 'needs_version_control' && <div className="actions"><button type="button" className="secondary" disabled={busy} aria-label={`Set up ${project.name} to track changes`} onClick={() => setUp(project.name)}>Set up</button></div>}
         </li>)}
       </ul>

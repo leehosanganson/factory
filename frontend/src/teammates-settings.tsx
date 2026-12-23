@@ -16,7 +16,7 @@ const base = '/ui/api/v1/teammates';
 const invitesBase = '/ui/api/v1/invites';
 // The choices for how long an invite link works; the server accepts 1 to 14 days.
 const inviteDays = [1, 2, 3, 7, 14];
-const loadFailure = 'Factory could not load teammates.';
+const loadFailure = 'Factory could not load teammates. Check your connection.';
 const usernamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const loopbackHosts = ['localhost', '127.0.0.1', '[::1]', '::1'];
 // Server codes the page turns into sentences; any other code keeps the server's own plain message.

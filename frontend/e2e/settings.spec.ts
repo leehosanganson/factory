@@ -187,7 +187,7 @@ test('a failed read of phone alerts offers retry instead of Off', async ({ page 
   await openOverview(page);
   await page.route('**/ui/api/v1/phone-alerts', route => route.fulfill({ status: 500 }));
   await page.locator('a[href="#settings/notifications"]').click();
-  await expect(page.getByText(/could not check phone alerts/)).toBeVisible();
+  await expect(page.getByText(/could not load phone alerts/)).toBeVisible();
   await expect(page.getByText('Off', { exact: true })).toHaveCount(0);
   await page.route('**/ui/api/v1/phone-alerts', route => route.fulfill({ json: { available: true, configured: false } }));
   await page.getByRole('button', { name: 'Try again' }).click();

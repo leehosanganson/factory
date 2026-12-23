@@ -358,9 +358,10 @@ export function NotificationChoices({ alerts, csrf, operator }: { alerts: Return
   const canToggle = window.isSecureContext && alerts.allowed !== 'unsupported' && alerts.allowed !== 'denied'
     && (!mobile || way === 'ready' || way === 'no-push');
   const phoneState = !s.checked ? 'Checking…' : s.status?.last_failure ? 'Last alert failed' : s.linked ? 'On · ' + phoneName(s.status?.service) : 'Off';
-  const failure = s.failed ? 'Factory could not check phone alerts. Check your connection.' : '';
+  const failure = s.failed ? 'Factory could not load phone alerts. Check your connection.' : '';
   useAnnounce(failure, 'assertive');
   return <div className="notify">
+    {failure && <ListError message={failure} retry={s.retry}/>}
     <section className="notify-choice" aria-labelledby="notify-computer">
       <div className="notify-row">
         <h2 id="notify-computer">{mobile ? 'Browser alerts' : 'On this device'}</h2>
@@ -369,7 +370,7 @@ export function NotificationChoices({ alerts, csrf, operator }: { alerts: Return
       </div>
       {mobile ? handheldBody(alerts) : computerChoice(alerts)}
     </section>
-    {failure ? <ListError message={failure} retry={s.retry}/> : (!mobile || s.status?.available) && <section className="notify-choice" aria-labelledby="notify-phone">
+    {!failure && (!mobile || s.status?.available) && <section className="notify-choice" aria-labelledby="notify-phone">
       <div className="notify-row">
         <h2 id="notify-phone">On your phone</h2><span className="muted">{phoneState}</span>
         <button className="secondary" aria-expanded={open} disabled={!s.checked} onClick={() => setOpen(!open)}>{open ? 'Hide' : s.linked ? 'Change' : 'Set up'}</button>

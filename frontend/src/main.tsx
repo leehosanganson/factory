@@ -83,11 +83,14 @@ function App() {
   const fullPage = Boolean(request?.[2]);
   const [unavailable, setUnavailable] = useState('');
   const [threadGoal, setThreadGoal] = useState<GoalRef | null>(null);
+  const [sessionFailed, setSessionFailed] = useState(false);
   // Execution readiness and connected projects change in AI model settings, so operators re-read them instead of keeping the sign-in snapshot.
   const refreshReadiness = useCallback(async () => {
     try {
       const response = await fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' });
-      if (!response.ok || !mounted.current) return;
+      if (!mounted.current) return;
+      setSessionFailed(!response.ok);
+      if (!response.ok) return;
       const current: Session = await response.json();
       if (!current.authenticated || current.role !== 'operator' || typeof current.execution_ready !== 'boolean') return;
       // Connected GitHub projects are listed in the session's repositories, so they are re-read with readiness.
@@ -99,7 +102,10 @@ function App() {
         if (previous.execution_ready === current.execution_ready && !repositoriesChanged && !agentsChanged && !foldersChanged) return previous;
         return { ...previous, execution_ready: current.execution_ready, repositories: current.repositories, agents: current.agents, folder_projects: current.folder_projects };
       });
-    } catch { /* Keep the last known readiness when the check cannot complete. */ }
+    } catch {
+      // Keep the last known readiness when the check cannot complete.
+      if (mounted.current) setSessionFailed(true);
+    }
   }, []);
   const [newRequest, setNewRequest] = useState(false);
   const lastHash = useRef(window.location.hash);
@@ -489,7 +495,9 @@ function App() {
     async function checkSubmitterSession() {
       try {
         const response = await fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' });
-        if (!response.ok || !active || !mounted.current) return false;
+        if (!active || !mounted.current) return false;
+        setSessionFailed(!response.ok);
+        if (!response.ok) return false;
         const current: Session = await response.json();
         if (!active || !mounted.current) return false;
         if (current.authenticated && current.role === session.role && current.csrf === session.csrf) {
@@ -501,7 +509,10 @@ function App() {
         // Another tab may have replaced the shared cookie. Do not carry this tab's state, including unsent text, into that session.
         clearUnsentText();
         window.location.reload();
-      } catch { /* A transient connection failure does not invalidate local drafts. */ }
+      } catch {
+        // A transient connection failure does not invalidate local drafts.
+        if (active && mounted.current) setSessionFailed(true);
+      }
       return false;
     }
     const checkOnFocus = () => { void checkSubmitterSession(); };
@@ -1172,7 +1183,7 @@ function App() {
   if (current === 'account') return frame(<>
     {session.account_name && !session.sign_in_off && <AccountName name={session.account_name} csrf={session.csrf || ''} saved={name => setSession(previous => ({ ...previous, account_name: name }))}/>}
     <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></>, false);
-  if (current === 'agents') return frame(<AgentsPage agents={session.agents} operator={session.role === 'operator'}/>);
+  if (current === 'agents') return frame(<AgentsPage agents={session.agents} operator={session.role === 'operator'} failed={sessionFailed} retry={() => void refreshReadiness()}/>);
   if (current === 'goals') return frame(<GoalsPage csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''}/>);
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);

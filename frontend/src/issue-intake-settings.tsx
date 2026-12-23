@@ -1,5 +1,5 @@
-import { ListError } from './page';
-import { readGitHub } from './project-source';
+import { Breakable, ListError } from './page';
+import { GitHubNotReady, readGitHub } from './project-source';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { reportIntakeNeedsToken, useIntakeStore } from './github-settings';
@@ -9,7 +9,7 @@ type IntakeSource = { alias: string; repository: string; label: string; enabled:
 type GitHubState = { available: boolean; connected: boolean };
 
 const base = '/ui/api/v1/intake';
-const loadFailure = 'Factory could not load issue settings.';
+const loadFailure = 'Factory could not load issue settings. Check your connection.';
 const saveFailure = 'Factory could not save this issue setting. Try again.';
 // Codes that mean the GitHub token needs replacing; the GitHub card shows the matching next step.
 const tokenCodes = ['token_rejected', 'issues_forbidden'];
@@ -109,13 +109,15 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
         }
         const value = await response.json().catch(() => ({}));
         if (controller.signal.aborted) return;
-        if (!response.ok) throw new RequestFailure(response.status, loadFailure);
+        if (!response.ok) throw new Error(loadFailure);
         const list: IntakeSource[] = value.sources || [];
         setGitHub({ available: Boolean(githubValue.available), connected: Boolean(githubValue.connected) });
         setSources(list);
         setLabels(Object.fromEntries(list.map((item) => [item.alias, item.label])));
       } catch (cause) {
-        if (!controller.signal.aborted) setLoadError(cause instanceof RequestFailure && cause.message ? cause.message : loadFailure);
+        if (controller.signal.aborted) return;
+        if (cause instanceof GitHubNotReady) setStarting(true);
+        else setLoadError(loadFailure);
       }
     };
     void load();
@@ -182,11 +184,11 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
   const connected = Boolean(github?.connected);
 
   return <section className="panel narrow github-settings issue-intake" aria-labelledby="settings-title">
+    {loadError && <ListError message={loadError} retry={() => setAttempt(current => current + 1)}/>}
     {connected && Boolean(sources?.length) && <>
       <p>Factory checks open issues about once a minute. A matching label starts a request on the board. Factory removes the label without closing or commenting on the issue. GitHub links the pull request to the issue.</p>
       <p className="muted">Anyone who can add that label can start agent work. Limit access to people you trust.</p>
     </>}
-    {loadError && <ListError message={loadError} retry={() => setAttempt(current => current + 1)}/>}
     {!sources && !loadError && <p data-message="note">Loading issue settings...</p>}
     {sources && !connected && <p>Factory needs GitHub to watch issues. <a className="intake-next" href={sources.length ? '#settings/code/github-token' : '#github'}>Connect GitHub</a></p>}
     {sources && connected && !sources.length && <a className="intake-next" href="#github">Add a repository</a>}
@@ -199,7 +201,7 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
       const expanded = editing === item.alias;
       return <div className="issue-intake-project" key={item.alias}>
         <div className="intake-row">
-          <h2>{item.repository}</h2>
+          <h2><Breakable name={item.repository}/></h2>
           {status && <span data-message="note" className="muted">{status}</span>}
           <button className="secondary" type="button" id={`edit-label-${item.alias}`} aria-label={`Edit label ${item.label} for ${item.repository}`} aria-expanded={expanded} disabled={!!busy}
             onClick={() => expanded ? cancel(item) : editLabel(item)}>{item.label}</button>

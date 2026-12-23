@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { serviceLabel, type Snapshot } from './harness-settings';
 import { practiceProject } from './first-request';
-import { ListError } from './page';
+import { Breakable, ListError } from './page';
 import { useAnnounce } from './announcer';
 import { Icon } from './icons';
 import { presetChoices, projectChecksPath, type ProjectCheckPreset } from './project-checks';
@@ -76,7 +76,7 @@ function modelStatus(snapshot: Snapshot | undefined | null) {
 
 export function CodeOverview({ session, source, retry }: { session: Session; source?: ProjectSource; retry: () => void }) {
   const projects = session.repositories?.filter(name => !source?.notebooks?.includes(name)) ?? [];
-  const failure = source?.githubFailed ? 'Factory could not check GitHub.' : '';
+  const failure = source?.githubFailed ? 'Factory could not load your GitHub settings. Check your connection.' : '';
   useAnnounce(failure, 'assertive');
   return <div id="add-project">
     {failure && <ListError message={failure} retry={retry}/>}
@@ -88,7 +88,7 @@ export function CodeOverview({ session, source, retry }: { session: Session; sou
           const github = source.githubAliases.includes(name);
           const origin = name === practiceProject ? 'Practice' : folder ? 'Projects folder' : github ? 'GitHub' : source.linkURLs[name] ? 'Public link' : 'Server';
           const unknown = origin === 'Server' && (!source.linksKnown || source.githubFailed);
-          return <li key={name}><strong title={name}>{name}</strong><span className="muted">{unknown ? 'Status unavailable' : origin}</span>
+          return <li key={name}><strong title={name}><Breakable name={name}/></strong><span className="muted">{unknown ? 'Status unavailable' : origin}</span>
             {github && source.github !== 'connected' && <span>Disconnected</span>}</li>;
         })}
       </ul>
@@ -133,7 +133,7 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
     <section className="settings-group" aria-labelledby="team-settings">
       <h2 id="team-settings">Workspace</h2>
       <ul className="settings-list">
-        <Row section="ai-model" tone={model === undefined ? 'idle' : model?.execution_ready ? 'ok' : 'todo'} status={modelStatus(model)}/>
+        <Row section="ai-model" tone={!model ? 'idle' : model.execution_ready ? 'ok' : 'todo'} status={modelStatus(model)}/>
         {team.state !== 'hidden' && <Row section="teammates" status={team.state === 'known' ? team.teammates || team.invites ? `${team.teammates} active · ${plural(team.invites, 'invite')} pending` : 'Invite a teammate' : team.state === 'checking' ? 'Checking…' : 'Status unavailable'}/>}
         <Row section="notifications" tone={alertsOn ? 'ok' : 'idle'} status={browserStatus}/>
       </ul>
@@ -147,6 +147,6 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
         {source?.githubFailed || intakeFailed ? <Row section="issues" status="Status unavailable"/> : intake && source && github !== 'unavailable' && <Row section="issues" tone={enabled ? 'ok' : 'idle'} status={github !== 'connected' ? 'Needs GitHub' : enabled ? `On for ${plural(enabled, 'project')}` : 'Off'}/>}
       </ul>
     </section>
-    {(showSetup || setupNeeds(model?.execution_ready ?? ready, repositories).length > 0) && <SetupChecklist expanded={showSetup} loading={!source} githubFailed={source?.githubFailed} notebooks={source?.notebooks} csrf={csrf} team={team} executionReady={model?.execution_ready ?? ready} repositories={repositories} folders={folders} github={github} alertsOn={alertsOn}/>}
+    {(showSetup || setupNeeds(model?.execution_ready ?? ready, repositories).length > 0) && <SetupChecklist expanded={showSetup} loading={!source} githubFailed={source?.githubFailed} notebooks={source?.notebooks} csrf={csrf} team={team} modelFailed={model === null} executionReady={model?.execution_ready ?? ready} repositories={repositories} folders={folders} github={github} alertsOn={alertsOn}/>}
   </>;
 }

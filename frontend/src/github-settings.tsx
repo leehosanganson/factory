@@ -1,4 +1,4 @@
-import { ListError } from './page';
+import { Breakable, ListError } from './page';
 import { Hint } from './hint';
 import { useEffect, useState } from 'react';
 import { IconButton } from './icons';
@@ -14,7 +14,7 @@ type Field = 'token' | 'repository' | 'general';
 type Errors = Partial<Record<Field, string>>;
 
 const base = '/ui/api/v1/github';
-const loadFailure = 'Factory could not load your GitHub settings.';
+const loadFailure = 'Factory could not load your GitHub settings. Check your connection.';
 const linkBase = '/ui/api/v1/git/projects';
 const folderBase = '/ui/api/v1/folder/projects';
 const startingText = 'Factory is starting or busy, so GitHub cannot be checked yet. Wait a moment.';
@@ -155,11 +155,11 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
           }
           return;
         }
-        if (!response.ok) throw new RequestFailure(response.status, loadFailure);
+        if (!response.ok) throw new Error(loadFailure);
         const value: GitHubStatus = await response.json();
         if (!controller.signal.aborted) setStatus(value);
-      } catch (cause) {
-        if (!controller.signal.aborted) setLoadError(explain(cause, loadFailure));
+      } catch {
+        if (!controller.signal.aborted) setLoadError(loadFailure);
       }
     };
     void load();
@@ -283,7 +283,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
       {status.projects.length === 0 && <p className="muted">No repositories yet.</p>}
       <ul className="github-repositories">
         {status.projects.map((item) => <li key={item.alias}>
-          <strong title={item.repository}>{item.repository}</strong><span className="muted">Branch: {item.base_branch}</span>
+          <strong title={item.repository}><Breakable name={item.repository}/></strong><span className="muted">Branch: {item.base_branch}</span>
           {confirm?.kind === 'remove' && confirm.alias === item.alias
             ? <div className="github-confirm" role="group" aria-label={`Confirm removing ${item.repository}`}>
               <p>Remove {item.repository}? Queued requests for this project will be cancelled.</p>

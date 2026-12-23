@@ -1,4 +1,4 @@
-import { ListError } from './page';
+import { Breakable, ListError } from './page';
 import { useChangeRequest } from './change-request';
 import { IconButton } from './icons';
 import { useEffect, useState } from 'react';
@@ -11,7 +11,7 @@ type LinkStatus = { available: boolean; projects: LinkProject[] };
 type Errors = { link?: string; general?: string };
 
 const base = '/ui/api/v1/git/projects';
-const loadFailure = 'Factory could not load your link projects.';
+const loadFailure = 'Factory could not load your link projects. Check your connection.';
 
 // RequestFailure keeps the server's plain message for the screen; the HTTP status never reaches the page.
 class RequestFailure extends Error {
@@ -58,12 +58,12 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
         const response = await fetch(base, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
         // Without the Compose setup, or without a remote Worker, the card is not offered.
         if (response.status === 404 || response.status === 503) { setHidden(true); return; }
-        if (!response.ok) throw new RequestFailure(response.status, loadFailure);
+        if (!response.ok) throw new Error(loadFailure);
         const value: LinkStatus = await response.json();
         if (!value.available) { setHidden(true); return; }
         if (!controller.signal.aborted) setStatus(value);
-      } catch (cause) {
-        if (!controller.signal.aborted) setLoadError(explain(cause, loadFailure));
+      } catch {
+        if (!controller.signal.aborted) setLoadError(loadFailure);
       }
     };
     void load();
@@ -106,15 +106,15 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
   useAnnounce(errors.link, 'assertive');
   useAnnounce(errors.general, 'assertive');
   return <section className="panel narrow github-settings" aria-labelledby="settings-title">
+    {loadError && <ListError message={loadError} retry={() => setAttempt(value => value + 1)}/>}
     <p>Factory works on a copy. You get a zip file, not a {cr.noun}.</p>
     {hidden && <p>Public links are not available on this server.</p>}
     {!hidden && !status && !loadError && <p data-message="note">Loading link projects...</p>}
-    {loadError && <ListError message={loadError} retry={() => setAttempt(value => value + 1)}/>}
     {status && <>
       {status.projects.length > 0 && <h2 className="github-subheading">Link projects</h2>}
       <ul className="github-repositories">
         {status.projects.map((item) => <li key={item.alias}>
-          <strong title={item.alias}>{item.alias}</strong><span className="project-url muted" title={item.url}>{item.url}</span><span className="muted">Download only</span>
+          <strong title={item.alias}><Breakable name={item.alias}/></strong><span className="project-url muted" title={item.url}>{item.url}</span><span className="muted">Download only</span>
           {confirm === item.alias
             ? <div className="github-confirm" role="group" aria-label={`Confirm removing ${item.alias}`}>
               <p>Remove {item.alias}? Queued requests for it will be cancelled.</p>
