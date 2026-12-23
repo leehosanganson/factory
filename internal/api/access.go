@@ -532,17 +532,21 @@ func (v viewer) AskNotebook(ctx context.Context, kind, name string) (json.RawMes
 }
 
 // OpenPages keeps the pages of a search that the person may open. The Worker searches every notebook. An answer with
-// nothing to hide stays as the Worker sent it.
+// nothing to hide stays as the Worker sent it, and one that cannot be read shows no page.
 func (v viewer) OpenPages(answer json.RawMessage) json.RawMessage {
+	nothing := json.RawMessage(`{"results":[],"truncated":true}`)
 	var found projectsfolder.PageSearch
+	if json.Unmarshal(answer, &found) != nil {
+		return nothing
+	}
 	hidden := func(page projectsfolder.SearchResult) bool { return !v.CanOpen(page.Notebook) }
-	if json.Unmarshal(answer, &found) != nil || !slices.ContainsFunc(found.Results, hidden) {
+	if !slices.ContainsFunc(found.Results, hidden) {
 		return answer
 	}
 	found.Results = slices.DeleteFunc(found.Results, hidden)
 	kept, err := json.Marshal(found)
 	if err != nil {
-		return json.RawMessage(`{"results":[],"truncated":true}`)
+		return nothing
 	}
 	return kept
 }

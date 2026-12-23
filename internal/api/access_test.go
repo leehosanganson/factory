@@ -103,3 +103,11 @@ func TestAPersonWhoMayOpenNoProjectReadsNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestASearchAnswerThatCannotBeReadShowsNoPage(t *testing.T) {
+	handler, _ := ticketHandler(t)
+	person := handler.viewer(httptest.NewRequest("GET", "/", nil), restserver.Principal{ID: "alice", Role: "submitter"})
+	if got := string(person.OpenPages(json.RawMessage(`{"results":"secret plan"}`))); got != `{"results":[],"truncated":true}` {
+		t.Fatalf("answer = %s, want no page", got)
+	}
+}

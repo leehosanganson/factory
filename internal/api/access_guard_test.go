@@ -12,6 +12,10 @@ import (
 )
 
 // rawReads reach stored work or a notebook without asking who wants it. access.go asks.
+//
+// The guard only compares names, so these need a reviewer: a store kept under another name, a new read in a place
+// rawReadsAllowed already lists (above all a route in notebook_projects.go before its check), and a method of
+// access.go that forgets CanOpen, unless access_test.go calls it.
 var rawReads = []string{
 	"manager", "pages",
 	"notebookCall", "awaitNotebookCall", "answerNotebookCall", "callNotebook", "enqueue",
