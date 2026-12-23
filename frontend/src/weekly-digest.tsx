@@ -82,17 +82,14 @@ const lanes: [key: Lane, label: string, heading: string, status: StatusKey][] = 
   ['finished', 'finished', 'Finished', 'done'],
 ];
 
-// readerStates need the reader, so their words carry the meaning colour they have on every other screen.
-const readerStates: StatusKey[] = ['needs_you', 'failed', 'review'];
-
-// itemStatus is the word for a request's state, its tone when it needs the reader, and whether the word says more than the heading of its own group.
+// itemStatus is the word for a request's state, the tone it has on every other screen, and whether the word says more than the heading of its own group.
 // An older server sends no state, so the group says what the row alone cannot.
 function itemStatus(item: DigestItem, laneStatus: StatusKey) {
   const status = requestStatus(item).key;
   if (item.needs_answer) return { word: 'Needs your answer', tone: statuses.needs_you.tone, saysMore: true };
-  if (item.stopping) return { word: 'Stopping', saysMore: true };
+  if (item.stopping) return { word: 'Stopping', tone: statuses.stopped.tone, saysMore: true };
   const key = item.state || status === 'failed' ? status : laneStatus;
-  return { word: statuses[key].word, tone: readerStates.includes(key) ? statuses[key].tone : undefined, saysMore: key !== laneStatus };
+  return { word: statuses[key].word, tone: statuses[key].tone, saysMore: key !== laneStatus };
 }
 
 // weekPhrase is how the page refers to the viewed week in sentences: "this week" or "that week".
@@ -175,7 +172,7 @@ function Line({ title, href, meta }: { title: string; href?: string; meta: React
   </>;
 }
 
-// Regroup by owner: people whose work needs attention first, then by name, with unassigned requests last. Rows keep the page's order.
+// Regroup by owner: groups whose work needs attention first. Within each half, people go by name and unassigned requests come last. Rows keep the page's order.
 function digestOwnerGroups(digest: Digest) {
   const entries = lanes.flatMap(([key, , , status]) => (digest[key] ?? []).map(item => ({ item, laneStatus: status, attention: key === 'needs_attention' })));
   const groups = new Map<string, { name: string; attention: boolean; entries: { item: DigestItem; laneStatus: StatusKey }[] }>();
@@ -187,7 +184,7 @@ function digestOwnerGroups(digest: Digest) {
     groups.set(key, group);
   }
   return [...groups.entries()]
-    .sort(([a, x], [b, y]) => (a === '' ? 1 : b === '' ? -1 : Number(y.attention) - Number(x.attention) || x.name.localeCompare(y.name)))
+    .sort(([a, x], [b, y]) => Number(y.attention) - Number(x.attention) || Number(!a) - Number(!b) || x.name.localeCompare(y.name))
     .map(([key, group]) => ({ key, ...group }));
 }
 
@@ -256,7 +253,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   const result = (item: DigestItem, laneStatus: StatusKey) => {
     const { word, tone, saysMore } = itemStatus(item, laneStatus);
     return <Line title={threadLabel(item)} href={item.can_open ? `#request/${encodeURIComponent(item.id)}` : undefined} meta={[
-      (byOwner || saysMore) && (tone ? <span className="digest-status" data-tone={tone}>{word}</span> : word),
+      (byOwner || saysMore) && <span className="digest-status" data-tone={tone}>{word}</span>,
       !byOwner && item.owner && <span className="two-lines" title={item.owner_name || item.owner}>{item.owner_name || item.owner}</span>,
       item.notebook && `Notebook ${item.notebook}`,
       !item.notebook && item.project && `Project ${item.project}`,

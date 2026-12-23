@@ -254,7 +254,7 @@ test.describe('weekly digest', () => {
     await expect(page).toHaveURL(/#request\/ask$/);
   });
 
-  test('grouped by owner, people who need attention come first and rows, colours and the copied text keep the page order', async ({ page, context }) => {
+  test('grouped by owner, work that needs attention comes first, owned or not, and rows, colours and the copied text keep the page order', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const row = (id: string, state: string, owner = '', extra: object = {}) => ({ id, state, status: 'done', created_at: '2026-12-08T09:00:00Z', title: `Row ${id}`, ...(owner ? { owner, owner_name: owner } : {}), ...extra });
     await openDigest(page, () => ({
@@ -267,9 +267,9 @@ test.describe('weekly digest', () => {
       reminders: [{ notebook: 'menu', notebook_title: 'Menu', page: 'plan.md', page_title: 'Plan', line: 1, text: 'Invite suppliers', date: '2026-12-09' }],
     }));
     await page.getByRole('button', { name: 'Group by owner', exact: true }).click();
-    await expect(page.locator('.digest-group h2')).toHaveText(['Mia 1', 'Zoe 3', 'Amy 2', 'No owner 1', 'Coming up 1']);
-    await expect(page.locator('[data-digest-id] .digest-title')).toHaveText(['Row broke', 'Row ask', 'Row ready', 'Row zdone', 'Row calm', 'Row adone', 'Row orphan']);
-    const tones: Record<string, string> = { broke: 'bad', ask: 'warn', orphan: 'warn', ready: 'accent', calm: 'accent' };
+    await expect(page.locator('.digest-group h2')).toHaveText(['Mia 1', 'Zoe 3', 'No owner 1', 'Amy 2', 'Coming up 1']);
+    await expect(page.locator('[data-digest-id] .digest-title')).toHaveText(['Row broke', 'Row ask', 'Row ready', 'Row zdone', 'Row orphan', 'Row calm', 'Row adone']);
+    const tones: Record<string, string> = { broke: 'bad', ask: 'warn', orphan: 'warn', ready: 'accent', calm: 'accent', zdone: 'ok' };
     for (const [id, tone] of Object.entries(tones)) {
       const colours = await page.locator(`[data-digest-id="${id}"] .digest-status`).evaluate((word, token) => {
         const probe = document.createElement('i');
@@ -281,15 +281,14 @@ test.describe('weekly digest', () => {
       }, tone);
       expect(colours.shown, id).toBe(colours.wanted);
     }
-    await expect(page.locator('[data-digest-id="zdone"] .digest-status')).toHaveCount(0);
     await page.getByRole('button', { name: 'Copy as text' }).click();
     await expect(page.locator('.digest-copied')).toBeVisible();
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text.split('\n').slice(3).join('\n')).toBe([
       'Mia', '- Row broke · Run failed', '',
       'Zoe', '- Row ask · Needs your answer', '- Row ready · Ready to review', '- Row zdone · Done', '',
-      'Amy', '- Row calm · Ready to review', '- Row adone · Done', '',
       'No owner', '- Row orphan · Needs you', '',
+      'Amy', '- Row calm · Ready to review', '- Row adone · Done', '',
       'Coming up', '- Invite suppliers · Wed 9 Dec · Menu, Plan', '',
     ].join('\n'));
   });

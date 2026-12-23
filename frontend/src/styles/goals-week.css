@@ -49,6 +49,7 @@
 .digest-status[data-tone=warn] { color: var(--warn); }
 .digest-status[data-tone=accent] { color: var(--accent); }
 .digest-status[data-tone=bad] { color: var(--bad); }
+.digest-status[data-tone=ok] { color: var(--ok); }
 .workbench .digest-meta .digest-tag { margin-block: calc((1lh - 24px) / 2); }
 .workbench .digest-panel .page-actions > .icon-action:disabled { border-color: transparent; background: transparent; box-shadow: none; }
 .digest-counts :is([data-lane=waiting], [data-lane=stopped]) { background: var(--hover); }
