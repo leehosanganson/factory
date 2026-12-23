@@ -1,5 +1,6 @@
 import { Select } from './select';
-import { IconButton, IconLink } from './icons';
+import { Icon, IconButton, IconLink } from './icons';
+import { Face } from './face';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { jobStatus, statusEntry, StatusChip } from './status';
@@ -46,15 +47,18 @@ function updatedText(value: string): string {
   return Number.isNaN(time.getTime()) ? '' : `Updated ${time.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
 }
 
+// AgentOf names the agent on a request the app has already loaded.
+type AgentOf = (threadID: string) => string | undefined;
+
 // NotebookScreen chooses the notebook screen for the address.
-export function NotebookScreen({ csrf, hash, setup }: { csrf: string; hash: string; setup: HandSetup }) {
+export function NotebookScreen({ csrf, hash, setup, agentOf }: { csrf: string; hash: string; setup: HandSetup; agentOf: AgentOf }) {
   const { name, file, history, version, result } = notebookRoute(hash);
   if (name && result) {
     return <PageBoundary key={hash}><ResultScreen key={`${name}/${result}`} csrf={csrf} name={name} jobID={result} /></PageBoundary>;
   }
   return (
     <PageBoundary key={hash}>
-      {!name && <NotebooksPage csrf={csrf} />}
+      {!name && <NotebooksPage csrf={csrf} agentOf={agentOf} />}
       {name && file && history && version && <OldVersion key={`${name}/${file}/${version}`} csrf={csrf} name={name} file={file} version={version} />}
       {name && file && history && !version && <PageHistory key={`${name}/${file}/history`} name={name} file={file} />}
       {name && file && !history && <NotebookPage key={`${name}/${file}`} csrf={csrf} name={name} file={file} setup={setup} />}
@@ -66,12 +70,11 @@ export function NotebookScreen({ csrf, hash, setup }: { csrf: string; hash: stri
 // workingRefreshMs is how often the Working on list reloads while the page is open.
 const workingRefreshMs = 5000;
 
-
-
 // WorkingCounts summarizes every hand-off the Working on list reads. Partial means the counts may miss some.
 type WorkingCounts = { total: number; running: number; ready_to_review: number; finished: number; failed: number; partial: boolean };
 
-// workingSummaryLine words the counts as one plain line, without the failed part. It is empty when there is one hand-off or none.
+// workingSummaryLine words the counts for screen readers, which hear them when they change; the rows show the same on
+// screen. It leaves out the failed part, and is empty when there is one hand-off or none.
 function workingSummaryLine(counts: WorkingCounts): string {
   if (counts.total <= 1) return '';
   const total = `${counts.partial ? 'at least ' : ''}${counts.total}`;
@@ -87,7 +90,7 @@ function workingSummaryLine(counts: WorkingCounts): string {
 }
 
 // NotebooksPage lists the notebooks and offers New notebook.
-export function NotebooksPage({ csrf }: { csrf: string }) {
+export function NotebooksPage({ csrf, agentOf }: { csrf: string; agentOf: AgentOf }) {
   const [notebooks, setNotebooks] = useState<NotebookSummary[]>();
   const [failed, setFailed] = useState('');
   // The Requests page links to #notebooks/new to open the New notebook form straight away.
@@ -137,7 +140,8 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
   }, [attempt]);
   const workingSummary = workingCounts ? workingSummaryLine(workingCounts) : '';
   // Working on is left out while it loads and when it has nothing to show, so an empty list adds no weight to the page.
-  const showWorking = workingFailed || (working?.length ?? 0) > 0 || workingSummary !== '';
+  const failures = workingSummary && workingCounts ? workingCounts.failed : 0;
+  const showWorking = workingFailed || (working?.length ?? 0) > 0 || failures > 0;
   useAnnounce(failed, 'assertive');
   useAnnounce(!failed && !notebooks && 'Loading notebooks', 'polite', 1000);
   useAnnounceChange(workingSummary);
@@ -158,34 +162,34 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
       {notebooks && notebooks.length > 0 && (
         <ul className="notebook-list" aria-label="Your notebooks">
           {notebooks.map((notebook) => (
-            <li key={notebook.name}><a className="notebook-link" href={notebookHref(notebook.name)}>{notebook.title || notebook.name}</a></li>
+            <li key={notebook.name}><a className="notebook-link" href={notebookHref(notebook.name)}>
+              <span className="notebook-cover" aria-hidden="true">{Array.from((notebook.title || notebook.name).trim())[0]?.toUpperCase()}</span>
+              <span>{notebook.title || notebook.name}</span>
+            </a></li>
           ))}
         </ul>
       )}
       {showWorking && <section className="working-on" aria-labelledby="working-on-title">
-        <h2 id="working-on-title">Working on{working && <span className="working-count"> ({working.length}{workingMore ? '+' : ''})</span>}</h2>
-        {workingCounts && workingSummary && (
-          <p className="working-summary" data-message="note">
-            {workingSummary}
-            {workingCounts.failed > 0 && <>; <strong>{workingCounts.failed} failed or stopped</strong>. <a href="#threads-title">See failed requests</a></>}
-          </p>
-        )}
+        <div className="working-head">
+          <h2 id="working-on-title">Working on{!!working?.length && <> <span className="count-badge">{working.length}{workingMore ? '+' : ''}</span></>}</h2>
+          {failures > 0 && <a className="working-failed" href="#threads-title" title="See failed requests">{failures} failed or stopped</a>}
+        </div>
         {workingFailed && <ListError message="Could not load what is being worked on." retry={loadWorking} />}
-        {working && working.length === 0 && <p className="muted">Nothing is being worked on right now.</p>}
         {working && working.length > 0 && (
           <ul className="working-list" aria-label="Working on">
             {working.map((item) => {
               const title = notebooks?.find((notebook) => notebook.name === item.notebook)?.title || item.notebook;
               // A queued hand-off has no helper yet; Factory does not record a wait beyond that, so the reason says only that.
               const status = item.changes_waiting ? statusEntry('review') : jobStatus(item);
+              const agent = agentOf(item.thread_id);
               const href = item.changes_waiting ? notebookResultHref(item.notebook, item.job_id) : notebookHref(item.notebook);
               return (
                 <li key={item.job_id}>
-                  <div className="working-text">
-                    <a href={href}>{item.request || title}</a>
-                    {item.request && <span className="working-notebook">{title}</span>}
-                  </div>
-                  <StatusChip status={status} className="status"/>
+                  <span className="row-mark" data-tone={status.tone} aria-hidden="true"><Icon name={status.icon}/></span>
+                  <a className="working-link" href={href}>{item.request || title}</a>
+                  {item.request && <span className="working-notebook">{title}</span>}
+                  {agent && <Face name={agent} agent/>}
+                  <StatusChip status={status}/>
                 </li>
               );
             })}

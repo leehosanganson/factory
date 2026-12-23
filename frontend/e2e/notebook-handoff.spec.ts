@@ -1,4 +1,3 @@
-import { chooseOption } from './controls.js';
 import { expect, test, reopen } from './fixture.js';
 import type { Locator, Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
@@ -156,15 +155,19 @@ for (const multiple of [false, true]) {
     await openHandOff(page);
     const form = page.getByRole('form', { name: 'Assign to an agent' });
     if (multiple) {
-      const picker = form.getByLabel('Assign to', { exact: true });
+      const picker = form.getByRole('button', { name: /^Assign to:/ });
+      const pick = async (name: string) => { await picker.click(); await page.getByRole('menuitemradio', { name, exact: true }).click(); };
+      await expect(picker).toHaveAccessibleName('Assign to: Any agent');
       await expect(form.locator('#hand-off-help')).toContainText('sent to the AI service');
-      await chooseOption(picker, 'pi');
+      await pick('Pi');
       await expect(form.locator('#hand-off-help')).toContainText('sent to Anthropic');
-      await chooseOption(picker, 'codex');
+      await pick('Codex');
       await expect(form.locator('#hand-off-help')).toContainText('sent to OpenAI');
     } else {
-      await expect(form.getByText('Assign to:', { exact: true })).toBeVisible();
+      // The one agent is a face and a name, not a control. Screen readers also hear what it is.
+      await expect(form.locator('.hand-agent')).toContainText('Assign to: ');
       await expect(form.getByText('Codex')).toBeVisible();
+      await expect(form.getByRole('button', { name: /^Assign to:/ })).toHaveCount(0);
     }
     await expect(form.locator('.agent-face')).toHaveText('CX');
     await form.getByLabel('Describe the work').fill(task);

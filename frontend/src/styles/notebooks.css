@@ -17,17 +17,6 @@
 .linked-from a { display: block; padding-block: var(--space-2); color: var(--accent); text-decoration: none; line-height: 1.5; }
 .linked-from a:hover { text-decoration: underline; }
 .linked-from span { display: block; }
-.working-on { display: grid; gap: var(--space-3); }
-.working-on h2 { margin: 0; font-size: .875rem; }
-.working-count { font-weight: 400; color: var(--muted); }
-.working-summary { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
-.working-summary strong { color: var(--bad); font-weight: 500; }
-.working-summary a { color: var(--accent); white-space: nowrap; }
-.working-list { list-style: none; margin: 0; padding: 0; display: grid; }
-.working-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 12px 0; border-top: 1px solid var(--line); min-width: 0; }
-.working-list a { color: var(--accent); font-weight: 500; overflow-wrap: anywhere; }
-.working-text { display: grid; gap: 2px; min-width: 0; flex: 1 1 220px; }
-.working-notebook { font-size: .875rem; color: var(--muted); overflow-wrap: anywhere; }
 .worker-sessions-disclosure { margin-top: 4px; }
 .worker-sessions-disclosure > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--sunk); color: var(--ink-soft); cursor: pointer; list-style: none; }
 .worker-sessions-disclosure > summary::-webkit-details-marker { display: none; }
@@ -69,7 +58,6 @@
 .new-notebook h2 { margin: 0; font-size: .875rem; }
 .latest-version h2 { margin: 0; font-size: .875rem; }
 .notebook-page .page-action { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--accent); font-weight: 500; text-decoration: none; }
-.history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .page-tools { align-items: center; }
 /* Change theme with the surrounding panel, without fading through low-contrast colours. */
 .page-tools button, .hand-off button { transition: none; }
@@ -78,26 +66,15 @@
 .download-options { position: absolute; z-index: 4; top: calc(100% + 4px); left: 50%; transform: translateX(-50%); display: grid; width: max-content; padding: 4px; }
 .download-options button { background: transparent; color: var(--ink); text-align: left; }
 .download-options button:is(:hover, :focus-visible) { background: var(--hover); }
-.history-item { position: relative; display: grid; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
-.history-version { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 500; overflow-wrap: anywhere; text-decoration: none; }
-/* The link covers its row, so a click anywhere on the row opens the version. */
-.history-version::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
-.history-item:hover { background: var(--hover); }
-.history-item > .history-version:focus-visible { outline: none; box-shadow: none; }
-.history-version:focus-visible::after { outline: 2px solid var(--focus); outline-offset: 1px; box-shadow: 0 0 0 4px var(--focus-soft); }
-.history-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; min-width: 0; color: var(--muted); font-size: 14px; }
-.history-who { min-width: 0; overflow-wrap: anywhere; }
-.history-current { justify-self: start; padding: 2px 10px; border-radius: 999px; background: var(--info); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); font-size: .875rem; font-weight: 500; }
 /* One saved version. Its header and text share the page editor's column, and its controls are compact on a desktop. */
 .workbench .page-frame.old-version { max-width: 720px; margin: 0; }
 /* A phone title hides its overflow, which would cut the last letter by a part of a pixel. */
 .old-version .page-head h1 { padding-right: 2px; }
-/* A dot stands before each fact, and the edge hides the dot of a fact that starts a line. A fact, and then a sentence,
-   moves to the next line whole before it breaks. */
+/* A dot stands before each fact, and the edge hides the dot of a fact that starts a line. A fact moves
+   to the next line whole before it breaks. */
 .version-facts { display: flex; flex-wrap: wrap; margin-left: calc(-1 * var(--space-4)); clip-path: inset(0 0 0 var(--space-4)); }
 .version-facts > span { position: relative; min-width: 0; padding-left: var(--space-4); overflow-wrap: anywhere; }
 .version-facts > span::before { content: '·' / ''; position: absolute; left: 0; width: var(--space-4); text-align: center; }
-.version-facts > span > span { display: inline-block; }
 .version-status:empty { display: none; }
 .version-status:focus, .old-version article:focus { outline: none; }
 .workbench .old-version .board-scope button:hover { background: transparent; color: var(--ink); }

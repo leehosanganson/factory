@@ -59,6 +59,8 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
     ? assignmentBlock({ repositories, agents, queueBlocked }, repository.trim(), agent) || (pending ? 'Wait for the previous request to finish sending.' : '')
     : !repository.trim() ? 'Choose a project for this request.' : adding ? 'Wait for the request to finish adding.' : '';
   const options = assigneeOptions(people, agents);
+  // The project field itself shows that a project is missing. Its words stay for screen readers, on the button they turn off.
+  const projectMissing = !repository.trim() && !(starting && queueBlocked);
 
   useShortcut('c', () => trigger.current?.click());
 
@@ -130,10 +132,12 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
         event.preventDefault();
         if (!reason) event.currentTarget.requestSubmit(event.currentTarget.querySelector<HTMLButtonElement>('#assign-request'));
       }}>
-        <RepositoryField id="draft-repository" label="Project" repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); }}/>
+        <div className="composer-project" data-state={!projectMissing ? 'set' : task.trim() ? 'needed' : 'empty'}>
+          <RepositoryField id="draft-repository" label="Project" hideLabel repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); }}/>
+        </div>
         <ResultDestination/>
         <StartFromTemplate id="draft-template"/>
-        <label htmlFor="draft-task">Request</label>
+        <label htmlFor="draft-task" className="sr-only">Request</label>
         <textarea ref={field} id="draft-task" name="task" aria-describedby="draft-task-warning" rows={4} maxLength={262144} required value={task} placeholder="What needs doing?" onChange={({ currentTarget }) => {
           setTask(currentTarget.value);
           saveCompose(currentTarget.value);
@@ -141,10 +145,11 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
         }}/>
         {restored && task.trim() !== '' && <p className="draft-kept" role="note">Draft kept</p>}
         <p className="muted field-note" id="draft-task-warning">Never paste passwords or API keys.</p>
-        <label htmlFor="draft-assignee">Assignee</label>
-        <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={setAssignee}/>
-        <GoalSelect id="draft-goal" repository={repository} value={goal} onChange={setGoal} hideWhenEmpty help="Optional. Adds this request to a goal so you can track it with others."/>
-        {reason && <p className="muted disabled-reason" id="assign-reason">{reason}</p>}
+        <div className="composer-row">
+          <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={setAssignee}/>
+          <GoalSelect id="draft-goal" repository={repository} value={goal} onChange={setGoal} hideWhenEmpty hideLabel/>
+        </div>
+        {reason && <p className={projectMissing ? 'sr-only' : 'muted disabled-reason'} id="assign-reason">{reason}</p>}
         {ticketError && <p className="draft-error" data-message="error">{ticketError}</p>}
         <div className="composer-actions">
           <button type="button" className="secondary" onClick={() => setOpen(false)}>Cancel</button>

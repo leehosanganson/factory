@@ -31,7 +31,7 @@ export function useProjectOptions(repositories: string[]) {
 
 // RepositoryField lets people pick a repository by name. When the server lists
 // none (older servers), it falls back to a text box for the repository alias.
-export function RepositoryField({ id, label, repositories, value, defaultValue, onChange, disabled }: {
+export function RepositoryField({ id, label, repositories, value, defaultValue, onChange, disabled, hideLabel }: {
   id: string;
   label: string;
   repositories?: string[];
@@ -39,6 +39,8 @@ export function RepositoryField({ id, label, repositories, value, defaultValue, 
   defaultValue?: string;
   onChange?: (value: string) => void;
   disabled?: boolean;
+  // hideLabel keeps the label for screen readers only, where the picker's own words say what it is.
+  hideLabel?: boolean;
 }) {
   const extra = value || defaultValue;
   const names = repositories ?? [];
@@ -51,7 +53,7 @@ export function RepositoryField({ id, label, repositories, value, defaultValue, 
   if (!repositories?.length) {
     return <><label htmlFor={id}>{label}</label><input id={id} name="repository" disabled={disabled} maxLength={64} required autoComplete="off" value={value} defaultValue={defaultValue} onChange={change} aria-describedby={`${id}-help`}/><p id={`${id}-help`} className="muted">The folder of code Factory works on.</p></>;
   }
-  return <><label htmlFor={id}>{label}</label><Select searchable listboxLabel={label} id={id} name="repository" disabled={disabled} required value={value} defaultValue={value === undefined ? defaultValue || only || '' : undefined} onChange={change}>
+  return <><label htmlFor={id} className={hideLabel ? 'sr-only' : undefined}>{label}</label><Select searchable listboxLabel={label} id={id} name="repository" disabled={disabled} required value={value} defaultValue={value === undefined ? defaultValue || only || '' : undefined} onChange={change}>
     {!only && <option value="" disabled>Choose a project</option>}
     {options}
   </Select></>;

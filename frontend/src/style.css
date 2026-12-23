@@ -26,3 +26,4 @@
 @import './styles/first-open.css'; /* screens before the app, the account page and the first steps */
 @import './styles/schedules.css'; /* Tasks and schedules: rows, the schedule sheet and a run's details */
 @import './styles/goals-week.css';
+@import './styles/quiet-places.css'; /* the Inbox, notebook lists, History, the hand-off form and New request */

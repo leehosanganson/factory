@@ -236,16 +236,41 @@ function namedHistory() {
   return mock;
 }
 
+test('a long History row names every agent and who approved it', async ({ page }) => {
+  const mock = freshMock();
+  const agents = [{ name: 'Mira', agent: 'Claude Code' }, { name: 'Leo', agent: 'Codex' }, { name: 'Ana', agent: 'Pi' }];
+  const people = ['Mira', 'Leo', 'you', 'Ana'].map((name) => ({ name }));
+  mock.history = [[...people, ...agents], agents].map((makers, index) => ({ who: 'Several', makers, description: 'Updated the schedule', id: String(index + 1).repeat(40), time: `2026-12-0${9 - index}T09:00:00Z`, content: draftText }));
+  await open(page, mock);
+  await openHistory(page);
+  const rows = page.getByRole('list', { name: 'Versions' }).getByRole('listitem');
+  const parts = (i: number) => rows.nth(i).locator('.maker-name, .maker-approved, .maker-more').evaluateAll((all) => all.map((part) => part.className === 'maker-approved' ? 'approved' : part.textContent));
+  const approved = ['Claude Code', 'approved', 'Mira', 'Codex', 'approved', 'Leo', 'Pi', 'approved', 'Ana'];
+  await expect(rows).toHaveCount(2);
+  expect(await parts(0)).toEqual(['Mira', '+3', ...approved]);
+  expect(await parts(1)).toEqual(approved);
+});
+
 test('History names writers, approvers and restorers without guessing missing names', async ({ page }) => {
   const mock = namedHistory();
   await open(page, mock);
   await openHistory(page);
   const rows = page.getByRole('list', { name: 'Versions' }).getByRole('listitem');
-  for (const [i, text] of ['Made by Mira', 'Made by you', 'Made by Mira and Leo', "Claude Code's changes, approved by Mira", "Made by Mira, Leo and 2 others. Mira approved Claude Code's changes.", 'Before names were recorded'].entries()) {
+  const full = "Made by Mira, Leo, you and Ana. Mira approved Claude Code's changes.";
+  for (const [i, text] of ['Made by Mira', 'Made by you', 'Made by Mira and Leo', "Claude Code's changes, approved by Mira", full, 'Before names were recorded'].entries()) {
     await expect(rows.nth(i)).toContainText(text);
   }
   await expect(rows.last()).not.toContainText('Made by');
-  const full = "Made by Mira, Leo, you and Ana. Mira approved Claude Code's changes.";
+  // On screen each maker is a face and a name. A tick parts an agent from who approved it, and a long row counts the rest.
+  const names = (i: number) => rows.nth(i).locator('.maker-name, .maker-approved, .maker-more').evaluateAll((parts) => parts.map((part) => part.className === 'maker-approved' ? 'approved' : part.textContent));
+  expect(await names(1)).toEqual(['You']);
+  expect(await names(3)).toEqual(['Claude Code', 'approved', 'Mira']);
+  // Only people are counted, so an agent and who approved it are never behind the count.
+  expect(await names(4)).toEqual(['Mira', '+3', 'Claude Code', 'approved', 'Mira']);
+  await expect(rows.nth(3).locator('.agent-face')).toHaveCount(1);
+  // The title shows when it says more than who edited this page.
+  await expect(rows.nth(0).getByRole('link', { name: 'Edited Renovation plan', exact: true }).locator('.sr-only')).toHaveCount(1);
+  await expect(rows.nth(2).getByRole('link', { name: 'Updated the budget', exact: true }).locator('.sr-only')).toHaveCount(0);
   await expect(rows.nth(4)).toHaveAttribute('title', full);
   await expect(rows.nth(0)).toHaveAttribute('title', 'Made by Mira');
   await expect(rows.nth(4).getByText(full, { exact: true })).toBeAttached();
@@ -654,7 +679,7 @@ test('the comparison stays bounded, and gives up on too much', () => {
 });
 
 test('makers are said in plain sentences', () => {
-  const say = (makers: Maker[], short = false) => makerWords('', makers, short).join(' ');
+  const say = (makers: Maker[]) => makerWords('', makers).join(' ');
   const claude = (name: string) => ({ name, agent: 'Claude Code' }), codex = (name: string) => ({ name, agent: 'Codex' });
   expect(say([{ name: 'Mira' }])).toBe('Made by Mira');
   expect(say([{ name: 'Mira' }, { name: 'Leo' }, { name: 'you' }, claude('Mira')])).toBe("Made by Mira, Leo and you. Mira approved Claude Code's changes.");
@@ -665,9 +690,6 @@ test('makers are said in plain sentences', () => {
   expect(say([{ name: 'you' }, { name: 'you', agent: 'an agent' }])).toBe("Made by you. You approved an agent's changes.");
   expect(say([{ name: 'you', agent: 'an agent' }])).toBe("An agent's changes, approved by you");
   expect(say([{ name: 'Mira; Leo' }, { name: 'Tom and Jo' }])).toBe('Made by Mira; Leo and Tom and Jo');
-  // A list is shorter, and never says who approved which agent wrongly.
-  const many = [...['Mira', 'Leo', 'Ana', 'Tom'].map((name) => ({ name })), claude('Mira'), codex('you')];
-  expect(say(many, true)).toBe("Made by Mira, Leo and 2 others. Mira and you approved 2 agents' changes.");
   // A version from before the names were sent apart has only its line.
   expect(makerWords('Mira and Leo')).toEqual(['Made by Mira and Leo']);
   expect(makerWords('Before names were recorded')).toEqual(['Before names were recorded']);
@@ -781,11 +803,11 @@ test('the title says which version it is, with the year when it is not this year
   await openHistory(page);
   await openVersion(page, mock.history[0].description, 'Current version');
   const facts = page.locator('.version-facts > span');
-  await expect(facts).toHaveText(['Renovation plan', /^Jun 9, \d+:00\s[AP]M$/, 'Made by you']);
-  await expect(page.getByRole('article')).toContainText(new RegExp(`Compared with Jun 8, ${year - 2}, \\d+:00\\s[AP]M`));
+  await expect(facts).toHaveText(['Renovation plan', /^Jun 9, \d+:00\s[AP]M$/, /^Made by you/]);
+  await expect(page.getByRole('article')).toContainText(new RegExp(`Since Jun 8, ${year - 2}, \\d+:00\\s[AP]M`));
   await page.goBack();
   await openVersion(page, mock.history[1].description, new RegExp(`^Version from Jun 8, ${year - 2}, \\d+:00\\s[AP]M$`));
-  await expect(facts).toHaveText(['Renovation plan', 'Made by Factory']);
+  await expect(facts).toHaveText(['Renovation plan', /^Made by Factory/]);
 });
 
 test('the line under the title breaks between its parts, not inside one', async ({ page }) => {
@@ -796,9 +818,10 @@ test('the line under the title breaks between its parts, not inside one', async 
   await openHistory(page);
   await openVersion(page, mock.history[0].description, 'Current version');
   const facts = page.locator('.version-facts');
-  await expect(facts.locator('> span').last()).toHaveText("Made by Tom and Jo, Leo and you. Mira approved Claude Code's changes.");
-  const parts = facts.locator('> span:not(:last-child), > span:last-child > span');
-  expect(await parts.evaluateAll((spans) => spans.map((span) => { const range = document.createRange(); range.selectNodeContents(span); return new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size; }))).toEqual([1, 1, 1, 1]);
+  await expect(facts.locator('.makers > .sr-only')).toHaveText("Made by Tom and Jo, Leo and you. Mira approved Claude Code's changes.");
+  // A face stays beside its name, and each name on one line.
+  const parts = facts.locator('> span:not(:last-child), .maker-name');
+  expect(await parts.evaluateAll((spans) => spans.map((span) => { const range = document.createRange(); range.selectNodeContents(span); return new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size; }))).toEqual([1, 1, 1, 1, 1, 1, 1]);
   // A line starts at the edge of the text, without the dot that parts two facts.
   const left = (await page.getByRole('article').boundingBox())!.x;
   expect(Math.abs(await facts.locator('> span').first().evaluate((span) => { const range = document.createRange(); range.selectNodeContents(span); return range.getBoundingClientRect().left; }) - left)).toBeLessThanOrEqual(1);

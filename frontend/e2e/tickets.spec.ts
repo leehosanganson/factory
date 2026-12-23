@@ -370,7 +370,7 @@ test.describe('a todo request on other screens', () => {
     await signIn(page, test.info());
 
     // The inbox row and the board search.
-    await expect(page.locator('.notification-list .thread-row .status')).toHaveText('Todo');
+    await expect(page.locator('.notification-list .notice-row .row-mark')).toHaveAttribute('aria-label', 'Todo');
     await openBoardFilters(page);
     await page.getByRole('searchbox', { name: 'Search requests' }).fill('badges');
     await expect(lane(page, 'todo').locator('[data-thread-id="t-mine"]')).toBeVisible();

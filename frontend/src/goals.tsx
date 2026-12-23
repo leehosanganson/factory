@@ -387,7 +387,7 @@ function GoalEditor({ csrf, goal, saved, fail }: { csrf: string; goal: Goal; sav
 
 // GoalSelect picks an open Goal in one project. The current Goal stays listed even when closed.
 // Goals from another project are never shown: the list is kept with the project it was loaded for.
-export function GoalSelect({ id, label = 'Goal', csrf, repository, value, current, onChange, disabled, hideWhenEmpty, help }: {
+export function GoalSelect({ id, label = 'Goal', csrf, repository, value, current, onChange, disabled, hideWhenEmpty, hideLabel }: {
   id: string;
   label?: string;
   csrf?: string;
@@ -400,7 +400,8 @@ export function GoalSelect({ id, label = 'Goal', csrf, repository, value, curren
   // The request composer uses it: a failed fetch there means "no goal", so the composer keeps its height
   // and shows no note. Pages that have a goal to show keep the note and its Try again button.
   hideWhenEmpty?: boolean;
-  help?: string;
+  // hideLabel keeps the label for screen readers only, where the picked value says what the control is.
+  hideLabel?: boolean;
 }) {
   const [loaded, setLoaded] = useState<{ repository: string; goals: Goal[]; failed: boolean }>();
   const [attempt, setAttempt] = useState(0);
@@ -424,12 +425,11 @@ export function GoalSelect({ id, label = 'Goal', csrf, repository, value, curren
   if (hideWhenEmpty && options.length === 0) return null;
   return (
     <>
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id} className={hideLabel ? 'sr-only' : undefined}>{label}</label>
       <Select listboxLabel={label} id={id} value={value} disabled={disabled || !repository} onChange={(event) => onChange(event.target.value)}>
         <option value="">No goal</option>
         {options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
       </Select>
-      {help && <p className="muted">{help}</p>}
       {failed && <p className="muted" data-message="note">Factory could not load the goals for this project. <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
       {!repository && <p className="muted">Choose a project to pick a goal.</p>}
     </>
