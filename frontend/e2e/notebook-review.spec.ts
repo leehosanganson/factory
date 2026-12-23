@@ -771,8 +771,8 @@ test('the sticky bar leaves the last diff and decision panels visible on a phone
     await confirm.getByRole('button', { name: 'Cancel' }).click();
   }
   await ask.click();
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
-  const form = page.getByRole('form', { name: 'Send back' });
+  await page.getByRole('button', { name: 'Change this', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Change this' });
   await expect(form).toBeInViewport({ ratio: 1 });
   const actions = (await bar.boundingBox())!;
   expect(actions.y + actions.height).toBeLessThanOrEqual((await form.boundingBox())!.y);
@@ -784,7 +784,7 @@ test('an operator can send back on an open result, and the change goes to the sa
   await askRoutes(page, mock);
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Review options', exact: true }).click();
-  const ask = page.getByRole('button', { name: 'Send back', exact: true });
+  const ask = page.getByRole('button', { name: 'Change this', exact: true });
   await expect(ask).toBeVisible();
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
   await ask.click();
@@ -804,13 +804,13 @@ test('an operator can send back on an open result, and the change goes to the sa
   await checkScreen(page, 'ask-sent', { shoot: askShotsOn, dir: askShots });
 });
 
-test('Cancel closes the change form and returns focus to Send back', async ({ page }) => {
+test('Cancel closes the change form and returns focus to Change this', async ({ page }) => {
   const mock = freshMock();
   mock.handOffs = [reviewHandOff];
   await askRoutes(page, mock);
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Review options', exact: true }).click();
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
+  await page.getByRole('button', { name: 'Change this', exact: true }).click();
   await page.getByLabel('What should change?', { exact: true }).fill(askInstruction);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByLabel('What should change?', { exact: true })).toHaveCount(0);
@@ -825,7 +825,7 @@ test('a refused change keeps its text, and an identical retry reuses the same Id
   await askRoutes(page, mock);
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Review options', exact: true }).click();
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
+  await page.getByRole('button', { name: 'Change this', exact: true }).click();
   const field = page.getByLabel('What should change?', { exact: true });
   await field.fill(askInstruction);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -840,7 +840,7 @@ test('a refused change keeps its text, and an identical retry reuses the same Id
   expect(mock.asks[1].body).toEqual(mock.asks[0].body);
 });
 
-test('a result that is kept no longer offers Send back', async ({ page }) => {
+test('a result that is kept no longer offers Change this', async ({ page }) => {
   const mock = keepableMock();
   mock.handOffs = [reviewHandOff];
   await askRoutes(page, mock);
@@ -852,14 +852,14 @@ test('a result that is kept no longer offers Send back', async ({ page }) => {
   expect(mock.asks).toHaveLength(0);
 });
 
-test('the review on a request offers Send back to the operator', async ({ page }) => {
+test('the review on a request offers Change this to the operator', async ({ page }) => {
   const mock = freshMock();
   const runtime = await fixture();
   await askRoutes(page, mock);
   await openThread(page, runtime.token, mock);
   const review = page.locator('.thread-result');
   await page.getByRole('button', { name: 'Review options', exact: true }).click();
-  await review.locator('.review-actions').getByRole('button', { name: 'Send back', exact: true }).click();
+  await review.locator('.review-actions').getByRole('button', { name: 'Change this', exact: true }).click();
   await review.getByLabel('What should change?', { exact: true }).fill(askInstruction);
   await review.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(review.locator('[data-message="note"]').filter({ hasText: askSent })).toBeVisible();
@@ -873,7 +873,7 @@ test('a submitter can send back on their own request review', async ({ page }) =
   await askRoutes(page, mock);
   await openThread(page, runtime.submitterToken, mock);
   await page.getByRole('button', { name: 'Review options', exact: true }).click();
-  await page.locator('.thread-result .review-actions').getByRole('button', { name: 'Send back', exact: true }).click();
+  await page.locator('.thread-result .review-actions').getByRole('button', { name: 'Change this', exact: true }).click();
   await page.getByLabel('What should change?', { exact: true }).fill(askInstruction);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: askSent })).toBeVisible();
@@ -887,7 +887,7 @@ test('a follow-up refused because the request is finished says so in plain words
   await askRoutes(page, mock);
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Review options', exact: true }).click();
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
+  await page.getByRole('button', { name: 'Change this', exact: true }).click();
   const field = page.getByLabel('What should change?', { exact: true });
   await field.fill(askInstruction);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -903,7 +903,7 @@ test('Keep after a sent change shows no Sent line, and reopening the form clears
   await askRoutes(page, mock);
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Review options', exact: true }).click();
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
+  await page.getByRole('button', { name: 'Change this', exact: true }).click();
   await page.getByLabel('What should change?', { exact: true }).fill(askInstruction);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: askSent })).toBeVisible();
@@ -914,23 +914,23 @@ test('Keep after a sent change shows no Sent line, and reopening the form clears
   await expect(page.getByText(askSent, { exact: false })).toHaveCount(0);
 });
 
-test('reopening Send back after a sent change clears the Sent line', async ({ page }) => {
+test('reopening Change this after a sent change clears the Sent line', async ({ page }) => {
   const mock = freshMock();
   mock.handOffs = [reviewHandOff];
   await askRoutes(page, mock);
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Review options', exact: true }).click();
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
+  await page.getByRole('button', { name: 'Change this', exact: true }).click();
   await page.getByLabel('What should change?', { exact: true }).fill(askInstruction);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: askSent })).toBeVisible();
   await page.getByRole('button', { name: 'Review options', exact: true }).click();
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
+  await page.getByRole('button', { name: 'Change this', exact: true }).click();
   await expect(page.getByLabel('What should change?', { exact: true })).toBeVisible();
   await expect(page.locator('[data-message="note"]').filter({ hasText: askSent })).toHaveCount(0);
 });
 
-test('a result with no matching hand-off in Working on offers no Send back, and Keep still works', async ({ page }) => {
+test('a result with no matching hand-off in Working on offers no Change this, and Keep still works', async ({ page }) => {
   const mock = keepableMock();
   mock.handOffs = [{ ...reviewHandOff, job_id: 'other-job-9' }];
   await askRoutes(page, mock);
@@ -940,7 +940,7 @@ test('a result with no matching hand-off in Working on offers no Send back, and 
   expect(mock.asks).toHaveLength(0);
 });
 
-test('a failed Working on lookup offers no Send back, and the review still loads', async ({ page }) => {
+test('a failed Working on lookup offers no Change this, and the review still loads', async ({ page }) => {
   const mock = keepableMock();
   mock.working = { status: 503, code: 'working_unavailable', message: 'Could not read what is being worked on. Try again.' };
   await askRoutes(page, mock);

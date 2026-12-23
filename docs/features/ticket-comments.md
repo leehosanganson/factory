@@ -40,7 +40,7 @@ Factory matches names and IDs without regard to case. It keeps the first ten dis
 
 ## Agent replies
 
-Anyone who can see the ticket can mention an agent in a comment, for example `@Pi which option did we agree on?`. When execution is ready and the project is allowed, ready Pi and Claude Code agents can reply. Each reply appears in the shared timeline with **Reply to** and the name of the person who mentioned the agent. While pending it sits under that comment; once it finishes or fails it moves to the time it finished, after any comments written meanwhile. The open discussion checks for updates every three seconds while a reply is pending, in addition to normal review refreshes.
+Anyone who can see the ticket can mention an agent in a comment, for example `@Pi list the options we agreed on`. When execution is ready and the project is allowed, ready Pi and Claude Code agents can reply. Each reply appears in the shared timeline with **Reply to** and the name of the person who mentioned the agent. While pending it sits under that comment; once it finishes or fails it moves to the time it finished, after any comments written meanwhile. The open discussion checks for updates every three seconds while a reply is pending, in addition to normal review refreshes.
 
 If a ticket moves to someone else, a queued or running reply can still finish and appear in the discussion. You can open or cancel a reply Job you requested only while you can still read the discussion. Reply Jobs do not appear in the Job list.
 
