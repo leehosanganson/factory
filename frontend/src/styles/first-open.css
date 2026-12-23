@@ -21,7 +21,7 @@
 .entry-page input[aria-invalid=true] { border-color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
 .password-box { position: relative; }
 .password-box input { padding-right: 64px; }
-.entry-page .password-box .password-show { width: auto; min-height: 0; margin: 0; position: absolute; inset: 0 0 0 auto; min-width: 56px; padding: 0 12px; background: none; color: var(--accent); font-weight: 500; }
+:is(.entry-page, .password-form) .password-box .password-show { width: auto; min-height: 0; margin: 0; position: absolute; inset: 0 0 0 auto; min-width: 56px; padding: 0 12px; background: none; color: var(--accent); font-weight: 500; }
 .password-box .password-show:hover { color: var(--accent-strong); text-decoration: underline; text-underline-offset: .2em; }
 .password-box .password-show:focus-visible { outline-offset: -3px; }
 /* Advice after a provider sign-in, such as an unlinked account: an info note, not an error. */
@@ -52,6 +52,12 @@
 .workbench .account-section:first-child { padding-top: 0; border-top: 0; }
 .workbench .account-section > h2 { margin: 0 0 var(--space-2); font-weight: 600; color: var(--ink); }
 .account-section > p { margin: 0 0 var(--space-2); }
+.entry-page .password-form .actions { margin: 0; }
+.account-section .password-form { display: grid; gap: 6px; max-width: 384px; margin: var(--space-4) 0 0; }
+.account-section .password-form p { margin: 0; }
+.account-section .password-form label:not(:first-child) { margin-top: var(--space-3); }
+.account-section .password-form .actions { margin-top: var(--space-3); }
+.account-section .password-form input[aria-invalid=true] { border-color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
 .account-name { display: grid; gap: var(--space-2); }
 .account-name > label { color: var(--ink); font-weight: 600; }
 .account-name-row { display: flex; gap: var(--space-2); }

@@ -32,16 +32,18 @@ type Handler struct {
 	sessions      restjobs.DashboardSessionStore
 	localSessions *memorySessions
 	// enrollments are new two-step secrets waiting for their first code, by session.
-	enrollments   map[string]enrollment
-	now           func() time.Time
-	passwords     *restserver.PasswordAccounts
-	accounts      *restserver.AccountStore
-	front         *LocalFront
-	loginSlots    chan struct{}
-	loginAttempts int
-	loginWindow   time.Time
-	limits        *signInLimits
-	logf          func(format string, args ...any)
+	enrollments map[string]enrollment
+	// startingPasswords says until when a session that began with a starting password need not type it again.
+	startingPasswords map[string]time.Time
+	now               func() time.Time
+	passwords         *restserver.PasswordAccounts
+	accounts          *restserver.AccountStore
+	front             *LocalFront
+	loginSlots        chan struct{}
+	loginAttempts     int
+	loginWindow       time.Time
+	limits            *signInLimits
+	logf              func(format string, args ...any)
 	// tickets are the sign-ins waiting for a two-step code, by cookie value.
 	tickets map[string]*secondStepTicket
 	// providers are the configured sign-in providers, in the order the sign-in page shows them.
@@ -52,7 +54,7 @@ type Handler struct {
 
 func New(api *restapi.Handler, operatorID string, passwords ...*restserver.PasswordAccounts) *Handler {
 	memory := newMemorySessions()
-	h := &Handler{api: api, operatorID: operatorID, sessions: memory, localSessions: memory, enrollments: make(map[string]enrollment), tickets: make(map[string]*secondStepTicket), flows: make(map[string]*signInFlow), now: time.Now, loginSlots: make(chan struct{}, 2), limits: newSignInLimits(), logf: log.Printf}
+	h := &Handler{api: api, operatorID: operatorID, sessions: memory, localSessions: memory, enrollments: make(map[string]enrollment), startingPasswords: make(map[string]time.Time), tickets: make(map[string]*secondStepTicket), flows: make(map[string]*signInFlow), now: time.Now, loginSlots: make(chan struct{}, 2), limits: newSignInLimits(), logf: log.Printf}
 	if len(passwords) > 0 {
 		h.passwords = passwords[0]
 		if h.passwords != nil {
@@ -108,6 +110,11 @@ func (h *Handler) sessionReply(current session) map[string]any {
 		if name := h.ownName(current); name != "" {
 			reply["account_name"] = name
 		}
+		if change := h.passwordChange(current); change != "" {
+			reply["password_change"] = change
+		}
+	} else if h.knowsStartingPassword(current) {
+		reply["starting_password_known"] = true
 	}
 	if h.accounts != nil {
 		reply["sign_in_providers"] = h.signInProviderNames()
@@ -353,6 +360,9 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
+	}
+	if signedIn.kind == signInAccount {
+		h.rememberStartingPassword(current)
 	}
 	writeJSON(w, http.StatusOK, h.sessionReply(current))
 }

@@ -338,6 +338,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
     await fits();
     await mockAISetup(page, { ready: true, repositories: ['fixture'] });
+    for (const path of ['**/ui/session', '**/ui/login']) await page.route(path, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), execution_ready: true, repositories: ['fixture'], password_change: 'here' } });
+    });
     await page.reload();
     await page.getByLabel('Access token').fill(token);
     await page.getByRole('button', { name: 'Sign in' }).click();
@@ -352,6 +356,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const label = page.locator('.linked-sign-in-label');
     await expect(label).toHaveAttribute('title', 'alexandra'.repeat(8));
     expect(await label.evaluate((element) => element.scrollWidth > element.clientWidth && element.clientHeight < 30)).toBe(true);
+    await fits();
+    // The password form, open and with a refusal.
+    await page.getByRole('button', { name: 'Change password', exact: true }).click();
+    await page.getByRole('button', { name: 'Save password', exact: true }).click();
+    await expect(errors(page)).toHaveText('Enter your current password.');
     await fits();
   });
 }

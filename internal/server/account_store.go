@@ -120,6 +120,8 @@ func (e *AccountError) Error() string { return e.Message }
 var (
 	errAccountsUnavailable = &AccountError{Code: "unavailable", Message: "Factory could not save the account change. Reload and try again."}
 	errTeammateRemoved     = &AccountError{Code: "removed", Message: "This teammate was removed. Their username stays reserved, so add them again with a new username."}
+	errInvalidNewPassword  = &AccountError{Code: "invalid_password", Message: "Use a new password of at least 16 characters."}
+	errSamePassword        = &AccountError{Code: "same_password", Message: "Choose a password that is different from the current one."}
 	errInvalidUsername     = &AccountError{Code: "invalid_username", Message: "Use a username of letters, numbers, dashes or underscores, starting with a letter or number, up to 64 characters."}
 )
 
@@ -339,34 +341,51 @@ func (s *AccountStore) RemoveTeammate(username string) (Teammate, error) {
 	return next[index].view(), nil
 }
 
-// ChangePassword lets a teammate who knows the current password choose a new
-// one, and clears the must-change flag. It returns the account's new credential,
-// which the teammate's own session adopts.
+// ChangePassword replaces the password of an account whose holder knows the
+// current one, and clears the must-change flag. It returns the account's new
+// credential, which the holder's own session adopts; every other session ends.
 func (s *AccountStore) ChangePassword(username, currentPassword, newPassword string) (string, error) {
-	if len(newPassword) < minPasswordBytes || len(newPassword) > maxPasswordBytes {
-		return "", &AccountError{Code: "invalid_password", Message: "Use a new password of at least 16 characters."}
+	if !validNewPassword(newPassword) {
+		return "", errInvalidNewPassword
 	}
 	if newPassword == currentPassword {
-		return "", &AccountError{Code: "same_password", Message: "Choose a password that is different from the current one."}
+		return "", errSamePassword
+	}
+	salt, hash, err := hashPassword(newPassword)
+	if err != nil {
+		return "", errAccountsUnavailable
+	}
+	index, unlock, err := s.lockAfterPassword(username, currentPassword, func(storedAccount) error { return nil })
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	return s.setPasswordLocked(index, salt, hash)
+}
+
+// ReplaceStartingPassword replaces a starting password without asking for it
+// again. The caller has seen it proved a moment ago by the sign-in that gave
+// credential; any change to the account since then refuses the replacement.
+func (s *AccountStore) ReplaceStartingPassword(username, credential, newPassword string) (string, error) {
+	if !validNewPassword(newPassword) {
+		return "", errInvalidNewPassword
 	}
 	s.mu.Lock()
-	index, err := s.teammateLocked(username)
+	index, err := s.startingPasswordLocked(username, credential)
 	var record storedAccount
 	if err == nil {
 		record = s.accounts[index]
-		if !record.Enabled {
-			err = errTeammateRemoved
-		} else if record.NoPassword {
-			err = errNoPassword
-		}
 	}
 	s.mu.Unlock()
 	if err != nil {
 		return "", err
 	}
-	got, err := pbkdf2.Key(sha256.New, currentPassword, record.Salt, PasswordIterations, 32)
-	if err != nil || subtle.ConstantTimeCompare(got, record.Hash) != 1 {
-		return "", &AccountError{Code: "wrong_password", Message: "The current password is not right."}
+	got, err := pbkdf2.Key(sha256.New, newPassword, record.Salt, PasswordIterations, 32)
+	if err != nil {
+		return "", errAccountsUnavailable
+	}
+	if subtle.ConstantTimeCompare(got, record.Hash) == 1 {
+		return "", errSamePassword
 	}
 	salt, hash, err := hashPassword(newPassword)
 	if err != nil {
@@ -374,22 +393,38 @@ func (s *AccountStore) ChangePassword(username, currentPassword, newPassword str
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	index, err = s.teammateLocked(username)
+	index, err = s.startingPasswordLocked(username, credential)
 	if err != nil {
 		return "", err
 	}
-	if !s.accounts[index].Enabled {
-		return "", errTeammateRemoved
+	return s.setPasswordLocked(index, salt, hash)
+}
+
+// startingPasswordLocked returns the index of an account that still has the
+// starting password credential was made with. The caller holds mu.
+func (s *AccountStore) startingPasswordLocked(username, credential string) (int, error) {
+	index, err := s.enabledAccountLocked(username)
+	if err != nil {
+		return -1, err
 	}
-	if !bytes.Equal(s.accounts[index].Hash, record.Hash) {
-		return "", &AccountError{Code: "changed_elsewhere", Message: "Your password was changed elsewhere. Sign in again."}
+	if account := s.accounts[index]; !account.MustChange || account.NoPassword || account.credential() != credential {
+		return -1, &AccountError{Code: "changed_elsewhere", Message: "Your password was changed elsewhere. Sign in again."}
 	}
+	return index, nil
+}
+
+// setPasswordLocked saves a chosen password and returns the account's new credential. The caller holds mu.
+func (s *AccountStore) setPasswordLocked(index int, salt, hash []byte) (string, error) {
 	next := slices.Clone(s.accounts)
 	next[index].Salt, next[index].Hash, next[index].MustChange = salt, hash, false
 	if err := s.commitLocked(next, s.invites); err != nil {
 		return "", err
 	}
 	return next[index].credential(), nil
+}
+
+func validNewPassword(password string) bool {
+	return len(password) >= minPasswordBytes && len(password) <= maxPasswordBytes
 }
 
 // teammateLocked returns the index of a teammate record. The caller holds mu.

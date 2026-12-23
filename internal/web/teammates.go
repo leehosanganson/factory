@@ -27,10 +27,10 @@ func isAccountPath(path string) bool {
 	return isTwoStepPath(path) || isAccountSignInPath(path)
 }
 
-// serveAccounts handles the operator's teammate and invite calls, a teammate's
-// password change, and the signed-in person's own name. Teammate calls are hidden from everyone else, invite calls
-// refuse them with 403, and a teammate's password change is the only call a
-// session that must change its password may make.
+// serveAccounts handles the operator's teammate and invite calls, and the
+// signed-in person's own password and name. Teammate calls are hidden from
+// everyone else, invite calls refuse them with 403, and a password change is the
+// only call a session that must change its password may make.
 func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
 	current, err := h.getSession(r)
 	if errors.Is(err, errSessionsUnavailable) {
@@ -75,7 +75,7 @@ func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
 		h.createInvite(w, r, current)
 	case r.URL.Path == inviteRevokePath && r.Method == http.MethodPost:
 		h.revokeInvite(w, r)
-	case r.URL.Path == changePasswordPath && r.Method == http.MethodPost && current.principal.Role == "submitter":
+	case r.URL.Path == changePasswordPath && r.Method == http.MethodPost && current.username != "":
 		h.changePassword(w, r, current)
 	default:
 		http.NotFound(w, r)
@@ -205,28 +205,6 @@ func (h *Handler) removeTeammate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"teammate": viewTeammate(teammate)})
-}
-
-func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request, current session) {
-	var input struct {
-		CurrentPassword string `json:"current_password"`
-		NewPassword     string `json:"new_password"`
-	}
-	if !decodeAccountBody(w, r, &input) {
-		return
-	}
-	release, allowed := h.passwordCheckSlot(w)
-	if !allowed {
-		return
-	}
-	defer release()
-	credential, err := h.accounts.ChangePassword(current.username, input.CurrentPassword, input.NewPassword)
-	if err != nil {
-		writeAccountFailure(w, err)
-		return
-	}
-	h.moveSessionToCredential(r, current, credential)
-	writeJSON(w, http.StatusOK, map[string]any{"must_change_password": h.mustChangePassword(current)})
 }
 
 func decodeAccountBody(w http.ResponseWriter, r *http.Request, into any) bool {
