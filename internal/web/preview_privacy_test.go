@@ -45,6 +45,10 @@ func (f *previewFixture) ListThreads(_ context.Context, before, snapshot uint64,
 	return page, nil
 }
 
+func (*previewFixture) ProjectAccess(context.Context) (restjobs.ProjectAccessState, error) {
+	return restjobs.ProjectAccessState{AllOpen: true}, nil
+}
+
 func populatedPreviewFixture() *previewFixture {
 	f := &previewFixture{}
 	at := time.Date(2097, 11, 23, 12, 34, 56, 0, time.UTC)
@@ -91,7 +95,7 @@ func assertPreviewNoSession(t *testing.T, response *httptest.ResponseRecorder) {
 
 func TestLocalPreviewAllowlistedSummariesAndBoundedListing(t *testing.T) {
 	f := populatedPreviewFixture()
-	handler := NewLocalPreview(f, f)
+	handler := NewLocalPreview(f, f, f)
 	var firstBody string
 	for _, withCookie := range []bool{false, true} {
 		r := previewRequest(http.MethodGet, "/ui/preview")
@@ -165,7 +169,7 @@ func TestLocalPreviewRejectsRemotePeersAndForgedForwarding(t *testing.T) {
 			r.Header.Set("X-Forwarded-Host", "localhost")
 			r.Header.Set("X-Forwarded-Proto", "https")
 			response := httptest.NewRecorder()
-			NewLocalPreview(f, f).ServeHTTP(response, r)
+			NewLocalPreview(f, f, f).ServeHTTP(response, r)
 			if response.Code != http.StatusNotFound {
 				t.Errorf("status = %d, want 404", response.Code)
 			}
@@ -195,7 +199,7 @@ func TestLocalPreviewDeniesNonGETAndSessionRoutes(t *testing.T) {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
 			f := populatedPreviewFixture()
 			response := httptest.NewRecorder()
-			NewLocalPreview(f, f).ServeHTTP(response, previewRequest(tc.method, tc.path))
+			NewLocalPreview(f, f, f).ServeHTTP(response, previewRequest(tc.method, tc.path))
 			if response.Code != tc.status {
 				t.Errorf("status = %d, want %d", response.Code, tc.status)
 			}
