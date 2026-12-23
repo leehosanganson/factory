@@ -25,7 +25,7 @@ type assignedTicketFixture struct {
 	session map[string]webSession
 }
 
-func newAssignedTicketFixture(t *testing.T) assignedTicketFixture {
+func newAssignedTicketFixture(t *testing.T, configure ...func(*restapi.Config)) assignedTicketFixture {
 	t.Helper()
 	manager, err := restjobs.NewManager(restjobs.Config{QueueCapacity: 32, MaxConcurrentJobs: 1, MaxRecords: 64, MaxEventsPerJob: 16})
 	if err != nil {
@@ -58,7 +58,11 @@ func newAssignedTicketFixture(t *testing.T) assignedTicketFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	api, err := restapi.New(manager, resolver.APIKey(), restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, DashboardOperatorID: "admin", People: people, Ready: func() bool { return true }})
+	config := restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, DashboardOperatorID: "admin", People: people, Ready: func() bool { return true }}
+	for _, change := range configure {
+		change(&config)
+	}
+	api, err := restapi.New(manager, resolver.APIKey(), config)
 	if err != nil {
 		t.Fatal(err)
 	}

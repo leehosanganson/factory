@@ -437,6 +437,9 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/ui/api/v1/digest" && r.URL.RawQuery != "" {
 		queryAllowed = digestQueryAllowed(query)
 	}
+	if isJobFilesPath(r.URL.Path) && r.URL.RawQuery != "" {
+		queryAllowed = r.Method == http.MethodGet && jobFilesQueryAllowed(query)
+	}
 	if apiPath, ok := strings.CutPrefix(r.URL.Path, "/ui/api"); ok && r.URL.RawQuery != "" && restapi.NotebookRouteAllowed(apiPath, r.Method) {
 		queryAllowed = restapi.NotebookRouteQueryAllowed(apiPath, r.Method, query)
 	}
@@ -494,6 +497,18 @@ func templateListQueryAllowed(query map[string][]string) bool {
 		}
 	}
 	return true
+}
+
+// isJobFilesPath reports whether path previews a file of a finished Job's change.
+func isJobFilesPath(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/ui/api/v1/jobs/")
+	id, isFiles := strings.CutSuffix(rest, "/files")
+	return ok && isFiles && id != "" && !strings.Contains(id, "/")
+}
+
+// jobFilesQueryAllowed accepts only the path of one file.
+func jobFilesQueryAllowed(query map[string][]string) bool {
+	return len(query) == 1 && len(query["path"]) == 1 && query["path"][0] != ""
 }
 
 // digestQueryAllowed accepts one week_start and one tz value, each at most once.

@@ -122,8 +122,6 @@
 /v1/jobs/{job}/disposition/failed/
 /v1/jobs/{job}/disposition/failed/extra
 /v1/jobs//disposition/failed
-/v1/git/projects/{project}/
-/v1/git/projects/{project}/extra
 /v1/projects/{project}/checks/
 /v1/projects/{project}/checks/extra
 /v1/projects//checks
@@ -230,15 +228,10 @@
 /v1/goals/{goal}/extra
 /v1/goals/{goal}/jobs
 /v1/jobs/{job}/issue-provenance
-/v1/jobs/{job}/files
 /v1/jobs/{job}/provider-recovery
 /v1/jobs/{job}/reconcile
 /v1/jobs/{job}/disposition/failed
 /v1/jobs/{job}/disposition/
-/v1/git/projects
-/v1/git/projects/
-/v1/git/projects/extra
-/v1/git/projects/{project}
 /v1/worker/claims
 /v1/worker/harness
 /v1/worker/folder/sync
@@ -400,6 +393,8 @@
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/github/projects/{project}/
 /v1/github/projects/{project}/extra
+/v1/git/projects/{project}/
+/v1/git/projects/{project}/extra
 
   admin: GET HEAD POST PATCH DELETE OPTIONS 404 refused; PUT 404 not_found
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
@@ -449,6 +444,7 @@
 /v1/threads/jobs
 /v1/threads/entries
 /v1/jobs/{job}/download
+/v1/jobs/{job}/files
 /v1/folder/notebooks/{project}/pages/plan.md/history/extra
 /v1/folder/notebooks/{project}/pages/plan.md/history/v1
 /v1/folder/notebooks/{project}/delegations/extra
@@ -593,6 +589,18 @@
 /v1/github/projects/extra
 /v1/github/projects/{project}
 /v1/github/projects/jobs
+
+  admin: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 503 git_links_unavailable
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/git/projects
+
+  admin: GET HEAD POST PUT PATCH OPTIONS 404 refused; DELETE 503 git_links_unavailable
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/git/projects/
+/v1/git/projects/extra
+/v1/git/projects/{project}
 
   admin: GET PUT 404 not_found; HEAD POST PATCH DELETE OPTIONS 404 refused
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
