@@ -211,7 +211,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
             {open && <strong>Needs your answer</strong>}
             {entry.kind === 'result' && job?.status === 'failed' && <span className="muted">Reply from a failed run</span>}{time}
           </div>
-          {reply && <small className="discussion-delivery">Asked by {entry.requested_by_name || entry.requested_by}</small>}
+          {reply && <small className="discussion-delivery">Reply to {entry.requested_by_name || entry.requested_by}</small>}
           {reply && entry.reply_state !== 'done' ?
             <p className="discussion-text muted">{entry.reply_state === 'pending' ? 'Replying…' : `Couldn't reply. Mention ${person} again to retry.`}</p> :
             reply || entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :

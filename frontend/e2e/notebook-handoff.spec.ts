@@ -84,7 +84,7 @@ test('a teammate can open Notebooks, edit and save a page, then hand it to an ag
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved.' })).toBeVisible();
   expect(saved).toEqual({ content, base_hash: sha(pageText) });
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
-  await page.getByLabel('What should the agent do?').fill(task);
+  await page.getByLabel('Describe the work').fill(task);
   await page.getByRole('button', { name: 'Send to the agent', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
   expect(posted.map(({ body }) => body)).toEqual([{ repository: 'house-plan', task }]);
@@ -109,7 +109,7 @@ test('a named mention needs confirmation and removes only the sent line', async 
   await area.press('ArrowUp');
   await area.press('End');
   await area.press('Enter');
-  const prompt = page.getByPlaceholder('What should Claude do?');
+  const prompt = page.getByPlaceholder('Describe the work');
   await expect(prompt).toBeFocused();
   await expect(prompt).toHaveValue('Add questions');
   await expect(page.locator('#hand-off-help')).toContainText('sent to Anthropic');
@@ -128,7 +128,7 @@ test('a keyboard selection in the editor sends its original line and quote', asy
   const area = page.getByLabel('Page text');
   await area.press('Control+a');
   await page.getByRole('button', { name: 'Assign this to an agent' }).click();
-  await page.getByLabel('What should the agent do with this part?').fill('Explain');
+  await page.getByLabel('Describe the change').fill('Explain');
   await page.getByRole('button', { name: 'Send to the agent' }).click();
   await expect.poll(() => posted[0]?.body.task).toContain('Source lines: 3-3');
   expect(posted[0].body.task).toContain('> The kitchen needs new cabinets.');
@@ -167,7 +167,7 @@ for (const multiple of [false, true]) {
       await expect(form.getByText('Codex')).toBeVisible();
     }
     await expect(form.locator('.agent-face')).toHaveText('CX');
-    await form.getByLabel('What should the agent do?').fill(task);
+    await form.getByLabel('Describe the work').fill(task);
     await form.getByRole('button', { name: 'Send to the agent' }).click();
     await expect.poll(() => posted[0]?.body).toEqual({ repository: 'house-plan', task, ...(multiple ? { agent: 'codex' } : {}) });
   });
@@ -177,7 +177,7 @@ test('the request and Send fit on the first phone screen', async ({ page }) => {
   await openPage(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await openHandOff(page);
-  await expect(page.getByLabel('What should the agent do?')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByLabel('Describe the work')).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Send to the agent', exact: true })).toBeInViewport({ ratio: 1 });
   // The page stays readable below the request, so the person still sees what they are asking about.
   const panel = await page.locator('.hand-off').boundingBox();
@@ -225,14 +225,14 @@ test('the hand-off form explains what the agent may read and what is sent, and s
   await openPage(page);
   await openHandOff(page);
   const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
-  await expect(form.getByLabel('What should the agent do?')).toBeVisible();
+  await expect(form.getByLabel('Describe the work')).toBeVisible();
   const help = page.locator('#hand-off-help');
   await expect(help).toHaveText(handPrivacy);
   expect((await form.textContent())?.match(/the AI service/g)).toHaveLength(1);
   await checkScreen(page, 'hand-off-form');
   const send = form.getByRole('button', { name: 'Send to the agent', exact: true });
   await expect(send).toBeDisabled();
-  await form.getByLabel('What should the agent do?').fill(task);
+  await form.getByLabel('Describe the work').fill(task);
   await send.click();
   expect(posted).toHaveLength(1);
   expect(posted[0].body).toEqual({ repository: 'house-plan', task });
@@ -240,7 +240,7 @@ test('the hand-off form explains what the agent may read and what is sent, and s
   const status = page.getByRole('region', { name: 'Sent to the agent', exact: true });
   await expect(status).toContainText('Queued');
   await expect(page.locator('.page-agent.live')).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'What should the agent do?' })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Describe the work' })).toHaveCount(0);
   // The job is checked again while it is queued, so the finished state appears without a reload.
   await expect(status).toContainText('Ready to review', { timeout: 10_000 });
   await expect(status.getByRole('link')).toHaveAttribute('href', '#threads-title');
@@ -257,7 +257,9 @@ test('the Compare options quick start fills an empty hand-off box, and sends not
   await openHandOff(page);
   await page.getByRole('button', { name: 'Request options', exact: true }).click();
   const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
-  const box = form.getByLabel('What should the agent do?');
+  const box = form.getByLabel('Describe the work');
+  await expect(box).toHaveAttribute('placeholder', 'Describe the work');
+  await expect(form.getByRole('button', { name: /question/i })).toHaveCount(0);
   await form.getByRole('button', { name: 'Compare options', exact: true }).click();
   await expect(box).toHaveValue(compareInstruction);
   await expect(box).toBeFocused();
@@ -271,7 +273,7 @@ test('the Compare options quick start is disabled while the hand-off box has tex
   await openHandOff(page);
   await page.getByRole('button', { name: 'Request options', exact: true }).click();
   const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
-  const box = form.getByLabel('What should the agent do?');
+  const box = form.getByLabel('Describe the work');
   await box.fill(task);
   const quick = form.getByRole('button', { name: 'Compare options', exact: true });
   await expect(quick).toBeDisabled();
@@ -292,20 +294,20 @@ test('unsent hand-off text asks before leaving the page, and Cancel asks before 
   await mockJobs(page, []);
   await openPage(page);
   await openHandOff(page);
-  await page.getByLabel('What should the agent do?').fill('A question not yet sent.');
+  await page.getByLabel('Describe the work').fill('A question not yet sent.');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   const discard = page.getByRole('dialog', { name: 'Discard your text?', exact: true });
   await expect(discard).toContainText(discardText);
   await expect(discard.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
   await discard.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(discard).toHaveCount(0);
-  await expect(page.getByLabel('What should the agent do?')).toHaveValue('A question not yet sent.');
+  await expect(page.getByLabel('Describe the work')).toHaveValue('A question not yet sent.');
   // Escape in the hand-off asks the same question; Escape again closes only that confirm.
-  await page.getByLabel('What should the agent do?').press('Escape');
+  await page.getByLabel('Describe the work').press('Escape');
   await expect(discard).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(discard).toHaveCount(0);
-  await expect(page.getByLabel('What should the agent do?')).toBeFocused();
+  await expect(page.getByLabel('Describe the work')).toBeFocused();
   await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
   const leave = page.getByRole('dialog', { name: 'Leave this page?', exact: true });
   await expect(leave).toContainText(leaveText);
@@ -318,10 +320,10 @@ test('a failed hand-off says so in plain words and keeps the text', async ({ pag
   await page.route('**/ui/api/v1/threads', (route) => route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Factory is not ready to start work yet.' } } }));
   await openPage(page);
   await openHandOff(page);
-  await page.getByLabel('What should the agent do?').fill(task);
+  await page.getByLabel('Describe the work').fill(task);
   await page.getByRole('button', { name: 'Send to the agent', exact: true }).click();
   await expect(page.locator('[data-message="error"]')).toHaveText('Factory is not ready to start work yet.');
-  await expect(page.getByLabel('What should the agent do?')).toHaveValue(task);
+  await expect(page.getByLabel('Describe the work')).toHaveValue(task);
 });
 
 // notebookJob is a finished job on a notebook, as the Worker records it: no checks, the notebook limitation, and
@@ -362,7 +364,7 @@ async function expectNoCodeWording(review: Locator) {
   await expect(review.getByText('No pull request was opened')).toHaveCount(0);
   await expect(review.getByText('What to do next')).toHaveCount(0);
   await expect(review.getByText(notebookLimitation)).toHaveCount(0);
-  await expect(review.getByRole('button', { name: 'Ask Factory to check this work', exact: true })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Check this work', exact: true })).toHaveCount(0);
   await expect(review.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
   await expect(review.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
   await expect(review.locator('.folder-result')).toHaveCount(0);
@@ -422,7 +424,7 @@ test('a retried hand-off sends the same idempotency key, so a lost reply cannot 
   await page.route('**/ui/api/v1/jobs/hand-job-1', (route) => route.fulfill({ json: { id: 'hand-job-1', status: 'queued', created_at: created, updated_at: created } }));
   await openPage(page);
   await openHandOff(page);
-  await page.getByLabel('What should the agent do?').fill(task);
+  await page.getByLabel('Describe the work').fill(task);
   const send = page.getByRole('button', { name: 'Send to the agent', exact: true });
   await send.click();
   await expect(page.locator('[data-message="error"]')).toHaveText('Factory is not ready to start work yet.');
@@ -457,7 +459,7 @@ test('a finished hand-off takes more instructions in the same thread, and the fo
   await openPage(page);
   await openHandOff(page);
   const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
-  await form.getByLabel('What should the agent do?').fill(task);
+  await form.getByLabel('Describe the work').fill(task);
   await form.getByRole('button', { name: 'Send to the agent', exact: true }).click();
   const status = page.getByRole('region', { name: 'Sent to the agent', exact: true });
   await expect(status).toContainText('Ready to review', { timeout: 10_000 });
@@ -466,7 +468,7 @@ test('a finished hand-off takes more instructions in the same thread, and the fo
   await expect(more_form).toBeVisible();
   await checkScreen(page, 'follow-up-form', { tap: false, dark: true });
   await cropScreen(page, more_form, 'follow-up-form', { dark: true });
-  await more_form.getByLabel('What should the agent do next?').fill(more);
+  await more_form.getByLabel('Describe the change').fill(more);
   await more_form.getByRole('button', { name: 'Send more instructions', exact: true }).click();
   expect(follow).toHaveLength(1);
   expect(follow[0].body).toEqual({ repository: 'house-plan', task: more });

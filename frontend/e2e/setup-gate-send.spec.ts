@@ -84,7 +84,7 @@ test('an operator finishes setup under a notebook hand-off, and the typed text i
   await mockSends(page, posted);
   await openHandOff(page, url, token);
   const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
-  await form.getByLabel('What should the agent do?').fill(handTask);
+  await form.getByLabel('Describe the work').fill(handTask);
   const send = form.getByRole('button', { name: 'Send to the agent', exact: true });
   await expect(send).toBeDisabled();
   await expect(send).toHaveAccessibleDescription(new RegExp(reason));
@@ -92,7 +92,7 @@ test('an operator finishes setup under a notebook hand-off, and the typed text i
 
   await page.getByRole('button', { name: finish, exact: true }).click();
   await expect(page.getByRole('region', { name: 'AI model settings', exact: true })).toBeVisible();
-  await expect(page.getByLabel('What should the agent do?')).toHaveValue(handTask);
+  await expect(page.getByLabel('Describe the work')).toHaveValue(handTask);
   expect(posted).toHaveLength(0);
 
   await page.getByRole('region', { name: 'AI model settings', exact: true }).getByRole('button', { name: 'Use this model' }).click();
@@ -109,11 +109,11 @@ test('a notebook hand-off that the server refuses as not ready says so in plain 
   const posted: { body: unknown }[] = [];
   await mockSends(page, posted, notReady);
   await openHandOff(page, url, token);
-  await page.getByLabel('What should the agent do?').fill(handTask);
+  await page.getByLabel('Describe the work').fill(handTask);
   await page.getByRole('button', { name: 'Send to the agent', exact: true }).click();
   await expect(page.locator('[data-message="error"]')).toHaveText('Factory is starting up or busy. Nothing was sent, and your text is kept.');
   await expect(page.locator('[data-message="error"]')).not.toContainText('not_ready');
-  await expect(page.getByLabel('What should the agent do?')).toHaveValue(handTask);
+  await expect(page.getByLabel('Describe the work')).toHaveValue(handTask);
 });
 
 test('a not-ready refusal that comes from unfinished AI model setup shows the reason and the setup in place', async ({ page }) => {
@@ -121,20 +121,20 @@ test('a not-ready refusal that comes from unfinished AI model setup shows the re
   const setup = await mockAISetup(page, { ready: true });
   await mockSends(page, [], notReady);
   await openHandOff(page, url, token);
-  await page.getByLabel('What should the agent do?').fill(handTask);
+  await page.getByLabel('Describe the work').fill(handTask);
   setup.makeNotReady();
   await page.getByRole('button', { name: 'Send to the agent', exact: true }).click();
   await expect(page.getByText(reason)).toBeVisible();
   await expect(page.getByRole('button', { name: finish, exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Send to the agent', exact: true })).toBeDisabled();
-  await expect(page.getByLabel('What should the agent do?')).toHaveValue(handTask);
+  await expect(page.getByLabel('Describe the work')).toHaveValue(handTask);
 });
 
 test('ready AI model setup shows no reason and no setup control on a notebook hand-off', async ({ page }) => {
   const { url, token } = await fixture();
   await mockAISetup(page, { ready: true });
   await openHandOff(page, url, token);
-  await page.getByLabel('What should the agent do?').fill(handTask);
+  await page.getByLabel('Describe the work').fill(handTask);
   await expect(page.getByRole('button', { name: 'Send to the agent', exact: true })).toBeEnabled();
   await expect(page.getByText(reason)).toHaveCount(0);
   await expect(page.getByRole('button', { name: finish, exact: true })).toHaveCount(0);
@@ -155,7 +155,7 @@ test.describe('setup gate screenshots', () => {
         await mockSends(page, []);
 
         await openHandOff(page, url, token);
-        await page.getByLabel('What should the agent do?').fill(handTask);
+        await page.getByLabel('Describe the work').fill(handTask);
         await expect(page.getByRole('button', { name: 'Send to the agent', exact: true })).toBeDisabled();
         await page.locator('section.hand-off').screenshot({ path: `${shotFolder}/notebook-not-ready-${scheme}-${width}.png` });
         await page.getByRole('button', { name: finish, exact: true }).click();

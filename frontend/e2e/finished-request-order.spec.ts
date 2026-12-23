@@ -124,7 +124,7 @@ test('a finished request leads with download, checks and changes, then discussio
   const download = decision.getByRole('link', { name: 'Download the changed files (.zip)' });
   await expect(download).toHaveAttribute('href', '/ui/api/v1/jobs/finished-once/download');
   const asked = result.locator('.submitted-specification');
-  await expect(asked.locator('summary')).toHaveText('What you asked');
+  await expect(asked.locator('summary')).toHaveText('Instructions');
   await expect(asked.locator('.specification-text')).toBeHidden();
   const details = result.locator('.request-details');
   const order = [download, ...['How it was checked', 'What changed'].map(name => result.getByRole('heading', { name, exact: true })), result.locator('.ticket-discussion'), asked, result.getByRole('button', { name: 'Save for reuse' }), details];

@@ -870,7 +870,7 @@ function App() {
     const detail = await api<{ jobs?: Job[] }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
     const specification = [...(detail.jobs ?? [])].reverse().find((job) => job.specification)?.specification;
     const task = kind === 'check' ? checkRequestTask : specification?.task;
-    if (!specification?.repository || !task) throw new Error(kind === 'check' ? 'Open the request to ask Factory to check it.' : 'Open the request to start it again.');
+    if (!specification?.repository || !task) throw new Error(kind === 'check' ? 'Open the request to check this work.' : 'Open the request to start it again.');
     const body = JSON.stringify({ repository: specification.repository, task });
     const attempt = boardFollowupAttempt.current;
     if (attempt?.thread !== id || attempt.kind !== kind) boardFollowupAttempt.current = { thread: id, kind, key: idempotency() };

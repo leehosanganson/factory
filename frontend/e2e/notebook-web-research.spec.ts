@@ -35,7 +35,7 @@ async function openHandOff(page: Page, available: boolean) {
   await page.getByRole('button', { name: 'Request options', exact: true }).click();
   await page.getByText('Add sources', { exact: true }).click();
   await expect(form.getByText('No files to choose yet.')).toBeVisible();
-  await form.getByLabel('What should the agent do?').fill(task);
+  await form.getByLabel('Describe the work').fill(task);
   return { form, posted };
 }
 
@@ -66,7 +66,7 @@ test('canceling or switching notebooks clears the web research choice', async ({
   await page.getByText('Add sources', { exact: true }).click();
   await expect(form.getByText('No files to choose yet.')).toBeVisible();
   await expect(box).toHaveCount(0);
-  await form.getByLabel('What should the agent do?').fill(task);
+  await form.getByLabel('Describe the work').fill(task);
   await form.getByRole('button', { name: 'Send to the agent' }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent' })).toBeVisible();
   expect(posted).toEqual([{ repository: 'garden', task }]);

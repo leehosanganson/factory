@@ -133,10 +133,10 @@ test('the request names the instruction, page, path, exact quote, source lines a
   await expect(form.getByRole('heading', { name: 'Assign this to an agent', exact: true, level: 2 })).toBeVisible();
   await expect(form.getByText('Highlighted words', { exact: true })).toBeVisible();
   await expect(form.locator('blockquote')).toHaveText(highlighted);
-  await expect(form.getByLabel('What should the agent do with this part?')).toBeVisible();
+  await expect(form.getByLabel('Describe the change')).toBeVisible();
   await expect(form.locator('#hand-off-help')).toContainText(selectionHelp);
   await expect(form.getByRole('button', { name: 'Compare options', exact: true })).toHaveCount(0);
-  await form.getByLabel('What should the agent do with this part?').fill(instruction);
+  await form.getByLabel('Describe the change').fill(instruction);
   await form.getByRole('button', { name: sendName, exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
   expect(posted).toHaveLength(1);
@@ -154,7 +154,7 @@ test('a long highlight is shown shortened, and the request says it was cut at 4,
   const form = selectionForm(page);
   await expect(form.locator('blockquote')).toHaveText(`${long.slice(0, 240)}…`);
   await expect(form.getByText(cappedNote, { exact: true })).toBeVisible();
-  await form.getByLabel('What should the agent do with this part?').fill(instruction);
+  await form.getByLabel('Describe the change').fill(instruction);
   await form.getByRole('button', { name: sendName, exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
   const quote = posted[0].body.task.split('\n').find((line) => line.startsWith('> '));
@@ -172,7 +172,7 @@ test('the keyboard reaches the action right after the page tools, and the form t
   await page.keyboard.press('Tab');
   await expect(action(page)).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByLabel('What should the agent do with this part?')).toBeFocused();
+  await expect(page.getByLabel('Describe the change')).toBeFocused();
   await page.keyboard.type(instruction);
   await page.keyboard.press('Tab');
   await expect(selectionForm(page).getByRole('button', { name: sendName, exact: true })).toBeFocused();
@@ -195,7 +195,7 @@ test.describe('on a 390px phone with touch', () => {
     await action(page).tap();
     const form = selectionForm(page);
     await expect(form.locator('blockquote')).toHaveText(highlighted);
-    await form.getByLabel('What should the agent do with this part?').fill(instruction);
+    await form.getByLabel('Describe the change').fill(instruction);
     await form.getByRole('button', { name: sendName, exact: true }).tap();
     await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
     expect(posted[0].body.task).toBe(expectedRequest(highlighted, '3-3'));
@@ -210,11 +210,11 @@ test('clearing the selection returns the form to a whole-page hand-off, and the 
   await action(page).click();
   await selectionForm(page).getByRole('button', { name: 'Clear the selection', exact: true }).click();
   const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
-  await expect(form.getByLabel('What should the agent do?')).toBeFocused();
+  await expect(form.getByLabel('Describe the work')).toBeFocused();
   await expect(form.locator('blockquote')).toHaveCount(0);
   await expect(page.locator('#hand-off-help')).toHaveText('Your request and the notebook text are sent to the AI service.');
   expect(await page.evaluate(() => window.getSelection()?.isCollapsed)).toBe(true);
-  await form.getByLabel('What should the agent do?').fill(instruction);
+  await form.getByLabel('Describe the work').fill(instruction);
   await form.getByRole('button', { name: sendName, exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
   expect(posted[0].body).toEqual({ repository: 'house-plan', task: instruction });
@@ -227,7 +227,7 @@ test('a retried selection hand-off sends the same idempotency key, so a lost rep
   await selectText(page, highlighted);
   await action(page).click();
   const form = selectionForm(page);
-  await form.getByLabel('What should the agent do with this part?').fill(instruction);
+  await form.getByLabel('Describe the change').fill(instruction);
   const send = form.getByRole('button', { name: sendName, exact: true });
   await send.click();
   await expect(page.locator('[data-message="error"]')).toHaveText('Factory is not ready to start work yet.');
@@ -246,13 +246,13 @@ test('a triple-click on the last paragraph or a middle one gives the exact sourc
   await page.locator('.page-body').getByText('The garden is last.', { exact: true }).click({ clickCount: 3 });
   await expect(action(page)).toBeVisible();
   await action(page).click();
-  await selectionForm(page).getByLabel('What should the agent do with this part?').fill(instruction);
+  await selectionForm(page).getByLabel('Describe the change').fill(instruction);
   await selectionForm(page).getByRole('button', { name: sendName, exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
   expect(posted[0].body.task).toBe(expectedRequest('The garden is last.', '7-7', sha(pageText)));
   await page.locator('.page-body').getByText('The bathroom can wait.', { exact: true }).click({ clickCount: 3 });
   await action(page).click();
-  await selectionForm(page).getByLabel('What should the agent do with this part?').fill(instruction);
+  await selectionForm(page).getByLabel('Describe the change').fill(instruction);
   await selectionForm(page).getByRole('button', { name: sendName, exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
   expect(posted[1].body.task).toBe(expectedRequest('The bathroom can wait.', '5-5', sha(pageText)));
@@ -266,7 +266,7 @@ test('a highlight longer than 12 KB is cut by bytes as well as characters, and t
   await selectText(page, emoji.slice(0, 2));
   await action(page).click();
   const form = selectionForm(page);
-  await form.getByLabel('What should the agent do with this part?').fill(instruction);
+  await form.getByLabel('Describe the change').fill(instruction);
   await expect(form.getByText('Shortened here. Only the first 3,072 characters of your highlight are sent.', { exact: true })).toBeVisible();
   await form.getByRole('button', { name: sendName, exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
@@ -287,10 +287,10 @@ test('a request too large for the server says so in plain words and keeps the te
   await selectText(page, highlighted);
   await action(page).click();
   const form = selectionForm(page);
-  await form.getByLabel('What should the agent do with this part?').fill(huge);
+  await form.getByLabel('Describe the change').fill(huge);
   await form.getByRole('button', { name: sendName, exact: true }).click();
   await expect(form.locator('[data-message="error"]')).toHaveText(tooLongMessage);
-  await expect(form.getByLabel('What should the agent do with this part?')).toHaveValue(huge);
+  await expect(form.getByLabel('Describe the change')).toHaveValue(huge);
   expect(calls).toBe(1);
 });
 
@@ -312,7 +312,7 @@ test('The editor is locked while the hand-off form is open, so the request keeps
   await selectText(page, highlighted);
   await action(page).click();
   await expect(page.getByLabel('Page text')).toHaveAttribute('aria-readonly', 'true');
-  await selectionForm(page).getByLabel('What should the agent do with this part?').fill(instruction);
+  await selectionForm(page).getByLabel('Describe the change').fill(instruction);
   await selectionForm(page).getByRole('button', { name: sendName, exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
   expect(posted[0].body.task).toBe(expectedRequest(highlighted, '3-3', sha(pageText)));
@@ -346,7 +346,7 @@ test('the selection screens pass the layout, tap target and wording checks at bo
   await checkScreen(page, 'selection-action');
   await action(page).click();
   await checkScreen(page, 'selection-form');
-  await selectionForm(page).getByLabel('What should the agent do with this part?').fill(instruction);
+  await selectionForm(page).getByLabel('Describe the change').fill(instruction);
   await selectionForm(page).getByRole('button', { name: sendName, exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
   await checkScreen(page, 'selection-sent');

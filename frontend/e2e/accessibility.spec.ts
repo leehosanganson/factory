@@ -245,7 +245,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
       await page.getByRole('button', { name: 'Assign', exact: true }).click();
-      await expect(page.getByLabel('What should the agent do?')).toBeVisible();
+      await expect(page.getByLabel('Describe the work')).toBeVisible();
     },
   },
   {
@@ -265,7 +265,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
         window.getSelection()?.addRange(range);
       });
       await page.getByRole('button', { name: 'Assign this to an agent', exact: true }).click();
-      await expect(page.getByLabel('What should the agent do with this part?')).toBeVisible();
+      await expect(page.getByLabel('Describe the change')).toBeVisible();
     },
   },
   {
@@ -524,7 +524,7 @@ for (const scheme of schemes) {
   });
 }
 
-// Muted text (card times, project names, Asked by, captions) meets WCAG AA (4.5:1) on every surface it sits on, and
+// Muted text (card times, project names, Reply to, captions) meets WCAG AA (4.5:1) on every surface it sits on, and
 // stays lighter than body text so the hierarchy holds. Axe only measures what a page shows, so the tokens are checked here.
 for (const scheme of schemes) {
   test(`muted text meets AA on panel, page and sunk surfaces in ${scheme} mode`, async ({ page }, testInfo) => {

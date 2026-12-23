@@ -60,7 +60,7 @@ async function handOff(page: Page) {
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await expectPageValue(page.locator('#page-text'), before);
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
-  await page.getByLabel('What should the agent do?').fill(task);
+  await page.getByLabel('Describe the work').fill(task);
   await page.getByRole('button', { name: 'Send to the agent', exact: true }).click();
   const review = page.locator('section.review');
   await expect(review.locator('.review-block').filter({ hasText: 'Before' })).toContainText(before, { timeout: 10_000 });

@@ -191,7 +191,7 @@ test('on a page saved by hand, Assign opens the form with the section and the ag
   const { editor } = await openEditor(page, body);
   await placePageCursor(editor, at(body, 'Buy tiles') + 9);
   await page.keyboard.type(' /assign to codex\n');
-  await expect(page.getByPlaceholder('What should Codex do?')).toBeFocused();
+  await expect(page.getByPlaceholder('Describe the change')).toBeFocused();
   await expect(page.locator('.hand-excerpt-text')).toHaveText('## Kitchen\n\nBuy tiles');
   await expectPageValue(editor, body);
 });

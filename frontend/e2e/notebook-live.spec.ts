@@ -986,7 +986,7 @@ test('highlighting text and telling an agent what to do sends suggestions work a
   expect(await selectedPageText(editor)).toBe('Monday');
   // The suggestion bar says what came back once, with the reply note under it; there is no separate result line.
   await expect(suggestionBar(page)).toContainText('1 suggestion from Codex');
-  await expect(suggestionBar(page).getByRole('textbox', { name: 'Reply to Codex' })).toBeVisible();
+  await expect(suggestionBar(page).getByRole('textbox', { name: 'Describe the change for Codex' })).toBeVisible();
   await expect(atWork(page)).toHaveCount(0);
   await expect(results(page)).toHaveCount(0);
   await expect(page.locator('.live-agent-area')).toHaveCount(0);
@@ -1146,8 +1146,8 @@ test('a reply note on a finished delegation goes back to the same agent about th
   await expect(suggestionBar(page)).toContainText('1 suggestion from Codex');
   expect(mock.delegated[0].body.agent).toBe('codex');
   expect(mock.delegated[0].body.instruction).toBe('Move this to Tuesday.');
-  const reply = suggestionBar(page).getByRole('textbox', { name: 'Reply to Codex' });
-  await expect(reply).toHaveAttribute('placeholder', 'Reply with a note…');
+  const reply = suggestionBar(page).getByRole('textbox', { name: 'Describe the change for Codex' });
+  await expect(reply).toHaveAttribute('placeholder', 'Describe the change');
   await expect(suggestionBar(page).locator('.live-instruct-chip')).toHaveText('To @Codex');
   await reply.fill('Wednesday, not Tuesday.');
   await reply.press('Enter');

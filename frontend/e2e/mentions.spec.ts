@@ -221,7 +221,7 @@ test('a pending agent reply refreshes in place with attribution and escaped Mark
   await discussion(page, () => state);
   const row = page.locator('[data-kind=agent_reply]');
   await expect(row.locator('.discussion-byline')).toContainText('Pi');
-  await expect(row).toContainText('Asked by Alex Smith');
+  await expect(row).toContainText('Reply to Alex Smith');
   await expect(row).toContainText('Replying…');
   await expect(row).not.toContainText('private detail');
   state = 'done';
