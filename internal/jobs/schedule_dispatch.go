@@ -155,7 +155,7 @@ func (s *SQLiteStore) dispatchScheduleOccurrence(ctx context.Context, now time.T
 		return errors.New("begin SQLite schedule dispatch")
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner FROM factory_schedules WHERE status='active' AND (pending_occurrence_at IS NOT NULL OR next_occurrence_at<=?) AND (?='' OR id=?) ORDER BY COALESCE(pending_occurrence_at,next_occurrence_at),id LIMIT 1`, now.UTC().Format(time.RFC3339Nano), scheduleID, scheduleID)
+	rows, err := tx.QueryContext(ctx, `SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner,pause_reason FROM factory_schedules WHERE status='active' AND (pending_occurrence_at IS NOT NULL OR next_occurrence_at<=?) AND (?='' OR id=?) ORDER BY COALESCE(pending_occurrence_at,next_occurrence_at),id LIMIT 1`, now.UTC().Format(time.RFC3339Nano), scheduleID, scheduleID)
 	if err != nil {
 		return errors.New("read due SQLite schedules")
 	}
@@ -180,7 +180,16 @@ func (s *SQLiteStore) dispatchScheduleOccurrence(ctx context.Context, now time.T
 		if !slices.Contains(kinds, schedule.Assignee.Kind) {
 			return nil
 		}
-		if err := s.dispatchSchedule(ctx, tx, s.resolve(schedule), now.UTC()); err != nil {
+		reason, err := s.scheduleBlocked(ctx, tx, schedule)
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			err = pauseBlockedSchedule(ctx, tx, schedule, reason, now, false)
+		} else {
+			err = s.dispatchSchedule(ctx, tx, s.resolve(schedule), now.UTC())
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -226,7 +235,7 @@ func (s *PostgresStore) dispatchScheduleOccurrence(ctx context.Context, now time
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
 		return errors.New("lock PostgreSQL schedule admission")
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner FROM factory_schedules WHERE status='active' AND (pending_occurrence_at IS NOT NULL OR next_occurrence_at<=$1) AND ($2='' OR id=$2) ORDER BY COALESCE(pending_occurrence_at,next_occurrence_at),id LIMIT 1 FOR UPDATE SKIP LOCKED`, now.UTC(), scheduleID)
+	rows, err := tx.QueryContext(ctx, `SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner,pause_reason FROM factory_schedules WHERE status='active' AND (pending_occurrence_at IS NOT NULL OR next_occurrence_at<=$1) AND ($2='' OR id=$2) ORDER BY COALESCE(pending_occurrence_at,next_occurrence_at),id LIMIT 1 FOR UPDATE SKIP LOCKED`, now.UTC(), scheduleID)
 	if err != nil {
 		return errors.New("read due PostgreSQL schedules")
 	}
@@ -251,7 +260,16 @@ func (s *PostgresStore) dispatchScheduleOccurrence(ctx context.Context, now time
 		if !slices.Contains(kinds, schedule.Assignee.Kind) {
 			return nil
 		}
-		if err := s.dispatchSchedule(ctx, tx, s.resolve(schedule), now.UTC()); err != nil {
+		reason, err := s.scheduleBlocked(ctx, tx, schedule)
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			err = pauseBlockedSchedule(ctx, tx, schedule, reason, now, true)
+		} else {
+			err = s.dispatchSchedule(ctx, tx, s.resolve(schedule), now.UTC())
+		}
+		if err != nil {
 			return err
 		}
 	}

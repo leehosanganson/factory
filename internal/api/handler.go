@@ -203,15 +203,16 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 	if directory, ok := manager.(interface {
 		SetScheduleDirectory(restjobs.ScheduleDirectory)
 	}); ok {
-		// A schedule names no project here. The rule must learn it before projects can be limited.
+		// This only says who has an account. The store itself asks whether they may open the schedule's project.
 		assignable := func(id string) bool {
 			person, ok := h.enabledPerson(id)
 			return ok && h.viewerOf(person).CanOpen("")
 		}
 		directory.SetScheduleDirectory(restjobs.ScheduleDirectory{Assignable: assignable, Sessions: config.RemoteWorkerAPI != nil})
 	}
-	if store, ok := manager.(interface{ SetProjectAdmin(func(string) bool) }); ok {
-		store.SetProjectAdmin(h.isAdmin)
+	if store, ok := manager.(interface{ SetProjectPeople(restjobs.ProjectPeople) }); ok {
+		enabled := func(id string) bool { _, ok := h.enabledPerson(id); return ok }
+		store.SetProjectPeople(restjobs.ProjectPeople{IsAdmin: h.isAdmin, IsEnabled: enabled})
 	}
 	h.pages = workerPages{h: h}
 	h.live = newLivePages(systemLiveClock{})
@@ -1624,6 +1625,8 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "template_limit", "Factory already holds the most saved requests it can keep. Delete one you no longer need.")
 	case errors.Is(err, restjobs.ErrScheduleTransition):
 		writeError(w, http.StatusConflict, "schedule_not_mutable", "Schedule state does not allow this mutation.")
+	case errors.Is(err, restjobs.ErrScheduleBlocked):
+		writeError(w, http.StatusConflict, "schedule_blocked", "The schedule's owner or assignee can no longer open this project.")
 	case errors.Is(err, restjobs.ErrScheduleConflict):
 		writeError(w, http.StatusConflict, "revision_conflict", "Schedule revision does not match the current revision.")
 	case errors.Is(err, restjobs.ErrScheduleIDConflict):

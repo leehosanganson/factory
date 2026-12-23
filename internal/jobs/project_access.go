@@ -123,16 +123,24 @@ func (p projectSQL) scheduleRunOpen(placeholder string) string {
 // projectAdmin is what a store needs from the server to ask who may open a project while no one makes a request.
 // The memory store needs none of this, because it cannot limit a project.
 type projectAdmin struct {
-	isAdmin atomic.Pointer[func(personID string) bool]
+	people atomic.Pointer[ProjectPeople]
 }
 
-// SetProjectAdmin tells the store who the admin is. isAdmin runs inside a transaction, so it must not use the store.
-func (p *projectAdmin) SetProjectAdmin(isAdmin func(personID string) bool) { p.isAdmin.Store(&isAdmin) }
+// ProjectPeople is what the server knows about people and the store does not. Both run inside a transaction, so they
+// must not use the store.
+type ProjectPeople struct {
+	IsAdmin func(personID string) bool
+	// IsEnabled is false for someone who was removed or switched off. A limited project still lists them as a member.
+	IsEnabled func(personID string) bool
+}
+
+// SetProjectPeople tells the store who the admin is and who still has an account.
+func (p *projectAdmin) SetProjectPeople(people ProjectPeople) { p.people.Store(&people) }
 
 // projectRule is who may open which project, as of one read.
 type projectRule struct {
-	access  ProjectAccessState
-	isAdmin func(personID string) bool // nil where the server did not say, and then nobody is the admin.
+	access ProjectAccessState
+	people *ProjectPeople // nil where the server did not say, and then nobody is the admin.
 }
 
 // readProjectRule reads the rule for one piece of background work, in the transaction that does it. The work goes ahead
@@ -142,17 +150,24 @@ func (p *projectAdmin) readProjectRule(ctx context.Context, tx *sql.Tx) (project
 	if err != nil {
 		return projectRule{}, err
 	}
-	rule := projectRule{access: access}
-	if isAdmin := p.isAdmin.Load(); isAdmin != nil {
-		rule.isAdmin = *isAdmin
-	}
-	return rule, nil
+	return projectRule{access: access, people: p.people.Load()}, nil
 }
 
-// mayOpen reports whether a person may open every one of the projects. Work that names no project is open.
+// limited reports whether one of the projects is not open to everyone. Work that names no project is open.
+func (r projectRule) limited(aliases ...string) bool {
+	return slices.ContainsFunc(aliases, func(alias string) bool {
+		access, known := r.access.Projects[alias]
+		return alias != "" && !r.access.AllOpen && (!known || access.Limited)
+	})
+}
+
+// mayOpen reports whether a person may open every one of the projects.
 func (r projectRule) mayOpen(personID string, aliases ...string) bool {
+	if !r.limited(aliases...) || r.people != nil && r.people.IsAdmin(personID) {
+		return true
+	}
 	closed := func(alias string) bool { return alias != "" && !r.access.CanOpen(alias, personID) }
-	return !slices.ContainsFunc(aliases, closed) || r.isAdmin != nil && r.isAdmin(personID)
+	return !slices.ContainsFunc(aliases, closed) && (r.people == nil || r.people.IsEnabled(personID))
 }
 
 // ProjectAccessChange replaces the access of one project.

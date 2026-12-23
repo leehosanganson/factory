@@ -572,7 +572,7 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only POST is supported." },
-          "409": { "description": "The schedule has been removed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "The schedule has been removed, or its owner or assigned person can no longer open its project (schedule_blocked).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "500": { "$ref": "#/components/responses/InternalError" },
           "503": { "description": "The service is not accepting requests, or the server cannot read its projects now (projects_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
@@ -582,7 +582,7 @@
       "get": {
         "operationId": "getScheduleHistory",
         "summary": "Read schedule mutation history",
-        "description": "Returns metadata-only append-only history for one schedule: schedule ID, immutable creator, authenticated actor, action, resulting revision, and timestamp. No schedule definition is included. Named operators and the legacy shared operator credential can read all schedules; submitters can read only their own. Missing and foreign submitter IDs both return 404. Pages default to 50 events, accept limit 1..100, and use after_revision for ascending revision continuation; next_revision is returned when has_more is true. Audit rows are never dropped. For schedules existing before the audit migration, history starts empty because historical actors cannot be reconstructed; only post-upgrade actions are recorded.",
+        "description": "Returns metadata-only append-only history for one schedule: schedule ID, immutable creator, authenticated actor, action, resulting revision, and timestamp. No schedule definition is included. The actor is factory for a pause that Factory made itself. Named operators and the legacy shared operator credential can read all schedules; submitters can read only their own. Missing and foreign submitter IDs both return 404. Pages default to 50 events, accept limit 1..100, and use after_revision for ascending revision continuation; next_revision is returned when has_more is true. Audit rows are never dropped. For schedules existing before the audit migration, history starts empty because historical actors cannot be reconstructed; only post-upgrade actions are recorded.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
           { "$ref": "#/components/parameters/ScheduleId" },
@@ -2968,6 +2968,10 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "pause_reason": {
+            "type": "string",
+            "description": "Why Factory itself paused the schedule: its owner or its assigned person can no longer open the project. It starts again only when a person resumes it. Omitted when a person paused it."
           },
           "next_run_at": {
             "type": "string",

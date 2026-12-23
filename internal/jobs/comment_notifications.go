@@ -84,7 +84,7 @@ func (p *projectAdmin) noticeReaders(ctx context.Context, tx *sql.Tx, threadID s
 		return nil, err
 	}
 	// A separate Worker process does not know the admin. It keeps every notice, and reading or sending one asks again.
-	if rule.access.AllOpen || rule.isAdmin == nil {
+	if rule.access.AllOpen || rule.people == nil {
 		return people, nil
 	}
 	project := sqliteProjectSQL

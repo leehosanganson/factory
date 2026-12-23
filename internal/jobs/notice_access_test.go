@@ -100,8 +100,9 @@ type noticeAccessStore interface {
 	ScheduleStore
 	ClaimNextAttempt() (AttemptClaim, error)
 	FinishAttempt(AttemptHandle, Status) error
-	SetProjectAdmin(func(string) bool)
+	SetProjectPeople(ProjectPeople)
 	SetScheduleDirectory(ScheduleDirectory)
+	ScheduleKindDispatcher
 }
 
 func eachNoticeAccessStore(t *testing.T, run func(t *testing.T, store noticeAccessStore, db *sql.DB)) {
@@ -170,16 +171,10 @@ var noticeSteps = []struct {
 			return err
 		}
 	}},
-	{"a scheduled ticket", NotificationAssigned, []string{"bob"}, func(t *testing.T, store noticeAccessStore) func() error {
-		store.SetScheduleDirectory(bobDirectory(false))
-		schedule, _, err := store.CreateSchedule("alice", "schedule", ScheduleInput{Cron: "* * * * *", Repository: "secret", Task: "new", Assignee: &ScheduleAssignee{Kind: "person", Owner: "bob"}})
-		noticeCheck(t, err)
-		return func() error {
-			_, err := store.RunScheduleNow(schedule.ID, "alice", false)
-			return err
-		}
-	}},
 }
+
+// rootAdmin is a server where everyone has an account.
+var rootAdmin = ProjectPeople{IsAdmin: func(id string) bool { return id == "root" }, IsEnabled: func(string) bool { return true }}
 
 func noticeCheck(t *testing.T, err error) {
 	t.Helper()
@@ -248,7 +243,7 @@ func TestPostgresAndSQLiteNoticesFollowProjectAccess(t *testing.T) {
 			t.Run(step.name+"/"+mode.name, func(t *testing.T) {
 				eachNoticeAccessStore(t, func(t *testing.T, store noticeAccessStore, db *sql.DB) {
 					if mode.admin {
-						store.SetProjectAdmin(func(id string) bool { return id == "root" })
+						store.SetProjectPeople(rootAdmin)
 					}
 					act := step.run(t, store)
 					if step.status == NotificationAssigned {
