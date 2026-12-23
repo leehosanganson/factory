@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -27,7 +28,55 @@ const (
 	ScheduleRemoved ScheduleStatus = "removed"
 )
 
+type ScheduleAssignee struct {
+	Kind  string `json:"kind"`
+	Agent string `json:"agent,omitempty"`
+	Owner string `json:"owner,omitempty"`
+}
+
+func (a ScheduleAssignee) Valid() bool {
+	switch a.Kind {
+	case "automatic":
+		return a.Agent == "" && a.Owner == ""
+	case "agent":
+		return a.Agent != "" && a.Agent != AgentAutomatic && ValidAgentName(a.Agent) && a.Owner == ""
+	case "person":
+		id, err := normalizePrincipalID(a.Owner)
+		return err == nil && id == a.Owner && a.Agent == ""
+	}
+	return false
+}
+
+// ScheduleDirectory is what a store needs from the server to create a teammate's ticket.
+type ScheduleDirectory struct {
+	// Assignable reports whether a person can still own a ticket.
+	Assignable func(principalID string) bool
+	// Sessions marks tickets for HTTP Workers, which never claim work from Threads without it.
+	Sessions bool
+}
+
+type scheduleDirectory struct {
+	directory atomic.Pointer[ScheduleDirectory]
+}
+
+func (d *scheduleDirectory) SetScheduleDirectory(directory ScheduleDirectory) {
+	d.directory.Store(&directory)
+}
+
+// resolve checks the person when an occurrence is due, not only when the schedule was saved.
+func (d *scheduleDirectory) resolve(schedule Schedule) Schedule {
+	if schedule.Assignee.Kind == "person" {
+		directory := d.directory.Load()
+		if directory == nil || !directory.Assignable(schedule.Assignee.Owner) {
+			schedule.Assignee.Owner = ""
+		}
+		schedule.ticketSessions = directory != nil && directory.Sessions
+	}
+	return schedule
+}
+
 type Schedule struct {
+	Assignee            ScheduleAssignee            `json:"assignee"`
 	ID                  string                      `json:"id"`
 	Owner               string                      `json:"owner"`
 	Cron                string                      `json:"cron"`
@@ -38,6 +87,7 @@ type Schedule struct {
 	CreatedAt           time.Time                   `json:"created_at"`
 	UpdatedAt           time.Time                   `json:"updated_at"`
 	Skipped             *SkippedScheduleOccurrences `json:"skipped_occurrences,omitempty"`
+	ticketSessions      bool
 	nextOccurrenceAt    time.Time
 	pendingOccurrenceAt *time.Time
 	skippedRevision     int64
@@ -80,8 +130,9 @@ type ScheduleAuditPage struct {
 }
 
 type ScheduleRun struct {
+	ThreadID     string    `json:"thread_id,omitempty"`
 	OccurrenceAt time.Time `json:"occurrence_at"`
-	JobID        string    `json:"job_id"`
+	JobID        string    `json:"job_id,omitempty"`
 	Status       Status    `json:"status"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
@@ -106,6 +157,12 @@ const (
 
 type ScheduleDispatcher interface {
 	DispatchScheduleOccurrences(context.Context, time.Time, int) error
+}
+
+// ScheduleKindDispatcher dispatches only schedules with the given assignee kinds, so a teammate's
+// ticket is created even while no agent can take work.
+type ScheduleKindDispatcher interface {
+	DispatchDueScheduleKinds(ctx context.Context, now time.Time, limit int, kinds []string) error
 }
 
 type ScheduleBatchDispatcher interface {
@@ -150,7 +207,18 @@ func (s Schedule) SkippedOccurrences() *SkippedScheduleOccurrences {
 
 const maxScheduleCronLength = 128
 
-type ScheduleInput struct{ Cron, Repository, Task string }
+type ScheduleInput struct {
+	Cron, Repository, Task string
+	Assignee               *ScheduleAssignee `json:",omitempty"`
+}
+
+func (input ScheduleInput) initialAssignee() ScheduleAssignee {
+	if input.Assignee != nil {
+		return *input.Assignee
+	}
+	return ScheduleAssignee{Kind: "automatic"}
+}
+
 type ScheduleMutation string
 
 const (

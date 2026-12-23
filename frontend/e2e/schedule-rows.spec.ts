@@ -4,8 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Schedule rows and their Edit sheet, against a small in-memory schedule store served by mocked calls.
-type Row = { id: string; status: string; cron: string; revision: number; repository: string; task: string; owner?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
-type Run = { occurrence_at: string; status: string; job_id: string };
+type Row = { assignee?: { kind: string; agent?: string; owner?: string }; needs_assignee?: boolean; id: string; status: string; cron: string; revision: number; repository: string; task: string; owner?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
+type Run = { occurrence_at: string; status: string; job_id?: string; thread_id?: string; waiting?: string };
 
 const row = (id: string, change: Partial<Row> = {}): Row => ({ id, status: 'active', cron: '0 9 * * *', revision: 1, repository: 'fixture', task: `Task of ${id}`, ...change });
 
@@ -25,7 +25,7 @@ async function openRows(page: Page, rows: Row[], runs: Record<string, Run[]> = {
     state.saves.push({ ifMatch, body });
     if (ifMatch !== `"${item.revision}"`) return route.fulfill({ status: 409, json: { error: { code: 'revision_conflict', message: 'Schedule was changed.' } } });
     const status = { pause: 'paused', resume: 'active' }[body.action];
-    Object.assign(item, status ? { status } : { cron: body.cron, repository: body.repository, task: body.task }, { revision: item.revision + 1 });
+    Object.assign(item, status ? { status } : { cron: body.cron, repository: body.repository, task: body.task, assignee: body.assignee ?? item.assignee }, { revision: item.revision + 1 });
     return route.fulfill({ json: item });
   });
   await page.route('**/ui/api/v1/schedules/*/runs?*', (route) => route.fulfill({ json: { runs: runs[new URL(route.request().url()).pathname.split('/').at(-2)!] ?? [] } }));
@@ -359,4 +359,87 @@ test('Pause works when another refresh overtakes its own, and tells a failed rea
   mode = 'gone';
   await choose('Resume');
   await expect(page.locator('main').getByText('Schedule is no longer available. The list has been refreshed.')).toBeVisible();
+});
+
+async function schedulePeople(page: Page, name = 'Mia Chen') {
+  await page.route('**/ui/api/v1/people', (route) => route.fulfill({ json: { people: [{ id: 'mia', name }] } }));
+  for (const path of ['**/ui/session', '**/ui/login']) {
+    await page.route(path, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), agents: [{ name: 'claude', label: 'Claude', ready: true }] } });
+    });
+  }
+}
+
+test('the schedule sentence chooses a person or an agent and can return to automatic', async ({ page }) => {
+  await schedulePeople(page);
+  const state = await openRows(page, [row('one', { assignee: { kind: 'person', owner: 'mia' } })]);
+  const item = listed(page, 'one');
+  await expect(item.locator('.schedule-assignee bdi')).toHaveText('Mia Chen');
+  await item.locator('.schedule-open').click();
+  await expect(item.locator('.schedule-assignee')).toBeVisible();
+  const edit = await openEdit(page, 'one');
+  await edit.getByRole('button', { name: 'Assignee: Mia Chen' }).click();
+  await page.getByRole('menuitemradio', { name: 'Claude' }).click();
+  await edit.getByRole('button', { name: 'Save schedule' }).click();
+  await expect(item.locator('.schedule-assignee bdi')).toHaveText('Claude');
+  expect(state.saves[0].body.assignee).toEqual({ kind: 'agent', agent: 'claude' });
+  await openEdit(page, 'one');
+  await edit.getByRole('button', { name: 'Assignee: Claude' }).click();
+  await page.getByRole('menuitemradio', { name: 'Any agent' }).click();
+  await edit.getByRole('button', { name: 'Save schedule' }).click();
+  await expect(item.locator('.schedule-assignee')).toHaveCount(0);
+  expect(state.saves[1].body.assignee).toEqual({ kind: 'automatic' });
+  await page.getByRole('button', { name: 'New schedule', exact: true }).click();
+  await page.locator('#schedule-task').fill('Count stock');
+  await page.getByRole('button', { name: 'Assignee: Any agent' }).click();
+  await page.getByRole('menuitemradio', { name: 'Mia Chen' }).click();
+  const posted = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/schedules'));
+  await page.getByRole('button', { name: 'Create schedule' }).click();
+  expect((await posted).postDataJSON().assignee).toEqual({ kind: 'person', owner: 'mia' });
+});
+
+test('a missing teammate leaves a warning and Run now links to the ticket', async ({ page }) => {
+  const run = { thread_id: 'ticket1', status: 'ticket', occurrence_at: '2026-04-01T09:00:00Z' };
+  const runs: Run[] = [];
+  await page.route('**/ui/api/v1/schedules/one/run', (route) => {
+    runs.push(run);
+    return route.fulfill({ status: 201, json: run });
+  });
+  const state = await openRows(page, [row('one', { assignee: { kind: 'person', owner: 'gone' }, needs_assignee: true })], { one: runs });
+  const item = listed(page, 'one');
+  await expect(item.getByText(/Choose a new teammate/)).toBeVisible();
+  await item.getByRole('button', { name: /^More for / }).click();
+  await page.getByRole('button', { name: 'Run now' }).click();
+  await expect(item.getByRole('link', { name: /Open ticket from/ })).toHaveAttribute('href', '#request/ticket1');
+  await expect(page.locator('.action-toast')).toHaveText('Ticket created.');
+  await expect(item).not.toContainText('gone');
+  // The server refuses the removed teammate, so a change to the text alone does not send them again.
+  const edit = await openEdit(page, 'one');
+  await expect(edit.getByRole('button', { name: 'Assignee: Choose a teammate' })).toBeVisible();
+  await edit.locator('textarea').fill('Count stock twice');
+  await edit.getByRole('button', { name: 'Save schedule' }).click();
+  await expect(edit).toBeHidden();
+  expect(state.saves[0].body).toMatchObject({ task: 'Count stock twice' });
+  expect(state.saves[0].body).not.toHaveProperty('assignee');
+});
+
+test('a queued run says which agent it waits for', async ({ page }) => {
+  await schedulePeople(page);
+  const waiting = 'Claude is not available right now. This starts when it is back.';
+  await openRows(page, [row('one', { assignee: { kind: 'agent', agent: 'claude' } })], { one: [{ job_id: 'job1', status: 'queued', occurrence_at: '2026-04-01T09:00:00Z', waiting }] });
+  const item = listed(page, 'one');
+  await item.locator('.schedule-open').click();
+  await expect(item.getByText(waiting)).toBeVisible();
+});
+
+test('a long teammate name stays inside the schedule form', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await schedulePeople(page, 'Mia Chen with an exceptionally long display name for checking that the form keeps its width');
+  await openRows(page, [row('one', { assignee: { kind: 'person', owner: 'mia' } })]);
+  const edit = await openEdit(page, 'one');
+  const right = async (selector: string) => { const box = (await edit.locator(selector).boundingBox())!; return box.x + box.width; };
+  const limit = await right('textarea');
+  expect(await right('.assignee-trigger')).toBeLessThanOrEqual(limit);
+  expect(await right('.when-project')).toBeLessThanOrEqual(limit);
 });
