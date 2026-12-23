@@ -272,6 +272,7 @@ func TestMembersAndAdminUseWhatLimitedProjectsHold(t *testing.T) {
 		}
 		return paths
 	}
+	w.handler.recordSandboxedLocked("worker", true) // Without the sandbox, a queued run says that it waits for it.
 	before := w.read(all, paths)
 	w.limit("alice", "bob")
 	after := w.read(all, paths)
