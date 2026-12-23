@@ -2907,6 +2907,11 @@
             "type": "string",
             "format": "date-time"
           },
+          "next_run_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the schedule runs next. Present only while the schedule is active. It can be a few seconds in the past while a due run is being started."
+          },
           "pending_occurrence_at": {
             "type": "string",
             "format": "date-time",

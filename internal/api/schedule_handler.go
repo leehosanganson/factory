@@ -32,6 +32,7 @@ type dashboardScheduleResponse struct {
 	Cron      string                               `json:"cron"`
 	Status    restjobs.ScheduleStatus              `json:"status"`
 	Revision  int64                                `json:"revision"`
+	NextRunAt *time.Time                           `json:"next_run_at,omitempty"`
 	Pending   *time.Time                           `json:"pending_occurrence_at,omitempty"`
 	Skipped   *restjobs.SkippedScheduleOccurrences `json:"skipped_occurrences,omitempty"`
 	CreatedAt time.Time                            `json:"created_at"`
@@ -48,6 +49,7 @@ type scheduleResponse struct {
 	Revision          int64                                `json:"revision"`
 	CreatedAt         time.Time                            `json:"created_at"`
 	UpdatedAt         time.Time                            `json:"updated_at"`
+	NextRunAt         *time.Time                           `json:"next_run_at,omitempty"`
 	PendingOccurrence *time.Time                           `json:"pending_occurrence_at,omitempty"`
 	Skipped           *restjobs.SkippedScheduleOccurrences `json:"skipped_occurrences,omitempty"`
 }
@@ -57,7 +59,7 @@ func scheduleView(schedule restjobs.Schedule) scheduleResponse {
 		ID: schedule.ID, Owner: schedule.Owner, Cron: schedule.Cron, Repository: schedule.Repository,
 		Task: schedule.Task, Status: schedule.Status, Revision: schedule.Revision,
 		CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
-		PendingOccurrence: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
+		NextRunAt: schedule.NextRunAt(), PendingOccurrence: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
 	}
 }
 
@@ -87,7 +89,7 @@ func (h *Handler) handleDashboardScheduleList(w http.ResponseWriter, r *http.Req
 	for _, schedule := range schedules {
 		response = append(response, dashboardScheduleResponse{
 			ID: schedule.ID, Cron: schedule.Cron, Status: schedule.Status, Revision: schedule.Revision,
-			Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
+			NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
 			CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
 		})
 	}
@@ -412,7 +414,7 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request, caller 
 	if dashboard {
 		projected := dashboardScheduleResponse{
 			ID: schedule.ID, Cron: schedule.Cron, Status: schedule.Status, Revision: schedule.Revision,
-			Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
+			NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
 			CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
 		}
 		writeJSON(w, status, struct {
