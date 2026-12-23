@@ -348,7 +348,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     {status === 'Blocked' && <p className="error">Check that Factory's helper is running and signed in.</p>}
     {noneReady && <p className="error">Set up at least one agent to start tasks.</p>}
     {failure && <p className="error">{withLinks(failure)}</p>}
-    {failure && wasInUse && <p className="muted">The model that was in use is paused too.</p>}
+    {failure && <p className="muted">{wasInUse && 'The model that was in use is paused too. '}New tasks wait until a model passes.</p>}
     {!snapshot.worker_online && status !== 'Blocked' && status !== 'Passed' && <p className="muted">Factory&apos;s helper is not connected, so models cannot be tested. Check that it is running.</p>}
     {settings?.status === 'passed' && !settings.confirmed && <>
       <div className="actions"><button type="button" disabled={Boolean(confirmReason)} onClick={confirm}>Use this model for new work</button></div>

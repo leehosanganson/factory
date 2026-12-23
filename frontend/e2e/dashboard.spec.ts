@@ -505,6 +505,7 @@ for (const [reason, words] of [
     await page.getByRole('button', { name: 'Sign in' }).click();
     await openAiModelSettings(page);
     await expect(page.locator('.settings-page p.error')).toHaveText(words);
+    await expect(page.getByText('New tasks wait until a model passes.', { exact: true })).toBeVisible();
     // Nothing was in use, so nothing is said to be paused. A key from another year is dated with it.
     await expect(page.getByText('is paused too')).toHaveCount(0);
     await expect(page.getByText(/^Saved .*2020/)).toBeVisible();
@@ -524,7 +525,7 @@ test('a failed test of the model in use says that it is paused too', async ({ pa
   await openAiModelSettings(page);
   await page.getByRole('button', { name: 'Test again', exact: true }).click();
   await expect(page.locator('.settings-page p.error')).toHaveText('Anthropic took too long to answer. Wait a few minutes.');
-  await expect(page.getByText('The model that was in use is paused too.', { exact: true })).toBeVisible();
+  await expect(page.getByText('The model that was in use is paused too. New tasks wait until a model passes.', { exact: true })).toBeVisible();
 });
 
 test('operator can create, edit, pause and remove a schedule', { tag: '@core' }, async ({ page }) => {

@@ -458,6 +458,7 @@ test('a missing teammate leaves a warning and Run now links to the ticket', asyn
   await item.getByRole('button', { name: /^More for / }).click();
   await page.getByRole('button', { name: 'Run now' }).click();
   await expect(item.getByRole('link', { name: /Open ticket from/ })).toHaveAttribute('href', '#request/ticket1');
+  await expect(item.getByText('New tickets have no assignee.', { exact: true })).toBeVisible();
   await expect(page.locator('.action-toast')).toHaveText('Ticket created.');
   await expect(item).not.toContainText('gone');
   // The server refuses the removed teammate, so a change to the text alone does not send them again.

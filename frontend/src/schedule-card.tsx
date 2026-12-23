@@ -237,6 +237,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
       {open && <div className="schedule-more" id={more}>
         {/* In one column the face has no tooltip to name it. */}
         {(assigned || automatic) && <p className="muted schedule-who">{assigned || 'Any agent'}</p>}
+        {schedule.needs_assignee && !removed && <p className="muted">New tickets have no assignee.</p>}
         {/* Custom timing already has its next run on the closed line. */}
         {next && when !== customTiming && <p className="muted">{next.replace('next', 'Next run')}</p>}
         {/* The closed line says how many runs were skipped; these are their dates, right under it. */}
