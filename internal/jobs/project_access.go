@@ -3,7 +3,9 @@ package restjobs
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 )
@@ -47,6 +49,68 @@ func (s ProjectAccessState) CanOpen(alias, personID string) bool {
 	}
 	access, ok := s.Projects[alias]
 	return ok && (!access.Limited || slices.Contains(access.Members, personID))
+}
+
+// OpenProjects are the projects a list may show. Its zero value shows nothing.
+type OpenProjects struct {
+	// All is true when nothing is left out, and Aliases is then unused.
+	All     bool
+	Aliases []string
+}
+
+// OpenTo returns the projects a person who is not the admin may open. Its empty alias keeps work that names no project.
+func (s ProjectAccessState) OpenTo(personID string) OpenProjects {
+	if s.AllOpen {
+		return OpenProjects{All: true}
+	}
+	open := OpenProjects{Aliases: []string{""}}
+	for alias := range s.Projects {
+		if s.CanOpen(alias, personID) {
+			open.Aliases = append(open.Aliases, alias)
+		}
+	}
+	return open
+}
+
+func (o OpenProjects) has(alias string) bool {
+	return o.All || slices.Contains(o.Aliases, alias)
+}
+
+// param is the list parameter projectSQL reads.
+func (o OpenProjects) param() (string, error) {
+	encoded, err := json.Marshal(o.Aliases)
+	if err != nil {
+		return "", ErrInvalidInput
+	}
+	return string(encoded), nil
+}
+
+// projectSQL is how one database reads the project of a run, and the projects of an OpenProjects parameter.
+// The formats take a factory_jobs table name and a placeholder.
+type projectSQL struct{ run, list string }
+
+var (
+	sqliteProjectSQL   = projectSQL{run: `json_extract(%s.request_json,'$.repository')`, list: `(SELECT value FROM json_each(%s))`}
+	postgresProjectSQL = projectSQL{run: `(%s.request_json::jsonb)->>'repository'`, list: `(SELECT jsonb_array_elements_text(%s::jsonb))`}
+)
+
+func (p projectSQL) runProject(table string) string { return fmt.Sprintf(p.run, table) }
+
+// runsOpen is true when every run of the Thread names an open project. thread is an ID expression, NULL for none.
+func (p projectSQL) runsOpen(thread, placeholder string) string {
+	return `NOT EXISTS (SELECT 1 FROM factory_thread_jobs run JOIN factory_jobs named ON named.id=run.job_id WHERE run.thread_id=` + thread +
+		` AND ` + p.runProject("named") + ` NOT IN ` + fmt.Sprintf(p.list, placeholder) + `)`
+}
+
+// threadOpen is true for a factory_threads row t whose own project and runs are all open.
+func (p projectSQL) threadOpen(placeholder string) string {
+	return `COALESCE(t.repository,'') IN ` + fmt.Sprintf(p.list, placeholder) + ` AND ` + p.runsOpen("t.id", placeholder)
+}
+
+// jobOpen is true for a factory_jobs row j whose project is open, and those of its Thread's other runs.
+func (p projectSQL) jobOpen(placeholder string) string {
+	return `COALESCE(` + p.runProject("j") + `,'') IN ` + fmt.Sprintf(p.list, placeholder) +
+		` AND ` + p.runsOpen("(SELECT thread_id FROM factory_thread_jobs WHERE job_id=j.id)", placeholder)
 }
 
 // ProjectAccessChange replaces the access of one project.

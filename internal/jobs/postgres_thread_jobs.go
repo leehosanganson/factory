@@ -8,20 +8,20 @@ import (
 )
 
 func (s *PostgresStore) ListThreads(ctx context.Context, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	return s.listThreads(ctx, threadFilter{}, before, snapshotSequence, limit)
+	return s.listThreads(ctx, threadFilter{open: OpenProjects{All: true}}, before, snapshotSequence, limit)
 }
 
-func (s *PostgresStore) ListThreadsForPrincipal(ctx context.Context, principalID string, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+func (s *PostgresStore) ListThreadsForPrincipal(ctx context.Context, principalID string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
 		return ThreadPage{}, err
 	}
-	return s.listThreads(ctx, threadFilter{holder: principalID}, before, snapshotSequence, limit)
+	return s.listThreads(ctx, threadFilter{holder: principalID, open: open}, before, snapshotSequence, limit)
 }
 
-// ListThreadsForRepositories filters Threads to the given project aliases before paging.
-func (s *PostgresStore) ListThreadsForRepositories(ctx context.Context, repositories []string, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	return s.listThreads(ctx, threadFilter{projects: projectSet(repositories)}, before, snapshotSequence, limit)
+// ListThreadsForRepositories filters Threads to the given project aliases, and to open, before paging.
+func (s *PostgresStore) ListThreadsForRepositories(ctx context.Context, repositories []string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	return s.listThreads(ctx, threadFilter{projects: projectSet(repositories), open: open}, before, snapshotSequence, limit)
 }
 
 // GetThreadForRepositories returns a Thread only when its first Job names one of
@@ -74,7 +74,10 @@ func (s *PostgresStore) listThreads(ctx context.Context, filter threadFilter, be
 			return ThreadPage{}, errors.New("read PostgreSQL Thread listing snapshot")
 		}
 	}
-	query, args := threadListQuery(`(j.request_json::jsonb)->>'repository'`, filter, before, snapshotSequence, limit)
+	query, args, err := threadListQuery(postgresProjectSQL, filter, before, snapshotSequence, limit)
+	if err != nil {
+		return ThreadPage{}, err
+	}
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return ThreadPage{}, errors.New("read PostgreSQL Thread listing")

@@ -211,10 +211,10 @@ func nextDone(stream *liveStream) sseFrame {
 
 const syncPage = "# Plan\n\nWeekly sync is on Monday.\n"
 
-type namedClaimManager struct{ restjobs.Manager }
+type namedClaimManager struct{ *restjobs.LocalManager }
 
 func (m namedClaimManager) Get(id string) (restjobs.Snapshot, error) {
-	job, err := m.Manager.Get(id)
+	job, err := m.LocalManager.Get(id)
 	if job.Status != restjobs.StatusQueued {
 		job.ClaimedAgent = "codex"
 	}
@@ -223,7 +223,7 @@ func (m namedClaimManager) Get(id string) (restjobs.Snapshot, error) {
 
 func TestAutomaticDelegationNamesClaimOnWorkAndSuggestion(t *testing.T) {
 	x := newDelegationHarness(t, syncPage)
-	x.handler.manager = namedClaimManager{x.handler.manager}
+	x.handler.manager = namedClaimManager{x.handler.manager.(*restjobs.LocalManager)}
 	x.handler.harness.agents = map[string]*agentHarness{"codex": {adapter: "codex"}}
 	x.open("admin")
 	created := x.delegate("d1", selectionBody(8, 33, 0, "Weekly sync is on Monday.", "Change to Tuesday."))

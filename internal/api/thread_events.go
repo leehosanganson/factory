@@ -229,7 +229,11 @@ func (h *Handler) streamThreadEvents(w http.ResponseWriter, r *http.Request, cal
 			if !sessionStillValid(r) {
 				return
 			}
-			ids := sub.take(h.viewer(r, caller).SeesThreads())
+			person := h.viewer(r, caller).fresh()
+			if _, err := person.openProjects(); err != nil {
+				return
+			}
+			ids := sub.take(person.SeesThreads())
 			if len(ids) == 0 {
 				continue
 			}
