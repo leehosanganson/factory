@@ -54,15 +54,6 @@ type intakeSourceView struct {
 	LastError     string     `json:"last_error"`
 }
 
-func isIntakePath(path string) bool {
-	return path == "/v1/intake" || strings.HasPrefix(path, "/v1/intake/")
-}
-
-// intakeDashboardRoute lists the issue intake calls the operator dashboard may make.
-func intakeDashboardRoute(path, method string) bool {
-	return path == "/v1/intake" && method == http.MethodGet || strings.HasPrefix(path, "/v1/intake/") && method == http.MethodPut
-}
-
 func (h *Handler) intakeStore(w http.ResponseWriter) (intakeStore, bool) {
 	store, ok := h.manager.(intakeStore)
 	if !ok {

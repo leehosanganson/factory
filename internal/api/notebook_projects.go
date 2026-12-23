@@ -22,6 +22,7 @@ import (
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 const (
@@ -306,17 +307,14 @@ func isNotebookPath(path string) bool {
 }
 
 // notebookRouteSpec is one notebook route: its path after /v1/folder/notebooks, the methods it takes,
-// and the notebookRoute it parses to. In a pattern, {name}, {file}, {version}, {result}, {comment} and
-// {message} match one non-empty segment, {docx} a segment ending in .docx, {action} one of notebookResultActions, and
-// {decision} keep or drop.
+// and the notebookRoute it parses to. matchPath says what each {name} in a pattern matches.
 type notebookRouteSpec struct {
 	pattern string
 	methods []string
 	route   func(params map[string]string) notebookRoute
 }
 
-// notebookRoutes is the one list of notebook routes. The API serves it and the dashboard proxy allows
-// it, through NotebookRouteAllowed, so a new route is added here only.
+// notebookRoutes is the one list of notebook routes. It is part of routes, so a new route is added here only.
 var notebookRoutes = []notebookRouteSpec{
 	{"", []string{http.MethodGet, http.MethodPost}, func(map[string]string) notebookRoute { return notebookRoute{root: true} }},
 	{"search", []string{http.MethodGet}, func(map[string]string) notebookRoute { return notebookRoute{search: true} }},
@@ -381,50 +379,18 @@ var notebookRouteQueries = map[string][]string{
 	"{name}/pages/{file}/live/events": {"client_id", "epoch", "from_seq"},
 }
 
-// match returns the route's parameters when parts, the path after /v1/folder/notebooks/ split at each
-// slash, fits its pattern. The notebook list itself has no parts.
-func (spec notebookRouteSpec) match(parts []string) (map[string]string, bool) {
-	var pattern []string
-	if spec.pattern != "" {
-		pattern = strings.Split(spec.pattern, "/")
+// path returns the route's whole path pattern; see matchPath.
+func (spec notebookRouteSpec) path() string {
+	if spec.pattern == "" {
+		return "/v1/folder/notebooks"
 	}
-	if len(pattern) != len(parts) {
-		return nil, false
-	}
-	params := map[string]string{}
-	for i, segment := range pattern {
-		part := parts[i]
-		name, isParam := strings.CutPrefix(segment, "{")
-		if !isParam {
-			if part != segment {
-				return nil, false
-			}
-			continue
-		}
-		name = strings.TrimSuffix(name, "}")
-		switch {
-		case part == "":
-			return nil, false
-		case name == "docx" && (!strings.HasSuffix(part, ".docx") || part == ".docx"):
-			return nil, false
-		case name == "action" && !slices.Contains(notebookResultActions, part):
-			return nil, false
-		case name == "decision" && part != "keep" && part != "drop":
-			return nil, false
-		}
-		params[name] = part
-	}
-	return params, true
+	return "/v1/folder/notebooks/" + spec.pattern
 }
 
 // findNotebookRoute returns the route spec a notebook path matches and its parsed route.
 func findNotebookRoute(path string) (notebookRouteSpec, notebookRoute, bool) {
-	var parts []string
-	if path != "/v1/folder/notebooks" {
-		parts = strings.Split(strings.TrimPrefix(path, "/v1/folder/notebooks/"), "/")
-	}
 	for _, spec := range notebookRoutes {
-		if params, ok := spec.match(parts); ok {
+		if params, ok := matchPath(spec.path(), path); ok {
 			return spec, spec.route(params), true
 		}
 	}
@@ -472,7 +438,8 @@ func NotebookRouteQueryAllowed(path, method string, query url.Values) bool {
 	return true
 }
 
-func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principal string) {
+func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
+	principal, person := caller.ID, h.viewer(r, caller)
 	route, ok := parseNotebookRoute(r.URL.Path)
 	if !ok || !notebookRouteAllowed(r.URL.Path, r.Method) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
@@ -484,27 +451,30 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principa
 			writeError(w, http.StatusBadRequest, "invalid_request", "Enter 1 to 200 characters to search pages.")
 			return
 		}
-		h.notebookCall(w, r, http.StatusOK, "search_pages", "", map[string]string{"q": q})
+		if data, ok := h.awaitNotebookCall(w, r, "search_pages", "", map[string]string{"q": q}); ok {
+			writeNotebookAnswer(w, person.OpenPages(data))
+		}
 		return
 	}
 	if route.working {
-		h.listWorkingHandOffs(w, r, principal)
+		h.listWorkingHandOffs(w, r, caller)
 		return
 	}
 	if route.root {
 		if r.Method == http.MethodGet {
-			h.listNotebooks(w)
+			listNotebooks(w, person)
 			return
 		}
 		h.createNotebook(w, r)
 		return
 	}
-	if !projectsfolder.ValidName(route.name) {
+	// Every route below reads or changes this one notebook, so this is the gate for all of them.
+	if !projectsfolder.ValidName(route.name) || !person.CanOpen(route.name) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
 	if route.result != "" {
-		h.serveNotebookResult(w, r, route, principal)
+		h.serveNotebookResult(w, r, route, caller)
 		return
 	}
 	if route.delegations {
@@ -573,20 +543,15 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principa
 // serveNotebookResult answers the review of an agent result in a notebook, and its Keep,
 // Discard and restore-before actions. The job must be a succeeded job of this notebook. The
 // Worker checks the saved result itself, so a result that is gone is answered there.
-func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, route notebookRoute, principal string) {
+func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, route notebookRoute, caller restserver.Principal) {
+	principal := caller.ID
 	if !remoteJobIDPattern.MatchString(route.result) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	var job restjobs.Snapshot
-	var err error
-	if isDashboardOperator(r) {
-		job, err = h.manager.Get(route.result)
-	} else {
-		job, err = h.jobForSubmitter(route.result, principal)
-	}
+	job, err := h.viewer(r, caller).Job(route.result)
 	if err != nil || job.ID != route.result || job.Request.Repository != route.name || job.Status != restjobs.StatusSucceeded ||
-		(!isDashboardOperator(r) && job.Submitter != principal) {
+		(caller.Role == "submitter" && job.Submitter != principal) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -786,21 +751,15 @@ type notebookSummary struct {
 }
 
 // listNotebooks answers from the Worker's last folder report, so it needs no call.
-func (h *Handler) listNotebooks(w http.ResponseWriter) {
-	f := h.folders
-	f.mu.Lock()
-	fresh := f.freshLocked()
-	projects := append([]FolderProject(nil), f.projects...)
-	f.mu.Unlock()
-	if !fresh {
+func listNotebooks(w http.ResponseWriter, person viewer) {
+	ready := person.Notebooks()
+	if ready == nil {
 		writeError(w, http.StatusServiceUnavailable, "folder_unavailable", folderUnavailable)
 		return
 	}
 	notebooks := []notebookSummary{}
-	for _, project := range projects {
-		if project.Kind == projectsfolder.NotebookKind && project.State == string(projectsfolder.StateReady) {
-			notebooks = append(notebooks, notebookSummary{Name: project.Name, Title: project.Title})
-		}
+	for _, notebook := range ready {
+		notebooks = append(notebooks, notebookSummary{Name: notebook.Name, Title: notebook.Title})
 	}
 	writeJSON(w, http.StatusOK, map[string][]notebookSummary{"notebooks": notebooks})
 }

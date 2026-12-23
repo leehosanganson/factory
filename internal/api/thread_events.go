@@ -156,30 +156,10 @@ func sessionStillValid(r *http.Request) bool {
 	return !ok || current()
 }
 
-// visibleThreads returns the rule of who may read a Thread, as the lists and readableThread apply it: an
-// operator every Thread, a submitter those they created or are assigned, and in the dashboard also those of the projects they may
-// submit to. It reads the projects when called, so a project taken away stops at the next event.
-func (h *Handler) visibleThreads(r *http.Request, caller restserver.Principal) func(restjobs.ThreadReaders) bool {
-	if caller.Role != "submitter" {
-		return func(restjobs.ThreadReaders) bool { return true }
-	}
-	projects := []string{}
-	if isDashboardSubmitter(r) {
-		projects = h.readableProjects()
-	}
-	return func(thread restjobs.ThreadReaders) bool {
-		return restjobs.HoldsThread(caller.ID, thread.Submitter, thread.Owner) || thread.Repository != "" && slices.Contains(projects, thread.Repository)
-	}
-}
-
 // streamThreadEvents serves GET /v1/threads/events: a ready event once later changes will be seen, then a
 // threads event with the IDs of changed Threads the caller may read, at most one per gap. It sends nothing
 // else about a Thread, and nothing at all when only hidden Threads changed. There is no replay.
 func (h *Handler) streamThreadEvents(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
-	if r.Method != http.MethodGet {
-		methodNotAllowed(w, http.MethodGet)
-		return
-	}
 	if r.URL.RawQuery != "" || r.URL.ForceQuery {
 		writeError(w, http.StatusBadRequest, "invalid_request", "This stream takes no query parameters.")
 		return
@@ -249,7 +229,7 @@ func (h *Handler) streamThreadEvents(w http.ResponseWriter, r *http.Request, cal
 			if !sessionStillValid(r) {
 				return
 			}
-			ids := sub.take(h.visibleThreads(r, caller))
+			ids := sub.take(h.viewer(r, caller).SeesThreads())
 			if len(ids) == 0 {
 				continue
 			}

@@ -155,35 +155,10 @@ func (h *Handler) remoteDownload(w http.ResponseWriter, r *http.Request, store R
 	writeJSON(w, http.StatusOK, map[string]string{"status": "recorded"})
 }
 
-// An operator can still download a run they started by assigning an agent,
-// even when they do not hold the ticket. Other operators get no such access.
-func (h *Handler) jobForDownload(id string, caller restserver.Principal) (restjobs.Snapshot, error) {
-	if caller.Role == "submitter" {
-		return h.jobForSubmitter(id, caller.ID)
-	}
-	job, err := h.manager.GetForPrincipal(id, caller.ID)
-	if caller.Role != "operator" || !errors.Is(err, restjobs.ErrNotFound) {
-		return job, err
-	}
-	store, ok := h.manager.(restjobs.ThreadStore)
-	if !ok || !store.IsInitialThreadJob(id) {
-		return restjobs.Snapshot{}, err
-	}
-	first, err := store.Get(id)
-	if err != nil || first.Submitter != caller.ID {
-		return restjobs.Snapshot{}, restjobs.ErrNotFound
-	}
-	return first, nil
-}
-
 // serveJobDownload sends the zip of a finished Job's change to the person who
 // asked for it.
 func (h *Handler) serveJobDownload(w http.ResponseWriter, r *http.Request, jobID string, caller restserver.Principal) {
-	if r.Method != http.MethodGet {
-		methodNotAllowed(w, http.MethodGet)
-		return
-	}
-	job, err := h.jobForDownload(jobID, caller)
+	job, err := h.viewer(r, caller).DownloadJob(jobID)
 	if err != nil || !job.Status.Terminal() || !h.downloads.has(jobID) {
 		writeError(w, http.StatusNotFound, "not_found", "There is no download for this request.")
 		return

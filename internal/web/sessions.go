@@ -224,6 +224,7 @@ func (h *Handler) streamCheck(ctx context.Context, token string, current session
 func (h *Handler) endSession(ctx context.Context, hash, credential string) error {
 	h.mu.Lock()
 	delete(h.enrollments, hash)
+	delete(h.startingPasswords, hash)
 	h.mu.Unlock()
 	// The browser going away must not keep a session alive.
 	ctx = context.WithoutCancel(ctx)

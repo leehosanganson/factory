@@ -1,0 +1,724 @@
+  admin: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/healthz
+/readyz
+/healthz/
+/healthz/extra
+/readyz/
+/readyz/extra
+/v1/webhooks/github/issues/
+/v1/webhooks/github/issues/extra
+/v1/webhooks/github/
+/v1/operations/
+/v1/operations/extra
+/v1/worker-sessions/
+/v1/worker-sessions/extra
+/v1/harness/
+/v1/harness/extra
+/v1/phone-alerts/
+/v1/phone-alerts/extra
+/v1/browser-push/
+/v1/browser-push/extra
+/v1/digest/
+/v1/digest/extra
+/v1/people/
+/v1/people/extra
+/v1/notifications/
+/v1/notifications/extra
+/v1/github/
+/v1/github/extra
+/v1/github/token/
+/v1/github/token/extra
+/v1/git/
+/v1/folder/
+/
+/v1
+/v1/
+/v1/unknown
+/v1/jobsX
+/v1/threadsX
+/v1/github/unknown
+/v1/git
+/v1/git/unknown
+/v1/projects
+/v1/folder
+/v1/folder/unknown
+/v1/folder/actions
+/v1/folder/notebooksX
+/v1/worker
+/v1/webhooks/github/issues
+/v1/templates/
+/v1/templates/{template}/
+/v1/templates/{template}/extra
+/v1/threads/
+/v1/threads/events/
+/v1/threads/events/extra
+/v1/threads/{thread}/
+/v1/threads/{thread}/extra
+/v1/threads/{thread}/entries/
+/v1/threads/{thread}/entries/extra
+/v1/threads//entries
+/v1/threads/{thread}/comments/
+/v1/threads/{thread}/comments/extra
+/v1/threads//comments
+/v1/threads/{thread}/jobs/
+/v1/threads/{thread}/jobs/extra
+/v1/threads//jobs
+/v1/threads/{thread}/complete/
+/v1/threads/{thread}/complete/extra
+/v1/threads//complete
+/v1/threads/{thread}/merge/
+/v1/threads/{thread}/merge/extra
+/v1/threads//merge
+/v1/threads/{thread}/goal/
+/v1/threads/{thread}/goal/extra
+/v1/threads//goal
+/v1/threads/{thread}/owner/
+/v1/threads/{thread}/owner/extra
+/v1/threads//owner
+/v1/threads/{thread}/agent/
+/v1/threads/{thread}/agent/extra
+/v1/threads//agent
+/v1/threads/{thread}/due-date/
+/v1/threads/{thread}/due-date/extra
+/v1/threads//due-date
+/v1/threads/{thread}/priority/
+/v1/threads/{thread}/priority/extra
+/v1/threads//priority
+/v1/threads/{thread}/labels/
+/v1/threads/{thread}/labels/extra
+/v1/threads//labels
+/v1/threads/{thread}/position/
+/v1/threads/{thread}/position/extra
+/v1/threads//position
+/v1/jobs/
+/v1/jobs/{job}/
+/v1/jobs/{job}/extra
+/v1/jobs/{job}/download/
+/v1/jobs/{job}/download/extra
+/v1/jobs//download
+/v1/jobs/{job}/files/
+/v1/jobs/{job}/files/extra
+/v1/jobs//files
+/v1/jobs/{job}/history/
+/v1/jobs/{job}/history/extra
+/v1/jobs//history
+/v1/jobs/{job}/events/
+/v1/jobs/{job}/events/extra
+/v1/jobs//events
+/v1/jobs/{job}/cancel/
+/v1/jobs/{job}/cancel/extra
+/v1/jobs//cancel
+/v1/jobs/{job}/provider-recovery/
+/v1/jobs/{job}/provider-recovery/extra
+/v1/jobs//provider-recovery
+/v1/jobs/{job}/issue-provenance/
+/v1/jobs/{job}/issue-provenance/extra
+/v1/jobs//issue-provenance
+/v1/jobs/{job}/reconcile/
+/v1/jobs/{job}/reconcile/extra
+/v1/jobs//reconcile
+/v1/jobs/{job}/disposition/failed/
+/v1/jobs/{job}/disposition/failed/extra
+/v1/jobs//disposition/failed
+/v1/projects/{project}/checks/
+/v1/projects/{project}/checks/extra
+/v1/projects//checks
+/v1/projects/{project}/
+/v1/intake/{project}/
+/v1/intake/{project}/extra
+/v1/folder/notebooks/
+/v1/folder/notebooks/extra
+/v1/folder/notebooks/search/
+/v1/folder/notebooks/search/extra
+/v1/folder/notebooks/working/
+/v1/folder/notebooks/working/extra
+/v1/folder/notebooks/{project}/pages/
+/v1/folder/notebooks//pages
+/v1/folder/notebooks/{project}/
+/v1/folder/notebooks/{project}/download/
+/v1/folder/notebooks/{project}/download/extra
+/v1/folder/notebooks//download
+/v1/folder/notebooks/{project}/download/plan.docx/
+/v1/folder/notebooks/{project}/download/plan.docx/extra
+/v1/folder/notebooks//download/plan.docx
+/v1/folder/notebooks/{project}/sources/
+/v1/folder/notebooks/{project}/sources/extra
+/v1/folder/notebooks//sources
+/v1/folder/notebooks/{project}/pages/plan.md/
+/v1/folder/notebooks/{project}/pages/plan.md/extra
+/v1/folder/notebooks//pages/plan.md
+/v1/folder/notebooks/{project}/pages/plan.md/links/
+/v1/folder/notebooks/{project}/pages/plan.md/links/extra
+/v1/folder/notebooks//pages/plan.md/links
+/v1/folder/notebooks/{project}/pages//links
+/v1/folder/notebooks/{project}/pages/plan.md/history/
+/v1/folder/notebooks//pages/plan.md/history
+/v1/folder/notebooks/{project}/pages//history
+/v1/folder/notebooks/{project}/pages/plan.md/history/v1/
+/v1/folder/notebooks/{project}/pages/plan.md/history/v1/extra
+/v1/folder/notebooks//pages/plan.md/history/v1
+/v1/folder/notebooks/{project}/pages//history/v1
+/v1/folder/notebooks/{project}/pages/plan.md/history/v1/restore/
+/v1/folder/notebooks/{project}/pages/plan.md/history/v1/restore/extra
+/v1/folder/notebooks//pages/plan.md/history/v1/restore
+/v1/folder/notebooks/{project}/pages//history/v1/restore
+/v1/folder/notebooks/{project}/pages/plan.md/history//restore
+/v1/folder/notebooks/{project}/pages/plan.md/live/
+/v1/folder/notebooks/{project}/pages/plan.md/live/extra
+/v1/folder/notebooks//pages/plan.md/live
+/v1/folder/notebooks/{project}/pages//live
+/v1/folder/notebooks/{project}/delegations/
+/v1/folder/notebooks//delegations
+/v1/folder/notebooks/{project}/delegations/d-1/
+/v1/folder/notebooks/{project}/delegations/d-1/extra
+/v1/folder/notebooks//delegations/d-1
+/v1/folder/notebooks/{project}/delegations/d-1/cancel/
+/v1/folder/notebooks/{project}/delegations/d-1/cancel/extra
+/v1/folder/notebooks//delegations/d-1/cancel
+/v1/folder/notebooks/{project}/delegations//cancel
+/v1/folder/notebooks/{project}/results/{job}/
+/v1/folder/notebooks/{project}/results/{job}/extra
+/v1/folder/notebooks//results/{job}
+/v1/folder/notebooks/{project}/results/
+/v1/folder/notebooks/{project}/results/{job}/keep/
+/v1/folder/notebooks/{project}/results/{job}/keep/extra
+/v1/folder/notebooks//results/{job}/keep
+/v1/folder/notebooks/{project}/results//keep
+/v1/folder/notebooks/{project}/results/{job}/discard/
+/v1/folder/notebooks/{project}/results/{job}/discard/extra
+/v1/folder/notebooks//results/{job}/discard
+/v1/folder/notebooks/{project}/results//discard
+/v1/folder/notebooks/{project}/results/{job}/restore-before/
+/v1/folder/notebooks/{project}/results/{job}/restore-before/extra
+/v1/folder/notebooks//results/{job}/restore-before
+/v1/folder/notebooks/{project}/results//restore-before
+/v1/folder/notebooks/{project}/results/{job}/combine/
+/v1/folder/notebooks/{project}/results/{job}/combine/extra
+/v1/folder/notebooks//results/{job}/combine
+/v1/folder/notebooks/{project}/results//combine
+/v1/folder/notebooks/{project}/results/{job}/choose/
+/v1/folder/notebooks/{project}/results/{job}/choose/extra
+/v1/folder/notebooks//results/{job}/choose
+/v1/folder/notebooks/{project}/results//choose
+/v1/folder/notebooks/{project}/pages//live/save
+/v1/folder/notebooks/{project}/pages/plan.md/live/suggestions//keep
+/v1/folder/notebooks/{project}/pages/plan.md/live/comments//resolve
+/v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/messages/
+/v1/folder/notebooks/{project}/pages/plan.md/live/save/extra
+/v1/threads/{thread}/unknown
+/v1/threads/{thread}/extra/jobs
+/v1/threads//events
+/v1/jobs/{job}/jobs
+/v1/jobs/{job}/unknown
+/v1/jobs/{job}/disposition
+/v1/projects/{project}
+/v1/projects/a/b/checks
+/v1/folder/notebooks/{project}
+/v1/folder/notebooks/{project}/unknown
+/v1/folder/notebooks/{project}/download/.docx
+/v1/folder/notebooks/{project}/download/plan.md
+/v1/folder/notebooks/{project}/results/{job}/unknown
+/v1/folder/notebooks/{project}/pages/plan.md/live/unknown
+/v1/folder/notebooks/{project}/pages/plan.md/live/suggestions/s-1/unknown
+/v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1
+/v1/goals/
+/v1/goals/{goal}/
+/v1/goals/{goal}/extra
+/v1/goals/{goal}/jobs
+/v1/jobs/{job}/issue-provenance
+/v1/jobs/{job}/provider-recovery
+/v1/jobs/{job}/reconcile
+/v1/jobs/{job}/disposition/failed
+/v1/jobs/{job}/disposition/
+/v1/worker/claims
+/v1/worker/harness
+/v1/worker/folder/sync
+/v1/worker/notebook/sync
+/v1/worker/attempts/{job}/heartbeat
+/v1/worker/attempts/{job}/provider-intent
+/v1/worker/attempts/{job}/download
+/v1/worker/attempts/{job}/finish
+/v1/worker/attempts/{job}/live-notes/take
+/v1/worker/attempts/{job}/live-notes/close
+/v1/worker/claims/
+/v1/worker/claims/extra
+/v1/worker/
+/v1/worker/harness/
+/v1/worker/harness/extra
+/v1/worker/folder/sync/
+/v1/worker/folder/sync/extra
+/v1/worker/folder/
+/v1/worker/notebook/sync/
+/v1/worker/notebook/sync/extra
+/v1/worker/notebook/
+/v1/worker/attempts/{job}/heartbeat/
+/v1/worker/attempts/{job}/heartbeat/extra
+/v1/worker/attempts//heartbeat
+/v1/worker/attempts/{job}/
+/v1/worker/attempts/{job}/provider-intent/
+/v1/worker/attempts/{job}/provider-intent/extra
+/v1/worker/attempts//provider-intent
+/v1/worker/attempts/{job}/download/
+/v1/worker/attempts/{job}/download/extra
+/v1/worker/attempts//download
+/v1/worker/attempts/{job}/finish/
+/v1/worker/attempts/{job}/finish/extra
+/v1/worker/attempts//finish
+/v1/worker/attempts/{job}/live-notes/take/
+/v1/worker/attempts/{job}/live-notes/take/extra
+/v1/worker/attempts//live-notes/take
+/v1/worker/attempts/{job}/live-notes/settle/
+/v1/worker/attempts/{job}/live-notes/settle/extra
+/v1/worker/attempts//live-notes/settle
+/v1/worker/attempts/{job}/live-notes/close/
+/v1/worker/attempts/{job}/live-notes/close/extra
+/v1/worker/attempts//live-notes/close
+/v1/worker/unknown
+/v1/worker/attempts
+/v1/worker/attempts/not-an-id/finish
+/v1/worker/attempts/not-an-id/live-notes/take
+/v1/worker/attempts/{job}
+/v1/worker/attempts/{job}/unknown
+/v1/worker/attempts/{job}/live-notes
+/v1/worker/attempts/{job}/live-notes/
+/v1/worker/attempts/{job}/live-notes/settle
+/v1/schedules/
+/v1/schedules/{schedule}/
+/v1/schedules/{schedule}/extra
+/v1/schedules/{schedule}/history/
+/v1/schedules/{schedule}/history/extra
+/v1/schedules//history
+/v1/schedules/{schedule}/runs/
+/v1/schedules/{schedule}/runs/extra
+/v1/schedules//runs
+/v1/schedules/{schedule}/run/
+/v1/schedules/{schedule}/run/extra
+/v1/schedules//run
+/v1/schedules/{schedule}/unknown
+/v1/schedules/{schedule}/jobs
+/v1/schedules/{schedule}/history
+/v1/folder/notebooks/widget/jobs
+
+  admin: GET 404 refused; HEAD POST PUT PATCH DELETE OPTIONS 400
+  submitter: GET 404 refused; HEAD POST PUT PATCH DELETE OPTIONS 400
+  no sign-in: GET 404 refused; HEAD POST PUT PATCH DELETE OPTIONS 400
+/healthz?limit=5
+/v1/folder/notebooks/{project}/unknown?q=plan
+/v1/people?limit=5
+/v1/goals/{goal}?project=widget
+/v1/folder/projects/{project}/unknown?limit=5
+/v1/folder/notebooks/search?limit=5
+/v1/worker/claims?limit=5
+/v1/worker/attempts/{job}/finish?limit=5
+/v1/threads/{thread}?limit=5
+/v1/threads/{thread}/jobs?limit=5
+/v1/threads/events?limit=5
+/v1/operations?limit=5
+/v1/harness?limit=5
+/v1/phone-alerts?limit=5
+/v1/browser-push?limit=5
+/v1/folder/notebooks?q=plan
+/v1/github?limit=5
+/v1/github/projects/a/b?limit=5
+/v1/git/projects?limit=5
+/v1/projects/{project}/checks?limit=5
+/v1/intake?limit=5
+/v1/folder/projects?limit=5
+/v1/intake/a/b?limit=5
+/v1/webhooks/github/issues?limit=5
+/v1/schedules/{schedule}?limit=5
+/v1/schedules?limit=5
+
+  admin: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+/healthz%2Fextra
+/%68ealthz
+/readyz%2Fextra
+/%72eadyz
+/v1/operations%2Fextra
+/v1/worker-sessions%2Fextra
+/v1/harness%2Fextra
+/v1/phone-alerts%2Fextra
+/v1/browser-push%2Fextra
+/v1/digest%2Fextra
+/v1/people%2Fextra
+/v1/notifications%2Fextra
+/v1/github%2Fextra
+/%761/operations
+/%761/worker-sessions
+/%761/harness
+/%761/phone-alerts
+/%761/browser-push
+/%761/digest
+/%761/people
+/%761/notifications
+/v1/templates%2Fextra
+/%761/templates
+/v1/templates/{template}%2Fextra
+/v1/goals%2Fextra
+/%761/goals
+/v1/goals/{goal}%2Fextra
+/v1/threads%2Fextra
+/%761/threads
+/v1/threads/{thread}%2Fextra
+/v1/jobs%2Fextra
+/%761/jobs
+/v1/jobs/{job}%2Fextra
+/%761/github
+/v1/github/projects/{project}%2Fextra
+/v1/git/projects/{project}%2Fextra
+/v1/intake%2Fextra
+/%761/intake
+/v1/intake/{project}%2Fextra
+/v1/folder/actions/{action}%2Fextra
+/v1/folder/notebooks/{project}/results/{job}%2Fextra
+/v1/operations?
+/v1/schedules%2Fextra
+/%761/schedules
+/v1/schedules/{schedule}%2Fextra
+/v1/webhooks/github%2Fissues
+/v1/worker%2Funknown
+
+  admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/operations
+/v1/folder/projects
+
+  admin: GET HEAD POST PUT PATCH OPTIONS 404 refused; DELETE 404 not_found
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/github/projects/{project}/
+/v1/github/projects/{project}/extra
+/v1/git/projects/{project}/
+/v1/git/projects/{project}/extra
+
+  admin: GET HEAD POST PATCH DELETE OPTIONS 404 refused; PUT 404 not_found
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/intake/
+
+  admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 404 not_found
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/projects/
+/v1/folder/projects/extra
+/v1/folder/projects/refresh/
+/v1/folder/projects/refresh/extra
+/v1/folder/projects/new/
+/v1/folder/projects/new/extra
+/v1/folder/projects/{project}/setup/
+/v1/folder/projects/{project}/setup/extra
+/v1/folder/projects/{project}/
+/v1/folder/projects/{project}/apply/
+/v1/folder/projects/{project}/apply/extra
+/v1/folder/projects/{project}/undo/
+/v1/folder/projects/{project}/undo/extra
+/v1/folder/projects/{project}
+/v1/folder/projects/{project}/unknown
+/v1/folder/projects/{project}/jobs
+/v1/folder/projects/widget/jobs
+
+  admin: GET 404 not_found; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/actions/{action}
+/v1/folder/actions/{action}/
+/v1/folder/actions/{action}/extra
+/v1/folder/actions/
+/v1/jobs/{job}/history
+/v1/jobs/{job}/events
+
+  admin: GET 404 not_found; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET 404 not_found; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/notebooks/{project}/results/{job}
+/v1/threads/{thread}
+/v1/threads/{thread}/entries
+/v1/jobs/{job}
+/v1/threads/extra
+/v1/jobs/extra
+/v1/threads/jobs
+/v1/threads/entries
+/v1/jobs/{job}/download
+/v1/jobs/{job}/files
+/v1/folder/notebooks/{project}/pages/plan.md/history/extra
+/v1/folder/notebooks/{project}/pages/plan.md/history/v1
+/v1/folder/notebooks/{project}/delegations/extra
+/v1/folder/notebooks/{project}/delegations/d-1
+
+  admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 404 not_found
+  submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 404 not_found
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/notebooks/{project}/results/{job}/keep
+/v1/folder/notebooks/{project}/results/{job}/discard
+/v1/folder/notebooks/{project}/results/{job}/restore-before
+/v1/folder/notebooks/{project}/results/{job}/combine
+/v1/folder/notebooks/{project}/results/{job}/choose
+/v1/threads/{thread}/comments
+/v1/threads/{thread}/complete
+/v1/jobs/{job}/cancel
+/v1/threads/{thread}/merge
+/v1/folder/notebooks/{project}/pages/plan.md/history/v1/restore
+/v1/folder/notebooks/{project}/delegations/d-1/cancel
+
+  admin: GET 503 worker_sessions_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/worker-sessions
+
+  admin: GET 503 worker_sessions_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 400
+  submitter: GET 404 refused; HEAD POST PUT PATCH DELETE OPTIONS 400
+  no sign-in: GET 401; HEAD POST PUT PATCH DELETE OPTIONS 400
+/v1/worker-sessions?limit=5
+
+  admin: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/harness
+/v1/jobs
+
+  admin: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 503 phone_alerts_unavailable
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/phone-alerts
+
+  admin: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 503 browser_push_unavailable
+  submitter: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 503 browser_push_unavailable
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/browser-push
+
+  admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/digest
+/v1/people
+/v1/notifications
+/v1/threads/events
+
+  admin: GET 404 not_found; HEAD POST PUT PATCH DELETE OPTIONS 400
+  submitter: GET 404 not_found; HEAD POST PUT PATCH DELETE OPTIONS 400
+  no sign-in: GET 401; HEAD POST PUT PATCH DELETE OPTIONS 400
+/v1/threads/{thread}/entries?limit=5
+
+  admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 400
+  submitter: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 400
+  no sign-in: GET 401; HEAD POST PUT PATCH DELETE OPTIONS 400
+/v1/notifications?limit=5
+/v1/digest?tz=UTC
+/v1/templates?project=widget
+/v1/goals?project=widget
+/v1/threads?limit=5
+
+  admin: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 malformed_json
+  submitter: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 malformed_json
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/templates
+/v1/goals
+
+  admin: GET PUT DELETE 404 not_found; HEAD POST PATCH OPTIONS 404 refused
+  submitter: GET PUT DELETE 404 not_found; HEAD POST PATCH OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/templates/extra
+/v1/goals/extra
+/v1/goals/jobs
+/v1/templates/jobs
+/v1/templates/{template}
+/v1/goals/{goal}
+
+  admin: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
+  submitter: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/threads
+
+  admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
+  submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/threads/{thread}/jobs
+/v1/folder/notebooks/{project}/pages/plan.md/live/steps
+/v1/folder/notebooks/{project}/pages/plan.md/live/presence
+/v1/folder/notebooks/{project}/pages/plan.md/live/save
+/v1/folder/notebooks/{project}/pages/plan.md/live/suggestions/keep-all
+/v1/folder/notebooks/{project}/pages/plan.md/live/suggestions/drop-all
+/v1/folder/notebooks/{project}/pages/plan.md/live/suggestions/s-1/keep
+/v1/folder/notebooks/{project}/pages/plan.md/live/suggestions/s-1/drop
+/v1/folder/notebooks/{project}/pages/plan.md/live/comments
+/v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/replies
+/v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/resolve
+/v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/reopen
+/v1/folder/notebooks/{project}/delegations
+
+  admin: GET HEAD POST PATCH DELETE OPTIONS 404 refused; PUT 404 not_found
+  submitter: GET HEAD POST PATCH DELETE OPTIONS 404 refused; PUT 404 not_found
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/threads/{thread}/goal
+
+  admin: GET HEAD POST PATCH DELETE OPTIONS 404 refused; PUT 400 malformed_json
+  submitter: GET HEAD POST PATCH DELETE OPTIONS 404 refused; PUT 400 malformed_json
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/threads/{thread}/owner
+/v1/threads/{thread}/agent
+/v1/threads/{thread}/due-date
+/v1/threads/{thread}/priority
+/v1/threads/{thread}/labels
+/v1/threads/{thread}/position
+
+  admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 400
+  submitter: GET 404 refused; HEAD POST PUT PATCH DELETE OPTIONS 400
+  no sign-in: GET 401; HEAD POST PUT PATCH DELETE OPTIONS 400
+/v1/jobs?limit=5
+
+  admin: GET 200; HEAD POST PUT PATCH OPTIONS 404 refused; DELETE 503 github_unavailable
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/github
+
+  admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 503 github_unavailable
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/github/token
+/v1/github/projects
+
+  admin: GET HEAD POST PUT PATCH OPTIONS 404 refused; DELETE 503 github_unavailable
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/github/projects/
+/v1/github/projects/extra
+/v1/github/projects/{project}
+/v1/github/projects/jobs
+
+  admin: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 503 git_links_unavailable
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/git/projects
+
+  admin: GET HEAD POST PUT PATCH OPTIONS 404 refused; DELETE 503 git_links_unavailable
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/git/projects/
+/v1/git/projects/extra
+/v1/git/projects/{project}
+
+  admin: GET PUT 404 not_found; HEAD POST PATCH DELETE OPTIONS 404 refused
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/projects/{project}/checks
+
+  admin: GET 503 durable_store_required; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/intake
+
+  admin: GET HEAD POST PATCH DELETE OPTIONS 404 refused; PUT 503 durable_store_required
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/intake/extra
+/v1/intake/{project}
+
+  admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 202
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/projects/refresh
+
+  admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/projects/new
+/v1/folder/projects//setup
+/v1/folder/projects/{project}/apply
+/v1/folder/projects//apply
+/v1/folder/projects/{project}/undo
+/v1/folder/projects//undo
+
+  admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 503 folder_unavailable
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/projects/{project}/setup
+/v1/folder/projects/new/setup
+
+  admin: GET 503 folder_unavailable; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
+  submitter: GET 503 folder_unavailable; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/notebooks
+
+  admin: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/notebooks/search
+/v1/folder/notebooks/{project}/pages/plan.md/live/events
+
+  admin: GET 503 folder_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET 503 folder_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/notebooks/working
+
+  admin: GET 503 notebook_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET 503 notebook_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/notebooks/{project}/pages
+/v1/folder/notebooks/{project}/download
+/v1/folder/notebooks/{project}/download/plan.docx
+/v1/folder/notebooks/{project}/pages/plan.md/links
+/v1/folder/notebooks/{project}/pages/plan.md/history
+/v1/folder/notebooks/{project}/pages/plan.md/live
+
+  admin: GET 503 notebook_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 400
+  submitter: GET 503 notebook_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 400
+  no sign-in: GET 401; HEAD POST PUT PATCH DELETE OPTIONS 400
+/v1/folder/notebooks/search?q=plan
+
+  admin: GET PUT 400 invalid_request; HEAD POST PATCH DELETE OPTIONS 404 refused
+  submitter: GET PUT 400 invalid_request; HEAD POST PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/notebooks/{project}/pages/extra
+
+  admin: GET 503 notebook_unavailable; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
+  submitter: GET 503 notebook_unavailable; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/notebooks/{project}/sources
+
+  admin: GET 503 notebook_unavailable; HEAD POST PATCH DELETE OPTIONS 404 refused; PUT 400 invalid_request
+  submitter: GET 503 notebook_unavailable; HEAD POST PATCH DELETE OPTIONS 404 refused; PUT 400 invalid_request
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/notebooks/{project}/pages/plan.md
+
+  admin: GET HEAD POST PUT PATCH OPTIONS 404 refused; DELETE 404 not_found
+  submitter: GET HEAD POST PUT PATCH OPTIONS 404 refused; DELETE 404 not_found
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/messages/cm-1
+
+  admin: GET 404 refused; HEAD POST PUT PATCH DELETE OPTIONS 400
+  submitter: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 400
+  no sign-in: GET 401; HEAD POST PUT PATCH DELETE OPTIONS 400
+/v1/threads?scope=project
+
+  admin: GET POST 503 durable_store_required; HEAD PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/schedules
+
+  admin: GET PATCH DELETE 503 durable_store_required; HEAD POST PUT OPTIONS 404 refused
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/schedules/extra
+/v1/schedules/unknown
+/v1/schedules/jobs
+/v1/schedules/{schedule}
+
+  admin: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/schedules/{schedule}/runs
+
+  admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 503 durable_store_required
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/schedules/{schedule}/run
+
+  admin: GET 503 durable_store_required; HEAD POST PUT PATCH DELETE OPTIONS 400
+  submitter: GET 404 refused; HEAD POST PUT PATCH DELETE OPTIONS 400
+  no sign-in: GET 401; HEAD POST PUT PATCH DELETE OPTIONS 400
+/v1/schedules/{schedule}/runs?limit=5

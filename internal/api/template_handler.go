@@ -50,53 +50,9 @@ func templateWriter(caller restserver.Principal) bool {
 	return (caller.Role == "submitter" || caller.Role == "operator") && caller.ID != "legacy-shared"
 }
 
-func isTemplatesPath(path string) bool {
-	return path == "/v1/templates" || strings.HasPrefix(path, "/v1/templates/")
-}
-
-// templateRouteAllowed reports whether the path and method exist for templates.
-// Operators, submitters and the dashboard all use the same route table.
-func templateRouteAllowed(path, method string) bool {
-	if path == "/v1/templates" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if strings.HasPrefix(path, "/v1/templates/") {
-		id := strings.TrimPrefix(path, "/v1/templates/")
-		return id != "" && !strings.Contains(id, "/") && (method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete)
-	}
-	return false
-}
-
-func (h *Handler) templateStore(w http.ResponseWriter) (restjobs.RequestTemplateStore, bool) {
-	store, ok := h.manager.(restjobs.RequestTemplateStore)
-	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "templates_unavailable", "Request templates are not available on this server.")
-		return nil, false
-	}
-	return store, true
-}
-
 func (h *Handler) serveTemplates(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
-	if caller.Role != "submitter" && caller.Role != "operator" {
-		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
-		return
-	}
 	path := r.URL.Path
-	if path != "/v1/templates" {
-		if tail := strings.TrimPrefix(path, "/v1/templates/"); tail == "" || strings.Contains(tail, "/") {
-			writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
-			return
-		}
-	}
-	if !templateRouteAllowed(path, r.Method) {
-		if path == "/v1/templates" {
-			methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
-		} else {
-			methodNotAllowed(w, http.MethodGet+", "+http.MethodPut+", "+http.MethodDelete)
-		}
-		return
-	}
-	store, ok := h.templateStore(w)
+	store, ok := h.templateChanges(w)
 	if !ok {
 		return
 	}
@@ -105,13 +61,13 @@ func (h *Handler) serveTemplates(w http.ResponseWriter, r *http.Request, caller 
 			h.createRequestTemplate(w, r, caller, store)
 			return
 		}
-		h.listRequestTemplates(w, r, caller, store)
+		h.listRequestTemplates(w, r, caller)
 		return
 	}
 	id := strings.TrimPrefix(path, "/v1/templates/")
 	switch r.Method {
 	case http.MethodGet:
-		template, err := store.GetRequestTemplate(id)
+		template, err := h.viewer(r, caller).Template(id)
 		if err != nil {
 			h.writeManagerError(w, err)
 			return
@@ -134,7 +90,7 @@ func (h *Handler) serveTemplates(w http.ResponseWriter, r *http.Request, caller 
 	}
 }
 
-func (h *Handler) listRequestTemplates(w http.ResponseWriter, r *http.Request, caller restserver.Principal, store restjobs.RequestTemplateStore) {
+func (h *Handler) listRequestTemplates(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -148,7 +104,7 @@ func (h *Handler) listRequestTemplates(w http.ResponseWriter, r *http.Request, c
 		}
 		project = strings.TrimSpace(values[0])
 	}
-	templates, err := store.ListRequestTemplates(project)
+	templates, err := h.viewer(r, caller).Templates(project)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -162,12 +118,12 @@ func (h *Handler) listRequestTemplates(w http.ResponseWriter, r *http.Request, c
 	}{response})
 }
 
-func (h *Handler) createRequestTemplate(w http.ResponseWriter, r *http.Request, caller restserver.Principal, store restjobs.RequestTemplateStore) {
+func (h *Handler) createRequestTemplate(w http.ResponseWriter, r *http.Request, caller restserver.Principal, store templateChanges) {
 	if !templateWriter(caller) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	input, ok := h.decodeRequestTemplateInput(w, r)
+	input, ok := h.decodeRequestTemplateInput(w, r, caller)
 	if !ok {
 		return
 	}
@@ -181,13 +137,13 @@ func (h *Handler) createRequestTemplate(w http.ResponseWriter, r *http.Request, 
 	}{requestTemplateView(template, caller)})
 }
 
-func (h *Handler) updateRequestTemplate(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal, store restjobs.RequestTemplateStore) {
+func (h *Handler) updateRequestTemplate(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal, store templateChanges) {
 	if !templateWriter(caller) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
 	// Check ownership before reading the body, so a non-owner gets 403 whatever the body says.
-	existing, err := store.GetRequestTemplate(id)
+	existing, err := h.viewer(r, caller).Template(id)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -196,7 +152,7 @@ func (h *Handler) updateRequestTemplate(w http.ResponseWriter, r *http.Request, 
 		h.writeManagerError(w, restjobs.ErrRequestTemplateForbidden)
 		return
 	}
-	input, ok := h.decodeRequestTemplateInput(w, r)
+	input, ok := h.decodeRequestTemplateInput(w, r, caller)
 	if !ok {
 		return
 	}
@@ -212,7 +168,7 @@ func (h *Handler) updateRequestTemplate(w http.ResponseWriter, r *http.Request, 
 
 // decodeRequestTemplateInput reads and checks the JSON body shared by create and
 // update. Limits are checked here so the reader gets a specific message.
-func (h *Handler) decodeRequestTemplateInput(w http.ResponseWriter, r *http.Request) (restjobs.RequestTemplateInput, bool) {
+func (h *Handler) decodeRequestTemplateInput(w http.ResponseWriter, r *http.Request, caller restserver.Principal) (restjobs.RequestTemplateInput, bool) {
 	var body struct {
 		Project string `json:"project"`
 		Name    string `json:"name"`
@@ -231,7 +187,7 @@ func (h *Handler) decodeRequestTemplateInput(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "invalid_template_task", "The saved request's wording is empty or too long.")
 		return restjobs.RequestTemplateInput{}, false
 	}
-	if !h.repositoryAllowed(input.Repository) {
+	if !h.viewer(r, caller).CanStartIn(input.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return restjobs.RequestTemplateInput{}, false
 	}

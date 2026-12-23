@@ -203,7 +203,9 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 	if directory, ok := manager.(interface {
 		SetScheduleDirectory(restjobs.ScheduleDirectory)
 	}); ok {
-		directory.SetScheduleDirectory(restjobs.ScheduleDirectory{Assignable: h.assignableOwner, Sessions: config.RemoteWorkerAPI != nil})
+		// A schedule names no project here. The rule must learn it before projects can be limited.
+		assignable := func(id string) bool { return h.assignableOwner(id, "") }
+		directory.SetScheduleDirectory(restjobs.ScheduleDirectory{Assignable: assignable, Sessions: config.RemoteWorkerAPI != nil})
 	}
 	h.pages = workerPages{h: h}
 	h.live = newLivePages(systemLiveClock{})
@@ -322,7 +324,7 @@ func (h *Handler) ServeAsDashboardOperator(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	if h.config.DashboardOperatorID == "" || r.URL.EscapedPath() != r.URL.Path || isThreadsPath(r.URL.Path) && r.URL.RawQuery != "" && r.URL.Path != "/v1/threads" && !IsEntriesPath(r.URL.Path) || !dashboardRoute(r.URL.Path, r.Method) {
+	if h.config.DashboardOperatorID == "" || r.URL.EscapedPath() != r.URL.Path || isThreadsPath(r.URL.Path) && r.URL.RawQuery != "" && r.URL.Path != "/v1/threads" && !IsEntriesPath(r.URL.Path) || !routeAllowed(dashboardAdmin, r.URL.Path, r.Method) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -333,7 +335,7 @@ func (h *Handler) ServeAsDashboardOperator(w http.ResponseWriter, r *http.Reques
 // ServeAsDashboardSubmitter dispatches the browser's user-work allowlist as a
 // trusted named submitter. The caller must resolve identity before invoking it.
 func (h *Handler) ServeAsDashboardSubmitter(w http.ResponseWriter, r *http.Request, principal restserver.Principal) {
-	if principal.ID == "" || principal.Role != "submitter" || r.URL.EscapedPath() != r.URL.Path || !dashboardSubmitterRoute(r.URL.Path, r.Method) {
+	if principal.ID == "" || principal.Role != "submitter" || r.URL.EscapedPath() != r.URL.Path || !routeAllowed(dashboardSubmitter, r.URL.Path, r.Method) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -348,47 +350,6 @@ func isDashboardSubmitter(r *http.Request) bool {
 	return value
 }
 
-func dashboardSubmitterRoute(path, method string) bool {
-	if isNotebookPath(path) {
-		return notebookRouteAllowed(path, method)
-	}
-	if isTemplatesPath(path) {
-		return templateRouteAllowed(path, method)
-	}
-	if isGoalsPath(path) || isThreadGoalPath(path) {
-		return goalRouteAllowed(path, method)
-	}
-	if path == "/v1/threads" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if path == "/v1/digest" {
-		return method == http.MethodGet
-	}
-	if path == "/v1/people" {
-		return method == http.MethodGet
-	}
-	if path == "/v1/notifications" {
-		return method == http.MethodGet
-	}
-	if path == "/v1/browser-push" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if strings.HasPrefix(path, "/v1/threads/") {
-		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
-		return len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
-			DiscussionRoute(parts, method) || len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete" || parts[1] == "merge") && method == http.MethodPost ||
-			ThreadSettingRoute(parts, method)
-	}
-	if strings.HasPrefix(path, "/v1/jobs/") {
-		parts := strings.Split(strings.TrimPrefix(path, "/v1/jobs/"), "/")
-		if method == http.MethodPost {
-			return len(parts) == 2 && parts[0] != "" && parts[1] == "cancel"
-		}
-		return method == http.MethodGet && (len(parts) == 1 && parts[0] != "" || len(parts) == 2 && parts[0] != "" && (parts[1] == "download" || parts[1] == "files"))
-	}
-	return false
-}
-
 type dashboardOperatorContextKey struct{}
 
 func isDashboardOperator(r *http.Request) bool {
@@ -396,104 +357,54 @@ func isDashboardOperator(r *http.Request) bool {
 	return value
 }
 
-func dashboardRoute(path, method string) bool {
-	if isProjectChecksPath(path) {
-		return projectChecksRoute(path, method)
+func (h *Handler) serveHealth(c routeCall) {
+	if c.r.Method != http.MethodGet {
+		c.w.Header().Set("Allow", http.MethodGet)
+		c.w.WriteHeader(http.StatusMethodNotAllowed)
+		return
 	}
-	if isGitHubPath(path) {
-		return githubDashboardRoute(path, method)
+	writeJSON(c.w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (h *Handler) serveReady(c routeCall) {
+	if c.r.Method != http.MethodGet {
+		c.w.Header().Set("Allow", http.MethodGet)
+		c.w.WriteHeader(http.StatusMethodNotAllowed)
+		return
 	}
-	if isGitLinkPath(path) {
-		return gitLinkDashboardRoute(path, method)
+	if h.config.Ready == nil || h.readinessError(c.r.Context()) != nil {
+		writeJSON(c.w, http.StatusServiceUnavailable, map[string]string{"status": "not_ready"})
+	} else {
+		writeJSON(c.w, http.StatusOK, map[string]string{"status": "ready"})
 	}
-	if isFolderPath(path) {
-		return folderDashboardRoute(path, method)
-	}
-	if isIntakePath(path) {
-		return intakeDashboardRoute(path, method)
-	}
-	if path == "/v1/harness" || path == "/v1/phone-alerts" || path == "/v1/browser-push" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if path == "/v1/worker-sessions" || path == "/v1/operations" || path == "/v1/digest" || path == "/v1/people" || path == "/v1/notifications" {
-		return method == http.MethodGet
-	}
-	if isTemplatesPath(path) {
-		return templateRouteAllowed(path, method)
-	}
-	if isGoalsPath(path) || isThreadGoalPath(path) {
-		return goalRouteAllowed(path, method)
-	}
-	if path == "/v1/schedules" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if strings.HasPrefix(path, "/v1/schedules/") {
-		parts := strings.Split(strings.TrimPrefix(path, "/v1/schedules/"), "/")
-		if len(parts) == 1 && parts[0] != "" {
-			return method == http.MethodGet || method == http.MethodPatch || method == http.MethodDelete
-		}
-		return len(parts) == 2 && parts[0] != "" && (parts[1] == "runs" && method == http.MethodGet || parts[1] == "run" && method == http.MethodPost)
-	}
-	if path == "/v1/jobs" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if path == "/v1/threads" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if strings.HasPrefix(path, "/v1/threads/") {
-		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
-		return (len(parts) == 1 && parts[0] != "" && method == http.MethodGet) ||
-			DiscussionRoute(parts, method) || (len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete" || parts[1] == "merge") && method == http.MethodPost) ||
-			ThreadSettingRoute(parts, method)
-	}
-	if !strings.HasPrefix(path, "/v1/jobs/") {
+}
+
+// refuseNotReady answers the request and returns true while the server is not ready.
+func (h *Handler) refuseNotReady(w http.ResponseWriter, r *http.Request) bool {
+	if h.readinessError(r.Context()) == nil {
 		return false
 	}
-	parts := strings.Split(strings.TrimPrefix(path, "/v1/jobs/"), "/")
-	if len(parts) == 1 && parts[0] != "" {
-		return method == http.MethodGet
-	}
-	return len(parts) == 2 && parts[0] != "" && ((parts[1] == "history" || parts[1] == "events" || parts[1] == "download" || parts[1] == "files") && method == http.MethodGet || parts[1] == "cancel" && method == http.MethodPost)
+	writeError(w, http.StatusServiceUnavailable, "not_ready", "The server is not accepting requests.")
+	return true
+}
+
+func writeNotFound(w http.ResponseWriter) {
+	writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 }
 
 func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticated *restserver.Principal) {
-	if r.URL.Path == "/healthz" && r.URL.EscapedPath() == "/healthz" {
-		if r.Method != http.MethodGet {
-			w.Header().Set("Allow", http.MethodGet)
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	path := r.URL.Path
+	encoded := r.URL.EscapedPath() != path
+	route, params, found := findRoute(path)
+	if found && route.access == accessPublic && !encoded {
+		route.handle(h, routeCall{w: w, r: r})
 		return
 	}
-	if r.URL.Path == "/readyz" && r.URL.EscapedPath() == "/readyz" {
-		if r.Method != http.MethodGet {
-			w.Header().Set("Allow", http.MethodGet)
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		if h.config.Ready == nil || h.readinessError(r.Context()) != nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "not_ready"})
-		} else {
-			writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
-		}
+	if h.refuseNotReady(w, r) {
 		return
 	}
-	if h.readinessError(r.Context()) != nil {
-		writeError(w, http.StatusServiceUnavailable, "not_ready", "The server is not accepting requests.")
-		return
-	}
-
-	if r.URL.Path == githubIssueWebhookPath {
-		if r.URL.EscapedPath() != r.URL.Path {
-			writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
-			return
-		}
-		h.receiveGitHubIssueWebhook(w, r)
-		return
-	}
-	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && !isTemplatesPath(r.URL.Path) && !isGoalsPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/digest" && r.URL.Path != "/v1/people" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" && !isGitHubPath(r.URL.Path) && !isGitLinkPath(r.URL.Path) && !isFolderPath(r.URL.Path) && !isIntakePath(r.URL.Path) && !isProjectChecksPath(r.URL.Path) {
-		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+	if !needsSignIn(path) {
+		writeNotFound(w)
 		return
 	}
 	var caller restserver.Principal
@@ -507,402 +418,26 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			return
 		}
 	}
-	if r.URL.EscapedPath() != r.URL.Path {
-		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
-		return
-	}
-
-	path := r.URL.Path
-	if caller.Role == "submitter" && (!submitterRoute(path, r.Method) || path == "/v1/worker-sessions") || caller.Role == "operator" && strings.HasPrefix(path, "/v1/schedules") && !operatorScheduleRoute(path) {
-		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+	allowed := found && route.callers&callerKind(r, caller) != 0
+	// Only an operator token gets past here without a route: below, it may hear that no work is accepted
+	// before it hears that the path is unknown, or that the method is wrong.
+	if encoded || caller.Role == "submitter" && !(allowed && route.takes(r.Method)) || !found && strings.HasPrefix(path, "/v1/schedules/") {
+		writeNotFound(w)
 		return
 	}
 	if !h.AcceptsWork() && r.Method == http.MethodPost && (path == "/v1/jobs" || path == "/v1/threads" || strings.HasSuffix(path, "/jobs")) {
 		writeExecutionNotReady(w)
 		return
 	}
-	switch {
-	case isGitHubPath(path):
-		if !isDashboardOperator(r) {
-			writeError(w, 404, "not_found", "Resource not found.")
-			return
-		}
-		h.serveGitHub(w, r)
-	case isGitLinkPath(path):
-		if !isDashboardOperator(r) {
-			writeError(w, 404, "not_found", "Resource not found.")
-			return
-		}
-		h.serveGitLinks(w, r)
-	case isFolderPath(path):
-		if !isDashboardOperator(r) && !(isDashboardSubmitter(r) && isNotebookPath(path)) {
-			writeError(w, 404, "not_found", "Resource not found.")
-			return
-		}
-		h.serveFolder(w, r, caller.ID)
-	case isProjectChecksPath(path):
-		alias, ok := projectChecksAlias(path)
-		if !ok || !isDashboardOperator(r) {
-			writeError(w, 404, "not_found", "Resource not found.")
-			return
-		}
-		h.serveProjectChecks(w, r, alias)
-	case isIntakePath(path):
-		if !isDashboardOperator(r) {
-			writeError(w, 404, "not_found", "Resource not found.")
-			return
-		}
-		h.serveIntake(w, r)
-	case path == "/v1/harness":
-		if caller.Role != "operator" {
-			writeError(w, 404, "not_found", "Resource not found.")
-			return
-		}
-		h.serveHarnessSettings(w, r)
-	case path == "/v1/phone-alerts":
-		if caller.Role != "operator" {
-			writeError(w, 404, "not_found", "Resource not found.")
-			return
-		}
-		h.servePhoneAlerts(w, r, caller.ID)
-	case path == "/v1/browser-push":
-		// Push subscriptions belong to the dashboard; API tokens have no browser.
-		if !isDashboardOperator(r) && !isDashboardSubmitter(r) {
-			writeError(w, 404, "not_found", "Resource not found.")
-			return
-		}
-		h.serveBrowserPush(w, r, caller.ID)
-	case path == "/v1/worker-sessions":
-		if r.Method != http.MethodGet {
-			methodNotAllowed(w, http.MethodGet)
-			return
-		}
-		h.listWorkerSessions(w, r)
-	case path == "/v1/notifications":
-		if r.Method != http.MethodGet {
-			methodNotAllowed(w, http.MethodGet)
-			return
-		}
-		h.listNotifications(w, r, caller)
-	case path == "/v1/operations":
-		if r.Method != http.MethodGet {
-			methodNotAllowed(w, http.MethodGet)
-			return
-		}
-		h.getOperations(w, r)
-	case path == "/v1/digest":
-		if r.Method != http.MethodGet {
-			methodNotAllowed(w, http.MethodGet)
-			return
-		}
-		h.getDigest(w, r, caller)
-	case path == "/v1/people":
-		if r.Method != http.MethodGet {
-			methodNotAllowed(w, http.MethodGet)
-			return
-		}
-		h.listPeople(w)
-	case path == "/v1/threads":
-		if r.Method == http.MethodGet {
-			if caller.Role == "submitter" {
-				h.listThreadsForPrincipal(w, r, caller.ID)
-			} else {
-				h.listThreads(w, r, caller)
-			}
-			return
-		}
-		if r.Method != http.MethodPost {
-			methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
-			return
-		}
-		h.createThread(w, r, caller)
-	case path == threadEventsPath:
-		h.streamThreadEvents(w, r, caller)
-	case strings.HasPrefix(path, "/v1/threads/"):
-		tail := strings.TrimPrefix(path, "/v1/threads/")
-		parts := strings.Split(tail, "/")
-		if len(parts) == 1 && parts[0] != "" {
-			if r.Method != http.MethodGet {
-				methodNotAllowed(w, http.MethodGet)
-				return
-			}
-			h.getThread(w, r, parts[0], caller)
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && (parts[1] == "entries" || parts[1] == "comments") {
-			h.discussion(w, r, parts[0], parts[1], caller)
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "jobs" {
-			if r.Method != http.MethodPost {
-				methodNotAllowed(w, http.MethodPost)
-				return
-			}
-			h.addThreadJob(w, r, parts[0], caller)
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "goal" {
-			if r.Method != http.MethodPut {
-				methodNotAllowed(w, http.MethodPut)
-				return
-			}
-			h.setThreadGoal(w, r, parts[0], caller)
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "owner" {
-			if r.Method != http.MethodPut {
-				methodNotAllowed(w, http.MethodPut)
-				return
-			}
-			h.assignThreadOwner(w, r, parts[0], caller)
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "agent" {
-			if r.Method != http.MethodPut {
-				methodNotAllowed(w, http.MethodPut)
-				return
-			}
-			h.assignThreadAgent(w, r, parts[0], caller)
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "due-date" {
-			if r.Method != http.MethodPut {
-				methodNotAllowed(w, http.MethodPut)
-				return
-			}
-			h.setThreadDueDate(w, r, parts[0], caller)
-			return
-		}
-		if set, ok := threadBoardSettings[parts[len(parts)-1]]; ok && len(parts) == 2 && parts[0] != "" {
-			h.setThreadBoardField(w, r, parts[0], caller, set)
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "complete" {
-			if r.Method != http.MethodPost {
-				methodNotAllowed(w, http.MethodPost)
-				return
-			}
-			h.completeThread(w, r, parts[0], caller)
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "merge" {
-			if r.Method != http.MethodPost {
-				methodNotAllowed(w, http.MethodPost)
-				return
-			}
-			h.mergeThread(w, r, parts[0], caller)
-			return
-		}
-		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
-	case isGoalsPath(path):
-		h.serveGoals(w, r, caller)
-	case isTemplatesPath(path):
-		h.serveTemplates(w, r, caller)
-	case path == "/v1/schedules":
-		if isDashboardOperator(r) {
-			h.handleDashboardScheduleList(w, r)
-			return
-		}
-		h.handleSchedules(w, r, caller)
-	case strings.HasPrefix(path, "/v1/schedules/"):
-		tail := strings.TrimPrefix(path, "/v1/schedules/")
-		parts := strings.Split(tail, "/")
-		if isDashboardOperator(r) && len(parts) == 2 && parts[1] == "runs" {
-			h.handleDashboardScheduleRuns(w, r, parts[0])
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "history" {
-			h.handleScheduleHistory(w, r, parts[0], caller)
-		} else if len(parts) == 2 && parts[0] != "" && parts[1] == "run" {
-			h.handleScheduleRun(w, r, parts[0], caller)
-		} else if len(parts) == 2 && parts[0] != "" && parts[1] == "runs" {
-			h.handleScheduleRuns(w, r, parts[0], caller)
-		} else if len(parts) == 1 && parts[0] != "" {
-			h.handleSchedule(w, r, parts[0], caller)
-		} else {
-			writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
-		}
-	case path == "/v1/jobs":
-		if r.Method == http.MethodGet {
-			if caller.Role == "submitter" {
-				h.listJobsForPrincipal(w, r, caller.ID)
-			} else {
-				h.listJobs(w, r, caller.ID)
-			}
-			return
-		}
-		if r.Method != http.MethodPost {
-			methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
-			return
-		}
-		h.createJob(w, r, caller)
-	case strings.HasPrefix(path, "/v1/jobs/"):
-		tail := strings.TrimPrefix(path, "/v1/jobs/")
-		parts := strings.Split(tail, "/")
-		if len(parts) == 1 && parts[0] != "" {
-			if r.Method != http.MethodGet {
-				methodNotAllowed(w, http.MethodGet)
-				return
-			}
-			if caller.Role == "submitter" {
-				h.getJobForPrincipal(w, r, parts[0], caller.ID)
-			} else {
-				h.getJob(w, r, parts[0], caller.ID)
-			}
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "download" {
-			// Only the person who asked for the change can download it.
-			h.serveJobDownload(w, r, parts[0], caller)
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "files" {
-			// Only the person who asked for the change can preview its files.
-			h.serveJobFile(w, r, parts[0], caller)
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "provider-recovery" {
-			if r.Method != http.MethodGet {
-				methodNotAllowed(w, http.MethodGet)
-				return
-			}
-			h.getProviderRecovery(w, parts[0])
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "issue-provenance" {
-			if r.Method != http.MethodGet {
-				methodNotAllowed(w, http.MethodGet)
-				return
-			}
-			if caller.Role == "submitter" {
-				h.getIssueProvenanceForPrincipal(w, parts[0], caller.ID)
-			} else {
-				h.getIssueProvenance(w, parts[0])
-			}
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "history" {
-			if r.Method != http.MethodGet {
-				methodNotAllowed(w, http.MethodGet)
-				return
-			}
-			if caller.Role == "submitter" {
-				h.getHistoryForPrincipal(w, parts[0], caller.ID)
-			} else {
-				h.getHistory(w, parts[0])
-			}
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "events" {
-			if r.Method != http.MethodGet {
-				methodNotAllowed(w, http.MethodGet)
-				return
-			}
-			if caller.Role == "submitter" {
-				h.streamEventsForPrincipal(w, r, parts[0], caller.ID)
-			} else {
-				h.streamEvents(w, r, parts[0], "")
-			}
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "cancel" {
-			if r.Method != http.MethodPost {
-				methodNotAllowed(w, http.MethodPost)
-				return
-			}
-			if caller.Role == "submitter" {
-				h.cancelJob(w, r, parts[0], caller.ID)
-			} else {
-				h.cancelJob(w, r, parts[0], "")
-			}
-			return
-		}
-		if len(parts) == 2 && parts[0] != "" && parts[1] == "reconcile" {
-			if r.Method != http.MethodPost {
-				methodNotAllowed(w, http.MethodPost)
-				return
-			}
-			h.reconcileProvider(w, r, parts[0])
-			return
-		}
-		if len(parts) == 3 && parts[0] != "" && parts[1] == "disposition" {
-			if r.Method != http.MethodPost {
-				methodNotAllowed(w, http.MethodPost)
-				return
-			}
-			h.resolveInterrupted(w, r, parts[0], parts[2])
-			return
-		}
-		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
-	default:
-		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+	if !allowed {
+		writeNotFound(w)
+		return
 	}
-}
-
-func operatorScheduleRoute(path string) bool {
-	if path == "/v1/schedules" {
-		return true
+	if !route.takes(r.Method) && !route.checksMethod {
+		methodNotAllowed(w, route.methods)
+		return
 	}
-	if !strings.HasPrefix(path, "/v1/schedules/") {
-		return false
-	}
-	tail := strings.TrimPrefix(path, "/v1/schedules/")
-	parts := strings.Split(tail, "/")
-	if len(parts) == 1 && parts[0] != "" {
-		return true
-	}
-	return len(parts) == 2 && parts[0] != "" && (parts[1] == "history" || parts[1] == "runs" || parts[1] == "run")
-}
-
-func submitterRoute(path, method string) bool {
-	if isNotebookPath(path) {
-		return notebookRouteAllowed(path, method)
-	}
-	if isTemplatesPath(path) {
-		return templateRouteAllowed(path, method)
-	}
-	if isGoalsPath(path) || isThreadGoalPath(path) {
-		return goalRouteAllowed(path, method)
-	}
-	if path == "/v1/schedules" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if strings.HasPrefix(path, "/v1/schedules/") {
-		tail := strings.TrimPrefix(path, "/v1/schedules/")
-		parts := strings.Split(tail, "/")
-		return len(parts) == 1 && parts[0] != "" && (method == http.MethodGet || method == http.MethodPatch || method == http.MethodDelete) || len(parts) == 2 && parts[0] != "" && (parts[1] == "history" || parts[1] == "runs") && method == http.MethodGet || len(parts) == 2 && parts[0] != "" && parts[1] == "run" && method == http.MethodPost
-	}
-	if path == "/v1/notifications" {
-		return method == http.MethodGet
-	}
-	if path == "/v1/browser-push" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if path == "/v1/threads" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if path == "/v1/digest" || path == "/v1/people" {
-		return method == http.MethodGet
-	}
-	if strings.HasPrefix(path, "/v1/threads/") {
-		tail := strings.TrimPrefix(path, "/v1/threads/")
-		parts := strings.Split(tail, "/")
-		return DiscussionRoute(parts, method) || method == http.MethodGet && len(parts) == 1 && parts[0] != "" || method == http.MethodPost && len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete" || parts[1] == "merge") || ThreadSettingRoute(parts, method)
-	}
-	if path == "/v1/jobs" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if !strings.HasPrefix(path, "/v1/jobs/") {
-		return false
-	}
-	parts := strings.Split(strings.TrimPrefix(path, "/v1/jobs/"), "/")
-	if method == http.MethodPost {
-		return len(parts) == 2 && parts[0] != "" && parts[1] == "cancel"
-	}
-	if method != http.MethodGet {
-		return false
-	}
-	return len(parts) == 1 && parts[0] != "" || len(parts) == 2 && parts[0] != "" && (parts[1] == "history" || parts[1] == "events" || parts[1] == "issue-provenance" || parts[1] == "download" || parts[1] == "files")
+	route.handle(h, routeCall{w: w, r: r, caller: caller, params: params})
 }
 
 func (h *Handler) listWorkerSessions(w http.ResponseWriter, r *http.Request) {
@@ -993,7 +528,8 @@ type jobListQuery struct {
 	newest   bool
 }
 
-func (h *Handler) listJobsForPrincipal(w http.ResponseWriter, r *http.Request, principalID string) {
+func (h *Handler) listJobsForPrincipal(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
+	principalID := caller.ID
 	values, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -1025,7 +561,7 @@ func (h *Handler) listJobsForPrincipal(w http.ResponseWriter, r *http.Request, p
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	page, err := h.manager.ListForPrincipal(ctx, principalID, after, snapshot, limit)
+	page, err := h.viewer(r, caller).OwnJobs(ctx, after, snapshot, limit)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -1166,14 +702,6 @@ func (h *Handler) getOperations(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, summary)
 }
 
-func isJobsPath(path string) bool {
-	return path == "/v1/jobs" || strings.HasPrefix(path, "/v1/jobs/")
-}
-
-func isSchedulesPath(path string) bool {
-	return path == "/v1/schedules" || strings.HasPrefix(path, "/v1/schedules/")
-}
-
 func isThreadsPath(path string) bool {
 	return path == "/v1/threads" || strings.HasPrefix(path, "/v1/threads/")
 }
@@ -1213,9 +741,8 @@ func (h *Handler) authenticate(r *http.Request) (restserver.Principal, bool) {
 }
 
 func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
-	threadStore, ok := h.manager.(restjobs.ThreadStore)
+	threadStore, ok := h.threadWriter(w)
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 		return
 	}
 	keyValues := r.Header.Values("Idempotency-Key")
@@ -1307,7 +834,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		}
 	}
 	allowed, folder := h.repositoryAdmission(request.Repository)
-	if !allowed {
+	if !allowed || !h.viewer(r, caller).CanOpen(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -1358,17 +885,13 @@ type threadLinksDTO struct {
 }
 
 func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
-	threadStore, ok := h.manager.(restjobs.ThreadStore)
-	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
-		return
-	}
-	snapshot, teammateView, err := h.readableThread(r, threadStore, id, caller)
+	person := h.viewer(r, caller)
+	snapshot, teammateView, err := person.Thread(id)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
-	goal := h.threadGoalRef(caller, snapshot.Thread.ID)
+	goal := threadGoalRef(person, snapshot.Thread.ID)
 	if teammateView {
 		response := h.projectTeammateThreadDetail(snapshot, caller.ID)
 		response.Goal = goal
@@ -1454,7 +977,7 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller rests
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	if !h.repositoryAllowed(request.Repository) {
+	if !h.viewer(r, caller).CanStartIn(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -1471,7 +994,7 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller rests
 			return
 		}
 	}
-	snapshot, replayed, err := h.manager.AdmitAs(keyValues[0], caller.ID, request)
+	snapshot, replayed, err := h.jobWriter().AdmitAs(keyValues[0], caller.ID, request)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -1527,11 +1050,11 @@ func (h *Handler) resolveInterrupted(w http.ResponseWriter, r *http.Request, id,
 	writeJSON(w, http.StatusOK, snapshot)
 }
 
-// cancelJob requests cancellation. A non-empty submitterID limits the request to
-// that submitter's own Jobs; another submitter's Job gets the same not-found as a read.
-func (h *Handler) cancelJob(w http.ResponseWriter, r *http.Request, id, submitterID string) {
-	if submitterID != "" {
-		if _, err := h.jobForSubmitter(id, submitterID); err != nil {
+// cancelJob requests cancellation. A submitter stops only a Job they may open;
+// another submitter's Job gets the same not-found as a read.
+func (h *Handler) cancelJob(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
+	if caller.Role == "submitter" {
+		if _, err := h.viewer(r, caller).Job(id); err != nil {
 			h.writeManagerError(w, err)
 			return
 		}
@@ -1545,7 +1068,7 @@ func (h *Handler) cancelJob(w http.ResponseWriter, r *http.Request, id, submitte
 	if h.config.CancelJob != nil {
 		snapshot, err = h.config.CancelJob(r.Context(), id)
 	} else {
-		snapshot, err = h.manager.Cancel(id)
+		snapshot, err = h.jobWriter().Cancel(id)
 	}
 	if err != nil {
 		if errors.Is(err, restjobs.ErrInvalidTransition) {
@@ -1559,7 +1082,7 @@ func (h *Handler) cancelJob(w http.ResponseWriter, r *http.Request, id, submitte
 	if snapshot.Status == restjobs.StatusCanceled {
 		status = http.StatusOK
 	}
-	if submitterID != "" {
+	if caller.Role == "submitter" {
 		writeJSON(w, status, projectSubmitterDashboardJob(snapshot, h.agentStatuses()))
 		return
 	}
@@ -1599,43 +1122,11 @@ func bodyless(r *http.Request) bool {
 	return err == nil && len(body) == 0
 }
 
-// Only the API knows which projects a submitter can read. A requester who
-// still has discussion access through the project keeps their own reply Job.
-func (h *Handler) jobForSubmitter(id, principalID string) (restjobs.Snapshot, error) {
-	job, err := h.manager.GetForPrincipal(id, principalID)
-	if !errors.Is(err, restjobs.ErrNotFound) {
-		return job, err
-	}
-	store, ok := h.manager.(restjobs.ThreadStore)
-	if !ok {
-		return restjobs.Snapshot{}, err
-	}
-	job, err = h.manager.Get(id)
-	if err != nil {
-		return restjobs.Snapshot{}, err
-	}
-	if job.Submitter != principalID || job.Request.Reply == nil || !h.repositoryAllowed(job.Request.Repository) {
-		return restjobs.Snapshot{}, restjobs.ErrNotFound
-	}
-	if _, err := store.GetThreadForRepositories(job.Request.Reply.ThreadID, []string{job.Request.Repository}); err != nil {
-		return restjobs.Snapshot{}, err
-	}
-	return job, nil
-}
-
-func (h *Handler) getJobForPrincipal(w http.ResponseWriter, r *http.Request, id, principalID string) {
-	snapshot, err := h.jobForSubmitter(id, principalID)
+func (h *Handler) getJobForPrincipal(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
+	snapshot, err := h.viewer(r, caller).JobDetail(id)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
-	}
-	if history, historyErr := h.manager.History(id); historyErr == nil {
-		if snapshot.Worker == nil {
-			snapshot.Worker = history.Worker
-		}
-		if snapshot.Progress == nil {
-			snapshot.Progress = history.Progress
-		}
 	}
 	if isDashboardSubmitter(r) {
 		projected := projectSubmitterDashboardJob(snapshot, h.agentStatuses())
@@ -1772,17 +1263,8 @@ func safeProviderCommit(value string) bool {
 	return true
 }
 
-func (h *Handler) getIssueProvenanceForPrincipal(w http.ResponseWriter, id, principalID string) {
-	snapshot, err := h.jobForSubmitter(id, principalID)
-	if err != nil {
-		h.writeManagerError(w, err)
-		return
-	}
-	writeIssueProvenance(w, snapshot)
-}
-
-func (h *Handler) getIssueProvenance(w http.ResponseWriter, id string) {
-	snapshot, err := h.manager.Get(id)
+func (h *Handler) getIssueProvenance(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
+	snapshot, err := h.viewer(r, caller).Job(id)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -1798,30 +1280,14 @@ func writeIssueProvenance(w http.ResponseWriter, snapshot restjobs.Snapshot) {
 	writeJSON(w, http.StatusOK, issueProvenanceResponse{JobID: snapshot.ID, Provenance: *snapshot.Request.IssueProvenance})
 }
 
-func (h *Handler) getHistoryForPrincipal(w http.ResponseWriter, id, principalID string) {
-	if _, err := h.jobForSubmitter(id, principalID); err != nil {
-		h.writeManagerError(w, err)
-		return
-	}
-	h.getHistory(w, id)
-}
-
-func (h *Handler) getJob(w http.ResponseWriter, r *http.Request, id, callerID string) {
-	snapshot, err := h.manager.Get(id)
+func (h *Handler) getJob(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
+	snapshot, err := h.viewer(r, caller).JobDetail(id)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
-	if history, historyErr := h.manager.History(id); historyErr == nil {
-		if snapshot.Worker == nil {
-			snapshot.Worker = history.Worker
-		}
-		if snapshot.Progress == nil {
-			snapshot.Progress = history.Progress
-		}
-	}
 	if isDashboardOperator(r) {
-		h.writeDashboardJob(w, r.Context(), snapshot, callerID)
+		h.writeDashboardJob(w, r.Context(), snapshot, caller.ID)
 		return
 	}
 	writeJSON(w, http.StatusOK, jobSnapshotView{Snapshot: snapshot, FolderResult: h.folderResultFor(snapshot)})
@@ -1847,8 +1313,8 @@ func latestProgress(events []restjobs.Event) *restjobs.ProgressSummary {
 	return nil
 }
 
-func (h *Handler) getHistory(w http.ResponseWriter, id string) {
-	history, err := h.manager.History(id)
+func (h *Handler) getHistory(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
+	history, err := h.viewer(r, caller).JobHistory(id)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -1871,15 +1337,14 @@ func (h *Handler) getHistory(w http.ResponseWriter, id string) {
 	writeJSON(w, http.StatusOK, history)
 }
 
-func (h *Handler) streamEventsForPrincipal(w http.ResponseWriter, r *http.Request, id, principalID string) {
-	if _, err := h.jobForSubmitter(id, principalID); err != nil {
-		h.writeManagerError(w, err)
-		return
+func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
+	person := h.viewer(r, caller)
+	if caller.Role == "submitter" {
+		if _, err := person.Job(id); err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
 	}
-	h.streamEvents(w, r, id, principalID)
-}
-
-func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id, principalID string) {
 	if r.URL.RawQuery != "" {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -1907,12 +1372,13 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id, princ
 		return
 	}
 	readCtx, cancel := context.WithTimeout(r.Context(), eventStreamWriteTimeout)
-	initial, err := h.readStreamState(readCtx, id)
+	job, history, err := person.JobStream(readCtx, id)
 	cancel()
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
+	initial := streamState{Snapshot: job, History: history}
 	if (hasCursor && staleEventCursor(initial.History, cursor) != "") || (!hasCursor && initial.History.Truncated && !initial.Snapshot.Status.Terminal()) {
 		writeError(w, http.StatusConflict, "cursor_expired", "Event history is incomplete; fetch job status and history before reconnecting.")
 		return
@@ -1987,16 +1453,12 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id, princ
 			}
 		case <-ticker.C:
 			pollCtx, cancel := context.WithTimeout(r.Context(), eventStreamWriteTimeout)
-			state, err = h.readStreamState(pollCtx, id)
+			job, history, err := person.JobStream(pollCtx, id)
 			cancel()
 			if err != nil {
 				return
 			}
-			if principalID != "" {
-				if _, err := h.jobForSubmitter(id, principalID); err != nil {
-					return
-				}
-			}
+			state = streamState{Snapshot: job, History: history}
 			if (cursor != 0 && staleEventCursor(state.History, cursor) != "") || (cursor == 0 && state.History.Truncated && !state.Snapshot.Status.Terminal()) {
 				if writeStreamControl(w, controller, streamDeadline, "reset", `{"reason":"cursor_expired","fallback":"GET status and history"}`) != nil {
 					return
@@ -2040,16 +1502,6 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request, id, princ
 type streamState struct {
 	Snapshot restjobs.Snapshot
 	History  restjobs.History
-}
-
-func (h *Handler) readStreamState(ctx context.Context, id string) (streamState, error) {
-	readCtx, cancel := context.WithTimeout(ctx, eventStreamWriteTimeout)
-	defer cancel()
-	snapshot, history, err := h.manager.EventStreamState(readCtx, id)
-	if err != nil {
-		return streamState{}, err
-	}
-	return streamState{Snapshot: snapshot, History: history}, nil
 }
 
 func staleEventCursor(history restjobs.History, cursor uint64) string {
@@ -2125,6 +1577,12 @@ func validProvenanceShape(raw json.RawMessage) bool {
 
 func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errThreadsUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
+	case errors.Is(err, errGoalsUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "goals_unavailable", "Goals are not available on this server.")
+	case errors.Is(err, errTemplatesUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "templates_unavailable", "Request templates are not available on this server.")
 	case errors.Is(err, restjobs.ErrGoalForbidden):
 		writeError(w, http.StatusForbidden, "goal_forbidden", "You cannot make this change to the goal.")
 	case errors.Is(err, restjobs.ErrGoalLimit):
