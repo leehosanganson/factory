@@ -490,18 +490,21 @@ func (h *Handler) updateGoal(w http.ResponseWriter, r *http.Request, id string, 
 	var body struct {
 		Owner       json.RawMessage `json:"owner"`
 		DueDate     json.RawMessage `json:"due_date"`
-		Name        string          `json:"name"`
-		Description string          `json:"description"`
+		Name        *string         `json:"name"`
+		Description *string         `json:"description"`
 		Closed      *bool           `json:"closed"`
 	}
 	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"name", "description", "closed", "owner", "due_date"}, &body) {
 		return
 	}
-	name := strings.TrimSpace(body.Name)
-	description := strings.TrimSpace(body.Description)
-	if body.Closed == nil {
-		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
-		return
+	name, description := existing.Name, existing.Description
+	if body.Name != nil {
+		name = strings.TrimSpace(*body.Name)
+		body.Name = &name
+	}
+	if body.Description != nil {
+		description = strings.TrimSpace(*body.Description)
+		body.Description = &description
 	}
 	if !h.validGoalFields(w, name, description) {
 		return
@@ -511,7 +514,7 @@ func (h *Handler) updateGoal(w http.ResponseWriter, r *http.Request, id string, 
 		return
 	}
 
-	goal, err := goals.UpdateGoal(id, caller.ID, caller.Role == "operator", restjobs.GoalUpdate{Name: name, Description: description, Closed: *body.Closed, Owner: owner, DueDate: due})
+	goal, err := goals.UpdateGoal(id, caller.ID, caller.Role == "operator", restjobs.GoalUpdate{Name: body.Name, Description: body.Description, Closed: body.Closed, Owner: owner, DueDate: due})
 	if err != nil {
 		h.writeManagerError(w, err)
 		return

@@ -139,11 +139,8 @@ func (s *SQLiteStore) UpdateGoal(id, actor string, operator bool, update GoalUpd
 	}
 	now := time.Now().UTC()
 	closedAt := sql.NullString{}
-	switch {
-	case update.Closed && current.ClosedAt == nil:
-		closedAt = sql.NullString{String: now.Format(time.RFC3339Nano), Valid: true}
-	case update.Closed && current.ClosedAt != nil:
-		closedAt = sql.NullString{String: current.ClosedAt.UTC().Format(time.RFC3339Nano), Valid: true}
+	if at := current.closedAfter(update, now); at != nil {
+		closedAt = sql.NullString{String: at.UTC().Format(time.RFC3339Nano), Valid: true}
 	}
 	if _, err := s.db.Exec(`UPDATE factory_goals SET name=?,description=?,closed_at=?,owner=?,due_date=?,updated_at=? WHERE id=?`, input.Name, input.Description, closedAt, input.Owner, input.DueDate, now.Format(time.RFC3339Nano), id); err != nil {
 		return Goal{}, errors.New("update SQLite goal")

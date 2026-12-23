@@ -56,10 +56,11 @@ type GoalInput struct {
 
 // GoalUpdate holds the editable fields of a Goal. The project is fixed.
 type GoalUpdate struct {
-	Name        string
-	Description string
-	Closed      bool
-	// Nil keeps the stored value; an empty string clears it.
+	// Nil keeps the stored value, so two people changing different fields do not undo each other.
+	Name        *string
+	Description *string
+	Closed      *bool
+	// An empty string clears the owner or due date.
 	Owner   *string
 	DueDate *string
 }
@@ -118,7 +119,13 @@ func (g Goal) applyUpdate(actor string, operator bool, update GoalUpdate) (GoalI
 	if !g.CanEdit(actor, operator) {
 		return GoalInput{}, ErrGoalForbidden
 	}
-	input := GoalInput{Repository: g.Repository, Name: update.Name, Description: update.Description, Owner: g.Owner, DueDate: g.DueDate}
+	input := GoalInput{Repository: g.Repository, Name: g.Name, Description: g.Description, Owner: g.Owner, DueDate: g.DueDate}
+	if update.Name != nil {
+		input.Name = *update.Name
+	}
+	if update.Description != nil {
+		input.Description = *update.Description
+	}
 	if update.Owner != nil {
 		input.Owner = *update.Owner
 	}
@@ -126,6 +133,17 @@ func (g Goal) applyUpdate(actor string, operator bool, update GoalUpdate) (GoalI
 		input.DueDate = *update.DueDate
 	}
 	return normalizeGoalInput(input)
+}
+
+// closedAfter is when the Goal counts as closed once update is applied; nil means open. Closing again keeps the first time.
+func (g Goal) closedAfter(update GoalUpdate, now time.Time) *time.Time {
+	switch {
+	case update.Closed == nil || *update.Closed && g.ClosedAt != nil:
+		return g.ClosedAt
+	case *update.Closed:
+		return &now
+	}
+	return nil
 }
 
 func newGoalID() (string, error) {
@@ -221,12 +239,7 @@ func (m *LocalManager) UpdateGoal(id, actor string, operator bool, update GoalUp
 	now := time.Now().UTC()
 	goal.Owner, goal.DueDate = input.Owner, input.DueDate
 	goal.Name, goal.Description, goal.UpdatedAt = input.Name, input.Description, now
-	switch {
-	case update.Closed && goal.ClosedAt == nil:
-		goal.ClosedAt = &now
-	case !update.Closed:
-		goal.ClosedAt = nil
-	}
+	goal.ClosedAt = goal.closedAfter(update, now)
 	m.goals[id] = goal
 	return goal, nil
 }

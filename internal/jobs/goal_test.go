@@ -42,10 +42,15 @@ func checkGoalAssignment(t *testing.T, store GoalStore) {
 	if err := store.DeleteGoal(g.ID, "bob", false); !errors.Is(err, ErrGoalForbidden) {
 		t.Fatalf("owner delete: %v", err)
 	}
-	update := GoalUpdate{Name: "Lunch", Closed: true}
+	update := GoalUpdate{Name: new("Lunch"), Closed: new(true)}
 	saved, err := store.UpdateGoal(g.ID, "bob", false, update)
 	if err != nil || saved.ClosedAt == nil || saved.Owner != g.Owner || saved.DueDate != g.DueDate {
 		t.Fatalf("owner update: %+v %v", saved, err)
+	}
+	due := "2028-03-01"
+	dated, err := store.UpdateGoal(g.ID, "alice", false, GoalUpdate{DueDate: &due})
+	if err != nil || dated.DueDate != due || dated.Name != "Lunch" || dated.Owner != "bob" || dated.ClosedAt == nil || !dated.ClosedAt.Equal(*saved.ClosedAt) {
+		t.Fatalf("a date change must keep the name, owner and closed state: %+v %v", dated, err)
 	}
 	invalid := "2027-02-29"
 	update.DueDate = &invalid
@@ -113,25 +118,25 @@ func runGoalContract(t *testing.T, store interface {
 		t.Fatalf("legacy shared creator error = %v, want ErrInvalidInput", err)
 	}
 
-	if _, err := store.UpdateGoal(goal.ID, "bob", false, GoalUpdate{Name: "Hijacked"}); !errors.Is(err, ErrGoalForbidden) {
+	if _, err := store.UpdateGoal(goal.ID, "bob", false, GoalUpdate{Name: new("Hijacked")}); !errors.Is(err, ErrGoalForbidden) {
 		t.Fatalf("non-owner update error = %v, want ErrGoalForbidden", err)
 	}
 	if err := store.DeleteGoal(goal.ID, "bob", false); !errors.Is(err, ErrGoalForbidden) {
 		t.Fatalf("non-owner delete error = %v, want ErrGoalForbidden", err)
 	}
-	renamed, err := store.UpdateGoal(goal.ID, "alice", false, GoalUpdate{Name: "Spring menu", Description: "Done"})
+	renamed, err := store.UpdateGoal(goal.ID, "alice", false, GoalUpdate{Name: new("Spring menu"), Description: new("Done")})
 	if err != nil || renamed.Name != "Spring menu" || renamed.Description != "Done" || renamed.Repository != "widget" || renamed.ClosedAt != nil {
 		t.Fatalf("owner update = %+v err=%v", renamed, err)
 	}
-	closed, err := store.UpdateGoal(goal.ID, "alice", false, GoalUpdate{Name: "Spring menu", Closed: true})
+	closed, err := store.UpdateGoal(goal.ID, "alice", false, GoalUpdate{Name: new("Spring menu"), Closed: new(true)})
 	if err != nil || closed.ClosedAt == nil {
 		t.Fatalf("close goal = %+v err=%v", closed, err)
 	}
-	stillClosed, err := store.UpdateGoal(goal.ID, "alice", false, GoalUpdate{Name: "Spring menu", Closed: true})
+	stillClosed, err := store.UpdateGoal(goal.ID, "alice", false, GoalUpdate{Name: new("Spring menu"), Closed: new(true)})
 	if err != nil || stillClosed.ClosedAt == nil || !stillClosed.ClosedAt.Equal(*closed.ClosedAt) {
 		t.Fatalf("repeated close = %+v err=%v, want the original closed time", stillClosed, err)
 	}
-	reopened, err := store.UpdateGoal(goal.ID, "bob", true, GoalUpdate{Name: "Spring menu", Closed: false})
+	reopened, err := store.UpdateGoal(goal.ID, "bob", true, GoalUpdate{Name: new("Spring menu"), Closed: new(false)})
 	if err != nil || reopened.ClosedAt != nil {
 		t.Fatalf("operator reopen = %+v err=%v", reopened, err)
 	}
@@ -161,7 +166,7 @@ func runGoalContract(t *testing.T, store interface {
 		t.Fatalf("goal requests = %v err=%v, want two", ids, err)
 	}
 
-	if _, err := store.UpdateGoal(goal.ID, "alice", false, GoalUpdate{Name: "Spring menu", Closed: true}); err != nil {
+	if _, err := store.UpdateGoal(goal.ID, "alice", false, GoalUpdate{Name: new("Spring menu"), Closed: new(true)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetThreadGoal("alice", foreign, other.ID, "gadget", false); err != nil {
@@ -176,7 +181,7 @@ func runGoalContract(t *testing.T, store interface {
 	if goalID, err := store.ThreadGoalID(first); err != nil || goalID != "" {
 		t.Fatalf("detached goal = %q err=%v, want empty", goalID, err)
 	}
-	if _, err := store.UpdateGoal(goal.ID, "alice", false, GoalUpdate{Name: "Spring menu", Closed: false}); err != nil {
+	if _, err := store.UpdateGoal(goal.ID, "alice", false, GoalUpdate{Name: new("Spring menu"), Closed: new(false)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetThreadGoal("alice", first, goal.ID, "widget", false); err != nil {

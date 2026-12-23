@@ -13,7 +13,7 @@ import { RepositoryField } from './repository-field';
 import { requestStatus, statuses, StatusChip, type RequestFields, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
 import { AssigneePicker, assigneeOptions, parseAssignee, personValue } from './assignee-picker';
-import { compareDue, DueDateInput, DueLine } from './thread-due-date';
+import { compareDue, DueDateInput, DueLine, dueWords } from './thread-due-date';
 import { Face } from './face';
 import type { Person } from './thread-owner';
 
@@ -84,9 +84,9 @@ function GoalFacts({ goal }: { goal: Goal }) {
   </div>;
 }
 
-function GoalFields({ people, owner, name, day, pending, setOwner, setDay, clear }: {
+function GoalFields({ people, owner, name, day, pending, setOwner, setDay, action }: {
   people: Person[]; owner: string; name: string; day: string; pending: boolean;
-  setOwner: (id: string) => void; setDay: (day: string) => void; clear?: ReactNode;
+  setOwner: (id: string) => void; setDay: (day: string) => void; action?: ReactNode;
 }) {
   const value = owner ? personValue(owner) : '';
   const options = assigneeOptions(people.map(({ id, name }) => ({ id, name: ownerName(id, name) })), undefined, {
@@ -99,7 +99,7 @@ function GoalFields({ people, owner, name, day, pending, setOwner, setDay, clear
         setOwner(choice.kind === 'person' ? choice.id : '');
       }}/>
     </div>
-    <div className="goal-due-field"><label htmlFor="goal-date">Due date</label><DueDateInput id="goal-date" value={day} disabled={pending} changed={setDay}/>{clear}</div>
+    <div className="goal-due-field"><label htmlFor="goal-date">Due date</label><DueDateInput id="goal-date" value={day} disabled={pending} changed={setDay}/>{action}</div>
   </>;
 }
 
@@ -225,8 +225,8 @@ function GoalAssignment({ goal, people, pending, update }: {
   const [day, setDay] = useState(goal.due_date ?? '');
   return <div className="goal-assignment">
     <GoalFields people={people} owner={goal.owner} name={goal.owner_name} day={day} pending={pending} setOwner={(owner) => update({ owner })} setDay={setDay}
-      clear={goal.due_date && day === goal.due_date && <IconButton icon="close" label="Clear due date" disabled={pending} onClick={() => update({ due_date: null })}/>}/>
-    {day !== (goal.due_date ?? '') && <button type="button" disabled={pending} onClick={() => update({ due_date: day || null })}>Save due date</button>}
+      action={day !== (goal.due_date ?? '') ? <button type="button" disabled={pending} onClick={() => update({ due_date: day || null })}>Save due date</button>
+        : goal.due_date && <IconButton icon="close" label="Clear due date" disabled={pending} onClick={() => update({ due_date: null })}/>}/>
   </div>;
 }
 
@@ -272,7 +272,7 @@ export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string;
     setNotice('');
     setPending(true);
     try {
-      const { goal } = await goalCall<{ goal: Goal }>(`/goals/${encodeURIComponent(id)}`, 'PUT', csrf, { name: detail.goal.name, description: detail.goal.description, closed: detail.goal.closed, ...fields });
+      const { goal } = await goalCall<{ goal: Goal }>(`/goals/${encodeURIComponent(id)}`, 'PUT', csrf, fields);
       setDetail({ ...detail, goal });
       announce('Goal updated.');
     } catch (failure) {
@@ -281,6 +281,8 @@ export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string;
       setPending(false);
     }
   }
+  const overdue = dueWords(detail?.goal.due_date ?? undefined, !!detail?.goal.closed)?.overdue;
+  const state = detail?.goal.closed ? 'Closed' : overdue ? 'Overdue' : 'Open';
   // The message is empty while a retry runs, so a second failure is read again.
   useAnnounce(failed && !pending && 'Factory could not open this goal.', 'assertive');
   useAnnounce(!failed && !detail && 'Loading goal', 'polite', 1000);
@@ -288,7 +290,7 @@ export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string;
   return (
     <Page id="goal" className="goal-page" title={detail ? <span title={detail.goal.name}>{detail.goal.name}</span> : 'Goal'}
       back={<IconLink className="goal-back" icon="back" label="All goals" href="#goals" />}
-      subtitle={detail && <span className="goal-meta"><span className="muted">{detail.goal.project}</span> <span className={`goal-state ${detail.goal.closed ? 'closed' : 'open'}`}>{detail.goal.closed ? 'Closed' : 'Open'}</span></span>}
+      subtitle={detail && <span className="goal-meta"><span className="muted">{detail.goal.project}</span> <span className={`goal-state ${state.toLowerCase()}`}>{state}</span></span>}
       tools={detail?.goal.can_edit && <>
         <IconButton ref={editButton} icon={editing ? 'close' : 'edit'} label={editing ? 'Close editor' : 'Edit goal'} aria-expanded={editing} onClick={() => setEditing((value) => !value)} />
         {/* On a phone the title row keeps room for the goal's name: closing and deleting fold behind one menu. */}
@@ -364,7 +366,7 @@ function GoalEditor({ csrf, goal, saved, fail }: { csrf: string; goal: Goal; sav
     if (pending) return;
     setPending(true);
     try {
-      await goalCall<{ goal: Goal }>(`/goals/${encodeURIComponent(goal.id)}`, 'PUT', csrf, { name, description, closed: goal.closed });
+      await goalCall<{ goal: Goal }>(`/goals/${encodeURIComponent(goal.id)}`, 'PUT', csrf, { ...(name !== goal.name && { name }), ...(description !== goal.description && { description }) });
       saved();
     } catch (failure) {
       fail((failure as Error).message);

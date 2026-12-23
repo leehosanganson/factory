@@ -154,11 +154,8 @@ func (s *PostgresStore) UpdateGoal(id, actor string, operator bool, update GoalU
 		return Goal{}, err
 	}
 	closedAt := sql.NullTime{}
-	if update.Closed {
-		closedAt = sql.NullTime{Time: time.Now().UTC(), Valid: true}
-		if current.ClosedAt != nil {
-			closedAt.Time = *current.ClosedAt
-		}
+	if at := current.closedAfter(update, time.Now().UTC()); at != nil {
+		closedAt = sql.NullTime{Time: *at, Valid: true}
 	}
 	goal, err := scanPostgresGoal(tx.QueryRowContext(ctx, `UPDATE factory_goals SET name=$2,description=$3,closed_at=$4,owner=$5,due_date=$6,updated_at=clock_timestamp() WHERE id=$1 RETURNING `+postgresGoalColumns,
 		id, input.Name, input.Description, closedAt, input.Owner, input.DueDate))

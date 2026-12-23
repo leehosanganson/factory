@@ -20,7 +20,7 @@ Pull requests are listed for requests that finished successfully. Teammates see 
 - `GET /v1/goals`, optionally with one `project` query value; without it, every readable goal is listed.
 - `POST /v1/goals` creates a goal from `project`, `name`, and optional `description`, `owner` and `due_date` fields.
 - `GET /v1/goals/{id}` returns the goal, its progress, its requests, and its pull requests.
-- `PUT /v1/goals/{id}` requires `name` and `closed` and accepts `description`, `owner` and `due_date`. Omitting the owner or date preserves it; an empty string or `null` clears it. `DELETE /v1/goals/{id}` removes the goal.
+- `PUT /v1/goals/{id}` accepts any of `name`, `description`, `closed`, `owner` and `due_date`. An omitted field keeps its stored value, so people changing different fields do not undo each other. For the owner or date, an empty string or `null` clears it. `DELETE /v1/goals/{id}` removes the goal.
 - `PUT /v1/threads/{id}/goal` attaches a request with `{"goal_id": "<id>"}`, or detaches it with `{"goal_id": null}`. Omitting `goal_id` is rejected.
 
 The owner is one enabled submitter or operator, given by principal ID. The response includes `owner` (empty if unassigned), `owner_name` (a display name, “Teammate” if unknown, or empty if unassigned) and `due_date` (a calendar date in `YYYY-MM-DD` form or `null`). Neither field is set by default through the API. Removing someone leaves their assignment in place, but they cannot be picked again.

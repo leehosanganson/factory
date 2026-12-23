@@ -2696,8 +2696,8 @@
         "required": ["project", "name"],
         "additionalProperties": false,
         "properties": {
-          "owner": { "type": "string", "nullable": true, "description": "Principal ID of an enabled submitter or operator. Empty or null clears it. Omit to leave unchanged on update or unassigned on creation." },
-          "due_date": { "type": "string", "nullable": true, "description": "A real calendar date (YYYY-MM-DD). Empty or null clears it. Omit to leave unchanged on update or unset on creation." },
+          "owner": { "type": "string", "nullable": true, "description": "Principal ID of an enabled submitter or operator. Empty or null clears it. Omit to leave unassigned." },
+          "due_date": { "type": "string", "nullable": true, "description": "A real calendar date (YYYY-MM-DD). Empty or null clears it. Omit to leave unset." },
           "project": { "type": "string", "maxLength": 64, "description": "Project alias the Goal belongs to. Fixed after creation." },
           "name": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Trimmed; 1 to 80 characters." },
           "description": { "type": "string", "maxLength": 1000, "description": "Optional." }
@@ -2705,13 +2705,13 @@
       },
       "GoalUpdate": {
         "type": "object",
-        "required": ["name", "closed"],
+        "description": "Send only the fields to change. An omitted field keeps its stored value.",
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string", "minLength": 1, "maxLength": 80 },
           "description": { "type": "string", "maxLength": 1000 },
-          "owner": { "type": "string", "nullable": true, "description": "Principal ID of an enabled submitter or operator. Empty or null clears it. Omit to leave unchanged on update or unassigned on creation." },
-          "due_date": { "type": "string", "nullable": true, "description": "A real calendar date (YYYY-MM-DD). Empty or null clears it. Omit to leave unchanged on update or unset on creation." },
+          "owner": { "type": "string", "nullable": true, "description": "Principal ID of an enabled submitter or operator. Empty or null clears it. Omit to leave unchanged." },
+          "due_date": { "type": "string", "nullable": true, "description": "A real calendar date (YYYY-MM-DD). Empty or null clears it. Omit to leave unchanged." },
           "closed": { "type": "boolean", "description": "True closes the Goal; false reopens it." }
         }
       },

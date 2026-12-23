@@ -60,12 +60,13 @@ test('dated goals come first, only open goals show overdue, and unknown owners s
   await page.getByRole('link', { name: 'Menu 2' }).click();
   await expect(page.getByRole('button', { name: 'Owner: Teammate' })).toBeVisible();
   await expect(page.locator('.goal-page')).not.toContainText('raw-id');
+  await expect(page.locator('.goal-state')).toHaveText('Overdue');
 });
 
 for (const width of [390, 1280]) {
   test('an owner edits dates and clears ownership but cannot delete at ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 860 });
-    await mockGoals(page, [{ ...launch, goal: { ...launch.goal, owner: 'former', owner_name: 'Lee', can_delete: false } }]);
+    const writes = await mockGoals(page, [{ ...launch, goal: { ...launch.goal, owner: 'former', owner_name: 'Lee', can_delete: false } }]);
     await signIn(page, 'submitter');
     await openGoals(page);
     await page.getByRole('link', { name: launch.goal.name }).click();
@@ -73,6 +74,7 @@ for (const width of [390, 1280]) {
     if (width === 390) await page.getByRole('button', { name: 'More goal actions' }).click();
     await expect(page.getByRole('button', { name: 'Delete goal' })).toHaveCount(0);
     if (width === 390) await page.keyboard.press('Escape');
+    await expect(page.locator('.goal-state')).toHaveText('Open');
     await page.getByLabel('Due date', { exact: true }).fill('2030-01-01');
     await page.getByRole('button', { name: 'Save due date' }).click();
     await page.getByRole('button', { name: 'Clear due date' }).click();
@@ -80,6 +82,8 @@ for (const width of [390, 1280]) {
     await page.getByRole('button', { name: 'Owner: Lee' }).click();
     await page.getByRole('menuitemradio', { name: 'No one' }).click();
     await expect(page.getByRole('button', { name: 'Owner: No one' })).toBeVisible();
+    // Each change sends only its own field, so an old page cannot undo a teammate's edit.
+    expect(writes.map((write) => write.body)).toEqual([{ due_date: '2030-01-01' }, { due_date: null }, { owner: '' }]);
   });
 }
 
@@ -131,7 +135,7 @@ async function mockGoals(page: Page, initial: Detail[]): Promise<Write[]> {
     if (!detail) return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'Resource not found.' } } });
     if (method === 'GET') return route.fulfill({ json: detail });
     if (method === 'PUT') {
-      detail.goal = { ...detail.goal, ...body, name: String(body?.name), description: String(body?.description ?? ''), closed: body?.closed === true };
+      detail.goal = { ...detail.goal, ...body };
       return route.fulfill({ json: { goal: detail.goal } });
     }
     goals.delete(id);
@@ -553,7 +557,7 @@ test('closing a goal hides it until closed goals are shown, and reopening brings
   await page.getByLabel('Show closed goals').check();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('link', { name: 'Launch the spring menu', exact: true })).toBeVisible();
-  expect(writes).toEqual([{ method: 'PUT', path: '/goal_launch', body: { name: launch.goal.name, description: launch.goal.description, closed: true } }]);
+  expect(writes).toEqual([{ method: 'PUT', path: '/goal_launch', body: { closed: true } }]);
 });
 
 test('a failed goals page says so, and Try again loads the goals', async ({ page }) => {

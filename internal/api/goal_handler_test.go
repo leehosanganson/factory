@@ -47,6 +47,33 @@ func createGoalForTest(t *testing.T, handler http.Handler, token, body string) g
 	return decoded.Goal
 }
 
+// Two people with the same goal open must not undo each other's changes to different fields.
+func TestGoalUpdateKeepsOmittedFields(t *testing.T) {
+	h, _ := goalTestHandler(t)
+	h.config.People = ownerTestPeople
+	goal := createGoalForTest(t, h, namedPrincipalToken("alice"), `{"project":"widget","name":"Menu","description":"Live","owner":"bob"}`)
+	put := func(who, body string) goalResponse {
+		t.Helper()
+		res := principalRequest(h, http.MethodPut, "/v1/goals/"+goal.ID, body, namedPrincipalToken(who))
+		var out struct {
+			Goal goalResponse `json:"goal"`
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &out); err != nil || res.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", who, body, res.Code, res.Body.String())
+		}
+		return out.Goal
+	}
+	put("alice", `{"name":"Lunch"}`)
+	put("alice", `{"closed":true}`)
+	got := put("bob", `{"due_date":"2028-02-29"}`)
+	if got.Name != "Lunch" || got.Description != "Live" || !got.Closed || got.Owner != "bob" || got.DueDate == nil || *got.DueDate != "2028-02-29" {
+		t.Fatalf("a date change undid another edit: %+v", got)
+	}
+	if got = put("bob", `{"description":"","closed":false}`); got.Name != "Lunch" || got.Description != "" || got.Closed || got.DueDate == nil {
+		t.Fatalf("clearing the description and reopening: %+v", got)
+	}
+}
+
 func TestGoalAssignment(t *testing.T) {
 	h, _ := goalTestHandler(t)
 	h.config.People = ownerTestPeople
@@ -127,7 +154,7 @@ func TestDigestDueGoals(t *testing.T) {
 			t.Fatal(err)
 		}
 		if tc.closed {
-			if _, err := store.UpdateGoal(g.ID, "alice", false, restjobs.GoalUpdate{Name: g.Name, Closed: true}); err != nil {
+			if _, err := store.UpdateGoal(g.ID, "alice", false, restjobs.GoalUpdate{Closed: new(true)}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -411,8 +438,8 @@ func TestGoalRejectsUnknownFieldsBadNamesAndRouteMisuse(t *testing.T) {
 		t.Fatalf("unknown project status=%d", response.Code)
 	}
 	goal := createGoalForTest(t, handler, alice, goalTestBody)
-	if response := principalRequest(handler, http.MethodPut, "/v1/goals/"+goal.ID, `{"name":"Spring menu"}`, alice); response.Code != http.StatusBadRequest {
-		t.Fatalf("update without closed status=%d body=%s", response.Code, response.Body.String())
+	if response := principalRequest(handler, http.MethodPut, "/v1/goals/"+goal.ID, `{"name":" "}`, alice); response.Code != http.StatusBadRequest || errorCodeOf(t, response) != "invalid_goal_name" {
+		t.Fatalf("blank rename status=%d body=%s", response.Code, response.Body.String())
 	}
 	if response := principalRequest(handler, http.MethodPost, "/v1/goals/"+goal.ID, `{}`, alice); response.Code != http.StatusNotFound {
 		t.Fatalf("post to goal status=%d, want 404 for an unrouted method", response.Code)
