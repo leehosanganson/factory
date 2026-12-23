@@ -14,6 +14,7 @@ import (
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 const (
@@ -621,7 +622,7 @@ func notebookQueryAllowed(r *http.Request) bool {
 	return err == nil && r.URL.RawQuery != "" && NotebookRouteQueryAllowed(r.URL.Path, r.Method, query)
 }
 
-func (h *Handler) serveFolder(w http.ResponseWriter, r *http.Request, principal string) {
+func (h *Handler) serveFolder(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
 	if (r.URL.RawQuery != "" || r.URL.ForceQuery) && !notebookQueryAllowed(r) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Query parameters are not supported.")
 		return
@@ -629,7 +630,7 @@ func (h *Handler) serveFolder(w http.ResponseWriter, r *http.Request, principal 
 	path := r.URL.Path
 	switch {
 	case isNotebookPath(path):
-		h.serveNotebook(w, r, principal)
+		h.serveNotebook(w, r, caller)
 	case path == "/v1/folder/projects" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, h.folderStatus())
 	case path == "/v1/folder/projects/refresh" && r.Method == http.MethodPost:

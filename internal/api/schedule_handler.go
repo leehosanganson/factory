@@ -121,7 +121,7 @@ func (h *Handler) handleDashboardScheduleList(w http.ResponseWriter, r *http.Req
 	}{response})
 }
 
-func (h *Handler) handleDashboardScheduleRuns(w http.ResponseWriter, r *http.Request, id string) {
+func (h *Handler) handleDashboardScheduleRuns(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
 	query, err := parseScheduleRunsQuery(r)
 	if err != nil || query.limit > 5 || query.beforeSequence != 0 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -141,7 +141,7 @@ func (h *Handler) handleDashboardScheduleRuns(w http.ResponseWriter, r *http.Req
 	for _, run := range page.Runs {
 		view := scheduleRunView(run)
 		if run.Status == restjobs.StatusQueued {
-			if job, err := h.manager.Get(run.JobID); err == nil && job.Status == restjobs.StatusQueued {
+			if job, err := h.viewer(r, caller).Job(run.JobID); err == nil && job.Status == restjobs.StatusQueued {
 				view.Waiting = waitingFor(job.Request.Agent, agentLabel(job.Request.Agent, statuses), statuses)
 			}
 		}

@@ -230,3 +230,116 @@ func (h *Handler) discussionWriter(w http.ResponseWriter) (discussionWriter, boo
 	}
 	return store, ok
 }
+
+// Job reads a run the person may open: any for an operator, and for a submitter one they own or one that answers
+// their comment while they still read its project.
+func (v viewer) Job(id string) (restjobs.Snapshot, error) {
+	var job restjobs.Snapshot
+	var err error
+	if v.operator() {
+		job, err = v.h.manager.Get(id)
+	} else {
+		job, err = v.h.manager.GetForPrincipal(id, v.caller.ID)
+		if errors.Is(err, restjobs.ErrNotFound) {
+			job, err = v.replyJob(id)
+		}
+	}
+	return v.openedJob(job, err)
+}
+
+func (v viewer) openedJob(job restjobs.Snapshot, err error) (restjobs.Snapshot, error) {
+	if err == nil && !v.CanOpen(job.Request.Repository) {
+		return restjobs.Snapshot{}, restjobs.ErrNotFound
+	}
+	return job, err
+}
+
+// Only the API knows which projects a submitter can read. A requester who
+// still has discussion access through the project keeps their own reply Job.
+func (v viewer) replyJob(id string) (restjobs.Snapshot, error) {
+	store, err := v.threads()
+	if err != nil {
+		return restjobs.Snapshot{}, restjobs.ErrNotFound
+	}
+	job, err := store.Get(id)
+	if err != nil {
+		return restjobs.Snapshot{}, err
+	}
+	if job.Submitter != v.caller.ID || job.Request.Reply == nil || !v.ReadsProject(job.Request.Repository) {
+		return restjobs.Snapshot{}, restjobs.ErrNotFound
+	}
+	if _, err := store.GetThreadForRepositories(job.Request.Reply.ThreadID, []string{job.Request.Repository}); err != nil {
+		return restjobs.Snapshot{}, err
+	}
+	return job, nil
+}
+
+// JobDetail is Job with the Worker and progress its history knows.
+func (v viewer) JobDetail(id string) (restjobs.Snapshot, error) {
+	job, err := v.Job(id)
+	if err != nil {
+		return restjobs.Snapshot{}, err
+	}
+	if history, err := v.h.manager.History(id); err == nil {
+		if job.Worker == nil {
+			job.Worker = history.Worker
+		}
+		if job.Progress == nil {
+			job.Progress = history.Progress
+		}
+	}
+	return job, nil
+}
+
+// JobHistory reads the events of a run that Job reads.
+func (v viewer) JobHistory(id string) (restjobs.History, error) {
+	if _, err := v.Job(id); err != nil {
+		return restjobs.History{}, err
+	}
+	return v.h.manager.History(id)
+}
+
+// JobStream reads the state and events of a run that Job reads. It asks again at every call, so an open
+// stream stops when the person may no longer read the run.
+func (v viewer) JobStream(ctx context.Context, id string) (restjobs.Snapshot, restjobs.History, error) {
+	job, history, err := v.h.manager.EventStreamState(ctx, id)
+	if err == nil && !v.operator() {
+		_, err = v.Job(id)
+	}
+	if job, err = v.openedJob(job, err); err != nil {
+		return restjobs.Snapshot{}, restjobs.History{}, err
+	}
+	return job, history, nil
+}
+
+// OwnJobs lists the runs a submitter owns. A summary names no project, so this list does not ask CanOpen.
+func (v viewer) OwnJobs(ctx context.Context, after, snapshot uint64, limit int) (restjobs.JobPage, error) {
+	return v.h.manager.ListForPrincipal(ctx, v.caller.ID, after, snapshot, limit)
+}
+
+// DownloadJob reads a run whose files the person may take away. An operator can still download a run they
+// started by assigning an agent, even when they do not hold the ticket. Other operators get no such access.
+func (v viewer) DownloadJob(id string) (restjobs.Snapshot, error) {
+	if !v.operator() {
+		return v.Job(id)
+	}
+	job, err := v.h.manager.GetForPrincipal(id, v.caller.ID)
+	if errors.Is(err, restjobs.ErrNotFound) {
+		store, storeErr := v.threads()
+		if storeErr != nil || !store.IsInitialThreadJob(id) {
+			return restjobs.Snapshot{}, err
+		}
+		if job, err = store.Get(id); err != nil || job.Submitter != v.caller.ID {
+			return restjobs.Snapshot{}, restjobs.ErrNotFound
+		}
+	}
+	return v.openedJob(job, err)
+}
+
+// jobWriter admits and stops runs without reading them. Who may stop one is decided by Job first.
+type jobWriter interface {
+	AdmitAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.Snapshot, bool, error)
+	Cancel(id string) (restjobs.Snapshot, error)
+}
+
+func (h *Handler) jobWriter() jobWriter { return h.manager }

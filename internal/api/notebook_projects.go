@@ -22,6 +22,7 @@ import (
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 const (
@@ -437,7 +438,8 @@ func NotebookRouteQueryAllowed(path, method string, query url.Values) bool {
 	return true
 }
 
-func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principal string) {
+func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
+	principal := caller.ID
 	route, ok := parseNotebookRoute(r.URL.Path)
 	if !ok || !notebookRouteAllowed(r.URL.Path, r.Method) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
@@ -469,7 +471,7 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principa
 		return
 	}
 	if route.result != "" {
-		h.serveNotebookResult(w, r, route, principal)
+		h.serveNotebookResult(w, r, route, caller)
 		return
 	}
 	if route.delegations {
@@ -538,20 +540,15 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principa
 // serveNotebookResult answers the review of an agent result in a notebook, and its Keep,
 // Discard and restore-before actions. The job must be a succeeded job of this notebook. The
 // Worker checks the saved result itself, so a result that is gone is answered there.
-func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, route notebookRoute, principal string) {
+func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, route notebookRoute, caller restserver.Principal) {
+	principal := caller.ID
 	if !remoteJobIDPattern.MatchString(route.result) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	var job restjobs.Snapshot
-	var err error
-	if isDashboardOperator(r) {
-		job, err = h.manager.Get(route.result)
-	} else {
-		job, err = h.jobForSubmitter(route.result, principal)
-	}
+	job, err := h.viewer(r, caller).Job(route.result)
 	if err != nil || job.ID != route.result || job.Request.Repository != route.name || job.Status != restjobs.StatusSucceeded ||
-		(!isDashboardOperator(r) && job.Submitter != principal) {
+		(caller.Role == "submitter" && job.Submitter != principal) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
