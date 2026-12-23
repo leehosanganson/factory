@@ -2125,7 +2125,7 @@ func validProvenanceShape(raw json.RawMessage) bool {
 func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, restjobs.ErrGoalForbidden):
-		writeError(w, http.StatusForbidden, "goal_forbidden", "Only the person who created this goal, or an admin, can change it.")
+		writeError(w, http.StatusForbidden, "goal_forbidden", "You cannot make this change to the goal.")
 	case errors.Is(err, restjobs.ErrGoalLimit):
 		writeError(w, http.StatusConflict, "goal_limit", "Factory already holds the most goals or requests it can keep here.")
 	case errors.Is(err, restjobs.ErrGoalClosed):

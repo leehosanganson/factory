@@ -9,7 +9,7 @@ import (
 
 var _ GoalStore = (*PostgresStore)(nil)
 
-const postgresGoalColumns = `id,project,name,description,created_by,created_at,updated_at,closed_at`
+const postgresGoalColumns = `id,project,name,description,created_by,created_at,updated_at,closed_at,owner,due_date`
 
 const postgresGoalTimeout = 10 * time.Second
 
@@ -20,7 +20,7 @@ type postgresGoalRow interface {
 func scanPostgresGoal(row postgresGoalRow) (Goal, error) {
 	var goal Goal
 	var closed sql.NullTime
-	if err := row.Scan(&goal.ID, &goal.Repository, &goal.Name, &goal.Description, &goal.CreatedBy, &goal.CreatedAt, &goal.UpdatedAt, &closed); err != nil {
+	if err := row.Scan(&goal.ID, &goal.Repository, &goal.Name, &goal.Description, &goal.CreatedBy, &goal.CreatedAt, &goal.UpdatedAt, &closed, &goal.Owner, &goal.DueDate); err != nil {
 		return Goal{}, err
 	}
 	if closed.Valid {
@@ -76,8 +76,8 @@ func (s *PostgresStore) CreateGoal(actor string, input GoalInput) (Goal, error) 
 	if count >= MaxGoals {
 		return Goal{}, ErrGoalLimit
 	}
-	goal, err := scanPostgresGoal(tx.QueryRowContext(ctx, `INSERT INTO factory_goals(id,project,name,description,created_by) VALUES($1,$2,$3,$4,$5) RETURNING `+postgresGoalColumns,
-		id, input.Repository, input.Name, input.Description, actor))
+	goal, err := scanPostgresGoal(tx.QueryRowContext(ctx, `INSERT INTO factory_goals(id,project,name,description,created_by,owner,due_date) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING `+postgresGoalColumns,
+		id, input.Repository, input.Name, input.Description, actor, input.Owner, input.DueDate))
 	if err != nil {
 		return Goal{}, errors.New("save PostgreSQL goal")
 	}
@@ -149,10 +149,7 @@ func (s *PostgresStore) UpdateGoal(id, actor string, operator bool, update GoalU
 	if err != nil {
 		return Goal{}, err
 	}
-	if err := authorizeGoalChange(current.CreatedBy, actor, operator); err != nil {
-		return Goal{}, err
-	}
-	input, err := normalizeGoalInput(GoalInput{Repository: current.Repository, Name: update.Name, Description: update.Description})
+	input, err := current.applyUpdate(actor, operator, update)
 	if err != nil {
 		return Goal{}, err
 	}
@@ -163,8 +160,8 @@ func (s *PostgresStore) UpdateGoal(id, actor string, operator bool, update GoalU
 			closedAt.Time = *current.ClosedAt
 		}
 	}
-	goal, err := scanPostgresGoal(tx.QueryRowContext(ctx, `UPDATE factory_goals SET name=$2,description=$3,closed_at=$4,updated_at=clock_timestamp() WHERE id=$1 RETURNING `+postgresGoalColumns,
-		id, input.Name, input.Description, closedAt))
+	goal, err := scanPostgresGoal(tx.QueryRowContext(ctx, `UPDATE factory_goals SET name=$2,description=$3,closed_at=$4,owner=$5,due_date=$6,updated_at=clock_timestamp() WHERE id=$1 RETURNING `+postgresGoalColumns,
+		id, input.Name, input.Description, closedAt, input.Owner, input.DueDate))
 	if err != nil {
 		return Goal{}, errors.New("update PostgreSQL goal")
 	}
@@ -193,8 +190,8 @@ func (s *PostgresStore) DeleteGoal(id, actor string, operator bool) error {
 	if err != nil {
 		return err
 	}
-	if err := authorizeGoalChange(current.CreatedBy, actor, operator); err != nil {
-		return err
+	if !current.CanDelete(actor, operator) {
+		return ErrGoalForbidden
 	}
 	// Foreign keys cascade to the membership rows, so the requests are detached.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_goals WHERE id=$1`, id); err != nil {

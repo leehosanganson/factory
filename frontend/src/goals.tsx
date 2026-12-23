@@ -12,12 +12,18 @@ import type { FormEvent } from 'react';
 import { RepositoryField } from './repository-field';
 import { requestStatus, statuses, StatusChip, type RequestFields, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
+import { AssigneePicker, assigneeOptions, parseAssignee, personValue } from './assignee-picker';
+import { compareDue, DueDateInput, DueLine } from './thread-due-date';
+import { Face } from './face';
+import type { Person } from './thread-owner';
+
+type GoalPeople = { people: Person[]; creator?: string };
 
 // GoalRef is the Goal a request belongs to, as a request detail shows it.
 export type GoalRef = { id: string; name: string };
 // todo counts the tickets no one has started; they are not in progress. An older server leaves it out.
 type Progress = { total: number; todo?: number; review?: number; stopped?: number; done: number; in_progress: number; needs_attention: number };
-export type Goal = { id: string; project: string; name: string; description: string; closed: boolean; can_edit: boolean; created_by?: string; created_at: string; updated_at: string };
+export type Goal = { id: string; project: string; name: string; description: string; closed: boolean; can_edit: boolean; can_delete: boolean; owner: string; owner_name: string; due_date: string | null; created_by?: string; created_at: string; updated_at: string };
 export type GoalListItem = Goal & { progress: Progress };
 type GoalRequest = RequestFields & { id: string; title: string; mine: boolean; can_open?: boolean; created_at: string; updated_at: string };
 type GoalPullRequest = { thread_id: string; title: string; url: string; number: number };
@@ -66,8 +72,38 @@ function GoalProgress({ progress }: { progress: Progress }) {
   );
 }
 
+function ownerName(id: string, name: string) {
+  return name && name !== id ? name : 'Teammate';
+}
+
+function GoalFacts({ goal }: { goal: Goal }) {
+  return <div className="goal-facts muted">
+    {goal.owner ? <Face name={ownerName(goal.owner, goal.owner_name)}/> : <span>No owner</span>}
+    {goal.due_date ? <DueLine due={goal.due_date} done={goal.closed}/> : <span>No due date</span>}
+  </div>;
+}
+
+function GoalFields({ people, owner, name, day, pending, setOwner, setDay }: {
+  people: Person[]; owner: string; name: string; day: string; pending: boolean;
+  setOwner: (id: string) => void; setDay: (day: string) => void;
+}) {
+  const value = owner ? personValue(owner) : '';
+  const options = assigneeOptions(people.map(({ id, name }) => ({ id, name: ownerName(id, name) })), undefined, {
+    withAgents: false, keep: [{ value, name: ownerName(owner, name), agent: false, disabled: true }],
+  });
+  return <>
+    <div><label htmlFor="goal-owner">Owner</label>
+      <AssigneePicker id="goal-owner" label="Owner" value={value} options={options} disabled={pending} onPick={(next) => {
+        const choice = parseAssignee(next);
+        setOwner(choice.kind === 'person' ? choice.id : '');
+      }}/>
+    </div>
+    <div><label htmlFor="goal-date">Due date</label><DueDateInput id="goal-date" value={day} disabled={pending} changed={setDay}/></div>
+  </>;
+}
+
 // GoalsPage lists the Goals the person can read, optionally for one project.
-export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?: string[] }) {
+export function GoalsPage({ csrf, repositories, people, creator }: GoalPeople & { csrf: string; repositories?: string[] }) {
   const [project, setProject] = useState('');
   const [goals, setGoals] = useState<GoalListItem[]>();
   const [failed, setFailed] = useState(false);
@@ -86,7 +122,9 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
     return () => { active = false; };
   }, [project, attempt]);
   const shown = goals?.filter((goal) => showClosed || !goal.closed)
-    .sort((a, b) => Number(b.progress.needs_attention > 0) - Number(a.progress.needs_attention > 0));
+    .sort((a, b) => Number(a.closed) - Number(b.closed)
+      || (!a.closed ? compareDue(a.due_date ?? undefined, b.due_date ?? undefined) : 0)
+      || Number(b.progress.needs_attention > 0) - Number(a.progress.needs_attention > 0));
   // The filter popover is a non-modal layer, so Escape and focus return follow the shared rules.
   const filters = useRef<HTMLDivElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -110,7 +148,7 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
         <button type="button" onClick={() => setCreating(true)}>New goal</button>
       </>}
       messages={!creating && failed && <ListError message={loadFailure} pending={pending} retry={() => setAttempt((value) => value + 1)}/>}>
-      {creating && <GoalForm csrf={csrf} repositories={repositories} cancel={() => setCreating(false)}/>}
+      {creating && <GoalForm people={people} creator={creator} csrf={csrf} repositories={repositories} cancel={() => setCreating(false)}/>}
       {!creating && <>
         {!failed && !goals && <LoadingRows/>}
         {goals && goals.length === 0 && <div className="empty">
@@ -126,7 +164,7 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
                   <a className="goal-link" href={`#goal/${encodeURIComponent(goal.id)}`} title={goal.name}><span className="two-lines">{goal.name}</span></a>
                   <Details className="muted" items={[<span className="two-lines" title={goal.project}>{goal.project}</span>, goal.closed && 'Closed']}/>
                 </div>
-                <GoalProgress progress={goal.progress}/>
+                <div className="goal-status"><GoalFacts goal={goal}/><GoalProgress progress={goal.progress}/></div>
               </li>
             ))}
           </ul>
@@ -137,8 +175,10 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
 }
 
 // GoalForm creates a Goal in one project and opens it.
-export function GoalForm({ csrf, repositories, cancel }: { csrf: string; repositories?: string[]; cancel?: () => void }) {
+export function GoalForm({ csrf, repositories, cancel, people, creator }: GoalPeople & { csrf: string; repositories?: string[]; cancel?: () => void }) {
   const [project, setProject] = useState(repositories?.length === 1 ? repositories[0] : '');
+  const [owner, setOwner] = useState(creator ?? '');
+  const [day, setDay] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [pending, setPending] = useState(false);
@@ -149,7 +189,7 @@ export function GoalForm({ csrf, repositories, cancel }: { csrf: string; reposit
     setPending(true);
     setError('');
     try {
-      const value = await goalCall<{ goal: Goal }>('/goals', 'POST', csrf, { project, name, description });
+      const value = await goalCall<{ goal: Goal }>('/goals', 'POST', csrf, { project, name, description, owner, due_date: day || null });
       window.location.hash = `#goal/${encodeURIComponent(value.goal.id)}`;
     } catch (failure) {
       setError((failure as Error).message);
@@ -166,6 +206,9 @@ export function GoalForm({ csrf, repositories, cancel }: { csrf: string; reposit
       <label htmlFor="goal-description">What does done look like? (optional)</label>
       <textarea id="goal-description" name="description" rows={3} maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)}/>
       {error && <p className="notice error" data-message="error">{error}</p>}
+      <div className="goal-assignment">
+        <GoalFields people={people} owner={owner} name={owner === creator ? 'You' : ''} day={day} pending={pending} setOwner={setOwner} setDay={setDay}/>
+      </div>
       <div className="goal-actions">
         <button type="submit" disabled={pending || !project} aria-describedby={!pending && !project ? 'goal-create-reason' : undefined}>{pending ? 'Creating…' : 'Create goal'}</button>
         {!pending && !project && <p className="muted disabled-reason" id="goal-create-reason">Choose a project to create a goal.</p>}
@@ -175,8 +218,19 @@ export function GoalForm({ csrf, repositories, cancel }: { csrf: string; reposit
   );
 }
 
-// GoalPage shows one Goal with its progress, requests and pull requests. Only the creator and operators see the editor.
-export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
+function GoalAssignment({ goal, people, pending, update }: {
+  goal: Goal; people: Person[]; pending: boolean; update: (fields: { owner: string } | { due_date: string | null }) => void;
+}) {
+  const [day, setDay] = useState(goal.due_date ?? '');
+  return <div className="goal-assignment">
+    <GoalFields people={people} owner={goal.owner} name={goal.owner_name} day={day} pending={pending} setOwner={(owner) => update({ owner })} setDay={setDay}/>
+    {day !== (goal.due_date ?? '') && <button type="button" disabled={pending} onClick={() => update({ due_date: day || null })}>Save due date</button>}
+    {goal.due_date && <button type="button" className="secondary" disabled={pending} onClick={() => update({ due_date: null })}>Clear due date</button>}
+  </div>;
+}
+
+// GoalPage shows one Goal with its progress, requests and pull requests.
+export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string; id: string }) {
   const cr = useChangeRequest();
   const [detail, setDetail] = useState<GoalDetail>();
   const [failed, setFailed] = useState(false);
@@ -212,14 +266,18 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
       setNotice((failure as Error).message);
     }
   }
-  async function setClosed(closed: boolean) {
+  async function update(fields: Partial<Pick<Goal, 'closed' | 'owner' | 'due_date'>>) {
     if (!detail) return;
     setNotice('');
+    setPending(true);
     try {
-      await goalCall<{ goal: Goal }>(`/goals/${encodeURIComponent(id)}`, 'PUT', csrf, { name: detail.goal.name, description: detail.goal.description, closed });
-      void load();
+      const { goal } = await goalCall<{ goal: Goal }>(`/goals/${encodeURIComponent(id)}`, 'PUT', csrf, { name: detail.goal.name, description: detail.goal.description, closed: detail.goal.closed, ...fields });
+      setDetail({ ...detail, goal });
+      announce('Goal updated.');
     } catch (failure) {
       setNotice((failure as Error).message);
+    } finally {
+      setPending(false);
     }
   }
   // The message is empty while a retry runs, so a second failure is read again.
@@ -234,15 +292,15 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
         <IconButton ref={editButton} icon={editing ? 'close' : 'edit'} label={editing ? 'Close editor' : 'Edit goal'} aria-expanded={editing} onClick={() => setEditing((value) => !value)} />
         {/* On a phone the title row keeps room for the goal's name: closing and deleting fold behind one menu. */}
         {phone ? <MenuButton label="More goal actions" className="page-more" menuClassName="page-more-menu">
-          <button type="button" className="secondary" onClick={() => void setClosed(!detail.goal.closed)}>{detail.goal.closed ? 'Reopen goal' : 'Close goal'}</button>
-          <button type="button" className="secondary danger-text" onClick={() => {
+          <button type="button" className="secondary" disabled={pending} onClick={() => void update({ closed: !detail.goal.closed })}>{detail.goal.closed ? 'Reopen goal' : 'Close goal'}</button>
+          {detail.goal.can_delete && <button type="button" className="secondary danger-text" onClick={() => {
             void confirmLayer({ title: 'Delete this goal?', body: 'Its requests stay.', action: 'Delete goal', danger: true })
               .then((ok) => { if (ok) void remove(); });
-          }}>Delete goal</button>
+          }}>Delete goal</button>}
         </MenuButton> : <>
-        <button type="button" className="secondary" onClick={() => void setClosed(!detail.goal.closed)}>{detail.goal.closed ? 'Reopen goal' : 'Close goal'}</button>
-        {!confirmDelete && <IconButton icon="trash" className="danger-icon" label="Delete goal" onClick={() => setConfirmDelete(true)} />}
-        {confirmDelete && <>
+        <button type="button" className="secondary" disabled={pending} onClick={() => void update({ closed: !detail.goal.closed })}>{detail.goal.closed ? 'Reopen goal' : 'Close goal'}</button>
+        {detail.goal.can_delete && !confirmDelete && <IconButton icon="trash" className="danger-icon" label="Delete goal" onClick={() => setConfirmDelete(true)} />}
+        {detail.goal.can_delete && confirmDelete && <>
           <span className="muted">Delete this goal? Its requests stay.</span>
           <button type="button" className="danger" onClick={() => void remove()}>Yes, delete goal</button>
           <button type="button" className="secondary" onClick={() => setConfirmDelete(false)}>Keep goal</button>
@@ -256,6 +314,7 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
       {!failed && !detail && <LoadingRows/>}
       {detail && (
         <>
+          {!editing && (detail.goal.can_edit ? <GoalAssignment key={detail.goal.due_date} goal={detail.goal} people={people} pending={pending} update={update}/> : <GoalFacts goal={detail.goal}/>)}
           {!editing && detail.goal.description && <p className="goal-description">{detail.goal.description}</p>}
           {editing && detail.goal.can_edit && <section className="goal-owner" aria-label="Edit goal">
             <GoalEditor csrf={csrf} goal={detail.goal} saved={() => { setEditing(false); editButton.current?.focus(); void load(); }} fail={setNotice}/>

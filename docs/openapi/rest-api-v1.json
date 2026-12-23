@@ -140,14 +140,14 @@
       "put": {
         "operationId": "updateGoal",
         "summary": "Edit or close a Goal",
-        "description": "Changes the name and description, and opens or closes the Goal with the closed flag. Only the creator and operators may edit. Closing a Goal stops new requests from attaching to it; requests already attached stay attached.",
+        "description": "Changes the name and description, and opens or closes the Goal with the closed flag. The creator, current owner and operators may edit. Omitted owner and due_date keep their values. Closing a Goal stops new requests from attaching to it; requests already attached stay attached.",
         "security": [{ "bearerAuth": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalUpdate" } } } },
         "responses": {
           "200": { "description": "The updated Goal.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalResponse" } } } },
           "400": { "description": "Invalid or unknown field, or a missing closed flag.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "403": { "description": "Only the creator and operators may edit this Goal (code goal_forbidden).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "403": { "description": "Only the creator, owner and operators may edit this Goal (code goal_forbidden).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only GET, PUT, and DELETE are supported on this path." },
           "500": { "$ref": "#/components/responses/InternalError" }
@@ -1190,6 +1190,20 @@
             "needs_attention": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
             "in_progress": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
             "waiting": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
+            "due_goals": {
+              "type": "array",
+              "description": "Current week only. Readable open goals owned by the caller, overdue or due today through seven days from today in the viewer's time zone. Omitted if empty.",
+              "items": {
+                "type": "object",
+                "required": ["id", "name", "due_date", "overdue"],
+                "properties": {
+                  "id": { "type": "string" },
+                  "name": { "type": "string" },
+                  "due_date": { "type": "string", "format": "date" },
+                  "overdue": { "type": "boolean" }
+                }
+              }
+            },
             "reminders": { "type": "array", "description": "Dated lines from notebook pages that fall in the viewed week, or are overdue when it is the current week. For the operator and for submitters signed in to the dashboard; a submitter's API token does not get them. Omitted when there are none.", "items": { "$ref": "#/components/schemas/DigestReminder" } },
             "reminders_truncated": { "type": "boolean", "description": "Present with the same access as reminders. True when more dated lines exist than the list shows, or when more than 20 notebooks exist and some were not asked." }
           } } } } },
@@ -2682,6 +2696,8 @@
         "required": ["project", "name"],
         "additionalProperties": false,
         "properties": {
+          "owner": { "type": "string", "nullable": true, "description": "Principal ID of an enabled submitter or operator. Empty or null clears it. Omit to leave unchanged on update or unassigned on creation." },
+          "due_date": { "type": "string", "nullable": true, "description": "A real calendar date (YYYY-MM-DD). Empty or null clears it. Omit to leave unchanged on update or unset on creation." },
           "project": { "type": "string", "maxLength": 64, "description": "Project alias the Goal belongs to. Fixed after creation." },
           "name": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Trimmed; 1 to 80 characters." },
           "description": { "type": "string", "maxLength": 1000, "description": "Optional." }
@@ -2694,12 +2710,14 @@
         "properties": {
           "name": { "type": "string", "minLength": 1, "maxLength": 80 },
           "description": { "type": "string", "maxLength": 1000 },
+          "owner": { "type": "string", "nullable": true, "description": "Principal ID of an enabled submitter or operator. Empty or null clears it. Omit to leave unchanged on update or unassigned on creation." },
+          "due_date": { "type": "string", "nullable": true, "description": "A real calendar date (YYYY-MM-DD). Empty or null clears it. Omit to leave unchanged on update or unset on creation." },
           "closed": { "type": "boolean", "description": "True closes the Goal; false reopens it." }
         }
       },
       "GoalResponse": {
         "type": "object",
-        "required": ["id", "project", "name", "description", "closed", "can_edit", "created_at", "updated_at"],
+        "required": ["id", "project", "name", "description", "closed", "owner", "owner_name", "due_date", "can_edit", "can_delete", "created_at", "updated_at"],
         "properties": {
           "id": { "type": "string" },
           "project": { "type": "string" },
@@ -2707,7 +2725,11 @@
           "description": { "type": "string" },
           "closed": { "type": "boolean" },
           "closed_at": { "type": "string", "format": "date-time" },
-          "can_edit": { "type": "boolean", "description": "True for the creator and for operators." },
+          "owner": { "type": "string", "description": "Principal ID or an empty string when unassigned." },
+          "owner_name": { "type": "string", "description": "Public name, Teammate if unknown, or empty when unassigned." },
+          "due_date": { "type": "string", "format": "date", "nullable": true },
+          "can_edit": { "type": "boolean", "description": "True for the creator, owner and operators." },
+          "can_delete": { "type": "boolean", "description": "True for the creator and operators." },
           "created_by": { "type": "string", "description": "Returned only to the creator and to operators." },
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" }

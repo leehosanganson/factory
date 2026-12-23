@@ -23,6 +23,30 @@ type threadDueDateResponse struct {
 	threadDueDateFields
 }
 
+func readDueDate(w http.ResponseWriter, raw json.RawMessage) (string, bool) {
+	dueDate := ""
+	if len(raw) == 0 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return "", false
+	}
+	if string(raw) != "null" {
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+			return "", false
+		}
+		if text != "" {
+			parsed, err := restjobs.ParseThreadDueDate(text)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "invalid_request", "Due date must be a real calendar date in YYYY-MM-DD form, or null to clear it.")
+				return "", false
+			}
+			dueDate = parsed
+		}
+	}
+	return dueDate, true
+}
+
 // setThreadDueDate sets or clears a Thread's due date, a calendar day written as YYYY-MM-DD.
 // The submitter, the current owner, or an operator may change it, as for the owner label; anyone else gets 404.
 func (h *Handler) setThreadDueDate(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
@@ -35,25 +59,9 @@ func (h *Handler) setThreadDueDate(w http.ResponseWriter, r *http.Request, threa
 	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"due_date"}, &input) {
 		return
 	}
-	dueDate := ""
-	if len(input.DueDate) == 0 {
-		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+	dueDate, ok := readDueDate(w, input.DueDate)
+	if !ok {
 		return
-	}
-	if string(input.DueDate) != "null" {
-		var text string
-		if err := json.Unmarshal(input.DueDate, &text); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
-			return
-		}
-		if text != "" {
-			parsed, err := restjobs.ParseThreadDueDate(text)
-			if err != nil {
-				writeError(w, http.StatusBadRequest, "invalid_request", "Due date must be a real calendar date in YYYY-MM-DD form, or null to clear it.")
-				return
-			}
-			dueDate = parsed
-		}
 	}
 	snapshot, err := threadStore.AssignThreadDueDateAs(threadID, caller.ID, caller.Role == "operator", dueDate)
 	if err != nil {

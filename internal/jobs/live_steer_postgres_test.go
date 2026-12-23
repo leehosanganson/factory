@@ -69,13 +69,13 @@ func TestPostgresLiveSteerMigrationKeepsExistingRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if files[len(files)-1] != "0046_live_steer.sql" {
-		t.Fatalf("last PostgreSQL migration is %s, want 0046_live_steer.sql", files[len(files)-1])
+	if files[46] != "0046_live_steer.sql" {
+		t.Fatalf("PostgreSQL migration 46 is %s, want 0046_live_steer.sql", files[46])
 	}
 	if _, err := db.Exec(`CREATE TABLE factory_rest_schema_migrations (version integer PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL DEFAULT clock_timestamp())`); err != nil {
 		t.Fatal(err)
 	}
-	for index, name := range files[:len(files)-1] {
+	for index, name := range files[:46] {
 		payload, err := postgresMigrationFiles.ReadFile("postgres_migrations/" + name)
 		if err != nil {
 			t.Fatal(err)

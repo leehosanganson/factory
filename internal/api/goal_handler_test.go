@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -44,6 +45,116 @@ func createGoalForTest(t *testing.T, handler http.Handler, token, body string) g
 		t.Fatal(err)
 	}
 	return decoded.Goal
+}
+
+func TestGoalAssignment(t *testing.T) {
+	h, _ := goalTestHandler(t)
+	h.config.People = ownerTestPeople
+	path := "/v1/goals"
+	call := func(who, method, fields string, status int) goalResponse {
+		t.Helper()
+		body := ""
+		switch method {
+		case "POST":
+			body = `{"name":"Menu","project":"widget"` + fields + "}"
+		case "PUT":
+			body = `{"name":"Lunch","closed":false` + fields + "}"
+		}
+		res := principalRequest(h, method, path, body, namedPrincipalToken(who))
+		if res.Code != status {
+			t.Fatalf("%s %s %s: %d %s", who, method, body, res.Code, res.Body.String())
+		}
+		var out struct {
+			Goal goalResponse `json:"goal"`
+		}
+		if status < 300 {
+			if err := json.Unmarshal(res.Body.Bytes(), &out); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"owner", "owner_name", "due_date", "can_delete"} {
+				if !strings.Contains(res.Body.String(), `"`+key+`":`) {
+					t.Fatalf("missing %s: %s", key, res.Body.String())
+				}
+			}
+		}
+		return out.Goal
+	}
+	invalid := []string{`,"owner":"gone"`, `,"owner":"unknown"`, `,"owner":5`, `,"due_date":"2026-02-29"`, `,"due_date":true`}
+	for _, field := range invalid {
+		call("alice", "POST", field, 400)
+	}
+	if g := call("alice", "POST", "", 201); g.Owner != "" || g.DueDate != nil {
+		t.Fatalf("defaults: %+v", g)
+	}
+	const fields = `,"owner":"bob","due_date":"2028-02-29"`
+	g := call("alice", "POST", fields, 201)
+	if g.OwnerName != "Bob" || !g.CanDelete || !g.CanEdit {
+		t.Fatalf("creator: %+v", g)
+	}
+	path += "/" + g.ID
+	for _, field := range invalid {
+		call("alice", "PUT", field, 400)
+	}
+	call("bob", "DELETE", "", 403)
+	h.config.People = nil
+	got := call("bob", "PUT", "", 200)
+	if got.CanDelete || !got.CanEdit || got.CreatedBy != "" || got.Owner != "bob" || got.OwnerName != "Teammate" || got.DueDate == nil || *got.DueDate != "2028-02-29" {
+		t.Fatalf("owner after directory change: %+v", got)
+	}
+	h.config.People = ownerTestPeople
+	for _, clear := range []string{`,"owner":null,"due_date":""`, `,"owner":"","due_date":null`} {
+		got = call("bob", "PUT", clear, 200)
+		if got.CanEdit || got.Owner != "" || got.OwnerName != "" || got.DueDate != nil {
+			t.Fatalf("cleared: %+v", got)
+		}
+		call("bob", "PUT", fields, 403)
+		if admin := call("admin", "PUT", fields, 200); !admin.CanDelete || !admin.CanEdit {
+			t.Fatalf("admin: %+v", admin)
+		}
+	}
+}
+
+func TestDigestDueGoals(t *testing.T) {
+	h, store := goalTestHandler(t)
+	today := time.Now().UTC()
+	for _, tc := range []struct {
+		name, owner string
+		days        int
+		closed      bool
+	}{{"late", "bob", -10, false}, {"today", "bob", 0, false}, {"last", "bob", 7, false}, {"later", "bob", 8, false}, {"closed", "bob", -1, true}, {"other", "alice", 1, false}, {"none", "", 1, false}} {
+		g, err := store.CreateGoal("alice", restjobs.GoalInput{Repository: "widget", Name: tc.name, Owner: tc.owner, DueDate: today.AddDate(0, 0, tc.days).Format(time.DateOnly)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.closed {
+			if _, err := store.UpdateGoal(g.ID, "alice", false, restjobs.GoalUpdate{Name: g.Name, Closed: true}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, query := range []string{"", "&week_start=2001-01-01"} {
+		res := principalRequest(h, "GET", "/v1/digest?tz=UTC"+query, "", namedPrincipalToken("bob"))
+		var d digestResponse
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &d) != nil {
+			t.Fatal(res.Body.String())
+		}
+		if query != "" {
+			if len(d.DueGoals) > 0 {
+				t.Fatal(d.DueGoals)
+			}
+			continue
+		}
+		want := map[string]bool{"late": true, "today": false, "last": false}
+		for _, g := range d.DueGoals {
+			if late, ok := want[g.Name]; !ok || g.Overdue != late || g.ID == "" {
+				t.Fatalf("unexpected goal: %+v", g)
+			}
+			delete(want, g.Name)
+		}
+		if len(want) > 0 {
+			t.Fatal("missing", want)
+		}
+	}
 }
 
 const goalTestBody = `{"project":"widget","name":"Launch the spring menu","description":"Menu is live"}`

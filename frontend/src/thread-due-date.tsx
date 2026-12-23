@@ -93,6 +93,10 @@ async function writeDueDate(threadID: string, due: string, csrf: string, changed
   changed({ due_date: saved.due_date });
 }
 
+export function DueDateInput({ id, value, disabled, changed }: { id: string; value: string; disabled: boolean; changed: (day: string) => void }) {
+  return <span className="date-field"><Icon name="digest" /><input id={id} type="date" value={value} disabled={disabled} onChange={(event) => changed(event.currentTarget.value)} /></span>;
+}
+
 // ThreadDueDateControl sets or clears a request's due date. Only its submitter, the owner or an operator may change it; everyone else sees the date read-only.
 // showLabel false leaves out the "Due date:" line, for a page that already shows it in a summary line.
 export function ThreadDueDateControl({ threadID, due, done, canChange, csrf, changed, showLabel = true }: {
@@ -139,7 +143,7 @@ export function ThreadDueDateControl({ threadID, due, done, canChange, csrf, cha
    <form className="thread-owner thread-owner-form thread-due" onSubmit={save}>
       {showLabel && <p>Due date: <DueSummary due={due} done={done} /></p>}
       <label htmlFor="thread-due-input">Due date</label>
-      <span className="date-field"><Icon name="digest" /><input id="thread-due-input" type="date" value={choice} disabled={pending} onChange={(event) => { setChoice(event.currentTarget.value); setSaved(false); }} /></span>
+      <DueDateInput id="thread-due-input" value={choice} disabled={pending} changed={(day) => { setChoice(day); setSaved(false); }}/>
       <div className="thread-owner-actions">
         <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={showReason ? 'thread-due-save-reason' : undefined}>{pending ? 'Saving…' : 'Save due date'}</button>
         {current && <button type="button" className="secondary" disabled={pending} onClick={() => void send('')}>Clear due date</button>}

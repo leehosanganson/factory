@@ -33,17 +33,53 @@ func goalTestThread(t *testing.T, store ThreadStore, key, repository string) str
 	return created.Thread.ID
 }
 
+func checkGoalAssignment(t *testing.T, store GoalStore) {
+	t.Helper()
+	g, err := store.CreateGoal("alice", GoalInput{Repository: "widget", Name: "Menu", Owner: "bob", DueDate: "2028-02-29"})
+	if err != nil || g.Owner != "bob" || g.DueDate != "2028-02-29" {
+		t.Fatalf("create: %+v %v", g, err)
+	}
+	if err := store.DeleteGoal(g.ID, "bob", false); !errors.Is(err, ErrGoalForbidden) {
+		t.Fatalf("owner delete: %v", err)
+	}
+	update := GoalUpdate{Name: "Lunch", Closed: true}
+	saved, err := store.UpdateGoal(g.ID, "bob", false, update)
+	if err != nil || saved.ClosedAt == nil || saved.Owner != g.Owner || saved.DueDate != g.DueDate {
+		t.Fatalf("owner update: %+v %v", saved, err)
+	}
+	invalid := "2027-02-29"
+	update.DueDate = &invalid
+	if _, err := store.UpdateGoal(g.ID, "alice", false, update); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("bad date: %v", err)
+	}
+	empty := ""
+	update.Owner, update.DueDate = &empty, &empty
+	if _, err := store.UpdateGoal(g.ID, "bob", false, update); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpdateGoal(g.ID, "bob", false, update); !errors.Is(err, ErrGoalForbidden) {
+		t.Fatalf("former owner update: %v", err)
+	}
+	if got, err := store.GetGoal(g.ID); err != nil || got.Owner != "" || got.DueDate != "" {
+		t.Fatalf("clear: %+v %v", got, err)
+	}
+	if err := store.DeleteGoal(g.ID, "alice", false); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // runGoalContract holds every store backend to the same Goal rules.
 func runGoalContract(t *testing.T, store interface {
 	GoalStore
 	ThreadStore
 }) {
 	t.Helper()
+	checkGoalAssignment(t, store)
 	goal, err := store.CreateGoal("alice", GoalInput{Repository: "widget", Name: "Launch the spring menu", Description: "Menu is live\nPrices checked"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(goal.ID, "goal_") || goal.Repository != "widget" || goal.Name != "Launch the spring menu" || goal.Description != "Menu is live\nPrices checked" || goal.CreatedBy != "alice" || goal.ClosedAt != nil {
+	if !strings.HasPrefix(goal.ID, "goal_") || goal.Repository != "widget" || goal.Name != "Launch the spring menu" || goal.Description != "Menu is live\nPrices checked" || goal.CreatedBy != "alice" || goal.Owner != "" || goal.DueDate != "" || goal.ClosedAt != nil {
 		t.Fatalf("created goal = %+v", goal)
 	}
 	other, err := store.CreateGoal("bob", GoalInput{Repository: "gadget", Name: "Other"})

@@ -22,19 +22,34 @@ type goalResponse struct {
 	Description string     `json:"description"`
 	Closed      bool       `json:"closed"`
 	ClosedAt    *time.Time `json:"closed_at,omitempty"`
+	Owner       string     `json:"owner"`
+	OwnerName   string     `json:"owner_name"`
+	DueDate     *string    `json:"due_date"`
+	CanDelete   bool       `json:"can_delete"`
 	CanEdit     bool       `json:"can_edit"`
 	CreatedBy   string     `json:"created_by,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
-func goalView(goal restjobs.Goal, caller restserver.Principal) goalResponse {
-	canEdit := caller.Role == "operator" || goal.CreatedBy == caller.ID
+func (h *Handler) goalView(goal restjobs.Goal, caller restserver.Principal) goalResponse {
+	operator := caller.Role == "operator"
 	response := goalResponse{
 		ID: goal.ID, Project: goal.Repository, Name: goal.Name, Description: goal.Description,
-		Closed: goal.ClosedAt != nil, ClosedAt: goal.ClosedAt, CanEdit: canEdit, CreatedAt: goal.CreatedAt, UpdatedAt: goal.UpdatedAt,
+		Closed: goal.ClosedAt != nil, ClosedAt: goal.ClosedAt, Owner: goal.Owner,
+		CanDelete: goal.CanDelete(caller.ID, operator), CanEdit: goal.CanEdit(caller.ID, operator),
+		CreatedAt: goal.CreatedAt, UpdatedAt: goal.UpdatedAt,
 	}
-	if canEdit {
+	if goal.Owner != "" {
+		response.OwnerName = h.PersonName(goal.Owner)
+		if response.OwnerName == goal.Owner {
+			response.OwnerName = "Teammate"
+		}
+	}
+	if goal.DueDate != "" {
+		response.DueDate = &goal.DueDate
+	}
+	if response.CanDelete {
 		response.CreatedBy = goal.CreatedBy
 	}
 	return response
@@ -336,7 +351,7 @@ func (h *Handler) listGoals(w http.ResponseWriter, r *http.Request, caller rests
 			h.writeManagerError(w, err)
 			return
 		}
-		response = append(response, goalListItem{goalResponse: goalView(goal, caller), Progress: countGoalProgress(snapshots)})
+		response = append(response, goalListItem{goalResponse: h.goalView(goal, caller), Progress: countGoalProgress(snapshots)})
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Goals []goalListItem `json:"goals"`
@@ -349,11 +364,13 @@ func (h *Handler) createGoal(w http.ResponseWriter, r *http.Request, caller rest
 		return
 	}
 	var body struct {
-		Project     string `json:"project"`
-		Name        string `json:"name"`
-		Description string `json:"description"`
+		Owner       json.RawMessage `json:"owner"`
+		DueDate     json.RawMessage `json:"due_date"`
+		Project     string          `json:"project"`
+		Name        string          `json:"name"`
+		Description string          `json:"description"`
 	}
-	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"project", "name", "description"}, &body) {
+	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"project", "name", "description", "owner", "due_date"}, &body) {
 		return
 	}
 	input := restjobs.GoalInput{Repository: strings.TrimSpace(body.Project), Name: strings.TrimSpace(body.Name), Description: strings.TrimSpace(body.Description)}
@@ -364,6 +381,16 @@ func (h *Handler) createGoal(w http.ResponseWriter, r *http.Request, caller rest
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
+	owner, due, ok := h.goalAssignment(w, body.Owner, body.DueDate)
+	if !ok {
+		return
+	}
+	if owner != nil {
+		input.Owner = *owner
+	}
+	if due != nil {
+		input.DueDate = *due
+	}
 	goal, err := goals.CreateGoal(caller.ID, input)
 	if err != nil {
 		h.writeManagerError(w, err)
@@ -371,7 +398,31 @@ func (h *Handler) createGoal(w http.ResponseWriter, r *http.Request, caller rest
 	}
 	writeJSON(w, http.StatusCreated, struct {
 		Goal goalResponse `json:"goal"`
-	}{goalView(goal, caller)})
+	}{h.goalView(goal, caller)})
+}
+
+// goalAssignment distinguishes omitted fields from explicit nulls (clear).
+func (h *Handler) goalAssignment(w http.ResponseWriter, rawOwner, rawDue json.RawMessage) (owner, due *string, ok bool) {
+	if rawOwner != nil {
+		var id string
+		if json.Unmarshal(rawOwner, &id) != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+			return nil, nil, false
+		}
+		if id != "" && !h.assignableOwner(id) {
+			writeError(w, http.StatusBadRequest, "invalid_owner", "Choose an enabled teammate or admin, or clear the owner.")
+			return nil, nil, false
+		}
+		owner = &id
+	}
+	if rawDue != nil {
+		date, valid := readDueDate(w, rawDue)
+		if !valid {
+			return nil, nil, false
+		}
+		due = &date
+	}
+	return owner, due, true
 }
 
 // validGoalFields checks a Goal name and description, writing the error when they are invalid.
@@ -414,10 +465,10 @@ func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restser
 			pulls = append(pulls, pull)
 		}
 	}
-	writeJSON(w, http.StatusOK, goalDetailResponse{Goal: goalView(goal, caller), Progress: countGoalProgress(snapshots), Requests: rows, PullRequests: pulls})
+	writeJSON(w, http.StatusOK, goalDetailResponse{Goal: h.goalView(goal, caller), Progress: countGoalProgress(snapshots), Requests: rows, PullRequests: pulls})
 }
 
-// updateGoal checks ownership before reading the body, so a non-owner gets 403 whatever the body says.
+// Check permission before reading the body so a viewer without edit access always gets 403.
 func (h *Handler) updateGoal(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal, goals restjobs.GoalStore) {
 	if !templateWriter(caller) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
@@ -432,16 +483,18 @@ func (h *Handler) updateGoal(w http.ResponseWriter, r *http.Request, id string, 
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	if caller.Role != "operator" && existing.CreatedBy != caller.ID {
+	if !existing.CanEdit(caller.ID, caller.Role == "operator") {
 		h.writeManagerError(w, restjobs.ErrGoalForbidden)
 		return
 	}
 	var body struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		Closed      *bool  `json:"closed"`
+		Owner       json.RawMessage `json:"owner"`
+		DueDate     json.RawMessage `json:"due_date"`
+		Name        string          `json:"name"`
+		Description string          `json:"description"`
+		Closed      *bool           `json:"closed"`
 	}
-	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"name", "description", "closed"}, &body) {
+	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"name", "description", "closed", "owner", "due_date"}, &body) {
 		return
 	}
 	name := strings.TrimSpace(body.Name)
@@ -453,14 +506,19 @@ func (h *Handler) updateGoal(w http.ResponseWriter, r *http.Request, id string, 
 	if !h.validGoalFields(w, name, description) {
 		return
 	}
-	goal, err := goals.UpdateGoal(id, caller.ID, caller.Role == "operator", restjobs.GoalUpdate{Name: name, Description: description, Closed: *body.Closed})
+	owner, due, ok := h.goalAssignment(w, body.Owner, body.DueDate)
+	if !ok {
+		return
+	}
+
+	goal, err := goals.UpdateGoal(id, caller.ID, caller.Role == "operator", restjobs.GoalUpdate{Name: name, Description: description, Closed: *body.Closed, Owner: owner, DueDate: due})
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Goal goalResponse `json:"goal"`
-	}{goalView(goal, caller)})
+	}{h.goalView(goal, caller)})
 }
 
 func (h *Handler) deleteGoal(w http.ResponseWriter, id string, caller restserver.Principal, goals restjobs.GoalStore) {
