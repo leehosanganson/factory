@@ -169,6 +169,10 @@ type grant struct {
 	// Guarded by Gateway.mu.
 	requestsLeft int
 	bytesLeft    int64
+	// inFlight counts the admitted requests and tunnels that have not settled.
+	// idle, when set, is closed once there are none.
+	inFlight int
+	idle     chan struct{}
 	// keys holds the key sent upstream for each allowed provider. It is
 	// cleared when the grant is dropped.
 	keys map[Provider]string
@@ -413,14 +417,30 @@ func (gw *Gateway) admit(token string, provider Provider, contentLength int64) (
 	}
 	entry.requestsLeft--
 	entry.bytesLeft -= reserved
+	entry.inFlight++
 	return &admission{grant: entry, key: entry.keys[provider], reserved: reserved, budgetBound: budgetBound}, 0, ""
 }
 
-// settle returns the reserved bytes a request did not use.
-func (gw *Gateway) settle(a *admission, used int64) {
+// settle ends a request and returns the reserved bytes it did not use. reading
+// is the size of a body read still going on. It counts as used once the grant
+// has ended, because what is left may then go to the attempt's next grant.
+func (gw *Gateway) settle(a *admission, used, reading int64) {
 	gw.mu.Lock()
 	defer gw.mu.Unlock()
+	if a.grant.ctx.Err() != nil {
+		used += reading
+	}
 	a.grant.bytesLeft += a.reserved - min(used, a.reserved)
+	a.grant.settledLocked()
+}
+
+// settledLocked records that one admitted request or tunnel has ended.
+func (g *grant) settledLocked() {
+	g.inFlight--
+	if g.inFlight == 0 && g.idle != nil {
+		close(g.idle)
+		g.idle = nil
+	}
 }
 
 const (
@@ -493,8 +513,9 @@ func (gw *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	body := &countingReader{r: http.MaxBytesReader(w, r.Body, admitted.reserved)}
 	defer func() {
-		entry.requestBytes = body.finish()
-		gw.settle(admitted, entry.requestBytes)
+		var reading int64
+		entry.requestBytes, reading = body.finish()
+		gw.settle(admitted, entry.requestBytes, reading)
 	}()
 
 	ctx, cancel := context.WithTimeout(r.Context(), gw.requestTimeout)
@@ -606,16 +627,22 @@ func (e logEntry) String(elapsed time.Duration) string {
 
 // countingReader counts request body bytes. The transport may still be
 // reading the body after the response is done, so finish stops further reads
-// and returns the count settled against the budget.
+// and returns the count settled against the budget, and the size of a read
+// that is still going on, whose bytes the count may lack.
 type countingReader struct {
 	r        io.ReadCloser
 	n        atomic.Int64
+	reading  atomic.Int64
 	finished atomic.Bool
 }
 
 var errBodyFinished = errors.New("gateway: request already finished")
 
 func (c *countingReader) Read(p []byte) (int, error) {
+	// Set before finished is checked and cleared after n is added, so finish
+	// sees every byte in one or the other.
+	c.reading.Store(int64(len(p)))
+	defer c.reading.Store(0)
 	if c.finished.Load() {
 		return 0, errBodyFinished
 	}
@@ -624,9 +651,10 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (c *countingReader) finish() int64 {
+func (c *countingReader) finish() (n, reading int64) {
 	c.finished.Store(true)
-	return c.n.Load()
+	reading = c.reading.Load()
+	return c.n.Load(), reading
 }
 
 func (c *countingReader) Close() error { return c.r.Close() }
