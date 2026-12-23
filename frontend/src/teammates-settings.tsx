@@ -387,7 +387,7 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
             </div>
           </>}
           {teammate.enabled && resettingTwoStep && <div className="teammates-confirm" role="group" aria-label={`Reset two-step sign-in for ${teammate.name}`}>
-            <p>Reset two-step sign-in for {teammate.name}? Do this only when you are sure it is them, for example if they lost their phone. They will be signed out, their password alone will sign them in, and their recovery codes stop working.</p>
+            <p>Reset two-step sign-in for <bdi>{teammate.name}</bdi>? Do this only when you are sure it is them, for example if they lost their phone. They will be signed out, their password alone will sign them in, and their recovery codes stop working.</p>
             {actionError && <p className="github-field-error" data-message="error">{actionError}</p>}
             <div className="actions">
               <button type="button" className="danger" ref={at('confirm')} aria-disabled={busy !== ''} onClick={() => { if (busy === '') void resetTwoStep(teammate); }}>{inProgress && busy.startsWith('two-step:') ? 'Resetting...' : 'Reset two-step sign-in'}</button>
@@ -400,7 +400,7 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
             </div>
           </div>}
           {teammate.enabled && removing && <div className="teammates-confirm" role="group" aria-label={`Remove ${teammate.name}`}>
-            <p>Remove {teammate.name}? They will be signed out and cannot sign in again. Their past requests keep their name.{openLinksOf(teammate) > 0 && ` ${openLinks(openLinksOf(teammate))} they made will stop working.`}</p>
+            <p>Remove <bdi>{teammate.name}</bdi>? They will be signed out and cannot sign in again. Their past requests keep their name.{openLinksOf(teammate) > 0 && ` ${openLinks(openLinksOf(teammate))} they made will stop working.`}</p>
             <div className="actions">
               <button type="button" className="danger" ref={at('confirm')} aria-disabled={busy !== ''} onClick={() => { if (busy === '') void remove(teammate); }}>{inProgress && busy.startsWith('remove:') ? 'Removing...' : `Remove ${teammate.name}`}</button>
               <button type="button" className="secondary" aria-disabled={busy !== ''} onClick={() => {

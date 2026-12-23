@@ -28,6 +28,8 @@
 .teammate-role { color: var(--muted); }
 .teammate-role.is-waiting { color: var(--warn); font-weight: 500; }
 @media (max-width: 640px) {
+  .teammates-sign-in { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); }
+  .teammates-sign-in dd + dt { margin-top: var(--space-2); }
   .teammate-role.is-waiting, .teammates-maker { grid-column: 2; grid-row: 2; }
   .teammates-list > li > :is(.icon-action, .github-danger) { grid-column: 4; grid-row: 1 / span 2; }
   .teammates-invites > li { grid-template-columns: auto minmax(0, 1fr) 0 auto; }
