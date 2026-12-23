@@ -61,13 +61,13 @@ func TestFolderReportGoesStaleAndHidesReadyProjects(t *testing.T) {
 }
 
 func TestFolderRoutesMatchOnlyTheirPaths(t *testing.T) {
-	if !isFolderPath("/v1/folder/projects/site/apply") || isFolderPath("/v1/folders") {
+	if !routeAllowed(dashboardAdmin, "/v1/folder/projects/site/apply", "POST") || needsSignIn("/v1/folders") {
 		t.Fatal("folder route matching is wrong")
 	}
-	if folderDashboardRoute("/v1/folder/projects", "POST") {
+	if routeAllowed(dashboardAdmin, "/v1/folder/projects", "POST") {
 		t.Fatal("listing accepted a POST")
 	}
-	if !folderDashboardRoute("/v1/folder/projects/new", "POST") {
+	if !routeAllowed(dashboardAdmin, "/v1/folder/projects/new", "POST") {
 		t.Fatal("new project route refused a POST")
 	}
 }

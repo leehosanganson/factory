@@ -253,81 +253,19 @@ func (h *Handler) serveRemoteWorkerHTTP(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	if h.readinessError(r.Context()) != nil {
-		writeError(w, http.StatusServiceUnavailable, "not_ready", "The server is not accepting requests.")
+	if h.refuseNotReady(w, r) {
 		return
 	}
-	switch {
-	case r.URL.Path == folderSyncPath:
-		if r.Method != http.MethodPost {
-			methodNotAllowed(w, http.MethodPost)
-			return
-		}
-		h.remoteFolderSync(w, r)
-	case r.URL.Path == notebookSyncPath:
-		if r.Method != http.MethodPost {
-			methodNotAllowed(w, http.MethodPost)
-			return
-		}
-		h.remoteNotebookSync(w, r)
-	case r.URL.Path == "/v1/worker/harness":
-		if r.Method != http.MethodPost {
-			methodNotAllowed(w, http.MethodPost)
-			return
-		}
-		h.harnessControl(w, r)
-	case r.URL.Path == "/v1/worker/claims":
-		if r.Method != http.MethodPost {
-			methodNotAllowed(w, http.MethodPost)
-			return
-		}
-		h.remoteClaim(w, r, config.Store)
-	case strings.HasPrefix(r.URL.Path, "/v1/worker/attempts/"):
-		tail := strings.TrimPrefix(r.URL.Path, "/v1/worker/attempts/")
-		parts := strings.Split(tail, "/")
-		if len(parts) == 3 && parts[1] == "live-notes" && remoteJobIDPattern.MatchString(parts[0]) {
-			if r.Method != http.MethodPost {
-				methodNotAllowed(w, http.MethodPost)
-				return
-			}
-			h.remoteLiveNotes(w, r, config.Store, parts[0], parts[2])
-			return
-		}
-		if len(parts) != 2 || !remoteJobIDPattern.MatchString(parts[0]) {
-			writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
-			return
-		}
-		switch parts[1] {
-		case "heartbeat":
-			if r.Method != http.MethodPost {
-				methodNotAllowed(w, http.MethodPost)
-				return
-			}
-			h.remoteHeartbeat(w, r, config.Store, parts[0])
-		case "provider-intent":
-			if r.Method != http.MethodPost {
-				methodNotAllowed(w, http.MethodPost)
-				return
-			}
-			h.remoteProviderIntent(w, r, config.Store, parts[0])
-		case "download":
-			if r.Method != http.MethodPost {
-				methodNotAllowed(w, http.MethodPost)
-				return
-			}
-			h.remoteDownload(w, r, config.Store, parts[0])
-		case "finish":
-			if r.Method != http.MethodPost {
-				methodNotAllowed(w, http.MethodPost)
-				return
-			}
-			h.remoteFinish(w, r, config.Store, parts[0])
-		default:
-			writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
-		}
-	default:
-		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+	route, params, ok := findRoute(r.URL.Path)
+	if !ok || route.callers&workerToken == 0 {
+		writeNotFound(w)
+		return
 	}
+	if !route.takes(r.Method) {
+		methodNotAllowed(w, route.methods)
+		return
+	}
+	route.handle(h, routeCall{w: w, r: r, params: params})
 }
 
 func authenticateRemoteWorker(r *http.Request, secret []byte, authenticate func(string) bool) bool {

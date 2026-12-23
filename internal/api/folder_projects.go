@@ -615,26 +615,6 @@ func (h *Handler) folderStatus() folderView {
 	return view
 }
 
-func isFolderPath(path string) bool {
-	return path == "/v1/folder/projects" || strings.HasPrefix(path, "/v1/folder/projects/") || strings.HasPrefix(path, "/v1/folder/actions/") || isNotebookPath(path)
-}
-
-func folderDashboardRoute(path, method string) bool {
-	switch {
-	case isNotebookPath(path):
-		return notebookRouteAllowed(path, method)
-	case path == "/v1/folder/projects":
-		return method == http.MethodGet
-	case path == "/v1/folder/projects/refresh", path == "/v1/folder/projects/new":
-		return method == http.MethodPost
-	case strings.HasPrefix(path, "/v1/folder/projects/"):
-		return method == http.MethodPost
-	case strings.HasPrefix(path, "/v1/folder/actions/"):
-		return method == http.MethodGet
-	}
-	return false
-}
-
 // notebookQueryAllowed reports whether the request's query is one its notebook route takes.
 func notebookQueryAllowed(r *http.Request) bool {
 	query, err := url.ParseQuery(r.URL.RawQuery)

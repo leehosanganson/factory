@@ -179,10 +179,6 @@ func (h *Handler) jobForDownload(id string, caller restserver.Principal) (restjo
 // serveJobDownload sends the zip of a finished Job's change to the person who
 // asked for it.
 func (h *Handler) serveJobDownload(w http.ResponseWriter, r *http.Request, jobID string, caller restserver.Principal) {
-	if r.Method != http.MethodGet {
-		methodNotAllowed(w, http.MethodGet)
-		return
-	}
 	job, err := h.jobForDownload(jobID, caller)
 	if err != nil || !job.Status.Terminal() || !h.downloads.has(jobID) {
 		writeError(w, http.StatusNotFound, "not_found", "There is no download for this request.")

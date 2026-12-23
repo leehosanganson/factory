@@ -11,11 +11,11 @@ import (
 func TestSubmitterPostRoutesStayLimitedToCancel(t *testing.T) {
 	denied := []string{"/v1/jobs/x/reconcile", "/v1/jobs/x/cancel/extra", "/v1/jobs/x"}
 	for _, path := range denied {
-		if submitterRoute(path, http.MethodPost) || dashboardSubmitterRoute(path, http.MethodPost) {
+		if routeAllowed(submitterToken, path, http.MethodPost) || routeAllowed(dashboardSubmitter, path, http.MethodPost) {
 			t.Errorf("submitter POST %s is allowed, want only job cancel", path)
 		}
 	}
-	if !submitterRoute("/v1/jobs/x/cancel", http.MethodPost) || !dashboardSubmitterRoute("/v1/jobs/x/cancel", http.MethodPost) {
+	if !routeAllowed(submitterToken, "/v1/jobs/x/cancel", http.MethodPost) || !routeAllowed(dashboardSubmitter, "/v1/jobs/x/cancel", http.MethodPost) {
 		t.Fatal("submitter POST cancel is not allowed")
 	}
 	handler := newPrincipalTestHandler(t, newTestManager(t, managerConfig(2, 2, 8)),
