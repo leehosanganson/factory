@@ -72,7 +72,7 @@
 .setup-home:not(:empty) { width: 100%; max-width: 44rem; margin: 0 0 var(--space-6); }
 .setup-summary-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-4); border-bottom: 1px solid var(--line); }
 .workbench .setup-summary-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
-.setup-summary-head a, .setup-step-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
+.setup-summary-head a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
 .setup-summary ol { margin: 0; padding: 0; list-style: none; }
 .setup-summary ol > li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2) var(--space-3); min-height: 60px; padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
 .setup-summary ol > li:last-child { border-bottom: 0; }
@@ -102,24 +102,4 @@
   .setup-summary ol > li > :is(.setup-primary, .start-choice) { grid-column: 2 / -1; }
   .start-choice-card { flex: 1 1 0; min-width: max-content; }
   .first-request button { justify-self: stretch; }
-}
-
-/* Setup checklist in Settings: a row for each step, its state in the mark and in words for a screen reader. */
-.workbench .setup-checklist.panel.narrow { max-width: none; margin: 0 0 var(--space-6); padding: var(--space-2) var(--space-4); }
-.setup-checklist summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); min-height: 44px; cursor: pointer; list-style: none; }
-.setup-checklist summary::-webkit-details-marker { display: none; }
-.setup-checklist-title { font-size: 16px; font-weight: 600; }
-.setup-checklist-count { color: var(--muted); }
-.setup-checklist-toggle { margin-left: auto; color: var(--accent); font-weight: 500; text-decoration: underline; text-underline-offset: .2em; }
-.setup-steps { margin: 0; padding: 0; list-style: none; }
-.setup-step { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 0 var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
-.setup-step-body p { margin: 0; }
-.setup-step-head { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); }
-.setup-step-need { color: var(--muted); }
-.setup-step.is-required.is-todo .setup-step-need { color: var(--warn); font-weight: 500; }
-.setup-step-detail { overflow-wrap: anywhere; }
-@media (max-width: 640px) {
-  .setup-step { align-items: start; }
-  .setup-step-mark { margin-top: 1px; }
-  .setup-step-link { grid-column: 2; }
 }

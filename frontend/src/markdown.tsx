@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { IconButton } from './icons';
+import { cellClass, continuesItem, fenceClose, fenceLine, headingLine, itemLine, paragraphEnd, quoteLine, ruleLine, tableCells, tableEnd, tableStart, type Align } from './markdown-lines';
 import { linkedPage, PageAnchor } from './page-links';
 import type { ReactNode } from 'react';
 
@@ -17,59 +18,8 @@ type Block =
   | { kind: 'quote'; blocks: Block[]; start: number; end: number }
   | { kind: 'code'; text: string; start: number; end: number }
   | { kind: 'table'; align: Align[]; header: string[]; rows: string[][]; start: number; end: number };
-type Align = 'left' | 'center' | 'right' | undefined;
 
-// Each line pattern matches only a short anchored prefix and never a rest-of-line run. The rest of the
-// line is taken with slice and trim, so a long line of spaces or line-separator characters costs one pass.
-const headingLine = /^[ \t]{0,3}(#{1,6})[ \t]/;
 const maxQuoteDepth = 8;
-const fenceLine = /^\s{0,3}(`{3,}|~{3,})/;
-const quoteLine = /^\s{0,3}>/;
-// A rule has its marks together, as in ---, and starts a block: right under a paragraph it stays that paragraph's text.
-const ruleLine = /^ {0,3}(?:-{3,}|\*{3,}|_{3,})[ \t]*$/;
-const itemLine = /^\s{0,3}([-*+]|\d{1,9}[.)])\s/;
-
-function startsBlock(line: string, quotes: boolean): boolean {
-  return headingLine.test(line) || fenceLine.test(line) || (quotes && quoteLine.test(line)) || itemLine.test(line);
-}
-
-// A pipe table is a header row, a delimiter row such as | --- | :---: |, and any rows after it, as GitHub
-// writes them. Cells split on | that is not escaped as \|. A table has at most maxTableColumns columns;
-// a wider one stays ordinary text. Each row is split by one pass over its characters.
-const maxTableColumns = 20;
-function tableCells(line: string): string[] {
-  let text = line.trim();
-  if (text.startsWith('|')) text = text.slice(1);
-  if (text.endsWith('|') && !text.endsWith('\\|')) text = text.slice(0, -1);
-  const cells: string[] = [];
-  let cell = '';
-  for (let k = 0; k < text.length; k++) {
-    if (text[k] === '\\' && text[k + 1] === '|') {
-      cell += '|';
-      k++;
-    } else if (text[k] === '|') {
-      cells.push(cell.trim());
-      cell = '';
-    } else {
-      cell += text[k];
-    }
-  }
-  cells.push(cell.trim());
-  return cells;
-}
-function delimiterAlign(line: string | undefined): Align[] | undefined {
-  if (line === undefined || !line.includes('-') || !line.includes('|')) return undefined;
-  const cells = tableCells(line);
-  if (cells.length > maxTableColumns || !cells.every((cell) => /^:?-+:?$/.test(cell))) return undefined;
-  return cells.map((cell) => cell.startsWith(':') && cell.endsWith(':') ? 'center' : cell.endsWith(':') ? 'right' : cell.startsWith(':') ? 'left' : undefined);
-}
-// tableStart is the delimiter row's alignment when lines[i] starts a table, with a header of the same width.
-// A list item line stays a list item even when it holds a pipe.
-export function tableStart(lines: string[], i: number): Align[] | undefined {
-  if (!lines[i].includes('|') || itemLine.test(lines[i])) return undefined;
-  const align = delimiterAlign(lines[i + 1]);
-  return align && tableCells(lines[i]).length === align.length ? align : undefined;
-}
 
 // parseBlocks reads lines whose first line is numbered first (1-based) and returns the blocks.
 // Block quotes nest at most maxQuoteDepth levels; a deeper > is ordinary text.
@@ -86,9 +36,7 @@ function parseBlocks(lines: string[], first: number, depth: number, breaks = fal
     }
     const fence = fenceLine.exec(raw);
     if (fence) {
-      const marker = fence[1];
-      let j = i + 1;
-      while (j < lines.length && lines[j].trim() !== marker) j++;
+      const j = fenceClose(lines, i, fence[1]);
       const close = Math.min(j, lines.length - 1);
       blocks.push({ kind: 'code', text: lines.slice(i + 1, j).join('\n'), start: line, end: first + close });
       i = close + 1;
@@ -120,12 +68,8 @@ function parseBlocks(lines: string[], first: number, depth: number, breaks = fal
     if (align) {
       // Each row has the header's number of cells: extra cells are dropped and missing ones are empty.
       const fit = (cells: string[]) => align.map((_, column) => cells[column] ?? '');
-      const rows: string[][] = [];
-      let j = i + 2;
-      while (j < lines.length && lines[j].trim() !== '' && lines[j].includes('|') && !startsBlock(lines[j], quotes)) {
-        rows.push(fit(tableCells(lines[j])));
-        j++;
-      }
+      const j = tableEnd(lines, i, quotes);
+      const rows = lines.slice(i + 2, j).map((row) => fit(tableCells(row)));
       blocks.push({ kind: 'table', align, header: tableCells(raw), rows, start: line, end: first + j - 1 });
       i = j;
       continue;
@@ -142,7 +86,7 @@ function parseBlocks(lines: string[], first: number, depth: number, breaks = fal
         let text = lines[j].slice(next[0].length).trim();
         j++;
         // An indented line that is not a new item continues the item.
-        while (j < lines.length && /^\s{2,}\S/.test(lines[j]) && !itemLine.test(lines[j].trimStart())) {
+        while (continuesItem(lines[j])) {
           text += ` ${lines[j].trim()}`;
           j++;
         }
@@ -152,12 +96,8 @@ function parseBlocks(lines: string[], first: number, depth: number, breaks = fal
       i = j;
       continue;
     }
-    const parts = [raw.trim()];
-    let j = i + 1;
-    while (j < lines.length && lines[j].trim() !== '' && !startsBlock(lines[j], quotes) && !tableStart(lines, j)) {
-      parts.push(lines[j].trim());
-      j++;
-    }
+    const j = paragraphEnd(lines, i, quotes);
+    const parts = lines.slice(i, j).map((part) => part.trim());
     blocks.push({ kind: 'paragraph', text: parts.join(breaks ? '\n' : ' '), start: line, end: first + j - 1 });
     i = j;
   }
@@ -181,7 +121,7 @@ export function safeHref(url: string): boolean {
   }
 }
 
-function renderInline(text: string, keyPrefix: string): ReactNode[] {
+export function renderInline(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
   let last = 0;
   let count = 0;
@@ -233,7 +173,7 @@ function renderBlock(block: Block, index: number, shift: number, tables?: TableT
   const key = `block-${index}`;
   switch (block.kind) {
     case 'heading': {
-      const Tag = headingTags[Math.min(block.level + shift, 6) - 1];
+      const Tag = headingTag(block.level, shift);
       return <Tag key={key} {...lines}>{renderInline(block.text, key)}</Tag>;
     }
     case 'paragraph':
@@ -267,9 +207,9 @@ function renderBlock(block: Block, index: number, shift: number, tables?: TableT
       return (
         <MarkdownTable key={key} lines={lines} download={download}>
           <table>
-            <thead><tr>{block.header.map((cell, column) => <th key={column} scope="col" style={{ textAlign: block.align[column] }}>{renderInline(cell, `${key}-h${column}`)}</th>)}</tr></thead>
+            <thead><tr>{block.header.map((cell, column) => <th key={column} className={cellClass(cell)} scope="col" style={{ textAlign: block.align[column] }}>{renderInline(cell, `${key}-h${column}`)}</th>)}</tr></thead>
             <tbody>{block.rows.map((row, rowIndex) => (
-              <tr key={rowIndex}>{row.map((cell, column) => <td key={column} style={{ textAlign: block.align[column] }}>{renderInline(cell, `${key}-${rowIndex}-${column}`)}</td>)}</tr>
+              <tr key={rowIndex}>{row.map((cell, column) => <td key={column} className={cellClass(cell)} style={{ textAlign: block.align[column] }}>{renderInline(cell, `${key}-${rowIndex}-${column}`)}</td>)}</tr>
             ))}</tbody>
           </table>
         </MarkdownTable>
@@ -283,7 +223,7 @@ type TableDownloadButton = { label: string; save: (table: HTMLTableElement) => v
 // MarkdownTable frames a pipe table so a wide one scrolls sideways inside its own frame. When the table is
 // wider than the frame, a muted line under it says so. The frame stays focusable, so a keyboard can scroll it too.
 // With download, a button under the table saves it; it is screen help, so copy and print leave it out.
-function MarkdownTable({ lines, download, children }: { lines: { 'data-line-start': number; 'data-line-end': number }; download?: TableDownloadButton; children: ReactNode }) {
+export function MarkdownTable({ label = 'Table', lines, download, children }: { label?: string; lines?: { 'data-line-start': number; 'data-line-end': number }; download?: TableDownloadButton; children: ReactNode }) {
   const frame = useRef<HTMLDivElement>(null);
   const cueID = useId();
   const [overflowing, setOverflowing] = useState(false);
@@ -299,7 +239,7 @@ function MarkdownTable({ lines, download, children }: { lines: { 'data-line-star
   }, []);
   return (
     <Fragment>
-      <div ref={frame} className="markdown-table" role="region" aria-label="Table" tabIndex={0} aria-describedby={overflowing ? cueID : undefined} {...lines}>
+      <div ref={frame} className="markdown-table" role="region" aria-label={label} tabIndex={0} aria-describedby={overflowing ? cueID : undefined} {...lines}>
         {children}
       </div>
       {overflowing && <div id={cueID} className="markdown-table-cue">Scroll sideways to see more columns</div>}
@@ -316,6 +256,14 @@ function MarkdownTable({ lines, download, children }: { lines: { 'data-line-star
     </Fragment>
   );
 }
+
+// markdownBlocks is Markdown's blocks alone, for text that joins blocks already on the page.
+export function markdownBlocks(source: string, shift: number): ReactNode[] {
+  return parseBlocks(source.split('\n'), 1, 0).map((block, index) => renderBlock(block, index, shift));
+}
+
+// headingTag is the element for a heading level moved down by shift levels.
+export const headingTag = (level: number, shift: number) => headingTags[Math.min(level + shift, 6) - 1];
 
 // shift moves every heading down that many levels, so a page with its own title keeps one h1.
 // skipTitle hides a first level-1 heading with that text, since the page already shows it as its title.

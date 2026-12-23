@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Public link projects: the Settings card, the first-run card on Requests, and the picker label.
-const openSettings = (page: Page) => visitSettings(page, 'code');
+const openSettings = (page: Page) => visitSettings(page, 'code/link');
 const linkPath = /\/ui\/api\/v1\/git\/projects(\/.*)?$/;
 const screenshotDir = process.env.GIT_LINK_UI_SHOT_DIR;
-const linkRegion = (page: Page) => page.getByRole('region', { name: 'Add a project from a link', exact: true });
+const linkRegion = (page: Page) => page.getByRole('region', { name: 'Public link', exact: true });
 const refusal = 'Paste a public https link to a repository, such as https://gitlab.com/group/project.';
 
 type LinkProject = { alias: string; url: string };
@@ -78,12 +78,12 @@ test('the operator sees the link card and can add a public link', { tag: '@core'
   await signInAsOperator(page, fixture);
   await openSettings(page);
   const region = linkRegion(page);
-  await expect(region.getByRole('heading', { name: 'Add a project from a link', exact: true })).toBeVisible();
-  await expect(region.getByText('Finished work comes back as a download', { exact: false })).toBeVisible();
-  await region.getByLabel('Public link').fill('https://gitlab.com/group/website.git');
+  await expect(page.getByRole('heading', { level: 1, name: 'Public link', exact: true })).toBeVisible();
+  await expect(region.getByText('You get a zip file', { exact: false })).toBeVisible();
+  await region.getByRole('textbox', { name: 'Public link' }).fill('https://gitlab.com/group/website.git');
   await region.getByRole('button', { name: 'Add link' }).click();
   await expect(region.locator('[data-message="note"]').filter({ hasText: 'website was added' })).toContainText('website was added');
-  await expect(region.getByText('Download only (no pull request)')).toBeVisible();
+  await expect(region.getByText('Download only')).toBeVisible();
   const post = stub.sent.find((item) => item.method === 'POST');
   expect(post?.body).toContain('https://gitlab.com/group/website.git');
   expect(post?.csrf).not.toBe('');
@@ -95,10 +95,10 @@ test('a refused link is explained under the field in plain words, and the typed 
   await signInAsOperator(page, fixture);
   await openSettings(page);
   const region = linkRegion(page);
-  await region.getByLabel('Public link').fill('http://gitlab.com/group/project');
+  await region.getByRole('textbox', { name: 'Public link' }).fill('http://gitlab.com/group/project');
   await region.getByRole('button', { name: 'Add link' }).click();
   await expect(region.locator('[data-message="error"]').first()).toContainText('Paste a public https link');
-  await expect(region.getByLabel('Public link')).toHaveValue('http://gitlab.com/group/project');
+  await expect(region.getByRole('textbox', { name: 'Public link' })).toHaveValue('http://gitlab.com/group/project');
 });
 
 test('first run: the Requests page offers the two ways to connect, and the picker names the practice project', { tag: '@core' }, async ({ page }) => {
@@ -134,7 +134,7 @@ async function captureLinkStates(page: Page, name: string, width: number, height
 
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await stubLinks(page, [], { status: 400, body: { error: { code: 'invalid_request', message: refusal } } });
-  await linkRegion(page).getByLabel('Public link').fill('http://gitlab.com/group/project');
+  await linkRegion(page).getByRole('textbox', { name: 'Public link' }).fill('http://gitlab.com/group/project');
   await linkRegion(page).getByRole('button', { name: 'Add link' }).click();
   await expect(linkRegion(page).locator('[data-message="error"]').first()).toContainText('Paste a public https link');
   await shot(page, `${name}-settings-error`);
@@ -143,7 +143,7 @@ async function captureLinkStates(page: Page, name: string, width: number, height
   await stubLinks(page, [{ alias: 'website', url: 'https://gitlab.com/group/website' }]);
   await reopen(page);
   await openSettings(page);
-  await expect(linkRegion(page).getByText('Download only (no pull request)')).toBeVisible();
+  await expect(linkRegion(page).getByText('Download only')).toBeVisible();
   await shot(page, `${name}-settings-project`);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 }

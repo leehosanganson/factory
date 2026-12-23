@@ -97,8 +97,8 @@ test('the topic is shown only after setup, not after a reload', async ({ page })
   // shows only until that session is read, so wait for the dashboard rather than typing into it.
   await reopen(page);
   await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
-  await expect(page.getByText('Alerts are on: your phone (ntfy app).', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Change alerts' }).click();
+  await expect(page.getByText('On · ntfy app', { exact: true })).toBeVisible();
+  await phoneCard(page).getByRole('button', { name: 'Change', exact: true }).click();
   await expect(phoneCard(page).getByText('Phone alerts are on:', { exact: false })).toBeVisible();
   await expect(page.getByRole('img', { name: 'QR code for the ntfy app' })).toHaveCount(0);
   await expect(page.getByText(url, { exact: false })).toHaveCount(0);

@@ -13,7 +13,7 @@ async function runtime(): Promise<Runtime> {
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 
-const teammateCard = (page: Page) => page.getByRole('region', { name: 'Teammate accounts', exact: true });
+const teammateCard = (page: Page) => page.getByRole('region', { name: 'Teammates', exact: true });
 const linkPanel = (page: Page) => page.getByRole('region', { name: /^Invite link/ });
 const pendingInvites = (page: Page) => teammateCard(page).getByRole('list', { name: 'Pending invites', exact: true });
 
@@ -98,7 +98,9 @@ test('an admin sends an invite link once, and the invited person chooses their o
 
   await reopen(page);
   await visitSettings(page, 'teammates');
-  await expect(teammateCard(page).locator('li', { hasText: 'Morgan Diaz' }).getByText('Active')).toBeVisible();
+  const morgan = teammateCard(page).locator('li', { hasText: 'Morgan Diaz' });
+  await expect(morgan.getByRole('button', { name: 'Actions for Morgan Diaz' })).toBeVisible();
+  await expect(morgan).not.toContainText(/Removed|Must choose a password/);
   await expect(pendingInvites(page)).toHaveCount(0);
 
   const reused = await openInvite(browser, link);
@@ -148,7 +150,7 @@ test('on a phone the invited person sees the name on the invite and can change i
 
   await reopen(page);
   await visitSettings(page, 'teammates');
-  await expect(teammateCard(page).locator('li', { hasText: 'Morgan Diaz-Reyes' }).getByText('Active')).toBeVisible();
+  await expect(teammateCard(page).locator('li', { hasText: 'Morgan Diaz-Reyes' }).getByRole('button', { name: /Actions for/ })).toBeVisible();
 });
 
 test('an invite without a name lets the person leave the name empty and uses the username', async ({ page, browser }) => {
@@ -165,7 +167,7 @@ test('an invite without a name lets the person leave the name empty and uses the
   await invited.context.close();
   await reopen(page);
   await visitSettings(page, 'teammates');
-  await expect(teammateCard(page).locator('li', { hasText: 'riley-no-name' }).getByText('Active')).toBeVisible();
+  await expect(teammateCard(page).locator('li', { hasText: 'riley-no-name' }).getByRole('button', { name: /Actions for/ })).toBeVisible();
 });
 
 test('a revoked invite link stops working', async ({ page, browser }) => {

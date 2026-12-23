@@ -101,7 +101,7 @@ test('the offer appears after the first passing model test, and the edited task 
   await expect(review(page).getByText('Factory could not load the goals', { exact: false })).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
   // Settings' cards are gone, not left behind on the Requests page.
-  await expect(page.getByRole('region', { name: 'AI model settings', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'AI model', exact: true })).toHaveCount(0);
   // The request page names the practice project the way the picker and the offer do, never by its alias.
   await page.locator('.request-details > summary').click();
   const asked = review(page).locator('.request-details');
@@ -243,13 +243,14 @@ test('an operator who already has a request is not offered a first request', asy
   await expect(page.getByRole('button', { name: 'Fix the footer link', exact: true })).toBeVisible();
   await expect(offer(page)).toHaveCount(0);
   await visitSettings(page, 'ai-model');
-  await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
-  await expect(page.getByText(/^Factory's helper: connected\./)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
+  await expect(page.locator('.model-state')).toBeVisible();
+  await expect(page.getByText(/^Factory's helper is not connected/)).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
   await visitPage(page, 'Requests');
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Teammate accounts' })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'AI model settings', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Teammates' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'AI model', exact: true })).toHaveCount(0);
 });
 
 test('saving a practice project request for reuse names the project in plain words', async ({ page }) => {
@@ -274,7 +275,8 @@ test('without the practice project there is no offer', async ({ page }) => {
   await expect(page.locator('#new-request')).toBeVisible();
   await expect(page.getByRole('button', { name: sendButton, exact: true })).toHaveCount(0);
   await visitSettings(page, 'ai-model');
-  await expect(page.getByText(/^Factory's helper: connected\./)).toBeVisible();
+  await expect(page.locator('.model-state')).toBeVisible();
+  await expect(page.getByText(/^Factory's helper is not connected/)).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
 });
 

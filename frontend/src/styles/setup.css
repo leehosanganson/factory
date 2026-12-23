@@ -6,11 +6,31 @@
   .goal-link, .delivery-line a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 
-/* A wide table on a phone keeps each column wide enough for a few words and scrolls sideways inside its box, instead of squeezing every column to one word a line. */
+/* A wide table on a phone keeps each column wide enough for a few words and scrolls sideways inside its box, instead of squeezing every column to one word a line. A short cell stays on one line and needs no more than its words, so a small table fits. */
 @media (max-width: 760px) {
-  .markdown th, .markdown td { min-width: 14ch; }
+  .markdown :is(th, td):not(.is-short) { min-width: 14ch; }
+  .markdown :is(th, td).is-short { white-space: nowrap; }
 }
 
+/* Setup checklist: at the top of Settings for the operator. Each step says Done or Not done in words, and the mark repeats it. Folded, it is one line that opens again. */
+.workbench .setup-checklist { margin-bottom: 24px; }
+.setup-checklist > details > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 44px; cursor: pointer; list-style: none; }
+.setup-checklist > details > summary::-webkit-details-marker { display: none; }
+.setup-checklist > details > summary:focus-visible { border-radius: var(--radius); }
+.setup-checklist-title { font-size: .875rem; font-weight: 500; }
+.setup-checklist-count { color: var(--ink-soft); font-weight: 500; }
+.setup-checklist-count.is-unknown { color: var(--muted); font-weight: 400; }
+.setup-steps { list-style: none; padding: 0; margin: 12px 0 0; }
+.setup-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); }
+.setup-step-name { overflow-wrap: anywhere; }
+.setup-step-need { font-size: .875rem; color: var(--muted); }
+.setup-step-status { font-size: .875rem; font-weight: 500; border-radius: 999px; padding: 2px 9px; background: var(--hover); color: var(--ink); }
+.setup-step.is-done .setup-step-status { background: var(--ok-tint); color: var(--ok); }
+.setup-step.is-todo .setup-step-status { background: var(--warn-tint); color: var(--warn); }
+.setup-step.is-todo.is-optional .setup-step-status { background: var(--hover); color: var(--ink); }
+.setup-step.is-required .setup-step-need { color: var(--ink); font-weight: 500; }
+.setup-step-detail { margin: 4px 0 0; overflow-wrap: anywhere; }
+.setup-step-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
 
 /* Setup, settings, goals and weekly summary */
 .setting-state[data-tone=ok], .model-state:is([data-state='In use'], [data-state=Passed]) { color: var(--ok); }

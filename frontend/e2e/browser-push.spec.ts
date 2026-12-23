@@ -18,7 +18,7 @@ async function signIn(page: Page) {
   // Let the initial alert preferences load before enabling notifications. Otherwise the new setting can fold the controls away.
   const preferences = page.waitForResponse('**/ui/api/v1/phone-alerts');
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await visitNotifications(page);
+  await visitNotifications(page, false);
   await preferences;
 }
 
@@ -63,7 +63,7 @@ test('turning notifications on also reaches this browser when Factory is closed'
     return route.fulfill({ json: { available: true, public_key: publicKey, subscribed: body.action !== 'unsubscribe' } });
   });
   await signIn(page);
-  await page.getByRole('button', { name: 'Notify me when work finishes' }).click();
+  await page.getByRole('button', { name: 'Turn on' }).click();
   await expect(page.getByText('Notifications are on for this browser: you get one when a request finishes, even when Factory is closed.')).toBeVisible();
   expect(posted[0]).toEqual({ action: 'subscribe', origin: new URL(page.url()).origin, subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/test-browser', keys: { p256dh: 'p256dh-key', auth: 'auth-key' } } });
   // The first registration is the one every visit makes for the offline page.
@@ -75,7 +75,7 @@ test('turning notifications on also reaches this browser when Factory is closed'
   await page.screenshot({ path: testInfo.outputPath('browser-push-on.png') });
 
   await page.getByRole('button', { name: 'Turn off' }).first().click();
-  await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible();
   expect(posted[2]).toEqual({ action: 'unsubscribe', endpoint: 'https://fcm.googleapis.com/fcm/send/test-browser' });
 });
 
@@ -83,7 +83,7 @@ test('a server without browser push keeps notifications to open tabs and says so
   await fakePush(page);
   await page.route('**/ui/api/v1/browser-push', (route) => route.fulfill({ json: { available: false } }));
   await signIn(page);
-  await page.getByRole('button', { name: 'Notify me when work finishes' }).click();
+  await page.getByRole('button', { name: 'Turn on' }).click();
   await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
 });
 
@@ -93,7 +93,7 @@ test('a refused push subscription is explained in plain words', async ({ page })
     ? route.fulfill({ json: { available: true, public_key: publicKey } })
     : route.fulfill({ status: 400, json: { error: { code: 'invalid_push_subscription', message: "This browser's notification service is not supported. Use a recent Chrome, Edge, Firefox or Safari." } } }));
   await signIn(page);
-  await page.getByRole('button', { name: 'Notify me when work finishes' }).click();
+  await page.getByRole('button', { name: 'Turn on' }).click();
   await expect(page.locator('[data-message="error"]').filter({ hasText: "Notifications when Factory is closed could not be turned on: This browser's notification service is not supported." })).toBeVisible();
 });
 
@@ -117,9 +117,9 @@ test('turning off stops this browser even when the server cannot be told', async
     return route.fulfill({ json: { available: true, public_key: publicKey, subscribed: true } });
   });
   await signIn(page);
-  await page.getByRole('button', { name: 'Notify me when work finishes' }).click();
+  await page.getByRole('button', { name: 'Turn on' }).click();
   await expect(page.getByText('Notifications are on for this browser: you get one when a request finishes, even when Factory is closed.')).toBeVisible();
   await page.getByRole('button', { name: 'Turn off' }).first().click();
-  await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => (window as unknown as { pushCalls: string[] }).pushCalls)).toEqual(['register /ui/sw.js /ui/', 'register /ui/sw.js /ui/', 'subscribe', 'unsubscribe']);
 });

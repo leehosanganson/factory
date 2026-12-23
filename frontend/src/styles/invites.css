@@ -3,7 +3,7 @@
 .teammates-link .teammates-link-once { margin: 12px 0 4px; padding: 10px 12px; border-radius: var(--radius); background: var(--warn-tint); color: var(--warn); font-size: .875rem; }
 .teammates-settings .select-picker { max-width: 220px; }
 .teammates-settings select { min-height: 44px; }
-.teammates-invite-box { margin: 24px 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.teammates-invite-box { margin: 24px 0; padding-top: 16px; border-top: 1px solid var(--line); }
 .teammates-invite-box .teammates-invite-form { margin: 0; }
 .teammates-invite-box .teammates-invite-form .github-subheading { margin-top: 0; }
 .teammates-invite-box .teammates-invites-title { margin: 28px 0 0; padding-top: 20px; border-top: 1px solid var(--line); }

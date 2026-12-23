@@ -11,7 +11,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 const shotDir = process.env.SETUP_SHOT_DIR;
 const baseTime = '2026-12-12T09:00:00Z';
 const unchecked = 'Factory found no tests or checks to run in this project.';
-const helperStatus = /^Factory's helper: not connected\./;
+const helperStatus = /^Factory's helper is not connected, so models cannot be tested\./;
 
 type Presets = { current: string; saves: string[] };
 
@@ -57,14 +57,14 @@ async function mockLinks(page: Page) {
 }
 
 // openSettings opens the Settings page, where the link, folder and AI model cards live.
-async function openSettings(page: Page, section: 'ai-model' | 'code' = 'code') {
+async function openSettings(page: Page, section: 'ai-model' | 'code/link' | 'code/folder' | 'code/github') {
   await visitSettings(page, section);
-  await expect(page.getByRole("heading", { name: section === 'code' ? "GitHub connection" : "AI model settings", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: { 'code/link': 'Public link', 'code/folder': 'Projects folder', 'code/github': 'GitHub', 'ai-model': 'AI model' }[section], exact: true })).toBeVisible();
 }
 
 async function addLink(page: Page) {
-  await openSettings(page);
-  await page.getByLabel('Public link').fill('https://example.com/notes.git');
+  await openSettings(page, 'code/link');
+  await page.getByRole('textbox', { name: 'Public link' }).fill('https://example.com/notes.git');
   await page.getByRole('button', { name: 'Add link', exact: true }).click();
   await expect(page.locator('.project-setup-checks')).toBeVisible();
 }
@@ -122,7 +122,7 @@ test('creating an empty project offers the check choice before its first request
     return route.fulfill({ status: 404, json: { error: { message: 'Not found.' } } });
   });
   await signIn(page, runtime);
-  await openSettings(page);
+  await openSettings(page, 'code/folder');
   await page.getByLabel('Name for a new empty project').fill('notes');
   await page.getByRole('button', { name: 'Create empty project', exact: true }).click();
   const setup = page.locator('.project-setup-checks');
@@ -138,7 +138,7 @@ test('the main screens use plain words for Factory\'s helper', async ({ page }, 
   await signIn(page, runtime);
   await openSettings(page, 'ai-model');
   await expect(page.getByText(helperStatus)).toBeVisible();
-  const settings = page.locator('section', { has: page.getByRole('heading', { name: 'AI model settings', exact: true }) });
+  const settings = page.getByRole('region', { name: 'AI model', exact: true });
   await expect(settings).not.toContainText('Worker');
   await page.getByRole("link", { name: "Tasks and schedules", exact: true }).click();
   await expect(page.getByRole('button', { name: 'New schedule', exact: true })).toBeVisible();
@@ -162,7 +162,7 @@ test('adding a GitHub repository offers the check choice, which Done closes with
   await mockGitHub(page);
   await mockChecks(page, presets);
   await signIn(page, runtime);
-  await openSettings(page);
+  await openSettings(page, 'code/github');
   await page.getByLabel('Add a repository').fill('octo/site');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   const setup = page.locator('.project-setup-checks');
@@ -195,7 +195,7 @@ test('setting up version control for a folder project offers the check choice', 
     return route.fulfill({ status: 404, json: { error: { message: 'Not found.' } } });
   });
   await signIn(page, runtime);
-  await openSettings(page);
+  await openSettings(page, 'code/folder');
   await page.getByRole('button', { name: 'Set up notes to track changes', exact: true }).click();
   const setup = page.locator('.project-setup-checks');
   await expect(setup.getByRole('heading', { name: 'Check notes before its first request' })).toBeVisible();
@@ -240,7 +240,7 @@ for (const width of [1280, 390]) {
       const review = page.getByRole('dialog', { name: 'Request review', exact: true });
       await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
       // The review screen shows only the request board and its review, never the Settings page.
-      await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toHaveCount(0);
       await expect(page.getByRole('complementary', { name: 'Workspace navigation', includeHidden: true })).toHaveCount(1);
       await review.screenshot({ path: `${dir}/request-review-${width}-${scheme}.png` });
 

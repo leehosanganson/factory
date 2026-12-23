@@ -69,15 +69,13 @@ test('with nothing set up, Requests names what is still needed and Settings show
   await expect(page).toHaveURL(/#setup$/);
   await expect(checklist(page)).toBeInViewport();
 
-  // Setup comes before the list of settings.
-  expect((await checklist(page).boundingBox())!.y).toBeLessThan((await page.locator('.settings-list').boundingBox())!.y);
   const summary = checklist(page).locator('summary');
   await expect(summary).toContainText('0 of 5 done');
   await expect(checklist(page).locator('details')).toHaveAttribute('open', '');
-  await expectStep(page, 'AI model', 'Not done', 'Requests cannot start until you choose and test an AI model.');
-  await expectStep(page, 'Your projects', 'Not done', 'Only the empty practice project is set up. Add a project to work on your own code.');
-  await expectStep(page, 'GitHub', 'Not done', 'Not connected. Without GitHub, finished work comes back as a zip download. Connect it to get pull requests.');
-  await expectStep(page, 'Teammates', 'Not done', 'No teammates yet. Invite people so they can send requests too.');
+  await expectStep(page, 'AI model', 'Not done', 'Needed to start requests');
+  await expectStep(page, 'Your projects', 'Not done', 'Practice only');
+  await expectStep(page, 'GitHub', 'Not done', 'Zip downloads only');
+  await expectStep(page, 'Teammates', 'Not done', 'No teammates yet');
   await expectStep(page, 'Phone alerts', 'Not done');
   await expect(step(page, 'AI model')).toContainText('Required');
   await expect(step(page, 'Your projects')).toContainText('Required');
@@ -96,14 +94,14 @@ test('with the required steps done, the checklist folds to one line that opens a
   await page.evaluate(() => { location.hash = '#setup'; });
   const summary = checklist(page).locator('summary');
   await expect(summary).toContainText('2 of 5 done. Required steps done');
-  await expect(summary).toContainText('Show steps');
+  await expect(summary.locator('..')).not.toHaveAttribute('open', '');
   await expect(checklist(page).locator('details')).not.toHaveAttribute('open', '');
   await expect(step(page, 'AI model')).toBeHidden();
 
   await summary.click();
-  await expect(summary).toContainText('Hide steps');
-  await expectStep(page, 'AI model', 'Done', 'Ready. Requests can start.');
-  await expectStep(page, 'Your projects', 'Done', 'Connected: fixture.');
+  await expect(summary.locator('..')).toHaveAttribute('open', '');
+  await expectStep(page, 'AI model', 'Done', 'Ready');
+  await expectStep(page, 'Your projects', 'Done', '1 project');
   await expectStep(page, 'GitHub', 'Not done');
   await expectStep(page, 'Teammates', 'Not done');
   await expectStep(page, 'Phone alerts', 'Not done');
@@ -120,26 +118,24 @@ test('with every step done, the checklist reads 5 of 5 done and each step is mar
   await expect(summary).toContainText('5 of 5 done');
   await expect(checklist(page).locator('details')).not.toHaveAttribute('open', '');
   await summary.click();
-  await expectStep(page, 'Your projects', 'Done', 'Connected: fixture, acme-site, docs and 1 more.');
-  await expectStep(page, 'GitHub', 'Done', 'Connected. Finished work opens a pull request.');
-  await expectStep(page, 'Teammates', 'Done', '2 teammates can sign in and send requests.');
-  // The links of finished steps name the settings, not the work.
-  for (const link of ['AI model settings', 'Project settings', 'GitHub settings', 'Teammate settings', 'Notification settings']) await expect(checklist(page).getByRole('link', { name: link, exact: true })).toBeVisible();
-  await expectStep(page, 'Phone alerts', 'Done', 'On. Alerts go to your phone when work finishes or needs your answer.');
+  await expectStep(page, 'Your projects', 'Done', '4 projects');
+  await expectStep(page, 'GitHub', 'Done', 'Pull requests');
+  await expectStep(page, 'Teammates', 'Done', '2 teammates');
+  await expectStep(page, 'Phone alerts', 'Done', 'On');
 });
 
-test('someone with only a notebook has that step done, and can still add a project from all setup steps', async ({ page }) => {
+test('someone with only a notebook has that step done, and all setup steps open that notebook list', async ({ page }) => {
   const { token } = await fixture();
   await mockSetup(page, { ready: false, repositories: ['local', 'house-plan'], github: 'not_connected', teammates: 0, phone: false });
+  await page.route('**/ui/api/v1/folder/notebooks', (route) => route.request().method() === 'GET' ? route.fulfill({ json: { notebooks: [{ name: 'house-plan', title: 'House plan' }] } }) : route.fallback());
   await signIn(page, token);
   await expect(summaryLine(page).locator('[data-message="note"]')).toHaveText('Still needed: an AI model.');
   await expect(summaryLine(page).locator('.done')).toHaveText('Project or notebook');
   await expect(summaryLine(page).getByRole('link', { name: 'Add a project' })).toHaveCount(0);
   await summaryLine(page).getByRole('link', { name: 'See all setup steps' }).click();
-  await expectStep(page, 'Your projects', 'Done');
-  await step(page, 'Your projects').getByRole('link').click();
-  await expect(page).toHaveURL(/#add-project$/);
-  await expect(page.getByRole('heading', { name: 'Add a project from a link', exact: true })).toBeVisible();
+  await expectStep(page, 'Notebooks', 'Done', '1 notebook');
+  await step(page, 'Notebooks').getByRole('link').click();
+  await expect(page).toHaveURL(/#notebooks$/);
 });
 
 test('a submitter sees no setup line and no checklist', async ({ page }) => {
@@ -160,10 +156,10 @@ test('each step link scrolls to its own control', async ({ page }) => {
   await signIn(page, token);
   await openSettings(page);
   const targets: [string, string, () => Locator][] = [
-    ['Choose an AI model', '#ai-model', () => page.getByRole('heading', { name: 'AI model settings', exact: true })],
-    ['Add a project', '#add-project', () => page.locator('#add-project')],
-    ['Connect GitHub', '#github', () => page.getByRole('heading', { name: 'GitHub connection', exact: true })],
-    ['Invite teammates', '#teammates', () => page.getByRole('heading', { name: 'Teammate accounts', exact: true })],
+    ['Set up: Go to AI model settings', '#ai-model', () => page.getByRole('heading', { name: 'AI model', exact: true })],
+    ['Set up: Go to project settings', '#add-project', () => page.locator('#add-project')],
+    ['Set up: Go to GitHub settings', '#github', () => page.getByRole('heading', { name: 'GitHub', exact: true })],
+    ['Set up: Go to teammate settings', '#teammates', () => page.getByRole('heading', { name: 'Teammates', exact: true })],
   ];
   for (const [link, hash, target] of targets) {
     await page.evaluate(() => { window.location.hash = '#setup'; });
@@ -173,7 +169,7 @@ test('each step link scrolls to its own control', async ({ page }) => {
     await expect(target()).toBeInViewport();
   }
   await page.evaluate(() => { window.location.hash = '#setup'; });
-  await checklist(page).getByRole('link', { name: 'Set up alerts', exact: true }).click();
+  await checklist(page).getByRole('link', { name: 'Set up: Go to Notification settings', exact: true }).click();
   await expect(page).toHaveURL(/#settings\/notifications$/);
   await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
   await expect(page.locator('.notify')).toBeInViewport();

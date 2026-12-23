@@ -13,7 +13,7 @@ async function runtime(): Promise<Runtime> {
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 
-const teammateCard = (page: Page) => page.getByRole('region', { name: 'Teammate accounts', exact: true });
+const teammateCard = (page: Page) => page.getByRole('region', { name: 'Teammates', exact: true });
 const issuedPanel = (page: Page) => page.getByRole('region', { name: /starting password for|was added/ });
 
 async function signIn(page: Page, url: string, username: string, password: string) {
@@ -75,7 +75,7 @@ test('an operator adds a teammate, passes the starting password on once, and the
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
   await signInOperator(page, url, operatorPassword);
   await openTeammates(page);
-  await expect(teammateCard(page).getByText("Teammates can't connect.")).toBeVisible();
+  await expect(teammateCard(page).getByText("Teammates can't connect here, so ask whoever set up Factory for a shared address.")).toBeVisible();
 
   const starting = await addTeammate(page, 'Riley Chen', 'riley');
   expect(starting.length).toBeGreaterThanOrEqual(16);

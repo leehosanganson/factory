@@ -113,7 +113,7 @@ test('the software project choice opens the add-project controls in Settings', a
   await page.route(/\/ui\/api\/v1\/git\/projects(\/.*)?$/, (route: Route) => route.fulfill({ json: { available: true, projects: [] } }));
   await page.getByRole('link', { name: 'Add a project' }).click();
   await expect(page).toHaveURL(/#add-project$/);
-  await expect(page.getByRole('heading', { name: 'Add a project from a link', exact: true })).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Add a project', exact: true })).toBeInViewport();
 });
 
 test('a notebook finishes the last step, so Requests shows no first steps and no list of notebooks', async ({ page }) => {
@@ -212,7 +212,7 @@ async function captureSoftwarePath(page: Page, scheme: 'light' | 'dark') {
   await page.route(/\/ui\/api\/v1\/git\/projects(\/.*)?$/, (route: Route) => route.fulfill({ json: { available: true, projects: [] } }));
   await open(page, { repositories: ['local'], notebooks: [] });
   await page.getByRole('link', { name: 'Add a project' }).click();
-  await expect(page.getByRole('heading', { name: 'Add a project from a link', exact: true })).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Add a project', exact: true })).toBeInViewport();
   for (const size of widths) {
     await page.setViewportSize({ width: size.width, height: size.height });
     await expectNoHorizontalScroll(page);

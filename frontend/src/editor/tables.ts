@@ -1,6 +1,6 @@
 import type { EditorView } from '@codemirror/view';
 import { findClusterBreak, type EditorState, type Text, type TransactionSpec } from '@codemirror/state';
-import { tableStart } from '../markdown';
+import { tableStart } from '../markdown-lines';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 
 // Moving through a pipe table with the keyboard. A table is found as the preview finds it: a header row, a delimiter
