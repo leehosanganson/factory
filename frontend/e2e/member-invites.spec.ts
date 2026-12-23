@@ -138,3 +138,47 @@ test('on a phone long names stay inside the page and every control is easy to ta
     expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
 });
+
+test('a name written right to left never rearranges the words around it', async ({ page }) => {
+  const name = 'שרה לוי (!';
+  const sara = { username: 'sara', name, principal_id: 'teammate:sara', enabled: true, must_change_password: false, two_step: true };
+  await mockInvites(page, 'operator', { invites: [{ id: 'open', name, created_by: 'operator', created_by_name: name }], teammates: [sara] });
+  await page.route('**/ui/api/v1/teammates/{reset,remove,two-step/reset}', (route) => route.fulfill({ json: { teammate: sara, starting_password: 'q7Xh-29ab-Lm4c-Tt8w' } }));
+  await visitSettings(page, 'teammates');
+  const loose = () => page.locator('.teammates-settings').evaluate((root, wanted) => {
+    // The small label of an icon button ends with the name, so no words follow it there.
+    const found: string[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const parent = walker.currentNode.parentElement;
+      if (walker.currentNode.textContent?.includes(wanted) && parent?.closest('p, h2, li strong, .danger') && !parent.closest('bdi')) found.push(parent.textContent ?? '');
+    }
+    return found;
+  }, name);
+  const choose = async (action: string) => {
+    await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
+    await page.getByRole('button', { name: action, exact: true }).click();
+  };
+  const shows = async (words: string) => {
+    await expect(card(page).getByText(words, { exact: true })).toBeVisible();
+    expect(await loose()).toEqual([]);
+  };
+
+  await choose('Reset password');
+  await shows(`New starting password for ${name}`);
+  await shows(`Pass this on privately. ${name} must choose a new password at first sign-in.`);
+  await page.getByRole('button', { name: 'Done, I have passed it on', exact: true }).click();
+
+  await choose('Reset two-step sign-in');
+  expect(await loose()).toEqual([]);
+  await page.getByRole('group', { name: `Reset two-step sign-in for ${name}` }).getByRole('button', { name: 'Reset two-step sign-in', exact: true }).click();
+  await shows(`Two-step sign-in is off for ${name}. They can sign in with their password and turn it on again.`);
+
+  await choose(`Remove ${name}`);
+  expect(await loose()).toEqual([]);
+  await page.getByRole('group', { name: `Remove ${name}` }).getByRole('button', { name: `Remove ${name}`, exact: true }).click();
+  await shows(`${name} was removed. Their requests keep their name.`);
+
+  await card(page).getByRole('button', { name: /^Revoke/ }).click();
+  await shows(`The invite for ${name} was revoked. Its link no longer works.`);
+});

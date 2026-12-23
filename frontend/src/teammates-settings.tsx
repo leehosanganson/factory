@@ -86,7 +86,7 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
   const [copied, setCopied] = useState(false);
   // confirming names the row action waiting for confirmation, as "remove:username" or "two-step:username", or "member-invites".
   const [confirming, setConfirming] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<ReactNode>('');
   const [actionError, setActionError] = useState('');
   // place is the part of the page the last change belongs to, where its answer shows.
   const [place, setPlace] = useState<Place>('people');
@@ -200,14 +200,14 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
     await call(csrf, '/remove', 'POST', { username: teammate.username });
     setConfirming('');
     focusAfterRender('notice');
-    setNotice(`${teammate.name} was removed. Their requests keep their name.`);
+    setNotice(<><bdi>{teammate.name}</bdi> was removed. Their requests keep their name.</>);
   });
 
   const resetTwoStep = (teammate: Teammate) => run(`two-step:${teammate.username}`, async () => {
     await call(csrf, '/two-step/reset', 'POST', { username: teammate.username });
     setConfirming('');
     focusAfterRender('notice');
-    setNotice(`Two-step sign-in is off for ${teammate.name}. They can sign in with their password and turn it on again.`);
+    setNotice(<>Two-step sign-in is off for <bdi>{teammate.name}</bdi>. They can sign in with their password and turn it on again.</>);
   });
 
   const invite = async (event: FormEvent<HTMLFormElement>) => {
@@ -231,7 +231,7 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
   const revoke = (pending: Invite) => run(`revoke:${pending.id}`, async () => {
     await call(csrf, '/revoke', 'POST', { id: pending.id }, invitesBase);
     focusAfterRender('notice');
-    setNotice(`The invite${pending.name ? ` for ${pending.name}` : ''} was revoked. Its link no longer works.`);
+    setNotice(<>The invite{pending.name && <> for <bdi>{pending.name}</bdi></>} was revoked. Its link no longer works.</>);
   });
 
   const membersOpen = (invites ?? []).filter((pending) => pending.from_member);
@@ -282,13 +282,13 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
   const until = (value: string) => <span className="teammates-clock"><Icon name="clock"/><span className="sr-only">Expires </span>{when(value)}</span>;
 
   const issuedPanel = (kind: Issued['kind']) => issued?.kind === kind && <section className="teammates-issued" role="region" tabIndex={-1} ref={at('issued')} aria-labelledby="teammates-issued-title">
-    <h2 id="teammates-issued-title">{issued.kind === 'added' ? `${issued.name} was added` : `New starting password for ${issued.name}`}</h2>
+    <h2 id="teammates-issued-title">{issued.kind === 'added' ? <><bdi>{issued.name}</bdi> was added</> : <>New starting password for <bdi>{issued.name}</bdi></>}</h2>
     <dl className="teammates-sign-in">
       <dt>Username</dt><dd><code>{issued.username}</code></dd>
       <dt>Starting password</dt><dd className="teammates-password"><code>{issued.password}</code></dd>
     </dl>
     <p className="shown-once"><Icon name="warning"/>Shown only once</p>
-    <p>Pass this on privately. {issued.name} must choose a new password at first sign-in.</p>
+    <p>Pass this on privately. <bdi>{issued.name}</bdi> must choose a new password at first sign-in.</p>
     {answer('password')}
     <div className="actions">
       <button type="button" onClick={() => copy(issued.password, 'password')}>{copied ? 'Copied' : 'Copy password'}</button>
@@ -402,7 +402,7 @@ export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: s
           {teammate.enabled && removing && <div className="teammates-confirm" role="group" aria-label={`Remove ${teammate.name}`}>
             <p>Remove <bdi>{teammate.name}</bdi>? They will be signed out and cannot sign in again. Their past requests keep their name.{openLinksOf(teammate) > 0 && ` ${openLinks(openLinksOf(teammate))} they made will stop working.`}</p>
             <div className="actions">
-              <button type="button" className="danger" ref={at('confirm')} aria-disabled={busy !== ''} onClick={() => { if (busy === '') void remove(teammate); }}>{inProgress && busy.startsWith('remove:') ? 'Removing...' : `Remove ${teammate.name}`}</button>
+              <button type="button" className="danger" ref={at('confirm')} aria-disabled={busy !== ''} onClick={() => { if (busy === '') void remove(teammate); }}>{inProgress && busy.startsWith('remove:') ? 'Removing...' : <>Remove <bdi>{teammate.name}</bdi></>}</button>
               <button type="button" className="secondary" aria-disabled={busy !== ''} onClick={() => {
                 if (busy !== '') return;
                 setConfirming('');
