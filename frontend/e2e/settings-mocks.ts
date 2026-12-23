@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Page } from './fixture.js';
+import { expect, reopen, test, type Page } from './fixture.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // The longest project name Factory accepts, so a phone cannot show it on one line beside anything else.
@@ -125,7 +125,7 @@ export async function mockInvites(page: Page, role: 'operator' | 'submitter', st
   await page.getByLabel('Access token').fill(role === 'operator' ? token : submitterToken);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await page.reload(); // The session read, unlike the sign-in reply, is mocked.
+  await reopen(page); // The session read, unlike the sign-in reply, is mocked.
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   return server;
 }

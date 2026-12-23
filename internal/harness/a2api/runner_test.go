@@ -3,6 +3,8 @@ package a2api
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,6 +42,16 @@ func TestRunnerRejectsOversizedReplyAndDoesNotReplay(t *testing.T) {
 	reply, err := (Runner{Native: native}).Run(context.Background(), harness.Task{Prompt: "task", ReplyLimit: 2})
 	if err == nil || reply.Text != "" || calls != 1 {
 		t.Fatalf("reply=%+v calls=%d err=%v", reply, calls, err)
+	}
+}
+
+func TestRunnerSaysThatTheSessionIsGoneAndNothingElse(t *testing.T) {
+	native := runnerFunc(func(context.Context, harness.Task) (harness.Reply, error) {
+		return harness.Reply{}, fmt.Errorf("private/path: %w", harness.ErrSessionUnavailable)
+	})
+	_, err := (Runner{Native: native}).Run(context.Background(), harness.Task{Prompt: "task", Resume: true, ReplyLimit: 128})
+	if !errors.Is(err, harness.ErrSessionUnavailable) || strings.Contains(err.Error(), "private") {
+		t.Fatalf("error=%v, want only that the session is gone", err)
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
+	"github.com/leehosanganson/factory/internal/harness/a2api"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
@@ -209,6 +210,47 @@ func TestLiveTurnsRunsTheTaskWithTheNotesWhenTheSessionIsGone(t *testing.T) {
 	}
 	if acks, _ := f.recorded(); strings.Join(acks, ",") != "1:true" {
 		t.Fatalf("acks=%v, want the batch delivered once the fallback started", acks)
+	}
+}
+
+// Outside the sandbox, Compose and Kubernetes run Pi through its local bridge, which must behave as Pi does.
+func TestLiveTurnsThroughThePiBridge(t *testing.T) {
+	withFastLiveNotes(t)
+	f := newLiveFake()
+	live := liveTestLive(t, f)
+	native := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		switch n {
+		case 0:
+			// The note comes once Pi works; a note that came sooner would stop the bridge before it started Pi.
+			f.queue <- restjobs.LiveNoteBatch{Batch: 1, Notes: []restjobs.PromptComment{{Author: "alice", Role: "owner", At: noteTime, Body: "use the cache"}}}
+			<-ctx.Done()
+			return harness.Reply{}, ctx.Err()
+		case 1:
+			return harness.Reply{}, harness.ErrSessionUnavailable
+		}
+		started(task)
+		return harness.Reply{Text: "fresh"}, nil
+	}}
+	reply, err := runLiveTurns(context.Background(), a2api.Runner{Native: native}, harness.Task{Prompt: "original task", ReplyLimit: 128}, live)
+	if err != nil || reply.Text != "fresh" {
+		t.Fatalf("reply=%+v err=%v", reply, err)
+	}
+	turns := native.turns()
+	if len(turns) != 3 || !turns[1].Resume || turns[2].Resume || !strings.Contains(turns[1].Prompt, "use the cache") || !strings.Contains(turns[2].Prompt, "use the cache") {
+		t.Fatalf("turns=%+v, want the session resumed with the note, then the task started again with it", turns)
+	}
+	if acks, closes := f.recorded(); strings.Join(acks, ",") != "1:true" || closes != 1 {
+		t.Fatalf("acks=%v closes=%d", acks, closes)
+	}
+}
+
+// A Worker asks for live notes only when one of its agents can resume.
+func TestLiveNotesAreOfferedByAgentsThatResume(t *testing.T) {
+	for adapter, want := range map[string]bool{"pi": true, "a2a-pi": true, "claude": true, "codex": true, "opencode": true, "gemini": false} {
+		client := &remoteWorkerClient{harnessRuns: newHarnessRuns(map[string]nativeHarness{"agent": {adapter: adapter}})}
+		if got := client.offersLiveNotes(); got != want {
+			t.Errorf("%s offers live notes = %v, want %v", adapter, got, want)
+		}
 	}
 }
 
