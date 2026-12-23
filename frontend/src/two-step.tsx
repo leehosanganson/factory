@@ -54,7 +54,8 @@ function CodeField({ id, label, value, onChange, error, recovery = false, readOn
       autoComplete={recovery ? 'off' : 'one-time-code'}
       autoCapitalize="none"
       spellCheck={false}
-      maxLength={recovery ? 32 : 6}
+      // The browser would cut a pasted "482 913" before the space is taken out, so onChange keeps the six digits.
+      maxLength={recovery ? 32 : undefined}
       readOnly={readOnly}
       aria-invalid={error ? true : undefined}
       aria-describedby={error ? `${id}-error` : undefined}

@@ -65,6 +65,9 @@ test('setup sends one request for a double submit, and says so when it is offlin
     return route.fulfill({ status: 503, body: '' });
   });
   await page.goto(url);
+  const steps = page.getByRole('list', { name: 'Setup steps', exact: true }).getByRole('listitem');
+  await expect(steps).toHaveText(['Account', 'AI model']);
+  await expect(steps.first()).toHaveAttribute('aria-current', 'step');
   await page.getByLabel('Username', { exact: true }).fill('owner');
   const password = page.getByLabel('Password', { exact: true });
   await password.fill('a long enough phrase');
@@ -227,6 +230,59 @@ test('the username follows the name until the person chooses their own', async (
   await expect(username).toHaveValue('soren-strasse');
   await name.fill('Łukasz Æther Þór Dağlı');
   await expect(username).toHaveValue('lukasz-aether-thor-dagli');
+});
+
+test('an invite shows who sent it beside the face the newcomer will have', async ({ page }) => {
+  await openInvite(page, '', { inviter: 'Priya Nair', team: 'Harbour Lab' });
+  const faces = page.locator('.invite-face');
+  await expect(faces.locator('bdi')).toHaveText(['Priya Nair', 'You']);
+  await page.getByLabel('Your name', { exact: true }).fill('Morgan Diaz');
+  await expect(faces.locator('bdi')).toHaveText(['Priya Nair', 'Morgan Diaz']);
+  await expect(faces.locator('.entry-face')).toHaveText(['PN', 'MD']);
+  // Without a name, teammates see the username.
+  await page.getByLabel('Your name', { exact: true }).fill('');
+  await page.getByLabel('Username', { exact: true }).fill('mo');
+  await expect(faces.locator('bdi')).toHaveText(['Priya Nair', 'mo']);
+});
+
+test('a bar under a new password fills one part for each character it still needs', async ({ page }) => {
+  await openInvite(page, 'Alex');
+  const password = page.getByLabel('Password', { exact: true });
+  const bar = page.locator('.password-length');
+  const filled = bar.locator('i[data-filled]');
+  await expect(bar.locator('i')).toHaveCount(16);
+  await expect(filled).toHaveCount(0);
+  await password.fill('nine char');
+  await expect(filled).toHaveCount(9);
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
+  await expect(bar).toHaveAttribute('data-state', 'short');
+  await password.fill('sixteen letters!');
+  await expect(filled).toHaveCount(16);
+  await expect(bar).toHaveAttribute('data-state', 'enough');
+  await password.fill('sixteen letters and more');
+  await expect(filled).toHaveCount(16);
+});
+
+test('the sign-in code is one field in six boxes, and a recovery code has a plain field', async ({ page }) => {
+  const { url } = await fixture();
+  await signedOut(page);
+  await page.goto(`${url}#sign-in=code`);
+  const boxes = page.locator('.code-boxes');
+  const code = page.getByLabel(/^6-digit code/);
+  await expect(boxes.locator('input')).toHaveCount(1);
+  await code.pressSequentially('12a3-4');
+  await expect(code).toHaveValue('1234');
+  // Many apps show the code in two halves, so a pasted one brings a space.
+  await code.selectText();
+  await code.evaluate(() => document.execCommand('insertText', false, '482 913'));
+  await expect(code).toHaveValue('482913');
+  await code.press('End');
+  await code.press('7');
+  await expect(code).toHaveValue('482913');
+  await page.getByRole('button', { name: 'Use a recovery code', exact: true }).click();
+  await expect(boxes).toHaveCount(0);
+  await page.getByLabel('Recovery code', { exact: true }).fill('ab1d-efgh-jkmn');
+  await expect(page.getByLabel('Recovery code', { exact: true })).toHaveValue('ab1d-efgh-jkmn');
 });
 
 test('a password that is too long is refused with the reason and is never cut', async ({ page }) => {

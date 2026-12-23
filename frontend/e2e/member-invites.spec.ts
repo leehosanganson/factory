@@ -61,6 +61,17 @@ test('the admin allows invites from members, sees who made each one, and is told
   expect(server.sent).toEqual([{ enabled: true }, { enabled: false }]);
 });
 
+test('the admin comes first in the list of Teammates, with nothing to do to their own row', async ({ page }) => {
+  await mockInvites(page, 'operator', { accountName: 'Priya Nair', teammates: [{ username: 'ana', name: 'Ana Silva', principal_id: 'teammate:ana', enabled: true, must_change_password: false }] });
+  await visitSettings(page, 'teammates');
+  const people = card(page).getByRole('list', { name: 'Teammates', exact: true }).getByRole('listitem');
+  await expect(people).toHaveCount(2);
+  await expect(people.first()).toContainText('Priya Nair');
+  await expect(people.first().locator('.teammate-role')).toHaveText('Admin');
+  await expect(people.first().getByRole('button')).toHaveCount(0);
+  await expect(people.last().locator('.teammate-role')).toHaveText('Member');
+});
+
 test('turning invites from members off asks nothing when no member has an open link', async ({ page }) => {
   const server = await mockInvites(page, 'operator', { on: true, invites: [{ id: 'mine', name: 'Lee Wong', created_by: 'operator', created_by_name: 'Priya Nair' }] });
   await visitSettings(page, 'teammates');

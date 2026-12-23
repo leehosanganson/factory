@@ -80,6 +80,7 @@ test('an operator adds a teammate, passes the starting password on once, and the
 
   const starting = await addTeammate(page, 'Riley Chen', 'riley');
   expect(starting.length).toBeGreaterThanOrEqual(16);
+  await expect(issuedPanel(page).getByText('Shown only once', { exact: true })).toBeVisible();
   await expect(issuedPanel(page).getByText('Pass this on privately')).toBeVisible();
   await issuedPanel(page).getByRole('button', { name: 'Copy password', exact: true }).click();
   await expect(issuedPanel(page).getByRole('button', { name: 'Copied', exact: true })).toBeVisible();

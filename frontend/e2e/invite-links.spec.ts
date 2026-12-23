@@ -112,6 +112,7 @@ test('an admin sends an invite link once, and the invited person chooses their o
   const link = await createInvite(page, 'Morgan Diaz');
   await expect(linkPanel(page).getByRole('heading', { name: 'Invite link for Morgan Diaz', exact: true })).toBeVisible();
   await expect(linkPanel(page).getByText(/Works once, until /)).toBeVisible();
+  await expect(linkPanel(page).getByText('Shown only once', { exact: true })).toBeVisible();
   await linkPanel(page).getByRole('button', { name: 'Copy link', exact: true }).click();
   await expect(linkPanel(page).getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);

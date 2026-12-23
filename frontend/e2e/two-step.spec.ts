@@ -102,6 +102,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await twoStepCard(page).getByRole('button', { name: 'Turn on', exact: true }).click();
   const recovery = page.getByRole('region', { name: /Save your recovery codes/ });
   await expect(recovery.getByRole('heading')).toBeFocused();
+  await expect(recovery.getByText('Shown only once', { exact: true })).toBeVisible();
   const codes = await recovery.locator('.two-step-codes code').allTextContents();
   expect(codes).toHaveLength(10);
   await recovery.getByRole('button', { name: 'Copy codes', exact: true }).click();
