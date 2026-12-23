@@ -115,6 +115,8 @@ type Handler struct {
 	// combineMu serializes combine admissions, so the run count and the admission of a new run
 	// happen together. One Controller admits all combine jobs, so one lock is enough.
 	combineMu sync.Mutex
+	// settling holds the results being kept or restored now; see lockResult.
+	settling sync.Map
 
 	harness  harnessState
 	alerts   *phoneAlerts
