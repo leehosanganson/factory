@@ -251,7 +251,7 @@ CHECK_DEPLOY_COMPOSE = def targets($$s): [.services[$$s].volumes[]?.target] | so
   ([$$d.services | to_entries[] | select(.value.ports) | .key] == ["ui"]) and \
   (($$d | socket) == ["prepare", "worker"]) and \
   all("postgres", "controller", "worker", "ui", "gateway"; . as $$s | $$d.services[$$s].networks == $$a.services[$$s].networks and $$d.services[$$s].healthcheck.test == $$a.services[$$s].healthcheck.test) and \
-  ($$d.services.prepare.network_mode == "none") and ($$d.networks["sandbox-control"] | .internal and .ipam.config[0].ip_range == "10.213.0.24/29") and \
+  ($$d.services.prepare.network_mode == "none") and ($$d.networks["sandbox-control"] | .internal and .ipam.config[0].ip_range == "10.213.0.24/29") and ($$d.networks.web.ipam.config[0].gateway == "10.213.0.33") and \
   all("controller", "ui"; . as $$s | ($$d | targets($$s)) == ($$a | targets($$s))) and \
   (($$d | targets("worker")) == (($$a | targets("worker")) - ["/var/lib/factory/claude/.credentials.json"])) and \
   ($$d.services.gateway.entrypoint == $$a.services.gateway.entrypoint) and \
