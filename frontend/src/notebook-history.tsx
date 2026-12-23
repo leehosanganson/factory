@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { IconLink } from './icons';
-import { Markdown } from './markdown';
+import { headingTag, Markdown, markdownBlocks, MarkdownTable, renderInline } from './markdown';
 import { LoadedPageLinks } from './page-links';
-import { announce, useAnnounce } from './announcer';
-import { pageChanges, type Piece } from './page-changes';
+import { useAnnounce } from './announcer';
+import { isParagraph, listLine, pageChanges, type Piece, type TableChange } from './page-changes';
 import { Page } from './page';
-import { messageOf, notebookCall, NotebookError, type PageRead, type VersionList, type VersionRead } from './notebook-api';
+import { messageOf, notebookCall, NotebookError, type PageRead, type VersionList, type Version, type VersionRead } from './notebook-api';
 import { historyHref, pageHref, versionHref } from './notebook-links';
 import { carryNotice, PageBoundary } from './notebook-page';
 
@@ -14,14 +14,34 @@ import { carryNotice, PageBoundary } from './notebook-page';
 const staleRestoreMessage = 'This page changed since you opened its History. Reload the History to see the newest versions, then restore again.';
 const restoredNotice = 'Restored. The page shows the earlier version now, and the newer text is still in its History.';
 
-// whenText shows a version time to the minute, such as "Dec 10, 2026, 9:00 AM".
+// whenText shows a version time to the minute, such as "Dec 10, 9:00 AM", with the year when it is not this year.
 function whenText(value: string): string {
   const time = new Date(value);
-  return Number.isNaN(time.getTime()) ? '' : time.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  if (Number.isNaN(time.getTime())) return '';
+  const year = time.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
+  return time.toLocaleString(undefined, { year, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 function byline(name: string) {
   return name === 'Before names were recorded' ? name : 'Made by ' + name;
+}
+
+// fullByline names everyone who made a version, such as "Made by Mira, you and Claude Code (kept by Mira)". The server
+// sends the names apart, with a semicolon between them.
+function fullByline({ who, full_who }: Version) {
+  const names = (full_who ? full_who.split('; ') : [who]).map((name) => name.replace(/, kept by (.+)$/, ' (kept by $1)'));
+  const last = names.pop();
+  return byline(names.length ? `${names.join(', ')} and ${last}` : last!);
+}
+
+// pageTitles keeps the titles these screens have read, so the next one can show a page's title while it loads or when it fails.
+const pageTitles = new Map<string, string>();
+
+// readPage reads the page these screens are about, and passes it on as soon as it arrives.
+async function readPage(pagePath: string, show: (page: PageRead) => void) {
+  const loaded = await notebookCall<PageRead>(pagePath);
+  pageTitles.set(pagePath, loaded.page.title);
+  show(loaded);
 }
 
 // PageHistory lists the saved versions of one page, newest first. Each version opens read-only.
@@ -32,10 +52,9 @@ export function PageHistory({ name, file }: { name: string; file: string }) {
   const pagePath = `/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`;
   useEffect(() => {
     let active = true;
-    Promise.all([notebookCall<PageRead>(pagePath), notebookCall<VersionList>(`${pagePath}/history`)])
-      .then(([loaded, versions]) => {
+    Promise.all([readPage(pagePath, (loaded) => { if (active) setPage(loaded); }), notebookCall<VersionList>(`${pagePath}/history`)])
+      .then(([, versions]) => {
         if (!active) return;
-        setPage(loaded);
         setHistory(versions);
         setFailed('');
       })
@@ -45,7 +64,7 @@ export function PageHistory({ name, file }: { name: string; file: string }) {
   useAnnounce(failed, 'assertive');
   useAnnounce(!failed && !history && 'Loading history', 'polite', 1000);
   return (
-    <Page id="history" className="notebook-page history-page" title="History" subtitle={page?.page.title || file}
+    <Page id="history" className="notebook-page history-page" title="History" subtitle={page?.page.title || pageTitles.get(pagePath) || (failed ? file : '\u00a0')}
       back={<IconLink icon="back" label="Back to page" href={pageHref(name, file)} />}
       messages={<>
         {failed && <p data-message="error" className="notebook-error">{failed}</p>}
@@ -54,19 +73,20 @@ export function PageHistory({ name, file }: { name: string; file: string }) {
       {history && history.versions.length === 0 && <p className="empty">No earlier versions yet.</p>}
       {history && history.versions.length > 0 && (
         <ol className="history-list" aria-label="Versions">
-          {history.versions.map((version, index) => (
-            <li key={version.id} className="history-item" title={version.full_who || version.who}>
+          {history.versions.map((version, index) => {
+            const short = byline(version.who), full = fullByline(version);
+            return <li key={version.id} className="history-item" title={full.replace(/^Made by /, '')}>
               <a className="history-version" href={versionHref(name, file, version.id)}>{version.description || 'Changed this page'}</a>
               <span className="history-meta">
                 <time dateTime={version.time}>{whenText(version.time)}</time>
                 <span className="history-who">
-                  <span aria-hidden={!!version.full_who}>{byline(version.who)}</span>
-                  {version.full_who && <span className="sr-only">{byline(version.full_who)}</span>}
+                  <span aria-hidden={short !== full}>{short}</span>
+                  {short !== full && <span className="sr-only">{full}</span>}
                 </span>
               </span>
               {index === 0 && <span className="history-current">Current</span>}
-            </li>
-          ))}
+            </li>;
+          })}
         </ol>
       )}
       {history?.truncated && <p className="muted">Only the newest 50 versions are listed. Older versions are not shown here.</p>}
@@ -74,30 +94,80 @@ export function PageHistory({ name, file }: { name: string; file: string }) {
   );
 }
 
+// ListItem is one list item on its own, with its own number and depth.
+function ListItem({ mark, children }: { mark: string; children: ReactNode }) {
+  const [, indent, sign] = /^([ \t]*)(\S+)/.exec(mark)!;
+  const depth = Math.min(Math.floor(indent.replace(/\t/g, '    ').length / 2), 5);
+  const style = depth ? { marginInlineStart: depth * 22 } : undefined;
+  return /^\d/.test(sign) ? <ol start={parseInt(sign, 10)} style={style}><li>{children}</li></ol> : <ul style={style}><li>{children}</li></ul>;
+}
+
+// SameBlock is a block that did not change, drawn as the page draws it.
+function SameBlock({ text }: { text: string }) {
+  const mark = listLine.exec(text)?.[0];
+  if (mark) return <ListItem mark={mark}>{renderInline(text.slice(mark.length).trim(), 'item')}</ListItem>;
+  return <>{markdownBlocks(text, 1)}</>;
+}
+
 // Unchanged is a fold in the text. Its accessible name adds the first hidden words, so several folds can be told apart.
-function Unchanged({ text }: { text: string }) {
+// Opening it moves focus to the text that takes the button's place.
+function Unchanged({ blocks }: { blocks: string[] }) {
   const [open, setOpen] = useState(false);
-  if (open) return <Markdown source={text} shift={1} />;
-  const start = text.match(/[\p{L}\p{M}\p{N}]+/gu)?.slice(0, 6).join(' ');
-  return <button type="button" className="unchanged-fold" onClick={() => { setOpen(true); announce('Showing unchanged text.'); }}>
-    Show unchanged text{start && <span className="sr-only">starting with {start}</span>}
+  const text = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (open) text.current?.focus({ preventScroll: true }); }, [open]);
+  if (open) return <div ref={text} className="markdown unchanged-text" role="group" aria-label="Unchanged text" tabIndex={-1}>
+    {blocks.map((block, i) => <SameBlock key={i} text={block} />)}
+  </div>;
+  const start = blocks.join(' ').match(/[\p{L}\p{M}\p{N}]+/gu)?.slice(0, 6).join(' ');
+  const what = !blocks.every(isParagraph) ? 'unchanged text' : blocks.length === 1 ? '1 unchanged paragraph' : `${blocks.length} unchanged paragraphs`;
+  return <button type="button" className="unchanged-fold" onClick={() => setOpen(true)}>
+    Show {what}{start && <span className="sr-only">starting with {start}</span>}
   </button>;
 }
 
-function EditedBlock({ pieces }: { pieces: Piece[] }) {
-  const first = pieces[0];
-  const marker = first.kind === 'same' || pieces.length === 1 ? /^(#{1,6}|[-*+]|\d{1,9}[.)]) /.exec(first.text) : null;
-  const content = pieces.map(({ kind, text }, i) => {
-    const value = i === 0 && marker ? text.slice(marker[0].length) : text;
-    if (kind === 'same') return value;
+// Marks draws added and removed text as tracked changes. The space around a mark stays plain.
+function Marks({ pieces }: { pieces: Piece[] }) {
+  return <>{pieces.map(({ kind, text }, i) => {
+    if (kind === 'same') return text;
     const Tag = kind === 'added' ? 'ins' : 'del';
-    return <Tag key={i}><span className="sr-only">{kind === 'added' ? 'Added: ' : 'Removed: '}</span>{value}</Tag>;
-  });
-  if (!marker) return <p>{content}</p>;
-  if (marker[1] === '#') return <h2>{content}</h2>;
-  if (marker[1].startsWith('#')) return <h3>{content}</h3>;
-  if (/^\d/.test(marker[1])) return <ol start={parseInt(marker[1], 10)}><li>{content}</li></ol>;
-  return <ul><li>{content}</li></ul>;
+    const words = text.trim() || text;
+    const at = text.indexOf(words);
+    const before = i > 0 && pieces[i - 1].kind === 'removed' ? pieces[i - 1].text : '';
+    const apart = kind === 'added' && !!before && !/\s$/.test(before) && !/^\s/.test(text);
+    return <Fragment key={i}>
+      {text.slice(0, at)}
+      <Tag className={apart ? 'apart' : undefined}><span className="sr-only">{kind === 'added' ? 'Added: ' : 'Removed: '}</span>{words}</Tag>
+      {text.slice(at + words.length)}
+    </Fragment>;
+  })}</>;
+}
+
+function EditedBlock({ pieces }: { pieces: Piece[] }) {
+  // Only one line can be a heading or a list item. A very large page comes as one text of many lines, which stays as it is.
+  const [first, ...rest] = pieces;
+  const line = (rest.length === 0 || first.kind === 'same') && !first.text.includes('\n') ? first.text : '';
+  const heading = /^[ \t]{0,3}(#{1,6})[ \t]+/.exec(line);
+  const mark = heading?.[0] ?? listLine.exec(line)?.[0];
+  if (!mark) return <p className="edited-text"><Marks pieces={pieces} /></p>;
+  const content = <Marks pieces={[{ ...first, text: line.slice(mark.length) }, ...rest]} />;
+  if (!heading) return <ListItem mark={mark}>{content}</ListItem>;
+  const Tag = headingTag(heading[1].length, 1);
+  return <Tag>{content}</Tag>;
+}
+
+// ChangedTable is one table with its changed rows and cells marked. A table that came or went is marked throughout.
+function ChangedTable({ align, rows }: TableChange) {
+  const [header, ...body] = rows;
+  const label = header.kind === 'added' ? 'Added table' : header.kind === 'removed' ? 'Removed table' : 'Changed table';
+  const cell = (pieces: Piece[], key: string) => pieces.length === 1 && pieces[0].kind === 'same' ? renderInline(pieces[0].text, key) : <Marks pieces={pieces} />;
+  return <MarkdownTable label={label}>
+    <table>
+      <thead><tr>{header.cells.map((pieces, column) => <th key={column} scope="col" style={{ textAlign: align[column] }}>{cell(pieces, `h${column}`)}</th>)}</tr></thead>
+      <tbody>{body.map((row, i) => (
+        <tr key={i} className={row.kind === 'added' ? 'is-added' : undefined}>{row.cells.map((pieces, column) => <td key={column} style={{ textAlign: align[column] }}>{cell(pieces, `${i}-${column}`)}</td>)}</tr>
+      ))}</tbody>
+    </table>
+  </MarkdownTable>;
 }
 
 // ChangesText shows what this version changed since the one before it.
@@ -106,9 +176,13 @@ function ChangesText({ earlier, old }: { earlier: VersionRead; old: VersionRead 
     <p className="muted">Changes since the previous version, saved <time dateTime={earlier.version.time}>{whenText(earlier.version.time)}</time>.</p>
     {earlier.content === old.content ? <p>Both versions have the same text.</p> : <div className="markdown page-changes">
       {pageChanges(earlier.content, old.content).map((change, i) => {
-        if (change.kind === 'edit') return <EditedBlock key={i} pieces={change.pieces} />;
-        if (change.kind === 'hidden') return <Unchanged key={i} text={change.text} />;
-        return <Markdown key={i} source={change.text} shift={1} />;
+        switch (change.kind) {
+          case 'spacing': return <p key={i} className="muted">{change.alone ? 'Only spacing or line breaks changed.' : 'Spacing or line breaks also changed.'}</p>;
+          case 'edit': return <EditedBlock key={i} pieces={change.pieces} />;
+          case 'table': return <ChangedTable key={i} {...change} />;
+          case 'hidden': return <Unchanged key={i} blocks={change.blocks} />;
+          case 'context': return <SameBlock key={i} text={change.text} />;
+        }
       })}
     </div>}
   </>;
@@ -121,6 +195,8 @@ function ChangesText({ earlier, old }: { earlier: VersionRead; old: VersionRead 
 export function OldVersion({ csrf, name, file, version }: { csrf: string; name: string; file: string; version: string }) {
   const [page, setPage] = useState<PageRead>();
   const [old, setOld] = useState<VersionRead>();
+  // listed is this version in the version list, for its time and names when its text cannot be read.
+  const [listed, setListed] = useState<Version>();
   // newest is unknown until the version list is read. previous is the version before this one, or why there is none.
   const [newest, setNewest] = useState<boolean>();
   const [previous, setPrevious] = useState<VersionRead | string>();
@@ -139,7 +215,10 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
       try {
         const { versions, truncated } = await notebookCall<VersionList>(`${pagePath}/history`);
         const index = versions.findIndex((entry) => entry.id === version);
-        if (active) setNewest(index === 0);
+        if (active) {
+          setNewest(index === 0);
+          setListed(versions[index]);
+        }
         if (index < 0) return 'The previous version is not listed.';
         const before = versions[index + 1];
         if (!before) return truncated ? 'The previous version is not listed.' : '';
@@ -150,16 +229,21 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
       }
     }
     void readPrevious().then((result) => { if (active) setPrevious(result); });
-    Promise.all([notebookCall<PageRead>(pagePath), notebookCall<VersionRead>(versionPath)])
-      .then(([loaded, read]) => {
+    Promise.all([readPage(pagePath, (loaded) => { if (active) setPage(loaded); }), notebookCall<VersionRead>(versionPath)])
+      .then(([, read]) => {
         if (!active) return;
-        setPage(loaded);
         setOld(read);
         setFailed('');
       })
       .catch((caught) => { if (active) setFailed(messageOf(caught)); });
     return () => { active = false; };
   }, [pagePath, versionPath, version]);
+
+  // The confirmation closes when a restore fails, so focus goes to the reason, or to the button that helps.
+  const problem = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (restoreError) (problem.current?.querySelector('button') ?? problem.current)?.focus();
+  }, [restoreError]);
 
   async function restore() {
     if (!page) return;
@@ -190,15 +274,16 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
   useAnnounce(restoreError, 'assertive');
   useAnnounce(note, 'assertive');
   useAnnounce(comparing && (comparing.content === old?.content ? 'Both versions have the same text.' : `Changes since the previous version, saved ${whenText(comparing.version.time)}.`));
-  const title = newest ? 'Current version' : shown || failed ? 'Old version' : 'Version';
+  const info = old?.version ?? listed;
+  const status = newest ? 'Current version' : 'Old version';
   return (
-    <Page id="old-version" className="notebook-page old-version" title={title}
+    <Page id="old-version" className="notebook-page old-version" title={info && whenText(info.time) ? <time dateTime={info.time}>{whenText(info.time)}</time> : 'Version'}
       back={<IconLink icon="back" label="Back to History" href={historyHref(name, file)} />}
-      subtitle={shown ? <>
-        <span>{shown.page.page.title}</span>
-        <span>Saved <time dateTime={shown.old.version.time}>{whenText(shown.old.version.time)}</time></span>
-        <span>{byline(shown.old.version.full_who || shown.old.version.who)}</span>
-      </> : file}
+      subtitle={<>
+        {info && newest !== undefined && <span>{status}</span>}
+        <span>{page?.page.title || pageTitles.get(pagePath) || (failed ? file : '\u00a0')}</span>
+        {info && <span>{fullByline(info)}</span>}
+      </>}
       tools={shown && <>
         {earlier && <div className="board-scope" role="group" aria-label="Version view">
           <button type="button" aria-pressed={!whole} onClick={() => setWhole(false)}>Changes</button>
@@ -208,7 +293,7 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
       </>}
       messages={<>
         {failed && <p data-message="error" className="notebook-error">{failed}</p>}
-        {restoreError && <p data-message="error" className="notebook-error">
+        {restoreError && <p ref={problem} tabIndex={-1} data-message="error" className={stale ? undefined : 'notebook-error'}>
           <span>{restoreError}</span>
           {stale && <button type="button" onClick={() => { window.location.hash = historyHref(name, file); }}>Reload History</button>}
         </p>}
@@ -226,7 +311,7 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
         </section>
       )}
       {shown && previous !== undefined && (
-        <article className="page-body" aria-label={comparing ? 'Page changes' : `${title} text`}>
+        <article className="page-body" aria-label={comparing ? 'Page changes' : `${status} text`}>
           <PageBoundary>
             {comparing ? <ChangesText earlier={comparing} old={shown.old} />
               : <LoadedPageLinks name={name} text={shown.old.content}><Markdown source={shown.old.content} shift={1} skipTitle={shown.page.page.title} /></LoadedPageLinks>}

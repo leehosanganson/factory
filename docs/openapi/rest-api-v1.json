@@ -1818,7 +1818,7 @@
           "time": { "type": "string", "format": "date-time" },
           "description": { "type": "string" },
           "who": { "type": "string", "description": "Writers and kept agent changes with their keepers, using current display names and You for the reader. Without names: Before names were recorded or Factory." },
-          "full_who": { "type": "string", "description": "All names when who is shortened." }
+          "full_who": { "type": "string", "description": "Every name, separated by semicolons, when there is more than one." }
         }
       },
       "NotebookSourceListing": {

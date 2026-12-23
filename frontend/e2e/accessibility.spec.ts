@@ -220,9 +220,9 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await page.getByRole('button', { name: 'Page options', exact: true }).click();
       await page.getByRole('link', { name: 'History', exact: true }).click();
       await page.getByRole('link', { name: 'Leo updated the budget', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'Old version', exact: true, level: 1 })).toBeVisible();
+      await expect(page.locator('.page-subtitle').getByText('Old version', { exact: true })).toBeVisible();
       await expect(page.getByRole('article', { name: 'Page changes' }).locator('ins')).toHaveCount(1);
-      await expect(page.getByRole('button', { name: /^Show unchanged text/ })).toBeVisible();
+      await expect(page.getByRole('button', { name: /^Show .*unchanged/ })).toBeVisible();
     },
   },
   {

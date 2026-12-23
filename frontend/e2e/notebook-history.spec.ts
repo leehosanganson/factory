@@ -104,7 +104,7 @@ async function openHistory(page: Page) {
 
 async function openVersion(page: Page, description: string, title = 'Old version') {
   await page.getByRole('link', { name: description, exact: true }).click();
-  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  await expect(page.locator('.old-version .page-subtitle').getByText(title, { exact: true })).toBeVisible();
 }
 
 test('Changes shows words, rewrites and nearby text by default', async ({ page }) => {
@@ -144,8 +144,10 @@ test('Changes keeps table cells, link destinations and formatting changes visibl
   await openHistory(page);
   await openVersion(page, mock.history[0].description, 'Current version');
   const article = page.getByRole('article');
-  await expect(article.locator('del')).toHaveText([/Bath \| 42/, 'Removed: Budget', /a.md/]);
-  await expect(article.locator('ins')).toHaveText([/Bath \| 57/, 'Added: **Budget**', /b.md/]);
+  await expect(article.locator('del')).toHaveText(['Removed: 42', 'Removed: Budget', /a.md/]);
+  await expect(article.locator('ins')).toHaveText(['Added: 57', 'Added: **Budget**', /b.md/]);
+  await expect(article).not.toContainText('---');
+  await expect(article).not.toContainText('|');
 });
 
 test('added and removed paragraphs stay separate from unchanged text and code', async ({ page }) => {
@@ -220,7 +222,7 @@ test('a near-limit rewrite opens in Changes', async ({ page }) => {
 
 function namedHistory() {
   const mock = freshMock();
-  const full = 'Mira; Leo; Claude Code, kept by Mira; You';
+  const full = 'Mira; Leo; you; Claude Code, kept by Mira';
   mock.history = [
     { who: 'Mira', description: 'Edited Renovation plan' },
     { who: 'you', description: 'Restored an earlier version of Renovation plan' },
@@ -241,7 +243,7 @@ test('History names writers, keepers and restorers without guessing missing name
     await expect(rows.nth(i)).toContainText(text);
   }
   await expect(rows.last()).not.toContainText('Made by');
-  const full = 'Mira; Leo; Claude Code, kept by Mira; You';
+  const full = 'Mira, Leo, you and Claude Code (kept by Mira)';
   await expect(rows.nth(4)).toHaveAttribute('title', full);
   await expect(rows.nth(0)).toHaveAttribute('title', mock.history[0].who);
   await expect(rows.nth(4).getByText('Made by ' + full, { exact: true })).toBeAttached();
@@ -288,7 +290,7 @@ test('an old version opens read-only, labelled as an old version', async ({ page
   const saved = page.locator('.page-subtitle');
   await expect(saved).toContainText('Renovation plan');
   await expect(saved).toContainText('Made by you');
-  await expect(saved.locator('time')).toHaveAttribute('datetime', mock.history[1].time);
+  await expect(page.getByRole('heading', { level: 1 }).locator('time')).toHaveAttribute('datetime', mock.history[1].time);
   await expect(page.locator('main').getByText('Old version', { exact: true })).toHaveCount(1);
   await expect(page.getByLabel('Page text')).toHaveCount(0);
   await page.emulateMedia({ media: 'print' });
@@ -304,7 +306,7 @@ test('the newest version is the current version and has no Restore', async ({ pa
   await openHistory(page);
   await openVersion(page, 'You edited Renovation plan', 'Current version');
   await expect(page.getByRole('article', { name: 'Page changes' })).toBeVisible();
-  await expect(page.getByText('Old version')).toHaveCount(0);
+  await expect(page.locator('main').getByText('Old version')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Restore' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Whole page', exact: true }).click();
   await expect(page.getByRole('article', { name: 'Current version text' })).toContainText('A first draft with rough numbers.');
@@ -347,8 +349,8 @@ test('several folds of unchanged text each say what they start with', async ({ p
   await openVersion(page, mock.history[0].description, 'Current version');
   const folds = page.getByRole('article').getByRole('button');
   await expect(folds).toHaveCount(2);
-  await expect(folds.nth(0)).toHaveAccessibleName('Show unchanged text starting with First steps');
-  await expect(folds.nth(1)).toHaveAccessibleName('Show unchanged text starting with Measure the hall and the stairs');
+  await expect(folds.nth(0)).toHaveAccessibleName('Show 1 unchanged paragraph starting with First steps');
+  await expect(folds.nth(1)).toHaveAccessibleName('Show 1 unchanged paragraph starting with Measure the hall and the stairs');
 });
 
 test('a version that cannot be read says so in the same frame', async ({ page }) => {
@@ -358,6 +360,7 @@ test('a version that cannot be read says so in the same frame', async ({ page })
   await expect(page.locator('.old-version .page-messages [data-message="error"]')).toContainText('This version is not in this page’s History.');
   await expect(page.getByRole('link', { name: 'Back to History', exact: true })).toBeVisible();
   await expect(page.locator('.old-version').getByRole('button')).toHaveCount(0);
+  await expect(page.locator('.page-subtitle')).toHaveText('Renovation plan');
 });
 
 test('a click anywhere on a History row opens its version', async ({ page }) => {
@@ -373,7 +376,7 @@ test('a click anywhere on a History row opens its version', async ({ page }) => 
   expect(await link.evaluate((element) => getComputedStyle(element, '::after').outlineStyle)).toBe('solid');
   const box = (await row.boundingBox())!;
   await row.click({ position: { x: box.width - 6, y: box.height - 6 } });
-  await expect(page.getByRole('heading', { name: 'Current version', exact: true, level: 1 })).toBeVisible();
+  await expect(page.locator('.page-subtitle').getByText('Current version', { exact: true })).toBeVisible();
 });
 
 test('a page link in an old version opens the page, and one to a missing page says so', async ({ page }) => {
@@ -439,6 +442,8 @@ test('a stale Restore is refused, writes nothing, and offers Reload History', as
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, restore this version', exact: true }).click();
   await expect(page.locator('[data-message="error"] > span')).toHaveText(staleRestore);
+  await expect(page.locator('[data-message="error"]')).toHaveCSS('color', 'rgb(27, 27, 31)');
+  await expect(page.getByRole('button', { name: 'Reload History', exact: true })).toBeFocused();
   await expect(page.getByRole('button', { name: 'Restore', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Confirm restore', exact: true })).toHaveCount(0);
   expect(mock.restores).toEqual([{ version: oldestID, baseHash: sha(currentText) }]);
@@ -475,4 +480,243 @@ test('unsaved text on the page still asks before leaving for History', async ({ 
   await expect(leave).toHaveCount(0);
   await expect(page).toHaveURL(/#notebook\/house-plan\/plan\.md$/);
   await expectPageValue(page.getByLabel('Page text'), 'Half a thought before history.');
+});
+
+// The comparison itself, without a browser.
+const spacing = (alone = false) => ({ kind: 'spacing', alone });
+const edit = (...pieces: [kind: 'same' | 'added' | 'removed', text: string][]) => ({ kind: 'edit', pieces: pieces.map(([kind, text]) => ({ kind, text })) });
+const context = (text: string) => ({ kind: 'context', text });
+
+test('the comparison never shows part of a character as unchanged', () => {
+  const swap = (was: string, now: string) => pageChanges(`Fly ${was} today with us`, `Fly ${now} today with us`);
+  for (const [was, now] of [['\u{1F1EB}\u{1F1F7}', '\u{1F1E9}\u{1F1EA}'], ['\u{1F1EB}\u{1F1F7}', '\u{1F1EB}\u{1F1EE}'], ['👋🏻', '👋🏿'], ['👋', '👋🏿'], ['👩‍👩‍👧', '👩‍👩‍👦'], ['cafe', 'cafe\u0301'], ['e\u0301', 'e\u0300']]) {
+    expect(swap(was, now)).toEqual([edit(['same', 'Fly '], ['removed', was], ['added', now], ['same', ' today with us'])]);
+  }
+});
+
+test('the comparison handles repeated lines, empty pages and code', () => {
+  expect(pageChanges('Buy milk.\n\nBuy milk.', 'Buy milk.\n\nBuy milk.\n\nBuy milk.').filter(({ kind }) => kind !== 'context' && kind !== 'hidden')).toEqual([edit(['added', 'Buy milk.'])]);
+  expect(pageChanges('', '# Plan\n\nStart.')).toEqual([edit(['added', '# Plan']), edit(['added', 'Start.'])]);
+  expect(pageChanges('# Plan\n\nStart.', '')).toEqual([edit(['removed', '# Plan']), edit(['removed', 'Start.'])]);
+  // Spaces matter in code, and a line that looks like a heading or a table there is code.
+  const code = (body: string) => '```\n' + body + '\n```';
+  expect(pageChanges(code('# a\n\nx  y'), code('# a\n\nx y'))).toEqual([edit(['removed', code('# a\n\nx  y')]), edit(['added', code('# a\n\nx y')])]);
+  expect(pageChanges(code('a | b\n--- | ---'), code('a | c\n--- | ---')).map(({ kind }) => kind)).toEqual(['edit', 'edit']);
+});
+
+test('the comparison says when spacing or line endings changed', () => {
+  for (const [was, now] of [['A\n\nB', 'A\n\n\nB'], ['A\r\n\r\nB', 'A\n\nB'], ['A\n', 'A'], ['One two\nthree', 'One two three'], ['# A', '# A  '], ['|R|C|\n|-|-|\n|a|b|', '| R | C |\n| --- | --- |\n| a | b |']]) {
+    expect(pageChanges(was, now)[0], JSON.stringify([was, now])).toEqual(spacing(true));
+    expect(pageChanges(was, now).some(({ kind }) => kind === 'edit' || kind === 'table')).toBe(false);
+  }
+  expect(pageChanges('', '\n')).toEqual([spacing(true)]);
+  // Beside another edit as well, but not for the blank lines a new paragraph brings.
+  const words = edit(['same', 'Order '], ['removed', 'blue'], ['added', 'green']);
+  expect(pageChanges('A\n\nOrder blue', 'A\n\n\nOrder green')).toEqual([spacing(), context('A'), words]);
+  expect(pageChanges('A\r\n\r\nOrder blue', 'A\n\nOrder green')).toEqual([spacing(), context('A'), words]);
+  expect(pageChanges('A\n\n\nB\n\nOrder blue', 'A\n\nB\n\nOrder green')[0]).toEqual(spacing());
+  expect(pageChanges('A\n\nOrder blue', 'A\n\nOrder green')).toEqual([context('A'), words]);
+  expect(pageChanges('A\n\nC', 'A\n\nNew one\n\nC')).toEqual([context('A'), edit(['added', 'New one']), context('C')]);
+  expect(pageChanges('A\n\nB\n\nC', 'A\n\nC')).toEqual([context('A'), edit(['removed', 'B']), context('C')]);
+});
+
+test('the comparison keeps list depth and heading level', () => {
+  expect(pageChanges('- Tiles\n  - blue ones', '- Tiles\n  - green ones')).toEqual([context('- Tiles'), edit(['same', '  - '], ['removed', 'blue'], ['added', 'green'], ['same', ' ones'])]);
+  expect(pageChanges('- A\n- B', '- A\n    - B')).toEqual([context('- A'), edit(['removed', '- B']), edit(['added', '    - B'])]);
+  expect(pageChanges('## Kitchen plan', '### Kitchen plan')).toEqual([edit(['removed', '## Kitchen plan']), edit(['added', '### Kitchen plan'])]);
+});
+
+const table = (...rows: string[]) => [rows[0], rows[0].replace(/[^|]+/g, ' --- '), ...rows.slice(1)].join('\n');
+// drawn is a table change as one line per row, with -removed- and +added+ cells.
+function drawn(was: string, now: string) {
+  return pageChanges(was, now).map((change) => change.kind === 'table'
+    ? change.rows.map(({ cells }) => cells.map((pieces) => pieces.map(({ kind, text }) => kind === 'same' ? text : kind === 'added' ? `+${text}+` : `-${text}-`).join('')).join(' | '))
+    : change);
+}
+
+test('the comparison marks only the changed cells and rows of a table', () => {
+  const was = table('Room | Cost', 'Bath | 42', 'Hall | 12', 'Loft | 9');
+  expect(drawn(was, table('Room | Cost', 'Bath | 57', 'Hall | 12', 'Loft | 9'))).toEqual([['Room | Cost', 'Bath | -42-+57+', 'Hall | 12', 'Loft | 9']]);
+  expect(drawn(was, table('Room | Cost', 'Bath | 42', 'Shed | 3', 'Hall | 12'))).toEqual([['Room | Cost', 'Bath | 42', '+Shed+ | +3+', 'Hall | 12', '-Loft- | -9-']]);
+  expect(drawn(was, table('Room | Price', 'Bath | 42', 'Hall | 12', 'Loft | '))).toEqual([['Room | -Cost-+Price+', 'Bath | 42', 'Hall | 12', 'Loft | -9-']]);
+  // Other columns make another table: the old one, then the new one.
+  expect(drawn(table('Room | Cost', 'Bath | 42'), table('Room | Cost | Done', 'Bath | 42 | yes'))).toEqual([
+    ['-Room- | -Cost-', '-Bath- | -42-'], ['+Room+ | +Cost+ | +Done+', '+Bath+ | +42+ | +yes+'],
+  ]);
+  expect(drawn(table('A | B', '1 | 2'), table('A | B', '1 | 2', ' | '))).toEqual([['A | B', '1 | 2', '+Empty row+ | ']]);
+  // Text past the last column is not on the page, but a change to it still shows.
+  expect(drawn(table('A | B', '1 | 2 | 3'), table('A | B', '1 | 2 | 4'))).toEqual([['A | B', '1 | 2 | -3-+4+']]);
+  // A paragraph that goes from above a table does not stop the two tables from being compared, and a new table is a table.
+  expect(drawn('Gone.\n\n' + table('A | B', '1 | 2'), table('A | B', '1 | 3'))).toEqual([edit(['removed', 'Gone.']), ['A | B', '1 | -2-+3+']]);
+  expect(drawn('Text.', 'Text.\n' + table('A | B', '1 | 2'))).toEqual([context('Text.'), ['+A+ | +B+', '+1+ | +2+']]);
+});
+
+test('the comparison stays bounded and complete on very large pages', () => {
+  for (const start of ['# Title', '- ']) {
+    const page = (word: string) => start + '\n\n' + `${word}\n\n`.repeat(1000);
+    expect(pageChanges(page('old'), page('new'))).toEqual([edit(['removed', page('old')]), edit(['added', page('new')])]);
+  }
+  const rows = (word: string) => table('Item | Name', ...Array.from({ length: 900 }, (_, i) => `${i} | ${word}`));
+  expect(pageChanges(rows('old'), rows('new')).map((change) => change.kind === 'table' && change.rows.length)).toEqual([901, 901]);
+  const long = (word: string) => 'word '.repeat(1000) + word;
+  expect(pageChanges(long('old'), long('new'))).toEqual([edit(['removed', long('old')]), edit(['added', long('new')])]);
+});
+
+// compare opens the Changes view of a page that went from one text to another.
+async function compare(page: Page, was: string, now: string) {
+  const mock = freshMock();
+  mock.history[1].content = was;
+  mock.history[0].content = now;
+  await open(page, mock);
+  await openHistory(page);
+  await openVersion(page, mock.history[0].description, 'Current version');
+  return page.getByRole('article', { name: 'Page changes' });
+}
+
+for (const start of ['# Title', '- First']) {
+  test(`a very large page that starts with ${start} keeps its lines`, async ({ page }) => {
+    const text = (word: string) => start + '\n\n' + `${word}\n\n`.repeat(1000);
+    const article = await compare(page, text('old'), text('new'));
+    await expect(article.locator('ins')).toHaveCount(1);
+    await expect(article.locator('h1, h2, h3, li')).toHaveCount(0);
+    const shown = await article.locator('ins').evaluate((element) => (element as HTMLElement).innerText);
+    expect(shown).toContain(start + '\n\nnew\n\nnew');
+  });
+}
+
+test('unchanged text takes focus where it opens, without moving the page', async ({ page }) => {
+  const text = (word: string) => Array.from({ length: 30 }, (_, i) => `Step ${i}.`).join('\n\n') + `\n\nPaint it ${word}.\n\n` + Array.from({ length: 30 }, (_, i) => `After ${i}.`).join('\n\n');
+  const article = await compare(page, text('white'), text('cream'));
+  const fold = article.getByRole('button', { name: /^Show 29 unchanged paragraphs starting with After 1/ });
+  await fold.focus();
+  const before = (await fold.boundingBox())!.y;
+  await page.keyboard.press('Enter');
+  const opened = article.getByRole('group', { name: 'Unchanged text' });
+  await expect(opened).toBeFocused();
+  await expect(opened.locator('p').first()).toHaveText('After 1.');
+  expect(Math.abs((await opened.boundingBox())!.y - before)).toBeLessThan(12);
+});
+
+test('a changed table is a real table that scrolls inside itself', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const head = 'Room | Cost | Owner | Supplier | Delivery | Notes for the builder';
+  const article = await compare(page, table(head, 'Bath | 42 | Mira | Northside | Monday | Call [first](https://example.com)'), table(head, 'Bath | 57 | Mira | Northside | Monday | Call [first](https://example.com)', 'Hall | 12 | Leo | Eastgate | Friday | None'));
+  const frame = article.getByRole('region', { name: 'Changed table' });
+  await expect(frame.getByRole('columnheader')).toHaveCount(6);
+  await expect(frame.getByRole('row').nth(1).getByRole('cell').nth(1)).toHaveText('Removed: 42Added: 57');
+  await expect(frame.getByRole('row').nth(1).locator('ins, del')).toHaveCount(2);
+  await expect(frame.getByRole('row').nth(1).getByRole('link', { name: 'first' })).toBeVisible();
+  await expect(frame.getByRole('row').nth(2).locator('ins')).toHaveCount(6);
+  await expect(article).not.toContainText('---');
+  expect(await frame.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('an added column shows the old table, then the new one', async ({ page }) => {
+  const article = await compare(page, table('Room | Cost', 'Bath | 42'), table('Room | Cost | Done', 'Bath | 42 | yes'));
+  await expect(article.getByRole('region')).toHaveCount(2);
+  await expect(article.getByRole('region', { name: 'Removed table' }).locator('del')).toHaveText(['Removed: Room', 'Removed: Cost', 'Removed: Bath', 'Removed: 42']);
+  await expect(article.getByRole('region', { name: 'Added table' }).getByRole('columnheader')).toHaveText(['Added: Room', 'Added: Cost', 'Added: Done']);
+});
+
+test('changed lines keep the level, number, depth and spacing of the page', async ({ page }) => {
+  const text = (word: string) => `# Plan\n\nIntro.\n\n## Kitchen\n\n### Order the ${word} doors\n\n1. Measure\n2. Buy the ${word} paint\n   - Ask for ${word} samples\n\nPay the ${word} builder.\n\n#### Last`;
+  const article = await compare(page, text('old'), text('old').replace('old doors', 'new doors').replace('old paint', 'new paint').replace('old samples', 'new samples').replace('the old', 'the very old'));
+  await expect(article.getByRole('heading', { level: 3 })).toHaveText(['Kitchen']);
+  await expect(article.getByRole('heading', { level: 4 })).toHaveText(['Order the Removed: oldAdded: new doors']);
+  await expect(article.getByRole('listitem')).toHaveText(['Measure', 'Buy the Removed: oldAdded: new paint', 'Ask for Removed: oldAdded: new samples']);
+  expect(await article.locator('ol').evaluateAll((lists) => lists.map((list) => (list as HTMLOListElement).start))).toEqual([1, 2]);
+  const indent = (name: string) => article.getByRole('listitem').filter({ hasText: name }).evaluate((element) => element.getBoundingClientRect().left);
+  expect(await indent('samples')).toBeGreaterThan(await indent('paint'));
+  const gap = (name: string) => page.getByRole('article').getByRole('heading', { name }).evaluate((element) => getComputedStyle(element).marginTop);
+  const inChanges = [await gap('doors'), await gap('Last')];
+  await page.getByRole('button', { name: 'Whole page', exact: true }).click();
+  expect(inChanges).toEqual([await gap('doors'), await gap('Last')]);
+});
+
+test('the space before an added word is not tinted', async ({ page }) => {
+  const article = await compare(page, 'Call the builder.', 'Call the builder before noon.');
+  expect(await article.locator('ins').evaluate((element) => element.lastChild!.textContent)).toBe('before noon');
+  await expect(article.locator('.edited-text')).toHaveText('Call the builder Added: before noon.');
+});
+
+test('a spacing change is said in one line beside other changes', async ({ page }) => {
+  const article = await compare(page, 'One.\n\nOrder blue tiles.', 'One.\n\n\n\nOrder green tiles.');
+  await expect(article.getByText('Spacing or line breaks also changed.', { exact: true })).toBeVisible();
+  await expect(article.locator('ins')).toHaveCount(1);
+});
+
+test('the title of a version is when it was saved, with the year when it is not this year', async ({ page }) => {
+  const mock = freshMock();
+  const year = new Date().getFullYear();
+  mock.history[0].time = `${year}-06-09T10:00:00Z`;
+  mock.history[1].time = `${year - 2}-06-08T09:00:00Z`;
+  await open(page, mock);
+  await openHistory(page);
+  await openVersion(page, mock.history[0].description, 'Current version');
+  const title = page.getByRole('heading', { level: 1 });
+  await expect(title).toHaveText(/^Jun 9, \d+:00\s[AP]M$/);
+  await expect(page.locator('.page-subtitle > span')).toHaveText(['Current version', 'Renovation plan', 'Made by you']);
+  await page.goBack();
+  await openVersion(page, mock.history[1].description);
+  await expect(title).toHaveText(new RegExp(`^Jun 8, ${year - 2}, \\d+:00\\s[AP]M$`));
+});
+
+test('two makers and the person who kept an agent’s work are never mixed up', async ({ page }) => {
+  const mock = freshMock();
+  Object.assign(mock.history[0], { who: 'Claude Code, kept by Tom and Jo and Leo', full_who: 'Claude Code, kept by Tom and Jo; Leo' });
+  await open(page, mock);
+  await openHistory(page);
+  await openVersion(page, mock.history[0].description, 'Current version');
+  await expect(page.locator('.page-subtitle > span').last()).toHaveText('Made by Claude Code (kept by Tom and Jo) and Leo');
+});
+
+test('a version keeps the page’s title while it loads and when it fails', async ({ page }) => {
+  await open(page, freshMock());
+  await openHistory(page);
+  let answer = () => {};
+  const waiting = new Promise<void>((done) => { answer = done; });
+  await page.route('**/history/' + newestID, async (route) => {
+    await waiting;
+    await route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Factory could not read this version.' } } });
+  });
+  await page.getByRole('link', { name: 'You edited Renovation plan', exact: true }).click();
+  const facts = page.locator('.old-version .page-subtitle');
+  await expect(page.locator('.old-version')).toContainText('Loading version');
+  await expect(facts).toContainText('Renovation plan');
+  await expect(facts).not.toContainText('plan.md');
+  answer();
+  await expect(page.locator('.old-version [data-message="error"]')).toBeVisible();
+  await expect(facts).toContainText('Renovation plan');
+  await expect(facts).not.toContainText('plan.md');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Dec 9');
+});
+
+test('a failed restore puts focus on its reason', async ({ page }) => {
+  await open(page, freshMock());
+  await openHistory(page);
+  await openVersion(page, 'Factory started the plan');
+  await page.route('**/restore', (route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Factory could not restore this version.' } } }));
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, restore this version', exact: true }).click();
+  const problem = page.locator('.old-version .page-messages [data-message="error"]');
+  await expect(problem).toBeFocused();
+  await expect(problem).toHaveCSS('color', 'rgb(179, 56, 64)');
+  await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeVisible();
+});
+
+test('Restore keeps one place on a phone, with or without the view switch', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, withNewest(freshMock()));
+  await openHistory(page);
+  const restore = page.getByRole('button', { name: 'Restore', exact: true });
+  await openVersion(page, 'You edited Renovation plan');
+  await expect(page.getByRole('group', { name: 'Version view' })).toBeVisible();
+  const withSwitch = (await restore.boundingBox())!;
+  await page.goBack();
+  await openVersion(page, 'Factory started the plan');
+  await expect(page.getByRole('group', { name: 'Version view' })).toHaveCount(0);
+  const alone = (await restore.boundingBox())!;
+  expect(Math.abs(alone.x - withSwitch.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(alone.y - withSwitch.y)).toBeLessThanOrEqual(3);
 });

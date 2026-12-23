@@ -69,7 +69,7 @@ func TestHistoryResolvesNamesForEachReader(t *testing.T) {
 		{writers[:1], "p1", "you"}, {writers[:1], "admin", "Mira"}, {writers[:2], "admin", "Mira and Leo"}, {writers[2:3], "admin", "Claude Code, kept by Mira"}, {writers, "admin", "Mira, Leo and 2 others"},
 	} {
 		v := h.pageVersion(projectsfolder.Version{Credits: projectsfolder.EncodeContributors(tc.credits)}, tc.reader, false)
-		if v.Who != tc.want || v.Credits != "" || len(tc.credits) == 4 && v.FullWho != "Mira; Leo; Claude Code, kept by Mira; you" {
+		if v.Who != tc.want || v.Credits != "" || len(tc.credits) == 4 && v.FullWho != "Mira; Leo; Claude Code, kept by Mira; you" || len(tc.credits) == 2 && v.FullWho != "Mira; Leo" || len(tc.credits) == 1 && v.FullWho != "" {
 			t.Fatalf("version: %+v", v)
 		}
 	}

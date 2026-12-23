@@ -75,6 +75,8 @@ func (h *Handler) pageVersion(v projectsfolder.Version, reader string, hideSubje
 	case 1:
 		result.Who = names[0]
 	case 2:
+		// A keeper's name may hold "and", so the names are also sent apart.
+		result.FullWho = strings.Join(names, "; ")
 		result.Who = strings.Join(names, " and ")
 	default:
 		result.FullWho = strings.Join(names, "; ")
