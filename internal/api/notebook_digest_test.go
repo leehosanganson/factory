@@ -42,7 +42,7 @@ func TestDigestShowsNotebookHandOffsWithReviewStateOnlyToTheSender(t *testing.T)
 	}
 	notebooks := &digestNotebooks{Names: []string{"plan"}, Waiting: map[string]map[string]bool{"plan": {"abcdef12": true}}}
 
-	operator, err := buildDigest(restserver.Principal{ID: "admin", Role: "operator"}, window, summaries, notebooks, (&Handler{}).threadOwner, digestSnapshotFor(jobs))
+	operator, err := buildDigest(restserver.Principal{ID: "admin", Role: "operator"}, window, summaries, notebooks, (&Handler{}).threadOwner, digestAllOpen, digestSnapshotFor(jobs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestDigestShowsNotebookHandOffsWithReviewStateOnlyToTheSender(t *testing.T)
 		t.Errorf("another person's thread = %+v, want only the public fields", other)
 	}
 
-	submitter, err := buildDigest(restserver.Principal{ID: "alice", Role: "submitter"}, window, summaries, notebooks, (&Handler{}).threadOwner, digestSnapshotFor(jobs))
+	submitter, err := buildDigest(restserver.Principal{ID: "alice", Role: "submitter"}, window, summaries, notebooks, (&Handler{}).threadOwner, digestAllOpen, digestSnapshotFor(jobs))
 	if err != nil {
 		t.Fatal(err)
 	}

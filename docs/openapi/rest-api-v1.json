@@ -950,6 +950,69 @@
         }
       }
     },
+    "/v1/worker/attempts/{id}/live-notes/take": {
+      "post": {
+        "operationId": "takeLiveNotes",
+        "summary": "Take waiting steer notes for a running attempt",
+        "description": "Returns every waiting note of the Job as one batch. Batch 0 with no notes means nothing to deliver. Repeating the call while a batch is unacknowledged returns the same batch. Without final, notes settle first: the newest must be 5 seconds old or the oldest 15 seconds old. At most 3 batches per Job.",
+        "security": [ { "remoteWorkerBearer": [] } ],
+        "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerLiveNotesRequest" } } } },
+        "responses": {
+          "200": { "description": "The batch to deliver, or an empty batch.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerLiveNoteBatch" } } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "409": { "description": "The attempt is stale, no longer owns the job, or does not hold the batch.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "413": { "description": "The request exceeds the Worker API body limit.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "501": { "description": "This server's store does not support live notes. Notes wait for the next claim.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "503": { "$ref": "#/components/responses/NotReady" },
+          "405": { "description": "Only POST is supported." }
+        }
+      }
+    },
+    "/v1/worker/attempts/{id}/live-notes/ack": {
+      "post": {
+        "operationId": "acknowledgeLiveNotes",
+        "summary": "Say whether a batch of steer notes reached the agent",
+        "description": "Send delivered true after the new agent process has started with the batch. Send false only when nothing reached the agent; the notes then wait for the next claim. Repeating a delivered acknowledgement is safe.",
+        "security": [ { "remoteWorkerBearer": [] } ],
+        "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerLiveNotesAckRequest" } } } },
+        "responses": {
+          "204": { "description": "The answer was recorded." },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "409": { "description": "The attempt is stale, no longer owns the job, or does not hold the batch.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "413": { "description": "The request exceeds the Worker API body limit.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "501": { "description": "This server's store does not support live notes. Notes wait for the next claim.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "503": { "$ref": "#/components/responses/NotReady" },
+          "405": { "description": "Only POST is supported." }
+        }
+      }
+    },
+    "/v1/worker/attempts/{id}/live-notes/close": {
+      "post": {
+        "operationId": "closeLiveNotes",
+        "summary": "Stop taking steer notes for a running attempt",
+        "description": "Called before checks or publishing start. Waiting notes go to the next claim, and later notes do too.",
+        "security": [ { "remoteWorkerBearer": [] } ],
+        "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerLiveNotesRequest" } } } },
+        "responses": {
+          "204": { "description": "Live notes are closed." },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "409": { "description": "The attempt is stale, no longer owns the job, or does not hold the batch.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "413": { "description": "The request exceeds the Worker API body limit.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "501": { "description": "This server's store does not support live notes. Notes wait for the next claim.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "503": { "$ref": "#/components/responses/NotReady" },
+          "405": { "description": "Only POST is supported." }
+        }
+      }
+    },
     "/v1/worker/attempts/{id}/provider-intent": {
       "post": {
         "operationId": "recordRemoteProviderIntent",
@@ -1801,7 +1864,8 @@
           "worker_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
           "boot_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "description": "Fresh Worker process identity." },
           "repositories": { "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }, "description": "Allowed repository aliases this Worker can execute. This is capability metadata only; it does not select a harness profile. Retry the same claim ID with exactly the same set." },
-          "ready_agents": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }, "description": "Named agents whose native harness this Worker can run now. Omitted by Workers without named native agents. When present, the Controller selects a ready agent for a job that has no explicit agent, and includes the agent name in the claim's harness reply." }
+          "ready_agents": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }, "description": "Named agents whose native harness this Worker can run now. Omitted by Workers without named native agents. When present, the Controller selects a ready agent for a job that has no explicit agent, and includes the agent name in the claim's harness reply." },
+          "live_notes": { "type": "boolean", "description": "This Worker can take steer notes into a running attempt through the live-notes routes. Omitted by older Workers, whose notes wait for the next claim. Notebook and reply jobs never take live notes." }
         }
       },
       "RemoteWorkerClaimResponse": {
@@ -1857,7 +1921,8 @@
                     "author": { "type": "string" },
                     "role": { "type": "string", "enum": [ "submitter", "owner", "teammate" ] },
                     "at": { "type": "string", "format": "date-time" },
-                    "body": { "type": "string", "maxLength": 4000 }
+                    "body": { "type": "string", "maxLength": 4000 },
+                    "uncertain": { "type": "boolean", "description": "True when an earlier run may already have seen this note. Sent only to a Worker that claims with live_notes." }
                   }
                 }
               }
@@ -1897,6 +1962,46 @@
           "owner_token": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$" },
           "worker_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
           "boot_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" }
+        }
+      },
+      "RemoteWorkerLiveNotesRequest": {
+        "type": "object", "additionalProperties": false, "required": [ "generation", "owner_token", "worker_id", "boot_id" ],
+        "properties": {
+          "generation": { "type": "integer", "format": "int64", "minimum": 1 },
+          "owner_token": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$" },
+          "worker_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "boot_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "final": { "type": "boolean", "description": "Used by take. True when the agent's turn has ended, so waiting notes are taken without the settle time." }
+        }
+      },
+      "RemoteWorkerLiveNotesAckRequest": {
+        "type": "object", "additionalProperties": false, "required": [ "generation", "owner_token", "worker_id", "boot_id", "batch", "delivered" ],
+        "properties": {
+          "generation": { "type": "integer", "format": "int64", "minimum": 1 },
+          "owner_token": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$" },
+          "worker_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "boot_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "batch": { "type": "integer", "format": "int64", "minimum": 1 },
+          "delivered": { "type": "boolean" }
+        }
+      },
+      "RemoteWorkerLiveNoteBatch": {
+        "type": "object", "additionalProperties": false, "required": [ "batch", "notes" ],
+        "description": "Untrusted text from people on the ticket, oldest first.",
+        "properties": {
+          "batch": { "type": "integer", "format": "int64", "minimum": 0 },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "object", "additionalProperties": false, "required": [ "author", "role", "at", "body" ],
+              "properties": {
+                "author": { "type": "string" },
+                "role": { "type": "string", "enum": [ "submitter", "owner", "teammate" ] },
+                "at": { "type": "string", "format": "date-time" },
+                "body": { "type": "string" }
+              }
+            }
+          }
         }
       },
       "RemoteWorkerHeartbeatRequest": {
@@ -2023,7 +2128,7 @@
           "changes": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/ChangedFile" }, "description": "Repository-relative files the harness changed, recorded after the harness succeeds even when checks fail. Visible only to the Thread owner; not included in public Job snapshots." },
           "changes_truncated": { "type": "boolean", "description": "True only when more than 50 files changed; the list then holds the first 50 by path." },
           "checks": { "type": "array", "maxItems": 16, "items": { "$ref": "#/components/schemas/RemoteWorkerVerificationCheck" } },
-          "limitations": { "type": "array", "maxItems": 4, "items": { "type": "string", "maxLength": 128, "enum": [ "No operator-configured verification checks were run.", "Factory found no tests or checks to run in this project.", "Agent-reported completion is not an independent correctness verdict.", "You chose to check this project yourself.", "Factory found no web pages (.html files) in this project.", "Factory did not run checks because this is a notebook.", "web research found no pages", "The sandbox or model gateway on the Worker failed, not the agent." ] } }
+          "limitations": { "type": "array", "maxItems": 4, "items": { "type": "string", "maxLength": 128, "enum": [ "No operator-configured verification checks were run.", "Factory found no tests or checks to run in this project.", "Agent-reported completion is not an independent correctness verdict.", "You chose to check this project yourself.", "Factory found no web pages (.html files) in this project.", "Factory did not run checks because this is a notebook.", "web research found no pages", "The sandbox or model gateway on the Worker failed, not the agent.", "The run was stopped, and its changes could not be kept.", "A note paused the agent, but Factory could not keep its work so far. It started again with your note." ] } }
         }
       },
       "ChangedFile": {
@@ -2151,6 +2256,7 @@
               }
             }
           },
+          "live_state": { "type": "string", "enum": [ "waiting", "live", "uncertain" ], "description": "For steer notes sent to a running Job. waiting: not delivered yet. live: the agent received it during that Job. uncertain: delivery was not confirmed, so the next run gets it too. Omitted when the note waits for the next claim." },
           "steer_job_id": { "type": "string", "format": "uuid", "description": "Job targeted by the steer note or stop instruction." },
           "stop": { "type": "boolean", "description": "True for a stop instruction. Delivery is pending while stopping, none with job_id when admitted, or next_run when saved as a note." },
           "delivered_job_id": {
@@ -2185,6 +2291,7 @@
         ],
         "properties": {
           "steerable_job_id": { "type": "string", "format": "uuid", "description": "Running Job the caller can steer. Omitted otherwise." },
+          "steerable_now": { "type": "boolean", "description": "True only with steerable_job_id when a note to that Job can reach its agent before the next run: the current attempt announced live notes, its lease is valid, no stop is requested, and fewer than 3 interruption batches have been taken. Omitted otherwise." },
           "mention_choices": {
             "type": "array",
             "description": "Available mentions on the first page, omitted when empty.",
@@ -2316,11 +2423,12 @@
       },
       "DigestItem": {
         "type": "object",
-        "required": [ "id", "status", "state", "created_at" ],
+        "required": [ "id", "status", "state", "can_open", "created_at" ],
         "properties": {
           "id": { "type": "string" },
           "state": { "$ref": "#/components/schemas/ThreadState" },
           "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ] },
+          "can_open": { "type": "boolean", "description": "True when the caller may read the request at `/v1/threads/{id}`, by the same rule as `can_open` on a goal's requests." },
           "created_at": { "type": "string", "format": "date-time" },
           "finished_at": { "type": "string", "format": "date-time" },
           "needs_answer": { "type": "boolean" },
@@ -2328,7 +2436,10 @@
           "project": { "type": "string", "description": "Repository alias. Only for the Thread's submitter and current owner." },
           "pull_request": { "type": "object", "description": "Only for the Thread's submitter and current owner, on finished or review Threads.", "required": [ "url", "number" ], "properties": { "url": { "type": "string" }, "number": { "type": "integer" } } },
           "notebook": { "type": "string", "description": "Notebook name, for a hand-off to a notebook. Only for the operator who submitted it; project is then empty." },
-          "review_job_id": { "type": "string", "description": "The hand-off whose changes wait for the operator's review. Only for the operator who submitted it." }
+          "review_job_id": { "type": "string", "description": "The hand-off whose changes wait for the operator's review. Only for the operator who submitted it." },
+          "owner": { "type": "string", "description": "Request owner ID, when assigned." },
+          "owner_name": { "type": "string", "description": "Public name of the request owner, when assigned." },
+          "owner_mine": { "type": "boolean", "description": "True when the caller is the owner." }
         }
       },
       "DigestReminder": {
@@ -2607,7 +2718,7 @@
       },
       "GoalRequestRow": {
         "type": "object",
-        "required": ["id", "title", "status", "state", "mine", "created_at", "updated_at"],
+        "required": ["id", "title", "status", "state", "mine", "can_open", "created_at", "updated_at"],
         "properties": {
           "id": { "type": "string" },
           "title": { "type": "string", "description": "First non-empty line of the request's task, at most 80 characters. Empty for an API token submitter who may not open the request when it would be the whole task." },
@@ -2619,6 +2730,7 @@
           "can_stop": { "type": "boolean", "description": "The caller's own requests only: the latest Job has not ended and the caller may stop it. The submitter may stop any run, the assigned person only a run they started. It says nothing about an operator's own right to cancel any Job." },
           "queued": { "type": "boolean", "description": "The caller's own requests only: the latest Job is still waiting for a Worker." },
           "mine": { "type": "boolean", "description": "True when the caller created the request or currently owns it." },
+          "can_open": { "type": "boolean", "description": "True when the caller may read the request at `/v1/threads/{id}`: an operator every request, a submitter their own, and in the dashboard also those of the projects they may submit to." },
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" }
         }
@@ -3117,7 +3229,7 @@
               "enum": [
                 "No operator-configured verification checks were run.",
                 "Factory found no tests or checks to run in this project.",
-                "Agent-reported completion is not an independent correctness verdict.", "You chose to check this project yourself.", "Factory found no web pages (.html files) in this project.", "Factory did not run checks because this is a notebook.", "web research found no pages", "The sandbox or model gateway on the Worker failed, not the agent."
+                "Agent-reported completion is not an independent correctness verdict.", "You chose to check this project yourself.", "Factory found no web pages (.html files) in this project.", "Factory did not run checks because this is a notebook.", "web research found no pages", "The sandbox or model gateway on the Worker failed, not the agent.", "The run was stopped, and its changes could not be kept.", "A note paused the agent, but Factory could not keep its work so far. It started again with your note."
               ]
             }
           }

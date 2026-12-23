@@ -23,3 +23,4 @@
 @import './styles/setup.css'; /* phone field sizes, the setup checklist, hint popovers, digest counts and teammate rows */
 @import './styles/settings-directory.css';
 @import './styles/board-actions.css'; /* board gestures, status chips, messages and the request sheet */
+@import './styles/goals-week.css';

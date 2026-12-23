@@ -59,9 +59,18 @@ func (c *AdminClient) Issue(ctx context.Context, req GrantRequest) (IssuedGrant,
 	return issued, nil
 }
 
-// Revoke ends a token. Revoking an unknown or already revoked token succeeds.
-func (c *AdminClient) Revoke(ctx context.Context, token string) error {
-	return c.call(ctx, http.MethodPost, "/v1/grants/revoke", map[string]string{"token": token}, nil)
+// Revoke ends a token and returns what was left of its budget. Revoking an
+// unknown or already revoked token succeeds. The budget is nil for such a token,
+// and from an older gateway, which does not say.
+func (c *AdminClient) Revoke(ctx context.Context, token string) (*Budget, error) {
+	var reply revokeReply
+	if err := c.call(ctx, http.MethodPost, "/v1/grants/revoke", map[string]string{"token": token}, &reply); err != nil {
+		return nil, err
+	}
+	if reply.RequestsLeft == nil || reply.BytesLeft == nil {
+		return nil, nil
+	}
+	return &Budget{Requests: *reply.RequestsLeft, Bytes: *reply.BytesLeft}, nil
 }
 
 func (c *AdminClient) call(ctx context.Context, method, path string, body, out any) error {
@@ -100,7 +109,7 @@ func (c *AdminClient) call(ctx context.Context, method, path string, body, out a
 		_ = json.Unmarshal(data, &failure)
 		return fmt.Errorf("gateway admin %s: status %d: %s", path, resp.StatusCode, cmp.Or(failure.Error.Message, "no message"))
 	}
-	if out == nil {
+	if out == nil || resp.StatusCode == http.StatusNoContent {
 		return nil
 	}
 	if err := json.Unmarshal(data, out); err != nil {
