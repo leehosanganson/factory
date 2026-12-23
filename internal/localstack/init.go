@@ -58,8 +58,12 @@ type Options struct {
 	// GatewayUpstream optionally replaces both providers' API origin on the
 	// gateway, such as a compatible proxy or the end-to-end fake model.
 	GatewayUpstream string
-	UID             int
-	GID             int
+	// GatewayContainer and SandboxSubnet are set by a Compose file that fixes
+	// them. Empty keeps the recorded ones, or picks new ones.
+	GatewayContainer string
+	SandboxSubnet    string
+	UID              int
+	GID              int
 }
 
 // Report lists what Init created, what it left untouched, and problems the

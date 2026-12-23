@@ -240,6 +240,28 @@ CHECK_COMPOSE_IMAGES = .[0] as $$source | $$source.services as $$s | \
   (.[1] == ($$source | .services.controller.image = "controller:check" | .services.worker.image = "worker:check" | \
     .services.ui.image = "ui:check" | if .services.gateway then .services.gateway.image = "controller:check" else . end))
 
+# deploy/compose is a file of its own, so it must keep what matters the same as the stack from a checkout:
+# .[0] is that stack with its sandbox, .[1] deploy/compose alone and .[2] deploy/compose behind a proxy.
+CHECK_DEPLOY_COMPOSE = def targets($$s): [.services[$$s].volumes[]?.target] | sort; \
+  def socket: [.services | to_entries[] | select(any(.value.volumes[]?; .source == "/var/run/docker.sock")) | .key]; \
+  .[0] as $$a | .[1] as $$d | .[2] as $$p | \
+  ([$$d.services[] | select(.build)] == []) and \
+  ([$$d.services[].image] | unique == ["postgres:18", "registry.test/factory-controller:v9", "registry.test/factory-sandbox-agent:v9", "registry.test/factory-ui:v9", "registry.test/factory-worker:v9"]) and \
+  ($$d.services.postgres.image == $$a.services.postgres.image) and \
+  ([$$d.services | to_entries[] | select(.value.ports) | .key] == ["ui"]) and \
+  (($$d | socket) == ["prepare", "worker"]) and \
+  all("postgres", "controller", "worker", "ui", "gateway"; . as $$s | $$d.services[$$s].networks == $$a.services[$$s].networks and $$d.services[$$s].healthcheck.test == $$a.services[$$s].healthcheck.test) and \
+  ($$d.services.prepare.network_mode == "none") and ($$d.networks["sandbox-control"].internal) and \
+  all("controller", "ui"; . as $$s | ($$d | targets($$s)) == ($$a | targets($$s))) and \
+  (($$d | targets("worker")) == (($$a | targets("worker")) - ["/var/lib/factory/claude/.credentials.json"])) and \
+  ($$d.services.gateway.entrypoint == $$a.services.gateway.entrypoint) and \
+  ($$a.services.worker.environment == ($$d.services.worker.environment | del(.FACTORY_UID, .FACTORY_GID))) and \
+  all($$d, $$p; .services.controller.environment | .FACTORY_SIGN_IN == "required" and .FACTORY_WEB_FRONT_HOST == "ui" and .FACTORY_ADMIN_USERNAME == "admin") and \
+  ($$d.services.controller.environment.FACTORY_PUBLIC == "" and $$p.services.controller.environment.FACTORY_PUBLIC == "1") and \
+  ($$d.services.ui.command[3] == "/etc/caddy/Caddyfile" and $$p.services.ui.command[3] == "/etc/caddy/ingress.Caddyfile") and \
+  ($$d.services.ui.ports[0].target == 443 and $$p.services.ui.ports[0].target == 8443) and \
+  ($$p.services.ui.environment.FACTORY_HTTP_PORT == "8443" and $$p.services.ui.environment.FACTORY_INGRESS_ADDRESSES == "192.168.1.5")
+
 .PHONY: kubernetes-check
 kubernetes-check:
 	FACTORY_REQUIRE_KUBECTL=1 go test -count=1 -run TestKubernetes ./internal/localstack
@@ -274,6 +296,14 @@ compose-check:
 	  }; \
 	  check; check -f docker-compose.sandbox.yaml; check -f docker-compose.public.yaml; \
 	  check -f docker-compose.public.yaml -f docker-compose.sandbox.yaml
+	@# The stack from ready-made images: only the name is left to set, and it agrees with the one above.
+	@! $(COMPOSE) --env-file deploy/compose/.env.example -f deploy/compose/compose.yaml config --quiet 2>/dev/null || { echo 'deploy/compose must ask for FACTORY_UI_HOSTNAME' >&2; exit 1; }
+	@set -eu; export POSTGRES_PASSWORD=check FACTORY_GATEWAY_CONTAINER=factory-gateway-check FACTORY_SANDBOX_SUBNET=10.213.0.16/28 \
+	  FACTORY_GATEWAY_IP=10.213.0.18 FACTORY_DOCKER_GID=999 FACTORY_SANDBOX_IMAGE=check FACTORY_UI_HOSTNAME=factory.example.com; \
+	  deploy() { env "$$@" FACTORY_REGISTRY=registry.test FACTORY_VERSION=v9 $(COMPOSE) --env-file deploy/compose/.env.example -f deploy/compose/compose.yaml config --format json; }; \
+	  { $(COMPOSE) --env-file /dev/null -f docker-compose.yaml -f docker-compose.sandbox.yaml config --format json; \
+	    deploy FACTORY_PROXY_ADDRESS=; deploy FACTORY_PROXY_ADDRESS=192.168.1.5; } | jq -es '$(CHECK_DEPLOY_COMPOSE)' >/dev/null \
+	    || { echo 'deploy/compose/compose.yaml no longer agrees with docker-compose.yaml, or publishes or shares too much; see CHECK_DEPLOY_COMPOSE' >&2; exit 1; }
 	@# Sandbox mode, from dry runs in a scratch copy: make up turns it on without an .env, keeps an .env from
 	@# before that default native with a notice, and otherwise follows SANDBOX, then FACTORY_SANDBOX; down,
 	@# logs and watch follow .env, and e2e only SANDBOX. A "!" pattern must not appear.

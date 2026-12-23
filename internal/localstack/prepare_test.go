@@ -1,0 +1,264 @@
+package localstack
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func prepareOptions(t *testing.T) PrepareOptions {
+	t.Helper()
+	dir := t.TempDir()
+	o := PrepareOptions{
+		DataDir: filepath.Join(dir, "data"), ProjectsDir: filepath.Join(dir, "projects"),
+		Hostname: "factory.home.arpa", AdminUsername: "admin", Harness: "claude",
+		SandboxImage: "sha256:" + strings.Repeat("a", 64), DockerGID: 131,
+		GatewayContainer: "homelab-model-gateway", SandboxSubnet: "10.213.0.16/28", GatewayIP: "10.213.0.18",
+		UID: os.Getuid(), GID: os.Getgid(),
+	}
+	for _, path := range []string{o.DataDir, o.ProjectsDir} {
+		if err := os.Mkdir(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return o
+}
+
+func prepare(t *testing.T, o PrepareOptions) string {
+	t.Helper()
+	lines, err := Prepare(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// startStack stands in for what PostgreSQL and the Controller write on a first start.
+func startStack(t *testing.T, o PrepareOptions) {
+	t.Helper()
+	writeData(t, o, "postgres/18/docker/PG_VERSION", "18")
+	writeData(t, o, "setup/web-passwords.json", "{}")
+}
+
+func writeData(t *testing.T, o PrepareOptions, name, contents string) {
+	t.Helper()
+	path := filepath.Join(o.DataDir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func dataFiles(t *testing.T, o PrepareOptions) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := filepath.WalkDir(o.DataDir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || strings.Contains(path, ".git") {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		files[strings.TrimPrefix(path, o.DataDir+"/")] = string(data)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func secretFile(t *testing.T, setting, contents string) SuppliedSecret {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return SuppliedSecret{Setting: setting, Given: true, Path: path}
+}
+
+func TestPrepareMakesEverythingOnceAndPrintsNoSecret(t *testing.T) {
+	o := prepareOptions(t)
+	log := prepare(t, o)
+	first := dataFiles(t, o)
+	for _, want := range []string{"controller/server.json", "controller/api-key", "controller/model-key-secret", "worker/remote-worker.json", "shared/remote-worker-secret", "gateway/gateway.json", "setup/admin-password", "settings.env"} {
+		if first[want] == "" {
+			t.Errorf("missing %s", want)
+		}
+	}
+	password := first["postgres-secret/password"]
+	if password == "" || !strings.Contains(first["controller/server.json"], password) || !strings.Contains(first["settings.env"], password) {
+		t.Error("the database, the Controller and the settings must agree on the database password")
+	}
+	if first["gateway-secret/gateway-admin-secret"] != first["shared/gateway-admin-secret"] {
+		t.Error("the gateway must have the Worker's secret")
+	}
+	if !strings.Contains(first["worker/remote-worker.json"], "http://homelab-model-gateway:8080") || !strings.Contains(first["gateway/gateway.json"], "10.213.0.18:9090") {
+		t.Error("the Worker and the gateway must use the names Compose fixes")
+	}
+	if !strings.Contains(log, "setup/admin-password") {
+		t.Errorf("log does not say where the password is: %s", log)
+	}
+	for name, contents := range first {
+		if strings.Contains(name, "secret") || strings.Contains(name, "password") || strings.Contains(name, "api-key") {
+			if strings.Contains(log, strings.TrimSpace(contents)) {
+				t.Errorf("log holds %s", name)
+			}
+		}
+	}
+
+	startStack(t, o)
+	want := dataFiles(t, o)
+	if log := prepare(t, o); strings.Contains(log, "Made") {
+		t.Errorf("second run made something: %s", log)
+	}
+	if got := dataFiles(t, o); len(got) != len(want) {
+		t.Errorf("second run changed the files: %d, want %d", len(got), len(want))
+	} else {
+		for name := range want {
+			if got[name] != want[name] {
+				t.Errorf("second run changed %s", name)
+			}
+		}
+	}
+}
+
+func TestPrepareTakesTurns(t *testing.T) {
+	o := prepareOptions(t)
+	var group sync.WaitGroup
+	errs := make(chan error, 4)
+	for range 4 {
+		group.Go(func() {
+			_, err := Prepare(o)
+			errs <- err
+		})
+	}
+	group.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestPrepareUsesSuppliedSecrets(t *testing.T) {
+	o := prepareOptions(t)
+	key := strings.Repeat("k", 40)
+	o.AdminPasswordIn = secretFile(t, "FACTORY_ADMIN_PASSWORD_FILE", "a password of mine\n")
+	o.DatabasePassword = secretFile(t, "FACTORY_DATABASE_PASSWORD_FILE", "db#pass/word@1\n")
+	o.ModelKeySecret = secretFile(t, "FACTORY_MODEL_KEY_SECRET_FILE", key+"\n")
+	prepare(t, o)
+	files := dataFiles(t, o)
+	if files["setup/admin-password"] != "a password of mine" || files["postgres-secret/password"] != "db#pass/word@1" || files["controller/model-key-secret"] != key {
+		t.Fatal("a supplied secret was not used")
+	}
+	startStack(t, o)
+	prepare(t, o)
+
+	// An account is never changed from outside.
+	o.AdminPasswordIn = secretFile(t, "FACTORY_ADMIN_PASSWORD_FILE", "another password of mine")
+	if log := prepare(t, o); !strings.Contains(log, "not used") {
+		t.Errorf("log does not say the password is not used: %s", log)
+	}
+	if got := dataFiles(t, o)["setup/admin-password"]; got != "a password of mine" {
+		t.Error("the stored password was replaced")
+	}
+	for _, change := range []func(*PrepareOptions){
+		func(o *PrepareOptions) {
+			o.DatabasePassword = secretFile(t, "FACTORY_DATABASE_PASSWORD_FILE", "other")
+		},
+		func(o *PrepareOptions) {
+			o.ModelKeySecret = secretFile(t, "FACTORY_MODEL_KEY_SECRET_FILE", strings.Repeat("x", 40))
+		},
+	} {
+		changed := o
+		change(&changed)
+		if _, err := Prepare(changed); err == nil || !strings.Contains(err.Error(), "Nothing was changed") {
+			t.Errorf("a different secret was accepted: %v", err)
+		}
+	}
+}
+
+func TestPrepareStopsWhenHalfTheDataIsGone(t *testing.T) {
+	for _, test := range []struct{ gone, want string }{
+		{"settings.env", "settings.env"},
+		{"controller/model-key-secret", "controller/model-key-secret"},
+		{"postgres", "postgres folder is empty"},
+	} {
+		t.Run(test.gone, func(t *testing.T) {
+			o := prepareOptions(t)
+			prepare(t, o)
+			startStack(t, o)
+			if err := os.RemoveAll(filepath.Join(o.DataDir, test.gone)); err != nil {
+				t.Fatal(err)
+			}
+			before := dataFiles(t, o)
+			_, err := Prepare(o)
+			if err == nil || !strings.Contains(err.Error(), test.want) || !strings.Contains(err.Error(), "backup") {
+				t.Fatalf("Prepare() = %v", err)
+			}
+			if after := dataFiles(t, o); len(after) != len(before) {
+				t.Error("files were made before stopping")
+			}
+		})
+	}
+}
+
+// The secret between the Controller and the Worker protects nothing stored, so a new one is as good.
+func TestPrepareMakesReplaceableSecretsAgain(t *testing.T) {
+	o := prepareOptions(t)
+	prepare(t, o)
+	startStack(t, o)
+	if err := os.Remove(filepath.Join(o.DataDir, "shared/remote-worker-secret")); err != nil {
+		t.Fatal(err)
+	}
+	if log := prepare(t, o); !strings.Contains(log, "Made shared/remote-worker-secret") || !strings.Contains(log, "docker compose restart") {
+		t.Errorf("log does not say what to do: %s", log)
+	}
+}
+
+func TestPrepareRefusesSettingsThatCannotWork(t *testing.T) {
+	for name, test := range map[string]struct {
+		change func(*PrepareOptions)
+		want   string
+	}{
+		"address as name":         {func(o *PrepareOptions) { o.Hostname = "192.168.1.5" }, "FACTORY_UI_HOSTNAME"},
+		"url as name":             {func(o *PrepareOptions) { o.Hostname = "https://factory.home.arpa" }, "FACTORY_UI_HOSTNAME"},
+		"short password":          {func(o *PrepareOptions) { o.AdminPassword = "short" }, "16 to 1024"},
+		"empty password file":     {func(o *PrepareOptions) { o.AdminPasswordIn = secretFile(t, "FACTORY_ADMIN_PASSWORD_FILE", "\n") }, "one line"},
+		"password file is a list": {func(o *PrepareOptions) { o.AdminPasswordIn = secretFile(t, "FACTORY_ADMIN_PASSWORD_FILE", "a\nb") }, "one line"},
+		"password file is gone": {func(o *PrepareOptions) {
+			o.AdminPasswordIn = SuppliedSecret{"FACTORY_ADMIN_PASSWORD_FILE", true, "/nowhere"}
+		}, "cannot read"},
+		"two passwords": {func(o *PrepareOptions) {
+			o.AdminPasswordIn = secretFile(t, "X", "a password of mine")
+			o.AdminPassword = "a password of mine"
+		}, "not both"},
+		"plain password by proxy":  {func(o *PrepareOptions) { o.ProxyAddresses, o.AdminPassword = "192.168.1.5", "a password of mine" }, "FACTORY_ADMIN_PASSWORD_FILE"},
+		"localhost by proxy":       {func(o *PrepareOptions) { o.ProxyAddresses, o.Hostname = "192.168.1.5", "localhost" }, "FACTORY_UI_HOSTNAME"},
+		"proxy trusts everyone":    {func(o *PrepareOptions) { o.ProxyAddresses = "0.0.0.0/0" }, "FACTORY_PROXY_ADDRESS"},
+		"proxy trusts a keyword":   {func(o *PrepareOptions) { o.ProxyAddresses = "192.168.1.5 private_ranges" }, "private_ranges"},
+		"gateway outside network":  {func(o *PrepareOptions) { o.GatewayIP = "10.213.0.99" }, "FACTORY_GATEWAY_IP=10.213.0.18"},
+		"short secret for AI keys": {func(o *PrepareOptions) { o.ModelKeySecret = secretFile(t, "FACTORY_MODEL_KEY_SECRET_FILE", "short") }, "at least 32"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := prepareOptions(t)
+			test.change(&o)
+			if _, err := Prepare(o); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("Prepare() = %v, want %q", err, test.want)
+			}
+			if files := dataFiles(t, o); len(files) != 0 {
+				t.Errorf("files were made: %v", files)
+			}
+		})
+	}
+}
+
+func TestPrepareAcceptsProxyAddresses(t *testing.T) {
+	o := prepareOptions(t)
+	o.ProxyAddresses = "192.168.1.5 172.20.0.0/16 fd00::5"
+	prepare(t, o)
+}

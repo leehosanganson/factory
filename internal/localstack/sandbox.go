@@ -92,13 +92,19 @@ func configureSandbox(options Options, report *Report) error {
 		}
 	}
 
-	container := env[envGatewayContainer]
+	container := options.GatewayContainer
+	if container == "" {
+		container = env[envGatewayContainer]
+	}
 	if container == "" {
 		if container, err = randomName("factory-gateway-"); err != nil {
 			return err
 		}
 	}
-	subnet := env[envSandboxSubnet]
+	subnet := options.SandboxSubnet
+	if subnet == "" {
+		subnet = env[envSandboxSubnet]
+	}
 	if subnet == "" {
 		if subnet, err = randomSandboxSubnet(); err != nil {
 			return err
