@@ -496,9 +496,15 @@ func isJobFilesPath(path string) bool {
 	return ok && isFiles && id != "" && !strings.Contains(id, "/")
 }
 
-// jobFilesQueryAllowed accepts only the path of one file.
+// jobFilesQueryAllowed accepts the path of one file, and view=page to get it as
+// a page for the preview frame.
 func jobFilesQueryAllowed(query map[string][]string) bool {
-	return len(query) == 1 && len(query["path"]) == 1 && query["path"][0] != ""
+	for key, values := range query {
+		if (key != "path" && key != "view") || len(values) != 1 || (key == "view" && values[0] != "page") {
+			return false
+		}
+	}
+	return query["path"] != nil && query["path"][0] != ""
 }
 
 // digestQueryAllowed accepts one week_start and one tz value, each at most once.
