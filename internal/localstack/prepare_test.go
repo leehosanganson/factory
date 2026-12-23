@@ -3,6 +3,7 @@ package localstack
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -122,6 +123,59 @@ func TestPrepareMakesEverythingOnceAndPrintsNoSecret(t *testing.T) {
 				t.Errorf("second run changed %s", name)
 			}
 		}
+	}
+}
+
+// Each step is as if the start had been killed just before it wrote that file.
+func TestPrepareFinishesAStartThatWasCutShort(t *testing.T) {
+	// In the order Prepare first writes them.
+	order := []string{
+		"settings.env", "controller/server.json", "controller/api-key", "controller/model-key-secret",
+		"controller/operator-verifier.json", "worker/remote-worker.json", "shared/remote-worker-secret",
+		"claude/no-credentials.json", "shared/gateway-admin-secret", "gateway/gateway.json", "checkout/README.md",
+		"postgres-secret/password", "gateway-secret/gateway-admin-secret", "setup/admin-password",
+	}
+	for i, name := range order {
+		t.Run(name, func(t *testing.T) {
+			o := prepareOptions(t)
+			prepare(t, o)
+			before := dataFiles(t, o)
+			if len(before) != len(order) {
+				t.Fatalf("Prepare writes %d files, but this test knows %d", len(before), len(order))
+			}
+			for _, gone := range order[i:] {
+				if err := os.Remove(filepath.Join(o.DataDir, gone)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if i <= slices.Index(order, "checkout/README.md") {
+				if err := os.RemoveAll(filepath.Join(o.DataDir, "checkout/.git")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			prepare(t, o)
+			after := dataFiles(t, o)
+			for _, kept := range order[:i] {
+				if after[kept] != before[kept] {
+					t.Errorf("%s was replaced", kept)
+				}
+			}
+			for _, name := range order {
+				if after[name] == "" {
+					t.Errorf("%s is missing or empty", name)
+				}
+			}
+			password := after["postgres-secret/password"]
+			env, err := readEnvFile(filepath.Join(o.DataDir, "settings.env"))
+			if err != nil || env["POSTGRES_PASSWORD"] != password || !strings.Contains(after["controller/server.json"], "factory:"+password+"@") {
+				t.Error("the database, the Controller and the settings do not agree on the database password")
+			}
+			if after["gateway-secret/gateway-admin-secret"] != after["shared/gateway-admin-secret"] {
+				t.Error("the gateway does not have the Worker's secret")
+			}
+			startStack(t, o)
+			prepare(t, o)
+		})
 	}
 }
 
