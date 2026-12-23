@@ -25,15 +25,16 @@ async function openTasks(page: Page, width: number) {
   await expect(page.getByRole('region', { name: 'Helper sessions' })).toBeVisible();
 }
 
-test('the Tasks and schedules selects are at least 44px tall on a phone', async ({ page }) => {
+test('the New schedule selects are at least 44px tall on a phone', async ({ page }) => {
   await openTasks(page, 390);
-  const selects = page.locator('.select-trigger:visible');
+  await page.getByRole('button', { name: 'New schedule', exact: true }).click();
+  const selects = page.getByRole('dialog', { name: 'New schedule', exact: true }).locator('.select-trigger:visible');
   expect(await selects.count()).toBeGreaterThan(0);
   for (const select of await selects.all()) {
     const box = await select.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
-  await page.locator('form', { has: page.locator('select') }).first().screenshot({ path: `${shots()}/tasks-selects-phone.png` });
+  await page.getByRole('dialog', { name: 'New schedule', exact: true }).screenshot({ path: `${shots()}/tasks-selects-phone.png` });
 });
 
 test('Helper sessions on a phone stack into labelled cards with no clipped cells', async ({ page }) => {

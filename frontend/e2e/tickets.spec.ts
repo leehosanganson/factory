@@ -381,7 +381,7 @@ test.describe('a todo request on other screens', () => {
 
     await visitPage(page, 'Goals');
     await page.getByRole('link', { name: 'Badges', exact: true }).click();
-    await expect(page.locator('.goal-requests li')).toHaveText(['Order the new badgesTodo']);
+    await expect(page.locator('.goal-requests li')).toHaveText(['Order the new badges, Todo']);
     expect(errors).toEqual([]);
   });
 });

@@ -91,8 +91,10 @@ type goalRequestRow struct {
 	Stopping    bool       `json:"stopping,omitempty"`
 	Queued      bool       `json:"queued,omitempty"`
 	Mine        bool       `json:"mine"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	// CanOpen is true when the caller may open the request's page.
+	CanOpen   bool      `json:"can_open"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 func goalRequestView(snapshot restjobs.ThreadSnapshot, caller restserver.Principal, dashboard bool) goalRequestRow {
@@ -403,8 +405,11 @@ func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restser
 	rows := make([]goalRequestRow, 0, len(snapshots))
 	pulls := []goalPullRequest{}
 	dashboard := isDashboardOperator(r) || isDashboardSubmitter(r)
+	visible := h.visibleThreads(r, caller)
 	for _, snapshot := range snapshots {
-		rows = append(rows, goalRequestView(snapshot, caller, dashboard))
+		row := goalRequestView(snapshot, caller, dashboard)
+		row.CanOpen = visible(restjobs.ThreadReaders{Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, Repository: restjobs.ThreadRepository(snapshot)})
+		rows = append(rows, row)
 		if pull, ok := goalPullRequestFor(snapshot, caller, dashboard); ok {
 			pulls = append(pulls, pull)
 		}

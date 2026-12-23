@@ -1,11 +1,14 @@
 package restapi
 
 import (
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 // An outsider cannot read, change, delete, or attach to a Goal they cannot see.
@@ -80,5 +83,157 @@ func TestGoalAwaitingAnswerHasNoPullRequestLink(t *testing.T) {
 	}
 	if !strings.Contains(body, `"in_progress":1`) {
 		t.Fatalf("progress = %s, want the pending request in progress", body)
+	}
+}
+
+// requestReader is one kind of caller, and which of canOpenFixture's requests they may open.
+type requestReader struct {
+	name string
+	get  func(path string) *httptest.ResponseRecorder
+	// assigned and hidden are whether the caller may open each request. held is whether assigned is theirs.
+	assigned, hidden, held bool
+}
+
+const (
+	assignedRequestTitle = "Private plan"
+	hiddenRequestTitle   = "Hidden project plan"
+)
+
+// canOpenFixture has Alice's request in a project everyone may read, assigned to Carol, and Alice's request in a
+// project no submitter may read, each in a Goal of its own.
+func canOpenFixture(t *testing.T) (assigned, hidden restjobs.ThreadSnapshot, assignedGoal, hiddenGoal string, readers []requestReader) {
+	t.Helper()
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	handler := newPrincipalTestHandler(t, manager,
+		restserver.PrincipalConfig{ID: "admin", Role: "operator", Enabled: true},
+		restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true},
+		restserver.PrincipalConfig{ID: "bob", Role: "submitter", Enabled: true},
+		restserver.PrincipalConfig{ID: "carol", Role: "submitter", Enabled: true},
+	)
+	admit := func(project, title string) (restjobs.ThreadSnapshot, string) {
+		goal, err := manager.CreateGoal("alice", restjobs.GoalInput{Repository: project, Name: "Goal for " + project})
+		if err != nil {
+			t.Fatal(err)
+		}
+		request, _, err := manager.AdmitThreadAs("can-open-"+project, "alice", restjobs.Request{Repository: project, Task: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := manager.SetThreadGoal("alice", request.Thread.ID, goal.ID, project, false); err != nil {
+			t.Fatal(err)
+		}
+		return request, goal.ID
+	}
+	assigned, assignedGoal = admit("widget", assignedRequestTitle)
+	hidden, hiddenGoal = admit("gadget", hiddenRequestTitle)
+	if _, err := manager.AssignThreadOwnerAs(assigned.Thread.ID, "alice", false, "carol"); err != nil {
+		t.Fatal(err)
+	}
+	token := func(id string) func(string) *httptest.ResponseRecorder {
+		return func(path string) *httptest.ResponseRecorder {
+			return principalRequest(handler, http.MethodGet, path, "", namedPrincipalToken(id))
+		}
+	}
+	dashboard := func(id string) func(string) *httptest.ResponseRecorder {
+		return func(path string) *httptest.ResponseRecorder {
+			response := httptest.NewRecorder()
+			handler.ServeAsDashboardSubmitter(response, httptest.NewRequest(http.MethodGet, path, nil), restserver.Principal{ID: id, Role: "submitter"})
+			return response
+		}
+	}
+	return assigned, hidden, assignedGoal, hiddenGoal, []requestReader{
+		{"creator", token("alice"), true, true, true},
+		{"operator", token("admin"), true, true, true},
+		{"assigned owner who did not create it", token("carol"), true, false, true},
+		{"assigned owner in the dashboard", dashboard("carol"), true, false, true},
+		{"teammate in the dashboard, who cannot read the hidden project", dashboard("bob"), true, false, false},
+		{"teammate with an API token", token("bob"), false, false, false},
+	}
+}
+
+// opens reports whether the request's own page answers the reader, and fails on anything but 200 or 404.
+func (reader requestReader) opens(t *testing.T, request restjobs.ThreadSnapshot) bool {
+	t.Helper()
+	page := reader.get("/v1/threads/" + request.Thread.ID)
+	if page.Code != http.StatusOK && page.Code != http.StatusNotFound {
+		t.Fatalf("request status=%d body=%s, want 200 or 404", page.Code, page.Body.String())
+	}
+	return page.Code == http.StatusOK
+}
+
+// can_open says exactly what the request page allows: whoever gets true reads the request, and whoever gets false
+// is told it does not exist and gets no private title. A Goal in a project the caller cannot read stays hidden.
+func TestGoalRequestCanOpenMatchesTheRequestPage(t *testing.T) {
+	assigned, hidden, assignedGoal, hiddenGoal, readers := canOpenFixture(t)
+	for _, reader := range readers {
+		t.Run(reader.name, func(t *testing.T) {
+			response := reader.get("/v1/goals/" + assignedGoal)
+			var detail struct {
+				Requests []struct {
+					Title   string `json:"title"`
+					CanOpen *bool  `json:"can_open"`
+				} `json:"requests"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &detail); err != nil || len(detail.Requests) != 1 || detail.Requests[0].CanOpen == nil {
+				t.Fatalf("goal status=%d body=%s err=%v, want one request with can_open", response.Code, response.Body.String(), err)
+			}
+			row := detail.Requests[0]
+			if opens := reader.opens(t, assigned); *row.CanOpen != reader.assigned || opens != reader.assigned {
+				t.Errorf("can_open = %t and the page opens = %t, want both %t", *row.CanOpen, opens, reader.assigned)
+			}
+			if !reader.assigned && row.Title != "" {
+				t.Errorf("title = %q for a request the caller cannot open, want none", row.Title)
+			}
+			if opens := reader.opens(t, hidden); opens != reader.hidden {
+				t.Errorf("request in the hidden project opens = %t, want %t", opens, reader.hidden)
+			}
+			if response := reader.get("/v1/goals/" + hiddenGoal); response.Code == http.StatusOK && !reader.hidden || strings.Contains(response.Body.String(), hiddenRequestTitle) && !reader.hidden {
+				t.Errorf("hidden goal status=%d body=%s, want nothing of it", response.Code, response.Body.String())
+			}
+		})
+	}
+}
+
+// This week lists only requests the caller holds, or every request for an operator, and can_open on each row says
+// exactly what the request page allows. A request the caller does not get says nothing about itself.
+func TestDigestCanOpenMatchesTheRequestPage(t *testing.T) {
+	assigned, hidden, _, _, readers := canOpenFixture(t)
+	for _, reader := range readers {
+		t.Run(reader.name, func(t *testing.T) {
+			response := reader.get("/v1/digest?tz=UTC")
+			var digest map[string]json.RawMessage
+			if err := json.Unmarshal(response.Body.Bytes(), &digest); err != nil || response.Code != http.StatusOK {
+				t.Fatalf("digest status=%d body=%s err=%v", response.Code, response.Body.String(), err)
+			}
+			canOpen := map[string]*bool{}
+			for _, group := range []string{"finished", "review", "stopped", "needs_attention", "in_progress", "waiting"} {
+				var rows []struct {
+					ID      string `json:"id"`
+					CanOpen *bool  `json:"can_open"`
+				}
+				if err := json.Unmarshal(digest[group], &rows); err != nil {
+					t.Fatal(err)
+				}
+				for _, row := range rows {
+					canOpen[row.ID] = row.CanOpen
+				}
+			}
+			for _, request := range []struct {
+				snapshot restjobs.ThreadSnapshot
+				title    string
+				listed   bool
+			}{{assigned, assignedRequestTitle, reader.held}, {hidden, hiddenRequestTitle, reader.hidden}} {
+				value, listed := canOpen[request.snapshot.Thread.ID]
+				if listed != request.listed {
+					t.Errorf("%q listed = %t, want %t", request.title, listed, request.listed)
+				}
+				if listed && (value == nil || *value != reader.opens(t, request.snapshot)) {
+					t.Errorf("%q can_open differs from the request page: %s", request.title, response.Body.String())
+				}
+				if !listed && (strings.Contains(response.Body.String(), request.title) || strings.Contains(response.Body.String(), request.snapshot.Thread.ID)) {
+					t.Errorf("%q leaks to a caller who does not get it: %s", request.title, response.Body.String())
+				}
+			}
+		})
 	}
 }
