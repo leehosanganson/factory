@@ -440,12 +440,16 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		methodNotAllowed(w, route.methods)
 		return
 	}
-	r = h.withAccess(r)
-	if route.access == accessTicket || route.access == accessJob || route.access == accessProject {
-		// Nothing about a ticket, a run or what a project holds is answered without the project access, not even that
-		// it does not exist.
+	read := h.accessReader()
+	if route.typing {
+		read = h.recentAccessReader()
+	}
+	r = withAccess(r, read)
+	if route.access == accessTicket || route.access == accessJob || route.access == accessProject || route.access == accessNotebook {
+		// Nothing about a ticket, a run, what a project holds or a notebook is answered without the project access,
+		// not even that it does not exist.
 		if _, err := h.viewer(r, caller).openProjects(); err != nil {
-			if route.access == accessProject && errors.Is(err, errThreadsUnavailable) {
+			if (route.access == accessProject || route.access == accessNotebook) && errors.Is(err, errThreadsUnavailable) {
 				err = errProjectsUnavailable
 			}
 			h.writeManagerError(w, err)
