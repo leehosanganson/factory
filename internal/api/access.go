@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
@@ -50,8 +51,33 @@ func (h *Handler) accessReader() accessReader {
 type accessContextKey struct{}
 
 // withAccess makes every viewer of the request share one read of the project access.
-func (h *Handler) withAccess(r *http.Request) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), accessContextKey{}, h.accessReader()))
+func withAccess(r *http.Request, read accessReader) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), accessContextKey{}, read))
+}
+
+// recentAccess is a read of the project access that everyone typing on live pages shares for a short time.
+type recentAccess struct {
+	reuse time.Duration
+
+	mu    sync.Mutex
+	until time.Time
+	state restjobs.ProjectAccessState
+	err   error
+}
+
+// recentAccessReader is accessReader for what a live page does many times a second. Its answer is at most reuse old.
+// Callers wait for a read that is on its way, so a slow store gets one at a time. An error is shared too and opens nothing.
+func (h *Handler) recentAccessReader() accessReader {
+	return sync.OnceValues(func() (restjobs.ProjectAccessState, error) {
+		recent := &h.live.access
+		recent.mu.Lock()
+		defer recent.mu.Unlock()
+		if !time.Now().Before(recent.until) {
+			recent.state, recent.err = h.accessReader()()
+			recent.until = time.Now().Add(recent.reuse)
+		}
+		return recent.state, recent.err
+	})
 }
 
 // viewer is a person in a request: who asks, or another person the request names, such as a new assignee.
@@ -73,6 +99,12 @@ func (h *Handler) viewerOf(person restserver.Principal) viewer {
 // event of a stream, and the last check before a merge.
 func (v viewer) fresh() viewer {
 	v.access = v.h.accessReader()
+	return v
+}
+
+// recent is fresh for an open live page, which checks before everything it sends.
+func (v viewer) recent() viewer {
+	v.access = v.h.recentAccessReader()
 	return v
 }
 
@@ -884,19 +916,37 @@ func (v viewer) AskNotebook(ctx context.Context, kind, name string) (json.RawMes
 	return data, err == nil
 }
 
-// OpenPages keeps the pages of a search that the person may open. The Worker searches every notebook. An answer with
-// nothing to hide stays as the Worker sent it, and one that cannot be read shows no page.
+// pageSearch is what the Worker is asked to search. For a person who may not open everything it names the notebooks they
+// may open, so what the Worker leaves out for its limits says nothing about the others.
+func (v viewer) pageSearch(q string) map[string]any {
+	args := map[string]any{"q": q}
+	if open, err := v.openProjects(); err != nil || !open.All {
+		// Never null, which asks for every notebook. The empty alias stands for work without a project.
+		names := slices.DeleteFunc(append([]string{}, open.Aliases...), func(alias string) bool { return alias == "" })
+		slices.Sort(names)
+		args["notebooks"] = names
+	}
+	return args
+}
+
+// OpenPages keeps the pages of a search that the person may open. For a person who may open everything the answer stays
+// as the Worker sent it. An older Worker ignores the names of pageSearch and searches every notebook. Whether it left
+// out more pages then says something about the others, so its answer always reads as truncated. An answer that cannot
+// be read shows no page.
 func (v viewer) OpenPages(answer json.RawMessage) json.RawMessage {
 	nothing := json.RawMessage(`{"results":[],"truncated":true}`)
 	var found projectsfolder.PageSearch
 	if json.Unmarshal(answer, &found) != nil {
 		return nothing
 	}
-	hidden := func(page projectsfolder.SearchResult) bool { return !v.CanOpen(page.Notebook) }
-	if !slices.ContainsFunc(found.Results, hidden) {
+	if open, err := v.openProjects(); err == nil && open.All {
 		return answer
 	}
-	found.Results = slices.DeleteFunc(found.Results, hidden)
+	found.Truncated = found.Truncated || !found.Limited
+	found.Limited = false
+	found.Results = append([]projectsfolder.SearchResult{}, slices.DeleteFunc(found.Results, func(page projectsfolder.SearchResult) bool {
+		return !v.CanOpen(page.Notebook)
+	})...)
 	kept, err := json.Marshal(found)
 	if err != nil {
 		return nothing

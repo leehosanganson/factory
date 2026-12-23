@@ -29,6 +29,7 @@ const leakMarker = "xsecretx"
 const (
 	limitedProject  = leakMarker + "-app"
 	limitedNotebook = leakMarker + "-notes"
+	openNotebook    = "open-notes"
 	unknownProject  = "ghost"
 	unknownID       = "00000000-0000-4000-8000-000000000000"
 )
@@ -60,24 +61,41 @@ type leakWorld struct {
 	targets, holdings []leakTarget
 	// attempt is the one run at work, in the limited project.
 	attempt restjobs.AttemptHandle
+	// notes is what the limited notebook holds, and worker the calls that reached the Worker. See addLimitedNotebook.
+	notes  []leakTarget
+	worker *leakWorker
 }
 
 // leakTarget is what one call names, by ID. filled puts an ID that does not exist where a target has none.
-type leakTarget struct{ name, thread, job, goal, template, schedule string }
+// The second line is of a notebook: work on a passage, and a page open for live editing.
+type leakTarget struct {
+	name, thread, job, goal, template, schedule            string
+	work, client, epoch, suggestion, comment, commentReply string
+}
 
 func (target leakTarget) filled() leakTarget {
 	for _, id := range []*string{&target.thread, &target.job, &target.goal, &target.template, &target.schedule} {
 		*id = cmp.Or(*id, unknownID)
+	}
+	for id, unknown := range map[*string]string{
+		&target.work: "d-unknown", &target.client: "c-unknown", &target.epoch: "e-unknown",
+		&target.suggestion: "s-unknown", &target.comment: "pc-unknown", &target.commentReply: "m-unknown",
+	} {
+		*id = cmp.Or(*id, unknown)
 	}
 	return target
 }
 
 // targetsOf is what the calls of a route can name.
 func (w *leakWorld) targetsOf(route route) []leakTarget {
-	if route.access == accessProject {
+	switch route.access {
+	case accessProject:
 		return w.holdings
+	case accessNotebook:
+		return w.notes
+	default:
+		return w.targets
 	}
-	return w.targets
 }
 
 type leakCaller struct {
@@ -99,7 +117,7 @@ var outsiders = []leakCaller{{"dana", true}, {"dana", false}, {"bob", true}, {"b
 
 func newLeakWorld(t *testing.T) *leakWorld {
 	t.Helper()
-	store, err := restjobs.OpenSQLiteStore(filepath.Join(webhookPrivateDir(t), "leak.db"), restjobs.Config{QueueCapacity: 64, MaxConcurrentJobs: 8, MaxRecords: 128, MaxEventsPerJob: 32, MaxTaskBytes: 1024})
+	store, err := restjobs.OpenSQLiteStore(filepath.Join(webhookPrivateDir(t), "leak.db"), restjobs.Config{QueueCapacity: 64, MaxConcurrentJobs: 8, MaxRecords: 128, MaxEventsPerJob: 32, MaxTaskBytes: 32 << 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,14 +130,17 @@ func newLeakWorld(t *testing.T) *leakWorld {
 		{ID: "admin", Name: "Admin", Role: "operator", Enabled: true}, {ID: "alice", Name: "Alice", Role: "submitter", Enabled: true},
 		{ID: "bob", Name: "Bob", Role: "submitter", Enabled: true}, {ID: "dana", Name: "Dana", Role: "submitter", Enabled: true},
 	}
-	w.handler.config.MaxRequestBodyBytes, w.handler.config.MaxTaskBytes = 4096, 1024
+	w.handler.config.MaxRequestBodyBytes, w.handler.config.MaxTaskBytes = 4096, 32<<10
 	w.handler.config.RepositoryAliases[limitedProject] = struct{}{}
 	w.handler.threadEvents.gap = 50 * time.Millisecond
 	if w.handler.downloads, err = newJobDownloads(filepath.Join(t.TempDir(), "downloads")); err != nil {
 		t.Fatal(err)
 	}
 	w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", WebResearch: true, NotebookSources: true,
-		Projects: []FolderProject{{Name: limitedNotebook, State: "ready", Versioned: true, Kind: projectsfolder.NotebookKind, Title: leakMarker}}})
+		Projects: []FolderProject{
+			{Name: limitedNotebook, State: "ready", Versioned: true, Kind: projectsfolder.NotebookKind, Title: leakMarker},
+			{Name: openNotebook, State: "ready", Versioned: true, Kind: projectsfolder.NotebookKind, Title: "Open notes"},
+		}})
 	return w
 }
 
@@ -331,18 +352,19 @@ func (w *leakWorld) limit(members ...string) {
 		w.check(err)
 		_, err = w.store.SetProjectAccess(context.Background(), restjobs.ProjectAccessChange{
 			Alias: alias, Limited: true, Members: members, Revision: state.Projects[alias].Revision,
-			KnownAliases: []string{"widget", limitedProject, limitedNotebook}, ChangedBy: "admin",
+			KnownAliases: []string{"widget", limitedProject, limitedNotebook, openNotebook}, ChangedBy: "admin",
 		})
 		w.check(err)
 	}
 }
 
 // leakCall is one request of a route. The path and body name what the limited project holds: {thread}, {job}, {goal},
-// {template}, {schedule}, {project} and {notebook}. Each is also sent with a name that does not exist. {open},
+// {template}, {schedule}, {project} and {notebook}, and for a notebook {work}, {client}, {epoch}, {suggestion},
+// {comment} and {reply}. Each is also sent with a name that does not exist. {open},
 // {openTemplate} and {openSchedule} are the caller's own in the open project.
 type leakCall struct{ path, body string }
 
-// leakExamples has the calls of every route for tickets, runs and what a project holds, by method and path. A change to a route adds its calls
+// leakExamples has the calls of every route for tickets, runs, notebooks and what a project holds, by method and path. A change to a route adds its calls
 // here, and a new route without any fails TestLimitedProjectsAnswerLikeMissingOnes.
 var leakExamples = map[string][]leakCall{
 	// The lists and the board stream name no ticket. TestListsOfLimitedProjects and TestStreamsStopWhenAccessIsLost read them.
@@ -495,14 +517,108 @@ var leakExamples = map[string][]leakCall{
 	"GET /v1/jobs/{id}/provider-recovery":      {{path: "/v1/jobs/{job}/provider-recovery"}},
 	"POST /v1/jobs/{id}/reconcile":             {{path: "/v1/jobs/{job}/reconcile"}},
 	"POST /v1/jobs/{id}/disposition/{status?}": {{path: "/v1/jobs/{job}/disposition/failed"}},
+
+	// These name no notebook. TestListsOfLimitedNotebooks and TestSearchOfLimitedNotebooks read them.
+	"GET /v1/folder/notebooks":         nil,
+	"POST /v1/folder/notebooks":        nil,
+	"GET /v1/folder/notebooks/search":  nil,
+	"GET /v1/folder/notebooks/working": nil,
+
+	"GET " + anyNotebook + "/pages":           {{path: secretNotes + "/pages"}},
+	"GET " + anyNotebook + "/download":        {{path: secretNotes + "/download"}},
+	"GET " + anyNotebook + "/download/{docx}": {{path: secretNotes + "/download/" + leakMarker + ".docx"}, {path: secretNotes + "/download/none.docx"}},
+	"GET " + anyNotebook + "/sources":         {{path: secretNotes + "/sources"}},
+	"POST " + anyNotebook + "/sources": {
+		{secretNotes + "/sources", `{"upload":"0123456789abcdef0123456789abcdef","file":"a.md","offset":0,"data":"YQ==","done":true}`},
+		{secretNotes + "/sources", `{"upload":"0123456789abcdef0123456789abcdef","abort":true}`},
+	},
+	"GET " + anyPage: {{path: secretPage}, {path: secretNotes + "/pages/none.md"}, {path: secretNotes + "/pages/none.txt"}},
+	"PUT " + anyPage: {
+		{secretPage, `{"content":"Mine","base_hash":"` + strings.Repeat("a", 64) + `"}`},
+		{secretPage, `{"content":"Mine","base_hash":""}`},
+		{secretNotes + "/pages/new.md", `{"content":"Mine","base_hash":""}`},
+	},
+	"GET " + anyPage + "/links":             {{path: secretPage + "/links"}},
+	"GET " + anyPage + "/history":           {{path: secretPage + "/history"}},
+	"GET " + anyPage + "/history/{version}": {{path: secretPage + "/history/" + leakVersion}, {path: secretPage + "/history/none"}},
+	"POST " + anyPage + "/history/{version}/restore": {
+		{secretPage + "/history/" + leakVersion + "/restore", `{"base_hash":"` + strings.Repeat("a", 64) + `"}`},
+	},
+
+	"GET " + anyPage + "/live": {{path: secretPage + "/live"}},
+	"GET " + anyPage + "/live/events": {
+		{path: secretPage + "/live/events?client_id={client}&epoch={epoch}&from_seq=0"},
+		{path: secretPage + "/live/events"},
+		{path: openPage + "/live/events?client_id={client}&epoch={epoch}&from_seq=0"},
+	},
+	"POST " + anyPage + "/live/steps": {
+		{secretPage + "/live/steps", `{"epoch":"{epoch}","base_rev":1,"client_id":"{client}","step_id":"{key}","changes":[[0,"Mine"]]}`},
+		{openPage + "/live/steps", `{"epoch":"{epoch}","base_rev":1,"client_id":"{client}","step_id":"{key}","changes":[[0,"Mine"]]}`},
+	},
+	"POST " + anyPage + "/live/presence": {
+		{secretPage + "/live/presence", `{"epoch":"{epoch}","client_id":"{client}","cursor":null}`},
+		{openPage + "/live/presence", `{"epoch":"{epoch}","client_id":"{client}","cursor":null}`},
+	},
+	"POST " + anyPage + "/live/save": {{secretPage + "/live/save", `{"epoch":"{epoch}"}`}},
+	"POST " + anyPage + "/live/suggestions/keep-all": {
+		{secretPage + "/live/suggestions/keep-all", `{"epoch":"{epoch}","ids":["{suggestion}"]}`},
+		{openPage + "/live/suggestions/keep-all", `{"epoch":"{epoch}","ids":["{suggestion}"]}`},
+	},
+	"POST " + anyPage + "/live/suggestions/drop-all": {{secretPage + "/live/suggestions/drop-all", `{"epoch":"{epoch}","ids":["{suggestion}"]}`}},
+	"POST " + anyPage + "/live/suggestions/{suggestion}/{decision}": {
+		{secretPage + "/live/suggestions/{suggestion}/keep", `{"epoch":"{epoch}"}`},
+		{secretPage + "/live/suggestions/{suggestion}/drop", `{"epoch":"{epoch}"}`},
+		{openPage + "/live/suggestions/{suggestion}/drop", `{"epoch":"{epoch}"}`},
+	},
+	"POST " + anyPage + "/live/comments": {{secretPage + "/live/comments", `{"epoch":"{epoch}","rev":1,"from":0,"to":2,"body":"Mine"}`}},
+	"POST " + anyPage + "/live/comments/{comment}/replies": {
+		{secretPage + "/live/comments/{comment}/replies", `{"body":"Mine"}`},
+		{openPage + "/live/comments/{comment}/replies", `{"body":"Mine"}`},
+	},
+	"POST " + anyPage + "/live/comments/{comment}/resolve": {{path: secretPage + "/live/comments/{comment}/resolve"}},
+	"POST " + anyPage + "/live/comments/{comment}/reopen":  {{path: secretPage + "/live/comments/{comment}/reopen"}},
+	"DELETE " + anyPage + "/live/comments/{comment}/messages/{message}": {
+		{path: secretPage + "/live/comments/{comment}/messages/{reply}"},
+		{path: openPage + "/live/comments/{comment}/messages/{reply}"},
+	},
+
+	"POST " + anyNotebook + "/delegations": {
+		{secretNotes + "/delegations", passageWork(leakMarker+".md", "")},
+		{secretNotes + "/delegations", passageWork(leakMarker+".md", "{work}")},
+		{openNotes + "/delegations", passageWork(leakMarker+".md", "{work}")},
+	},
+	"GET " + anyNotebook + "/delegations/{delegation}":         {{path: secretNotes + "/delegations/{work}"}, {path: openNotes + "/delegations/{work}"}},
+	"POST " + anyNotebook + "/delegations/{delegation}/cancel": {{path: secretNotes + "/delegations/{work}/cancel"}, {path: openNotes + "/delegations/{work}/cancel"}},
+	"GET " + anyNotebook + "/results/{result}":                 {{path: secretNotes + "/results/{job}"}, {path: openNotes + "/results/{job}"}},
+	"POST " + anyNotebook + "/results/{result}/{action}": {
+		{path: secretNotes + "/results/{job}/keep"},
+		{secretNotes + "/results/{job}/keep", `{"skip_pages_with_problems":true}`},
+		{path: secretNotes + "/results/{job}/discard"},
+		{path: secretNotes + "/results/{job}/restore-before"},
+		{path: secretNotes + "/results/{job}/combine"},
+		{secretNotes + "/results/{job}/choose", `{"choice":"result"}`},
+		{path: openNotes + "/results/{job}/discard"},
+	},
 }
 
-// eachLeakCall runs check for every example. A route for tickets, runs or what a project holds without one fails the test.
+const (
+	anyNotebook = "/v1/folder/notebooks/{name}"
+	anyPage     = anyNotebook + "/pages/{file}"
+	secretNotes = "/v1/folder/notebooks/{notebook}"
+	secretPage  = secretNotes + "/pages/" + leakMarker + ".md"
+	openNotes   = "/v1/folder/notebooks/" + openNotebook
+	openPage    = openNotes + "/pages/open.md"
+)
+
+var leakVersion = strings.Repeat("a", 40)
+
+// eachLeakCall runs check for every example. A route for tickets, runs, notebooks or what a project holds without one
+// fails the test.
 func eachLeakCall(t *testing.T, check func(route route, method string, call leakCall)) {
 	t.Helper()
 	examples := maps.Clone(leakExamples)
 	for _, route := range routes {
-		if route.access != accessTicket && route.access != accessJob && route.access != accessProject {
+		if route.access != accessTicket && route.access != accessJob && route.access != accessProject && route.access != accessNotebook {
 			continue
 		}
 		for _, method := range strings.Split(route.methods, ", ") {
@@ -524,7 +640,7 @@ func eachLeakCall(t *testing.T, check func(route route, method string, call leak
 		}
 	}
 	for name := range examples {
-		t.Errorf("leakExamples has %s, which is no route for a ticket, a run or what a project holds", name)
+		t.Errorf("leakExamples has %s, which is no route for a ticket, a run, a notebook or what a project holds", name)
 	}
 }
 
@@ -538,6 +654,7 @@ func (w *leakWorld) both(caller leakCaller, method string, call leakCall, target
 func TestLimitedProjectsAnswerLikeMissingOnes(t *testing.T) {
 	w := newLeakWorld(t)
 	w.addOpenWork()
+	w.addLimitedNotebook()
 	w.addLimitedWork()
 	w.limit("alice")
 	stored := w.stored()
@@ -572,6 +689,7 @@ func TestLimitedProjectsAnswerLikeMissingOnes(t *testing.T) {
 func TestLeakExamplesReachTheProject(t *testing.T) {
 	w := newLeakWorld(t)
 	w.addOpenWork()
+	w.addLimitedNotebook()
 	w.addLimitedWork()
 	w.limit("bob")
 	reached := map[string]bool{}
@@ -595,13 +713,14 @@ func TestLeakExamplesReachTheProject(t *testing.T) {
 // answer is the whole response to a call, with what the caller sent about the target replaced by its placeholder.
 func (w *leakWorld) answer(caller leakCaller, method, path, body string, target leakTarget, project, notebook string) string {
 	w.t.Helper()
-	open := w.open[caller.id]
-	fill := strings.NewReplacer("{thread}", target.thread, "{job}", target.job, "{goal}", target.goal, "{template}", target.template, "{schedule}", target.schedule,
+	open, key := w.open[caller.id], w.key()
+	fill := strings.NewReplacer("{key}", key, "{work}", target.work, "{client}", target.client, "{epoch}", target.epoch,
+		"{suggestion}", target.suggestion, "{comment}", target.comment, "{reply}", target.commentReply, "{thread}", target.thread, "{job}", target.job, "{goal}", target.goal, "{template}", target.template, "{schedule}", target.schedule,
 		"{project}", project, "{notebook}", notebook, "{open}", open.thread, "{openTemplate}", open.template, "{openSchedule}", open.schedule)
-	response := w.ask(caller, method, fill.Replace(path), fill.Replace(body))
+	response := w.askWith(caller, method, fill.Replace(path), fill.Replace(body), key, 1)
 	header, err := json.Marshal(response.Header())
 	w.check(err)
-	return strings.NewReplacer(target.thread, "{id}", target.job, "{id}", target.goal, "{id}", target.template, "{id}", target.schedule, "{id}").Replace(fmt.Sprintf("%d %s %s", response.Code, header, strings.TrimSpace(response.Body.String())))
+	return strings.NewReplacer(target.thread, "{id}", target.job, "{id}", target.goal, "{id}", target.template, "{id}", target.schedule, "{id}", target.work, "{id}").Replace(fmt.Sprintf("%d %s %s", response.Code, header, strings.TrimSpace(response.Body.String())))
 }
 
 // stored is everything the refused calls could have changed.
@@ -633,7 +752,7 @@ func (w *leakWorld) stored() []any {
 	w.check(err)
 	schedules, err := w.store.ListAllSchedules()
 	w.check(err)
-	return append(all, len(page.Threads), goals, templates, schedules)
+	return append(append(all, len(page.Threads), goals, templates, schedules), w.storedNotes()...)
 }
 
 // The lists of an outsider are what they were before the limited project had work, page for page.
@@ -894,12 +1013,13 @@ func TestStreamsStopWhenAccessIsLost(t *testing.T) {
 func TestUnreadProjectAccessRefuses(t *testing.T) {
 	w := newLeakWorld(t)
 	w.addOpenWork()
+	w.addLimitedNotebook()
 	w.addLimitedWork()
 	stored := w.stored()
 	w.store.fail.Store(true)
 	refused := func(route route, method string, call leakCall) {
 		code := `"thread_unavailable"`
-		if route.access == accessProject {
+		if route.access == accessProject || route.access == accessNotebook {
 			code = `"projects_unavailable"`
 		}
 		for _, caller := range outsiders {
@@ -919,25 +1039,31 @@ func TestUnreadProjectAccessRefuses(t *testing.T) {
 		}
 	}
 	eachLeakCall(t, refused)
-	for _, path := range []string{"/v1/threads", "/v1/threads/events", "/v1/jobs", "/v1/digest", "/v1/goals", "/v1/templates", "/v1/schedules"} {
-		route, _, _ := findRoute(path)
+	for _, path := range []string{"/v1/threads", "/v1/threads/events", "/v1/jobs", "/v1/digest", "/v1/goals", "/v1/templates", "/v1/schedules",
+		"/v1/folder/notebooks", "/v1/folder/notebooks/search?q=paint", "/v1/folder/notebooks/working"} {
+		route, _, _ := findRoute(strings.Split(path, "?")[0])
 		refused(route, http.MethodGet, leakCall{path: path})
+	}
+	refused(route{callers: dashboard, access: accessNotebook}, http.MethodPost, leakCall{"/v1/folder/notebooks", `{"title":"Mine"}`})
+	if now := w.stored(); !reflect.DeepEqual(now, stored) {
+		t.Error("a refused call changed the store")
 	}
 	w.must(leakCaller{"admin", true}, "GET", "/v1/threads/"+w.targets[0].thread, "")
 	for _, path := range []string{"/v1/threads", "/v1/goals", "/v1/goals/" + w.holdings[0].goal, "/v1/templates", "/v1/schedules", "/v1/digest"} {
 		w.must(leakCaller{"admin", false}, "GET", path, "")
 	}
-	if now := w.stored(); !reflect.DeepEqual(now, stored) {
-		t.Error("a refused call changed the store")
+	for _, path := range []string{"", "/working", "/search?q=paint", "/" + limitedNotebook + "/pages", "/" + limitedNotebook + "/pages/" + leakMarker + ".md/live"} {
+		w.must(leakCaller{"admin", true}, "GET", "/v1/folder/notebooks"+path, "")
 	}
 }
 
 func TestProjectAccessIsReadOncePerRequest(t *testing.T) {
 	w := newLeakWorld(t)
 	w.addOpenWork()
+	w.addLimitedNotebook()
 	w.addLimitedWork()
 	w.limit("alice", "bob")
-	thread := "/v1/threads/" + w.targets[1].thread
+	thread, notes := "/v1/threads/"+w.targets[1].thread, "/v1/folder/notebooks/"+limitedNotebook
 	calls := []struct{ method, path, body string }{
 		{"GET", "/v1/threads", ""}, {"GET", thread, ""}, {"GET", thread + "/entries", ""},
 		{"POST", thread + "/comments", `{"body":"Hello @Bob"}`},
@@ -955,6 +1081,8 @@ func TestProjectAccessIsReadOncePerRequest(t *testing.T) {
 		{"GET", "/v1/schedules", ""},
 		{"POST", "/v1/schedules", `{"repository":"` + limitedProject + `","task":"More","cron":"0 0 1 1 *","assignee":{"kind":"person","owner":"bob"}}`},
 		{"GET", "/v1/schedules/" + w.holdings[1].schedule + "/runs?limit=5", ""},
+		{"GET", "/v1/folder/notebooks", ""}, {"GET", "/v1/folder/notebooks/working", ""}, {"GET", "/v1/folder/notebooks/search?q=paint", ""},
+		{"GET", notes + "/results/" + w.notes[0].job, ""}, {"GET", notes + "/pages/" + leakMarker + ".md/live", ""}, {"GET", notes + "/delegations/" + w.notes[0].work, ""},
 	}
 	for _, caller := range []leakCaller{{"bob", true}, {"bob", false}, {"admin", true}, {"admin", false}} {
 		for _, call := range calls {
@@ -963,6 +1091,9 @@ func TestProjectAccessIsReadOncePerRequest(t *testing.T) {
 			}
 			if caller == (leakCaller{"bob", true}) && strings.HasPrefix(call.path, "/v1/schedules") {
 				continue // The dashboard shows schedules to the admin only.
+			}
+			if !caller.dashboard && strings.HasPrefix(call.path, "/v1/folder/") {
+				continue
 			}
 			w.store.reads.Store(0)
 			w.must(caller, call.method, call.path, call.body)

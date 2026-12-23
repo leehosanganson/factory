@@ -31,6 +31,9 @@ const (
 	liveStreamsPerPerson  = 16
 	liveStreamLifetime    = livepage.StreamLifetimeSeconds * time.Second
 	liveStreamPing        = 15 * time.Second
+	// liveAccessReuse is how long live pages act on one read of the project access, so typing does not read the
+	// store. Someone who lost access can type and read what others type for at most this long.
+	liveAccessReuse = time.Second
 	// liveCheckpointIdle is how long a page goes without steps before its checkpoint.
 	liveCheckpointIdle = 60 * time.Second
 	// liveLeaveAfter is how long a client may go without a stream before it leaves the page, so a
@@ -69,6 +72,8 @@ type livePages struct {
 	// notebook route may PUT its pages, so it always may; tests replace it to check read-only callers.
 	canEdit func(principal string) bool
 	slots   *streamSlots
+	// access is the read of the project access that typing and open streams share; tests shorten its reuse.
+	access recentAccess
 	// ping and lifetime time a stream; tests shorten them.
 	ping     time.Duration
 	lifetime time.Duration
@@ -85,6 +90,7 @@ func newLivePages(clock livepage.Clock) *livePages {
 		clock:          clock,
 		canEdit:        func(string) bool { return true },
 		slots:          newStreamSlots(),
+		access:         recentAccess{reuse: liveAccessReuse},
 		ping:           liveStreamPing,
 		lifetime:       liveStreamLifetime,
 		delegationPoll: time.Second,
@@ -386,13 +392,14 @@ func (live *liveSession) remember(key string, answer liveAnswer, now time.Time) 
 }
 
 // serveLive answers the live routes of one page.
-func (h *Handler) serveLive(w http.ResponseWriter, r *http.Request, route notebookRoute, pagePath, principal string) {
+func (h *Handler) serveLive(w http.ResponseWriter, r *http.Request, route notebookRoute, pagePath string, person viewer) {
+	principal := person.caller.ID
 	switch route.live {
 	case "open":
 		h.openLivePage(w, r, route.name, pagePath, principal)
 		return
 	case "events":
-		h.streamLivePage(w, r, route.name, pagePath, principal)
+		h.streamLivePage(w, r, route.name, pagePath, person)
 		return
 	}
 	live := h.live.lookup(route.name, pagePath)
@@ -751,8 +758,11 @@ func (live *liveSession) importSaved(text string) {
 
 // streamLivePage sends the page's events as Server-Sent Events: the durable events after the resume
 // point, a participant.join per participant, then live events, with a ping every 15 seconds, for at
-// most the stream lifetime.
-func (h *Handler) streamLivePage(w http.ResponseWriter, r *http.Request, notebook, pagePath, principal string) {
+// most the stream lifetime. Before each event and at each ping it asks whether the person is still signed in and
+// may still open the notebook; when not, the stream ends and the person leaves the page at once. While the project
+// access cannot be read, the page stays open and only pings are sent.
+func (h *Handler) streamLivePage(w http.ResponseWriter, r *http.Request, notebook, pagePath string, person viewer) {
+	principal := person.caller.ID
 	query := r.URL.Query()
 	clientID, epoch := query.Get("client_id"), query.Get("epoch")
 	fromSeq, err := strconv.Atoi(query.Get("from_seq"))
@@ -832,26 +842,62 @@ func (h *Handler) streamLivePage(w http.ResponseWriter, r *http.Request, noteboo
 	defer deadline.Stop()
 	ping := time.NewTicker(h.live.ping)
 	defer ping.Stop()
+	// waiting is an event not sent yet. The next one is taken after it, so the order stays.
+	var waiting *livepage.Event
+	var retry <-chan time.Time
 	for {
+		next := events
+		if waiting != nil {
+			next = nil
+		}
+		pinged := false
 		select {
-		case event, ok := <-events:
+		case event, ok := <-next:
 			if !ok {
 				return
 			}
-			if writeLiveEvent(w, controller, streamDeadline, event) != nil {
-				return
-			}
+			waiting = &event
+		case <-retry:
 		case <-ping.C:
-			event := livepage.Event{Type: livepage.EventPing, Data: livepage.PingEvent{At: h.live.clock.Now().UTC().Format(time.RFC3339)}}
-			if writeLiveEvent(w, controller, streamDeadline, event) != nil {
-				return
-			}
+			pinged = true
 		case <-deadline.C:
 			return
 		case <-r.Context().Done():
 			return
 		}
+		signedIn := sessionStillValid(r)
+		now := person.recent()
+		_, unread := now.openProjects()
+		if !signedIn || unread == nil && !now.CanOpen(notebook) {
+			h.leaveLivePage(live, clientID)
+			return
+		}
+		if pinged {
+			event := livepage.Event{Type: livepage.EventPing, Data: livepage.PingEvent{At: h.live.clock.Now().UTC().Format(time.RFC3339)}}
+			if writeLiveEvent(w, controller, streamDeadline, event) != nil {
+				return
+			}
+		}
+		retry = nil
+		if waiting == nil {
+			continue
+		}
+		if unread != nil {
+			retry = time.After(h.live.access.reuse)
+			continue
+		}
+		if writeLiveEvent(w, controller, streamDeadline, *waiting) != nil {
+			return
+		}
+		waiting = nil
 	}
+}
+
+// leaveLivePage takes a client off the page at once, so nobody sees them there any more. The page's text stays, and is
+// saved and dropped as after any other leave.
+func (h *Handler) leaveLivePage(live *liveSession, clientID string) {
+	live.session.Leave(clientID)
+	h.live.clock.AfterFunc(liveDropAfter, func() { h.dropLiveIfIdle(live) })
 }
 
 func writeLiveEvent(w http.ResponseWriter, controller *http.ResponseController, streamDeadline time.Time, event livepage.Event) error {

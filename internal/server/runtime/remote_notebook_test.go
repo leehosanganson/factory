@@ -85,6 +85,34 @@ func TestNotebookCallsRoundTripThroughTheFolder(t *testing.T) {
 	}
 }
 
+// An older Controller names no notebooks, so the Worker searches them all and answers as it always did.
+func TestNotebookSearchLooksWhereTheControllerSays(t *testing.T) {
+	root := t.TempDir()
+	ctx := context.Background()
+	for _, title := range []string{"Open plan", "Other plan"} {
+		if made := deliverNow(ctx, root, notebookCallFor(t, title, "create", "", map[string]string{"title": title, "template": "house-renovation"})); !made.OK {
+			t.Fatalf("create: %+v", made)
+		}
+	}
+	for args, want := range map[string]string{
+		`{"q":"budget"}`: "open-plan other-plan",
+		`{"q":"budget","notebooks":["open-plan"]}`:   "open-plan limited",
+		`{"q":"budget","notebooks":[]}`:              "limited",
+		`{"q":"budget","notebooks":["no-such-one"]}`: "limited",
+	} {
+		result := deliverNow(ctx, root, notebookCall{ID: "s", Kind: "search_pages", Args: json.RawMessage(args)})
+		got := []string{}
+		for _, word := range []string{"open-plan", "other-plan", "limited"} {
+			if strings.Contains(string(result.Data), `"`+word+`"`) {
+				got = append(got, word)
+			}
+		}
+		if !result.OK || strings.Join(got, " ") != want {
+			t.Errorf("%s: %s, want %s", args, result.Data, want)
+		}
+	}
+}
+
 func TestNotebookCallDropsLateCallsWithoutRunningThem(t *testing.T) {
 	root := t.TempDir()
 	call := notebookCallFor(t, "late", "create", "", map[string]string{"title": "Trip"})

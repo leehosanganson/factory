@@ -372,6 +372,9 @@ func liveRoute(live string) func(map[string]string) notebookRoute {
 	}
 }
 
+// notebookTypingRoutes are the patterns of the routes with route.typing set.
+var notebookTypingRoutes = []string{"{name}/pages/{file}/live/steps", "{name}/pages/{file}/live/presence"}
+
 // notebookRouteQueries lists, by pattern, the routes that take query parameters and the parameters
 // each takes. Every other notebook route takes none.
 var notebookRouteQueries = map[string][]string{
@@ -451,7 +454,7 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 			writeError(w, http.StatusBadRequest, "invalid_request", "Enter 1 to 200 characters to search pages.")
 			return
 		}
-		if data, ok := h.awaitNotebookCall(w, r, "search_pages", "", map[string]string{"q": q}); ok {
+		if data, ok := h.awaitNotebookCall(w, r, "search_pages", "", person.pageSearch(q)); ok {
 			writeNotebookAnswer(w, person.OpenPages(data))
 		}
 		return
@@ -521,7 +524,7 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 		return
 	}
 	if route.live != "" {
-		h.serveLive(w, r, route, pagePath, principal)
+		h.serveLive(w, r, route, pagePath, person)
 		return
 	}
 	if route.history || route.version != "" {
