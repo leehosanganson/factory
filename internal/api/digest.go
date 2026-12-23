@@ -29,6 +29,7 @@ type digestPullRequest struct {
 
 // digestItem is one request in the weekly digest. Project and pull request are for its
 // holders; other viewers get the ID, title, status, times and owner label that the board already shows them.
+// CanOpen is true when the caller may open the request's page.
 type digestItem struct {
 	State restjobs.ThreadState `json:"state"`
 	threadOwnerFields
@@ -37,6 +38,7 @@ type digestItem struct {
 	CreatedAt   time.Time             `json:"created_at"`
 	FinishedAt  *time.Time            `json:"finished_at,omitempty"`
 	Title       string                `json:"title,omitempty"`
+	CanOpen     bool                  `json:"can_open"`
 	Project     string                `json:"project,omitempty"`
 	PullRequest *digestPullRequest    `json:"pull_request,omitempty"`
 	// NeedsAnswer is true when the agent is waiting for the owner's answer.
@@ -242,8 +244,8 @@ func (w digestWindow) includes(summary restjobs.ThreadSummary, state restjobs.Th
 
 // buildDigest groups the Threads visible to caller. Summaries are the caller's listing, so visibility
 // is already applied; snapshot loads delivery details for completed work and notebook reviews.
-// Notebook fields are shown only on the caller's own hand-offs.
-func buildDigest(caller restserver.Principal, window digestWindow, summaries []restjobs.ThreadSummary, notebooks *digestNotebooks, owners func(owner, callerID string) threadOwnerFields, snapshot func(id string) (restjobs.ThreadSnapshot, error)) (digestResponse, error) {
+// Notebook fields are shown only on the caller's own hand-offs. canOpen is the rule of visibleThreads.
+func buildDigest(caller restserver.Principal, window digestWindow, summaries []restjobs.ThreadSummary, notebooks *digestNotebooks, owners func(owner, callerID string) threadOwnerFields, canOpen func(restjobs.ThreadReaders) bool, snapshot func(id string) (restjobs.ThreadSnapshot, error)) (digestResponse, error) {
 	response := digestResponse{
 		WeekStart:      window.start.Format(digestDateLayout),
 		WeekEnd:        window.end.Format(digestDateLayout),
@@ -266,6 +268,7 @@ func buildDigest(caller restserver.Principal, window digestWindow, summaries []r
 			continue
 		}
 		item := digestItem{threadOwnerFields: owners(summary.Owner, caller.ID), ID: summary.ID, Title: summary.Title, Status: summary.Status, State: state, CreatedAt: summary.CreatedAt}
+		item.CanOpen = canOpen(restjobs.ThreadReaders{Submitter: summary.Submitter, Owner: summary.Owner, Repository: summary.Repository})
 		digestNotebookName(&item, summary.Repository, mine, notebooks)
 		if holds && (state == restjobs.ThreadStateDone || (state == restjobs.ThreadStateReview && item.Notebook != "")) {
 			thread, err := snapshot(summary.ID)
@@ -421,7 +424,7 @@ func (h *Handler) getDigest(w http.ResponseWriter, r *http.Request, caller rests
 		return
 	}
 	notebooks := h.digestNotebooksFor(r, caller, summaries, window)
-	digest, err := buildDigest(caller, window, summaries, notebooks, h.threadOwner, func(id string) (restjobs.ThreadSnapshot, error) {
+	digest, err := buildDigest(caller, window, summaries, notebooks, h.threadOwner, h.visibleThreads(r, caller), func(id string) (restjobs.ThreadSnapshot, error) {
 		if caller.Role == "submitter" {
 			return threadStore.GetThreadForPrincipal(id, caller.ID)
 		}

@@ -222,7 +222,8 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
       setNotice((failure as Error).message);
     }
   }
-  useAnnounce(failed && 'Factory could not open this goal.', 'assertive');
+  // The message is empty while a retry runs, so a second failure is read again.
+  useAnnounce(failed && !pending && 'Factory could not open this goal.', 'assertive');
   useAnnounce(!failed && !detail && 'Loading goal', 'polite', 1000);
   useAnnounce(notice, 'assertive');
   return (

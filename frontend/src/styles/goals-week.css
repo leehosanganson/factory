@@ -16,8 +16,8 @@
   background: transparent;
   padding: var(--space-2) 0;
 }
-/* The row is only as wide as a name and its numbers need, so the eye does not cross an empty stretch. */
-.goal-list { max-width: 46rem; }
+/* A row is only as wide as a name and its numbers need, so the eye does not cross an empty stretch, and the tools end where the rows end. */
+.goals-page > .page-head, .goal-list { max-width: 46rem; }
 .goal-list .goal-card { grid-template-columns: minmax(0, 1fr) 24rem; gap: var(--space-4); align-items: center; }
 .goal-identity { display: grid; grid-template-columns: minmax(0, 1fr); }
 .goal-identity > .goal-link { min-width: 0; }
@@ -38,9 +38,19 @@
 .digest-group > p { grid-column: -2; }
 .workbench .digest-panel .digest-list li { padding-block: var(--space-2); }
 .workbench .digest-list li:first-child { border-top: 0; }
-.workbench .digest-panel .digest-list a:not(.icon-action) { --target: 30px; min-height: var(--target); margin-block: calc((1lh - var(--target)) / 2); }
+/* A link's target reaches past its words into the space above and below, and gives the space back as a negative margin.
+   A title reaches mostly up and a detail mostly down, so neither covers the other's words. */
+.workbench .digest-panel .digest-list a:not(.icon-action) { --above: 3px; --below: 6px; min-height: 0; padding-block: var(--above) var(--below); margin-block: calc(-1 * var(--above)) calc(-1 * var(--below)); }
+.workbench .digest-panel .digest-list a.digest-open { --above: 6px; --below: 3px; display: block; width: fit-content; max-width: 100%; color: var(--ink); text-decoration: none; }
+.digest-open .digest-title { text-decoration: underline; text-decoration-color: var(--control-line); text-underline-offset: .2em; }
+.workbench .digest-panel .digest-list a.digest-open:hover { color: var(--brand); }
+.digest-open:hover .digest-title { text-decoration-color: currentColor; }
+.digest-status { font-weight: 500; }
+.digest-status[data-tone=warn] { color: var(--warn); }
+.digest-status[data-tone=accent] { color: var(--accent); }
+.digest-status[data-tone=bad] { color: var(--bad); }
 .workbench .digest-meta .digest-tag { margin-block: calc((1lh - 24px) / 2); }
-.digest-panel .icon-action:disabled { box-shadow: none; }
+.workbench .digest-panel .page-actions > .icon-action:disabled { border-color: transparent; background: transparent; box-shadow: none; }
 .digest-counts :is([data-lane=waiting], [data-lane=stopped]) { background: var(--hover); }
 .digest-count { flex: none; font-variant-numeric: tabular-nums; padding-inline-start: var(--space-1); }
 .team-work .notebook-list { grid-template-columns: minmax(0, 1fr); }
@@ -52,7 +62,8 @@
   .goal-identity { display: flex; align-items: center; gap: var(--space-2); justify-content: space-between; }
   .goal-identity .muted { flex: none; max-width: 40%; }
   .goal-identity .goal-link, .goal-requests a, .goal-pulls .goal-link { min-height: 44px; }
-  .workbench .digest-panel .digest-list a:not(.icon-action) { --target: 44px; }
+  .workbench .digest-panel .digest-list a:not(.icon-action) { --above: 3px; --below: 20px; min-width: 44px; }
+  .workbench .digest-panel .digest-list a.digest-open { --above: 21px; --below: 3px; }
   .team-work .notebook-link:has(.team-work-person) { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1); }
   .workbench .digest-panel .digest-group h2 { padding-bottom: 0; }
   .team-work-person { width: auto; grid-column: 1 / -1; }

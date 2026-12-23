@@ -14,8 +14,9 @@ import { phoneLayout } from './app-shell';
 
 // DigestItem is one request in the server's weekly digest. Title, project, pull_request, notebook and review_job_id appear only for the signed-in owner.
 // A hand-off to a notebook has notebook set instead of project, and review_job_id when its changes wait for the operator's review.
+// can_open says the reader may open the request; an older server leaves it out, and the title stays text.
 // Owner fields are the request's owner label, shown to the same viewers the board shows it to; an unassigned request has none.
-export type DigestItem = RequestFields & { id: string; created_at: string; finished_at?: string; title?: string; project?: string; needs_answer?: boolean; pull_request?: { url: string; number: number }; notebook?: string; review_job_id?: string; owner?: string; owner_name?: string; owner_mine?: boolean };
+export type DigestItem = RequestFields & { id: string; created_at: string; finished_at?: string; title?: string; can_open?: boolean; project?: string; needs_answer?: boolean; pull_request?: { url: string; number: number }; notebook?: string; review_job_id?: string; owner?: string; owner_name?: string; owner_mine?: boolean };
 // DigestReminder is a dated line from a notebook page. Overdue is true when its date is before the viewed week, which is the current week.
 export type DigestReminder = { notebook: string; notebook_title: string; page: string; page_title: string; line: number; text: string; date: string; time?: string; overdue?: boolean };
 export type Digest = {
@@ -81,14 +82,17 @@ const lanes: [key: Lane, label: string, heading: string, status: StatusKey][] = 
   ['finished', 'finished', 'Finished', 'done'],
 ];
 
-// itemStatus is the word for a request's state, and whether that word says more than the heading of its own group.
+// readerStates need the reader, so their words carry the meaning colour they have on every other screen.
+const readerStates: StatusKey[] = ['needs_you', 'failed', 'review'];
+
+// itemStatus is the word for a request's state, its tone when it needs the reader, and whether the word says more than the heading of its own group.
 // An older server sends no state, so the group says what the row alone cannot.
 function itemStatus(item: DigestItem, laneStatus: StatusKey) {
   const status = requestStatus(item).key;
-  if (item.needs_answer) return { word: 'Needs your answer', saysMore: true };
+  if (item.needs_answer) return { word: 'Needs your answer', tone: statuses.needs_you.tone, saysMore: true };
   if (item.stopping) return { word: 'Stopping', saysMore: true };
   const key = item.state || status === 'failed' ? status : laneStatus;
-  return { word: statuses[key].word, saysMore: key !== laneStatus };
+  return { word: statuses[key].word, tone: readerStates.includes(key) ? statuses[key].tone : undefined, saysMore: key !== laneStatus };
 }
 
 // weekPhrase is how the page refers to the viewed week in sentences: "this week" or "that week".
@@ -118,7 +122,8 @@ function ownerSuffix(item: DigestItem) {
 }
 
 // digestText is the plain-text summary for "Copy as text", with titles and pull request links, for chat or email.
-export function digestText(digest: Digest, cr: ReturnType<typeof useChangeRequest>) {
+// It has the groups and order the page shows, by state or by owner.
+export function digestText(digest: Digest, cr: ReturnType<typeof useChangeRequest>, byOwner: boolean) {
   const phrase = weekPhrase(digest);
   const lines = [`Factory: what got done, ${weekLabel(digest)}`, countSentence(digest.counts), ''];
   if (digest.truncated) lines.push(truncatedNote, '');
@@ -135,14 +140,19 @@ export function digestText(digest: Digest, cr: ReturnType<typeof useChangeReques
   const result = (item: DigestItem, laneStatus: StatusKey) => {
     const parts = [threadLabel(item)];
     const status = itemStatus(item, laneStatus);
-    if (status.saysMore) parts.push(status.word);
+    if (byOwner || status.saysMore) parts.push(status.word);
     if (item.notebook) parts.push(`notebook ${item.notebook}`);
     else if (item.project) parts.push(`project ${item.project}`);
     if (item.review_job_id && laneStatus !== 'review') parts.push('waiting for your review');
     if (item.finished_at) parts.push(`finished ${finishedWords(item.finished_at)}`);
     if (item.pull_request) parts.push(`${cr.label(item.pull_request.number)} ${item.pull_request.url}`);
-    return parts.join(' · ') + ownerSuffix(item);
+    return parts.join(' · ') + (byOwner ? '' : ownerSuffix(item));
   };
+  if (byOwner) {
+    for (const group of digestOwnerGroups(digest)) lines.push(group.name, ...group.entries.map(({ item, laneStatus }) => `- ${result(item, laneStatus)}`), '');
+    comingUp();
+    return lines.join('\n').trimEnd() + '\n';
+  }
   for (const [key, , heading, status] of lanes) {
     // Dated notes follow the work that needs the reader.
     if (key === 'in_progress') comingUp();
@@ -157,25 +167,27 @@ export function digestText(digest: Digest, cr: ReturnType<typeof useChangeReques
   return lines.join('\n').trimEnd() + '\n';
 }
 
-function Line({ title, meta }: { title: string; meta: ReactNode[] }) {
+function Line({ title, href, meta }: { title: string; href?: string; meta: ReactNode[] }) {
+  const words = <span className="digest-title two-lines" title={title}>{title}</span>;
   return <>
-    <span className="digest-title two-lines" title={title}>{title}</span>
+    {href ? <a className="digest-open" href={href}>{words}</a> : words}
     {meta.some(Boolean) && <Details className="digest-meta" items={meta}/>}
   </>;
 }
 
-// Regroup by owner, with unassigned requests last.
+// Regroup by owner: people whose work needs attention first, then by name, with unassigned requests last. Rows keep the page's order.
 function digestOwnerGroups(digest: Digest) {
-  const entries = lanes.flatMap(([key, , , status]) => (digest[key] ?? []).map(item => ({ item, status: itemStatus(item, status).word })));
-  const groups = new Map<string, { name: string; entries: { item: DigestItem; status: string }[] }>();
+  const entries = lanes.flatMap(([key, , , status]) => (digest[key] ?? []).map(item => ({ item, laneStatus: status, attention: key === 'needs_attention' })));
+  const groups = new Map<string, { name: string; attention: boolean; entries: { item: DigestItem; laneStatus: StatusKey }[] }>();
   for (const entry of entries) {
     const key = entry.item.owner ?? '';
-    const group = groups.get(key) ?? { name: entry.item.owner_name || entry.item.owner || 'No owner', entries: [] };
+    const group = groups.get(key) ?? { name: entry.item.owner_name || entry.item.owner || 'No owner', attention: false, entries: [] };
+    group.attention ||= entry.attention;
     group.entries.push(entry);
     groups.set(key, group);
   }
   return [...groups.entries()]
-    .sort(([a, x], [b, y]) => (a === '' ? 1 : b === '' ? -1 : x.name.localeCompare(y.name)))
+    .sort(([a, x], [b, y]) => (a === '' ? 1 : b === '' ? -1 : Number(y.attention) - Number(x.attention) || x.name.localeCompare(y.name)))
     .map(([key, group]) => ({ key, ...group }));
 }
 
@@ -222,10 +234,13 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
     return () => controller.abort();
   }, [weekStart, timeZone, attempt]);
 
+  const empty = !!digest && lanes.every(([key]) => !digest.counts[key]);
+  const byOwner = groupByOwner && !empty;
+
   async function copyText() {
     if (!digest) return;
     try {
-      await navigator.clipboard.writeText(digestText(digest, cr));
+      await navigator.clipboard.writeText(digestText(digest, cr, byOwner));
       setCopied('Copied. Paste it into chat or email.');
       announce('Copied');
     } catch {
@@ -238,16 +253,18 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   useAnnounce(error, 'assertive');
   // After the person moves to another week, the new week's name is read once it loads.
   useAnnounce(moved && digest && !loading ? weekLabel(digest, true) : '');
-  const empty = !!digest && lanes.every(([key]) => !digest.counts[key]);
-  const result = (item: DigestItem, status: string | false) => <Line title={threadLabel(item)} meta={[
-    status,
-    !groupByOwner && item.owner && <span className="two-lines" title={item.owner_name || item.owner}>{item.owner_name || item.owner}</span>,
-    item.notebook && `Notebook ${item.notebook}`,
-    !item.notebook && item.project && `Project ${item.project}`,
-    item.review_job_id && item.notebook && <a href={notebookResultHref(item.notebook, item.review_job_id)}>Review changes</a>,
-    item.finished_at && <span className="digest-date">{!groupByOwner && 'Finished '}{finishedWords(item.finished_at)}</span>,
-    item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">{cr.label(item.pull_request.number)}</a>,
-  ]} />;
+  const result = (item: DigestItem, laneStatus: StatusKey) => {
+    const { word, tone, saysMore } = itemStatus(item, laneStatus);
+    return <Line title={threadLabel(item)} href={item.can_open ? `#request/${encodeURIComponent(item.id)}` : undefined} meta={[
+      (byOwner || saysMore) && (tone ? <span className="digest-status" data-tone={tone}>{word}</span> : word),
+      !byOwner && item.owner && <span className="two-lines" title={item.owner_name || item.owner}>{item.owner_name || item.owner}</span>,
+      item.notebook && `Notebook ${item.notebook}`,
+      !item.notebook && item.project && `Project ${item.project}`,
+      item.review_job_id && item.notebook && <a href={notebookResultHref(item.notebook, item.review_job_id)}>Review changes</a>,
+      item.finished_at && <span className="digest-date">{!byOwner && 'Finished '}{finishedWords(item.finished_at)}</span>,
+      item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">{cr.label(item.pull_request.number)}</a>,
+    ]} />;
+  };
   const comingUp = !!digest?.reminders?.length && <DigestGroup id="digest-coming-up" heading="Coming up" count={digest.reminders.length}>
     <ul className="digest-list">{digest.reminders.map((reminder) => <li key={`${reminder.notebook}/${reminder.page}/${reminder.line}`} data-reminder>
       <Line title={reminder.text} meta={[
@@ -286,22 +303,19 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
     {loading && !digest && <LoadingRows/>}
     {digest && <>
       {digest.truncated && <p className="muted">{truncatedNote}</p>}
-      {(groupByOwner || empty) && comingUp}
+      {empty && comingUp}
       {empty ? <div className="digest-empty">{digest.truncated
         ? <><h2>Nothing found among the most recent requests</h2><p className="muted">Older requests were not checked, so one may still belong to {weekPhrase(digest)}. Use Previous week to look back.</p></>
         : <h2>{`No requests ${weekPhrase(digest)}`}</h2>}</div> : <>
-        {groupByOwner ? digestOwnerGroups(digest).map((group, index) => <DigestGroup key={group.key} id={`digest-owner-${index}`} heading={group.name} count={group.entries.length}>
-          <ul className="digest-list">{group.entries.map(({ item, status }) => <li key={item.id} data-digest-id={item.id}>{result(item, status)}</li>)}</ul>
-        </DigestGroup>) : lanes.map(([key, , heading, status]) => {
+        {byOwner ? <>{digestOwnerGroups(digest).map((group, index) => <DigestGroup key={group.key} id={`digest-owner-${index}`} heading={group.name} count={group.entries.length}>
+          <ul className="digest-list">{group.entries.map(({ item, laneStatus }) => <li key={item.id} data-digest-id={item.id}>{result(item, laneStatus)}</li>)}</ul>
+        </DigestGroup>)}{comingUp}</> : lanes.map(([key, , heading, status]) => {
           const items = digest[key] ?? [];
           return <Fragment key={key}>
             {/* Dated notes follow the work that needs the reader. */}
             {key === 'in_progress' && comingUp}
             {items.length > 0 && <DigestGroup id={`digest-${heading.toLowerCase().replace(/\s+/g, '-')}`} heading={heading} count={items.length}>
-              <ul className="digest-list">{items.map((item) => {
-                const { word, saysMore } = itemStatus(item, status);
-                return <li key={item.id} data-digest-id={item.id}>{result(item, saysMore && word)}</li>;
-              })}</ul>
+              <ul className="digest-list">{items.map((item) => <li key={item.id} data-digest-id={item.id}>{result(item, status)}</li>)}</ul>
             </DigestGroup>}
           </Fragment>;
         })}

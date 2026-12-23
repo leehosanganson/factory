@@ -173,12 +173,13 @@ test.describe('weekly digest reminders', () => {
     expect(text).toContain('Coming up\n- Pay the tiler deposit · Thu 3 Dec · Home plan, Bathroom · Overdue since Thu 3 Dec\n- Plumber arrives · Fri 18 Dec, 14:30 · Home plan, Plan');
   });
 
-  test('Group by owner keeps the Coming up list above the owner groups', async ({ page }) => {
+  test('Group by owner puts the Coming up list after the owner groups', async ({ page }) => {
     const owned = { ...thisWeek, counts: { ...emptyCounts, finished: 1 }, finished: [{ id: 'owned-1', status: 'done', created_at: '2026-12-08T09:00:00Z', finished_at: '2026-12-08T10:00:00Z', title: 'Book the tiler', owner: 'carol', owner_name: 'Carol Chen' }] };
     await openDigest(page, () => owned);
     await page.getByLabel('Group by owner').click();
     await expect(page.getByRole('heading', { name: 'Carol Chen 1' })).toBeVisible();
     await expect(comingUp(page).getByText('Plumber arrives')).toBeVisible();
+    await expect(page.locator('.digest-group h2')).toHaveText(['Carol Chen 1', 'Coming up 2']);
     await shoot(page, 'digest-desktop-coming-up-group-by-owner.png');
   });
 
@@ -198,7 +199,7 @@ test.describe('weekly digest reminders', () => {
     await shoot(page, 'digest-phone-light.png');
   });
 
-  test('a phone with Group by owner on keeps the Coming up list above the owner groups without horizontal scroll', async ({ page }) => {
+  test('a phone with Group by owner on puts the Coming up list after the owner groups without horizontal scroll', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openDigest(page, () => withRequests);
     // On a phone, grouping sits behind the More menu.
@@ -208,6 +209,7 @@ test.describe('weekly digest reminders', () => {
     await expect(comingUp(page).getByText('Plumber arrives')).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
+    await expect(page.locator('.digest-group h2').last()).toHaveText('Coming up 2');
     await shoot(page, 'digest-phone-group-by-owner.png');
   });
 

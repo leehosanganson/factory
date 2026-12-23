@@ -187,6 +187,12 @@ test('a retry keeps its button in place until the goal loads, and saving the edi
   await page.getByRole('link', { name: 'Launch the spring menu', exact: true }).click();
   const error = page.locator('[data-message="error"]').filter({ hasText: 'Factory could not open this goal.' });
   const retry = error.getByRole('button', { name: 'Try again' });
+  const assertive = page.locator('[data-announcer="assertive"]');
+  await expect(assertive).toHaveText('Factory could not open this goal.');
+  // Count each time the words are put in the region a screen reader follows.
+  await assertive.evaluate((region) => {
+    new MutationObserver(() => { if (region.textContent) region.setAttribute('data-said', String(Number(region.getAttribute('data-said')) + 1)); }).observe(region, { childList: true });
+  });
   for (const attempt of [2, 3]) {
     await retry.focus();
     await page.keyboard.press('Enter');
@@ -198,6 +204,9 @@ test('a retry keeps its button in place until the goal loads, and saving the edi
     if (attempt === 2) {
       await expect(retry).toBeEnabled();
       await expect(retry).toBeFocused();
+      // The same failure a second time is read again.
+      await expect(assertive).toHaveAttribute('data-said', '1');
+      await expect(assertive).toHaveText('Factory could not open this goal.');
     }
   }
   await expect(page.getByRole('heading', { name: 'Launch the spring menu', exact: true })).toBeVisible();
@@ -208,6 +217,18 @@ test('a retry keeps its button in place until the goal loads, and saving the edi
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Launch the summer menu', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit goal' })).toBeFocused();
+});
+
+test('on a desktop the filter and New goal end where the rows end', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await mockGoals(page, [launch]);
+  await signIn(page, 'submitter');
+  await openGoals(page);
+  const right = async (box: Promise<{ x: number; width: number } | null>) => { const found = (await box)!; return found.x + found.width; };
+  const row = page.locator('.goal-list > li').first();
+  await expect(row).toBeVisible();
+  const button = await right(page.getByRole('button', { name: 'New goal', exact: true }).boundingBox());
+  expect(Math.abs(button - await right(row.boundingBox()))).toBeLessThanOrEqual(1);
 });
 
 test('goals and requests that need attention come first, and every request the reader can open is a link', async ({ page }) => {
