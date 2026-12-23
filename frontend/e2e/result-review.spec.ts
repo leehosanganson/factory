@@ -66,7 +66,8 @@ test('a truncated change list says so and keeps the zip as the way to get the re
 });
 
 test('the check button sends one follow-up with the fixed text and disables while sending', async ({ page }, testInfo) => {
-  await openRequest(page, testInfo, { verification: { checks: [] } });
+  // Documents need no check, so this result has code in it.
+  await openRequest(page, testInfo, { verification: { checks: [] }, changes: [...changes, { path: 'greet.go', added: 1, deleted: 0, preview: '@@ -0,0 +1 @@\n+package greet\n' }] });
   await expect(page.locator('.check-mark')).toHaveAttribute('data-check', 'unchecked');
   await expect(page.locator('.check-mark')).toContainText('Not checked');
   const followUp = page.getByPlaceholder('Add a comment');

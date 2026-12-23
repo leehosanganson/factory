@@ -264,3 +264,54 @@ test.describe('on a phone', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 });
+
+// Reading is the check for a finished result that is documents only.
+const unchecked = { verification: { checks: [], limitations: ['Factory found no tests or checks to run in this project.'] } };
+const approve = (page: Page) => review(page).getByRole('button', { name: 'Approve', exact: true });
+const toast = (page: Page) => page.locator('[data-announcer="polite"]');
+
+test('documents need no other check, and Approve says so first', async ({ page }) => {
+  const mock = await open(page, [added('guide.md', guide), added('terms.TXT', 'Terms.'), changed('plan.markdown', plan)], unchecked);
+  await expect(review(page).locator('.check-mark')).toHaveCount(0);
+  await expect(review(page).getByRole('button', { name: 'Check this work', exact: true })).toHaveCount(0);
+  await approve(page).click();
+  await expect(toast(page)).toHaveText(/Approved\.$/);
+  expect(mock.merges).toBe(1);
+});
+
+test('an approved document names who approved it, with the pull request as a small link', async ({ page }) => {
+  await openReview(page, { thread: { completed_at: '2026-12-21T10:00:00Z' }, jobs: [result({ changes: [added('guide.md', guide)], ...unchecked, pull_request: { url: 'https://github.com/example/site/pull/3', number: 3, review: { state: 'merged', factory_by: 'Jo Lee' } } })] });
+  await expect(review(page).locator('.outcome-sentence')).toHaveText('Approved by Jo Lee.');
+  await expect(review(page).locator('.decision-block').getByRole('link', { name: 'Open pull request #3' })).toBeVisible();
+});
+
+test('a note that was not sent still makes Approve ask', async ({ page }) => {
+  const mock = await open(page, [added('guide.md', guide)], unchecked);
+  await addNote(page, '“Rooms”', 'Which rooms?', 'guide.md');
+  await approve(page).click();
+  await expect(page.getByRole('group', { name: 'Approve anyway?' })).toContainText('Your note on a line was not sent.');
+  await expect(page.getByRole('group', { name: 'Approve anyway?' })).not.toContainText('No tests or checks ran');
+  expect(mock.merges).toBe(0);
+});
+
+const guideOnly = [added('guide.md', guide)];
+for (const [name, changes, fields, mark] of [
+  ['a file of another kind changed', [...guideOnly, added('src/a.go', 'package a')], unchecked, 'Not checked'],
+  ['the list is cut short', guideOnly, { ...unchecked, changes_truncated: true }, 'Not checked'],
+  ['a document is not text', [{ path: 'guide.md', added: 0, deleted: 0, binary: true }], unchecked, 'Not checked'],
+  ['a check failed', guideOnly, { verification: { checks: [{ name: 'tests', outcome: 'failed' }] } }, 'Failed'],
+  ['a check did not finish', guideOnly, { verification: { checks: [{ name: 'tests', outcome: 'unavailable' }] } }, 'Not finished'],
+] as const) {
+  test(`Approve still asks when ${name}`, async ({ page }) => {
+    const mock = await open(page, [...changes], fields);
+    await expect(review(page).locator('.check-mark').last()).toContainText(mark);
+    await approve(page).click();
+    await expect(page.getByRole('group', { name: 'Approve anyway?' })).toBeVisible();
+    expect(mock.merges).toBe(0);
+  });
+}
+
+test('documents of an unfinished run are not checked work', async ({ page }) => {
+  await openReview(page, { thread: { status: 'done', outcome: 'failed' }, jobs: [result({ status: 'failed', changes: guideOnly, pull_request: undefined, ...unchecked })] });
+  await expect(review(page).locator('.check-mark').first()).toContainText('Not checked');
+});

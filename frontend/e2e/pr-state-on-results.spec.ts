@@ -88,7 +88,7 @@ test.describe('pull request state on results', () => {
     await page.goto(url);
     await signIn(page, token);
     await page.locator('[data-thread-id="pr-review"]').click();
-    await expect(page.locator('.thread-result .outcome-sentence')).toContainText('Merged by Jo Lee.');
+    await expect(page.locator('.thread-result .outcome-sentence')).toContainText('Approved and merged by Jo Lee.');
   });
 
   for (const [state, sentence, link] of [

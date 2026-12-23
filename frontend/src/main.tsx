@@ -19,6 +19,7 @@ import type { TicketRequest } from './request-composer';
 import { boardLabels, dropQueuedWrites } from './ticket-fields';
 import { useThreadEvents } from './thread-events';
 import { focusCardAction, RequestReview, checkRequestTask, type Session, type Job, type ApproveOutcome } from './request-review';
+import { onlyDocuments } from './run-checks';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
 import { GitHubSettings, useIntakeStore } from './github-settings';
@@ -945,11 +946,13 @@ function App() {
     if (!thread || requestStatus(thread).key === 'done') return { ok: false, code: 'thread_closed', message: 'This request is already completed.' };
     const id = thread.id; setThreadPending(true);
     const job = threadJobs.at(-1);
-    const pullRequest = threadJobs.find((row) => row.pull_request?.can_merge)?.pull_request;
+    const merging = threadJobs.find((row) => row.pull_request?.can_merge);
+    const result = merging ?? job;
+    const documents = result && onlyDocuments(result);
     try {
       const outcome = await runAction({
         inlineFailure: true,
-        label: (result) => result.applying ? 'Approval sent' : result.merged ? `Approved. Pull request #${pullRequest?.number} merged.` : 'Approved. Request marked as done.',
+        label: (answer) => answer.applying ? 'Approved. Applying…' : documents ? 'Approved.' : answer.merged ? `Approved. Pull request #${merging?.pull_request?.number} merged.` : 'Approved. Request marked as done.',
         run: async () => {
           const headers = job ? { 'If-Match': '"' + job.id + '"' } : undefined;
           return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);

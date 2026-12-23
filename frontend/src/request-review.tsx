@@ -21,7 +21,7 @@ import { StopRequest } from './stop-request';
 import { FolderResultLine, type FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
 import type { CheckEvidence } from './check-results';
-import { checkState, isNotebookJob, isUnfinishedJob, useRunChecks } from './run-checks';
+import { checkState, isNotebookJob, isUnfinishedJob, onlyDocuments, useRunChecks } from './run-checks';
 import { approvalDoubts, approvalEffect, ApproveQuestion } from './approve-question';
 import { DocumentPreview, documentParts, isRemovedDocument, useFileLines, ViewSwitch } from './document-result';
 import { canSendBack, useLineNotes, useNoteRows, type DiffLine, type NoteScope } from './line-notes';
@@ -354,7 +354,8 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
     </div>
   );
 }
-function ReviewLine({ review }: { review: PullRequestReview }): ReactNode {
+// documents says that the result is only documents, where the pull request is just how they are kept.
+function ReviewLine({ review, documents }: { review: PullRequestReview; documents?: boolean }): ReactNode {
   const { state, by, at } = review;
   const actor = review.factory_by ? ' by ' + review.factory_by : by ? ' by @' + by : '';
   const when = at && new Date(at);
@@ -362,7 +363,7 @@ function ReviewLine({ review }: { review: PullRequestReview }): ReactNode {
   switch (state) {
     case 'approved': return <>Approved{actor} on GitHub{time}.</>;
     case 'changes_requested': return <>Changes requested{actor} on GitHub.</>;
-    case 'merged': return <span className="merged">Merged{actor}{time}.</span>;
+    case 'merged': return <span className="merged">{!review.factory_by ? 'Merged' : documents ? 'Approved' : 'Approved and merged'}{actor}{time}.</span>;
     case 'closed': return <>Pull request closed without merging.</>;
     default: return null;
   }
@@ -561,7 +562,7 @@ function useApprove(approve: () => Promise<ApproveOutcome>, job?: Job, latestID 
   );
   const button = shown && !asking && (
     <button ref={approveButton} type="button" className="approve-button" title={approveEffect(job, cr.noun)} aria-disabled={busy || folder?.applying || undefined} onClick={press}>
-      {folder?.applying || (busy && folder) ? 'Applying…' : busy ? (job?.can_accept ? 'Approving…' : 'Merging…') : 'Approve'}
+      {folder?.applying || (busy && folder) ? 'Applying…' : busy ? (job?.can_accept || job && onlyDocuments(job) ? 'Approving…' : 'Merging…') : 'Approve'}
     </button>
   );
   const message = refusal?.message || folder?.approval_error;
@@ -616,7 +617,7 @@ function outcomeSentence(thread: Thread, job: Job | undefined) {
     return reason ? reason + (/[.!?]$/.test(reason) ? '' : '.') : 'Factory could not finish this request.';
   }
   if (key === 'queued') return job?.waiting;
-  if ((key === 'review' || key === 'done') && job?.status === 'succeeded' && job.pull_request?.review && job.pull_request.review.state !== 'waiting') return <ReviewLine review={job.pull_request.review} />;
+  if ((key === 'review' || key === 'done') && job?.status === 'succeeded' && job.pull_request?.review && job.pull_request.review.state !== 'waiting') return <ReviewLine review={job.pull_request.review} documents={onlyDocuments(job)} />;
   return null;
 }
 
