@@ -169,6 +169,9 @@ func (s *PostgresStore) AdmitIssuePollerThread(ctx context.Context, key, princip
 		return snapshot, true, nil
 	}
 
+	if err := s.checkIntakeAccess(ctx, tx, principalID, request.Repository); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
 	if !existingJob {
 		if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
 			return ThreadSnapshot{}, false, err

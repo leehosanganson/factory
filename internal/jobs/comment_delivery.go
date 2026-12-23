@@ -132,7 +132,9 @@ func (m *LocalManager) claimSnapshotLocked(job *job) Snapshot {
 // Freeze the eligible set in one write inside the claim transaction. Start with
 // all notes omitted, then promote only those that fit. A claim retry reads that
 // same set and cannot pick up comments posted while the Job was running.
-func claimComments(ctx context.Context, tx *sql.Tx, job *Snapshot, replay bool) error {
+// What a person wrote who may not open the ticket any more is not in it, and stays in the ticket as it was. A retry
+// leaves out the notes of those who lost access since the claim.
+func (p *projectAdmin) claimComments(ctx context.Context, tx *sql.Tx, job *Snapshot, replay, postgres bool) error {
 	var thread, submitter, owner string
 	err := tx.QueryRowContext(ctx, `SELECT t.id,t.submitter,COALESCE(t.owner,'') FROM factory_thread_jobs j JOIN factory_threads t ON t.id=j.thread_id WHERE j.job_id=$1`, job.ID).Scan(&thread, &submitter, &owner)
 	if err == sql.ErrNoRows {
@@ -141,7 +143,12 @@ func claimComments(ctx context.Context, tx *sql.Tx, job *Snapshot, replay bool) 
 	if err != nil {
 		return err
 	}
-	if !replay {
+	mayOpen := func(string) bool { return true }
+	if replay {
+		if _, mayOpen, err = p.threadReader(ctx, tx, thread, postgres); err != nil {
+			return err
+		}
+	} else {
 		// A new claim settles live batches of earlier generations and forgets live waiting.
 		if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_entries SET live_state='uncertain' WHERE steer_job_id=$1 AND live_state='sending'`, job.ID); err != nil {
 			return err
@@ -159,6 +166,9 @@ func claimComments(ctx context.Context, tx *sql.Tx, job *Snapshot, replay bool) 
 		if n, err := result.RowsAffected(); err != nil || n == 0 {
 			return err
 		}
+		if err := p.leaveClosedComments(ctx, tx, thread, job.ID, postgres); err != nil {
+			return err
+		}
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT seq,author,delivery_role,created_at,body,COALESCE(live_state,'')='uncertain',COUNT(*) OVER () FROM factory_thread_entries
         WHERE thread_id=$1 AND (omitted_job_id=$2 OR delivered_job_id=$2) ORDER BY seq DESC LIMIT $3`, thread, job.ID, maxPromptComments)
@@ -168,7 +178,7 @@ func claimComments(ctx context.Context, tx *sql.Tx, job *Snapshot, replay bool) 
 	defer rows.Close()
 	var comments TicketComments
 	var seqs []int64
-	var total int
+	var total, closed int
 	for rows.Next() {
 		var note PromptComment
 		var seq int64
@@ -180,13 +190,17 @@ func claimComments(ctx context.Context, tx *sql.Tx, job *Snapshot, replay bool) 
 		if err != nil {
 			return err
 		}
+		if !mayOpen(note.Author) {
+			closed++
+			continue
+		}
 		comments.Notes = append(comments.Notes, note)
 		seqs = append(seqs, seq)
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if total == 0 {
+	if total -= closed; total == 0 {
 		return nil
 	}
 	slices.Reverse(comments.Notes)
@@ -212,6 +226,38 @@ func claimComments(ctx context.Context, tx *sql.Tx, job *Snapshot, replay bool) 
 		comments.Omitted -= int(deferred)
 	}
 	job.Comments = &comments
+	return nil
+}
+
+// leaveClosedComments takes the comments of people who may not open the ticket out of the set a claim just froze.
+func (p *projectAdmin) leaveClosedComments(ctx context.Context, tx *sql.Tx, threadID, jobID string, postgres bool) error {
+	rule, mayOpen, err := p.threadReader(ctx, tx, threadID, postgres)
+	if err != nil || rule.access.AllOpen {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT author FROM factory_thread_entries WHERE thread_id=$1 AND omitted_job_id=$2`, threadID, jobID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var closed []string
+	for rows.Next() {
+		var author string
+		if err := rows.Scan(&author); err != nil {
+			return err
+		}
+		if !mayOpen(author) {
+			closed = append(closed, author)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, author := range closed {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_entries SET omitted_job_id=NULL,delivery_role=NULL WHERE thread_id=$1 AND omitted_job_id=$2 AND author=$3`, threadID, jobID, author); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

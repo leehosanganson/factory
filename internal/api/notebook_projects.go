@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"path"
@@ -468,7 +469,7 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 			listNotebooks(w, person)
 			return
 		}
-		h.createNotebook(w, r)
+		h.createNotebook(w, r, person)
 		return
 	}
 	// Every route below reads or changes this one notebook, so this is the gate for all of them.
@@ -767,7 +768,12 @@ func listNotebooks(w http.ResponseWriter, person viewer) {
 	writeJSON(w, http.StatusOK, map[string][]notebookSummary{"notebooks": notebooks})
 }
 
-func (h *Handler) createNotebook(w http.ResponseWriter, r *http.Request) {
+// notebookCreateNamedKind makes a notebook under a name this server chose. An old Worker refuses it.
+const notebookCreateNamedKind = "create_named"
+
+const createOutdatedMessage = "The Worker that holds your notebooks is running an older Factory. Update it to add a notebook."
+
+func (h *Handler) createNotebook(w http.ResponseWriter, r *http.Request, maker viewer) {
 	var input struct {
 		Title    string `json:"title"`
 		Template string `json:"template"`
@@ -788,7 +794,53 @@ func (h *Handler) createNotebook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", projectsfolder.ErrUnknownTemplate.Error())
 		return
 	}
-	h.notebookCall(w, r, http.StatusCreated, "create", "", map[string]string{"title": title, "template": template})
+	args := map[string]string{"title": title, "template": template}
+	access, err := maker.access()
+	if err != nil {
+		h.writeManagerError(w, errProjectsUnavailable)
+		return
+	}
+	kind, name := "create", ""
+	if !access.AllOpen {
+		// The access is stored before the notebook exists, so no answer or folder report makes it known without.
+		kind, name = notebookCreateNamedKind, projectsfolder.RandomNotebookName(title)
+		if err := h.keepForMaker(r.Context(), name, maker); err != nil {
+			h.writeManagerError(w, errProjectsUnavailable)
+			return
+		}
+	}
+	data, ok := h.awaitNotebookCall(w, r, kind, name, args)
+	if !ok {
+		return
+	}
+	created := h.noteNotebookCreated(data)
+	if kind == "create" {
+		// The first project was limited while the Worker made this notebook. Without its own access it stays closed.
+		if access, err := maker.fresh().access(); err == nil && !access.AllOpen {
+			if _, known := access.Projects[created]; !known && created != "" {
+				if err := h.keepForMaker(r.Context(), created, maker); err != nil {
+					log.Printf("the access of a new notebook was not stored; only the admin can open it")
+				}
+			}
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_, _ = w.Write(append(data, '\n'))
+}
+
+// keepForMaker lets only the maker of a notebook open it, besides the admin, who is never stored as a member.
+func (h *Handler) keepForMaker(ctx context.Context, name string, maker viewer) error {
+	store, ok := h.manager.(restjobs.ProjectAccessStore)
+	if !ok {
+		return errProjectsUnavailable
+	}
+	change := restjobs.ProjectAccessChange{Alias: name, Limited: true, ChangedBy: maker.caller.ID}
+	if !maker.operator() {
+		change.Members = []string{maker.caller.ID}
+	}
+	_, err := store.SetProjectAccess(ctx, change)
+	return err
 }
 
 func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePath, principal string) {
@@ -821,9 +873,6 @@ func (h *Handler) notebookCall(w http.ResponseWriter, r *http.Request, status in
 	data, ok := h.awaitNotebookCall(w, r, kind, notebook, args)
 	if !ok {
 		return
-	}
-	if kind == "create" {
-		h.noteNotebookCreated(data)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -906,6 +955,11 @@ func (h *Handler) callNotebook(ctx context.Context, kind, notebook string, args 
 				writeError(w, http.StatusConflict, "worker_outdated", workerOutdatedMessage)
 			})
 		}
+		if kind == notebookCreateNamedKind && code == "invalid" && op.result.message == notebookKindUnknownMessage {
+			return nil, refuse(code, func(w http.ResponseWriter) {
+				writeError(w, http.StatusConflict, "worker_outdated", createOutdatedMessage)
+			})
+		}
 		result := op.result
 		return nil, refuse(code, func(w http.ResponseWriter) { writeNotebookFailure(w, result) })
 	}
@@ -918,14 +972,14 @@ func (h *Handler) callNotebook(ctx context.Context, kind, notebook string, args 
 
 // noteNotebookCreated adds a notebook the Worker just created to the folder list the API serves.
 // Without it the list stays empty until the Worker's next folder report. The next report replaces
-// this entry with the Worker's own.
-func (h *Handler) noteNotebookCreated(data json.RawMessage) {
+// this entry with the Worker's own. It returns the notebook's folder name.
+func (h *Handler) noteNotebookCreated(data json.RawMessage) string {
 	var created struct {
 		Name  string `json:"name"`
 		Title string `json:"title"`
 	}
 	if json.Unmarshal(data, &created) != nil || created.Name == "" {
-		return
+		return ""
 	}
 	f := h.folders
 	f.mu.Lock()
@@ -934,10 +988,11 @@ func (h *Handler) noteNotebookCreated(data json.RawMessage) {
 	for i := range f.projects {
 		if f.projects[i].Name == created.Name {
 			f.projects[i] = entry
-			return
+			return created.Name
 		}
 	}
 	f.projects = append(f.projects, entry)
+	return created.Name
 }
 
 // notebookRefusal is a refusal that names what clashed or changed: page names, and for a clash

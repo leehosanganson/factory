@@ -139,6 +139,8 @@ func (h *Handler) receiveGitHubIssueWebhook(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		if errors.Is(err, restjobs.ErrIdempotencyConflict) {
 			writeError(w, http.StatusConflict, "delivery_conflict", "GitHub delivery identity conflicts with a prior request.")
+		} else if errors.Is(err, restjobs.ErrIntakeOwnerNoAccess) {
+			writeError(w, http.StatusConflict, "owner_no_access", "The person these issues are for cannot open this project.")
 		} else {
 			h.writeManagerError(w, err)
 		}

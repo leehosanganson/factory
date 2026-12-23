@@ -30,6 +30,7 @@ const (
 	intakeRateCode      = "rate_limited"
 	intakeNoProjectCode = "project_disconnected"
 	intakeOwnerCode     = "owner_changed"
+	intakeAccessCode    = "owner_no_access"
 	intakeConflictText  = "Another Factory process already watches this label. Ask your administrator."
 )
 
@@ -277,7 +278,8 @@ func (h *Handler) pollIssueIntake(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if code != "" {
+		// A person must give access back, so this is no reason to check the other projects less often.
+		if code != "" && code != intakeAccessCode {
 			failed = true
 		}
 	}
@@ -320,6 +322,8 @@ func (h *Handler) pollIntakeSource(ctx context.Context, store intakeStore, provi
 			code = intakeTokenCode
 		case errors.Is(err, poller.ErrGitHubRateLimited):
 			code = intakeRateCode
+		case errors.Is(err, restjobs.ErrIntakeOwnerNoAccess):
+			code = intakeAccessCode
 		case ctx.Err() != nil:
 			return intakeCheckCode
 		}

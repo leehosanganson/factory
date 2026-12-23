@@ -214,13 +214,6 @@ func TestListsOfLimitedNotebooks(t *testing.T) {
 			t.Errorf("%s: notebooks = %s", caller, body)
 		}
 	}
-	// A title is sent on as it is, whoever has it already. The Worker picks a free folder name.
-	for _, caller := range []leakCaller{bob, alice} {
-		w.must(caller, "POST", "/v1/folder/notebooks", `{"title":"`+limitedNotebook+`"}`)
-	}
-	if calls := w.worker.asked(""); len(calls) != 2 || calls[0] != calls[1] {
-		t.Errorf("creates sent to the Worker = %q", calls)
-	}
 }
 
 func TestSearchOfLimitedNotebooks(t *testing.T) {

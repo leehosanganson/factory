@@ -3,6 +3,7 @@ package projectsfolder
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -100,45 +101,54 @@ func ValidNotebookTitle(title string) bool {
 // NewNotebook creates a notebook folder from a template, with a first commit by Factory.
 // It returns the folder name, which is a slug of the title; the title is kept in the metadata.
 func (f *Folder) NewNotebook(ctx context.Context, title, template string) (string, error) {
+	base := notebookSlug(title)
+	for n := 1; n <= notebookSlugSuffixes; n++ {
+		candidate := base
+		if n > 1 {
+			candidate = nameWithSuffix(base, fmt.Sprintf("-%d", n))
+		}
+		if err := f.NewNotebookNamed(ctx, candidate, title, template); err == nil {
+			return candidate, nil
+		} else if !errors.Is(err, ErrAlreadyExists) {
+			return "", err
+		}
+	}
+	return "", ErrAlreadyExists
+}
+
+// NewNotebookNamed is NewNotebook with the folder name chosen by the caller. It returns ErrAlreadyExists for a taken one.
+func (f *Folder) NewNotebookNamed(ctx context.Context, name, title, template string) error {
 	title = strings.TrimSpace(title)
 	if !ValidNotebookTitle(title) {
-		return "", ErrBadTitle
+		return ErrBadTitle
 	}
 	if template == "" {
 		template = notebookDefaultTemplate
 	}
 	pages, err := notebookTemplatePages(template)
 	if err != nil {
-		return "", err
+		return err
 	}
-	base := notebookSlug(title)
-	for n := 1; n <= notebookSlugSuffixes; n++ {
-		candidate := base
-		if n > 1 {
-			suffix := fmt.Sprintf("-%d", n)
-			candidate = strings.TrimRight(truncateASCII(base, notebookSlugMax-len(suffix)), "-") + suffix
-		}
-		if !ValidName(candidate) {
-			return "", ErrBadName
-		}
-		unlock := f.lockProject(candidate)
-		_, statErr := os.Lstat(filepath.Join(f.root, candidate))
-		if statErr == nil {
-			unlock()
-			continue
-		}
-		if !errors.Is(statErr, fs.ErrNotExist) {
-			unlock()
-			return "", ErrUnsupportedLayout
-		}
-		err := f.createNotebookLocked(ctx, candidate, title, template, pages)
-		unlock()
-		if err != nil {
-			return "", err
-		}
-		return candidate, nil
+	if !ValidName(name) {
+		return ErrBadName
 	}
-	return "", ErrAlreadyExists
+	defer f.lockProject(name)()
+	if _, err := os.Lstat(filepath.Join(f.root, name)); err == nil {
+		return ErrAlreadyExists
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return ErrUnsupportedLayout
+	}
+	return f.createNotebookLocked(ctx, name, title, template, pages)
+}
+
+// RandomNotebookName is a folder name for a title that says nothing about the other folders. The numbered name that
+// NewNotebook picks tells that the plain one is taken.
+func RandomNotebookName(title string) string {
+	return nameWithSuffix(notebookSlug(title), "-"+strings.ToLower(rand.Text()[:6]))
+}
+
+func nameWithSuffix(base, suffix string) string {
+	return strings.TrimRight(truncateASCII(base, notebookSlugMax-len(suffix)), "-") + suffix
 }
 
 // notebookSlug turns a title into a folder name made of lowercase letters, digits and dashes.

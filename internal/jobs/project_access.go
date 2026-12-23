@@ -52,6 +52,14 @@ func (s ProjectAccessState) CanOpen(alias, personID string) bool {
 	return ok && (!access.Limited || slices.Contains(access.Members, personID))
 }
 
+// Limited reports whether one of the projects is not open to everyone. Work that names no project is open.
+func (s ProjectAccessState) Limited(aliases ...string) bool {
+	return slices.ContainsFunc(aliases, func(alias string) bool {
+		access, known := s.Projects[alias]
+		return alias != "" && !s.AllOpen && (!known || access.Limited)
+	})
+}
+
 // OpenProjects are the projects a list may show. Its zero value shows nothing.
 type OpenProjects struct {
 	// All is true when nothing is left out, and Aliases is then unused.
@@ -123,16 +131,24 @@ func (p projectSQL) scheduleRunOpen(placeholder string) string {
 // projectAdmin is what a store needs from the server to ask who may open a project while no one makes a request.
 // The memory store needs none of this, because it cannot limit a project.
 type projectAdmin struct {
-	isAdmin atomic.Pointer[func(personID string) bool]
+	people atomic.Pointer[ProjectPeople]
 }
 
-// SetProjectAdmin tells the store who the admin is. isAdmin runs inside a transaction, so it must not use the store.
-func (p *projectAdmin) SetProjectAdmin(isAdmin func(personID string) bool) { p.isAdmin.Store(&isAdmin) }
+// ProjectPeople is what the server knows about people and the store does not. Both run inside a transaction, so they
+// must not use the store.
+type ProjectPeople struct {
+	IsAdmin func(personID string) bool
+	// IsEnabled is false for someone who was removed or switched off. A limited project still lists them as a member.
+	IsEnabled func(personID string) bool
+}
+
+// SetProjectPeople tells the store who the admin is and who still has an account.
+func (p *projectAdmin) SetProjectPeople(people ProjectPeople) { p.people.Store(&people) }
 
 // projectRule is who may open which project, as of one read.
 type projectRule struct {
-	access  ProjectAccessState
-	isAdmin func(personID string) bool // nil where the server did not say, and then nobody is the admin.
+	access ProjectAccessState
+	people *ProjectPeople // nil where the server did not say, and then nobody is the admin.
 }
 
 // readProjectRule reads the rule for one piece of background work, in the transaction that does it. The work goes ahead
@@ -142,17 +158,49 @@ func (p *projectAdmin) readProjectRule(ctx context.Context, tx *sql.Tx) (project
 	if err != nil {
 		return projectRule{}, err
 	}
-	rule := projectRule{access: access}
-	if isAdmin := p.isAdmin.Load(); isAdmin != nil {
-		rule.isAdmin = *isAdmin
-	}
-	return rule, nil
+	return projectRule{access: access, people: p.people.Load()}, nil
 }
 
-// mayOpen reports whether a person may open every one of the projects. Work that names no project is open.
+// mayOpen reports whether a person may open every one of the projects.
 func (r projectRule) mayOpen(personID string, aliases ...string) bool {
+	if !r.access.Limited(aliases...) || r.people != nil && r.people.IsAdmin(personID) {
+		return true
+	}
 	closed := func(alias string) bool { return alias != "" && !r.access.CanOpen(alias, personID) }
-	return !slices.ContainsFunc(aliases, closed) || r.isAdmin != nil && r.isAdmin(personID)
+	return !slices.ContainsFunc(aliases, closed) && (r.people == nil || r.people.IsEnabled(personID))
+}
+
+// threadReader returns who may open a Thread at this moment: its own project and those of all its Jobs.
+func (p *projectAdmin) threadReader(ctx context.Context, tx *sql.Tx, threadID string, postgres bool) (projectRule, func(personID string) bool, error) {
+	rule, err := p.readProjectRule(ctx, tx)
+	if err != nil || rule.access.AllOpen {
+		return rule, func(string) bool { return err == nil }, err
+	}
+	aliases, err := threadProjects(ctx, tx, threadID, postgres)
+	return rule, func(personID string) bool { return err == nil && rule.mayOpen(personID, aliases...) }, err
+}
+
+// threadProjects are the projects a person needs for a Thread: its own and those of all its Jobs. One can be empty.
+func threadProjects(ctx context.Context, tx *sql.Tx, threadID string, postgres bool) ([]string, error) {
+	project := sqliteProjectSQL
+	if postgres {
+		project = postgresProjectSQL
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT COALESCE(repository,'') FROM factory_threads WHERE id=$1
+		UNION SELECT COALESCE(`+project.runProject("j")+`,'') FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1`, threadID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var aliases []string
+	for rows.Next() {
+		var alias string
+		if err := rows.Scan(&alias); err != nil {
+			return nil, err
+		}
+		aliases = append(aliases, alias)
+	}
+	return aliases, rows.Err()
 }
 
 // ProjectAccessChange replaces the access of one project.

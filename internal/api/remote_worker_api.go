@@ -64,6 +64,10 @@ type remoteClaimRequest struct {
 	// LiveNotes is set by a Worker that can take steer notes into a running attempt. Only then does
 	// the store wait for live delivery. Other Workers keep notes for the next claim.
 	LiveNotes bool `json:"live_notes,omitempty"`
+	// Sandboxed is set by a Worker whose agents run in the sandbox, where one run cannot read the project of another.
+	// A run of a limited project goes only to such a Worker. Factory trusts the report and has no proof of it. An
+	// older Worker sends nothing, which counts as not sandboxed.
+	Sandboxed bool `json:"sandboxed,omitempty"`
 }
 
 // liveNotesStore is optional: a store without it keeps every steer note for the next claim.
@@ -370,7 +374,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			folders.ResearchNotebooks = nil
 		}
 	}
+	folders.Sandboxed = request.Sandboxed
 	h.harness.mu.Lock()
+	h.recordSandboxedLocked(request.WorkerID, request.Sandboxed)
 	selections := h.claimableHarnessSelectionsLocked(workerReady)
 	// With no agent configured at all, the claim keeps the legacy agent "" selection.
 	legacy := len(selections) == 0 && len(h.visibleAgentsLocked()) == 0 && h.config.HarnessSettingsFile == ""
@@ -392,7 +398,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var err error
 	if capable, ok := store.(interface {
 		ClaimRemoteAttemptWithFolders(context.Context, string, string, string, []string, restjobs.FolderEligibility, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
-	}); ok && request.FolderProjects {
+	}); ok && (request.FolderProjects || request.Sandboxed) {
 		claim, err = capable.ClaimRemoteAttemptWithFolders(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, folders, request.ThreadSessions, request.ReadyAgents, selections)
 	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)

@@ -533,7 +533,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 					return AttemptClaim{}, err
 				}
 			}
-			if err := claimComments(ctx, tx, &claim.Job, true); err != nil {
+			if err := s.claimComments(ctx, tx, &claim.Job, true, true); err != nil {
 				return AttemptClaim{}, err
 			}
 			if err = tx.Commit(); err != nil {
@@ -590,32 +590,39 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 	if running >= s.config.MaxConcurrentJobs {
 		return AttemptClaim{}, ErrNoWorkerSlots
 	}
-	var id, requestedAgent string
-	if claimID == "" {
-		// Jobs that name an agent need an agent-aware Worker claim, so the local claim skips them.
-		err = tx.QueryRowContext(ctx, `SELECT j.id, '' FROM factory_jobs j WHERE j.status='queued'
-			AND COALESCE(j.request_json::jsonb->>'agent','')=''
-			AND COALESCE(j.request_json::jsonb->>'web_research','false')='false'
-			AND NOT EXISTS (SELECT 1 FROM factory_thread_jobs m JOIN factory_threads t ON t.id=m.thread_id WHERE m.job_id=j.id AND t.thread_sessions)
-			ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`).Scan(&id, &requestedAgent)
-	} else {
-		// Check Thread order under the capacity lock, including predecessors this worker cannot claim.
-		err = tx.QueryRowContext(ctx, `SELECT j.id, COALESCE(j.request_json::jsonb->>'agent','') FROM factory_jobs j
-			LEFT JOIN factory_thread_jobs m ON m.job_id=j.id
-			LEFT JOIN factory_threads t ON t.id=m.thread_id
-			WHERE j.status='queued' AND (t.id IS NULL OR t.thread_sessions=$2)
-			AND j.request_json::jsonb->>'repository'=ANY(CASE WHEN j.request_json::jsonb->>'web_research'='true'
-				THEN $4::text[] ELSE $1::text[] END)
-			AND (COALESCE(j.request_json::jsonb->>'agent','')='' OR j.request_json::jsonb->>'agent'=ANY($3::text[]))
-			AND NOT EXISTS (
-				SELECT 1 FROM factory_thread_jobs member
-				JOIN factory_thread_jobs earlier ON earlier.thread_id=member.thread_id AND earlier.position<member.position
-				JOIN factory_jobs predecessor ON predecessor.id=earlier.job_id
-				WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
-			)
-			ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks)).Scan(&id, &requestedAgent)
-	}
+	var requestedAgent string
+	id, err := s.nextRun(ctx, tx, s, folders.Sandboxed, func(after int64) (id string, sequence int64, err error) {
+		if claimID == "" {
+			// Jobs that name an agent need an agent-aware Worker claim, so the local claim skips them.
+			err = tx.QueryRowContext(ctx, `SELECT j.id, j.queue_sequence, '' FROM factory_jobs j WHERE j.status='queued' AND j.queue_sequence>$1
+				AND COALESCE(j.request_json::jsonb->>'agent','')=''
+				AND COALESCE(j.request_json::jsonb->>'web_research','false')='false'
+				AND NOT EXISTS (SELECT 1 FROM factory_thread_jobs m JOIN factory_threads t ON t.id=m.thread_id WHERE m.job_id=j.id AND t.thread_sessions)
+				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, after).Scan(&id, &sequence, &requestedAgent)
+		} else {
+			// Check Thread order under the capacity lock, including predecessors this worker cannot claim.
+			err = tx.QueryRowContext(ctx, `SELECT j.id, j.queue_sequence, COALESCE(j.request_json::jsonb->>'agent','') FROM factory_jobs j
+				LEFT JOIN factory_thread_jobs m ON m.job_id=j.id
+				LEFT JOIN factory_threads t ON t.id=m.thread_id
+				WHERE j.status='queued' AND j.queue_sequence>$5 AND (t.id IS NULL OR t.thread_sessions=$2)
+				AND j.request_json::jsonb->>'repository'=ANY(CASE WHEN j.request_json::jsonb->>'web_research'='true'
+					THEN $4::text[] ELSE $1::text[] END)
+				AND (COALESCE(j.request_json::jsonb->>'agent','')='' OR j.request_json::jsonb->>'agent'=ANY($3::text[]))
+				AND NOT EXISTS (
+					SELECT 1 FROM factory_thread_jobs member
+					JOIN factory_thread_jobs earlier ON earlier.thread_id=member.thread_id AND earlier.position<member.position
+					JOIN factory_jobs predecessor ON predecessor.id=earlier.job_id
+					WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
+				)
+				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after).Scan(&id, &sequence, &requestedAgent)
+		}
+		return id, sequence, err
+	})
 	if errors.Is(err, sql.ErrNoRows) {
+		// Runs that nextRun ended stay ended.
+		if err := tx.Commit(); err != nil {
+			return AttemptClaim{}, postgresClaimContextError(ctx, "commit PostgreSQL job claim")
+		}
 		return AttemptClaim{}, ErrNoQueuedJobs
 	}
 	if err != nil {
@@ -686,7 +693,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		}
 	}
 	if !slices.Contains(folders.Notebooks, snap.Request.Repository) {
-		if err := claimComments(ctx, tx, &claim.Job, false); err != nil {
+		if err := s.claimComments(ctx, tx, &claim.Job, false, true); err != nil {
 			return AttemptClaim{}, err
 		}
 	}
@@ -764,11 +771,14 @@ func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claim
 	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, agents, true, selections, FolderEligibility{})
 }
 
-// FolderEligibility describes the current folder report, not the Worker's fixed capabilities.
+// FolderEligibility is what the Worker reports now, not its fixed capabilities.
 type FolderEligibility struct {
 	Notebooks         []string
 	Names             []string
 	ResearchNotebooks []string
+	// Sandboxed is the Worker's word that its agents run in the sandbox, which keeps the projects of two runs apart.
+	// Factory trusts the report and has no proof of it. Without it, a Worker gets no run of a limited project.
+	Sandboxed bool
 }
 
 // ClaimRemoteAttemptWithFolders applies folder readiness only to new assignments.
@@ -1884,6 +1894,23 @@ func (s *PostgresStore) cancelTx(ctx context.Context, tx *sql.Tx, id string) err
 		return ErrInvalidTransition
 	}
 	return nil
+}
+
+func (s *PostgresStore) refuseRunTx(ctx context.Context, tx *sql.Tx, id string) error {
+	threadID, priorStatus, err := postgresThreadDoneTransition(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_jobs SET status='failed',updated_at=clock_timestamp() WHERE id=$1 AND status='queued'`, id); err != nil {
+		return errors.New("refuse PostgreSQL queued job")
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_verification_evidence(job_id,evidence_json,updated_at) VALUES($1,$2,clock_timestamp())`, id, refusedRunEvidence); err != nil {
+		return errors.New("record PostgreSQL job refusal")
+	}
+	if err := insertPostgresEvent(ctx, tx, id, string(StatusFailed), refusedRunEvent, s.config.MaxEventsPerJob); err != nil {
+		return errors.New("record PostgreSQL job refusal")
+	}
+	return s.recordPostgresDoneTransition(ctx, tx, id, threadID, priorStatus)
 }
 
 func (s *PostgresStore) ResolveInterrupted(id string, d InterruptedDisposition) error {

@@ -87,6 +87,7 @@ type Schedule struct {
 	CreatedAt           time.Time                   `json:"created_at"`
 	UpdatedAt           time.Time                   `json:"updated_at"`
 	Skipped             *SkippedScheduleOccurrences `json:"skipped_occurrences,omitempty"`
+	PauseReason         SchedulePauseReason         `json:"-"`
 	ticketSessions      bool
 	nextOccurrenceAt    time.Time
 	pendingOccurrenceAt *time.Time

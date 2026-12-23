@@ -73,39 +73,20 @@ func (m *LocalManager) notifyReplyLocked(jobID string, at time.Time) {
 	}
 }
 
-// noticeReaders returns those of people who may open the Thread at this moment: its own project and those of all its
-// Jobs. Nobody else is told about it.
+// noticeReaders returns those of people who may open the Thread. Nobody else is told about it.
 func (p *projectAdmin) noticeReaders(ctx context.Context, tx *sql.Tx, threadID string, people []string, postgres bool) ([]string, error) {
 	if len(people) == 0 {
 		return nil, nil
 	}
-	rule, err := p.readProjectRule(ctx, tx)
+	rule, mayOpen, err := p.threadReader(ctx, tx, threadID, postgres)
 	if err != nil {
 		return nil, err
 	}
 	// A separate Worker process does not know the admin. It keeps every notice, and reading or sending one asks again.
-	if rule.access.AllOpen || rule.isAdmin == nil {
+	if rule.people == nil {
 		return people, nil
 	}
-	project := sqliteProjectSQL
-	if postgres {
-		project = postgresProjectSQL
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT COALESCE(repository,'') FROM factory_threads WHERE id=$1
-		UNION SELECT COALESCE(`+project.runProject("j")+`,'') FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1`, threadID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var aliases []string
-	for rows.Next() {
-		var alias string
-		if err := rows.Scan(&alias); err != nil {
-			return nil, err
-		}
-		aliases = append(aliases, alias)
-	}
-	return slices.DeleteFunc(people, func(person string) bool { return !rule.mayOpen(person, aliases...) }), rows.Err()
+	return slices.DeleteFunc(people, func(person string) bool { return !mayOpen(person) }), nil
 }
 
 // insertComment already holds the Thread's write lock for this transaction.

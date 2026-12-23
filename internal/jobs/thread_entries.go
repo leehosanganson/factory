@@ -313,6 +313,7 @@ func (entry ThreadEntry) mentionsAgent() bool {
 type commentStore interface {
 	cancelTx(context.Context, *sql.Tx, string) error
 	allowsStopRun(string) bool
+	threadReader(context.Context, *sql.Tx, string, bool) (projectRule, func(string) bool, error)
 	enqueueTicketJobTx(context.Context, *sql.Tx, string, Request) (string, error)
 	checkAccepting() error
 	notifyCommentTx(context.Context, *sql.Tx, Thread, ThreadEntry, bool) error

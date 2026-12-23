@@ -15,6 +15,7 @@ const (
 	FailureWorkspace Failure = "workspace"
 	FailureWorker    Failure = "worker_lost"
 	FailureSandbox   Failure = "sandbox"
+	FailureAccess    Failure = "access"
 	FailureUnknown   Failure = "unknown"
 )
 
@@ -28,6 +29,7 @@ var failureReasons = map[Failure]string{
 	FailureWorkspace: "Factory could not open the project folder or repository.",
 	FailureWorker:    "Factory lost contact with its helper, the program that runs the agents.",
 	FailureSandbox:   "The sandbox or AI service was unavailable.",
+	FailureAccess:    "The person this run was for can no longer open this project.",
 	FailureUnknown:   "Factory does not know why this run failed.",
 }
 

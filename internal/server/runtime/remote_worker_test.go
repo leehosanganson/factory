@@ -21,6 +21,7 @@ import (
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
+	"github.com/leehosanganson/factory/internal/webresearch"
 )
 
 func TestSelectRemoteHarnessIsStableAndCapabilityAware(t *testing.T) {
@@ -1347,6 +1348,57 @@ func TestRemoteWorkerClaimFallsBackWhenAnOlderControllerRejectsLiveNotes(t *test
 	}
 	if len(sent) != 1 || sent[0]["live_notes"] != nil {
 		t.Fatalf("second claim requests = %#v, want one without live_notes", sent)
+	}
+}
+
+// A Worker says that its agents run in the sandbox. A Controller from before that rejects the field, alone or with older
+// ones, and still hands out its runs.
+func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
+	const jobID = "00000000-0000-4000-8000-000000000001"
+	claimReply := `{"job":{"id":"` + jobID + `","request":{"repository":"widget","task":"test"}},"attempt":{"job_id":"` + jobID + `","generation":1,"owner_token":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","worker_id":"worker-a","boot_id":"boot-a"}}`
+	fields := []string{"sandboxed", "live_notes", "reply_jobs"}
+	for unknown := range len(fields) + 1 {
+		for _, sandboxed := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%d unknown fields, sandboxed %v", unknown, sandboxed), func(t *testing.T) {
+				var said []any
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					var payload map[string]any
+					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+						t.Errorf("decode request: %v", err)
+					}
+					said = append(said, payload["sandboxed"])
+					w.Header().Set("Content-Type", "application/json")
+					for _, field := range fields[:unknown] {
+						if _, sent := payload[field]; sent {
+							w.WriteHeader(http.StatusBadRequest)
+							return
+						}
+					}
+					_, _ = w.Write([]byte(claimReply))
+				}))
+				defer server.Close()
+				client := &remoteWorkerClient{baseURL: server.URL, secret: "secret", client: server.Client(), workerID: "worker-a", bootID: "boot-a", folderProjects: true,
+					research:    func(context.Context, string) ([]webresearch.Page, error) { return nil, nil },
+					harnessRuns: map[string]*harnessAgentRun{"claude": {native: nativeHarness{adapter: "claude"}}}}
+				if sandboxed {
+					client.sandbox = &sandboxExecutor{}
+				}
+				for _, id := range []string{"first", "second"} {
+					said = nil
+					claim, err := client.claim(t.Context(), id)
+					if err != nil || claim == nil || claim.Job.ID != jobID {
+						t.Fatalf("%s claim = %+v, %v; want the job", id, claim, err)
+					}
+				}
+				want := any(nil)
+				if sandboxed && unknown == 0 {
+					want = true
+				}
+				if len(said) != 1 || said[0] != want {
+					t.Errorf("second claim said %v, want one request with %v", said, want)
+				}
+			})
+		}
 	}
 }
 

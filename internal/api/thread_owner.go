@@ -90,7 +90,12 @@ func (h *Handler) isAdmin(id string) bool {
 	if person.ID != "" && !enabled {
 		return false
 	}
-	return person.Role == "operator" || id != "" && id == h.config.DashboardOperatorID
+	if person.Role == "operator" || id != "" && id == h.config.DashboardOperatorID {
+		return true
+	}
+	// The shared API key acts as an operator without being a person, for as long as it is configured.
+	_, shared := h.key.Fingerprint(restserver.Principal{ID: id, Role: "operator"})
+	return shared && id == "legacy-shared"
 }
 
 type personView struct {

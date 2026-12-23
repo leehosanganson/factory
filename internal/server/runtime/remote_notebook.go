@@ -189,7 +189,7 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 	}
 	_ = json.Unmarshal(call.Args, &names)
 	switch call.Kind {
-	case "create":
+	case "create", "create_named":
 		var args struct {
 			Title    string `json:"title"`
 			Template string `json:"template"`
@@ -197,7 +197,12 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		if err := json.Unmarshal(call.Args, &args); err != nil {
 			return nil, projectsfolder.ErrBadInput
 		}
-		name, err := folder.NewNotebook(ctx, args.Title, args.Template)
+		name := call.Notebook
+		if call.Kind == "create" {
+			name, err = folder.NewNotebook(ctx, args.Title, args.Template)
+		} else {
+			err = folder.NewNotebookNamed(ctx, name, args.Title, args.Template)
+		}
 		if err != nil {
 			return nil, err
 		}

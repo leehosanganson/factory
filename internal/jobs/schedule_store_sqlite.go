@@ -90,7 +90,7 @@ func (s *SQLiteStore) ListSchedules(owner string) ([]Schedule, error) {
 	if err != nil {
 		return nil, ErrInvalidInput
 	}
-	rows, err := s.db.Query(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner FROM factory_schedules WHERE owner=? ORDER BY created_at,id`, owner)
+	rows, err := s.db.Query(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner,pause_reason FROM factory_schedules WHERE owner=? ORDER BY created_at,id`, owner)
 	if err != nil {
 		return nil, errors.New("list SQLite schedules")
 	}
@@ -118,7 +118,7 @@ func (s *SQLiteStore) ListRecentSchedules(limit int) ([]Schedule, error) {
 	if limit < 1 || limit > 100 {
 		return nil, ErrInvalidInput
 	}
-	rows, err := s.db.Query(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner FROM (SELECT * FROM factory_schedules ORDER BY created_at DESC,id DESC LIMIT ?) ORDER BY created_at,id`, limit)
+	rows, err := s.db.Query(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner,pause_reason FROM (SELECT * FROM factory_schedules ORDER BY created_at DESC,id DESC LIMIT ?) ORDER BY created_at,id`, limit)
 	if err != nil {
 		return nil, errors.New("list recent SQLite schedules")
 	}
@@ -144,7 +144,7 @@ func (s *SQLiteStore) ListAllSchedules() ([]Schedule, error) {
 	if err := s.checkOpen(); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner FROM factory_schedules ORDER BY created_at,id`)
+	rows, err := s.db.Query(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner,pause_reason FROM factory_schedules ORDER BY created_at,id`)
 	if err != nil {
 		return nil, errors.New("list all SQLite schedules")
 	}
@@ -364,14 +364,15 @@ func (s *SQLiteStore) MutateScheduleAs(id, actor string, operator bool, revision
 			return Schedule{}, ErrInvalidInput
 		}
 		schedule.Skipped = nil
+		schedule.PauseReason = ""
 		schedule.pendingOccurrenceAt = nil
 		schedule.skippedRevision, schedule.skippedFirstAt, schedule.skippedLastAt, schedule.skippedCount = schedule.Revision, nil, nil, 0
 	}
 	var result sql.Result
 	if mutation == ScheduleEdit {
-		result, err = tx.Exec(`UPDATE factory_schedules SET cron=?,repository=?,task=?,status=?,revision=?,updated_at=?,next_occurrence_at=?,pending_occurrence_at=NULL,skipped_revision=?,skipped_first_at=NULL,skipped_last_at=NULL,skipped_count=0,assignee_kind=?,assignee_agent=?,assignee_owner=? WHERE id=? AND owner=? AND revision=?`, schedule.Cron, schedule.Repository, schedule.Task, schedule.Status, schedule.Revision, schedule.UpdatedAt.Format(time.RFC3339Nano), schedule.nextOccurrenceAt.Format(time.RFC3339Nano), schedule.Revision, schedule.Assignee.Kind, schedule.Assignee.Agent, schedule.Assignee.Owner, id, schedule.Owner, revision)
+		result, err = tx.Exec(`UPDATE factory_schedules SET cron=?,repository=?,task=?,status=?,revision=?,updated_at=?,next_occurrence_at=?,pending_occurrence_at=NULL,skipped_revision=?,skipped_first_at=NULL,skipped_last_at=NULL,skipped_count=0,pause_reason='',assignee_kind=?,assignee_agent=?,assignee_owner=? WHERE id=? AND owner=? AND revision=?`, schedule.Cron, schedule.Repository, schedule.Task, schedule.Status, schedule.Revision, schedule.UpdatedAt.Format(time.RFC3339Nano), schedule.nextOccurrenceAt.Format(time.RFC3339Nano), schedule.Revision, schedule.Assignee.Kind, schedule.Assignee.Agent, schedule.Assignee.Owner, id, schedule.Owner, revision)
 	} else {
-		result, err = tx.Exec(`UPDATE factory_schedules SET status=?,revision=?,updated_at=?,next_occurrence_at=?,pending_occurrence_at=NULL,skipped_revision=?,skipped_first_at=NULL,skipped_last_at=NULL,skipped_count=0 WHERE id=? AND owner=? AND revision=?`, schedule.Status, schedule.Revision, schedule.UpdatedAt.Format(time.RFC3339Nano), schedule.nextOccurrenceAt.Format(time.RFC3339Nano), schedule.Revision, id, schedule.Owner, revision)
+		result, err = tx.Exec(`UPDATE factory_schedules SET status=?,revision=?,updated_at=?,next_occurrence_at=?,pending_occurrence_at=NULL,skipped_revision=?,skipped_first_at=NULL,skipped_last_at=NULL,skipped_count=0,pause_reason='' WHERE id=? AND owner=? AND revision=?`, schedule.Status, schedule.Revision, schedule.UpdatedAt.Format(time.RFC3339Nano), schedule.nextOccurrenceAt.Format(time.RFC3339Nano), schedule.Revision, id, schedule.Owner, revision)
 	}
 	if err != nil {
 		return Schedule{}, errors.New("update SQLite schedule")
@@ -435,7 +436,7 @@ func (s *SQLiteStore) backfillScheduleCursors(ctx context.Context) error {
 type scheduleRow interface{ Scan(...any) error }
 
 func getSQLiteSchedule(query interface{ QueryRow(string, ...any) *sql.Row }, id string) (Schedule, error) {
-	schedule, err := scanSQLiteSchedule(query.QueryRow(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner FROM factory_schedules WHERE id=?`, id))
+	schedule, err := scanSQLiteSchedule(query.QueryRow(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner,pause_reason FROM factory_schedules WHERE id=?`, id))
 	if err != nil {
 		return Schedule{}, ErrNotFound
 	}
@@ -445,7 +446,7 @@ func scanSQLiteSchedule(row scheduleRow) (Schedule, error) {
 	var schedule Schedule
 	var status, created, updated, next string
 	var pending, skippedFirst, skippedLast sql.NullString
-	if err := row.Scan(&schedule.ID, &schedule.Owner, &schedule.Cron, &schedule.Repository, &schedule.Task, &status, &schedule.Revision, &created, &updated, &next, &pending, &schedule.skippedRevision, &skippedFirst, &skippedLast, &schedule.skippedCount, &schedule.Assignee.Kind, &schedule.Assignee.Agent, &schedule.Assignee.Owner); err != nil {
+	if err := row.Scan(&schedule.ID, &schedule.Owner, &schedule.Cron, &schedule.Repository, &schedule.Task, &status, &schedule.Revision, &created, &updated, &next, &pending, &schedule.skippedRevision, &skippedFirst, &skippedLast, &schedule.skippedCount, &schedule.Assignee.Kind, &schedule.Assignee.Agent, &schedule.Assignee.Owner, &schedule.PauseReason); err != nil {
 		return Schedule{}, err
 	}
 	schedule.Status = ScheduleStatus(status)
@@ -535,6 +536,11 @@ func (s *SQLiteStore) RunScheduleNow(id, actor string, operator bool) (ScheduleR
 	}
 	if schedule.Status == ScheduleRemoved {
 		return ScheduleRun{}, ErrScheduleTransition
+	}
+	if reason, err := s.scheduleBlocked(context.Background(), tx, schedule); err != nil {
+		return ScheduleRun{}, err
+	} else if reason != "" {
+		return ScheduleRun{}, ErrScheduleBlocked
 	}
 	// Truncate to microseconds, the precision PostgreSQL stores, so the 201 response matches the runs listing.
 	now := time.Now().UTC().Truncate(time.Microsecond)

@@ -4,7 +4,7 @@ A notebook is a project in the projects folder that holds written pages, such as
 
 ## Where notebooks live
 
-A notebook is a first-level folder under the projects folder. Its directory name is a slug made from the title: lowercase letters, numbers, and dashes, with a numeric suffix such as `-2` when the slug is taken. The title is kept in the notebook's metadata file, so it can be shown without reading the pages. A title has 1 to 80 characters and no control characters.
+A notebook is a first-level folder under the projects folder. Its directory name is a slug made from the title: lowercase letters, numbers, and dashes, with a numeric suffix such as `-2` when the slug is taken. Once a project is limited, a new notebook gets a short random suffix instead, so its name says nothing about notebooks the person cannot open, and only its maker and the admin can open it. A Worker too old for this answers `409 worker_outdated`. The title is kept in the notebook's metadata file, so it can be shown without reading the pages. A title has 1 to 80 characters and no control characters.
 
 Each page is a Markdown file directly under `pages/` in the notebook. A page name is 1 to 80 characters of lowercase letters, numbers, dots, underscores, and dashes, starting with a letter or number, followed by `.md`. Names that start with `id_`, or that contain `.env`, `.pem`, or `.npmrc`, are refused. A page can be at most 256 KB, and a notebook may hold at most 200 pages.
 

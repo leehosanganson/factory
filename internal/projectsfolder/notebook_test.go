@@ -92,6 +92,33 @@ func TestNewNotebookSlugsAndCollisions(t *testing.T) {
 	}
 }
 
+// The caller chooses the name when a numbered one would tell which folders exist.
+func TestNewNotebookNamedTakesOnlyTheChosenName(t *testing.T) {
+	folder, ctx := openFolder(t, t.TempDir(), plentyLimits()), context.Background()
+	names := map[string]bool{}
+	for _, title := range []string{"Home renovation", "Home renovation", "!!!", strings.Repeat("a", 80), strings.Repeat("ab ", 26)} {
+		name := RandomNotebookName(title)
+		if names[name] || !ValidName(name) {
+			t.Fatalf("%q is called %q", title, name)
+		}
+		names[name] = true
+		if err := folder.NewNotebookNamed(ctx, name, " "+title+" ", "blank"); err != nil {
+			t.Fatalf("%q: %v", name, err)
+		}
+		if meta, ok, err := folder.ReadNotebookMeta(name); !ok || err != nil || meta.Title != strings.TrimSpace(title) {
+			t.Fatalf("%q: %+v %v", name, meta, err)
+		}
+		if err := folder.NewNotebookNamed(ctx, name, "Another", "blank"); !errors.Is(err, ErrAlreadyExists) {
+			t.Fatalf("a taken name = %v", err)
+		}
+	}
+	for _, name := range []string{"../out", ""} {
+		if err := folder.NewNotebookNamed(ctx, name, "Trip", "blank"); !errors.Is(err, ErrBadName) {
+			t.Fatalf("name %q = %v", name, err)
+		}
+	}
+}
+
 func TestNewNotebookRefusesBadTitleAndTemplate(t *testing.T) {
 	root := t.TempDir()
 	folder := openFolder(t, root, plentyLimits())

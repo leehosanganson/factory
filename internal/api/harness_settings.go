@@ -121,6 +121,8 @@ type harnessState struct {
 type workerIsolation struct {
 	seen   time.Time
 	agents map[string]string
+	// sandboxed is what the Worker said when it last asked for a run.
+	sandboxed bool
 }
 
 // workerIsolationLifetime is how long a silent Worker's report counts. A Worker
@@ -413,7 +415,49 @@ func (h *Handler) recordIsolationLocked(workerID string, reports []harnessAgentR
 	for _, r := range reports {
 		agents[r.Name] = r.Isolation
 	}
-	h.harness.isolation[workerID] = workerIsolation{seen: now, agents: agents}
+	h.harness.isolation[workerID] = workerIsolation{seen: now, agents: agents, sandboxed: h.harness.isolation[workerID].sandboxed}
+}
+
+// recordSandboxedLocked keeps what a Worker says about the sandbox when it asks for a run.
+func (h *Handler) recordSandboxedLocked(workerID string, sandboxed bool) {
+	if h.harness.isolation == nil {
+		h.harness.isolation = map[string]workerIsolation{}
+	}
+	worker := h.harness.isolation[workerID]
+	worker.seen, worker.sandboxed = h.now(), sandboxed
+	h.harness.isolation[workerID] = worker
+}
+
+// sandboxWait says that a queued run waits because its project is limited and no Worker offers the sandbox. A Worker
+// that is busy still counts while it reports. It is empty when the project access cannot be read.
+func (h *Handler) sandboxWait(project string) string {
+	if h.live == nil || h.sandboxOffered() {
+		return ""
+	}
+	// Lists ask this for each queued run, so they share one read.
+	if access, err := h.recentAccessReader()(); err != nil || !access.Limited(project) {
+		return ""
+	}
+	return "This project's runs need the sandbox, which is not available right now. This starts when it is."
+}
+
+func (h *Handler) sandboxOffered() bool {
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	for _, worker := range h.harness.isolation {
+		if worker.sandboxed && h.now().Sub(worker.seen) < workerIsolationLifetime {
+			return true
+		}
+	}
+	return false
+}
+
+// waitingRun adds sandboxWait to what waitingFor said about a run.
+func (h *Handler) waitingRun(job restjobs.Snapshot, waiting string) string {
+	if waiting != "" || job.Status != restjobs.StatusQueued || job.CancellationRequested {
+		return waiting
+	}
+	return h.sandboxWait(job.Request.Repository)
 }
 
 // isolationLocked returns where the named agent runs, or "" when no Worker

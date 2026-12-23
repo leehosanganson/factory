@@ -42,17 +42,19 @@ func scheduleRunView(run restjobs.ScheduleRun) scheduleRunResponse {
 const dashboardScheduleLimit = 20
 
 type dashboardScheduleResponse struct {
-	Assignee      restjobs.ScheduleAssignee            `json:"assignee"`
-	NeedsAssignee bool                                 `json:"needs_assignee,omitempty"`
-	ID            string                               `json:"id"`
-	Cron          string                               `json:"cron"`
-	Status        restjobs.ScheduleStatus              `json:"status"`
-	Revision      int64                                `json:"revision"`
-	NextRunAt     *time.Time                           `json:"next_run_at,omitempty"`
-	Pending       *time.Time                           `json:"pending_occurrence_at,omitempty"`
-	Skipped       *restjobs.SkippedScheduleOccurrences `json:"skipped_occurrences,omitempty"`
-	CreatedAt     time.Time                            `json:"created_at"`
-	UpdatedAt     time.Time                            `json:"updated_at"`
+	Assignee      restjobs.ScheduleAssignee `json:"assignee"`
+	NeedsAssignee bool                      `json:"needs_assignee,omitempty"`
+	ID            string                    `json:"id"`
+	Cron          string                    `json:"cron"`
+	Status        restjobs.ScheduleStatus   `json:"status"`
+	Revision      int64                     `json:"revision"`
+	// PauseReason says why Factory itself paused the schedule. It is empty when a person did.
+	PauseReason string                               `json:"pause_reason,omitempty"`
+	NextRunAt   *time.Time                           `json:"next_run_at,omitempty"`
+	Pending     *time.Time                           `json:"pending_occurrence_at,omitempty"`
+	Skipped     *restjobs.SkippedScheduleOccurrences `json:"skipped_occurrences,omitempty"`
+	CreatedAt   time.Time                            `json:"created_at"`
+	UpdatedAt   time.Time                            `json:"updated_at"`
 }
 
 type scheduleResponse struct {
@@ -67,6 +69,7 @@ type scheduleResponse struct {
 	Revision          int64                                `json:"revision"`
 	CreatedAt         time.Time                            `json:"created_at"`
 	UpdatedAt         time.Time                            `json:"updated_at"`
+	PauseReason       string                               `json:"pause_reason,omitempty"`
 	NextRunAt         *time.Time                           `json:"next_run_at,omitempty"`
 	PendingOccurrence *time.Time                           `json:"pending_occurrence_at,omitempty"`
 	Skipped           *restjobs.SkippedScheduleOccurrences `json:"skipped_occurrences,omitempty"`
@@ -82,7 +85,7 @@ func (h *Handler) scheduleView(r *http.Request, schedule restjobs.Schedule) sche
 		Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Owner: schedule.Owner, Cron: schedule.Cron, Repository: schedule.Repository,
 		Task: schedule.Task, Status: schedule.Status, Revision: schedule.Revision,
 		CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
-		NextRunAt: schedule.NextRunAt(), PendingOccurrence: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
+		PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), PendingOccurrence: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
 	}
 }
 
@@ -109,7 +112,7 @@ func (h *Handler) handleDashboardScheduleList(w http.ResponseWriter, r *http.Req
 	for _, schedule := range schedules {
 		response = append(response, dashboardScheduleResponse{
 			Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Cron: schedule.Cron, Status: schedule.Status, Revision: schedule.Revision,
-			NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
+			PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
 			CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
 		})
 	}
@@ -136,7 +139,7 @@ func (h *Handler) handleDashboardScheduleRuns(w http.ResponseWriter, r *http.Req
 		view := scheduleRunView(run)
 		if run.Status == restjobs.StatusQueued {
 			if job, err := person.Job(run.JobID); err == nil && job.Status == restjobs.StatusQueued {
-				view.Waiting = waitingFor(job.Request.Agent, agentLabel(job.Request.Agent, statuses), statuses)
+				view.Waiting = h.waitingRun(job, waitingFor(job.Request.Agent, agentLabel(job.Request.Agent, statuses), statuses))
 			}
 		}
 		runs = append(runs, view)
@@ -414,7 +417,7 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request, person 
 	if dashboard {
 		projected := dashboardScheduleResponse{
 			Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Cron: schedule.Cron, Status: schedule.Status, Revision: schedule.Revision,
-			NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
+			PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
 			CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
 		}
 		writeJSON(w, status, struct {
