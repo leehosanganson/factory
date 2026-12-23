@@ -125,7 +125,6 @@ async function currentSubscription() {
 export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, csrf: string) {
   const [enabled, setEnabled] = useState(storedOn);
   const [allowed, setAllowed] = useState<Permission>(permission);
-  const [asked, setAsked] = useState(false);
   const [push, setPush] = useState<Push>(() => pushSupported() ? 'off' : 'unsupported');
   const [pushNote, setPushNote] = useState('');
   const seen = useRef<Map<string, string> | null>(null);
@@ -191,7 +190,6 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
     if (!('Notification' in window)) return;
     const result = window.Notification.permission === 'default' ? await window.Notification.requestPermission() : window.Notification.permission;
     setAllowed(result);
-    setAsked(true);
     if (result !== 'granted') return;
     try { window.localStorage.setItem(storageKey, 'on'); } catch { /* the setting lasts for this page only */ }
     setEnabled(true);
@@ -229,7 +227,10 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
     }
   }
 
-  return { enabled: enabled && allowed === 'granted', allowed, asked, push, pushNote, turnOn, turnOff, sendTest };
+  const browserStatus = allowed === 'denied' ? 'Blocked by this browser'
+    : allowed === 'unsupported' || !window.isSecureContext ? 'Not supported in this browser'
+    : enabled && allowed === 'granted' ? 'On in this browser' : 'Off in this browser';
+  return { browserStatus, enabled: enabled && allowed === 'granted', allowed, push, pushNote, turnOn, turnOff, sendTest };
 }
 
 const homeScreenHint = 'On iPhone or iPad, add Factory to your Home Screen first: tap Share, then Add to Home Screen. Open Factory from there and turn notifications on.';
@@ -252,8 +253,7 @@ export function AlertsControl({ alerts }: { alerts: ReturnType<typeof useDoneAle
     <div className="alerts-actions"><button className="secondary alerts-off" type="button" onClick={() => void alerts.turnOff()}>Turn off</button></div>
     {alerts.push === 'failed' && <p className="alerts-note phone-alerts-failure" data-message="error">Notifications when Factory is closed could not be turned on: {alerts.pushNote}</p>}
   </section>;
-  // Explain a block only after the person asks, so the page does not open with a warning.
-  if (alerts.allowed === 'denied' && alerts.asked) return <p className="alerts-control">This browser blocks notifications from Factory. To get them, allow notifications for this site in the browser's settings.</p>;
+  if (alerts.allowed === 'denied') return <p className="alerts-control">This browser blocks notifications from Factory. To get them, allow notifications for this site in the browser's settings.</p>;
   return <p className="alerts-control"><button type="button" onClick={() => void alerts.turnOn()}>Notify me when work finishes</button></p>;
 }
 
@@ -289,12 +289,10 @@ function computerChoice(alerts: ReturnType<typeof useDoneAlerts>) {
 
 // handheldBody is the content of the one card on a phone or tablet. It uses the
 // same states as the phone card, so the reason shown is the one that applies.
-function handheldBody(alerts: ReturnType<typeof useDoneAlerts>, s: Phone) {
+function handheldBody(alerts: ReturnType<typeof useDoneAlerts>) {
   const apple = addsToHomeScreen();
   const way = phoneWay(window.location.hostname, window.isSecureContext, pushSupported(), apple);
-  const saved = s.linked ? <PhoneAlertsSaved s={s}/> : null;
-  if (way === 'ready' || (way === 'no-push' && 'Notification' in window)) return <>{computerChoice(alerts)}{saved}</>;
-  if (saved) return saved;
+  if (way === 'ready' || (way === 'no-push' && 'Notification' in window)) return computerChoice(alerts);
   const text = way === 'local' ? localLine : way === 'insecure' ? insecureLine : way === 'no-push' ? noPushLine : homeScreenHint;
   return <p>{text}</p>;
 }
@@ -346,62 +344,34 @@ function PhoneChoice({ s, operator }: { s: Phone; operator: boolean }) {
 
 // phoneName names where a saved phone alert link sends messages, for the one-line status.
 function phoneName(service?: string) {
-  if (service === 'slack') return 'your phone (Slack)';
-  if (service === 'discord') return 'your phone (Discord)';
-  if (service === 'ntfy') return 'your phone (ntfy app)';
+  if (service === 'slack') return 'Slack';
+  if (service === 'discord') return 'Discord';
+  if (service === 'ntfy') return 'ntfy app';
   return 'your phone';
 }
 
-// alertsLine names only what is set up: this browser, the saved phone link, or both.
-function alertsLine(browser: boolean, phone: string) {
-  const parts = [browser ? 'this browser' : '', phone].filter(Boolean);
-  return `Alerts are on: ${parts.join(' and ')}.`;
+function NotificationRow({ id, title, state, children }: { id: string; title: string; state: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <section className="notify-choice" aria-labelledby={id}>
+    <div className="notify-row">
+      <h2 id={id}>{title}</h2><span className="muted">{state}</span>
+      <button className="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Details'}</button>
+    </div>
+    {open && children}
+  </section>;
 }
 
-// When alerts already work and nothing needs a look, it shows one line instead, and
-// Change alerts opens the full choices. Once the full choices are shown, they stay
-// open for this visit, so a setup the person starts is not hidden when it succeeds.
 export function NotificationChoices({ alerts, csrf, operator }: { alerts: ReturnType<typeof useDoneAlerts>; csrf: string; operator: boolean }) {
   const s = usePhoneAlerts(csrf, operator);
-  const [expanded, setExpanded] = useState(false);
-  const firstHeading = useRef<HTMLHeadingElement | null>(null);
-  const moveFocus = useRef(false);
-  const problem = Boolean(s.status?.last_failure) || alerts.push === 'failed';
-  const calm = (alerts.enabled || s.linked) && !problem;
-  useEffect(() => { if (s.checked && !calm) setExpanded(true); }, [s.checked, calm]);
-  useEffect(() => {
-    if (!expanded || !moveFocus.current) return;
-    moveFocus.current = false;
-    firstHeading.current?.focus();
-  }, [expanded]);
-
-  if (calm && !expanded) return <div className="notify">
-    <section className="notify-status" aria-label="Alerts">
-      <p>{alertsLine(alerts.enabled, s.linked ? phoneName(s.status?.service) : '')}</p>
-      <IconButton icon="edit" label="Change alerts" onClick={() => { moveFocus.current = true; setExpanded(true); }} />
-    </section>
-  </div>;
-  const row = operator ? <div className="notify-fallback"><PhoneAlertsSetup s={s}/></div> : null;
-  if (handheld()) return <div className="notify">
-    <section className="notify-choice notify-solo" aria-labelledby="notify-phone-device">
-      <h2 id="notify-phone-device" ref={firstHeading} tabIndex={-1}>Browser alerts</h2>
-      {handheldBody(alerts, s)}
-    </section>
-    {row}
-  </div>;
-  // The browser card says "this device", since a narrow touch screen that is not
-  // recognised as a phone still shows both cards.
+  const mobile = handheld();
+  const phoneState = !s.checked ? 'Checking…' : s.status?.last_failure ? 'Last alert failed' : s.linked ? 'On · ' + phoneName(s.status?.service) : 'Off';
   return <div className="notify">
-    <div className="notify-choices">
-      <section className="notify-choice" aria-labelledby="notify-computer">
-        <h2 id="notify-computer" ref={firstHeading} tabIndex={-1}>On this device</h2>
-        {computerChoice(alerts)}
-      </section>
-      <section className="notify-choice" aria-labelledby="notify-phone">
-        <h2 id="notify-phone">On your phone</h2>
-        {(!s.open || s.linked) && <PhoneChoice s={s} operator={operator}/>}
-        {row}
-      </section>
-    </div>
+    <NotificationRow id="notify-computer" title={mobile ? 'Browser alerts' : 'On this device'} state={alerts.push === 'failed' ? 'Only while open' : alerts.browserStatus}>
+      {mobile ? handheldBody(alerts) : computerChoice(alerts)}
+    </NotificationRow>
+    {(!mobile || s.status?.available) && <NotificationRow id="notify-phone" title="On your phone" state={phoneState}>
+      {(!mobile || s.linked) && (!s.open || s.linked) && <PhoneChoice s={s} operator={operator}/>}
+      {operator && <div className="notify-fallback"><PhoneAlertsSetup s={s}/></div>}
+    </NotificationRow>}
   </div>;
 }

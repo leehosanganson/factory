@@ -57,13 +57,13 @@ async function mockLinks(page: Page) {
 }
 
 // openSettings opens the Settings page, where the link, folder and AI model cards live.
-async function openSettings(page: Page, section: 'ai-model' | 'code' = 'code') {
+async function openSettings(page: Page, section: 'ai-model' | 'code/link' | 'code/folder' | 'code/github') {
   await visitSettings(page, section);
-  await expect(page.getByRole("heading", { name: section === 'code' ? "GitHub connection" : "AI model settings", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: { 'code/link': 'Add a project from a link', 'code/folder': 'Your projects folder', 'code/github': 'GitHub connection', 'ai-model': 'AI model settings' }[section], exact: true })).toBeVisible();
 }
 
 async function addLink(page: Page) {
-  await openSettings(page);
+  await openSettings(page, 'code/link');
   await page.getByLabel('Public link').fill('https://example.com/notes.git');
   await page.getByRole('button', { name: 'Add link', exact: true }).click();
   await expect(page.locator('.project-setup-checks')).toBeVisible();
@@ -122,7 +122,7 @@ test('creating an empty project offers the check choice before its first request
     return route.fulfill({ status: 404, json: { error: { message: 'Not found.' } } });
   });
   await signIn(page, runtime);
-  await openSettings(page);
+  await openSettings(page, 'code/folder');
   await page.getByLabel('Name for a new empty project').fill('notes');
   await page.getByRole('button', { name: 'Create empty project', exact: true }).click();
   const setup = page.locator('.project-setup-checks');
@@ -163,7 +163,7 @@ test('adding a GitHub repository offers the check choice, which Done closes with
   await mockGitHub(page);
   await mockChecks(page, presets);
   await signIn(page, runtime);
-  await openSettings(page);
+  await openSettings(page, 'code/github');
   await page.getByLabel('Add a repository').fill('octo/site');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   const setup = page.locator('.project-setup-checks');
@@ -196,7 +196,7 @@ test('setting up version control for a folder project offers the check choice', 
     return route.fulfill({ status: 404, json: { error: { message: 'Not found.' } } });
   });
   await signIn(page, runtime);
-  await openSettings(page);
+  await openSettings(page, 'code/folder');
   await page.getByRole('button', { name: 'Set up notes to track changes', exact: true }).click();
   const setup = page.locator('.project-setup-checks');
   await expect(setup.getByRole('heading', { name: 'Check notes before its first request' })).toBeVisible();

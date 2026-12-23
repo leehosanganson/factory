@@ -102,18 +102,17 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
   useAnnounce(note);
   useAnnounce(errors.link, 'assertive');
   useAnnounce(errors.general, 'assertive');
-  if (hidden) return null;
-
   return <section className="panel narrow github-settings" aria-labelledby="git-link-title">
     <p className="eyebrow">Your code</p><h2 id="git-link-title" tabIndex={-1}>Add a project from a link</h2>
     <p>Factory works on a copy. You get a zip file, not a {cr.noun}.</p>
-    {!status && !loadError && <p data-message="note">Loading link projects...</p>}
+    {hidden && <p>Public links are not available on this server.</p>}
+    {!hidden && !status && !loadError && <p data-message="note">Loading link projects...</p>}
     {loadError && <p className="error" data-message="error">{loadError}</p>}
     {status && <>
       {status.projects.length > 0 && <h2 className="github-subheading">Link projects</h2>}
       <ul className="github-repositories">
         {status.projects.map((item) => <li key={item.alias}>
-          <div><strong>{item.alias}</strong><br/><span className="muted">{item.url}</span><br/><span className="muted">Download only (no {cr.noun})</span></div>
+          <strong title={item.alias}>{item.alias}</strong><span className="project-url muted" title={item.url}>{item.url}</span><span className="muted">Download only</span>
           {confirm === item.alias
             ? <div className="github-confirm" role="group" aria-label={`Confirm removing ${item.alias}`}>
               <p>Remove {item.alias}? Queued requests for it will be cancelled.</p>
@@ -125,9 +124,9 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
       <form className="github-form git-link-form" onSubmit={add}>
         <label htmlFor="git-link-url">Public link</label>
         <input id="git-link-url" type="url" value={link} onChange={(event) => setLink(event.target.value)} placeholder="https://gitlab.com/group/project" autoComplete="off" spellCheck={false} aria-describedby={errors.link ? 'git-link-help git-link-error' : 'git-link-help'} aria-invalid={errors.link ? true : undefined} disabled={busy}/>
-        <p id="git-link-help" className="muted">The link must open without signing in.</p>
+        <p id="git-link-help" className="muted">Use https:// and a link that opens without signing in.</p>
         {errors.link && <p className="github-field-error" id="git-link-error" data-message="error">{errors.link}</p>}
-        <div className="actions"><button type="submit" disabled={busy || link.trim() === ''} aria-describedby={!busy && link.trim() === '' ? 'git-link-add-reason' : undefined}>Add link</button>{!busy && link.trim() === '' && <p className="muted disabled-reason" id="git-link-add-reason">Enter a public https:// link to add it.</p>}</div>
+        <div className="actions"><button type="submit" disabled={busy || link.trim() === ''}>Add link</button></div>
       </form>
     </>}
     {checksFor && <ProjectSetupChecks key={checksFor} project={checksFor} csrf={csrf} onDone={() => setChecksFor('')}/>}

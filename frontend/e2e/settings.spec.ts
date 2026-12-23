@@ -6,6 +6,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 async function openOverview(page: Page) {
   const { url, token }: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
+  await page.addInitScript(() => Object.defineProperty(Notification, 'permission', { value: 'denied' }));
   await mockAISetup(page, { ready: true, repositories: ['website'] });
   const projects = ['website', 'docs'].map(alias => ({ alias, repository: `octo/${alias}`, base_branch: 'main' }));
   const teammates = ['Jo Park', 'Riley Chen'].map((name, i) => ({ name, username: name.split(' ')[0].toLowerCase(), principal_id: `mate-${i}`, enabled: true }));
@@ -25,7 +26,7 @@ async function openOverview(page: Page) {
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
   await expect(page.locator('#setup-checklist')).toHaveCount(0);
   await expect(page.locator('.settings-list span')).toHaveText([
-    'Ready · Anthropic / sonnet', '2 active · 1 invite pending', 'Off in this browser', '1 project', 'Connected as octo-operator · 2 repositories', '1 project · Automatic', 'On for 1 project',
+    'Ready · Anthropic / sonnet', '2 active · 1 invite pending', 'Blocked by this browser', '1 project', 'Connected as octo-operator · 2 repositories', '1 project · Automatic', 'On for 1 project',
   ]);
 }
 
@@ -39,19 +40,24 @@ test('Notebook-only settings lead to code setup without counting notebooks as pr
   await page.goto(url + '#settings');
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.locator('.settings-list a[href="#settings/code"]')).toContainText('Add a project');
-  await expect(page.locator('.settings-list a[href="#settings/checks"]')).toContainText('No projects yet');
+  await expect(page.locator('.settings-list a[href="#settings/code"]')).toContainText('Notebooks only');
+  await expect(page.locator('.settings-list a[href="#settings/checks"]')).toContainText('Notebooks only');
   await expect(page.locator('#setup-checklist details')).not.toHaveAttribute('open', '');
+  await page.locator('#setup-checklist summary').click();
+  await expect(page.locator('.setup-step-name', { hasText: 'Notebooks' })).toBeVisible();
+  await page.locator('#setup-checklist summary').click();
   await page.getByRole('link', { name: /Connect GitHub/ }).click();
   await expect(page).toHaveURL(/#github$/);
   await expect(page.locator('#github-title')).toBeInViewport();
+  await page.getByRole('link', { name: 'Back to Code' }).click();
   await page.getByRole('link', { name: 'Back to Settings' }).click();
   await page.locator('.settings-list a[href="#settings/checks"]').click();
   await expect(page.getByText('Notebook: notes')).toBeVisible();
   await page.getByRole('link', { name: 'Add a project' }).click();
   await expect(page).toHaveURL(/#settings\/code$/);
-  await page.getByRole('button', { name: 'GitHub', exact: true }).press('Enter');
+  await page.getByRole('link', { name: /GitHub/ }).press('Enter');
   await expect(page.locator('#github-title')).toBeFocused();
+  await page.getByRole('link', { name: 'Back to Code' }).click();
   await page.getByRole('link', { name: 'Back to Settings' }).click();
   await page.locator('.settings-list a[href="#settings/issues"]').click();
   await expect(page.getByRole('link', { name: 'Connect GitHub' })).toHaveAttribute('href', '#github');
@@ -60,14 +66,14 @@ test('Notebook-only settings lead to code setup without counting notebooks as pr
 test('Settings shows current status and opens just the chosen section', async ({ page }) => {
   await openOverview(page);
   for (const [section, name, heading] of [
-    ['ai-model', 'AI model', 'AI model settings'], ['code', 'Code', 'GitHub connection'], ['teammates', 'Teammates', 'Teammate accounts'],
+    ['ai-model', 'AI model', 'AI model settings'], ['code', 'Code', 'Add a project'], ['teammates', 'Teammates', 'Teammate accounts'],
     ['checks', 'Project checks', 'How Factory checks projects'], ['issues', 'Issue intake', 'Start work from GitHub issues'],
   ]) {
     await page.locator(`a[href="#settings/${section}"]`).click();
     await expect(page).toHaveURL(new RegExp(`#settings/${section}$`));
     await expect(page.locator('h1')).toHaveText([name]);
     await expect(page.getByRole('heading', { name: heading, level: 2 })).toBeVisible();
-    await expect(page.locator('.settings-list')).toHaveCount(0);
+    await expect(page.locator('.settings-list')).toHaveCount(section === 'code' ? 1 : 0);
     if (section === 'teammates') {
       await expect(page.locator('.team-avatar')).toHaveText(['JP', 'RC']);
       await expect(page.getByLabel('Username to sign in with')).toBeHidden();
@@ -102,4 +108,40 @@ test('Settings rows fit a phone and offer full-width tap targets', async ({ page
   for (const link of await page.locator('.settings-list a').all()) {
     expect(await link.evaluate(el => el.clientHeight >= 44 && el.clientWidth === el.parentElement!.clientWidth)).toBe(true);
   }
+});
+
+test('Code opens one source at a time with keyboard focus', async ({ page }) => {
+  await openOverview(page);
+  await page.locator('a[href="#settings/code"]').click();
+  await expect(page.locator('.project-directory li')).toHaveText(['websiteGitHubReady']);
+  for (const [path, title] of [['link', 'git-link'], ['folder', 'folder'], ['github', 'github']]) {
+    await page.locator(`a[href="#settings/code/${path}"]`).press('Enter');
+    await expect(page.locator(`#${title}-title`)).toBeFocused();
+    await expect(page.locator('#folder-title, #github-title, #git-link-title')).toHaveCount(1);
+    await page.getByRole('link', { name: 'Back to Code' }).click();
+    await expect(page.locator('#add-project-title')).toBeFocused();
+  }
+});
+
+test('GitHub and AI load failures leave usable settings', async ({ page }) => {
+  await openOverview(page);
+  for (const path of ['github', 'harness']) await page.route('**/ui/api/v1/' + path, route => route.fulfill({ status: 500 }));
+  await page.locator('a[href="#settings/ai-model"]').click();
+  const retry = page.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+  await page.route('**/ui/api/v1/harness', route => route.fulfill({ json: { settings: {}, worker_online: true, worker_models: [] } }));
+  await retry.click();
+  await expect(page.getByText('AI service name', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Settings' }).click();
+  for (const name of ['GitHub', 'Issue intake']) await expect(page.getByRole('link', { name: name + ' Status unavailable' })).toBeVisible();
+});
+
+test('an unsupported browser is not described as off', async ({ page }) => {
+  const { url, token }: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
+  await page.addInitScript(() => Reflect.deleteProperty(window, 'Notification'));
+  await page.goto(url + '#settings');
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('link', { name: 'Notifications Not supported in this browser' }).click();
+  await expect(page.getByText('Not supported in this browser')).toBeVisible();
 });

@@ -18,7 +18,8 @@ async function signIn(page: Page) {
   // Let the initial alert preferences load before enabling notifications. Otherwise the new setting can fold the controls away.
   const preferences = page.waitForResponse('**/ui/api/v1/phone-alerts');
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await visitNotifications(page);
+  await visitNotifications(page, false);
+  await page.getByRole('region', { name: /On this device|Browser alerts/ }).getByRole('button', { name: 'Details' }).click();
   await preferences;
 }
 

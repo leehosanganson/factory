@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Public link projects: the Settings card, the first-run card on Requests, and the picker label.
-const openSettings = (page: Page) => visitSettings(page, 'code');
+const openSettings = (page: Page) => visitSettings(page, 'code/link');
 const linkPath = /\/ui\/api\/v1\/git\/projects(\/.*)?$/;
 const screenshotDir = process.env.GIT_LINK_UI_SHOT_DIR;
 const linkRegion = (page: Page) => page.getByRole('region', { name: 'Add a project from a link', exact: true });
@@ -83,7 +83,7 @@ test('the operator sees the link card and can add a public link', { tag: '@core'
   await region.getByLabel('Public link').fill('https://gitlab.com/group/website.git');
   await region.getByRole('button', { name: 'Add link' }).click();
   await expect(region.locator('[data-message="note"]').filter({ hasText: 'website was added' })).toContainText('website was added');
-  await expect(region.getByText('Download only (no pull request)')).toBeVisible();
+  await expect(region.getByText('Download only')).toBeVisible();
   const post = stub.sent.find((item) => item.method === 'POST');
   expect(post?.body).toContain('https://gitlab.com/group/website.git');
   expect(post?.csrf).not.toBe('');
@@ -143,7 +143,7 @@ async function captureLinkStates(page: Page, name: string, width: number, height
   await stubLinks(page, [{ alias: 'website', url: 'https://gitlab.com/group/website' }]);
   await reopen(page);
   await openSettings(page);
-  await expect(linkRegion(page).getByText('Download only (no pull request)')).toBeVisible();
+  await expect(linkRegion(page).getByText('Download only')).toBeVisible();
   await shot(page, `${name}-settings-project`);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 }

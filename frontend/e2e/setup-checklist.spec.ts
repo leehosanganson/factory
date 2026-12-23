@@ -65,10 +65,10 @@ test('with nothing set up, Requests names what is still needed and Settings show
   const summary = checklist(page).locator('summary');
   await expect(summary).toContainText('0 of 5 done');
   await expect(checklist(page).locator('details')).toHaveAttribute('open', '');
-  await expectStep(page, 'AI model', 'Not done', 'Requests cannot start until you choose and test an AI model.');
-  await expectStep(page, 'Your projects', 'Not done', 'Only the empty practice project is set up. Add a project to work on your own code.');
-  await expectStep(page, 'GitHub', 'Not done', 'Not connected. Without GitHub, finished work comes back as a zip download. Connect it to get pull requests.');
-  await expectStep(page, 'Teammates', 'Not done', 'No teammates yet. Invite people so they can send requests too.');
+  await expectStep(page, 'AI model', 'Not done', 'Needed to start requests');
+  await expectStep(page, 'Your projects', 'Not done', 'Practice only');
+  await expectStep(page, 'GitHub', 'Not done', 'Zip downloads only');
+  await expectStep(page, 'Teammates', 'Not done', 'No teammates yet');
   await expectStep(page, 'Phone alerts', 'Not done');
   await expect(step(page, 'AI model')).toContainText('Required');
   await expect(step(page, 'Your projects')).toContainText('Required');
@@ -93,8 +93,8 @@ test('with the required steps done, the checklist folds to one line that opens a
 
   await summary.click();
   await expect(summary).toContainText('Hide steps');
-  await expectStep(page, 'AI model', 'Done', 'Ready. Requests can start.');
-  await expectStep(page, 'Your projects', 'Done', 'Connected: fixture.');
+  await expectStep(page, 'AI model', 'Done', 'Ready');
+  await expectStep(page, 'Your projects', 'Done', 'fixture');
   await expectStep(page, 'GitHub', 'Not done');
   await expectStep(page, 'Teammates', 'Not done');
   await expectStep(page, 'Phone alerts', 'Not done');
@@ -111,10 +111,10 @@ test('with every step done, the checklist reads 5 of 5 done and each step is mar
   await expect(summary).toContainText('5 of 5 done');
   await expect(checklist(page).locator('details')).not.toHaveAttribute('open', '');
   await summary.click();
-  await expectStep(page, 'Your projects', 'Done', 'Connected: fixture, acme-site, docs and 1 more.');
-  await expectStep(page, 'GitHub', 'Done', 'Connected. Finished work opens a pull request.');
-  await expectStep(page, 'Teammates', 'Done', '2 teammates can sign in and send requests.');
-  await expectStep(page, 'Phone alerts', 'Done', 'On. Alerts go to your phone when work finishes or needs your answer.');
+  await expectStep(page, 'Your projects', 'Done', 'fixture, acme-site, docs and 1 more');
+  await expectStep(page, 'GitHub', 'Done', 'Pull requests');
+  await expectStep(page, 'Teammates', 'Done', '2 teammates');
+  await expectStep(page, 'Phone alerts', 'Done', 'On');
 });
 
 test('a submitter sees no setup line and no checklist', async ({ page }) => {

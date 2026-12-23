@@ -1,6 +1,6 @@
 import { Select } from './select';
 import { Hint } from './hint';
-import { LoadingRows } from './page';
+import { ListError, LoadingRows } from './page';
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { announce, useAnnounce } from './announcer';
 
@@ -58,6 +58,7 @@ function mergeView(snapshot: Snapshot, agentName: string | undefined, view: Snap
 export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: string; onReady?: () => void; embedded?: boolean }) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [chosen, setChosen] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [pollError, setPollError] = useState('');
   // onReady tells a caller that shows this form inline that the helper can now take requests, so it can re-read readiness.
   const ready = snapshot?.execution_ready === true;
@@ -67,19 +68,19 @@ export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: str
     const refresh = async () => {
       try {
         const response = await fetch('/ui/api/v1/harness', { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
-        if (!response.ok) throw new Error(`Could not load AI model settings (error ${response.status}). Refresh the page to try again.`);
+        if (!response.ok) throw new Error(`Could not load AI model settings (error ${response.status}).`);
         const value: Snapshot = await response.json();
         if (!controller.signal.aborted) { setSnapshot(value); setPollError(''); }
       } catch (cause) {
         // A failed refresh keeps the last known status and says so, instead of showing it as current.
-        const message = cause instanceof TypeError ? 'Could not reach Factory. Check your connection, then refresh the page.' : (cause as Error).message;
+        const message = cause instanceof TypeError ? 'Could not reach Factory. Check your connection.' : (cause as Error).message;
         if (!controller.signal.aborted) setPollError(message);
       }
     };
     void refresh();
     const timer = window.setInterval(() => void refresh(), 3000);
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [csrf]);
+  }, [csrf, attempt]);
   const agents = snapshot?.agents ?? [];
   const agentName = agents.length > 0 ? (agents.find((item) => item.name === chosen) ?? agents[0]).name : undefined;
   useAnnounce(!snapshot && !pollError && 'Loading settings', 'polite', 1000);
@@ -95,7 +96,7 @@ export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: str
     </div>}
 
     {snapshot && <AgentHarnessSettings key={agentName ?? ''} csrf={csrf} snapshot={snapshot} agentName={agentName} agents={agents} setSnapshot={setSnapshot} />}
-    {pollError && !snapshot && <p className="error" data-message="error">{pollError}</p>}
+    {pollError && !snapshot && <ListError message={pollError} retry={() => setAttempt(value => value + 1)}/>}
     {pollError && snapshot && <p className="muted">Can't reach Factory right now; showing the last known status.</p>}
   </section>;
 }
@@ -290,7 +291,6 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   }, [status, failure, agentLabel]);
   useAnnounce(error, 'assertive');
   return <>
-    <p data-message="note" className="model-state" data-state={status}>{agentLabel && agentLabel + ': '}{status}</p>
     <form className="harness-form" onSubmit={(event) => { event.preventDefault(); saveAndCheck(); }}>
       <div className="label-hint"><label htmlFor="harness-provider-choice">AI service name</label><Hint id="service-info" label="About AI services">Choose who supplies your agent’s AI. The model is the version your agent will use.</Hint></div>
       <Select listboxLabel="AI service name" id="harness-provider-choice" aria-describedby="service-info" value={typedProvider ? 'other' : provider} onChange={(event) => chooseService(event.target.value)}>
@@ -316,12 +316,13 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
         <div className="label-hint"><label htmlFor="harness-model">Model name</label><Hint id="harness-model-help" label="About model names">Use the name from your AI service's list of models.</Hint></div>
         <input id="harness-model" value={model} onChange={(event) => setModel(event.target.value)} required maxLength={128} placeholder="Paste the model's name" aria-describedby="harness-model-help" />
       </>}
+      <p data-message="note" className="model-state" data-state={status}>{agentLabel && agentLabel + ': '}{status}</p>
       {keyOffered && <>
-        <div className="label-hint"><label htmlFor="harness-api-key">API key for {serviceLabel(provider)}</label><Hint id="key-info" label="About API keys">An API key is a private code that lets your agent use your AI account. Factory encrypts it and shares it only with its helper.</Hint></div>
+        <div className="label-hint"><label htmlFor="harness-api-key">API key for {serviceLabel(provider)}</label><span className="muted">Never shown again</span><Hint id="key-info" label="About API keys">An API key is a private code that lets your agent use your AI account. Factory encrypts it and shares it only with its helper.</Hint></div>
         <input id="harness-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value.trim())} maxLength={512} placeholder={savedKey ? 'Paste a new key to replace the saved one' : 'Paste your API key'} aria-describedby="key-info harness-api-key-help" />
         <p id="harness-api-key-help" className="muted">{withLinks(savedKey
-          ? `A key is saved (since ${new Date(savedKey.saved_at).toLocaleDateString()}). It is never shown again. Leave this box empty to keep it.`
-          : provider === 'openai' ? "Create a key at platform.openai.com to use OpenAI." : "No key saved. Factory will try the server’s own sign-in.")}</p>
+          ? `A key is saved (since ${new Date(savedKey.saved_at).toLocaleDateString()}). Leave this box empty to keep it.`
+          : provider === 'openai' ? "OpenAI requires a key. Create one at platform.openai.com." : "No key saved. Factory will try the server’s own sign-in, if it has one.")}</p>
         {sharedWith.length > 0 && <p className="muted">Removing or replacing this key also affects {sharedWith.join(', ')}.</p>}
         {savedKey && provider === settings?.provider && <div className="actions"><button type="button" className="secondary" disabled={Boolean(pending)} onClick={removeKey}>Remove saved key</button></div>}
       </>}

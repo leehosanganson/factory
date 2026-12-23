@@ -148,7 +148,7 @@ const freshMock = (): Mock => ({
 test('the projects folder card shows the path, each state, and the picker label', async ({ page }) => {
   const mock = freshMock();
   await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock });
-  await visitSettings(page, 'code');
+  await visitSettings(page, 'code/folder');
   await expect(page.getByText('~/.factory/projects', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
   await expect(page.getByText('Ready', { exact: true }).first()).toBeVisible();
@@ -198,7 +198,7 @@ test('the projects folder card shows every state Factory reports', async ({ page
     { name: 'tangled', versioned: true, state: 'unsafe_git_config', reason: "This project's Git settings ask Factory to run other programs, so Factory won't touch it. Remove those settings to use it." },
   ];
   await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock });
-  await visitSettings(page, 'code');
+  await visitSettings(page, 'code/folder');
   for (const label of ['Ready', 'Not tracking changes yet', 'Too large', 'Rename this folder', 'Secrets to remove', 'Unsafe settings to remove']) {
     await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
   }

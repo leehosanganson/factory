@@ -18,6 +18,7 @@ for (const role of ['operator', 'submitter'] as const) {
   test(`${role} sets up notifications away from Requests`, async ({ page }) => {
     const fixture = await runtime();
     await page.route('**/ui/api/v1/phone-alerts', route => route.fulfill({ json: { available: true, configured: false } }));
+    await page.addInitScript(() => Object.defineProperty(Notification, 'permission', { configurable: true, value: 'granted' }));
     await page.goto(fixture.url);
     await page.getByLabel('Access token').fill(role === 'operator' ? fixture.token : fixture.submitterToken);
     await page.getByRole('button', { name: 'Sign in' }).click();
@@ -359,17 +360,17 @@ test('operator saves an API key that is never shown again, then removes it',{ ta
   await expect(page.getByText(/If this page shows an API key box, paste your key there and save/)).toBeVisible();
   const key = page.getByLabel('API key for Anthropic', { exact: true });
   await expect(key).toHaveAttribute('type', 'password');
-  await expect(page.getByText("No key saved. Factory will try the server’s own sign-in.", { exact: true })).toBeVisible();
+  await expect(page.getByText("No key saved. Factory will try the server’s own sign-in, if it has one.", { exact: true })).toBeVisible();
   await key.fill('sk-ant-e2e-0123456789');
   await expect(page.getByText('Unsaved', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Use this model', exact: true }).click();
-  await expect(page.getByText(/^A key is saved \(since .*\)\. It is never shown again\. Leave this box empty to keep it\.$/)).toBeVisible();
+  await expect(page.getByText(/^A key is saved \(since .*\)\. Leave this box empty to keep it\.$/)).toBeVisible();
   await expect(key).toHaveValue('');
   expect(posts.map((input) => input.action)).toEqual(['save', 'validate']);
   expect(posts[0].api_key).toBe('sk-ant-e2e-0123456789');
   expect(await page.locator('main').innerText()).not.toContain('sk-ant-e2e');
   await page.getByRole('button', { name: 'Remove saved key', exact: true }).click();
-  await expect(page.getByText("No key saved. Factory will try the server’s own sign-in.", { exact: true })).toBeVisible();
+  await expect(page.getByText("No key saved. Factory will try the server’s own sign-in, if it has one.", { exact: true })).toBeVisible();
   expect(posts[2]).toMatchObject({ action: 'save', provider: 'anthropic', model: 'sonnet', remove_key: true });
   expect(posts[2].api_key).toBeUndefined();
 });

@@ -7,7 +7,7 @@ export type GitHubReady = 'connected' | 'not_connected' | 'unavailable';
 // linksKnown is false when the public-link projects could not be read.
 // githubAliases are the projects added in GitHub settings. notebooks names the operator's notebooks, and is
 // undefined when they could not be read.
-export type ProjectSource = { github: GitHubReady; login?: string; linkURLs: Record<string, string>; linksKnown: boolean; githubAliases: string[]; notebooks?: string[] };
+export type ProjectSource = { github: GitHubReady; githubFailed: boolean; login?: string; linkURLs: Record<string, string>; linksKnown: boolean; githubAliases: string[]; notebooks?: string[] };
 
 // ProjectSourceContext carries the operator's project sources to the request forms. It is undefined until they load, and null for
 // other roles, who cannot read them.
@@ -34,7 +34,7 @@ async function loadProjectSource(signal: AbortSignal): Promise<ProjectSource> {
   let state: GitHubReady = 'unavailable';
   if (github?.available) state = github.connected ? 'connected' : 'not_connected';
   const githubAliases = (github?.projects ?? []).flatMap((project) => (project.alias ? [project.alias] : []));
-  return { github: state, login: github?.login, linkURLs, linksKnown: links !== undefined, githubAliases, notebooks: notebooks?.notebooks?.map((notebook) => notebook.name) };
+  return { github: state, githubFailed: !github, login: github?.login, linkURLs, linksKnown: links !== undefined, githubAliases, notebooks: notebooks?.notebooks?.map((notebook) => notebook.name) };
 }
 
 // useProjectSource reads the operator's project sources once the operator is signed in. It reads again when the

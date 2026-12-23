@@ -23,6 +23,9 @@ export function pageOf(hash: string) {
   return routeFromHash(hash) === 'workbench' && !/^#request\/[^/]+\/page$/.test(hash) ? 'workbench' : hash;
 }
 
-// scrollTargets names the element each setup link scrolls to, in order of preference. GitHub settings without GitHub
-// support have no connection card, so their heading is the fallback.
-export const scrollTargets: Record<string, string[]> = { '#setup': ['setup-checklist'], '#ai-model': ['harness-title'], '#add-project': ['add-project'], '#github': ['github-connection', 'github-title'], '#teammates': ['teammates-title'] };
+export const scrollTargets: Record<string, string[]> = {
+  '#setup': ['setup-checklist'], '#ai-model': ['harness-title'], '#teammates': ['teammates-title'],
+  '#add-project': ['add-project-title'], '#settings/code': ['add-project-title'],
+  '#github': ['github-title'], '#settings/code/github': ['github-title'],
+  '#settings/code/link': ['git-link-title'], '#settings/code/folder': ['folder-title'],
+};

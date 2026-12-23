@@ -5,7 +5,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-const openSettings = (page: Page) => visitSettings(page, 'code');
+const openSettings = (page: Page) => visitSettings(page, 'code/github');
 const githubPath = /\/ui\/api\/v1\/github(\/.*)?$/;
 const secret = 'github_pat_TEST_ONLY_SECRET_0001';
 // The exact link the card should produce; the page must match it, parameter by parameter.
@@ -85,14 +85,15 @@ test('not connected: numbered token steps, a password field hidden from autofill
   await signInAsOperator(page, fixture);
   const csrf = await sessionCsrf(page);
   await expect(page.getByText('Connect GitHub so finished work opens a pull request — a proposed change someone can review and merge — in your repository.', { exact: true })).toBeVisible();
+  await page.getByText('Set permissions by hand').click();
   await expect(page.getByRole('link', { name: "GitHub's token page" })).toHaveAttribute('href', 'https://github.com/settings/personal-access-tokens/new');
   const steps = page.locator('.github-settings ol li');
-  await expect(steps).toHaveCount(4);
-  await expect(steps.nth(0)).toContainText('Select "Create a GitHub token"');
+  await expect(steps).toHaveCount(3);
+  await expect(steps.nth(0)).toContainText('GitHub opens in a new tab');
   await expect(steps.nth(1)).toContainText('Choose the repositories Factory may use.');
   await expect(steps.nth(2)).toContainText('Select "Generate token" and copy it right away');
   await expect(steps.nth(2)).toContainText('GitHub shows it only once');
-  await expect(steps.nth(3)).toContainText('select "Connect GitHub"');
+  await expect(page.getByRole('button', { name: 'Connect GitHub', exact: true })).toBeDisabled();
   await expect(page.getByText('To do it by hand, open', { exact: false })).toContainText('Contents: Read and write, Issues: Read and write, and Pull requests: Read and write');
   // The main action is a link that opens GitHub's token form in a new tab, pre-filled with Factory's name, expiry and permissions.
   const tokenLink = page.getByRole('link', { name: 'Create a GitHub token', exact: true });
@@ -113,7 +114,7 @@ test('not connected: numbered token steps, a password field hidden from autofill
   await expect(field).toHaveAttribute('autocomplete', 'off');
   const connect = page.getByRole('button', { name: 'Connect GitHub', exact: true });
   await expect(connect).toBeDisabled();
-  await expect(page.getByText('Paste the token, then select Connect GitHub.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Factory stores the token encrypted and never shows it again.', { exact: false })).toBeVisible();
   github.answer(connected);
   await field.fill(secret);
   await expect(connect).toBeEnabled();
@@ -152,15 +153,17 @@ test('connected: repositories can be added, and removal and disconnect ask first
   const csrf = await sessionCsrf(page);
   await expect(page.getByText('Connected as octo-user. Factory uses the GitHub token ending in 1234.', { exact: true })).toBeVisible();
   await expect(page.getByText('octo/widgets', { exact: true })).toBeVisible();
-  await expect(page.getByText('Changes are proposed against: main', { exact: true })).toBeVisible();
+  await expect(page.getByText('Branch: main', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Add a repository')).toHaveAccessibleDescription(/owner\/repo/);
   const remove = page.getByRole('button', { name: 'Remove octo/widgets', exact: true });
   const disconnect = page.getByRole('button', { name: 'Disconnect', exact: true });
   // Plain buttons with at least a 44px tap height, and clear space below the back link.
   expect((await disconnect.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await page.setViewportSize({ width: 390, height: 844 });
   expect((await remove.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await page.setViewportSize({ width: 1280, height: 844 });
   await expect(aiRegion(page)).toHaveCount(0);
-  const backBox = await page.getByRole('link', { name: 'Back to Settings' }).boundingBox();
+  const backBox = await page.getByRole('link', { name: 'Back to Code' }).boundingBox();
   const githubBox = await githubRegion(page).boundingBox();
   expect((githubBox?.y ?? 0) - ((backBox?.y ?? 0) + (backBox?.height ?? 0))).toBeGreaterThanOrEqual(16);
 
@@ -309,7 +312,7 @@ test('a token GitHub rejects offers a new token link that opens in a new tab', {
   // A rejected token shows one primary new-token link; the first-time steps and the grey link are hidden.
   await expect(githubRegion(page).getByRole('link', { name: 'Create a GitHub token', exact: true })).toHaveCount(0);
   await expect(githubRegion(page).locator('ol li')).toHaveCount(0);
-  await expect(page.getByText('Paste your new token, then select Connect GitHub.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Factory stores the token encrypted and never shows it again.', { exact: true })).toBeVisible();
   await elementShot(page, 'github-token-rejected-new-token-link');
 });
 
@@ -375,6 +378,7 @@ test('the other project paths are offered, and each button brings its card into 
   await signInAsOperator(page, fixture);
   await githubRegion(page).getByRole('button', { name: 'Paste a public link', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Add a project from a link', exact: true })).toBeInViewport();
+  await page.goBack();
   await githubRegion(page).getByRole('button', { name: 'Use your projects folder', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Your projects folder', exact: true })).toBeInViewport();
 });
@@ -479,12 +483,13 @@ test('issue intake shows the label, the toggle, the status line, and the permiss
   const region = intakeRegion(page);
   await expect(region.getByRole('heading', { name: 'Start work from GitHub issues', exact: true })).toBeVisible();
   await expect(region.getByRole('switch', { name: 'Start work from issues in octo/widgets' })).toBeChecked();
+  await region.getByRole('button', { name: 'factory', exact: true }).click();
   await expect(region.getByLabel('Label to watch')).toHaveValue('factory');
   await expect(region.getByText('Last checked 2 minutes ago.')).toHaveCount(0);
   await expect(region.locator('[data-message="error"]').filter({ hasText: 'GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.' })).toBeVisible();
   await expect(region.getByRole('link')).toHaveCount(0);
-  await expect(region.getByText('When the request is created, Factory removes factory from the issue.', { exact: false })).toBeVisible();
-  await expect(region.getByText("names the issue, so GitHub links the pull request on the issue's page.", { exact: false })).toBeVisible();
+  await expect(region.getByText('Factory removes the label without closing or commenting on the issue.', { exact: false })).toBeVisible();
+  await expect(region.getByText("GitHub links the pull request to the issue.", { exact: false })).toBeVisible();
 });
 
 test('issue intake explains a label already owned by another process, and leaves the toggle off', { tag: '@core' }, async ({ page }) => {

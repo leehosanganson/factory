@@ -98,7 +98,7 @@ test('an admin sends an invite link once, and the invited person chooses their o
 
   await reopen(page);
   await visitSettings(page, 'teammates');
-  await expect(teammateCard(page).locator('li', { hasText: 'Morgan Diaz' }).getByText('Active')).toBeVisible();
+  await expect(teammateCard(page).locator('li', { hasText: 'Morgan Diaz' }).getByRole('button', { name: /Actions for/ })).toBeVisible();
   await expect(pendingInvites(page)).toHaveCount(0);
 
   const reused = await openInvite(browser, link);
@@ -147,7 +147,7 @@ test('on a phone the invited person sees the name on the invite and can change i
 
   await reopen(page);
   await visitSettings(page, 'teammates');
-  await expect(teammateCard(page).locator('li', { hasText: 'Morgan Diaz-Reyes' }).getByText('Active')).toBeVisible();
+  await expect(teammateCard(page).locator('li', { hasText: 'Morgan Diaz-Reyes' }).getByRole('button', { name: /Actions for/ })).toBeVisible();
 });
 
 test('an invite without a name lets the person leave the name empty and uses the username', async ({ page, browser }) => {
@@ -165,7 +165,7 @@ test('an invite without a name lets the person leave the name empty and uses the
   await invited.context.close();
   await reopen(page);
   await visitSettings(page, 'teammates');
-  await expect(teammateCard(page).locator('li', { hasText: 'riley-no-name' }).getByText('Active')).toBeVisible();
+  await expect(teammateCard(page).locator('li', { hasText: 'riley-no-name' }).getByRole('button', { name: /Actions for/ })).toBeVisible();
 });
 
 test('a revoked invite link stops working', async ({ page, browser }) => {

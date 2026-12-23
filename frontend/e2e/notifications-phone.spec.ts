@@ -30,6 +30,7 @@ async function openNotifications(page: Page, address: string, token: string) {
     if (route.request().method() !== 'POST') return route.fulfill({ json: phoneAlertsStatus });
     return route.fulfill({ json: { available: true, configured: true, service: 'ntfy', host: 'ntfy.sh', saved_at: '2026-12-10T10:00:00Z' } });
   });
+  await page.addInitScript(() => Object.defineProperty(Notification, 'permission', { configurable: true, value: 'granted' }));
   await page.goto(address);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -247,7 +248,7 @@ test.describe('notifications from a secure address that is not this computer', (
       await openNotifications(page, secureAddress(fixture), fixture.token);
       await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'On this device' })).toHaveCount(0);
-      await expect(page.getByRole('heading', { name: 'On your phone' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'On your phone' })).toBeVisible();
       await expect(page.getByText(homeScreenHint, { exact: false })).toHaveCount(1);
       await expect(page.getByRole('button', { name: 'Copy address' })).toHaveCount(0);
       await expect(page.getByText(`${new URL(page.url()).origin}/ui/`, { exact: true })).toHaveCount(0);

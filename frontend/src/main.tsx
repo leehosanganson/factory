@@ -19,7 +19,7 @@ import { useThreadEvents } from './thread-events';
 import { focusCardAction, RequestReview, checkRequestTask, type Session, type Job, type ApproveOutcome } from './request-review';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
-import { GitHubSettings, jumpTo, useIntakeStore } from './github-settings';
+import { GitHubSettings, useIntakeStore } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
 import { EmptyRequests, FirstRunCard } from './first-run-card';
@@ -30,7 +30,7 @@ import { DraftSetup, setupBlockedReason } from './draft-setup';
 import { StartChoice, hasCodeProject, hasLinkedProject } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { TeammatesSettings } from './teammates-settings';
-import { SettingsOverview, settingsTitle, settingsSection, notificationSettings } from './settings';
+import { CodeOverview, SettingsOverview, settingsTitle, settingsSection, notificationSettings } from './settings';
 import { SetupSummary, setupNeeds } from './setup-checklist';
 import { SignInCode, TwoStepSettings } from './two-step';
 import { LinkedSignIns, ProviderButtons, signInOutcome, startProviderSignIn } from './sign-in-providers';
@@ -139,13 +139,14 @@ function App() {
   }, [refreshReadiness]);
   // A finished action's message does not follow the person to another page.
   useEffect(() => leavePage(pageOf(hash)), [hash]);
+  const [session, setSession] = useState<Session>({ authenticated: false });
   // A link to one setup control opens its page lower down, so the page scrolls to that control once it is drawn.
   useEffect(() => {
     const target = (scrollTargets[window.location.hash] ?? []).map((id) => document.getElementById(id)).find(Boolean);
-    if (target) target.scrollIntoView({ block: 'start' });
+    if (target?.hasAttribute('tabindex')) { window.scrollTo(0, 0); target.focus({ preventScroll: true }); }
+    else if (target) target.scrollIntoView({ block: 'start' });
     else if (route === 'harness' || route === 'inbox' || hash === '#workbench') window.scrollTo(0, 0);
-  }, [route, hash]);
-  const [session, setSession] = useState<Session>({ authenticated: false });
+  }, [route, hash, session.authenticated]);
   // The sign-in form waits for the first session read, so a signed-in person never sees it flash before the dashboard.
   const [sessionLoaded, setSessionLoaded] = useState(false);
   // Once signed in, each page load reads the notebook list once to tell whether an operator's only projects are notebooks.
@@ -1293,34 +1294,26 @@ function App() {
 
   if (current === 'harness') {
     const section = settingsSection(hash);
-    // Keep the target of a GitHub link above the other code forms as they finish loading.
-    const githubFirst = hash === '#github' || hash.startsWith('#settings/code/');
     const csrf = session.csrf || '';
     // A submitter reaches Notifications from the Inbox and has no other settings, so its back link returns there.
     const back = session.role === 'submitter'
       ? <IconLink className="settings-back" icon="back" label="Back to Inbox" href="#inbox-title" />
+      : section?.startsWith('code/') ? <IconLink className="settings-back" icon="back" label="Back to Code" href="#settings/code" />
       : <IconLink className="settings-back" icon="back" label="Back to Settings" href="#settings" />;
     const notificationsSection = section === 'notifications';
     return frame(<Page id="settings" key={csrf} className={'settings-page' + (notificationsSection ? ' notifications-page' : '')}
       label={notificationsSection ? 'Notifications' : undefined} title={section ? settingsTitle(section) : 'Settings'} back={section && back}>
-      {!section && <SettingsOverview session={session} source={projectSource} alertsOn={alerts.enabled} showSetup={hash === '#setup'} />}
+      {!section && <SettingsOverview session={session} source={projectSource} alertsOn={alerts.enabled} browserStatus={alerts.browserStatus} showSetup={hash === '#setup'} />}
       {section === 'ai-model' && <>
         <HarnessSettings csrf={csrf} onReady={refreshReadiness} />
         {firstRequest && <div className="narrow">{firstRequest}</div>}
       </>}
-      {section === 'code' && <div id="add-project">
-        <nav className="code-jumps" aria-label="Project sources">
-          <button className="secondary" onClick={() => jumpTo('git-link-title')}>Public link</button>
-          <button className="secondary" onClick={() => jumpTo('folder-title')}>Projects folder</button>
-          <button className="secondary" onClick={() => jumpTo('github-title')}>GitHub</button>
-        </nav>
-        {githubFirst && <GitHubSettings csrf={csrf} onRepositoriesChanged={refreshReadiness} />}
-        <GitLinkSettings csrf={csrf} onProjectsChanged={refreshReadiness} />
-        <FolderSettings csrf={csrf} onProjectsChanged={refreshReadiness} />
-        {!githubFirst && <GitHubSettings csrf={csrf} onRepositoriesChanged={refreshReadiness} />}
-      </div>}
+      {section === 'code' && <CodeOverview session={session} source={projectSource}/>}
+      {section === 'code/link' && <GitLinkSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
+      {section === 'code/folder' && <FolderSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
+      {section === 'code/github' && <GitHubSettings csrf={csrf} onRepositoriesChanged={refreshReadiness} />}
       {section === 'teammates' && <TeammatesSettings csrf={csrf} />}
-      {(section === 'issues' || section === 'code') && <IssueIntakeSettings csrf={csrf} monitorOnly={section === 'code'} />}
+      {(section === 'issues' || section === 'code/github') && <IssueIntakeSettings csrf={csrf} monitorOnly={section === 'code/github'} />}
       {notificationsSection && <NotificationChoices alerts={alerts} csrf={csrf} operator={session.role === 'operator'} />}
       {section === 'checks' && <ProjectChecksSettings csrf={csrf} projects={session.repositories ?? []} folders={folderNames} notebooks={projectSource?.notebooks} />}
     </Page>);

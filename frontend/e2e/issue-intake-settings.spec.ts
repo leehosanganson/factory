@@ -77,7 +77,7 @@ const notSetUpCopy = "GitHub isn't set up for this copy of Factory, so it can't 
 
 // Each state: name, the intake answer, the GitHub status, whether the switch is on, the status line, and an optional alert.
 const states: [string, { sources: Source[] } | Reply, GitHubStatus, boolean | null, string | null, string | null][] = [
-  ['intake-off', { sources: [project({ enabled: false })] }, githubConnected, false, 'Off. Factory is not checking this project.', null],
+  ['intake-off', { sources: [project({ enabled: false })] }, githubConnected, false, null, null],
   ['intake-on-never-checked', { sources: [project()] }, githubConnected, true, 'Factory has not checked yet.', null],
   ['intake-on-checked', { sources: [project({ last_checked_at: minutesAgo(2) })] }, githubConnected, true, 'Last checked 2 minutes ago.', null],
   ['intake-issues-forbidden', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'issues_forbidden' })] }, githubConnected, true, null, 'GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.'],
@@ -186,7 +186,7 @@ test('an intake card with no GitHub routes on this copy is hidden, not left load
   await page.getByRole('button', { name: 'Sign in' }).click();
   await visitPage(page, 'Settings');
   await expect(page.locator('a[href="#settings/issues"]')).toHaveCount(0);
-  await visitSettings(page, 'code');
+  await visitSettings(page, 'code/github');
   await expect(page.locator('#github-title')).toBeVisible();
   await expect(intakeRegion(page)).toHaveCount(0);
   await expect(page.getByText('Loading issue settings...', { exact: false })).toHaveCount(0);
@@ -270,7 +270,7 @@ test('clicking the row text, not only the switch, turns intake on', { tag: '@cor
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
   const row = region.locator('.issue-intake-project').filter({ hasText: 'octo/widgets' }).locator('.issue-intake-toggle');
-  await row.getByText('Start work from issues', { exact: true }).click();
+  await row.getByRole('switch').click();
   await expect(projectSwitch(region, 'octo/widgets')).toBeChecked();
   expect(saves).toBe(1);
   await row.getByText('On', { exact: true }).click();
@@ -300,11 +300,12 @@ test('the label can be edited while intake is off, and the page says it takes ef
   await stubIntake(page, { sources: [project({ enabled: false })] });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
+  await region.getByRole('button', { name: 'factory', exact: true }).click();
   await expect(region.getByLabel('Label to watch')).toBeEditable();
   await expect(region.getByText('This label takes effect when you turn intake on.')).toBeVisible();
 });
 
-test('each project has its own bordered block, switch and status', { tag: '@core' }, async ({ page }) => {
+test('each project has its own row, switch and status', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await stubGitHub(page, githubConnected);
   await stubIntake(page, { sources: [project(), project({ alias: 'site', repository: 'octo/site', enabled: false, last_checked_at: minutesAgo(5) })] });
@@ -314,7 +315,8 @@ test('each project has its own bordered block, switch and status', { tag: '@core
   const site = region.locator('.issue-intake-project').filter({ hasText: 'octo/site' });
   await expect(projectSwitch(widgets, 'octo/widgets')).toBeChecked();
   await expect(projectSwitch(site, 'octo/site')).not.toBeChecked();
-  await expect(site.locator('[data-message="note"]')).toHaveText('Off. Factory is not checking this project.');
+  await expect(site.getByText('Off', { exact: true })).toBeVisible();
+  await site.getByRole('button', { name: 'factory', exact: true }).click();
   await expect(site.getByLabel('Label to watch')).toHaveValue('factory');
   await shoot(page, 'intake-two-projects', region);
 });
@@ -326,7 +328,7 @@ test('the GitHub card opens separately from issue intake', { tag: '@core' }, asy
   await stubGitHub(page, githubConnected);
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2) })] });
   await signInAsOperator(page, fixture);
-  await visitSettings(page, 'code');
+  await visitSettings(page, 'code/github');
   await expect(intakeRegion(page)).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'GitHub connection', exact: true })).toBeVisible();
   if (shotDir) {
@@ -369,7 +371,7 @@ test('disconnecting GitHub clears the token notice and makes intake read again',
     return route.fulfill({ json: { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] } });
   });
   await signInAsOperator(page, fixture);
-  await visitSettings(page, 'code');
+  await visitSettings(page, 'code/github');
   const card = page.locator('section.github-settings').first();
   await expect(card.getByText('GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.', { exact: true })).toBeVisible();
   const before = intakeReads;
@@ -387,12 +389,12 @@ test('turning off the project with the token problem clears the GitHub card noti
   await stubGitHub(page, githubConnected);
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] }, (body) => project({ enabled: body.enabled, label: body.label }));
   await signInAsOperator(page, fixture);
-  await visitSettings(page, 'code');
+  await visitSettings(page, 'code/github');
   await expect(page.locator('#github-new-token')).toBeVisible();
   await visitSettings(page, 'issues');
   await projectSwitch(intakeRegion(page), 'octo/widgets').click();
   await expect(projectSwitch(intakeRegion(page), 'octo/widgets')).not.toBeChecked();
-  await visitSettings(page, 'code');
+  await visitSettings(page, 'code/github');
   await expect(page.locator('#github-disconnect')).toBeVisible();
   await expect(page.locator('#github-new-token')).toHaveCount(0);
   await expect(page.locator('section.github-settings').first().getByText('GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.', { exact: true })).toHaveCount(0);
@@ -420,7 +422,7 @@ test('a disconnect that fails keeps the token notice and its new-token link', { 
   });
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] });
   await signInAsOperator(page, fixture);
-  await visitSettings(page, 'code');
+  await visitSettings(page, 'code/github');
   const card = page.locator('section.github-settings').first();
   await page.locator('#github-disconnect').click();
   await page.getByRole('button', { name: 'Yes, disconnect GitHub', exact: true }).click();
@@ -453,7 +455,7 @@ test('after GitHub is reconnected, the token notice does not come back', { tag: 
     return route.fulfill({ json: { sources: [project({ last_checked_at: minutesAgo(2), last_error: reconnected ? '' : 'token_rejected' })] } });
   });
   await signInAsOperator(page, fixture);
-  await visitSettings(page, 'code');
+  await visitSettings(page, 'code/github');
   const card = page.locator('section.github-settings').first();
   await expect(card.getByText('GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.', { exact: true })).toBeVisible();
   await page.locator('#github-disconnect').click();
@@ -465,4 +467,28 @@ test('after GitHub is reconnected, the token notice does not come back', { tag: 
   await expect.poll(() => intakeReadsAfterConnect).toBeGreaterThan(0);
   await expect(card.getByText('GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.', { exact: true })).toHaveCount(0);
   await expect(page.locator('#github-new-token')).toHaveCount(0);
+});
+
+test('the switch saves immediately without applying an unsaved label', async ({ page }) => {
+  const writes: { enabled: boolean; label: string }[] = [];
+  await stubGitHub(page, githubConnected);
+  await stubIntake(page, { sources: [project({ enabled: false })] }, body => {
+    writes.push(body);
+    return project(body);
+  });
+  await signInAsOperator(page, await runtime());
+  const region = intakeRegion(page);
+  await region.getByRole('button', { name: 'factory', exact: true }).click();
+  const field = region.getByLabel('Label to watch');
+  const save = region.getByRole('button', { name: 'Save label' });
+  await expect(save).toHaveCount(0);
+  await field.fill('build');
+  await projectSwitch(region, 'octo/widgets').click();
+  await expect(projectSwitch(region, 'octo/widgets')).toBeChecked();
+  expect(writes).toEqual([{ enabled: true, label: 'factory' }]);
+  await expect(field).toHaveValue('build');
+  await save.click();
+  await expect(save).toHaveCount(0);
+  expect(writes).toEqual([{ enabled: true, label: 'factory' }, { enabled: true, label: 'build' }]);
+  await expect(region.getByRole('button', { name: 'build' })).toBeVisible();
 });

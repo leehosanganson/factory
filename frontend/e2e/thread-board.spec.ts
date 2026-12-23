@@ -883,9 +883,8 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await expect(page.locator('.thread-result h2[data-current-thread="alert-ticket"]')).toBeFocused();
   await visitNotifications(page);
   await reopen(page);
-  // Alerts that already work fold into one line; Change alerts opens the full choices.
-  await expect(page.getByText('Alerts are on: this browser.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Change alerts' }).click();
+  await expect(page.getByText('On in this browser', { exact: true })).toBeVisible();
+  await page.getByRole('region', { name: 'On this device' }).getByRole('button', { name: 'Details' }).click();
   await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
   await page.getByRole('button', { name: 'Turn off' }).click();
   await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
@@ -902,12 +901,13 @@ test('a browser that blocks notifications is explained only after the owner asks
   });
   await page.goto(url);
   await signIn(page, submitterToken);
-  await visitNotifications(page);
+  await visitNotifications(page, false);
+  await expect(page.getByText('Blocked by this browser')).toBeVisible();
   const blocked = page.getByText('This browser blocks notifications from Factory.');
-  await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
   await expect(blocked).toHaveCount(0);
-  await page.getByRole('button', { name: 'Notify me when work finishes' }).click();
+  await page.getByRole('region', { name: 'On this device' }).getByRole('button', { name: 'Details' }).click();
   await expect(blocked).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toHaveCount(0);
 });
 
 test('the Sent toast stays 10 seconds while the request waits, then ends', async ({ page }) => {

@@ -78,26 +78,26 @@ const stateWords: Record<StepState, string> = { done: 'Done', todo: 'Not done', 
 function projectsLine(projects: string[], folders: string[]) {
   const shown = projects.slice(0, 3).map((name) => repositoryLabel(name, folders));
   const more = projects.length - shown.length;
-  return `Connected: ${joinWords(more ? [...shown, `${more} more`] : shown)}.`;
+  return `${joinWords(more ? [...shown, `${more} more`] : shown)}`;
 }
 
 // githubStep reads the GitHub state the dashboard already loads for its project notes. undefined is still loading.
 function githubStep(state?: GitHubReady): Pick<Step, 'state' | 'detail'> {
-  if (state === 'connected') return { state: 'done', detail: 'Connected. Finished work opens a pull request.' };
-  if (state === 'not_connected') return { state: 'todo', detail: 'Not connected. Without GitHub, finished work comes back as a zip download. Connect it to get pull requests.' };
+  if (state === 'connected') return { state: 'done', detail: 'Pull requests' };
+  if (state === 'not_connected') return { state: 'todo', detail: 'Zip downloads only' };
   if (state === 'unavailable') return { state: 'off', detail: 'Not turned on in this copy of Factory. Finished work comes back as a zip download.' };
   return { state: 'checking', detail: 'Checking GitHub.' };
 }
 
 function teamStep(team: Team): Pick<Step, 'state' | 'detail'> {
   if (team.state !== 'known') return team.state === 'failed' ? { state: 'todo', detail: 'Factory could not check teammates. Reload the page to try again.' } : { state: 'checking', detail: 'Checking teammates.' };
-  if (team.teammates) return { state: 'done', detail: `${team.teammates === 1 ? '1 teammate' : `${team.teammates} teammates`} can sign in and send requests.` };
+  if (team.teammates) return { state: 'done', detail: `${team.teammates === 1 ? '1 teammate' : `${team.teammates} teammates`}` };
   const waiting = team.invites ? ` ${team.invites === 1 ? '1 invite is' : `${team.invites} invites are`} not used yet.` : '';
-  return { state: 'todo', detail: `No teammates yet.${waiting} Invite people so they can send requests too.` };
+  return { state: 'todo', detail: `No teammates yet${waiting}` };
 }
 
 // Open unfinished steps for #setup, but keep the Settings directory compact.
-export function SetupChecklist({ csrf, team, executionReady, repositories, folders, github, alertsOn, expanded, notebooks }: { expanded: boolean; notebooks?: string[]; csrf: string; team: Team; executionReady?: boolean; repositories: string[]; folders: string[]; github?: GitHubReady; alertsOn: boolean }) {
+export function SetupChecklist({ csrf, team, executionReady, repositories, folders, github, alertsOn, expanded, notebooks, loading, githubFailed }: { loading: boolean; githubFailed?: boolean; expanded: boolean; notebooks?: string[]; csrf: string; team: Team; executionReady?: boolean; repositories: string[]; folders: string[]; github?: GitHubReady; alertsOn: boolean }) {
   const cr = useChangeRequest();
   const phone = usePhoneAlerts(csrf, true);
   const projects = ownProjects(repositories);
@@ -106,23 +106,23 @@ export function SetupChecklist({ csrf, team, executionReady, repositories, folde
     {
       key: 'ai-model', name: 'AI model', required: true, href: '#ai-model', link: 'Go to AI model settings',
       ...(executionReady === undefined ? { state: 'checking', detail: 'Checking the AI model.' }
-        : executionReady ? { state: 'done', detail: 'Ready. Requests can start.' }
-          : { state: 'todo', detail: 'Requests cannot start until you choose and test an AI model.' }),
+        : executionReady ? { state: 'done', detail: 'Ready' }
+          : { state: 'todo', detail: 'Needed to start requests' }),
     },
     {
-      key: 'projects', name: notebookOnly ? 'Notebooks' : 'Your projects', required: true, href: notebookOnly ? '#notebooks' : '#add-project', link: notebookOnly ? 'Open notebooks' : 'Go to project settings',
-      ...(projects.length ? { state: 'done', detail: projectsLine(notebookOnly ? projects : projects.filter(name => !notebooks?.includes(name)), folders) }
-        : { state: 'todo', detail: 'Only the empty practice project is set up. Add a project to work on your own code.' }),
+      key: 'projects', name: loading ? 'Checking…' : notebookOnly ? 'Notebooks' : 'Your projects', required: true, href: notebookOnly ? '#notebooks' : '#add-project', link: notebookOnly ? 'Open notebooks' : 'Go to project settings',
+      ...(loading ? { state: 'checking', detail: '' } : projects.length ? { state: 'done', detail: projectsLine(notebookOnly ? projects : projects.filter(name => !notebooks?.includes(name)), folders) }
+        : { state: 'todo', detail: 'Practice only' }),
     },
     cr.gitlab ? { key: 'gitlab', name: 'GitLab', required: false, state: 'done', detail: gitLabSetup }
-      : { key: 'github', name: 'GitHub', required: false, href: '#github', link: 'Go to GitHub settings', ...githubStep(github) },
+      : { key: 'github', name: 'GitHub', required: false, href: '#github', link: 'Go to GitHub settings', ...(githubFailed ? { state: 'todo' as const, detail: 'Status unavailable' } : githubStep(github)) },
     ...(team.state === 'hidden' ? [] : [{ key: 'teammates', name: 'Teammates', required: false, href: '#teammates', link: 'Go to teammate settings', ...teamStep(team) }]),
     {
       key: 'alerts', name: 'Phone alerts', required: false, href: '#settings/notifications', link: 'Go to Notification settings',
-      ...(phone.linked ? { state: 'done', detail: 'On. Alerts go to your phone when work finishes or needs your answer.' }
-        : alertsOn ? { state: 'done', detail: 'On in this browser. You can also send alerts to your phone.' }
+      ...(phone.linked ? { state: 'done', detail: 'On' }
+        : alertsOn ? { state: 'done', detail: 'Browser only' }
           : !phone.checked ? { state: 'checking', detail: 'Checking your alerts.' }
-            : { state: 'todo', detail: 'Off. Get an alert when work finishes or needs your answer. Each person sets their own alerts.' }),
+            : { state: 'todo', detail: 'Off' }),
     },
   ];
   const requiredDone = steps.every((step) => !step.required || step.state === 'done');
@@ -136,19 +136,13 @@ export function SetupChecklist({ csrf, team, executionReady, repositories, folde
         <span className="setup-checklist-count">{done} of {steps.length} done{requiredDone && done < steps.length ? '. Required steps done' : ''}</span>
         <span className="setup-checklist-toggle" aria-hidden="true">{open ? 'Hide steps' : 'Show steps'}</span>
       </summary>
-      {!requiredDone && <p className="muted setup-checklist-note">Finish the required steps first. The optional steps can wait.</p>}
       <ol className="setup-steps">
         {steps.map((step) => <li key={step.key} className={`setup-step is-${step.state} ${step.required ? 'is-required' : 'is-optional'}`}>
-          <span className="setup-step-mark" aria-hidden="true">{step.state === 'done' ? '✓' : ''}</span>
-          <div className="setup-step-body">
-            <p className="setup-step-head">
-              <strong className="setup-step-name">{step.name}</strong>
-              <span className="setup-step-need">{step.required ? 'Required' : 'Optional'}</span>
-              <span className="setup-step-status">{stateWords[step.state]}</span>
-            </p>
-            <p className="muted setup-step-detail">{step.detail}</p>
-            {step.href && <a className="setup-step-link" href={step.href}>{step.link}</a>}
-          </div>
+          <strong className="setup-step-name">{step.name}</strong>
+          <span className="setup-step-need">{step.required ? 'Required' : 'Optional'}</span>
+          <span className="sr-only setup-step-status">{stateWords[step.state]}</span>
+          <span className="muted setup-step-detail" title={step.detail}>{step.detail}</span>
+          {step.href && step.state !== 'checking' && <a className="setup-step-link" aria-label={step.link} href={step.href}>{step.state === 'done' ? 'View' : 'Set up'}</a>}
         </li>)}
       </ol>
     </details>

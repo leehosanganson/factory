@@ -72,6 +72,7 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
   const [loadError, setLoadError] = useState('');
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState('');
+  const [editing, setEditing] = useState('');
   const [notices, setNotices] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [now] = useState(() => Date.now());
@@ -124,7 +125,10 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
     try {
       const saved = await call<IntakeSource>(csrf, `/${encodeURIComponent(item.alias)}`, 'PUT', { enabled, label });
       setSources((current) => (current || []).map((row) => (row.alias === item.alias ? saved : row)));
-      setLabels((current) => ({ ...current, [item.alias]: saved.label }));
+      if (enabled === item.enabled) {
+        setEditing('');
+        setLabels((current) => ({ ...current, [item.alias]: saved.label }));
+      }
       setNotices((current) => ({ ...current, [item.alias]: notice }));
       announce(notice);
     } catch (cause) {
@@ -180,7 +184,7 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
   return <section className="panel narrow github-settings issue-intake" aria-labelledby="issue-intake-title">
     {heading}
     {connected && Boolean(sources?.length) && <>
-      <p>Factory checks open issues about once a minute. A matching label starts a request on the board.</p>
+      <p>Factory checks open issues about once a minute. A matching label starts a request on the board. Factory removes the label without closing or commenting on the issue. GitHub links the pull request to the issue.</p>
       <p className="muted">Anyone who can add that label can start agent work. Limit access to people you trust.</p>
     </>}
     {loadError && <>
@@ -200,10 +204,14 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
       const problem = item.enabled ? lastErrorText(item.last_error) : '';
       const action = item.enabled ? problemAction(item.last_error, item.repository) : null;
       const hideChecked = tokenCodes.includes(item.last_error) || item.last_error === 'project_disconnected';
-      const status = item.enabled ? [notices[item.alias], hideChecked ? '' : checked].filter(Boolean).join(' ') : [notices[item.alias], 'Off. Factory is not checking this project.'].filter(Boolean).join(' ');
-      const switchDisabled = busy === item.alias || !connected;
+      const status = notices[item.alias] || (item.enabled && !hideChecked ? checked : '');
+      const expanded = editing === item.alias;
       return <div className="issue-intake-project" key={item.alias}>
-        <h2>{item.repository}</h2>
+        <div className="intake-row">
+          <h2>{item.repository}</h2>
+          {status && <span data-message="note" className="muted">{status}</span>}
+          <button className="secondary" type="button" aria-expanded={expanded} disabled={!!busy}
+            onClick={() => setEditing(expanded ? '' : item.alias)}>{item.label}</button>
         <label className="issue-intake-toggle">
           <input
             type="checkbox"
@@ -211,19 +219,18 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
             className="issue-intake-switch"
             aria-label={`Start work from issues in ${item.repository}`}
             checked={item.enabled}
-            disabled={switchDisabled}
-            onChange={(event) => void save(item, event.target.checked, label.trim() || item.label, event.target.checked ? 'Turned on.' : 'Turned off.')}
+            disabled={!!busy}
+            onChange={(event) => void save(item, event.target.checked, item.label, event.target.checked ? 'Turned on.' : 'Turned off.')}
           />
-          <span className="issue-intake-name">Start work from issues</span>
           <span className="issue-intake-state">{item.enabled ? 'On' : 'Off'}</span>
         </label>
-        <form className="github-form" onSubmit={(event) => { event.preventDefault(); void save(item, item.enabled, label.trim(), 'Label saved.'); }}>
+        </div>
+        {expanded && <form className="github-form" onSubmit={(event) => { event.preventDefault(); if (label.trim() && label.trim() !== item.label && !busy) void save(item, item.enabled, label.trim(), 'Label saved.'); }}>
           <label htmlFor={`issue-label-${item.alias}`}>Label to watch</label>
           <input id={`issue-label-${item.alias}`} value={label} onChange={(event) => setLabels((current) => ({ ...current, [item.alias]: event.target.value }))} autoComplete="off" spellCheck={false} disabled={busy === item.alias} aria-invalid={error ? true : undefined}/>
-          <p className="muted issue-intake-note">{item.enabled ? <>When the request is created, Factory removes <code>{item.label}</code> from the issue. It does not close the issue or add a comment. When the change's pull request opens, it names the issue, so GitHub links the pull request on the issue's page.</> : <>This label takes effect when you turn intake on.</>}</p>
-          <div className="actions"><button type="submit" disabled={busy === item.alias || label.trim() === ''} aria-describedby={busy !== item.alias && label.trim() === '' ? `issue-label-reason-${item.alias}` : undefined}>Save label</button>{busy !== item.alias && label.trim() === '' && <p className="muted disabled-reason" id={`issue-label-reason-${item.alias}`}>Enter a label to watch.</p>}</div>
-        </form>
-        <p data-message="note" className="muted">{status}</p>
+          {!item.enabled && <p className="muted">This label takes effect when you turn intake on.</p>}
+          {label.trim() !== item.label && <div className="actions"><button className="secondary" type="submit" disabled={!!busy || !label.trim()}>Save label</button></div>}
+        </form>}
         {problem && <p className="github-field-error" data-message="error">{problem}</p>}
         {action}
         {error && <p className="github-field-error" data-message="error">{error}</p>}

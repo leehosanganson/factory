@@ -128,13 +128,12 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
   useAnnounce(loadError, 'assertive');
   useAnnounce(note);
   useAnnounce(error, 'assertive');
-  if (hidden) return null;
-
   return <section className="panel narrow github-settings" aria-labelledby="folder-title">
     <h2 id="folder-title" tabIndex={-1}>Your projects folder</h2>
     <p>Each folder on your server holds a project or notebook. Project changes wait for approval.</p>
     {view?.path && <p className="folder-path"><span>Projects folder: <code>{view.path}</code></span> <IconButton icon="copy" label="Copy" onClick={() => void navigator.clipboard.writeText(view.path).then(() => setNote('Copied the folder path.'), () => setError('Could not copy the path. Select it and copy it by hand.'))} /></p>}
-    {!view && !loadError && <p data-message="note">Loading your projects folder...</p>}
+    {hidden && <p>The projects folder is not available on this server.</p>}
+    {!hidden && !view && !loadError && <p data-message="note">Loading your projects folder...</p>}
     {loadError && <p className="error" data-message="error">{loadError}</p>}
     {view && !view.available && <p className="muted">{view.message || 'Your projects folder is not available yet. Check that Factory was started with its projects folder, then refresh this page.'}</p>}
     {view?.available && <>
@@ -143,15 +142,15 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
       {view.projects.length === 0 && <p className="muted">No projects yet. Create an empty project below, or add one to the folder yourself.</p>}
       <ul className="github-repositories" aria-label="Projects in your folder">
         {view.projects.map((project) => <li key={project.name}>
-          <div><strong>{project.name}</strong><br/><span className="folder-state">{stateWords[project.state] || 'Not available'}</span>{project.reason && <><br/><span className="muted">{project.reason}</span></>}</div>
-          {project.state === 'needs_version_control' && <div className="actions"><button type="button" disabled={busy} onClick={() => setUp(project.name)}>{`Set up ${project.name} to track changes`}</button></div>}
+          <strong title={project.name}>{project.name}</strong><span className="folder-state">{stateWords[project.state] || 'Not available'}</span>{project.reason && <span className="folder-reason">{project.reason}</span>}
+          {project.state === 'needs_version_control' && <div className="actions"><button type="button" className="secondary" disabled={busy} aria-label={`Set up ${project.name} to track changes`} onClick={() => setUp(project.name)}>Set up</button></div>}
         </li>)}
       </ul>
       <form className="github-form" onSubmit={create}>
         <div className="label-hint"><label htmlFor="folder-new-name">Name for a new empty project</label><Hint label="Project name rules" id="folder-name-help">Use lowercase letters, numbers and dashes, up to 39 characters.</Hint></div>
         <input id="folder-new-name" aria-describedby="folder-name-help" type="text" value={name} onChange={(event) => setName(event.target.value)} placeholder="my-notes" autoComplete="off" spellCheck={false} disabled={busy}/>
 
-        <div className="actions reason-after-primary"><button type="submit" disabled={busy || name.trim() === ''} aria-describedby={!busy && name.trim() === '' ? 'folder-create-reason' : undefined}>Create empty project</button>{!busy && name.trim() === '' && <p className="muted disabled-reason" id="folder-create-reason">Enter a project name to create it.</p>}<button type="button" className="secondary" disabled={busy} onClick={refresh}>Check the folder again</button></div>
+        <div className="actions reason-after-primary"><button type="submit" disabled={busy || name.trim() === ''}>Create empty project</button><button type="button" className="secondary" disabled={busy} onClick={refresh}>Check the folder again</button></div>
       </form>
     </>}
     {checksFor && <ProjectSetupChecks key={checksFor} project={checksFor} csrf={csrf} onDone={() => setChecksFor('')}/>}
