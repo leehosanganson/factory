@@ -157,15 +157,17 @@ test('Save for reuse names what is missing and hides the line once a name is wri
   await expect(reason).toHaveCount(0);
   await expect(save).toBeEnabled();
 });
-  test('Add link names what is missing and hides the line once a link is written', async ({ page }, testInfo) => {
+  test('Add link needs a public https link', async ({ page }, testInfo) => {
     const fixture = await runtime(testInfo);
     await page.route(linkPath, (route: Route) => route.fulfill({ json: { available: true, projects: [] } }));
     await signInAsOperator(page, fixture);
-    await visitSettings(page, 'code');
+    await visitSettings(page, 'code/link');
     const form = page.locator('form.git-link-form');
     const add = form.getByRole('button', { name: 'Add link', exact: true });
     const reason = form.locator('.disabled-reason');
-    await expectReason(add, reason, 'Enter a public https:// link to add it.');
+    await expect(add).toBeDisabled();
+    await expect(reason).toHaveCount(0);
+    await expect(form.getByLabel('Public link')).toHaveAccessibleDescription('Use https:// and a link that opens without signing in.');
     await shot(page, 'add-link-reason', form);
     await form.getByLabel('Public link').fill('https://gitlab.com/group/project');
     await expect(reason).toHaveCount(0);
@@ -188,39 +190,38 @@ test('Save for reuse names what is missing and hides the line once a name is wri
     await expect(create).toBeEnabled();
   });
 
-  test('Create empty project names what is missing and hides the line once a name is typed', async ({ page }, testInfo) => {
+  test('Create empty project needs a project name', async ({ page }, testInfo) => {
     const fixture = await runtime(testInfo);
     await page.route('**/ui/api/v1/folder/projects', (route: Route) => route.fulfill({ json: { path: '~/.factory/projects', available: true, projects: [], truncated: false, refresh_pending: false } }));
     await signInAsOperator(page, fixture);
-    await visitSettings(page, 'code');
+    await visitSettings(page, 'code/folder');
     const form = page.locator('form.github-form').filter({ has: page.locator('#folder-new-name') });
     const create = form.getByRole('button', { name: 'Create empty project', exact: true });
     const reason = form.locator('.disabled-reason');
-    await expectReason(create, reason, 'Enter a project name to create it.');
-    // The reason must sit under the primary button, above the secondary one, at every width.
-    const secondary = form.getByRole('button', { name: 'Check the folder again', exact: true });
-    const reasonBox = await reason.boundingBox();
-    const secondaryBox = await secondary.boundingBox();
-    if (!reasonBox || !secondaryBox) throw new Error('reason or secondary button has no box');
-    expect(reasonBox.y).toBeLessThan(secondaryBox.y);
+    await expect(create).toBeDisabled();
+    await expect(reason).toHaveCount(0);
+    await expect(form.getByRole('button', { name: 'Check the folder again' })).toBeEnabled();
     await shot(page, 'create-project-reason', form);
     await form.getByLabel('Name for a new empty project').fill('my-notes');
     await expect(reason).toHaveCount(0);
     await expect(create).toBeEnabled();
   });
 
-  test('Save label names what is missing and hides the line once a label is written', async ({ page }, testInfo) => {
+  test('Save label appears only for a change and needs a nonempty label', async ({ page }, testInfo) => {
     const fixture = await runtime(testInfo);
     await page.route(/\/ui\/api\/v1\/intake(\/.*)?$/, (route: Route) => route.fulfill({ json: { sources: [{ alias: 'fixture', repository: 'fixture', label: 'factory', enabled: false, last_error: '' }] } }));
     await page.route(/\/ui\/api\/v1\/github(\/.*)?$/, (route: Route) => route.fulfill({ json: { available: true, connected: true, login: 'octo-user', token_last_four: '1234', projects: [{ alias: 'fixture', repository: 'fixture', base_branch: 'main' }] } }));
     await signInAsOperator(page, fixture);
     await visitSettings(page, 'issues');
+    await page.getByRole('button', { name: 'Edit label factory for fixture', exact: true }).click();
     const label = page.locator('#issue-label-fixture');
     const form = label.locator('xpath=ancestor::form');
     const save = form.getByRole('button', { name: 'Save label', exact: true });
+    await expect(save).toHaveCount(0);
     await label.fill('');
     const reason = form.locator('.disabled-reason');
-    await expectReason(save, reason, 'Enter a label to watch.');
+    await expect(save).toBeDisabled();
+    await expect(reason).toHaveCount(0);
     await shot(page, 'save-label-reason', form);
     await label.fill('factory-work');
     await expect(reason).toHaveCount(0);

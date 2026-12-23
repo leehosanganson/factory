@@ -48,9 +48,9 @@ test.describe("@github", () => {
     test.setTimeout(300_000);
     await signIn(page);
     await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Settings", exact: true }).click();
-    await page.locator('a[href="#settings/issues"]').click();
+    await page.locator('.settings-list a[href="#settings/issues"]').click();
 
-    const intake = page.getByRole("region", { name: "Start work from GitHub issues", exact: true });
+    const intake = page.getByRole("region", { name: "Issue intake", exact: true });
     await expect(intake.getByRole("heading", { level: 2, name: repository })).toBeVisible();
     // The switch follows the saved state, so wait for it to flip after the save returns.
     const toggle = intake.locator(".issue-intake-project").filter({ hasText: repository }).getByRole("switch");

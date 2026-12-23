@@ -1,3 +1,4 @@
+import { Breakable, ListError } from './page';
 import { useChangeRequest } from './change-request';
 import { IconButton } from './icons';
 import { useEffect, useState } from 'react';
@@ -10,7 +11,7 @@ type LinkStatus = { available: boolean; projects: LinkProject[] };
 type Errors = { link?: string; general?: string };
 
 const base = '/ui/api/v1/git/projects';
-const loadFailure = 'Factory could not load your link projects. Refresh the page to try again.';
+const loadFailure = 'Factory could not load your link projects. Check your connection.';
 
 // RequestFailure keeps the server's plain message for the screen; the HTTP status never reaches the page.
 class RequestFailure extends Error {
@@ -46,26 +47,28 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   // The link project just added, so its check choice can be offered before its first request.
+  const [attempt, setAttempt] = useState(0);
   const [checksFor, setChecksFor] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
+    setLoadError('');
     const load = async () => {
       try {
         const response = await fetch(base, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
         // Without the Compose setup, or without a remote Worker, the card is not offered.
         if (response.status === 404 || response.status === 503) { setHidden(true); return; }
-        if (!response.ok) throw new RequestFailure(response.status, loadFailure);
+        if (!response.ok) throw new Error(loadFailure);
         const value: LinkStatus = await response.json();
         if (!value.available) { setHidden(true); return; }
         if (!controller.signal.aborted) setStatus(value);
-      } catch (cause) {
-        if (!controller.signal.aborted) setLoadError(explain(cause, loadFailure));
+      } catch {
+        if (!controller.signal.aborted) setLoadError(loadFailure);
       }
     };
     void load();
     return () => controller.abort();
-  }, [csrf]);
+  }, [csrf, attempt]);
 
   const run = async (field: keyof Errors, fallback: string, task: () => Promise<string>) => {
     setBusy(true); setNote(''); setConfirm(null); setErrors((current) => ({ ...current, [field]: '' }));
@@ -102,19 +105,16 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
   useAnnounce(note);
   useAnnounce(errors.link, 'assertive');
   useAnnounce(errors.general, 'assertive');
-  if (hidden) return null;
-
-  return <section className="panel narrow github-settings" aria-labelledby="git-link-title">
-    <p className="eyebrow">Your code</p><h2 id="git-link-title">Add a project from a link</h2>
-    <p>Paste the link to a public code project (a Git repository), for example from GitLab. Factory copies it and works on the copy. Finished work comes back as a download (.zip), not a {cr.noun} (a proposed change for review).</p>
-    {!status && !loadError && <p data-message="note">Loading link projects...</p>}
-    {loadError && <p className="error" data-message="error">{loadError}</p>}
+  return <section className="panel narrow github-settings" aria-labelledby="settings-title">
+    {loadError && <ListError message={loadError} retry={() => setAttempt(value => value + 1)}/>}
+    <p>Factory works on a copy. You get a zip file, not a {cr.noun}.</p>
+    {hidden && <p>Public links are not available on this server.</p>}
+    {!hidden && !status && !loadError && <p data-message="note">Loading link projects...</p>}
     {status && <>
-      <h2 className="github-subheading">Link projects</h2>
-      {status.projects.length === 0 && <p className="muted">No link projects yet. Add one below.</p>}
+      {status.projects.length > 0 && <h2 className="github-subheading">Link projects</h2>}
       <ul className="github-repositories">
         {status.projects.map((item) => <li key={item.alias}>
-          <div><strong>{item.alias}</strong><br/><span className="muted">{item.url}</span><br/><span className="muted">Download only (no {cr.noun})</span></div>
+          <strong title={item.alias}><Breakable name={item.alias}/></strong><span className="project-url muted" title={item.url}>{item.url}</span><span className="muted">Download only</span>
           {confirm === item.alias
             ? <div className="github-confirm" role="group" aria-label={`Confirm removing ${item.alias}`}>
               <p>Remove {item.alias}? Queued requests for it will be cancelled.</p>
@@ -126,9 +126,9 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
       <form className="github-form git-link-form" onSubmit={add}>
         <label htmlFor="git-link-url">Public link</label>
         <input id="git-link-url" type="url" value={link} onChange={(event) => setLink(event.target.value)} placeholder="https://gitlab.com/group/project" autoComplete="off" spellCheck={false} aria-describedby={errors.link ? 'git-link-help git-link-error' : 'git-link-help'} aria-invalid={errors.link ? true : undefined} disabled={busy}/>
-        <p id="git-link-help" className="muted">Use a link that starts with https:// and opens without signing in.</p>
+        <p id="git-link-help" className="muted">Use https:// and a link that opens without signing in.</p>
         {errors.link && <p className="github-field-error" id="git-link-error" data-message="error">{errors.link}</p>}
-        <div className="actions"><button type="submit" disabled={busy || link.trim() === ''} aria-describedby={!busy && link.trim() === '' ? 'git-link-add-reason' : undefined}>Add link</button>{!busy && link.trim() === '' && <p className="muted disabled-reason" id="git-link-add-reason">Enter a public https:// link to add it.</p>}</div>
+        <div className="actions"><button type="submit" disabled={busy || link.trim() === ''}>Add link</button></div>
       </form>
     </>}
     {checksFor && <ProjectSetupChecks key={checksFor} project={checksFor} csrf={csrf} onDone={() => setChecksFor('')}/>}

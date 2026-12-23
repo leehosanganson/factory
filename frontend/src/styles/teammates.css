@@ -16,7 +16,6 @@
 .teammate-identity { line-height: 1.6; }
 .teammate-identity code { font-size: .875rem; }
 .teammate-status { display: inline-block; margin-left: 6px; padding: 1px 9px; border-radius: 999px; border: 1px solid transparent; font-size: .875rem; font-weight: 500; line-height: 1.5; vertical-align: middle; }
-.teammate-status[data-state="active"] { background: var(--ok-tint); color: var(--ok); border-color: var(--ok-line); }
 .teammate-status[data-state="choose"] { background: var(--warn-tint); color: var(--warn); border-color: var(--line-strong); }
 .teammate-status[data-state="removed"] { background: var(--sunk); color: var(--ink-soft); border-color: var(--line-strong); }
 .teammates-copy-now { margin: 12px 0 4px; color: var(--ink); font-size: .875rem; }

@@ -105,9 +105,7 @@ test('the account menu opens the page from the keyboard, also when sign-in is of
   await expect(link).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Agents', level: 1, exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Your account', exact: true }).click();
-  await expect(link).toHaveAttribute('aria-current', 'page');
-  await page.keyboard.press('Escape');
+  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
   const change = page.getByRole('link', { name: 'Change in AI settings', exact: true });
   for (let presses = 0; presses < 20 && !await change.evaluate((element) => element === document.activeElement); presses++) await page.keyboard.press('Tab');
   await expect(change).toBeFocused();

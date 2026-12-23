@@ -33,7 +33,7 @@ const unlinked = "This account isn't linked to Factory. Sign in with your passwo
 const signOut = (page: Page) => page.getByRole('button', { name: 'Sign out', exact: true });
 const linkedCard = (page: Page) => page.getByRole('region', { name: 'Sign in with Google or GitHub', exact: true });
 const twoStepCard = (page: Page) => page.getByRole('region', { name: 'Two-step sign-in', exact: true });
-const teammateCard = (page: Page) => page.getByRole('region', { name: 'Teammate accounts', exact: true });
+const teammateCard = (page: Page) => page.getByRole('region', { name: 'Teammates', exact: true });
 
 // chooseAtProvider plays the person at the fake Google or GitHub page, which a real provider would show.
 async function chooseAtProvider(page: Page, provider: 'Google' | 'GitHub', account: string) {

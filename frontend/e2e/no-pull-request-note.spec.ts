@@ -90,7 +90,7 @@ test('operator: a public github.com link says so and offers Connect GitHub, whic
   await expect(connect).toHaveAttribute('href', '#github');
   await shot(page, 'operator-github-link');
   await connect.click();
-  await expect(githubConnection(page).getByRole('heading', { name: 'GitHub connection', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'GitHub', exact: true })).toBeVisible();
   await expect(githubConnection(page)).toBeInViewport();
 });
 

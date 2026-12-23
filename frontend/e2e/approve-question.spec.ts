@@ -158,7 +158,7 @@ for (const operator of [true, false]) {
     const link = review(page).getByRole('link', { name: 'Set up checks in Settings', exact: true });
     if (!operator) return expect(link).toHaveCount(0);
     await link.click();
-    await expect(page.getByRole('heading', { name: 'How Factory checks projects', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Project checks', exact: true })).toBeVisible();
   });
 }
 

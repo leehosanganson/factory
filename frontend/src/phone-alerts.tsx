@@ -10,7 +10,8 @@ type Status = { available: boolean; configured: boolean; service?: string; host?
 async function call(csrf: string, body?: Record<string, string>): Promise<Status> {
   const response = await fetch('/ui/api/v1/phone-alerts', body ? { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(body) } : { credentials: 'same-origin', cache: 'no-store' });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data?.error?.message || `Request failed (${response.status}).`);
+  if (!body && response.status === 404) return { available: false, configured: false };
+  if (!response.ok) throw new Error(data?.error?.message || 'Factory could not update phone alerts. Try again.');
   return data as Status;
 }
 
@@ -51,6 +52,7 @@ export function ownServerBase(raw: string): { base?: string; problem?: string } 
 export function usePhoneAlerts(csrf: string, enabled: boolean) {
   const [status, setStatus] = useState<Status | null>(null);
   // loaded is true once the server answered, or failed to answer, the first status check.
+  const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -67,9 +69,10 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     let live = true;
-    call(csrf).then((value) => { if (live) setStatus(value); }).catch(() => { /* hidden when unavailable */ }).finally(() => { if (live) setLoaded(true); });
+    setLoaded(false);
+    call(csrf).then((value) => { if (live) setStatus(value); }).catch(() => { if (live) setStatus(null); }).finally(() => { if (live) setLoaded(true); });
     return () => { live = false; };
-  }, [csrf, enabled]);
+  }, [csrf, enabled, attempt]);
 
   useEffect(() => { if (open) field.current?.focus(); }, [open]);
 
@@ -139,7 +142,7 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
   function cancel() { setOpen(false); setError(''); }
 
   // checked says the saved link is known: a teammate has none, and an operator's comes from the server.
-  return { status, linked: Boolean(status?.configured), checked: !enabled || loaded, open, busy, note, error, setupLink, hideSetupLink: () => setSetupLink(''), field, savedPanel, setupButton, act, oneTap, save, saveLink, turnOff, begin, cancel };
+  return { status, failed: enabled && loaded && !status, retry: () => setAttempt(value => value + 1), linked: Boolean(status?.configured), checked: !enabled || loaded, open, busy, note, error, setupLink, hideSetupLink: () => setSetupLink(''), field, savedPanel, setupButton, act, oneTap, save, saveLink, turnOff, begin, cancel };
 }
 
 export type PhoneAlertsState = ReturnType<typeof usePhoneAlerts>;

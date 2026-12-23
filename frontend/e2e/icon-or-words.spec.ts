@@ -171,7 +171,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await expectIconOrWords(page, 'Inbox', 'Fix the footer');
       await visitPage(page, 'Settings');
       await expect(page.locator('.settings-list a').first()).toBeVisible();
-      await expectIconOrWords(page, 'Settings', 'NotificationsBrowser and phone alerts');
+      await expectIconOrWords(page, 'Settings', 'NotificationsBlocked by this browser');
     });
 
     test('the account menu and the command menu', async ({ page }) => {

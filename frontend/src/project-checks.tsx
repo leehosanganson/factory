@@ -1,3 +1,4 @@
+import { ListError } from './page';
 import { Hint } from './hint';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -158,59 +159,43 @@ export function ProjectChecksChoice({ project, csrf, label = 'Tell Factory how t
   }
   return (
     <div className="project-checks-choice-wrap">
-      {!(open && hideWhenOpen) && <button ref={toggleRef} type="button" className="secondary project-checks-open" aria-expanded={open} aria-controls={panelID} onClick={() => { openedByToggle.current = !open; setOpen(!open); }}>{label}</button>}
+      {!(open && hideWhenOpen) && <button ref={toggleRef} type="button" className="secondary project-checks-open" aria-expanded={open} aria-controls={panelID} onClick={() => { openedByToggle.current = !open; setOpen(!open); }} aria-label={label}>{hideWhenOpen ? 'Change' : label}</button>}
       {open && <div ref={panelRef} className="project-checks-panel" id={panelID}><ProjectChecksForm project={project} csrf={csrf} onCancel={hideWhenOpen ? cancel : undefined} /></div>}
     </div>
   );
 }
 
-// CurrentChoice shows the preset a project uses now, so the owner sees it before changing it.
-function CurrentChoice({ project, csrf }: { project: string; csrf: string }) {
-  const [preset, setPreset] = useState<ProjectCheckPreset | null>(null);
-  const [failed, setFailed] = useState(false);
+// ProjectChecksSettings lists the projects an operator can see and sets each one's check preset.
+export function ProjectChecksSettings({ csrf, projects, folders = [], notebooks }: { csrf: string; projects: string[]; folders?: string[]; notebooks?: string[] }) {
+  const [presets, setPresets] = useState<Record<string, ProjectCheckPreset | null>>({});
   const [attempt, setAttempt] = useState(0);
-  const [reading, setReading] = useState(false);
   useEffect(() => {
     let active = true;
-    setReading(true);
-    projectChecksCall(csrf, 'GET', project)
-      .then((value) => {
-        if (active) {
-          setPreset(value);
-          setFailed(false);
-        }
-      })
-      .catch(() => {
-        if (active) setFailed(true);
-      })
-      .finally(() => {
-        if (active) setReading(false);
+    if (!projects.length) return;
+    setPresets({});
+    for (const project of projects) {
+      void projectChecksCall(csrf, 'GET', project).catch(() => null).then(value => {
+        if (active) setPresets(current => ({ ...current, [project]: value }));
       });
-    return () => {
-      active = false;
-    };
-  }, [csrf, project, attempt]);
-  useAnnounce(failed && 'Factory could not read the current choice.', 'assertive');
-  if (failed) return <span className="muted project-checks-current" data-message="note">Factory could not read the current choice. <button type="button" className="secondary" onClick={() => setAttempt((value) => value + 1)} disabled={reading}>Try again</button></span>;
-  if (preset === null) return <span className="muted project-checks-current">Reading the current choice…</span>;
-  const title = presetChoices.find((option) => option.value === preset)?.title ?? preset;
-  return <span className="muted project-checks-current">Currently: {title}</span>;
-}
-
-// ProjectChecksSettings lists the projects an operator can see and sets each one's check preset.
-export function ProjectChecksSettings({ csrf, projects, folders = [] }: { csrf: string; projects: string[]; folders?: string[] }) {
+    }
+    return () => { active = false; };
+  }, [csrf, projects, attempt]);
+  const message = Object.values(presets).includes(null) ? 'Factory could not load project checks. Check your connection.' : '';
+  useAnnounce(message, 'assertive');
   return (
-    <section className="panel narrow project-checks-settings" aria-labelledby="project-checks-title">
-      <h2 id="project-checks-title">How Factory checks projects</h2>
-      <p className="muted">Choose how Factory checks each project when a request finishes. This applies to future requests only.</p>
-      {projects.length === 0 && <p className="muted">No projects are set up yet.</p>}
+    <section className="panel narrow project-checks-settings" aria-labelledby="settings-title">
+      {message && <ListError message={message} retry={() => setAttempt(value => value + 1)}/>}
+      {projects.length > 0 && <p className="muted">Factory checks each finished request. Automatic runs the project’s own tests, or checks a website’s pages and links if it has none.</p>}
+      {projects.every(name => notebooks?.includes(name)) && <p>No projects yet. <a href="#settings/code">Add a project</a></p>}
       <ul className="project-checks-list">
         {projects.map((project) => {
-          const name = repositoryLabel(project, folders);
+          const preset = presets[project];
+          const title = presetChoices.find(option => option.value === preset)?.title ?? preset;
+          const name = notebooks?.includes(project) ? `Notebook: ${project}` : repositoryLabel(project, folders);
           return (
             <li key={project}>
               <span className="project-checks-name">{name}</span>
-              <CurrentChoice project={project} csrf={csrf} />
+              <span className="muted project-checks-current">{preset === null ? 'Status unavailable' : preset ? 'Currently: ' + title : 'Reading the current choice…'}</span>
               <ProjectChecksChoice project={project} csrf={csrf} label={`Change how Factory checks ${name}`} hideWhenOpen />
             </li>
           );

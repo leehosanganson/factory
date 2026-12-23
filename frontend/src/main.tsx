@@ -30,7 +30,7 @@ import { DraftSetup } from './draft-setup';
 import { StartChoice, hasCodeProject, hasLinkedProject } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { TeammatesSettings } from './teammates-settings';
-import { SettingsOverview, settingsTitle, settingsSection, notificationSettings } from './settings';
+import { CodeOverview, SettingsOverview, settingsTitle, settingsSection, notificationSettings } from './settings';
 import { SetupSummary, setupNeeds } from './setup-checklist';
 import { SignInCode, TwoStepSettings } from './two-step';
 import { LinkedSignIns, ProviderButtons, signInOutcome, startProviderSignIn } from './sign-in-providers';
@@ -58,7 +58,7 @@ import { date, shortDate } from './dates';
 import { limitationWords } from './limitation-words';
 import type { History } from './operations';
 import { shorten } from './recent-requests';
-import { type Route, decodeRequestID, pageOf, routeFromHash, scrollTargets } from './route';
+import { type Route, decodeRequestID, pageOf, routeFromHash } from './route';
 import type { Schedule } from './schedule-card';
 import type { ScheduleStart } from './schedule-sheet';
 import { type Loaded, TasksAndSchedules } from './tasks-and-schedules';
@@ -82,11 +82,14 @@ function App() {
   const fullPage = Boolean(request?.[2]);
   const [unavailable, setUnavailable] = useState('');
   const [threadGoal, setThreadGoal] = useState<GoalRef | null>(null);
+  const [sessionFailed, setSessionFailed] = useState(false);
   // Execution readiness and connected projects change in AI model settings, so operators re-read them instead of keeping the sign-in snapshot.
   const refreshReadiness = useCallback(async () => {
     try {
       const response = await fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' });
-      if (!response.ok || !mounted.current) return;
+      if (!mounted.current) return;
+      setSessionFailed(!response.ok);
+      if (!response.ok) return;
       const current: Session = await response.json();
       if (!current.authenticated || current.role !== 'operator' || typeof current.execution_ready !== 'boolean') return;
       // Connected GitHub projects are listed in the session's repositories, so they are re-read with readiness.
@@ -98,7 +101,10 @@ function App() {
         if (previous.execution_ready === current.execution_ready && !repositoriesChanged && !agentsChanged && !foldersChanged) return previous;
         return { ...previous, execution_ready: current.execution_ready, repositories: current.repositories, agents: current.agents, folder_projects: current.folder_projects };
       });
-    } catch { /* Keep the last known readiness when the check cannot complete. */ }
+    } catch {
+      // Keep the last known readiness when the check cannot complete.
+      if (mounted.current) setSessionFailed(true);
+    }
   }, []);
   const [newRequest, setNewRequest] = useState(false);
   const lastHash = useRef(window.location.hash);
@@ -138,13 +144,16 @@ function App() {
   }, [refreshReadiness]);
   // A finished action's message does not follow the person to another page.
   useEffect(() => leavePage(pageOf(hash)), [hash]);
-  // A link to one setup control opens its page lower down, so the page scrolls to that control once it is drawn.
-  useEffect(() => {
-    const target = (scrollTargets[window.location.hash] ?? []).map((id) => document.getElementById(id)).find(Boolean);
-    if (target) target.scrollIntoView({ block: 'start' });
-    else if (route === 'harness' || route === 'inbox' || hash === '#workbench') window.scrollTo(0, 0);
-  }, [route, hash]);
   const [session, setSession] = useState<Session>({ authenticated: false });
+  useEffect(() => {
+    if (route === 'harness' || route === 'agents') {
+      const id = hash === '#setup' ? 'setup-checklist-title' : route === 'agents' ? 'agents-title' : 'settings-title';
+      const heading = document.getElementById(id);
+      if (hash === '#setup') heading?.scrollIntoView({ block: 'start' });
+      else window.scrollTo(0, 0);
+      heading?.focus({ preventScroll: true });
+    } else if (route === 'inbox' || hash === '#workbench') window.scrollTo(0, 0);
+  }, [route, hash, session.authenticated]);
   // The sign-in form waits for the first session read, so a signed-in person never sees it flash before the dashboard.
   const [sessionLoaded, setSessionLoaded] = useState(false);
   // Once signed in, each page load reads the notebook list once to tell whether an operator's only projects are notebooks.
@@ -193,7 +202,9 @@ function App() {
   // The operator's GitHub, public-link and notebook state decides what an open request's note offers and what the request forms say about where the result goes.
   // It is read again when GitHub settings connect or disconnect, so the setup checklist on the same page shows the change.
   const githubVersion = useIntakeStore().version;
-  const projectSource = useProjectSource(!!session.authenticated && session.role === 'operator', session.csrf ?? '', `${route === 'harness' ? hash : route}|${thread?.id ?? ''}|${githubVersion}`);
+  const [settingsAttempt, setSettingsAttempt] = useState(0);
+  const retrySettings = () => setSettingsAttempt(value => value + 1);
+  const projectSource = useProjectSource(!!session.authenticated && session.role === 'operator', session.csrf ?? '', `${route === 'harness' ? hash + settingsAttempt : route}|${thread?.id ?? ''}|${githubVersion}`);
   // Read notebook names when a request opens so a notebook job is labelled while it runs.
   const [, setNotebookListVersion] = useState(0);
   useEffect(() => {
@@ -475,7 +486,9 @@ function App() {
     async function checkSubmitterSession() {
       try {
         const response = await fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' });
-        if (!response.ok || !active || !mounted.current) return false;
+        if (!active || !mounted.current) return false;
+        setSessionFailed(!response.ok);
+        if (!response.ok) return false;
         const current: Session = await response.json();
         if (!active || !mounted.current) return false;
         if (current.authenticated && current.role === session.role && current.csrf === session.csrf) {
@@ -487,7 +500,10 @@ function App() {
         // Another tab may have replaced the shared cookie. Do not carry this tab's state, including unsent text, into that session.
         clearUnsentText();
         window.location.reload();
-      } catch { /* A transient connection failure does not invalidate local drafts. */ }
+      } catch {
+        // A transient connection failure does not invalidate local drafts.
+        if (active && mounted.current) setSessionFailed(true);
+      }
       return false;
     }
     const checkOnFocus = () => { void checkSubmitterSession(); };
@@ -1057,6 +1073,7 @@ function App() {
   // A Goal page is listed under Goals in the navigation.
   // A submitter opens Notifications from the Inbox and has no Settings link, so the Inbox stays marked as the current page.
   const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'notebooks'
+    : current === 'agents' && session.role === 'operator' ? 'harness'
     : current === 'harness' && session.role === 'submitter' ? 'inbox' : current;
   function refreshBoard() {
     void refreshThreads();
@@ -1139,7 +1156,7 @@ function App() {
   if (current === 'account') return frame(<>
     {session.account_name && !session.sign_in_off && <AccountName name={session.account_name} csrf={session.csrf || ''} saved={name => setSession(previous => ({ ...previous, account_name: name }))}/>}
     <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></>, false);
-  if (current === 'agents') return frame(<AgentsPage agents={session.agents} operator={session.role === 'operator'}/>);
+  if (current === 'agents') return frame(<AgentsPage agents={session.agents} operator={session.role === 'operator'} failed={sessionFailed} retry={() => void refreshReadiness()}/>);
   if (current === 'goals') return frame(<GoalsPage csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''}/>);
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
@@ -1267,31 +1284,28 @@ function App() {
 
   if (current === 'harness') {
     const section = settingsSection(hash);
-    // Keep the target of a GitHub link above the other code forms as they finish loading.
-    const githubFirst = hash === '#github' || hash.startsWith('#settings/code/');
     const csrf = session.csrf || '';
     // A submitter reaches Notifications from the Inbox and has no other settings, so its back link returns there.
     const back = session.role === 'submitter'
       ? <IconLink className="settings-back" icon="back" label="Back to Inbox" href="#inbox-title" />
+      : section?.startsWith('code/') ? <IconLink className="settings-back" icon="back" label="Back to Code" href="#settings/code" />
       : <IconLink className="settings-back" icon="back" label="Back to Settings" href="#settings" />;
     const notificationsSection = section === 'notifications';
     return frame(<Page id="settings" key={csrf} className={'settings-page' + (notificationsSection ? ' notifications-page' : '')}
       label={notificationsSection ? 'Notifications' : undefined} title={section ? settingsTitle(section) : 'Settings'} back={section && back}>
-      {!section && <SettingsOverview session={session} source={projectSource} alertsOn={alerts.enabled} showSetup={hash === '#setup'} />}
+      {!section && <SettingsOverview key={settingsAttempt} retry={retrySettings} session={session} source={projectSource} alertsOn={alerts.enabled} browserStatus={alerts.browserStatus} showSetup={hash === '#setup'} />}
       {section === 'ai-model' && <>
         <HarnessSettings csrf={csrf} onReady={refreshReadiness} />
         {firstRequest && <div className="narrow">{firstRequest}</div>}
       </>}
-      {section === 'code' && <div id="add-project">
-        {githubFirst && <GitHubSettings csrf={csrf} onRepositoriesChanged={refreshReadiness} />}
-        <GitLinkSettings csrf={csrf} onProjectsChanged={refreshReadiness} />
-        <FolderSettings csrf={csrf} onProjectsChanged={refreshReadiness} />
-        {!githubFirst && <GitHubSettings csrf={csrf} onRepositoriesChanged={refreshReadiness} />}
-      </div>}
+      {section === 'code' && <CodeOverview retry={retrySettings} session={session} source={projectSource}/>}
+      {section === 'code/link' && <GitLinkSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
+      {section === 'code/folder' && <FolderSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
+      {section === 'code/github' && <GitHubSettings csrf={csrf} onRepositoriesChanged={refreshReadiness} />}
       {section === 'teammates' && <TeammatesSettings csrf={csrf} />}
-      {(section === 'issues' || section === 'code') && <IssueIntakeSettings csrf={csrf} monitorOnly={section === 'code'} />}
+      {(section === 'issues' || section === 'code/github') && <IssueIntakeSettings csrf={csrf} monitorOnly={section === 'code/github'} />}
       {notificationsSection && <NotificationChoices alerts={alerts} csrf={csrf} operator={session.role === 'operator'} />}
-      {section === 'checks' && <ProjectChecksSettings csrf={csrf} projects={session.repositories ?? []} folders={folderNames} />}
+      {section === 'checks' && <ProjectChecksSettings csrf={csrf} projects={session.repositories ?? []} folders={folderNames} notebooks={projectSource?.notebooks} />}
     </Page>);
   }
   return frame(

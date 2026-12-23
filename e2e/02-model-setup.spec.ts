@@ -4,19 +4,19 @@ import { addDraft, shot, signIn } from "./helpers";
 async function openAiModelSettings(page: Page) {
   await signIn(page);
   await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Settings", exact: true }).click();
-  await page.locator('a[href="#settings/ai-model"]').click();
+  await page.locator('.settings-list a[href="#settings/ai-model"]').click();
 }
 
 // Claude Code offers its tier aliases; Pi lists e2e/pi/models.json; Codex lists
 // its own models under the openai provider; OpenCode lists Anthropic models. Either
 // way the fake model answers.
 const harness = process.env.E2E_HARNESS ?? "claude";
-const keyProvider = { codex: "openai", gemini: "google" }[harness] ?? "anthropic";
+const keyProvider = { codex: "OpenAI", gemini: "Google" }[harness] ?? "Anthropic";
 // The Model list shows model names only once their service is chosen, so these are the names alone.
 const workerModel = { pi: "scripted", codex: "gpt-6.2-sol", opencode: "claude-sonnet-5", gemini: "gemini-3.8-flash" }[harness] ?? "sonnet";
 const noKeySaved = harness === "codex"
-  ? "No key saved. Factory's helper needs one: create a key at platform.openai.com."
-  : "No key saved. Without one, Factory's helper uses its own sign-in, if it has one.";
+  ? "OpenAI requires a key. Create one at platform.openai.com."
+  : "No key saved. Factory will try the server’s own sign-in, if it has one.";
 
 // An earlier test may leave a typed service saved; then the list is unfiltered and labels read "Service — model".
 async function pickWorkerModel(page: Page) {
@@ -28,7 +28,7 @@ async function pickWorkerModel(page: Page) {
 // A sandboxed agent reaches the model only through the gateway, with a key saved in the browser.
 const sandboxed = process.env.E2E_SANDBOX === "1";
 
-const readiness = (page: Page) => page.getByRole("region", { name: "AI model settings", exact: true }).locator(".model-state");
+const readiness = (page: Page) => page.getByRole("region", { name: "AI model", exact: true }).locator(".model-state");
 
 test("before a model is set up, new work is blocked with a pointer to AI model settings", async ({ page }) => {
   await signIn(page);

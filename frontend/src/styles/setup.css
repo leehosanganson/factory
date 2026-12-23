@@ -19,14 +19,9 @@
 .setup-checklist > details > summary:focus-visible { border-radius: var(--radius); }
 .setup-checklist-title { font-size: .875rem; font-weight: 500; }
 .setup-checklist-count { color: var(--ink-soft); font-weight: 500; }
-.setup-checklist-toggle { margin-left: auto; color: var(--accent); font-weight: 500; text-decoration: underline; text-underline-offset: .2em; }
-.setup-checklist-note { margin: 8px 0 0; }
+.setup-checklist-count.is-unknown { color: var(--muted); font-weight: 400; }
 .setup-steps { list-style: none; padding: 0; margin: 12px 0 0; }
 .setup-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); }
-.setup-step-mark { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line-strong); font-weight: 500; }
-.setup-step.is-done .setup-step-mark { border-color: var(--ok); background: var(--ok-tint); color: var(--ok); }
-.setup-step-body { min-width: 0; }
-.setup-step-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 2px 0 0; }
 .setup-step-name { overflow-wrap: anywhere; }
 .setup-step-need { font-size: .875rem; color: var(--muted); }
 .setup-step-status { font-size: .875rem; font-weight: 500; border-radius: 999px; padding: 2px 9px; background: var(--hover); color: var(--ink); }

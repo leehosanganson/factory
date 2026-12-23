@@ -38,7 +38,7 @@ function wrongCode(secret: string, step: number) {
   }
 }
 
-const teammateCard = (page: Page) => page.getByRole('region', { name: 'Teammate accounts', exact: true });
+const teammateCard = (page: Page) => page.getByRole('region', { name: 'Teammates', exact: true });
 const twoStepCard = (page: Page) => page.getByRole('region', { name: 'Two-step sign-in', exact: true });
 async function expectFieldError(page: Page, field: Locator, errorId: string, message: string) {
   await expect(page.locator(`#${errorId}`)).toHaveText(message);

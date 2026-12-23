@@ -145,7 +145,7 @@ func (p sharePlan) planOwner(options Options, env map[string]string, address str
 			login = "Username: " + user + "\nPassword file: " + filepath.Join(setup, strings.TrimPrefix(file, "/var/lib/factory/setup/"))
 		}
 	}
-	p.notice = fmt.Sprintf("Factory is running at %s/ui\n%s\nAt the shared address, make invite links in Settings > Teammate accounts.", address, login)
+	p.notice = fmt.Sprintf("Factory is running at %s/ui\n%s\nAt the shared address, make invite links in Settings > Teammates.", address, login)
 	return p, nil
 }
 

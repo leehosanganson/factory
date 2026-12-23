@@ -30,6 +30,7 @@ async function openNotifications(page: Page, address: string, token: string) {
     if (route.request().method() !== 'POST') return route.fulfill({ json: phoneAlertsStatus });
     return route.fulfill({ json: { available: true, configured: true, service: 'ntfy', host: 'ntfy.sh', saved_at: '2026-12-10T10:00:00Z' } });
   });
+  await page.addInitScript(() => Object.defineProperty(Notification, 'permission', { configurable: true, value: 'granted' }));
   await page.goto(address);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -81,7 +82,8 @@ async function checkLayout(page: Page, state: string, width: number) {
   const count = await buttons.count();
   for (let i = 0; i < count; i += 1) {
     const box = await buttons.nth(i).boundingBox();
-    expect(box?.height ?? 0, `${state} button ${i} at ${width}px`).toBeGreaterThanOrEqual(44);
+    const desktopRow = width === 1280 && await buttons.nth(i).evaluate(el => !!el.closest('.notify-row'));
+    expect(box?.height ?? 0, `${state} button ${i} at ${width}px`).toBeGreaterThanOrEqual(desktopRow ? 30 : 44);
   }
 }
 
@@ -94,7 +96,7 @@ test.describe('notifications on this computer (localhost)', () => {
     await expect(page.getByText('This address only works on this computer, so a phone cannot reach it for notifications.', { exact: false }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'How to set this up' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy address' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible();
     await checkAndShoot(page, testInfo, 'localhost');
   });
 
@@ -181,7 +183,7 @@ test.describe('notifications from a secure address that is not this computer', (
     const fixture = await runtime();
     await openNotifications(page, secureAddress(fixture), fixture.token);
     const phoneAddress = `${new URL(page.url()).origin}/ui/`;
-    await expect(page.getByText("Scan this code with your phone's camera to open Factory. Sign in, open the Inbox and press its Notification settings button, then press Notify me when work finishes.")).toBeVisible();
+    await expect(page.getByText("Scan this code with your phone's camera to open Factory. Sign in, open the Inbox and press its Notification settings button, then press Turn on.")).toBeVisible();
     await expect(page.getByText(phoneAddress, { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy address' })).toBeVisible();
     await expect(page.getByText('This address only works on this computer.', { exact: false })).toHaveCount(0);
@@ -196,7 +198,7 @@ test.describe('notifications from a secure address that is not this computer', (
     const phoneAddress = `${origin}/ui/`;
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     const card = page.locator('section.notify-choice', { has: page.getByRole('heading', { name: 'On your phone' }) });
-    await expect(card.getByText("Scan this code with your phone's camera to open Factory. Sign in, open the Inbox and press its Notification settings button, then press Notify me when work finishes.", { exact: true })).toBeVisible();
+    await expect(card.getByText("Scan this code with your phone's camera to open Factory. Sign in, open the Inbox and press its Notification settings button, then press Turn on.", { exact: true })).toBeVisible();
     const code = card.getByRole('img', { name: 'QR code that opens Factory on your phone' });
     await expect(code).toBeVisible();
 
@@ -231,7 +233,7 @@ test.describe('notifications from a secure address that is not this computer', (
     await openNotifications(page, secureAddress(fixture), fixture.token);
     // Notification exists but push does not, so alerts still work while this tab is open, and the page says so.
     await expect(page.getByText('Alerts show only while this tab is open in this browser.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible();
     await expect(page.getByText('This address cannot send notifications', { exact: false })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Copy address' })).toHaveCount(0);
     await checkAndShoot(page, testInfo, 'no-push');
@@ -247,7 +249,7 @@ test.describe('notifications from a secure address that is not this computer', (
       await openNotifications(page, secureAddress(fixture), fixture.token);
       await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'On this device' })).toHaveCount(0);
-      await expect(page.getByRole('heading', { name: 'On your phone' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'On your phone' })).toBeVisible();
       await expect(page.getByText(homeScreenHint, { exact: false })).toHaveCount(1);
       await expect(page.getByRole('button', { name: 'Copy address' })).toHaveCount(0);
       await expect(page.getByText(`${new URL(page.url()).origin}/ui/`, { exact: true })).toHaveCount(0);

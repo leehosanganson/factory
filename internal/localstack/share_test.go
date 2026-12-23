@@ -112,7 +112,7 @@ func TestShareFirstStartAndRerun(t *testing.T) {
 	if err != nil || decodeErr != nil || len(decoded) != 32 || strings.Contains(notice, string(password)) || strings.Contains(notice, env["POSTGRES_PASSWORD"]) {
 		t.Fatal("missing, weak or disclosed password")
 	}
-	for _, want := range []string{"https://factory.home.arpa:8443/ui", "Username: admin", path, "Settings > Teammate accounts"} {
+	for _, want := range []string{"https://factory.home.arpa:8443/ui", "Username: admin", path, "Settings > Teammates"} {
 		if !strings.Contains(notice, want) {
 			t.Errorf("missing %s", want)
 		}

@@ -1,3 +1,4 @@
+import { ListError } from './page';
 import { useEffect, useRef, useState } from 'react';
 import { IconButton } from './icons';
 import { isAppleDevice, isHandheld, phoneWay } from './phone-address';
@@ -125,7 +126,6 @@ async function currentSubscription() {
 export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, csrf: string) {
   const [enabled, setEnabled] = useState(storedOn);
   const [allowed, setAllowed] = useState<Permission>(permission);
-  const [asked, setAsked] = useState(false);
   const [push, setPush] = useState<Push>(() => pushSupported() ? 'off' : 'unsupported');
   const [pushNote, setPushNote] = useState('');
   const seen = useRef<Map<string, string> | null>(null);
@@ -191,7 +191,6 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
     if (!('Notification' in window)) return;
     const result = window.Notification.permission === 'default' ? await window.Notification.requestPermission() : window.Notification.permission;
     setAllowed(result);
-    setAsked(true);
     if (result !== 'granted') return;
     try { window.localStorage.setItem(storageKey, 'on'); } catch { /* the setting lasts for this page only */ }
     setEnabled(true);
@@ -229,13 +228,16 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
     }
   }
 
-  return { enabled: enabled && allowed === 'granted', allowed, asked, push, pushNote, turnOn, turnOff, sendTest };
+  const browserStatus = !window.isSecureContext ? 'Needs a secure address' : allowed === 'denied' ? 'Blocked by this browser'
+    : allowed === 'unsupported' ? 'Not supported in this browser'
+    : enabled && allowed === 'granted' ? 'On in this browser' : 'Off in this browser';
+  return { browserStatus, enabled: enabled && allowed === 'granted', allowed, push, pushNote, turnOn, turnOff, sendTest };
 }
 
 const homeScreenHint = 'On iPhone or iPad, add Factory to your Home Screen first: tap Share, then Add to Home Screen. Open Factory from there and turn notifications on.';
 const phoneHelpUrl = 'https://github.com/leehosanganson/factory/blob/main/docs/features/rest-web-ui.md#notifications-on-your-phone';
 
-export function AlertsControl({ alerts }: { alerts: ReturnType<typeof useDoneAlerts> }) {
+function AlertsControl({ alerts }: { alerts: ReturnType<typeof useDoneAlerts> }) {
   useAnnounce(alerts.enabled && alerts.push === 'on' && alerts.pushNote);
   useAnnounce(alerts.enabled && alerts.push === 'failed' && `Notifications when Factory is closed could not be turned on: ${alerts.pushNote}`, 'assertive');
   // The callers say why an unsupported browser cannot show notifications, so there is no control to show.
@@ -243,18 +245,16 @@ export function AlertsControl({ alerts }: { alerts: ReturnType<typeof useDoneAle
   if (alerts.enabled && alerts.push === 'on') return <section className="alerts-control alerts-panel" aria-label="Notifications">
     <strong className="alerts-title">Notifications</strong>
     <p>Notifications are on for this browser: you get one when a request finishes, even when Factory is closed.</p>
-    <div className="alerts-actions"><button className="secondary" type="button" onClick={() => void alerts.sendTest()}>Send a test</button><button className="secondary alerts-off" type="button" onClick={() => void alerts.turnOff()}>Turn off</button></div>
+    <div className="alerts-actions"><button className="secondary" type="button" onClick={() => void alerts.sendTest()}>Send a test</button></div>
     {alerts.pushNote && <p className="alerts-note muted" data-message="note">{alerts.pushNote}</p>}
   </section>;
   if (alerts.enabled) return <section className="alerts-control alerts-panel" aria-label="Notifications">
     <strong className="alerts-title">Notifications</strong>
     <p>You will get a notification when a request finishes or needs you, while Factory is open in a tab.{needsHomeScreen() ? ` ${homeScreenHint}` : ''}</p>
-    <div className="alerts-actions"><button className="secondary alerts-off" type="button" onClick={() => void alerts.turnOff()}>Turn off</button></div>
     {alerts.push === 'failed' && <p className="alerts-note phone-alerts-failure" data-message="error">Notifications when Factory is closed could not be turned on: {alerts.pushNote}</p>}
   </section>;
-  // Explain a block only after the person asks, so the page does not open with a warning.
-  if (alerts.allowed === 'denied' && alerts.asked) return <p className="alerts-control">This browser blocks notifications from Factory. To get them, allow notifications for this site in the browser's settings.</p>;
-  return <p className="alerts-control"><button type="button" onClick={() => void alerts.turnOn()}>Notify me when work finishes</button></p>;
+  if (alerts.allowed === 'denied') return <p className="alerts-control">Allow notifications for this site in your browser's settings.</p>;
+  return null;
 }
 
 // Each line names what stops a phone from getting notifications, so the person
@@ -289,12 +289,10 @@ function computerChoice(alerts: ReturnType<typeof useDoneAlerts>) {
 
 // handheldBody is the content of the one card on a phone or tablet. It uses the
 // same states as the phone card, so the reason shown is the one that applies.
-function handheldBody(alerts: ReturnType<typeof useDoneAlerts>, s: Phone) {
+function handheldBody(alerts: ReturnType<typeof useDoneAlerts>) {
   const apple = addsToHomeScreen();
   const way = phoneWay(window.location.hostname, window.isSecureContext, pushSupported(), apple);
-  const saved = s.linked ? <PhoneAlertsSaved s={s}/> : null;
-  if (way === 'ready' || (way === 'no-push' && 'Notification' in window)) return <>{computerChoice(alerts)}{saved}</>;
-  if (saved) return saved;
+  if (way === 'ready' || (way === 'no-push' && 'Notification' in window)) return computerChoice(alerts);
   const text = way === 'local' ? localLine : way === 'insecure' ? insecureLine : way === 'no-push' ? noPushLine : homeScreenHint;
   return <p>{text}</p>;
 }
@@ -336,7 +334,7 @@ function PhoneChoice({ s, operator }: { s: Phone; operator: boolean }) {
 
   // The code holds only the page address, never a token: the phone signs in on its own.
   return <>
-    <p>Scan this code with your phone's camera to open Factory. Sign in, open the Inbox and press its Notification settings button, then press <strong>Notify me when work finishes</strong>.</p>
+    <p>Scan this code with your phone's camera to open Factory. Sign in, open the Inbox and press its Notification settings button, then press <strong>Turn on</strong>.</p>
     <QrCode text={address} label="QR code that opens Factory on your phone"/>
     <p>Or open this address on your phone:</p>
     <div className="notify-address"><code>{address}</code><IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy address'} onClick={copy} /></div>
@@ -346,62 +344,41 @@ function PhoneChoice({ s, operator }: { s: Phone; operator: boolean }) {
 
 // phoneName names where a saved phone alert link sends messages, for the one-line status.
 function phoneName(service?: string) {
-  if (service === 'slack') return 'your phone (Slack)';
-  if (service === 'discord') return 'your phone (Discord)';
-  if (service === 'ntfy') return 'your phone (ntfy app)';
+  if (service === 'slack') return 'Slack';
+  if (service === 'discord') return 'Discord';
+  if (service === 'ntfy') return 'ntfy app';
   return 'your phone';
 }
 
-// alertsLine names only what is set up: this browser, the saved phone link, or both.
-function alertsLine(browser: boolean, phone: string) {
-  const parts = [browser ? 'this browser' : '', phone].filter(Boolean);
-  return `Alerts are on: ${parts.join(' and ')}.`;
-}
-
-// When alerts already work and nothing needs a look, it shows one line instead, and
-// Change alerts opens the full choices. Once the full choices are shown, they stay
-// open for this visit, so a setup the person starts is not hidden when it succeeds.
 export function NotificationChoices({ alerts, csrf, operator }: { alerts: ReturnType<typeof useDoneAlerts>; csrf: string; operator: boolean }) {
   const s = usePhoneAlerts(csrf, operator);
-  const [expanded, setExpanded] = useState(false);
-  const firstHeading = useRef<HTMLHeadingElement | null>(null);
-  const moveFocus = useRef(false);
-  const problem = Boolean(s.status?.last_failure) || alerts.push === 'failed';
-  const calm = (alerts.enabled || s.linked) && !problem;
-  useEffect(() => { if (s.checked && !calm) setExpanded(true); }, [s.checked, calm]);
-  useEffect(() => {
-    if (!expanded || !moveFocus.current) return;
-    moveFocus.current = false;
-    firstHeading.current?.focus();
-  }, [expanded]);
-
-  if (calm && !expanded) return <div className="notify">
-    <section className="notify-status" aria-label="Alerts">
-      <p>{alertsLine(alerts.enabled, s.linked ? phoneName(s.status?.service) : '')}</p>
-      <IconButton icon="edit" label="Change alerts" onClick={() => { moveFocus.current = true; setExpanded(true); }} />
-    </section>
-  </div>;
-  const row = operator ? <div className="notify-fallback"><PhoneAlertsSetup s={s}/></div> : null;
-  if (handheld()) return <div className="notify">
-    <section className="notify-choice notify-solo" aria-labelledby="notify-phone-device">
-      <h2 id="notify-phone-device" ref={firstHeading} tabIndex={-1}>Browser alerts</h2>
-      {handheldBody(alerts, s)}
-    </section>
-    {row}
-  </div>;
-  // The browser card says "this device", since a narrow touch screen that is not
-  // recognised as a phone still shows both cards.
+  const [open, setOpen] = useState(false);
+  const mobile = handheld();
+  const way = phoneWay(window.location.hostname, window.isSecureContext, pushSupported(), addsToHomeScreen());
+  const canToggle = window.isSecureContext && alerts.allowed !== 'unsupported' && alerts.allowed !== 'denied'
+    && (!mobile || way === 'ready' || way === 'no-push');
+  const phoneState = !s.checked ? 'Checking…' : s.status?.last_failure ? 'Last alert failed' : s.linked ? 'On · ' + phoneName(s.status?.service) : 'Off';
+  const failure = s.failed ? 'Factory could not load phone alerts. Check your connection.' : '';
+  useAnnounce(failure, 'assertive');
   return <div className="notify">
-    <div className="notify-choices">
-      <section className="notify-choice" aria-labelledby="notify-computer">
-        <h2 id="notify-computer" ref={firstHeading} tabIndex={-1}>On this device</h2>
-        {computerChoice(alerts)}
-      </section>
-      <section className="notify-choice" aria-labelledby="notify-phone">
-        <h2 id="notify-phone">On your phone</h2>
-        {(!s.open || s.linked) && <PhoneChoice s={s} operator={operator}/>}
-        {row}
-      </section>
-    </div>
+    {failure && <ListError message={failure} retry={s.retry}/>}
+    <section className="notify-choice" aria-labelledby="notify-computer">
+      <div className="notify-row">
+        <h2 id="notify-computer">{mobile ? 'Browser alerts' : 'On this device'}</h2>
+        <span className="muted">{alerts.push === 'failed' ? 'Only while open' : alerts.browserStatus}</span>
+        {canToggle && <button className="secondary" onClick={alerts.enabled ? alerts.turnOff : alerts.turnOn}>{alerts.enabled ? 'Turn off' : 'Turn on'}</button>}
+      </div>
+      {mobile ? handheldBody(alerts) : computerChoice(alerts)}
+    </section>
+    {!failure && (!mobile || s.status?.available) && <section className="notify-choice" aria-labelledby="notify-phone">
+      <div className="notify-row">
+        <h2 id="notify-phone">On your phone</h2><span className="muted">{phoneState}</span>
+        <button className="secondary" aria-expanded={open} disabled={!s.checked} onClick={() => setOpen(!open)}>{open ? 'Hide' : s.linked ? 'Change' : 'Set up'}</button>
+      </div>
+      {open && <>
+        {(!mobile || s.linked) && (!s.open || s.linked) && <PhoneChoice s={s} operator={operator}/>}
+        {operator && <div className="notify-fallback"><PhoneAlertsSetup s={s}/></div>}
+      </>}
+    </section>}
   </div>;
 }

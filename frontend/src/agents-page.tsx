@@ -1,6 +1,8 @@
 import type { AgentChoice } from './agent-field';
+import { useAnnounce } from './announcer';
 import { Face } from './face';
-import { Page } from './page';
+import { IconLink } from './icons';
+import { ListError, Page } from './page';
 
 const places = { sandbox: 'In a sandbox on your server', process: 'On your server, without a sandbox' };
 
@@ -15,13 +17,18 @@ function agentFacts({ service_label, model, isolation }: AgentChoice) {
 }
 
 // AgentsPage shows everyone what runs each agent. The admin changes it in Settings.
-export function AgentsPage({ agents = [], operator }: { agents?: AgentChoice[]; operator: boolean }) {
-  return <Page id="agents" title="Agents" subtitle={operator ? <a href="#settings/ai-model">Change in AI settings</a> : 'Only the admin can change these.'}>
+// failed means the last read of the session did not work, so whether an agent is ready is no longer known.
+export function AgentsPage({ agents = [], operator, failed, retry }: { agents?: AgentChoice[]; operator: boolean; failed: boolean; retry: () => void }) {
+  const message = failed ? 'Factory could not load agents. Check your connection.' : '';
+  useAnnounce(message, 'assertive');
+  return <Page id="agents" title="Agents" className="settings-page" back={operator && <IconLink className="settings-back" icon="back" label="Back to Settings" href="#settings" />}>
+    {failed && <ListError message={message} retry={retry}/>}
+    {operator ? <p><a href="#settings/ai-model">Change in AI settings</a></p> : agents.length > 0 && <p className="muted">Only the admin can change these.</p>}
     {agents.length ? <ul className="agent-list" aria-labelledby="agents-title">
       {agents.map(agent => <li key={agent.name}>
         <Face name={agent.label} agent captioned />
         <strong>{agent.label}</strong>
-        <span className="agent-state" data-ready={agent.ready}>{agent.ready ? 'Ready' : 'Not ready'}</span>
+        <span className="agent-state" data-ready={failed ? undefined : agent.ready}>{failed ? 'Status unavailable' : agent.ready ? 'Ready' : 'Not ready'}</span>
         <ul className="agent-facts" aria-label={`What runs ${agent.label}`}>{agentFacts(agent).map(fact => <li key={fact}>{fact}</li>)}</ul>
       </li>)}
     </ul> : <p className="empty">Factory does not know of any agents yet.</p>}

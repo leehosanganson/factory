@@ -46,7 +46,7 @@ test('the private choices come first and the public ntfy.sh setup comes after it
   const card = phoneCard(page);
   await expect(card.getByText(lead, { exact: true })).toBeVisible();
   const names = await card.getByRole('button').allTextContents();
-  expect(names.slice(0, 4)).toEqual(['Slack', 'Discord', 'My own ntfy server', 'Set up with ntfy.sh']);
+  expect(names.slice(0, 5)).toEqual(['Hide', 'Slack', 'Discord', 'My own ntfy server', 'Set up with ntfy.sh']);
   for (const name of ['Slack', 'Discord', 'My own ntfy server']) {
     await expect(card.getByRole('button', { name, exact: true })).toHaveAttribute('aria-expanded', 'false');
   }
