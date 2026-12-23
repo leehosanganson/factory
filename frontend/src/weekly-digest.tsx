@@ -34,6 +34,7 @@ export type Digest = {
   needs_attention: DigestItem[];
   in_progress: DigestItem[];
   waiting: DigestItem[];
+  due_goals?: { id: string; name: string; due_date: string; overdue: boolean }[];
   reminders?: DigestReminder[];
   reminders_truncated?: boolean;
 };
@@ -47,6 +48,18 @@ function dayFrom(value: string) {
 // reminderDay names a reminder's date as "Fri 18 Dec", whatever the viewer's language.
 function reminderDay(value: string) {
   return dayFrom(value).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function comingItems(digest: Digest) {
+  const notes = (digest.reminders ?? []).map((note) => ({
+    key: [note.notebook, note.page, note.line].join('/'), title: note.text, date: note.date, when: reminderWhen(note),
+    source: note.notebook_title + ', ' + note.page_title, overdue: note.overdue, href: notebookPageHref(note.notebook, note.page), goal: false,
+  }));
+  const goals = (digest.due_goals ?? []).map((goal) => ({
+    key: goal.id, title: goal.name, date: goal.due_date, when: reminderDay(goal.due_date),
+    source: 'Goal', overdue: goal.overdue, href: '#goal/' + encodeURIComponent(goal.id), goal: true,
+  }));
+  return [...notes, ...goals].sort((a, b) => a.date.localeCompare(b.date));
 }
 
 // reminderWhen is a reminder's day, with its time when the line has one: "Fri 18 Dec, 14:30".
@@ -125,11 +138,12 @@ export function digestText(digest: Digest, cr: ReturnType<typeof useChangeReques
   const lines = [`Factory: what got done, ${weekLabel(digest)}`, countSentence(digest.counts), ''];
   if (digest.truncated) lines.push(truncatedNote, '');
   const comingUp = () => {
-    if (!digest.reminders?.length) return;
+    const items = comingItems(digest);
+    if (!items.length) return;
     lines.push('Coming up');
-    for (const reminder of digest.reminders) {
+    for (const reminder of items) {
       const overdue = reminder.overdue ? ` · Overdue since ${reminderDay(reminder.date)}` : '';
-      lines.push(`- ${reminder.text} · ${reminderWhen(reminder)} · ${reminder.notebook_title}, ${reminder.page_title}${overdue}`);
+      lines.push(`- ${reminder.title} · ${reminder.when} · ${reminder.source}${overdue}`);
     }
     if (digest.reminders_truncated) lines.push(remindersTruncatedNote);
     lines.push('');
@@ -262,14 +276,14 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
       item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">{cr.label(item.pull_request.number)}</a>,
     ]} />;
   };
-  const comingUp = !!digest?.reminders?.length && <DigestGroup id="digest-coming-up" heading="Coming up" count={digest.reminders.length}>
-    <ul className="digest-list">{digest.reminders.map((reminder) => <li key={`${reminder.notebook}/${reminder.page}/${reminder.line}`} data-reminder>
-      <Line title={reminder.text} meta={[
-        reminderWhen(reminder),
-        `${reminder.notebook_title}, ${reminder.page_title}`,
-        reminder.overdue && <span className="digest-tag">Overdue</span>,
+  const items = digest ? comingItems(digest) : [];
+  const comingUp = digest && items.length > 0 && <DigestGroup id="digest-coming-up" heading="Coming up" count={items.length}>
+    <ul className="digest-list">{items.map((item) => <li key={item.key} data-reminder>
+      <Line title={item.title} meta={[
+        item.when, item.source,
+        item.overdue && <span className={item.goal ? 'digest-tag goal-overdue' : 'digest-tag'}>Overdue</span>,
       ]} />
-      <IconLink icon="external" label="Open page" title="Open page" href={notebookPageHref(reminder.notebook, reminder.page)}/>
+      <IconLink icon="external" label={item.goal ? 'Open goal' : 'Open page'} href={item.href}/>
     </li>)}</ul>
     {digest.reminders_truncated && <p className="muted">{remindersTruncatedNote}</p>}
   </DigestGroup>;
