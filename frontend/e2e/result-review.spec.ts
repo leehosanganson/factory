@@ -7,7 +7,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 const threadID = 'result-review-thread';
 const task = 'Add a greeting to hello.txt and remove the old note from README.md.';
 const checkRequestTask = 'Add a test that proves this change works, or run the test that already covers it. Report what the test showed in your reply.';
-const checkButton = 'Ask Factory to check this work';
+const checkButton = 'Check this work';
 const changes = [
   { path: 'hello.txt', added: 3, deleted: 0, preview: '@@ -0,0 +1,3 @@\n+hello\n+from\n+Factory\n' },
   { path: 'README.md', added: 0, deleted: 1, preview: '@@ -2,2 +2,1 @@\n-old note\n keep this line\n' },
@@ -65,7 +65,7 @@ test('a truncated change list says so and keeps the zip as the way to get the re
 test('the check button sends one follow-up with the fixed text and disables while sending', async ({ page }, testInfo) => {
   await openRequest(page, testInfo, { verification: { checks: [] } });
   await expect(page.locator('.check-headline')).toHaveText('Finished, but not checked: no tests or checks ran.');
-  await expect(page.locator('.check-next')).toHaveText('What to do next: Read the changes under "What changed" below and confirm they do what you asked.');
+  await expect(page.locator('.check-next')).toHaveText('What to do next: Read the changes under "What changed" below and confirm they do what you wanted.');
   const followUp = page.getByPlaceholder('Add a comment');
   await followUp.fill('My own draft stays put');
 

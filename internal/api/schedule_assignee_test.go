@@ -162,7 +162,7 @@ func TestScheduledWorkForAnUnavailableAgentSaysWhyItWaits(t *testing.T) {
 	}
 	f.handler.harness.agents["claude"].settings.Revision = 1 // Set up, but its check has not passed.
 	w := httptest.NewRecorder()
-	f.handler.handleDashboardScheduleRuns(w, httptest.NewRequest(http.MethodGet, path+"/runs?limit=5", nil), strings.TrimPrefix(path, "/v1/schedules/"))
+	f.handler.handleDashboardScheduleRuns(w, httptest.NewRequest(http.MethodGet, path+"/runs?limit=5", nil), strings.TrimPrefix(path, "/v1/schedules/"), restserver.Principal{ID: "alice", Role: "operator"})
 	if !strings.Contains(w.Body.String(), "is not available right now. This starts when it is back.") {
 		t.Fatalf("runs=%s, want the reason", w.Body.String())
 	}

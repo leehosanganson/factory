@@ -224,7 +224,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
       setRepository('');
       setChecksFor(added.alias);
       onRepositoriesChanged();
-      return `${added.repository} was added. It now appears in the Project list when you ask for work. The first request copies the project, so it can take a little longer.`;
+      return `${added.repository} was added. It now appears in the Project list when you assign work. The first request copies the project, so it can take a little longer.`;
     });
   };
 

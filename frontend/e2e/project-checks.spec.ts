@@ -54,10 +54,10 @@ test('the operator sees the check choice on an unchecked result and saves a pres
   await expect(page.locator('.project-checks-status')).toHaveText('Saved. Factory will use this for future requests in this project. This result stays as it is.');
 });
 
-test('the operator can ask Factory to check an unchecked result before the project check choice', async ({ page }, testInfo) => {
+test('the operator can have an unchecked result checked before the project check choice', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } });
   await expect(page.locator('.check-next')).toHaveText(/^What to do next: /);
-  const ask = page.getByRole('button', { name: 'Ask Factory to check this work', exact: true });
+  const ask = page.getByRole('button', { name: 'Check this work', exact: true });
   await expect(ask).toBeVisible();
   await expect(ask).toHaveClass(/secondary/);
   await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveClass(/secondary/);

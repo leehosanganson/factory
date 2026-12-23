@@ -174,7 +174,7 @@ test('connected: repositories can be added, and removal and disconnect ask first
   github.answer({ status: 201, body: added });
   await page.getByLabel('Add a repository', { exact: true }).fill('https://github.com/octo/site');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.locator('[data-message="note"]').filter({ hasText: 'octo/site was added. It now appears in the Project list when you ask for work.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'octo/site was added. It now appears in the Project list when you assign work.' })).toBeVisible();
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'The first request copies the project, so it can take a little longer.' })).toBeVisible();
   const add = github.sent.find((item) => item.method === 'POST' && item.path === '/projects');
   expect(add?.body).toContain('https://github.com/octo/site');

@@ -38,10 +38,11 @@ const (
 var teammateFieldNames = map[string]bool{"role": true, "display_name": true, "enabled": true, "must_change_password": true, "created_at": true}
 
 // accountFile is the setup-directory account file. Version 1 holds only the
-// operator's fields; version 2 adds the optional teammate fields and invites.
-// The store always writes version 2, and leaves out invites when there are none.
+// operator's fields; version 2 adds the optional teammate fields, invites and team name.
+// The store always writes version 2, and leaves out invites and the team name when there are none.
 type accountFile struct {
 	Version  int           `json:"version"`
+	TeamName *string       `json:"team_name,omitempty"`
 	Accounts []accountJSON `json:"accounts"`
 	Invites  []inviteJSON  `json:"invites,omitempty"`
 }
@@ -120,6 +121,8 @@ func (e *AccountError) Error() string { return e.Message }
 var (
 	errAccountsUnavailable = &AccountError{Code: "unavailable", Message: "Factory could not save the account change. Reload and try again."}
 	errTeammateRemoved     = &AccountError{Code: "removed", Message: "This teammate was removed. Their username stays reserved, so add them again with a new username."}
+	errInvalidNewPassword  = &AccountError{Code: "invalid_password", Message: "Use a new password of at least 16 characters."}
+	errSamePassword        = &AccountError{Code: "same_password", Message: "Choose a password that is different from the current one."}
 	errInvalidUsername     = &AccountError{Code: "invalid_username", Message: "Use a username of letters, numbers, dashes or underscores, starting with a letter or number, up to 64 characters."}
 )
 
@@ -136,6 +139,8 @@ type AccountStore struct {
 	generation uint64
 	accounts   []storedAccount
 	invites    []storedInvite
+	// teamName is the name the operator gave this server's team, or "".
+	teamName   string
 	clock      func() time.Time
 	changeLink func(provider, username, link string) error
 	agentNames func() []string
@@ -174,11 +179,11 @@ func (s *AccountStore) ensureLoadedLocked() error {
 	if err != nil {
 		return err
 	}
-	accounts, invites, err := parseAccountFile(data, s.operatorID, s.configured)
+	accounts, invites, teamName, err := parseAccountFile(data, s.operatorID, s.configured)
 	if err != nil {
 		return err
 	}
-	s.accounts, s.invites, s.loaded = accounts, invites, true
+	s.accounts, s.invites, s.teamName, s.loaded = accounts, invites, teamName, true
 	s.generation++
 	return nil
 }
@@ -339,34 +344,51 @@ func (s *AccountStore) RemoveTeammate(username string) (Teammate, error) {
 	return next[index].view(), nil
 }
 
-// ChangePassword lets a teammate who knows the current password choose a new
-// one, and clears the must-change flag. It returns the account's new credential,
-// which the teammate's own session adopts.
+// ChangePassword replaces the password of an account whose holder knows the
+// current one, and clears the must-change flag. It returns the account's new
+// credential, which the holder's own session adopts; every other session ends.
 func (s *AccountStore) ChangePassword(username, currentPassword, newPassword string) (string, error) {
-	if len(newPassword) < minPasswordBytes || len(newPassword) > maxPasswordBytes {
-		return "", &AccountError{Code: "invalid_password", Message: "Use a new password of at least 16 characters."}
+	if !validNewPassword(newPassword) {
+		return "", errInvalidNewPassword
 	}
 	if newPassword == currentPassword {
-		return "", &AccountError{Code: "same_password", Message: "Choose a password that is different from the current one."}
+		return "", errSamePassword
+	}
+	salt, hash, err := hashPassword(newPassword)
+	if err != nil {
+		return "", errAccountsUnavailable
+	}
+	index, unlock, err := s.lockAfterPassword(username, currentPassword, func(storedAccount) error { return nil })
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	return s.setPasswordLocked(index, salt, hash)
+}
+
+// ReplaceStartingPassword replaces a starting password without asking for it
+// again. The caller has seen it proved a moment ago by the sign-in that gave
+// credential; any change to the account since then refuses the replacement.
+func (s *AccountStore) ReplaceStartingPassword(username, credential, newPassword string) (string, error) {
+	if !validNewPassword(newPassword) {
+		return "", errInvalidNewPassword
 	}
 	s.mu.Lock()
-	index, err := s.teammateLocked(username)
+	index, err := s.startingPasswordLocked(username, credential)
 	var record storedAccount
 	if err == nil {
 		record = s.accounts[index]
-		if !record.Enabled {
-			err = errTeammateRemoved
-		} else if record.NoPassword {
-			err = errNoPassword
-		}
 	}
 	s.mu.Unlock()
 	if err != nil {
 		return "", err
 	}
-	got, err := pbkdf2.Key(sha256.New, currentPassword, record.Salt, PasswordIterations, 32)
-	if err != nil || subtle.ConstantTimeCompare(got, record.Hash) != 1 {
-		return "", &AccountError{Code: "wrong_password", Message: "The current password is not right."}
+	got, err := pbkdf2.Key(sha256.New, newPassword, record.Salt, PasswordIterations, 32)
+	if err != nil {
+		return "", errAccountsUnavailable
+	}
+	if subtle.ConstantTimeCompare(got, record.Hash) == 1 {
+		return "", errSamePassword
 	}
 	salt, hash, err := hashPassword(newPassword)
 	if err != nil {
@@ -374,22 +396,38 @@ func (s *AccountStore) ChangePassword(username, currentPassword, newPassword str
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	index, err = s.teammateLocked(username)
+	index, err = s.startingPasswordLocked(username, credential)
 	if err != nil {
 		return "", err
 	}
-	if !s.accounts[index].Enabled {
-		return "", errTeammateRemoved
+	return s.setPasswordLocked(index, salt, hash)
+}
+
+// startingPasswordLocked returns the index of an account that still has the
+// starting password credential was made with. The caller holds mu.
+func (s *AccountStore) startingPasswordLocked(username, credential string) (int, error) {
+	index, err := s.enabledAccountLocked(username)
+	if err != nil {
+		return -1, err
 	}
-	if !bytes.Equal(s.accounts[index].Hash, record.Hash) {
-		return "", &AccountError{Code: "changed_elsewhere", Message: "Your password was changed elsewhere. Sign in again."}
+	if account := s.accounts[index]; !account.MustChange || account.NoPassword || account.credential() != credential {
+		return -1, &AccountError{Code: "changed_elsewhere", Message: "Your password was changed elsewhere. Sign in again."}
 	}
+	return index, nil
+}
+
+// setPasswordLocked saves a chosen password and returns the account's new credential. The caller holds mu.
+func (s *AccountStore) setPasswordLocked(index int, salt, hash []byte) (string, error) {
 	next := slices.Clone(s.accounts)
 	next[index].Salt, next[index].Hash, next[index].MustChange = salt, hash, false
 	if err := s.commitLocked(next, s.invites); err != nil {
 		return "", err
 	}
 	return next[index].credential(), nil
+}
+
+func validNewPassword(password string) bool {
+	return len(password) >= minPasswordBytes && len(password) <= maxPasswordBytes
 }
 
 // teammateLocked returns the index of a teammate record. The caller holds mu.
@@ -440,13 +478,16 @@ func (s *AccountStore) principalConfiguredLocked(principalID string) bool {
 	return false
 }
 
-// commitLocked publishes next and invites as the account file and makes them
+// commitLocked publishes next, invites and the team name as the account file and makes them
 // current, leaving out invites past their expiry. A failed write drops the
 // loaded state, so the next use reads what is on disk.
 func (s *AccountStore) commitLocked(next []storedAccount, invites []storedInvite) error {
 	doc := accountFile{Version: 2, Accounts: make([]accountJSON, 0, len(next))}
 	for _, account := range next {
 		doc.Accounts = append(doc.Accounts, account.json())
+	}
+	if s.teamName != "" {
+		doc.TeamName = &s.teamName
 	}
 	now := s.clock()
 	invites = slices.DeleteFunc(slices.Clone(invites), func(invite storedInvite) bool { return !now.Before(invite.ExpiresAt) })
@@ -459,7 +500,7 @@ func (s *AccountStore) commitLocked(next []storedAccount, invites []storedInvite
 	}
 	s.generation++
 	if err != nil {
-		s.loaded, s.accounts, s.invites = false, nil, nil
+		s.loaded, s.accounts, s.invites, s.teamName = false, nil, nil, ""
 		return errAccountsUnavailable
 	}
 	s.accounts, s.invites, s.loaded = next, invites, true
@@ -556,21 +597,27 @@ func (a storedAccount) json() accountJSON {
 // parseAccountFile validates the account file. Version 1 files hold only the
 // operator and enabled configured submitters, as the strict loader does.
 // Version 2 files may also hold teammates, whose principal IDs are derived from
-// their usernames, and invites.
-func parseAccountFile(data []byte, operatorID string, configured []PrincipalConfig) ([]storedAccount, []storedInvite, error) {
+// their usernames, invites, and a team name.
+func parseAccountFile(data []byte, operatorID string, configured []PrincipalConfig) ([]storedAccount, []storedInvite, string, error) {
 	invalid := errors.New("invalid web password file")
 	if validatePasswordJSON(data, true) != nil {
-		return nil, nil, invalid
+		return nil, nil, "", invalid
 	}
 	var doc accountFile
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&doc) != nil || dec.Decode(new(any)) != io.EOF || (doc.Version != 1 && doc.Version != 2) || len(doc.Accounts) == 0 || len(doc.Accounts) > MaxWebAccounts {
-		return nil, nil, invalid
+		return nil, nil, "", invalid
 	}
 	invites, err := parseInvites(doc.Version, doc.Invites)
 	if err != nil {
-		return nil, nil, invalid
+		return nil, nil, "", invalid
+	}
+	teamName := ""
+	if doc.TeamName != nil {
+		if teamName = *doc.TeamName; doc.Version != 2 || !validTeamName(teamName) {
+			return nil, nil, "", invalid
+		}
 	}
 	submitters, ids := map[string]bool{}, map[string]bool{}
 	for _, principal := range configured {
@@ -584,12 +631,12 @@ func parseAccountFile(data []byte, operatorID string, configured []PrincipalConf
 	for _, a := range doc.Accounts {
 		account, err := a.stored(doc.Version, operatorID, submitters, ids, identities)
 		if err != nil || seen[account.Username] {
-			return nil, nil, invalid
+			return nil, nil, "", invalid
 		}
 		seen[account.Username] = true
 		accounts = append(accounts, account)
 	}
-	return accounts, invites, nil
+	return accounts, invites, teamName, nil
 }
 
 // stored validates one account. identities holds the identities of the
@@ -744,7 +791,11 @@ func (s *AccountStore) SetTeammateName(username, name string) error {
 }
 
 func ValidTeammateName(name string) bool {
-	if name == "" || utf8.RuneCountInString(name) > maxTeammateNameRunes {
+	return validName(name, maxTeammateNameRunes)
+}
+
+func validName(name string, maxRunes int) bool {
+	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > maxRunes {
 		return false
 	}
 	for _, r := range name {

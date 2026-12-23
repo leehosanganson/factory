@@ -34,7 +34,7 @@ import { GetStarted, SetupReminder } from './setup-checklist';
 import { SignInCode, TwoStepSettings } from './two-step';
 import { LinkedSignIns, signInOutcome, startProviderSignIn } from './sign-in-providers';
 import { AccountName } from './account-name';
-import { ChoosePasswordPage } from './choose-password';
+import { ChoosePasswordPage, PasswordSettings } from './choose-password';
 import { InvitePage } from './invite';
 import { ProjectChecksSettings } from './project-checks';
 import { type RequestTemplate, RequestTemplatesPanel, startNextRequestFrom, takeNextStart } from './request-templates';
@@ -870,7 +870,7 @@ function App() {
     const detail = await api<{ jobs?: Job[] }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
     const specification = [...(detail.jobs ?? [])].reverse().find((job) => job.specification)?.specification;
     const task = kind === 'check' ? checkRequestTask : specification?.task;
-    if (!specification?.repository || !task) throw new Error(kind === 'check' ? 'Open the request to ask Factory to check it.' : 'Open the request to start it again.');
+    if (!specification?.repository || !task) throw new Error(kind === 'check' ? 'Open the request to check this work.' : 'Open the request to start it again.');
     const body = JSON.stringify({ repository: specification.repository, task });
     const attempt = boardFollowupAttempt.current;
     if (attempt?.thread !== id || attempt.kind !== kind) boardFollowupAttempt.current = { thread: id, kind, key: idempotency() };
@@ -998,7 +998,7 @@ function App() {
   useAnnounce(route === 'workbench' && !!threadLoading && !threads.length && 'Loading requests', 'polite', 1000);
 
   if (sessionLoaded && session.authenticated && session.must_change_password)
-    return <ChoosePasswordPage csrf={session.csrf || ''} onChanged={() => void finishPasswordChange()} onSignOut={() => void logout()} />;
+    return <ChoosePasswordPage csrf={session.csrf || ''} known={session.starting_password_known === true} onChanged={() => void finishPasswordChange()} onSignOut={() => void logout()} />;
   if (!sessionLoaded) return <EntryLoading>Opening Factory…</EntryLoading>;
   if (!session.authenticated) return secondStep ? <SignInCode<Session>
     onSignedIn={(signedIn) => { setSecondStep(false); setLoginError(''); setSession({ ...signedIn, password_login: session.password_login }); }}
@@ -1097,6 +1097,7 @@ function App() {
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'account') return frame(<Page id="account" title="Account">
     {session.account_name && !session.sign_in_off && <AccountName name={session.account_name} csrf={session.csrf || ''} saved={name => setSession(previous => ({ ...previous, account_name: name }))}/>}
+    {session.password_change && <PasswordSettings csrf={session.csrf || ''} change={session.password_change} operator={session.role === 'operator'}/>}
     <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></Page>);
   if (current === 'agents') return frame(<AgentsPage agents={session.agents} operator={session.role === 'operator'} failed={sessionFailed} retry={() => void refreshReadiness()}/>);
   if (current === 'goals') return frame(<GoalsPage people={people} creator={session.principal_id} csrf={session.csrf || ''} repositories={session.repositories}/>);

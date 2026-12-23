@@ -205,20 +205,6 @@ type GitLinkStatus struct {
 	Projects  []GitLinkProject `json:"projects"`
 }
 
-func isGitLinkPath(path string) bool {
-	return path == "/v1/git/projects" || strings.HasPrefix(path, "/v1/git/projects/")
-}
-
-func gitLinkDashboardRoute(path, method string) bool {
-	switch {
-	case path == "/v1/git/projects":
-		return method == http.MethodGet || method == http.MethodPost
-	case strings.HasPrefix(path, "/v1/git/projects/"):
-		return method == http.MethodDelete
-	}
-	return false
-}
-
 // gitLinkOffered reports whether link projects can run: the registry exists and
 // a remote Worker serves them.
 func (h *Handler) gitLinkOffered() bool {

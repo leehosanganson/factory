@@ -109,7 +109,7 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await page.getByRole('button', { name: 'Done, I have sent it', exact: true }).click();
   const invited = await freshPage(browser);
   await invited.page.goto(link);
-  await expect(invited.page.getByRole('heading', { name: 'Join Factory', exact: true })).toBeVisible();
+  await expect(invited.page.getByRole('heading', { name: /invited you to Factory$|^You're invited to Factory$/ })).toBeVisible();
   await expect(invited.page.getByLabel('Username', { exact: true })).toHaveValue('noor-haddad');
   await invited.page.getByLabel('Username', { exact: true }).fill('');
   await invited.page.getByRole('button', { name: 'Continue with GitHub', exact: true }).click();
