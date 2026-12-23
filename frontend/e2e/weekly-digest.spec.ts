@@ -259,17 +259,18 @@ test.describe('weekly digest', () => {
     const row = (id: string, state: string, owner = '', extra: object = {}) => ({ id, state, status: 'done', created_at: '2026-12-08T09:00:00Z', title: `Row ${id}`, ...(owner ? { owner, owner_name: owner } : {}), ...extra });
     await openDigest(page, () => ({
       ...thisWeek,
-      counts: { finished: 2, needs_attention: 3, review: 2, in_progress: 0, waiting: 0, stopped: 0 },
+      counts: { finished: 2, needs_attention: 3, review: 2, in_progress: 0, waiting: 0, stopped: 2 },
       needs_attention: [row('ask', 'needs_you', 'Zoe', { needs_answer: true }), row('broke', 'failed', 'Mia'), row('orphan', 'needs_you')],
       review: [row('ready', 'review', 'Zoe'), row('calm', 'review', 'Amy')],
-      in_progress: [], waiting: [],
+      in_progress: [], waiting: [row('wait', 'queued', 'Amy')],
+      stopped: [row('stopping', 'stopped', 'Amy', { stopping: true }), row('halted', 'stopped', 'Amy')],
       finished: [row('zdone', 'done', 'Zoe'), row('adone', 'done', 'Amy')],
       reminders: [{ notebook: 'menu', notebook_title: 'Menu', page: 'plan.md', page_title: 'Plan', line: 1, text: 'Invite suppliers', date: '2026-12-09' }],
     }));
     await page.getByRole('button', { name: 'Group by owner', exact: true }).click();
-    await expect(page.locator('.digest-group h2')).toHaveText(['Mia 1', 'Zoe 3', 'No owner 1', 'Amy 2', 'Coming up 1']);
-    await expect(page.locator('[data-digest-id] .digest-title')).toHaveText(['Row broke', 'Row ask', 'Row ready', 'Row zdone', 'Row orphan', 'Row calm', 'Row adone']);
-    const tones: Record<string, string> = { broke: 'bad', ask: 'warn', orphan: 'warn', ready: 'accent', calm: 'accent', zdone: 'ok' };
+    await expect(page.locator('.digest-group h2')).toHaveText(['Mia 1', 'Zoe 3', 'No owner 1', 'Amy 5', 'Coming up 1']);
+    await expect(page.locator('[data-digest-id] .digest-title')).toHaveText(['Row broke', 'Row ask', 'Row ready', 'Row zdone', 'Row orphan', 'Row calm', 'Row wait', 'Row stopping', 'Row halted', 'Row adone']);
+    const tones: Record<string, string> = { broke: 'bad', ask: 'warn', orphan: 'warn', ready: 'accent', calm: 'accent', wait: 'muted', stopping: 'ink-soft', halted: 'ink-soft', zdone: 'ok' };
     for (const [id, tone] of Object.entries(tones)) {
       const colours = await page.locator(`[data-digest-id="${id}"] .digest-status`).evaluate((word, token) => {
         const probe = document.createElement('i');
@@ -288,7 +289,7 @@ test.describe('weekly digest', () => {
       'Mia', '- Row broke · Run failed', '',
       'Zoe', '- Row ask · Needs your answer', '- Row ready · Ready to review', '- Row zdone · Done', '',
       'No owner', '- Row orphan · Needs you', '',
-      'Amy', '- Row calm · Ready to review', '- Row adone · Done', '',
+      'Amy', '- Row calm · Ready to review', '- Row wait · Queued', '- Row stopping · Stopping', '- Row halted · Stopped', '- Row adone · Done', '',
       'Coming up', '- Invite suppliers · Wed 9 Dec · Menu, Plan', '',
     ].join('\n'));
   });
