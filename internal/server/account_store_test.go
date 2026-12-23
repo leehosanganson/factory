@@ -359,6 +359,37 @@ func changePassword(store *AccountStore, username, current, next string) error {
 	return err
 }
 
+func TestReplaceStartingPasswordNeedsTheSameStartingPassword(t *testing.T) {
+	store, _ := newAccountStore(t, nil)
+	_, starting, err := store.AddTeammate("Dana", "dana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, _ := store.Authenticate("dana", starting)
+	const next = "a-brand-new-password"
+	for _, tc := range []struct{ credential, next, code string }{
+		{account.Credential(), "short", "invalid_password"},
+		{account.Credential(), starting, "same_password"},
+		{"another credential", next, "changed_elsewhere"},
+	} {
+		if _, err := store.ReplaceStartingPassword("dana", tc.credential, tc.next); accountCode(err) != tc.code {
+			t.Fatalf("new password %q: %v, want %s", tc.next, err, tc.code)
+		}
+	}
+	credential, err := store.ReplaceStartingPassword("dana", account.Credential(), next)
+	if err != nil || !store.CredentialCurrent("dana", credential) || store.MustChange("dana") {
+		t.Fatalf("replace: %v", err)
+	}
+	// Once chosen, a password is never replaced without knowing it.
+	if _, err := store.ReplaceStartingPassword("dana", credential, "one more long password"); accountCode(err) != "changed_elsewhere" {
+		t.Fatalf("replaced a chosen password: %v", err)
+	}
+	owner, _ := store.Authenticate("owner", operatorPassword)
+	if _, err := store.ReplaceStartingPassword("owner", owner.Credential(), next); accountCode(err) != "changed_elsewhere" {
+		t.Fatalf("replaced the admin's password: %v", err)
+	}
+}
+
 func TestConfiguredSubmitterSurvivesTeammateChange(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "web-passwords.json")
 	const configuredPassword = "configured-password-long"
