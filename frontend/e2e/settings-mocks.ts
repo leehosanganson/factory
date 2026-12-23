@@ -82,7 +82,7 @@ export type MockInvite = { id: string; name: string; created_by?: string; create
 
 // mockInvites keeps the Teammates page's invites and its "Members can invite people" setting as the server does.
 // A member's page gets only what the server gives a member.
-export async function mockInvites(page: Page, role: 'operator' | 'submitter', start: { on?: boolean; invites?: MockInvite[]; teammates?: Record<string, unknown>[] } = {}) {
+export async function mockInvites(page: Page, role: 'operator' | 'submitter', start: { on?: boolean; invites?: MockInvite[]; teammates?: Record<string, unknown>[]; accountName?: string } = {}) {
   const server = { on: start.on ?? role === 'submitter', invites: start.invites ?? [], sent: [] as unknown[] };
   const expires_at = '2027-01-02T15:30:00Z';
   await page.route('**/ui/session', async (route) => {
@@ -90,7 +90,7 @@ export async function mockInvites(page: Page, role: 'operator' | 'submitter', st
     try { response = await route.fetch(); body = await response.json(); }
     catch { return; } // The page dropped this read while it was in flight.
     // Signed out, the page keeps the fixture's access token field.
-    await route.fulfill({ response, json: body.authenticated ? { ...body, password_login: true, can_invite: role === 'operator' || server.on } : body });
+    await route.fulfill({ response, json: body.authenticated ? { ...body, password_login: true, can_invite: role === 'operator' || server.on, ...(start.accountName ? { account_name: start.accountName } : {}) } : body });
   });
   const refused = { status: 403, json: { error: { code: 'forbidden', message: 'Only the admin can invite people here.' } } };
   await page.route('**/ui/api/v1/teammates', (route) => route.fulfill(role === 'operator' ? { json: { teammates: start.teammates ?? [], team_name: '', members_can_invite: server.on } } : refused));

@@ -130,7 +130,7 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await reopen(page);
   const noor = teammateCard(page).getByRole('listitem').filter({ hasText: 'noor' });
   await expect(noor).toContainText('Noor H. Haddad');
-  await expect(noor.locator('.teammate-status[data-state="provider"]')).toHaveText('GitHub');
+  await expect(noor.locator('.teammate-provider')).toHaveText('GitHub');
   await expect(teammateCard(page)).not.toContainText('octo-newcomer');
 
   // With two-step sign-in on, Google still leads to the code step.
@@ -140,7 +140,7 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   const secret = ((await twoStepCard(page).locator('.two-step-key code').textContent()) ?? '').replace(/\s/g, '');
   const enrolled = Math.floor(Date.now() / 30000);
   await twoStepCard(page).getByLabel('Password', { exact: true }).fill(operatorPassword);
-  await twoStepCard(page).getByLabel('Enter the 6-digit code the app shows', { exact: true }).fill(authenticatorCode(secret, enrolled));
+  await twoStepCard(page).getByLabel('6-digit code the app shows', { exact: true }).fill(authenticatorCode(secret, enrolled));
   await twoStepCard(page).getByRole('button', { name: 'Turn on', exact: true }).click();
   await expect(page.locator('.two-step-codes code')).toHaveCount(10);
   const recovery = await page.locator('.two-step-codes code').allTextContents();
@@ -151,7 +151,7 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await chooseAtProvider(page, 'Google', 'operator@example.com');
   await expect(page.getByRole('heading', { name: 'Enter your code', exact: true })).toBeVisible();
   await expect(signOut(page)).toHaveCount(0);
-  await page.getByLabel('6-digit code', { exact: true }).fill(authenticatorCode(secret, enrolled + 1));
+  await page.getByLabel('6-digit code from your authenticator app', { exact: true }).fill(authenticatorCode(secret, enrolled + 1));
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await openAccount(page);
   await expect(signOut(page)).toBeVisible();

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
+import { Icon, IconButton, type IconName } from './icons';
 
 export const unreachable = 'Could not reach Factory. Check your connection, then try again.';
 export const tooManyTries = 'Too many tries. Wait a few minutes, then try again.';
@@ -18,13 +19,19 @@ export function passwordProblem(password: string, kind = 'password') {
   return bytes > maximumBytes ? `Use a ${kind} of at most 1024 bytes.` : '';
 }
 
-// EntryPage is the one frame for every screen before the app: sign-in, joining, choosing a password and setup.
-export function EntryPage({ titleID, title, headingRef, className, children }: { titleID: string; title: ReactNode; headingRef?: Ref<HTMLHeadingElement>; className?: string; children: ReactNode }) {
+// EntryPage is the one frame for every screen before the app: the logo, one card with the step, and quieter ways
+// below it. mark is a small picture of the step; without one, the logo and the fields say what the card is, so its
+// title is only read out.
+export function EntryPage({ titleID, title, headingRef, className, mark, titleHidden = !mark, foot, children }: { titleID: string; title: ReactNode; headingRef?: Ref<HTMLHeadingElement>; className?: string; mark?: IconName | ReactNode; titleHidden?: boolean; foot?: ReactNode; children: ReactNode }) {
   return <main className="entry">
-    <section className={`narrow entry-page${className ? ` ${className}` : ''}`} aria-labelledby={titleID}>
+    <section className={`entry-page${className ? ` ${className}` : ''}`} aria-labelledby={titleID}>
       <a className="brand" href="/ui">Factory</a>
-      <h1 id={titleID} tabIndex={headingRef ? -1 : undefined} ref={headingRef}>{title}</h1>
-      {children}
+      <div className="entry-card">
+        {typeof mark === 'string' ? <span className="entry-mark"><Icon name={mark as IconName}/></span> : mark}
+        <h1 id={titleID} className={titleHidden ? 'sr-only' : undefined} tabIndex={headingRef ? -1 : undefined} ref={headingRef}>{title}</h1>
+        {children}
+      </div>
+      {foot && <div className="entry-foot">{foot}</div>}
     </section>
   </main>;
 }
@@ -32,7 +39,7 @@ export function EntryPage({ titleID, title, headingRef, className, children }: {
 // EntryLoading keeps the brand where the next screen puts it, so nothing jumps when the answer arrives.
 export function EntryLoading({ children }: { children: string }) {
   return <main className="entry">
-    <div className="narrow entry-page">
+    <div className="entry-page">
       <a className="brand" href="/ui">Factory</a>
       <p className="session-opening" data-message="note">{children}</p>
     </div>
@@ -44,7 +51,7 @@ export function FieldError({ id, children }: { id: string; children?: string }) 
 }
 
 // PasswordField lets people check what they typed instead of typing it twice. choosing adds the length rule and
-// counts down to it, and lets a too long password in, so it is refused with a reason and never cut. The password is hidden again when the form is sent, so a password manager still knows the field.
+// counts down to it with a bar, and lets a too long password in, so it is refused with a reason and never cut. The password is hidden again when the form is sent, so a password manager still knows the field.
 export function PasswordField({ id, name, label, value, onChange, choosing = false, error, describedBy, readOnly, inputRef }: {
   id: string;
   name: string;
@@ -65,7 +72,8 @@ export function PasswordField({ id, name, label, value, onChange, choosing = fal
     form?.addEventListener('submit', hide);
     return () => form?.removeEventListener('submit', hide);
   }, []);
-  const missing = value ? minimumBytes - byteLength(value) : 0;
+  const bytes = byteLength(value);
+  const missing = minimumBytes - bytes;
   // An error already says what a new password needs, so the rule is not said twice.
   const hint = choosing && !error;
   const described = [error ? `${id}-error` : '', hint ? `${id}-hint` : '', describedBy ?? ''].filter(Boolean).join(' ');
@@ -74,10 +82,13 @@ export function PasswordField({ id, name, label, value, onChange, choosing = fal
     <div className="password-box" ref={box}>
       <input id={id} name={name} type={shown ? 'text' : 'password'} autoComplete={choosing ? 'new-password' : 'current-password'} autoCapitalize="none" spellCheck={false} required maxLength={choosing ? undefined : maximumBytes}
         value={value} onChange={(event) => onChange(event.target.value)} readOnly={readOnly} ref={inputRef} aria-invalid={error ? true : undefined} aria-describedby={described || undefined}/>
-      <button type="button" className="password-show" aria-controls={id} onClick={() => setShown(!shown)}>{shown ? 'Hide' : 'Show'}<span className="sr-only"> {label.toLowerCase()}</span></button>
+      <IconButton icon={shown ? 'eyeOff' : 'eye'} label={`${shown ? 'Hide' : 'Show'} ${label.toLowerCase()}`} className="password-show" aria-controls={id} onClick={() => setShown(!shown)}/>
     </div>
+    {choosing && <span className="password-length" data-state={missing <= 0 ? 'enough' : error ? 'short' : undefined} aria-hidden="true">
+      {Array.from({ length: minimumBytes }, (_, index) => <i key={index} data-filled={index < bytes || undefined}/>)}
+    </span>}
     <FieldError id={`${id}-error`}>{error}</FieldError>
-    {hint && <p className="entry-hint" id={`${id}-hint`}>{missing > 0 ? `At least 16 characters: ${missing} more to go.` : 'At least 16 characters. A few unrelated words make a strong password.'}</p>}
+    {hint && <p className="entry-hint password-rule" id={`${id}-hint`}><span>At least 16 characters</span>{bytes > 0 && missing > 0 && <span>{missing} more</span>}{missing <= 0 && <Icon name="check"/>}</p>}
   </>;
 }
 

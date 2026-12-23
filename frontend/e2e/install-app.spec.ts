@@ -46,12 +46,13 @@ const installButton = (page: Page) => page.getByRole('button', { name: /^Install
 const prompts = (page: Page) => page.evaluate(() => (window as unknown as InstallWindow).installPrompts);
 const height = async (locator: Locator) => (await locator.boundingBox())?.height ?? 0;
 
-// gapUnderSignIn is the space between the Sign in button and what follows it, so the
-// install control reads as part of the screen rather than floating below it.
+// gapUnderSignIn is the space between the card that holds the sign-in form and what follows
+// it, so the install control reads as part of the screen rather than floating below it.
 async function gapUnderSignIn(page: Page, below: Locator) {
-  const signIn = await page.getByRole('button', { name: 'Sign in' }).boundingBox();
+  const card = await page.locator('.entry-card', { has: page.getByRole('button', { name: 'Sign in' }) }).boundingBox();
   const next = await below.boundingBox();
-  return (next?.y ?? 0) - ((signIn?.y ?? 0) + (signIn?.height ?? 0));
+  if (!card || !next) throw new Error('The sign-in card or the install control is not on the page');
+  return next.y - (card.y + card.height);
 }
 
 test.describe('in a browser that can install Factory', () => {
@@ -77,8 +78,8 @@ test.describe('in a browser that can install Factory', () => {
     await openSignIn(page);
     await offerInstall(page);
     const gap = await gapUnderSignIn(page, installButton(page));
-    expect(gap).toBeGreaterThanOrEqual(20);
-    expect(gap).toBeLessThanOrEqual(36);
+    expect(gap).toBeGreaterThanOrEqual(12);
+    expect(gap).toBeLessThanOrEqual(24);
     await page.getByLabel('Access token').fill('not-a-real-token');
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.locator('[data-message="error"]')).toContainText('access token was not accepted');
@@ -158,8 +159,8 @@ test.describe('on an iPhone', () => {
     await expect(line).toBeVisible();
     await expect(installButton(page)).toHaveCount(0);
     const gap = await gapUnderSignIn(page, line);
-    expect(gap).toBeGreaterThanOrEqual(20);
-    expect(gap).toBeLessThanOrEqual(36);
+    expect(gap).toBeGreaterThanOrEqual(12);
+    expect(gap).toBeLessThanOrEqual(24);
   });
 
   test('the signed-in app shows the same line above its Install app control', async ({ page }) => {

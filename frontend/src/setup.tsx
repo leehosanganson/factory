@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useAnnounce } from './announcer';
+import { Icon } from './icons';
 import { CommandLine } from './command-line';
 import { EntryLoading, EntryPage, FieldError, PasswordField, passwordProblem, tooManyTries, unreachable, usernamePattern, usernameRules } from './entry-page';
 
@@ -92,22 +93,21 @@ export function SetupGate({ children }: { children: ReactNode }) {
   useAnnounce(error?.message, 'assertive');
   if (state.step === 'done') return children;
   if (state.step === 'checking') return <EntryLoading>Opening Factory…</EntryLoading>;
-  if (state.step === 'failed') return <EntryPage titleID="setup-title" title="Factory did not open" headingRef={heading}>
+  if (state.step === 'failed') return <EntryPage titleID="setup-title" title="Factory did not open" headingRef={heading} mark="warning">
     <p data-message="error">{state.message}</p>
     <button type="button" onClick={() => { setState({ step: 'checking' }); setAttempt((current) => current + 1); }}>Try again</button>
   </EntryPage>;
-  return <EntryPage titleID="setup-title" title="Set up Factory" headingRef={heading}>
-    {state.token === 'none' && <p className="entry-lead">You are the first person to open Factory on this computer. Choose a username and password; this account will own Factory. Next, you will choose the AI model that does the work.</p>}
-    {state.token === 'ask' && <>
-      <p className="entry-lead">Create the account that will own Factory. First, get the private setup token on the computer that runs it:</p>
-      <CommandLine what="setup command">docker compose exec controller /factory setup-token</CommandLine>
-    </>}
+  return <EntryPage titleID="setup-title" title="Set up Factory" headingRef={heading} mark={state.token === 'none'
+    ? <ol className="entry-progress" aria-label="Setup steps"><li aria-current="step">Account</li><li>AI model</li></ol> : 'key'}
+    foot={<p><Icon name="info"/>Factory runs tasks on this computer. Only give it work you would do yourself.</p>}>
+    {state.token !== 'elsewhere' && <p className="entry-lead">This account will own Factory.</p>}
+    {state.token === 'ask' && <div className="entry-command"><span>Run this for a setup token</span><CommandLine what="setup command">docker compose exec controller /factory setup-token</CommandLine></div>}
     {state.token === 'elsewhere' ? <>
-      <p className="entry-lead">Factory can be reached from other computers, so it does not let the first visitor become its owner. Create the account on the computer that runs Factory:</p>
+      <p className="entry-lead">Factory can be reached from other computers, so it does not let the first visitor become its owner. Create the account on the computer that runs it.</p>
       <ol className="entry-steps">
-        <li>Save a password of at least 16 characters in this file:<CommandLine what="password file">.local/factory-runtime/setup/admin-password</CommandLine></li>
-        <li>Add these two lines to <code>.env</code>, with your own username:<CommandLine what="username line">FACTORY_ADMIN_USERNAME=your-name</CommandLine><CommandLine what="password file line">FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password</CommandLine></li>
-        <li>Start Factory again, then reload this page and sign in:<CommandLine what="start command">make up</CommandLine></li>
+        <li><span>Save a password of at least 16 characters in</span><CommandLine what="password file">.local/factory-runtime/setup/admin-password</CommandLine></li>
+        <li><span>Add to <code>.env</code>, with your own username</span><CommandLine what="username line">FACTORY_ADMIN_USERNAME=your-name</CommandLine><CommandLine what="password file line">FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password</CommandLine></li>
+        <li><span>Start Factory again, then reload this page</span><CommandLine what="start command">make up</CommandLine></li>
       </ol>
     </> : <form onSubmit={submit} noValidate>
       {state.token === 'ask' && <>
@@ -122,6 +122,5 @@ export function SetupGate({ children }: { children: ReactNode }) {
       {error?.field === 'form' && <p className="error" data-message="error">{error.message}</p>}
       <button type="submit" aria-disabled={pending}>{pending ? 'Creating account…' : 'Create account'}</button>
     </form>}
-    <p className="entry-hint">The AI model signs in separately, so you never type its login here. Factory runs the tasks you give it on this computer, so only give it work you would do yourself.</p>
   </EntryPage>;
 }

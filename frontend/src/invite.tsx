@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, RefObject } from 'react';
-import { ProviderButtons, inviteLanding, inviteOutcomeMessages, providerNames, startProviderSignIn } from './sign-in-providers';
+import { ProviderButtons, inviteLanding, inviteOutcomeMessages, startProviderSignIn } from './sign-in-providers';
 import { useAnnounce } from './announcer';
+import { Face } from './face';
+import { Icon } from './icons';
 import { EntryLoading, EntryPage, FieldError, PasswordField, passwordProblem, suggestUsername, tooManyTries, unreachable, usernamePattern, usernameRules } from './entry-page';
 
 // The token travels in the address's fragment (#...), which browsers never send to a server or in a Referer header.
@@ -188,45 +190,50 @@ export function InvitePage() {
 
   if (state.step === 'checking') return <EntryLoading>Checking your invite link…</EntryLoading>;
 
-  const haveAccount = <a href="/ui">I already have an account</a>;
+  const haveAccount = <a href="/ui">Sign in</a>;
   if (state.step === 'invalid' || state.step === 'blocked') {
     const invalid = state.step === 'invalid';
-    return <EntryPage titleID="invite-title" title={invalid ? "This invite link can't be used" : 'Try again in a few minutes'} headingRef={heading}>
+    return <EntryPage titleID="invite-title" title={invalid ? "This invite link can't be used" : 'Try again in a few minutes'} headingRef={heading} mark={invalid ? 'link' : 'clock'} foot={haveAccount}>
       {invalid
         ? <p>This invite link doesn't work any more. Ask the person who invited you for a new one.</p>
         : <p data-message="error">{state.message}</p>}
       {!invalid && <button type="button" onClick={() => { setState({ step: 'checking' }); setAttempt((current) => current + 1); }}>Try again</button>}
-      <div className="entry-foot">{haveAccount}</div>
     </EntryPage>;
   }
 
   const expires = expiryWords(state.expiresAt);
-  const offersProvider = state.providers.some((provider) => providerNames[provider]);
   // bdi keeps a name written right to left from rearranging the words around it.
-  const team = state.team ? <bdi>{state.team}</bdi> : 'Factory';
-  const title = state.inviter ? <><bdi>{state.inviter}</bdi> invited you to {team}</> : <>You're invited to {team}</>;
-  return <EntryPage titleID="invite-title" title={title}>
-    <p className="entry-lead">Your team writes, plans and hands work to agents here.</p>
+  const team = <bdi>{state.team || 'Factory'}</bdi>;
+  const title = state.inviter ? <><span className="sr-only"><bdi>{state.inviter}</bdi> invited you to </span>{team}</> : <><span className="sr-only">You're invited to </span>{team}</>;
+  // The name teammates will see: a face that follows the typing, so the page shows what the name is for.
+  const shownName = name.trim() || username.trim();
+  const faces = <div className="invite-faces">
+    {state.inviter && <>
+      <span className="invite-face"><Face className="entry-face" name={state.inviter} captioned/><bdi>{state.inviter}</bdi></span>
+      <span className="invite-path" aria-hidden="true"><Icon name="next"/></span>
+    </>}
+    <span className="invite-face" aria-hidden="true">
+      {shownName ? <Face className="entry-face" name={shownName} captioned/> : <span className="entry-face is-empty"><Icon name="person"/></span>}
+      <bdi>{shownName || 'You'}</bdi>
+    </span>
+  </div>;
+  return <EntryPage titleID="invite-title" title={title} titleHidden={!state.team} mark={faces} foot={<>
+    {expires && <p><Icon name="clock"/>Works once, until {expires}</p>}
+    {haveAccount}
+  </>}>
     <form onSubmit={submit} noValidate>
       <label htmlFor="invite-name">Your name</label>
       <input id="invite-name" name="name" autoComplete="name" value={name} onChange={(event) => editName(event.target.value)} readOnly={busy} {...fieldProps('name')} ref={nameField}/>
       <FieldError id="invite-name-error">{errorAt('name')}</FieldError>
-      <p className="entry-hint" id="invite-name-hint">{inviteName ? 'Your teammates see this name.' : 'Your teammates see this name. Leave it empty to use your username.'}</p>
+      <span className="sr-only" id="invite-name-hint">{inviteName ? 'Your teammates see this name.' : 'Your teammates see this name. Leave it empty to use your username.'}</span>
       <label htmlFor="invite-username">Username</label>
       <input id="invite-username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={64} value={username} onChange={(event) => { setUsername(event.target.value); setOwnUsername(event.target.value !== ''); edited('username'); }} readOnly={busy} {...fieldProps('username')} ref={usernameField}/>
       <FieldError id="invite-username-error">{errorAt('username')}</FieldError>
-      <p className="entry-hint" id="invite-username-hint">You sign in with this.</p>
+      <span className="sr-only" id="invite-username-hint">You sign in with this.</span>
+      <ProviderButtons first providers={state.providers} pending={busy ? 'password' : providerPending} onChoose={(provider) => void providerAccept(provider)} onBack={clearProviderPending}/>
       <PasswordField id="invite-password" name="password" label="Password" choosing value={password} onChange={(value) => { setPassword(value); edited('password'); }} error={errorAt('password')} readOnly={busy} inputRef={passwordField}/>
       {error && <p className="error" data-message="error">{error}</p>}
-      <button type="submit" className="invite-submit" aria-disabled={busy || providerPending !== ''}>{busy ? 'Creating your account…' : 'Create account and sign in'}</button>
+      <button type="submit" className="invite-submit" aria-disabled={busy || providerPending !== ''}>{busy ? 'Joining…' : 'Join'}</button>
     </form>
-    {offersProvider && <>
-      <ProviderButtons providers={state.providers} pending={busy ? 'password' : providerPending} onChoose={(provider) => void providerAccept(provider)} onBack={clearProviderPending} />
-      <p className="entry-hint">This uses the name and username above, with no password here. You then sign in with that account.</p>
-    </>}
-    <div className="entry-foot">
-      {expires && <p>This link works once, until {expires}.</p>}
-      {haveAccount}
-    </div>
   </EntryPage>;
 }

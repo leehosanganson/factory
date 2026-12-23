@@ -24,7 +24,7 @@ test('the admin allows invites from members, sees who made each one, and is told
   });
   await visitSettings(page, 'teammates');
   await expect(allow(page)).not.toBeChecked();
-  await expect(allow(page)).toHaveAccessibleDescription('Up to 5 open links each, for up to 7 days. They add members, never admins.');
+  await expect(allow(page)).toHaveAccessibleDescription('Up to 5 open links each, up to 7 days, never admins');
   await allow(page).click();
   await expect(allow(page)).toBeChecked();
   server.invites.push(
@@ -32,9 +32,9 @@ test('the admin allows invites from members, sees who made each one, and is told
     { id: 'two', name: '', created_by: 'tom', created_by_name: 'Tom Becker', from_member: true },
   );
   await page.reload();
-  const pending = card(page).getByRole('list', { name: 'Pending invites', exact: true });
-  await expect(pending.locator('li').nth(0)).toContainText('From Priya Nair');
-  await expect(pending.locator('li').nth(1)).toContainText('From Tom Becker');
+  const pending = card(page).getByRole('list', { name: 'Open invites', exact: true });
+  await expect(pending.locator('li').nth(0)).toContainText(/From PN\s*Priya Nair/);
+  await expect(pending.locator('li').nth(1)).toContainText(/From TB\s*Tom Becker/);
   // Accounts from before this was recorded say nothing.
   await expect(card(page).locator('li', { hasText: 'Ana Silva' })).toContainText('Invited by Tom Becker');
   await expect(card(page).getByText('Invited by')).toHaveCount(1);
@@ -59,6 +59,17 @@ test('the admin allows invites from members, sees who made each one, and is told
   await expect(allow(page)).not.toBeChecked();
   await expect(pending.locator('li')).toHaveCount(1);
   expect(server.sent).toEqual([{ enabled: true }, { enabled: false }]);
+});
+
+test('the admin comes first in the list of Teammates, with nothing to do to their own row', async ({ page }) => {
+  await mockInvites(page, 'operator', { accountName: 'Priya Nair', teammates: [{ username: 'ana', name: 'Ana Silva', principal_id: 'teammate:ana', enabled: true, must_change_password: false }] });
+  await visitSettings(page, 'teammates');
+  const people = card(page).getByRole('list', { name: 'Teammates', exact: true }).getByRole('listitem');
+  await expect(people).toHaveCount(2);
+  await expect(people.first()).toContainText('Priya Nair');
+  await expect(people.first().locator('.teammate-role')).toHaveText('Admin');
+  await expect(people.first().getByRole('button')).toHaveCount(0);
+  await expect(people.last().locator('.teammate-role')).toHaveText('Member');
 });
 
 test('turning invites from members off asks nothing when no member has an open link', async ({ page }) => {
@@ -137,4 +148,48 @@ test('on a phone long names stay inside the page and every control is easy to ta
   for (const target of [page.locator('.member-invites label'), page.getByRole('button', { name: 'Turn off', exact: true }), page.getByRole('button', { name: 'Keep on', exact: true }), page.getByRole('button', { name: /^Revoke invite for/ })]) {
     expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
+});
+
+test('a name written right to left never rearranges the words around it', async ({ page }) => {
+  const name = 'שרה לוי (!';
+  const sara = { username: 'sara', name, principal_id: 'teammate:sara', enabled: true, must_change_password: false, two_step: true };
+  await mockInvites(page, 'operator', { invites: [{ id: 'open', name, created_by: 'operator', created_by_name: name }], teammates: [sara] });
+  await page.route('**/ui/api/v1/teammates/{reset,remove,two-step/reset}', (route) => route.fulfill({ json: { teammate: sara, starting_password: 'q7Xh-29ab-Lm4c-Tt8w' } }));
+  await visitSettings(page, 'teammates');
+  const loose = () => page.locator('.teammates-settings').evaluate((root, wanted) => {
+    // The small label of an icon button ends with the name, so no words follow it there.
+    const found: string[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const parent = walker.currentNode.parentElement;
+      if (walker.currentNode.textContent?.includes(wanted) && parent?.closest('p, h2, li strong, .danger') && !parent.closest('bdi')) found.push(parent.textContent ?? '');
+    }
+    return found;
+  }, name);
+  const choose = async (action: string) => {
+    await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
+    await page.getByRole('button', { name: action, exact: true }).click();
+  };
+  const shows = async (words: string) => {
+    await expect(card(page).getByText(words, { exact: true })).toBeVisible();
+    expect(await loose()).toEqual([]);
+  };
+
+  await choose('Reset password');
+  await shows(`New starting password for ${name}`);
+  await shows(`Pass this on privately. ${name} must choose a new password at first sign-in.`);
+  await page.getByRole('button', { name: 'Done, I have passed it on', exact: true }).click();
+
+  await choose('Reset two-step sign-in');
+  expect(await loose()).toEqual([]);
+  await page.getByRole('group', { name: `Reset two-step sign-in for ${name}` }).getByRole('button', { name: 'Reset two-step sign-in', exact: true }).click();
+  await shows(`Two-step sign-in is off for ${name}. They can sign in with their password and turn it on again.`);
+
+  await choose(`Remove ${name}`);
+  expect(await loose()).toEqual([]);
+  await page.getByRole('group', { name: `Remove ${name}` }).getByRole('button', { name: `Remove ${name}`, exact: true }).click();
+  await shows(`${name} was removed. Their requests keep their name.`);
+
+  await card(page).getByRole('button', { name: /^Revoke/ }).click();
+  await shows(`The invite for ${name} was revoked. Its link no longer works.`);
 });

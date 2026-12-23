@@ -6,7 +6,7 @@ test("the first visitor on this computer creates the operator account without a 
   await expect(page.getByRole("heading", { name: "Set up Factory" })).toBeVisible();
   await shot(page, "01-setup");
 
-  await expect(page.locator("#root").getByText(/You are the first person to open Factory on this computer/)).toBeVisible();
+  await expect(page.locator("#root").getByText("This account will own Factory.", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Setup token")).toHaveCount(0);
   await page.getByLabel("Username").fill(operator.username);
   await page.getByLabel(/^Password/).fill(operator.password);

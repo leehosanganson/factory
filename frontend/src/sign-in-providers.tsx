@@ -87,10 +87,11 @@ export async function startProviderSignIn(provider: string, body: { purpose: 'si
   return reply;
 }
 
-// ProviderButtons offers a "Continue with" button for each provider the server
-// has set up. onBack runs when Back returns from the provider to this page as it
+// ProviderButtons offers one equal button for each provider the server has set
+// up. The "or" sits between the buttons and the password they replace: above
+// them, or below when first. onBack runs when Back returns from the provider to this page as it
 // was left, so the button stops saying it is opening the provider.
-export function ProviderButtons({ providers, pending, onChoose, onBack }: { providers: string[]; pending: string; onChoose: (provider: string) => void; onBack: () => void }) {
+export function ProviderButtons({ providers, pending, first = false, onChoose, onBack }: { providers: string[]; pending: string; first?: boolean; onChoose: (provider: string) => void; onBack: () => void }) {
   useEffect(() => {
     const shown = (event: PageTransitionEvent) => { if (event.persisted) onBack(); };
     window.addEventListener('pageshow', shown);
@@ -98,11 +99,15 @@ export function ProviderButtons({ providers, pending, onChoose, onBack }: { prov
   }, [onBack]);
   const known = providers.filter((name) => providerNames[name]);
   if (known.length === 0) return null;
+  const divider = <p className="sign-in-providers-divider"><span>or</span></p>;
   return <div className="sign-in-providers">
-    <p className="sign-in-providers-divider"><span>or</span></p>
-    {known.map((name) => <button key={name} type="button" className="secondary sign-in-provider" data-provider={name} aria-disabled={pending !== ''} onClick={() => { if (pending === '') onChoose(name); }}>
-      {pending === name ? `Opening ${providerNames[name]}…` : `Continue with ${providerNames[name]}`}
-    </button>)}
+    {!first && divider}
+    <div className="sign-in-provider-row">
+      {known.map((name) => <button key={name} type="button" className="secondary sign-in-provider" data-provider={name} aria-label={pending === name ? undefined : `Continue with ${providerNames[name]}`} aria-disabled={pending !== ''} onClick={() => { if (pending === '') onChoose(name); }}>
+        {pending === name ? `Opening ${providerNames[name]}…` : providerNames[name]}
+      </button>)}
+    </div>
+    {first && divider}
   </div>;
 }
 

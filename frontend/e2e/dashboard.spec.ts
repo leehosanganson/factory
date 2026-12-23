@@ -47,7 +47,7 @@ test('the first visitor on this computer creates the account without a setup tok
   });
   await page.route('**/ui/login', (route) => route.fulfill({ status: 401, json: {} }));
   await page.goto(fixture.url);
-  await expect(page.getByText(/You are the first person to open Factory on this computer/)).toBeVisible();
+  await expect(page.getByText('This account will own Factory.', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Setup token')).toHaveCount(0);
   await page.getByLabel('Username').fill('owner');
   await page.getByLabel(/^Password/).fill('a-long-enough-password');
