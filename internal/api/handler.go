@@ -200,6 +200,11 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 	}
 	config.RepositoryAliases = aliases
 	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now)}
+	if directory, ok := manager.(interface {
+		SetScheduleDirectory(restjobs.ScheduleDirectory)
+	}); ok {
+		directory.SetScheduleDirectory(restjobs.ScheduleDirectory{Assignable: h.assignableOwner, Sessions: config.RemoteWorkerAPI != nil})
+	}
 	h.pages = workerPages{h: h}
 	h.live = newLivePages(systemLiveClock{})
 	h.threadEvents = newThreadEvents()
@@ -512,8 +517,8 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	if !h.AcceptsWork() && r.Method == http.MethodPost && (path == "/v1/jobs" || path == "/v1/threads" || strings.HasSuffix(path, "/jobs") || path == "/v1/schedules" || isScheduleRunPath(path)) {
-		writeError(w, http.StatusServiceUnavailable, "execution_not_ready", "Configure and validate Worker credentials before submitting work.")
+	if !h.AcceptsWork() && r.Method == http.MethodPost && (path == "/v1/jobs" || path == "/v1/threads" || strings.HasSuffix(path, "/jobs")) {
+		writeExecutionNotReady(w)
 		return
 	}
 	switch {
@@ -847,10 +852,6 @@ func operatorScheduleRoute(path string) bool {
 		return true
 	}
 	return len(parts) == 2 && parts[0] != "" && (parts[1] == "history" || parts[1] == "runs" || parts[1] == "run")
-}
-
-func isScheduleRunPath(path string) bool {
-	return strings.HasPrefix(path, "/v1/schedules/") && strings.HasSuffix(path, "/run") && strings.Count(path, "/") == 4
 }
 
 func submitterRoute(path, method string) bool {
@@ -2125,7 +2126,7 @@ func validProvenanceShape(raw json.RawMessage) bool {
 func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, restjobs.ErrGoalForbidden):
-		writeError(w, http.StatusForbidden, "goal_forbidden", "Only the person who created this goal, or an admin, can change it.")
+		writeError(w, http.StatusForbidden, "goal_forbidden", "You cannot make this change to the goal.")
 	case errors.Is(err, restjobs.ErrGoalLimit):
 		writeError(w, http.StatusConflict, "goal_limit", "Factory already holds the most goals or requests it can keep here.")
 	case errors.Is(err, restjobs.ErrGoalClosed):

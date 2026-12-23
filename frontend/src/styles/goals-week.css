@@ -19,6 +19,17 @@
 /* A row is only as wide as a name and its numbers need, so the eye does not cross an empty stretch, and the tools end where the rows end. */
 .goals-page > .page-head, .goal-list { max-width: 46rem; }
 .goal-list .goal-card { grid-template-columns: minmax(0, 1fr) 24rem; gap: var(--space-4); align-items: center; }
+.goal-status { display: grid; gap: var(--space-1); }
+.goal-facts, .goal-assignment { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.goal-facts, .goal-assignment { --face-text: 14px; font-size: .875rem; }
+.workbench .goal-facts .ticket-due.is-overdue, .digest-panel .goal-overdue { color: var(--warn); }
+.goal-assignment { align-items: end; margin-bottom: var(--space-2); }
+.goal-assignment > div { display: grid; min-width: 0; gap: var(--space-1); }
+.goal-assignment > .goal-due-field { grid-template-columns: max-content auto; }
+.goal-due-field > label { grid-column: 1 / -1; }
+/* The row keeps the date box's height when the clear button gives way to Save. */
+.goal-due-field > .icon-action { align-self: center; margin-block: -7px; }
+.goal-assignment .assignee-trigger { max-width: min(100%, 14rem); }
 .goal-identity { display: grid; grid-template-columns: minmax(0, 1fr); }
 .goal-identity > .goal-link { min-width: 0; }
 .goal-progress { display: grid; grid-template-columns: 8rem minmax(0, 1fr); font-variant-numeric: tabular-nums; font-size: .875rem; }
@@ -60,6 +71,8 @@
 /* The initials repeat the name beside them, so copied text leaves them out. */
 .team-work-person > .ticket-face { flex: none; user-select: none; }
 @media (max-width: 760px) {
+  .goal-assignment { flex-direction: column; align-items: stretch; }
+  .goal-assignment > div { justify-items: start; }
   .goal-list .goal-card, .workbench .digest-panel .digest-group { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
   .goal-identity { display: flex; align-items: center; gap: var(--space-2); justify-content: space-between; }
   .goal-identity .muted { flex: none; max-width: 40%; }

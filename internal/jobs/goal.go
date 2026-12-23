@@ -37,6 +37,8 @@ type Goal struct {
 	Repository  string     `json:"project"`
 	Name        string     `json:"name"`
 	Description string     `json:"description"`
+	Owner       string     `json:"owner"`
+	DueDate     string     `json:"due_date"`
 	CreatedBy   string     `json:"created_by"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
@@ -48,13 +50,19 @@ type GoalInput struct {
 	Repository  string
 	Name        string
 	Description string
+	Owner       string
+	DueDate     string
 }
 
 // GoalUpdate holds the editable fields of a Goal. The project is fixed.
 type GoalUpdate struct {
-	Name        string
-	Description string
-	Closed      bool
+	// Nil keeps the stored value, so two people changing different fields do not undo each other.
+	Name        *string
+	Description *string
+	Closed      *bool
+	// An empty string clears the owner or due date.
+	Owner   *string
+	DueDate *string
 }
 
 // GoalStore persists Goals and the requests attached to them. Each request
@@ -85,15 +93,57 @@ func normalizeGoalInput(input GoalInput) (GoalInput, error) {
 		utf8.RuneCountInString(input.Description) > MaxGoalDescriptionRunes || !validText(input.Description, 0, 4*MaxGoalDescriptionRunes, true) {
 		return GoalInput{}, ErrInvalidInput
 	}
+	if input.Owner != "" {
+		owner, err := normalizePrincipalID(input.Owner)
+		if err != nil {
+			return GoalInput{}, err
+		}
+		input.Owner = owner
+	}
+	if _, err := normalizeThreadDueDate(input.DueDate); err != nil {
+		return GoalInput{}, err
+	}
 	return input, nil
 }
 
-// authorizeGoalChange lets the creator or an operator change or remove a Goal.
-func authorizeGoalChange(createdBy, actor string, operator bool) error {
-	if operator || createdBy == actor {
-		return nil
+func (g Goal) CanDelete(actor string, operator bool) bool {
+	return operator || g.CreatedBy == actor
+}
+
+func (g Goal) CanEdit(actor string, operator bool) bool {
+	return g.CanDelete(actor, operator) || g.Owner != "" && g.Owner == actor
+}
+
+// applyUpdate checks the current owner while the store holds the write lock.
+func (g Goal) applyUpdate(actor string, operator bool, update GoalUpdate) (GoalInput, error) {
+	if !g.CanEdit(actor, operator) {
+		return GoalInput{}, ErrGoalForbidden
 	}
-	return ErrGoalForbidden
+	input := GoalInput{Repository: g.Repository, Name: g.Name, Description: g.Description, Owner: g.Owner, DueDate: g.DueDate}
+	if update.Name != nil {
+		input.Name = *update.Name
+	}
+	if update.Description != nil {
+		input.Description = *update.Description
+	}
+	if update.Owner != nil {
+		input.Owner = *update.Owner
+	}
+	if update.DueDate != nil {
+		input.DueDate = *update.DueDate
+	}
+	return normalizeGoalInput(input)
+}
+
+// closedAfter is when the Goal counts as closed once update is applied; nil means open. Closing again keeps the first time.
+func (g Goal) closedAfter(update GoalUpdate, now time.Time) *time.Time {
+	switch {
+	case update.Closed == nil || *update.Closed && g.ClosedAt != nil:
+		return g.ClosedAt
+	case *update.Closed:
+		return &now
+	}
+	return nil
 }
 
 func newGoalID() (string, error) {
@@ -137,7 +187,7 @@ func (m *LocalManager) CreateGoal(actor string, input GoalInput) (Goal, error) {
 	if len(m.goals) >= MaxGoals {
 		return Goal{}, ErrGoalLimit
 	}
-	goal := Goal{ID: id, Repository: input.Repository, Name: input.Name, Description: input.Description, CreatedBy: actor, CreatedAt: now, UpdatedAt: now}
+	goal := Goal{ID: id, Repository: input.Repository, Name: input.Name, Description: input.Description, Owner: input.Owner, DueDate: input.DueDate, CreatedBy: actor, CreatedAt: now, UpdatedAt: now}
 	m.goals[id] = goal
 	return goal, nil
 }
@@ -167,7 +217,7 @@ func (m *LocalManager) ListGoals(repository string) ([]Goal, error) {
 	return goals, nil
 }
 
-// UpdateGoal changes the name, description and closed state of a Goal. The project cannot change.
+// UpdateGoal changes the editable fields of a Goal. The project cannot change.
 func (m *LocalManager) UpdateGoal(id, actor string, operator bool, update GoalUpdate) (Goal, error) {
 	actor, err := normalizePrincipalID(actor)
 	if err != nil {
@@ -182,26 +232,19 @@ func (m *LocalManager) UpdateGoal(id, actor string, operator bool, update GoalUp
 	if !ok {
 		return Goal{}, ErrNotFound
 	}
-	if err := authorizeGoalChange(goal.CreatedBy, actor, operator); err != nil {
-		return Goal{}, err
-	}
-	input, err := normalizeGoalInput(GoalInput{Repository: goal.Repository, Name: update.Name, Description: update.Description})
+	input, err := goal.applyUpdate(actor, operator, update)
 	if err != nil {
 		return Goal{}, err
 	}
 	now := time.Now().UTC()
+	goal.Owner, goal.DueDate = input.Owner, input.DueDate
 	goal.Name, goal.Description, goal.UpdatedAt = input.Name, input.Description, now
-	switch {
-	case update.Closed && goal.ClosedAt == nil:
-		goal.ClosedAt = &now
-	case !update.Closed:
-		goal.ClosedAt = nil
-	}
+	goal.ClosedAt = goal.closedAfter(update, now)
 	m.goals[id] = goal
 	return goal, nil
 }
 
-// DeleteGoal removes a Goal the actor may change. Its requests are detached, not deleted.
+// DeleteGoal removes a Goal for its creator or an operator. Its requests are detached, not deleted.
 func (m *LocalManager) DeleteGoal(id, actor string, operator bool) error {
 	actor, err := normalizePrincipalID(actor)
 	if err != nil {
@@ -216,8 +259,8 @@ func (m *LocalManager) DeleteGoal(id, actor string, operator bool) error {
 	if !ok {
 		return ErrNotFound
 	}
-	if err := authorizeGoalChange(goal.CreatedBy, actor, operator); err != nil {
-		return err
+	if !goal.CanDelete(actor, operator) {
+		return ErrGoalForbidden
 	}
 	for threadID, goalID := range m.goalThreads {
 		if goalID == id {

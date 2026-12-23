@@ -1,4 +1,7 @@
 import { useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { agentValue, anyAgent, AssigneePicker, assigneeOptions, parseAssignee, personValue } from './assignee-picker';
+import type { AgentChoice } from './agent-field';
+import type { Person } from './thread-owner';
 import { runAction } from './actions';
 import { useAnnounce } from './announcer';
 import { type ApiError, api, idempotency } from './api';
@@ -9,19 +12,27 @@ import { SchedulePicker, describeCron } from './schedule-words';
 
 // ScheduleStart is a request to repeat, carried from a finished request or a saved one.
 export type ScheduleStart = { repository: string; task: string };
-export type ScheduleDefinition = ScheduleStart & { id: string; status: string; cron: string; owner?: string };
+export type ScheduleAssignee = { kind: 'automatic' } | { kind: 'agent'; agent: string } | { kind: 'person'; owner: string };
+export type ScheduleDefinition = ScheduleStart & { assignee?: ScheduleAssignee; id: string; status: string; cron: string; owner?: string };
+
+const assigneeValue = (saved?: ScheduleAssignee) => saved?.kind === 'person' ? personValue(saved.owner) : agentValue(saved?.kind === 'agent' ? saved.agent : anyAgent);
 
 function values(form: HTMLFormElement) {
   const data = new FormData(form);
-  return { cron: String(data.get('cron') || '').trim(), repository: String(data.get('repository') || '').trim(), task: String(data.get('task') || '') };
+  const pick = parseAssignee(String(data.get('assignee')));
+  const assignee: ScheduleAssignee = pick.kind === 'person' ? { kind: 'person', owner: pick.id }
+    : pick.kind === 'agent' && pick.name !== anyAgent ? { kind: 'agent', agent: pick.name } : { kind: 'automatic' };
+  return { assignee, cron: String(data.get('cron') || '').trim(), repository: String(data.get('repository') || '').trim(), task: String(data.get('task') || '') };
 }
 
 // ScheduleFields are the fields New schedule and Edit schedule share: the request, then when and where it runs as a sentence.
-function ScheduleFields({ picker, repositoryID, taskID, repositories, initial, run, error, note, children }: {
+function ScheduleFields({ picker, repositoryID, taskID, repositories, people, agents, initial, run, error, note, children }: {
   picker: string;
   repositoryID: string;
   taskID: string;
   repositories?: string[];
+  people: Person[];
+  agents?: AgentChoice[];
   initial?: Partial<ScheduleDefinition>;
   run: 'First' | 'Next' | 'Paused';
   error: string;
@@ -29,13 +40,24 @@ function ScheduleFields({ picker, repositoryID, taskID, repositories, initial, r
   children: ReactNode;
 }) {
   useAnnounce(error, 'assertive');
+  const saved = initial?.assignee;
+  const [value, setValue] = useState(assigneeValue(saved));
+  const automatic = agentValue(anyAgent);
+  const options = assigneeOptions(people, agents, { keep: [
+    { value: automatic, name: 'Any agent', agent: true },
+    { value, name: saved?.kind === 'agent' ? saved.agent : 'Choose a teammate', agent: saved?.kind === 'agent', disabled: true },
+  ] }).filter((option) => option.value);
   return <>
     <label htmlFor={taskID}>Request</label>
     <textarea id={taskID} name="task" rows={4} maxLength={262144} required placeholder="What needs doing each time?" defaultValue={initial?.task}/>
-    <SchedulePicker id={picker} initialCron={initial?.cron} run={run} project={
+    <SchedulePicker id={picker} initialCron={initial?.cron} run={run} project={<>
       <span className="when-part when-project"><span aria-hidden="true">in</span>
         <RepositoryField id={repositoryID} label="Project" repositories={repositories} defaultValue={initial?.repository}/>
-      </span>}/>
+      </span>
+      <span className="when-part when-assignee"><span aria-hidden="true">for</span>
+        <input type="hidden" name="assignee" value={value}/>
+        <AssigneePicker id={`${picker}-assignee`} options={options} value={value} onPick={setValue}/>
+      </span></>}/>
     {note}
     {error && <p className="error" data-message="error">{error}</p>}
     <div className="composer-actions">{children}</div>
@@ -44,10 +66,12 @@ function ScheduleFields({ picker, repositoryID, taskID, repositories, initial, r
 
 // NewScheduleSheet keeps what was typed while it is closed. start fills it in, and focus goes to how often it runs,
 // the one thing still to choose.
-export function NewScheduleSheet({ open, start, repositories, csrf, onClose, onCreated }: {
+export function NewScheduleSheet({ open, start, repositories, people, agents, csrf, onClose, onCreated }: {
   open: boolean;
   start: ScheduleStart | null;
   repositories?: string[];
+  people: Person[];
+  agents?: AgentChoice[];
   csrf: string;
   onClose: () => void;
   onCreated: () => Promise<unknown>;
@@ -90,7 +114,7 @@ export function NewScheduleSheet({ open, start, repositories, csrf, onClose, onC
     kept={() => !!form.current?.querySelector<HTMLTextAreaElement>('#schedule-task')?.value.trim()}>
     <h2 id="new-schedule-title">New schedule</h2>
     <form key={formKey} ref={form} className="schedule-form" autoComplete="off" onSubmit={(event) => void create(event)}>
-      <ScheduleFields picker="schedule" repositoryID="schedule-repository" taskID="schedule-task" repositories={repositories} initial={start ?? undefined} run="First" error={error}>
+      <ScheduleFields people={people} agents={agents} picker="schedule" repositoryID="schedule-repository" taskID="schedule-task" repositories={repositories} initial={start ?? undefined} run="First" error={error}>
         <button type="button" className="secondary" onClick={onClose}>Cancel</button>
         <button id="schedule-submit" type="submit" disabled={pending}>{pending ? 'Creating…' : 'Create schedule'}</button>
       </ScheduleFields>
@@ -100,12 +124,14 @@ export function NewScheduleSheet({ open, start, repositories, csrf, onClose, onC
 
 // EditScheduleSheet changes one schedule. onSave rejects with the reason to show here.
 // newer is the version somebody saved while this sheet was open; the typed text stays, and saving replaces that version.
-export function EditScheduleSheet({ definition, newer, repositories, onClose, onSave, returnFocus }: {
+export function EditScheduleSheet({ definition, newer, repositories, people, agents, onClose, onSave, returnFocus }: {
   definition: ScheduleDefinition;
   newer?: ScheduleDefinition;
   repositories?: string[];
+  people: Person[];
+  agents?: AgentChoice[];
   onClose: () => void;
-  onSave: (change: { cron: string; repository: string; task: string }) => Promise<void>;
+  onSave: (change: Omit<ReturnType<typeof values>, 'assignee'> & { assignee?: ScheduleAssignee }) => Promise<void>;
   returnFocus: () => HTMLElement | null | undefined;
 }) {
   const folders = useContext(FolderProjectsContext);
@@ -127,7 +153,10 @@ export function EditScheduleSheet({ definition, newer, repositories, onClose, on
     setPending(true);
     setError('');
     try {
-      await onSave(values(event.currentTarget));
+      const { assignee, ...change } = values(event.currentTarget);
+      // An assignee nobody changed is left out, so a schedule whose teammate was removed can still be edited.
+      const same = assigneeValue(assignee) === assigneeValue((newer ?? definition).assignee);
+      await onSave(same ? change : { ...change, assignee });
     } catch (failure) {
       if (mounted.current) setError((failure as Error).message);
     } finally {
@@ -138,7 +167,7 @@ export function EditScheduleSheet({ definition, newer, repositories, onClose, on
   return <Sheet open onClose={onClose} className="request-composer schedule-sheet" labelledBy="edit-schedule-title" returnFocus={returnFocus}>
     <h2 id="edit-schedule-title">Edit schedule</h2>
     <form className="schedule-form" aria-label={`Edit schedule ${definition.id}`} autoComplete="off" onSubmit={(event) => void save(event)}>
-      <ScheduleFields picker={`edit-${definition.id}`} repositoryID={`edit-repository-${definition.id}`} taskID={`edit-task-${definition.id}`} repositories={repositories} initial={definition} run={(newer ?? definition).status === 'paused' ? 'Paused' : 'Next'} error={error} note={conflict && <p className="schedule-conflict" data-message="error">{conflict}</p>}>
+      <ScheduleFields people={people} agents={agents} picker={`edit-${definition.id}`} repositoryID={`edit-repository-${definition.id}`} taskID={`edit-task-${definition.id}`} repositories={repositories} initial={definition} run={(newer ?? definition).status === 'paused' ? 'Paused' : 'Next'} error={error} note={conflict && <p className="schedule-conflict" data-message="error">{conflict}</p>}>
         <button ref={cancel} type="button" className="secondary" onClick={onClose}>{removed ? 'Close' : newer ? 'Discard my changes' : 'Cancel'}</button>
         {!removed && <button type="submit" className={newer ? 'secondary schedule-replace' : undefined} disabled={pending}>{pending ? 'Saving…' : newer ? 'Replace newer version' : 'Save schedule'}</button>}
       </ScheduleFields>
