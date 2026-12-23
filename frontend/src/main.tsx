@@ -22,18 +22,17 @@ import { HarnessSettings } from './harness-settings';
 import { GitHubSettings, useIntakeStore } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
-import { EmptyRequests, FirstRunCard } from './first-run-card';
+import { EmptyRequests } from './first-run-card';
 import { TeamWork } from './team-work';
-import { factoryPromise } from './promise';
 import { FirstRequestOffer, practiceProject } from './first-request';
 import { DraftSetup } from './draft-setup';
-import { StartChoice, hasCodeProject, hasLinkedProject } from './start-choice';
+import { hasCodeProject, hasLinkedProject } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { TeammatesSettings } from './teammates-settings';
 import { CodeOverview, SettingsOverview, settingsTitle, settingsSection, notificationSettings } from './settings';
-import { SetupSummary, setupNeeds } from './setup-checklist';
+import { GetStarted, SetupReminder } from './setup-checklist';
 import { SignInCode, TwoStepSettings } from './two-step';
-import { LinkedSignIns, ProviderButtons, signInOutcome, startProviderSignIn } from './sign-in-providers';
+import { LinkedSignIns, signInOutcome, startProviderSignIn } from './sign-in-providers';
 import { AccountName } from './account-name';
 import { ChoosePasswordPage } from './choose-password';
 import { InvitePage } from './invite';
@@ -48,7 +47,8 @@ import { ProjectUser } from './repository-field';
 import { AgentsPage } from './agents-page';
 import { NotificationChoices, useDoneAlerts } from './alerts';
 import { AppShell, type ShellPage } from './app-shell';
-import { InstallApp } from './install-app';
+import { EntryLoading } from './entry-page';
+import { SignInPage, passwordAdvice, passwordRefused, tokenRefused } from './sign-in-page';
 import { clearUnsentText, loadCompose } from './draft-storage';
 import type { EntryPage } from './discussion';
 import { ProjectSourceContext, useProjectSource } from './project-source';
@@ -558,7 +558,7 @@ function App() {
     try {
       const response = await fetch('/ui/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(session.password_login ? { username, password: value } : { token: value }), cache: 'no-store' });
       if (response.status === 429) { const text = (await response.text()).trim(); throw new Error(text.startsWith('Too many sign-in attempts.') ? text : 'Too many sign-in attempts. Try again in a minute.'); }
-      if (!response.ok) throw new Error(session.password_login ? 'Username or password was not accepted.' : 'This enabled account token was not accepted.');
+      if (!response.ok) throw new Error(session.password_login ? passwordRefused : tokenRefused);
       const newSession = await response.json();
       if (mounted.current && loginGeneration.current === generation) {
         setLoginHint('');
@@ -979,14 +979,14 @@ function App() {
   // threadPagination gains extended after the first list read, so the offer never shows before the list is known.
   const firstRequest = session.role === 'operator' && session.execution_ready === true && !firstRequestID && 'extended' in threadPagination
     && threads.length === 0 && (session.repositories ?? []).includes(practiceProject)
-    ? <FirstRequestOffer onSend={async (task, key) => {
+    ? <FirstRequestOffer step={route === 'workbench'} onSend={async (task, key) => {
       setFirstRequestID(await queueDraft({ repository: practiceProject, task }, key, undefined, true) ?? '');
     }}/> : null;
-  const readiness = session.execution_ready === false ? <SetupSummary needs={['an AI model']} /> : null;
+  const readiness = session.execution_ready === false ? <SetupReminder /> : null;
   useAnnounce(!sessionLoaded && 'Opening Factory', 'polite', 1000);
   useAnnounce(signInNotice);
   useAnnounce(loginHint);
-  useAnnounce(loginError, 'assertive');
+  useAnnounce(loginError === passwordRefused ? `${passwordRefused} ${passwordAdvice}` : loginError, 'assertive');
   useAnnounce(setupNotice);
   // A message is read when it changes, so a failed refresh that repeats the same words is read once.
   useAnnounce(!!requestID && thread?.id !== requestID && unavailable !== requestID && 'Loading request', 'polite', 1000);
@@ -999,73 +999,15 @@ function App() {
 
   if (sessionLoaded && session.authenticated && session.must_change_password)
     return <ChoosePasswordPage csrf={session.csrf || ''} onChanged={() => void finishPasswordChange()} onSignOut={() => void logout()} />;
-  if (!sessionLoaded) return <><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a></div></header><main><p className="session-opening" data-message="note">Opening Factory…</p></main></>;
-  if (!session.authenticated)
-    return (
-      <>
-        {secondStep && <header className="topbar"><a className="brand" href="/ui">Factory</a></header>}
-        <main>
-          {secondStep ? (
-            <SignInCode<Session>
-              onSignedIn={(signedIn) => { setSecondStep(false); setLoginError(''); setSession({ ...signedIn, password_login: session.password_login }); }}
-              onStartOver={(message) => { setSecondStep(false); setLoginError(message); }}
-            />
-          ) : (
-          <section className="panel narrow" aria-labelledby="login-title">
-            <a className="brand" href="/ui">Factory</a>
-            <p className="login-promise">{factoryPromise}</p>
-            <h1 id="login-title">Sign in</h1>
-            <p className="sign-in-notice" data-message="note">{signInNotice}</p>
-            {loginHint && (
-              <p className="notice success" data-message="note">
-                {loginHint}
-              </p>
-            )}
-            <p className="muted">
-              {session.password_login
-                ? 'Use your Factory username and password.'
-                : 'Use your enabled account token. It is held only in this form and is not saved.'}
-            </p>
-            <form onSubmit={login}>
-              {session.password_login && (
-                <>
-                  <label htmlFor="username">Username</label>
-                  <input
-                    id="username"
-                    name="username"
-                    autoComplete="username"
-                    required
-                    maxLength={64}
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                  />
-                </>
-              )}
-              <label htmlFor="token">{session.password_login ? 'Password' : 'Access token'}</label>
-              <input
-                id="token"
-                name={session.password_login ? 'password' : 'token'}
-                type="password"
-                autoComplete="current-password"
-                maxLength={1024}
-                required
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-              />
-              <button type="submit" disabled={loginPending}>
-                Sign in
-              </button>
-            </form>
-            <ProviderButtons providers={session.sign_in_providers ?? []} pending={providerPending} onChoose={(provider) => void providerSignIn(provider)} onBack={clearProviderPending} />
-            <p className="error" data-message="error">
-              {loginError}
-            </p>
-            <InstallApp place="sign-in" />
-          </section>
-          )}
-        </main>
-      </>
-    );
+  if (!sessionLoaded) return <EntryLoading>Opening Factory…</EntryLoading>;
+  if (!session.authenticated) return secondStep ? <SignInCode<Session>
+    onSignedIn={(signedIn) => { setSecondStep(false); setLoginError(''); setSession({ ...signedIn, password_login: session.password_login }); }}
+    onStartOver={(message) => { setSecondStep(false); setLoginError(message); }}
+  /> : <SignInPage
+    passwordLogin={session.password_login === true} username={username} onUsername={setUsername} secret={token} onSecret={setToken}
+    pending={loginPending} error={loginError} notice={signInNotice} hint={loginHint} onSubmit={login}
+    providers={session.sign_in_providers ?? []} providerPending={providerPending} onProvider={(provider) => void providerSignIn(provider)} onProviderBack={clearProviderPending}
+  />;
 
   // A submitter has no settings except their own Notifications section.
   const submitterBlocked = route === 'operations' || (route === 'harness' && settingsSection(hash) !== 'notifications');
@@ -1153,9 +1095,9 @@ function App() {
   const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
   if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={notificationLink}>{inbox}</Page>);
   if (current === 'digest') return frame(<WeeklyDigest />);
-  if (current === 'account') return frame(<>
+  if (current === 'account') return frame(<Page id="account" title="Account">
     {session.account_name && !session.sign_in_off && <AccountName name={session.account_name} csrf={session.csrf || ''} saved={name => setSession(previous => ({ ...previous, account_name: name }))}/>}
-    <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></>, false);
+    <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></Page>);
   if (current === 'agents') return frame(<AgentsPage agents={session.agents} operator={session.role === 'operator'} failed={sessionFailed} retry={() => void refreshReadiness()}/>);
   if (current === 'goals') return frame(<GoalsPage csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''}/>);
@@ -1193,13 +1135,7 @@ function App() {
       messages={!requestID && notice && <div className="notice error" data-message="error">{notice}</div>}
       listError={boardError && <ListError message={boardError} retry={() => projectFailed ? loadProjectThreads() : refreshThreads()} />}
       intro={session.role === 'operator' && <div className="setup-home">
-        <SetupSummary needs={setupNeeds(session.execution_ready, session.repositories ?? [])} checking={session.execution_ready === undefined}/>
-        {firstRun && firstRequest}
-        <StartChoice
-          repositories={session.repositories ?? []}
-          folders={session.folder_projects ?? []}
-          fallback={!session.repositories?.some(name => name !== practiceProject) ? <FirstRunCard /> : null}
-        />
+        <GetStarted executionReady={session.execution_ready} repositories={session.repositories ?? []} practice={firstRun && firstRequest}/>
       </div>}
       label={boardScope === 'project' ? 'Requests on this project' : 'Your requests'}
       footer={<>

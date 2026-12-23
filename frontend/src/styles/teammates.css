@@ -20,11 +20,6 @@
 .teammate-status[data-state="removed"] { background: var(--sunk); color: var(--ink-soft); border-color: var(--line-strong); }
 .teammates-copy-now { margin: 12px 0 4px; color: var(--ink); font-size: .875rem; }
 .teammates-pass-on { color: var(--ink-soft); }
-.choose-password-hint { margin: 2px 0 6px; }
-.choose-password-save { margin-top: 20px; }
-.choose-password-signout { margin-top: 18px; }
-.choose-password-signout .link-button { background: none; border: 0; padding: 0; min-height: 0; color: var(--muted); text-decoration: underline; box-shadow: none; }
-.choose-password-signout .link-button:hover { background: none; color: var(--ink-soft); }
 .issue-intake .muted { color: var(--muted); }
 .issue-intake .issue-intake-switch { min-height: 0; }
 .thread-job [data-message="note"] { text-wrap: pretty; }

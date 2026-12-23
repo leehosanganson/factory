@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useAnnounce } from './announcer';
+import { EntryPage, PasswordField, passwordProblem, unreachable } from './entry-page';
 
 // Server codes for a password change, turned into plain sentences; unknown codes keep the server's message.
 const friendly: Record<string, string> = {
@@ -11,35 +12,31 @@ const friendly: Record<string, string> = {
   unavailable: 'Factory could not save the new password. Try again.',
 };
 const failure = 'Factory could not change the password. Try again.';
-const minimumBytes = 16;
-const maximumBytes = 1024;
+type Field = 'current' | 'next' | 'form';
 
 // ChoosePasswordPage is the only screen a teammate sees until they choose their own password.
 export function ChoosePasswordPage({ csrf, onChanged, onSignOut }: { csrf: string; onChanged: () => void; onSignOut: () => void }) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ field: Field; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const currentField = useRef<HTMLInputElement>(null);
   const nextField = useRef<HTMLInputElement>(null);
-  const confirmField = useRef<HTMLInputElement>(null);
 
-  // fail shows the sentence and moves focus to the field the teammate needs to fix.
-  function fail(message: string, field: HTMLInputElement | null) {
-    setError(message);
-    field?.focus();
+  // fail shows the sentence at the field the teammate needs to fix and moves focus there.
+  function fail(message: string, field: Field) {
+    setError({ field, message });
+    ({ current: currentField.current, next: nextField.current, form: null })[field]?.focus();
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    const bytes = new TextEncoder().encode(next).length;
-    if (bytes < minimumBytes) { fail('Use a new password of at least 16 characters.', nextField.current); return; }
-    if (bytes > maximumBytes) { fail('Use a new password of at most 1024 bytes.', nextField.current); return; }
-    if (next !== confirm) { fail('The new passwords do not match. Type the same new password in both boxes.', confirmField.current); return; }
-    if (next === current) { fail(friendly.same_password, nextField.current); return; }
-    setError('');
+    if (!current) { fail('Enter the starting password you signed in with.', 'current'); return; }
+    const problem = passwordProblem(next, 'new password');
+    if (problem) { fail(problem, 'next'); return; }
+    if (next === current) { fail(friendly.same_password, 'next'); return; }
+    setError(null);
     setBusy(true);
     try {
       const response = await fetch('/ui/api/v1/account/password', {
@@ -56,50 +53,32 @@ export function ChoosePasswordPage({ csrf, onChanged, onSignOut }: { csrf: strin
       if (code === 'changed_elsewhere') {
         setCurrent('');
         setNext('');
-        setConfirm('');
-        fail(message, currentField.current);
+        fail(message, 'current');
       } else if (code === 'wrong_password') {
-        fail(message, currentField.current);
+        fail(message, 'current');
       } else if (code === 'invalid_password' || code === 'same_password') {
-        fail(message, nextField.current);
+        fail(message, 'next');
       } else {
-        setError(message);
+        fail(message, 'form');
       }
     } catch {
-      setError('Could not reach Factory. Check your connection, then try again.');
+      fail(unreachable, 'form');
     } finally {
       setBusy(false);
     }
   }
 
-  useAnnounce(error, 'assertive');
-  return (
-    <>
-      <header className="topbar">
-        <div className="brand-group">
-          <a className="brand" href="/ui">Factory</a>
-          <span>Choose your password</span>
-        </div>
-      </header>
-      <main>
-        <section className="panel narrow" aria-labelledby="choose-password-title">
-          <p className="eyebrow">FACTORY ACCESS</p>
-          <h1 id="choose-password-title">Choose your password</h1>
-          <p className="muted">Factory gave you a starting password. Choose your own password before you use Factory. Nothing else is available until you do.</p>
-          <form onSubmit={submit} noValidate>
-            <label htmlFor="starting-password">Starting password</label>
-            <input id="starting-password" name="current_password" type="password" autoComplete="current-password" maxLength={1024} value={current} onChange={(event) => setCurrent(event.target.value)} readOnly={busy} ref={currentField}/>
-            <label htmlFor="new-password">New password</label>
-            <input id="new-password" name="new_password" type="password" autoComplete="new-password" maxLength={1024} value={next} onChange={(event) => setNext(event.target.value)} readOnly={busy} aria-describedby="new-password-hint" ref={nextField}/>
-            <label htmlFor="confirm-password">Confirm new password</label>
-            <input id="confirm-password" name="confirm_password" type="password" autoComplete="new-password" maxLength={1024} value={confirm} onChange={(event) => setConfirm(event.target.value)} readOnly={busy} ref={confirmField}/>
-            <p className="muted choose-password-hint" id="new-password-hint">At least 16 characters. A few unrelated words make a strong password.</p>
-            <button type="submit" className="choose-password-save" aria-disabled={busy}>{busy ? 'Saving...' : 'Save password and continue'}</button>
-          </form>
-          {error && <p className="error" data-message="error">{error}</p>}
-          <div className="choose-password-signout"><button type="button" className="link-button" onClick={onSignOut}>Sign out</button></div>
-        </section>
-      </main>
-    </>
-  );
+  useAnnounce(error?.message, 'assertive');
+  const change = (field: Field, set: (value: string) => void) => (value: string) => { set(value); if (error?.field === field) setError(null); };
+  const errorAt = (field: Field) => error?.field === field ? error.message : undefined;
+  return <EntryPage titleID="choose-password-title" title="Choose your password">
+    <p className="entry-lead">Someone else has seen your starting password. Choose your own to continue.</p>
+    <form onSubmit={submit} noValidate>
+      <PasswordField id="starting-password" name="current_password" label="Starting password" value={current} onChange={change('current', setCurrent)} error={errorAt('current')} readOnly={busy} inputRef={currentField}/>
+      <PasswordField id="new-password" name="new_password" label="New password" choosing value={next} onChange={change('next', setNext)} error={errorAt('next')} readOnly={busy} inputRef={nextField}/>
+      {error?.field === 'form' && <p className="error" data-message="error">{error.message}</p>}
+      <button type="submit" aria-disabled={busy}>{busy ? 'Saving…' : 'Save password and continue'}</button>
+    </form>
+    <div className="entry-foot"><button type="button" className="link-button" onClick={onSignOut}>Sign out</button></div>
+  </EntryPage>;
 }
