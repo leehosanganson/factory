@@ -51,6 +51,59 @@ async function openInvite(browser: Browser, link: string, viewport = { width: 12
 
 const unusable = (page: Page) => page.getByRole('heading', { name: "This invite link can't be used", exact: true });
 
+test('the invite page says who invited you and to which team, and a link that does not work says neither', async ({ page, browser }) => {
+  const { url } = await runtime();
+  await signInOperator(page);
+  await page.goto(`${url}/#account`);
+  const name = page.getByLabel('Your name', { exact: true });
+  await name.fill('Priya Nair');
+  await page.getByRole('button', { name: 'Save name', exact: true }).click();
+  await visitSettings(page, 'teammates');
+  const team = teammateCard(page).getByLabel('Team name (optional)', { exact: true });
+  const save = teammateCard(page).getByRole('button', { name: 'Save team name', exact: true });
+  await expect(team).toHaveValue('');
+  await expect(save).toBeDisabled();
+  await team.fill('n'.repeat(61));
+  await save.click();
+  await expect(teammateCard(page).locator('[data-message="error"]')).toHaveText('Use a team name of up to 60 characters, or leave it empty.');
+  await team.fill('<b>Harbour</b> Lab');
+  await save.click();
+  await expect(save).toBeDisabled();
+  await page.reload();
+  await expect(team).toHaveValue('<b>Harbour</b> Lab');
+  // On a phone the name keeps room to be read beside its button.
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect((await team.boundingBox())!.width).toBeGreaterThan(180);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1280, height: 860 });
+
+  const link = await createInvite(page, '');
+  const invited = await openInvite(browser, link);
+  try {
+    // The names are shown as typed, never read as markup.
+    await expect(invited.page.getByRole('heading', { name: 'Priya Nair invited you to <b>Harbour</b> Lab', exact: true })).toBeVisible();
+    // Someone without a working link learns neither name, on the sign-in page or on a refused invite.
+    await invited.page.goto(`${url}/ui`);
+    await expect(invited.page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(invited.page.locator('body')).not.toContainText('Harbour');
+    await invited.page.goto('about:blank');
+    await invited.page.goto(`${url}/ui/invite#${'a'.repeat(43)}`);
+    await expect(unusable(invited.page)).toBeVisible();
+    await expect(invited.page.locator('body')).not.toContainText(/Harbour|Priya/);
+
+    await team.fill('');
+    await save.click();
+    await expect(save).toBeDisabled();
+    await invited.page.goto('about:blank');
+    await invited.page.goto(link);
+    await expect(invited.page.getByRole('heading', { name: 'Priya Nair invited you to Factory', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Revoke invite', exact: true }).click();
+    await expect(pendingInvites(page)).toHaveCount(0);
+  } finally {
+    await invited.context.close();
+  }
+});
+
 test('an admin sends an invite link once, and the invited person chooses their own account and is signed in', async ({ page, context, browser }) => {
   const { url } = await runtime();
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
@@ -67,7 +120,7 @@ test('an admin sends an invite link once, and the invited person chooses their o
   await expect(page.getByText(link)).toHaveCount(0);
 
   const invited = await openInvite(browser, link);
-  await expect(invited.page.getByRole('heading', { name: 'Join Factory', exact: true })).toBeVisible();
+  await expect(invited.page.getByRole('heading', { name: /invited you to Factory$|^You're invited to Factory$/ })).toBeVisible();
   await expect(invited.page.getByText(/This link works once, until /)).toBeVisible();
   // The username follows the name on the invite, so the person can keep it or choose another.
   await expect(invited.page.getByLabel('Username', { exact: true })).toHaveValue('morgan-diaz');
