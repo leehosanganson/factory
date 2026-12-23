@@ -9,20 +9,20 @@ import (
 )
 
 func (s *SQLiteStore) ListThreads(ctx context.Context, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	return s.listThreads(ctx, threadFilter{}, before, snapshotSequence, limit)
+	return s.listThreads(ctx, threadFilter{open: OpenProjects{All: true}}, before, snapshotSequence, limit)
 }
 
-func (s *SQLiteStore) ListThreadsForPrincipal(ctx context.Context, principalID string, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+func (s *SQLiteStore) ListThreadsForPrincipal(ctx context.Context, principalID string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
 		return ThreadPage{}, err
 	}
-	return s.listThreads(ctx, threadFilter{holder: principalID}, before, snapshotSequence, limit)
+	return s.listThreads(ctx, threadFilter{holder: principalID, open: open}, before, snapshotSequence, limit)
 }
 
-// ListThreadsForRepositories filters Threads to the given project aliases before paging.
-func (s *SQLiteStore) ListThreadsForRepositories(ctx context.Context, repositories []string, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	return s.listThreads(ctx, threadFilter{projects: projectSet(repositories)}, before, snapshotSequence, limit)
+// ListThreadsForRepositories filters Threads to the given project aliases, and to open, before paging.
+func (s *SQLiteStore) ListThreadsForRepositories(ctx context.Context, repositories []string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	return s.listThreads(ctx, threadFilter{projects: projectSet(repositories), open: open}, before, snapshotSequence, limit)
 }
 
 // GetThreadForRepositories returns a Thread only when its first Job names one of
@@ -75,7 +75,10 @@ func (s *SQLiteStore) listThreads(ctx context.Context, filter threadFilter, befo
 			return ThreadPage{}, errors.New("read SQLite Thread listing snapshot")
 		}
 	}
-	query, args := threadListQuery(`json_extract(j.request_json,'$.repository')`, filter, before, snapshotSequence, limit)
+	query, args, err := threadListQuery(sqliteProjectSQL, filter, before, snapshotSequence, limit)
+	if err != nil {
+		return ThreadPage{}, err
+	}
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return ThreadPage{}, errors.New("read SQLite Thread listing")

@@ -1627,18 +1627,18 @@ func (s *SQLiteStore) loadSnapshotSummariesFrom(ctx context.Context, queryer int
 // ListJobs returns a bounded page in immutable admission order. The snapshot
 // ceiling prevents admissions after page one from entering a continuation.
 func (s *SQLiteStore) ListJobs(ctx context.Context, afterSequence, snapshotSequence uint64, limit int) (JobPage, error) {
-	return s.listJobs(ctx, "", afterSequence, snapshotSequence, limit)
+	return s.listJobs(ctx, "", OpenProjects{All: true}, afterSequence, snapshotSequence, limit)
 }
 
-func (s *SQLiteStore) ListForPrincipal(ctx context.Context, principalID string, afterSequence, snapshotSequence uint64, limit int) (JobPage, error) {
+func (s *SQLiteStore) ListForPrincipal(ctx context.Context, principalID string, open OpenProjects, afterSequence, snapshotSequence uint64, limit int) (JobPage, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
 		return JobPage{}, err
 	}
-	return s.listJobs(ctx, principalID, afterSequence, snapshotSequence, limit)
+	return s.listJobs(ctx, principalID, open, afterSequence, snapshotSequence, limit)
 }
 
-func (s *SQLiteStore) listJobs(ctx context.Context, principalID string, afterSequence, snapshotSequence uint64, limit int) (JobPage, error) {
+func (s *SQLiteStore) listJobs(ctx context.Context, principalID string, open OpenProjects, afterSequence, snapshotSequence uint64, limit int) (JobPage, error) {
 	if err := validateJobPageRequest(ctx, afterSequence, snapshotSequence, limit); err != nil {
 		return JobPage{}, err
 	}
@@ -1655,6 +1655,15 @@ func (s *SQLiteStore) listJobs(ctx context.Context, principalID string, afterSeq
 	if principalID != "" {
 		query += ` AND submitter=? AND ` + readsJobSQL("j.submitter")
 		args = append(args, principalID)
+	}
+	if !open.All {
+		aliases, err := open.param()
+		if err != nil {
+			return JobPage{}, err
+		}
+		args = append(args, aliases)
+		// Its number counts the status parameter below, which comes first.
+		query += ` AND ` + sqliteProjectSQL.jobOpen(fmt.Sprintf("?%d", len(args)+1))
 	}
 	query += ` ORDER BY queue_sequence LIMIT ?`
 	// The status SQL comes first in the statement, so its parameter is ?1 and the page's plain ? follow it.

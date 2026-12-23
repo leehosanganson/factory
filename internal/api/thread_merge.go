@@ -125,11 +125,11 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	store, ok := h.discussionWriter(w)
+	person := h.viewer(r, caller)
+	store, ok := h.discussionWriter(w, person)
 	if !ok {
 		return
 	}
-	person := h.viewer(r, caller)
 	snapshot, err := person.OwnThread(threadID)
 	if err != nil {
 		h.writeManagerError(w, err)
@@ -224,7 +224,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	}
 	// Recheck after the provider reads, just before the irreversible PUT.
 	authorize := func() error {
-		current, err := person.OwnThread(threadID)
+		current, err := person.fresh().OwnThread(threadID)
 		if err != nil {
 			return err
 		}

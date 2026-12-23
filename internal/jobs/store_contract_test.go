@@ -478,7 +478,7 @@ func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 		if err != nil || len(older.Threads) != 1 || older.HasMore || older.Threads[0].ID != first.Thread.ID {
 			t.Fatalf("continuation=(%+v,%v), want stable older Thread only", older, err)
 		}
-		owned, err := threadStore.ListThreadsForPrincipal(context.Background(), "alice", 0, 0, 10)
+		owned, err := threadStore.ListThreadsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 0, 10)
 		if err != nil || len(owned.Threads) != 2 || owned.Threads[0].ID == second.Thread.ID || owned.Threads[1].ID == second.Thread.ID {
 			t.Fatalf("owner-filtered Thread list=(%+v,%v), want alice's Threads and no bob Thread", owned, err)
 		}
@@ -513,7 +513,7 @@ func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 		ctx := context.Background()
 		listed := func(id string) ThreadSummary {
 			t.Helper()
-			page, err := threads.ListThreadsForPrincipal(ctx, "alice", 0, 0, 10)
+			page, err := threads.ListThreadsForPrincipal(ctx, "alice", OpenProjects{All: true}, 0, 0, 10)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -587,14 +587,14 @@ func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		page, err := threadStore.ListThreadsForRepositories(ctx, []string{"widget"}, 0, 0, 10)
+		page, err := threadStore.ListThreadsForRepositories(ctx, []string{"widget"}, OpenProjects{All: true}, 0, 0, 10)
 		if err != nil || len(page.Threads) != 1 || page.Threads[0].ID != widget.Thread.ID || page.Threads[0].Repository != "widget" || page.HasMore {
 			t.Fatalf("project listing=(%+v,%v), want only the widget Thread", page, err)
 		}
-		if empty, err := threadStore.ListThreadsForRepositories(ctx, nil, 0, 0, 10); err != nil || len(empty.Threads) != 0 {
+		if empty, err := threadStore.ListThreadsForRepositories(ctx, nil, OpenProjects{All: true}, 0, 0, 10); err != nil || len(empty.Threads) != 0 {
 			t.Fatalf("empty project set listing=(%+v,%v), want no Threads", empty, err)
 		}
-		both, err := threadStore.ListThreadsForRepositories(ctx, []string{"widget", "retired"}, 0, 0, 10)
+		both, err := threadStore.ListThreadsForRepositories(ctx, []string{"widget", "retired"}, OpenProjects{All: true}, 0, 0, 10)
 		if err != nil || len(both.Threads) != 2 {
 			t.Fatalf("two-project listing=(%+v,%v), want both Threads", both, err)
 		}
@@ -607,7 +607,7 @@ func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 		if _, err := threadStore.GetThreadForRepositories(widget.Thread.ID, nil); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("empty project set lookup error=%v, want ErrNotFound", err)
 		}
-		if owned, err := threadStore.ListThreadsForPrincipal(ctx, "alice", 0, 0, 10); err != nil || len(owned.Threads) != 1 {
+		if owned, err := threadStore.ListThreadsForPrincipal(ctx, "alice", OpenProjects{All: true}, 0, 0, 10); err != nil || len(owned.Threads) != 1 {
 			t.Fatalf("owner listing=(%+v,%v), want alice's own Thread only", owned, err)
 		}
 	})
@@ -1026,11 +1026,11 @@ func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		page, err := store.ListForPrincipal(context.Background(), "alice", 0, 0, 1)
+		page, err := store.ListForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 0, 1)
 		if err != nil || len(page.Jobs) != 1 || page.Jobs[0].ID != first.ID || !page.HasMore {
 			t.Fatalf("first owner page=(%+v,%v)", page, err)
 		}
-		next, err := store.ListForPrincipal(context.Background(), "alice", page.NextSequence, page.SnapshotSequence, 1)
+		next, err := store.ListForPrincipal(context.Background(), "alice", OpenProjects{All: true}, page.NextSequence, page.SnapshotSequence, 1)
 		if err != nil || len(next.Jobs) != 1 || next.Jobs[0].ID != second.ID || next.HasMore {
 			t.Fatalf("second owner page=(%+v,%v)", next, err)
 		}
@@ -1046,7 +1046,7 @@ func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 		if err != nil || len(page.Jobs) != 1 || page.Jobs[0].ID != job.ID || page.Jobs[0].Submitter != "alice" || page.Jobs[0].Title != "Fix the login page" {
 			t.Fatalf("list page = (%+v, %v), want submitter and title", page, err)
 		}
-		owned, err := store.ListForPrincipal(context.Background(), "alice", 0, 0, 1)
+		owned, err := store.ListForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 0, 1)
 		if err != nil || len(owned.Jobs) != 1 || owned.Jobs[0].Title != "Fix the login page" {
 			t.Fatalf("owner page = (%+v, %v), want title", owned, err)
 		}

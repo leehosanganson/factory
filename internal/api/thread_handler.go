@@ -243,13 +243,14 @@ func (h *Handler) completeThread(w http.ResponseWriter, r *http.Request, threadI
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	threadStore, ok := h.threadWriter(w)
+	person := h.viewer(r, caller)
+	threadStore, ok := h.threadWriter(w, person)
 	if !ok {
 		return
 	}
 	if h.folders != nil && h.folders.approving(threadID) {
 		if caller.Role != "operator" {
-			if _, err := h.viewer(r, caller).OwnThread(threadID); err != nil {
+			if _, err := person.OwnThread(threadID); err != nil {
 				h.writeManagerError(w, err)
 				return
 			}
@@ -279,8 +280,8 @@ type addThreadJobResponse struct {
 // to the Thread when one is, or else the explicit choice the Thread's latest Job carried. An
 // Automatic run or assignment never pins a name, and a choice the Controller no longer knows
 // falls back to Automatic instead of stranding the follow-up.
-func (h *Handler) inheritedAgent(threadID string, caller restserver.Principal) string {
-	thread, err := h.viewerOf(caller).OwnThread(threadID)
+func (h *Handler) inheritedAgent(threadID string, person viewer) string {
+	thread, err := person.OwnThread(threadID)
 	if err != nil {
 		return ""
 	}
@@ -298,7 +299,8 @@ func (h *Handler) inheritedAgent(threadID string, caller restserver.Principal) s
 }
 
 func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
-	threadStore, ok := h.threadWriter(w)
+	person := h.viewer(r, caller)
+	threadStore, ok := h.threadWriter(w, person)
 	if !ok {
 		return
 	}
@@ -362,13 +364,13 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	if !h.viewer(r, caller).CanStartIn(request.Repository) {
+	if !person.CanStartIn(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
 	principalID := caller.ID
 	if _, named := fields["agent"]; !named {
-		request.Agent = h.inheritedAgent(threadID, caller)
+		request.Agent = h.inheritedAgent(threadID, person)
 	}
 	snapshot, job, replayed, err := threadStore.AdmitThreadJobAs(threadID, keys[0], principalID, request)
 	if err != nil {

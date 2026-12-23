@@ -204,7 +204,10 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		SetScheduleDirectory(restjobs.ScheduleDirectory)
 	}); ok {
 		// A schedule names no project here. The rule must learn it before projects can be limited.
-		assignable := func(id string) bool { return h.assignableOwner(id, "") }
+		assignable := func(id string) bool {
+			person, ok := h.enabledPerson(id)
+			return ok && h.viewerOf(person).CanOpen("")
+		}
 		directory.SetScheduleDirectory(restjobs.ScheduleDirectory{Assignable: assignable, Sessions: config.RemoteWorkerAPI != nil})
 	}
 	h.pages = workerPages{h: h}
@@ -436,6 +439,14 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 	if !route.takes(r.Method) && !route.checksMethod {
 		methodNotAllowed(w, route.methods)
 		return
+	}
+	r = h.withAccess(r)
+	if route.access == accessTicket || route.access == accessJob {
+		// Nothing about a ticket or run is answered without the project access, not even that it does not exist.
+		if _, err := h.viewer(r, caller).openProjects(); err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
 	}
 	route.handle(h, routeCall{w: w, r: r, caller: caller, params: params})
 }
@@ -741,7 +752,8 @@ func (h *Handler) authenticate(r *http.Request) (restserver.Principal, bool) {
 }
 
 func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
-	threadStore, ok := h.threadWriter(w)
+	person := h.viewer(r, caller)
+	threadStore, ok := h.threadWriter(w, person)
 	if !ok {
 		return
 	}
@@ -791,7 +803,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 			return
 		}
 	}
-	ticket, ok := h.ticketFields(w, fields)
+	ticket, ok := h.ticketFields(w, r, person, fields)
 	if !ok {
 		return
 	}
@@ -828,13 +840,17 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		return
 	}
 	if request.WebResearch {
-		if message := h.webResearchError(request.Repository); message != "" {
+		project := request.Repository
+		if !person.CanOpen(project) {
+			project = "" // The answer for a project that does not exist.
+		}
+		if message := h.webResearchError(project); message != "" {
 			writeError(w, http.StatusBadRequest, "invalid_request", message)
 			return
 		}
 	}
 	allowed, folder := h.repositoryAdmission(request.Repository)
-	if !allowed || !h.viewer(r, caller).CanOpen(request.Repository) {
+	if !allowed || !person.CanOpen(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -849,14 +865,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 	}
 	admit := threadStore.AdmitThreadAs
 	if sessions {
-		sessionStore, ok := threadStore.(interface {
-			AdmitSessionThreadAs(string, string, restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
-		})
-		if !ok {
-			writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
-			return
-		}
-		admit = sessionStore.AdmitSessionThreadAs
+		admit = threadStore.AdmitSessionThreadAs
 	}
 	snapshot, replayed, err := admit(keyValues[0], caller.ID, request)
 	if err != nil {
@@ -977,7 +986,8 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller rests
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	if !h.viewer(r, caller).CanStartIn(request.Repository) {
+	person := h.viewer(r, caller)
+	if !person.CanStartIn(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -995,6 +1005,8 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller rests
 		}
 	}
 	snapshot, replayed, err := h.jobWriter().AdmitAs(keyValues[0], caller.ID, request)
+	// The key may name an earlier run that has since closed to the person.
+	snapshot, err = person.openedJob(snapshot, err)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return

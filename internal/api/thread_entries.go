@@ -47,7 +47,7 @@ func (l *commentLimiter) allow(id string) bool {
 	return true
 }
 
-func (h *Handler) mentionDirectory(repository string, policy *restjobs.ReplyPolicy) restjobs.MentionDirectory {
+func (h *Handler) mentionDirectory(r *http.Request, repository string, policy *restjobs.ReplyPolicy) restjobs.MentionDirectory {
 	var directory restjobs.MentionDirectory
 	for _, p := range h.people() {
 		if policy != nil {
@@ -57,7 +57,7 @@ func (h *Handler) mentionDirectory(repository string, policy *restjobs.ReplyPoli
 			policy.Names[p.ID] = h.PersonName(p.ID)
 		}
 		if p.Enabled && (p.Role == "submitter" || p.Role == "operator") {
-			directory = append(directory, restjobs.MentionCandidate{Mention: restjobs.Mention{Kind: "person", ID: p.ID, Name: h.PersonName(p.ID)}, RequiresMembership: !h.viewerOf(restserver.Principal{ID: p.ID, Role: p.Role}).ReadsProject(repository)})
+			directory = append(directory, restjobs.MentionCandidate{Mention: restjobs.Mention{Kind: "person", ID: p.ID, Name: h.PersonName(p.ID)}, RequiresMembership: !h.viewer(r, restserver.Principal{ID: p.ID, Role: p.Role}).ReadsProject(repository)})
 		}
 	}
 	for _, a := range h.AgentChoices() {
@@ -73,11 +73,11 @@ func (h *Handler) mentionDirectory(repository string, policy *restjobs.ReplyPoli
 }
 
 func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resource string, caller restserver.Principal) {
-	store, ok := h.discussionWriter(w)
+	person := h.viewer(r, caller)
+	store, ok := h.discussionWriter(w, person)
 	if !ok {
 		return
 	}
-	person := h.viewer(r, caller)
 	snapshot, err := person.Discussion(id)
 	if err != nil {
 		h.writeManagerError(w, err)
@@ -105,7 +105,7 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		}
 		var choices []restjobs.Mention
 		if r.URL.Query().Get("after") == "" {
-			choices = h.mentionDirectory(repository, nil).Visible(snapshot.Thread)
+			choices = h.mentionDirectory(r, repository, nil).Visible(snapshot.Thread)
 		}
 		var steerable string
 		if holds && snapshot.Thread.CompletedAt == nil {
@@ -178,10 +178,10 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		if ready && !comment.Stop {
 			comment.Reply = &restjobs.ReplyPolicy{Repository: repository}
 		}
-		comment.Directory = h.mentionDirectory(repository, comment.Reply)
+		comment.Directory = h.mentionDirectory(r, repository, comment.Reply)
 	}
 	if holds && (comment.SteerJobID == "" || comment.Stop) {
-		comment.Agent = h.inheritedAgent(id, caller)
+		comment.Agent = h.inheritedAgent(id, person)
 		comment.CanStart = ready
 	}
 	entry, err := store.AddComment(r.Context(), comment)

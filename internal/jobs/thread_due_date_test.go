@@ -54,7 +54,7 @@ func runThreadDueDateStore(t *testing.T, store ThreadStore) {
 	if err != nil || fetched.Thread.DueDate != "2027-01-06" || fetched.Thread.Owner != "bob" {
 		t.Fatalf("submitter view after edits=(%+v,%v), want due 2027-01-06 and owner bob", fetched.Thread, err)
 	}
-	summaries, err := store.ListThreadsForPrincipal(t.Context(), "alice", 0, 0, 10)
+	summaries, err := store.ListThreadsForPrincipal(t.Context(), "alice", OpenProjects{All: true}, 0, 0, 10)
 	if err != nil || len(summaries.Threads) != 1 || summaries.Threads[0].DueDate != "2027-01-06" {
 		t.Fatalf("listing=(%+v,%v), want one row due 2027-01-06", summaries.Threads, err)
 	}

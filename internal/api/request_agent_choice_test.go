@@ -157,10 +157,10 @@ func TestOperatorFollowUpInheritsFromAnotherSubmittersThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := handler.inheritedAgent(named.Thread.ID, restserver.Principal{ID: "operator", Role: "operator"}); got != "codex" {
+	if got := handler.inheritedAgent(named.Thread.ID, handler.viewerOf(restserver.Principal{ID: "operator", Role: "operator"})); got != "codex" {
 		t.Fatalf("operator inherited %q from another submitter's Thread, want codex", got)
 	}
-	if got := handler.inheritedAgent(named.Thread.ID, restserver.Principal{ID: "bob", Role: "submitter"}); got != "" {
+	if got := handler.inheritedAgent(named.Thread.ID, handler.viewerOf(restserver.Principal{ID: "bob", Role: "submitter"})); got != "" {
 		t.Fatalf("another submitter inherited %q from a Thread it does not own", got)
 	}
 }

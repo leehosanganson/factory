@@ -904,16 +904,16 @@ func (s *PostgresStore) GetForPrincipal(id, principal string) (Snapshot, error) 
 }
 
 func (s *PostgresStore) ListJobs(ctx context.Context, after, snapshot uint64, limit int) (JobPage, error) {
-	return s.listJobs(ctx, "", after, snapshot, limit)
+	return s.listJobs(ctx, "", OpenProjects{All: true}, after, snapshot, limit)
 }
-func (s *PostgresStore) ListForPrincipal(ctx context.Context, principal string, after, snapshot uint64, limit int) (JobPage, error) {
+func (s *PostgresStore) ListForPrincipal(ctx context.Context, principal string, open OpenProjects, after, snapshot uint64, limit int) (JobPage, error) {
 	principal, err := normalizePrincipalID(principal)
 	if err != nil {
 		return JobPage{}, err
 	}
-	return s.listJobs(ctx, principal, after, snapshot, limit)
+	return s.listJobs(ctx, principal, open, after, snapshot, limit)
 }
-func (s *PostgresStore) listJobs(ctx context.Context, principal string, after, snapshot uint64, limit int) (JobPage, error) {
+func (s *PostgresStore) listJobs(ctx context.Context, principal string, open OpenProjects, after, snapshot uint64, limit int) (JobPage, error) {
 	if err := validateJobPageRequest(ctx, after, snapshot, limit); err != nil {
 		return JobPage{}, err
 	}
@@ -930,6 +930,14 @@ func (s *PostgresStore) listJobs(ctx context.Context, principal string, after, s
 	if principal != "" {
 		q += ` AND submitter=$3 AND ` + readsJobSQL("j.submitter")
 		args = append(args, principal)
+	}
+	if !open.All {
+		aliases, err := open.param()
+		if err != nil {
+			return JobPage{}, err
+		}
+		args = append(args, aliases)
+		q += ` AND ` + postgresProjectSQL.jobOpen(fmt.Sprintf("$%d", len(args)))
 	}
 	q += fmt.Sprintf(` ORDER BY queue_sequence LIMIT $%d`, len(args)+1)
 	args = append(args, limit+1)

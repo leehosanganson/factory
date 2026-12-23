@@ -75,7 +75,7 @@ func runThreadAssignee(t *testing.T, store assigneeStore) {
 
 	visible := func(principal string, want ...string) {
 		t.Helper()
-		page, err := store.ListThreadsForPrincipal(ctx, principal, 0, 0, 10)
+		page, err := store.ListThreadsForPrincipal(ctx, principal, OpenProjects{All: true}, 0, 0, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -241,7 +241,7 @@ func runThreadAssignee(t *testing.T, store assigneeStore) {
 		t.Fatal(err)
 	}
 	pending := Comment{ThreadID: id, Author: "bob", Key: "pending", Body: "late", RequireHolder: true}
-	if jobs, err := store.ListForPrincipal(ctx, "bob", 0, 0, 10); err != nil || len(jobs.Jobs) != 3 {
+	if jobs, err := store.ListForPrincipal(ctx, "bob", OpenProjects{All: true}, 0, 0, 10); err != nil || len(jobs.Jobs) != 3 {
 		t.Fatalf("before reassignment: %+v %v", jobs, err)
 	}
 	// Giving it on takes the Thread, and the notice about it, from the previous assignee.
@@ -289,7 +289,7 @@ func runThreadAssignee(t *testing.T, store assigneeStore) {
 			t.Fatalf("creator lost %s: %v", jobID, err)
 		}
 	}
-	if jobs, err := store.ListForPrincipal(ctx, "bob", 0, 0, 10); err != nil || len(jobs.Jobs) != 0 {
+	if jobs, err := store.ListForPrincipal(ctx, "bob", OpenProjects{All: true}, 0, 0, 10); err != nil || len(jobs.Jobs) != 0 {
 		t.Fatalf("after reassignment: %+v %v", jobs, err)
 	}
 
