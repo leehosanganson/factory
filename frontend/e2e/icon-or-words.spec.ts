@@ -156,7 +156,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await open(page);
       await visitPage(page, 'Notebooks');
       await expect(page.getByRole('link', { name: 'Spring at the cafe', exact: true })).toBeVisible();
-      await expectIconOrWords(page, 'notebooks', 'Spring at the cafe');
+      await expectIconOrWords(page, 'notebooks', 'SSpring at the cafe');
       await page.getByRole('link', { name: 'Spring at the cafe', exact: true }).click();
       await page.getByRole('link', { name: 'Menu planning', exact: true }).click();
       await page.getByRole('button', { name: 'Page options', exact: true }).click();

@@ -1,0 +1,116 @@
+/* Quiet lists: the Inbox, the notebook list, Working on and History. Marks, faces and position say what a row is; the
+   words are its title. A row is 36px on a desktop and at least 44px on a phone. */
+.row-mark { display: inline-grid; place-items: center; flex: none; width: 16px; height: 20px; color: var(--muted); }
+.row-mark[data-tone="accent"] { color: var(--accent); }
+.row-mark[data-tone="warn"] { color: var(--warn); }
+.row-mark[data-tone="ok"] { color: var(--ok); }
+.row-mark[data-tone="neutral"] { color: var(--ink-soft); }
+.row-mark[data-tone="bad"] { color: var(--bad); }
+
+/* Inbox: why, the ticket, then the agent (or the number of comments) and when, in columns down the page. */
+.notification-list { display: grid; grid-template-columns: 16px minmax(0, 1fr) var(--face-size) max-content; column-gap: var(--space-3); }
+.notification-list > * { grid-column: 1 / -1; }
+.notice-row { position: relative; display: grid; grid-template-columns: subgrid; align-items: center; min-height: var(--row-height); padding: var(--space-1) 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.notice-row:first-child { border-top: 1px solid var(--line); }
+.notice-row:hover { background: var(--sunk); }
+/* The unread dot stands in the page margin, so read and unread titles start on one line. */
+.notice-unread { position: absolute; top: calc(50% - 3px); left: -11px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.notice-title { grid-column: 2; min-width: 0; margin: 0; padding: var(--space-1) 0; border: 0; background: transparent; box-shadow: none; color: var(--ink-soft); font-size: .875rem; font-weight: 400; line-height: 20px; text-align: left; overflow-wrap: anywhere; }
+.workbench .notice-title:hover { background: transparent; }
+.notice-row[data-unread] .notice-title { color: var(--ink); font-weight: 600; }
+.notice-row > :is(.ticket-face, .count-badge) { grid-column: 3; justify-self: center; }
+.notice-row time { grid-column: 4; color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+
+/* Notebooks: each has a small cover with its first letter. */
+.notebook-list { gap: 0; border-top: 1px solid var(--line); }
+.notebook-list .notebook-link { gap: var(--space-3); padding: var(--space-1) 0; border-width: 0 0 1px; border-radius: 0; background: none; font-size: .875rem; }
+.notebook-list .notebook-link:hover { border-color: var(--line); background: var(--sunk); color: var(--ink); }
+.notebook-link > span:last-child { min-width: 0; }
+.notebook-cover { display: grid; place-items: center; flex: none; box-sizing: border-box; width: 26px; height: 32px; border: solid var(--control-line); border-width: 1px 1px 1px 5px; border-radius: 2px 5px 5px 2px; background: var(--panel); color: var(--ink-soft); font-size: .875rem; font-weight: 600; }
+.notebook-link:hover .notebook-cover { border-color: var(--control-hover); }
+
+.working-on { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
+.working-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+.working-head h2 { margin: 0; font-size: .875rem; }
+.working-failed { display: inline-flex; align-items: center; min-height: var(--button-height); margin-left: auto; color: var(--bad); font-size: .875rem; font-weight: 500; text-underline-offset: .2em; }
+.working-list { list-style: none; display: grid; grid-template-columns: 16px minmax(0, 1fr) fit-content(30%) var(--face-size) max-content; column-gap: var(--space-3); margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.working-list li { position: relative; display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-width: 0; min-height: var(--row-height); padding: var(--space-1) 0; border-bottom: 1px solid var(--line); font-size: .875rem; }
+.working-list li:hover { background: var(--sunk); }
+.working-list .working-link { display: block; grid-column: 2; min-width: 0; min-height: 0; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; text-decoration: none; }
+/* The link covers its row, so a click anywhere on the row opens it. */
+.working-link::after, .history-version::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
+.working-link:focus-visible, .workbench .history-version:focus-visible { outline: none; box-shadow: none; }
+.working-link:focus-visible::after, .history-version:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -1px; }
+.working-notebook { grid-column: 3; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.working-list .ticket-face { grid-column: 4; }
+.working-list .status-chip { grid-column: 5; justify-self: start; white-space: nowrap; }
+
+/* Who made a version: a face and a name each. */
+.maker-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; max-width: 100%; }
+.maker { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; }
+.maker-name { min-width: 0; overflow-wrap: anywhere; }
+.maker-approved { display: inline-grid; color: var(--ok); }
+.maker-more { color: var(--muted); font-variant-numeric: tabular-nums; }
+.maker-factory, .maker-unnamed { background: var(--row-surface, var(--paper)); }
+.maker-factory::before { content: ''; width: 16px; height: 16px; background: var(--brand); clip-path: polygon(0 0, 100% 0, 83% 28%, 30% 28%, 30% 40%, 77% 40%, 60% 68%, 30% 68%, 30% 100%, 0 100%); }
+.maker-unnamed::before { content: ''; box-sizing: border-box; width: 10px; height: 10px; border: 2px solid var(--line-strong); border-radius: 50%; }
+
+/* History is a line down the page with a face for each version on it. The list is as wide as one version's page. */
+.history-list { list-style: none; max-width: 720px; margin: 0; padding: 0; }
+.history-item { min-width: 0; }
+.history-day, .history-row { position: relative; margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); }
+.history-day { display: flex; align-items: end; min-height: 36px; padding: 0 var(--space-2) var(--space-1) calc(var(--face-size) + 2 * var(--space-2)); color: var(--muted); font-size: .875rem; }
+.history-item:first-child .history-day { min-height: 24px; }
+.history-row { --row-surface: var(--paper); display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto; align-items: center; gap: 0 var(--space-3); min-height: 44px; border-radius: var(--radius); background: var(--row-surface); font-size: .875rem; }
+.history-row:hover { --row-surface: var(--sunk); }
+.history-item:not(:first-child) .history-day::before, .history-row::before { content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--space-2) + var(--face-size) / 2 - .5px); width: 1px; background: var(--control-line); }
+.history-item:first-child .history-row::before { top: 50%; }
+.history-item:last-child .history-row::before { bottom: 50%; }
+.history-row .makers { grid-area: 1 / 1; min-width: 0; font-weight: 500; }
+.history-row .maker-row { vertical-align: middle; }
+/* The line stops short of the face it passes. */
+.history-row .maker:first-child .ticket-face { position: relative; box-shadow: 0 0 0 4px var(--row-surface); }
+/* The version the page shows now has a ring. */
+.history-row[data-current] .maker:first-child .ticket-face { box-shadow: 0 0 0 2px var(--row-surface), 0 0 0 4px var(--accent), 0 0 0 7px var(--row-surface); }
+.history-version { min-width: 0; color: var(--ink-soft); overflow-wrap: anywhere; text-decoration: none; }
+/* A title that says no more than the names stays for screen readers. Its link is a sliver after the names that still covers the row. */
+.history-version:has(> .sr-only) { grid-area: 1 / 1; justify-self: end; width: 1px; height: var(--face-size); }
+.history-row time { grid-area: 1 / -2 / auto / -1; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.version-facts { align-items: center; }
+/* A face parts itself from the fact before it, without a dot. */
+.version-facts > .makers::before { content: none; }
+
+/* The hand-off form says who gets the work first, then the work. */
+.hand-off .assignee-picker { justify-self: start; }
+.hand-off .assignee-trigger { padding-inline: var(--space-2) var(--space-3); }
+.hand-agent { display: flex; font-size: .875rem; }
+
+/* New request: the project field is an open slot until it has a project, and turns amber once the request waits for one. */
+.composer-project { display: grid; gap: var(--space-2); margin-top: var(--space-1); }
+.workbench .composer-project:not([data-state="set"]) .select-trigger:not([aria-expanded="true"]) { border-style: dashed; border-color: var(--line-strong); background: transparent; color: var(--muted); }
+.workbench .composer-project[data-state="needed"] .select-trigger:not([aria-expanded="true"]) { border-style: solid; border-color: var(--warn); background: var(--warn-tint); color: var(--warn); }
+.workbench .composer-project[data-state="needed"] .select-trigger:not([aria-expanded="true"]) > svg { color: inherit; }
+.composer-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.composer-row > .select-picker { flex: 1 1 180px; min-width: 0; }
+
+@media (width < 941px) {
+  .notice-row { min-height: 48px; }
+  .notice-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  /* The notebook moves under the title, and the mark alone says the state; screen readers still hear its word. */
+  .working-list { grid-template-columns: 16px minmax(0, 1fr) var(--face-size); }
+  .working-list .row-mark { align-self: start; }
+  .working-list li { min-height: 52px; padding: var(--space-2) 0; row-gap: 2px; }
+  .working-notebook { grid-area: 2 / 2; }
+  .working-list .ticket-face { grid-area: 1 / 3 / span 2; align-self: start; margin-top: -3px; }
+  .working-list .status-chip { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .history-row { grid-template-columns: minmax(0, 1fr) auto; align-content: center; min-height: 48px; padding-block: var(--space-2); }
+  /* A row can be several lines high, so the line starts and ends at the face, not at the middle of the row. */
+  .history-item:first-child .history-row::before { top: 24px; }
+  .history-item:last-child .history-row::before { bottom: calc(100% - 24px); }
+  .history-version:not(:has(> .sr-only)) { grid-area: 2 / 1 / auto / -1; padding-left: calc(var(--face-size) + var(--space-2)); }
+  /* Names that wrap start under the first name, clear of the line. */
+  .history-row .maker-row { display: flex; padding-left: calc(var(--face-size) + var(--space-2)); }
+  .history-row .maker:first-child { margin-left: calc(-1 * (var(--face-size) + var(--space-2))); }
+  .history-row time { align-self: start; line-height: var(--face-size); }
+  .composer-row > .assignee-picker { flex: 1 1 180px; }
+}
