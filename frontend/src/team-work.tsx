@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { threadAgentLabel } from './agent-field';
 import { useClockWords } from './card-clock';
 import { date } from './dates';
+import { Comma } from './details';
 import { Face } from './face';
 import { readNotebooksOnce, type PageList } from './notebook-api';
 import { notebookHref } from './notebook-links';
@@ -64,7 +65,7 @@ export function TeamWork() {
       <h3 id="team-work-notebooks">Notebooks</h3>
       <ul className="notebook-list" aria-labelledby="team-work-notebooks">
         {work.notebooks.map((notebook) => <li key={notebook.name}><a className="notebook-link" href={notebookHref(notebook.name)}>
-          <span className="team-work-name">{notebook.title}</span>
+          <span className="team-work-name two-lines" title={notebook.title}>{notebook.title}<Comma/></span>
           <Changed at={notebook.updated}/>
         </a></li>)}
       </ul>
@@ -72,11 +73,17 @@ export function TeamWork() {
     {work.requests.length > 0 && <>
       <h3 id="team-work-requests">Latest requests</h3>
       <ul className="notebook-list" aria-labelledby="team-work-requests">
-        {work.requests.map((thread) => <li key={thread.id}><a className="notebook-link" href={`#request/${encodeURIComponent(thread.id)}`}>
-          <span className="team-work-name">{threadLabel(thread)}</span>
-          <StatusChip status={requestStatus(thread)}/>
-          <RequestFace thread={thread}/>
-        </a></li>)}
+        {work.requests.map((thread) => {
+          const who = requestPerson(thread);
+          return <li key={thread.id}><a className="notebook-link" href={`#request/${encodeURIComponent(thread.id)}`}>
+            <span className="team-work-name two-lines" title={threadLabel(thread)}>{threadLabel(thread)}<Comma/></span>
+            <span><StatusChip status={requestStatus(thread)}/>{who && <Comma/>}</span>
+            {who && <span className="team-work-person">
+              <Face name={who} agent={!thread.owner}/>
+              <span className="two-lines" title={who} aria-hidden="true">{who}</span>
+            </span>}
+          </a></li>;
+        })}
       </ul>
     </>}
   </section>;
@@ -87,11 +94,7 @@ function Changed({ at }: { at: string }) {
   return <time className="muted" dateTime={at} title={`Changed ${date(at)}`}>{ago}</time>;
 }
 
-// RequestFace is the face of the person assigned to the request, or else of the agent that ran it.
-function RequestFace({ thread }: { thread: Thread }) {
-  const name = thread.owner ? thread.owner_name || thread.owner : threadAgentLabel(undefined, thread);
-  return name ? <span className="team-work-person">
-    <Face name={name} agent={!thread.owner}/>
-    <span aria-hidden="true">{name}</span>
-  </span> : null;
+// requestPerson names the person assigned to the request, or else the agent that ran it.
+function requestPerson(thread: Thread) {
+  return thread.owner ? thread.owner_name || thread.owner : threadAgentLabel(undefined, thread);
 }

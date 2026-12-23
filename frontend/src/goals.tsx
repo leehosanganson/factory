@@ -1,3 +1,4 @@
+import { Comma, Details } from './details';
 import { Select } from './select';
 import { Hint } from './hint';
 import { useChangeRequest } from './change-request';
@@ -9,7 +10,7 @@ import { useNarrowScreen } from './phone-fold';
 import { phoneLayout } from './app-shell';
 import type { FormEvent } from 'react';
 import { RepositoryField } from './repository-field';
-import { requestStatus, statuses, StatusChip, type RequestFields } from './status';
+import { requestStatus, statuses, StatusChip, type RequestFields, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
 
 // GoalRef is the Goal a request belongs to, as a request detail shows it.
@@ -18,7 +19,7 @@ export type GoalRef = { id: string; name: string };
 type Progress = { total: number; todo?: number; review?: number; stopped?: number; done: number; in_progress: number; needs_attention: number };
 export type Goal = { id: string; project: string; name: string; description: string; closed: boolean; can_edit: boolean; created_by?: string; created_at: string; updated_at: string };
 export type GoalListItem = Goal & { progress: Progress };
-type GoalRequest = RequestFields & { id: string; title: string; mine: boolean; created_at: string; updated_at: string };
+type GoalRequest = RequestFields & { id: string; title: string; mine: boolean; can_open?: boolean; created_at: string; updated_at: string };
 type GoalPullRequest = { thread_id: string; title: string; url: string; number: number };
 type GoalDetail = { goal: Goal; progress: Progress; requests: GoalRequest[]; pull_requests: GoalPullRequest[] };
 
@@ -41,6 +42,9 @@ export function goalIDFromHash(hash: string): string {
   return decodeURIComponent(hash.replace(/^#goal\//, ''));
 }
 
+// requestRank puts the work that needs the reader first. A failed run needs attention, and queued work is under way.
+const requestRank: Record<StatusKey, number> = { needs_you: 0, failed: 0, review: 1, working: 2, queued: 2, todo: 3, stopped: 4, done: 5 };
+
 // GoalProgress shows done requests as a count and a bar, with the rest of the state beneath.
 function GoalProgress({ progress }: { progress: Progress }) {
   if (progress.total === 0) return <div className="goal-progress"><span className="muted">No requests yet</span></div>;
@@ -57,9 +61,7 @@ function GoalProgress({ progress }: { progress: Progress }) {
     <div className="goal-progress">
       <span className="goal-total">{summary}</span>
       <progress value={progress.done} max={progress.total} aria-label={summary}/>
-      {counts.length > 0 && <span className="muted">{counts.map((value, index) => (
-        <span key={index}>{index > 0 && ' · '}{value === attention ? <strong className="goal-attention">{value}</strong> : value}</span>
-      ))}</span>}
+      {counts.length > 0 && <Details className="muted" items={counts.map((value) => value === attention ? <strong className="goal-attention">{value}</strong> : value)}/>}
     </div>
   );
 }
@@ -83,7 +85,8 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
       .finally(() => { if (active) setPending(false); });
     return () => { active = false; };
   }, [project, attempt]);
-  const shown = goals?.filter((goal) => showClosed || !goal.closed);
+  const shown = goals?.filter((goal) => showClosed || !goal.closed)
+    .sort((a, b) => Number(b.progress.needs_attention > 0) - Number(a.progress.needs_attention > 0));
   // The filter popover is a non-modal layer, so Escape and focus return follow the shared rules.
   const filters = useRef<HTMLDivElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -120,8 +123,8 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
             {shown.map((goal) => (
               <li key={goal.id} className="goal-card">
                 <div className="goal-identity">
-                  <a className="goal-link" href={`#goal/${encodeURIComponent(goal.id)}`}>{goal.name}</a>
-                  <span className="muted">{goal.project}{goal.closed && ' · Closed'}</span>
+                  <a className="goal-link" href={`#goal/${encodeURIComponent(goal.id)}`} title={goal.name}><span className="two-lines">{goal.name}</span></a>
+                  <Details className="muted" items={[<span className="two-lines" title={goal.project}>{goal.project}</span>, goal.closed && 'Closed']}/>
                 </div>
                 <GoalProgress progress={goal.progress}/>
               </li>
@@ -158,9 +161,8 @@ export function GoalForm({ csrf, repositories, cancel }: { csrf: string; reposit
   return (
     <form className="goal-form" onSubmit={create} aria-label="New goal">
       <RepositoryField id="goal-project" label="Project" repositories={repositories} onChange={setProject}/>
-      <div className="label-hint"><label htmlFor="goal-name">Goal name</label><Hint id="goal-example" label="Goal example">Name the outcome, like “Launch the spring menu”.</Hint></div>
-      <input id="goal-name" autoFocus={!!project} name="name" maxLength={80} required autoComplete="off" aria-describedby="goal-visibility goal-example" value={name} onChange={(event) => setName(event.target.value)}/>
-      <p id="goal-visibility" className="muted">Everyone on this project can see this.</p>
+      <div className="label-hint"><label htmlFor="goal-name">Goal name</label><Hint id="goal-example" label="Goal example">Name the outcome, like “Launch the spring menu”. Everyone on this project can see this.</Hint></div>
+      <input id="goal-name" autoFocus={!!project} name="name" maxLength={80} required autoComplete="off" aria-describedby="goal-example" value={name} onChange={(event) => setName(event.target.value)}/>
       <label htmlFor="goal-description">What does done look like? (optional)</label>
       <textarea id="goal-description" name="description" rows={3} maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)}/>
       {error && <p className="notice error" data-message="error">{error}</p>}
@@ -178,18 +180,23 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
   const cr = useChangeRequest();
   const [detail, setDetail] = useState<GoalDetail>();
   const [failed, setFailed] = useState(false);
+  const [pending, setPending] = useState(false);
+  const editButton = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [notice, setNotice] = useState('');
   const phone = useNarrowScreen(phoneLayout);
+  // The error stays until a load succeeds, so a retry never takes the focused button away.
   const load = () => {
-    setFailed(false);
+    setPending(true);
     return goalCall<GoalDetail>(`/goals/${encodeURIComponent(id)}`)
-      .then((value) => setDetail(value))
-      .catch(() => setFailed(true));
+      .then((value) => { setDetail(value); setFailed(false); })
+      .catch(() => setFailed(true))
+      .finally(() => setPending(false));
   };
   useEffect(() => {
     setDetail(undefined);
+    setFailed(false);
     setEditing(false);
     setConfirmDelete(false);
     setNotice('');
@@ -219,11 +226,11 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
   useAnnounce(!failed && !detail && 'Loading goal', 'polite', 1000);
   useAnnounce(notice, 'assertive');
   return (
-    <Page id="goal" className="goal-page" title={detail?.goal.name ?? 'Goal'}
+    <Page id="goal" className="goal-page" title={detail ? <span title={detail.goal.name}>{detail.goal.name}</span> : 'Goal'}
       back={<IconLink className="goal-back" icon="back" label="All goals" href="#goals" />}
       subtitle={detail && <span className="goal-meta"><span className="muted">{detail.goal.project}</span> <span className={`goal-state ${detail.goal.closed ? 'closed' : 'open'}`}>{detail.goal.closed ? 'Closed' : 'Open'}</span></span>}
       tools={detail?.goal.can_edit && <>
-        <IconButton icon={editing ? 'close' : 'edit'} label={editing ? 'Close editor' : 'Edit goal'} aria-expanded={editing} onClick={() => setEditing((value) => !value)} />
+        <IconButton ref={editButton} icon={editing ? 'close' : 'edit'} label={editing ? 'Close editor' : 'Edit goal'} aria-expanded={editing} onClick={() => setEditing((value) => !value)} />
         {/* On a phone the title row keeps room for the goal's name: closing and deleting fold behind one menu. */}
         {phone ? <MenuButton label="More goal actions" className="page-more" menuClassName="page-more-menu">
           <button type="button" className="secondary" onClick={() => void setClosed(!detail.goal.closed)}>{detail.goal.closed ? 'Reopen goal' : 'Close goal'}</button>
@@ -242,7 +249,7 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
         </>}
       </>}
       messages={<>
-        {failed && <ListError message="Factory could not open this goal. It may not exist, or you may not be able to see it." retry={() => void load()}/>}
+        {failed && <ListError message="Factory could not open this goal. It may not exist, or you may not be able to see it." pending={pending} retry={() => void load()}/>}
         {notice && <p className="notice error" data-message="error">{notice}</p>}
       </>}>
       {!failed && !detail && <LoadingRows/>}
@@ -250,7 +257,7 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
         <>
           {!editing && detail.goal.description && <p className="goal-description">{detail.goal.description}</p>}
           {editing && detail.goal.can_edit && <section className="goal-owner" aria-label="Edit goal">
-            <GoalEditor csrf={csrf} goal={detail.goal} saved={() => { setEditing(false); void load(); }} fail={setNotice}/>
+            <GoalEditor csrf={csrf} goal={detail.goal} saved={() => { setEditing(false); editButton.current?.focus(); void load(); }} fail={setNotice}/>
           </section>}
           {detail.progress.total > 0 && <GoalProgress progress={detail.progress}/>}
           {detail.requests.length === 0 ? <div className="empty">
@@ -259,13 +266,15 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
           </div> : <section aria-labelledby="goal-requests-title">
             <h2 id="goal-requests-title">Requests</h2>
             <ul className="goal-requests">
-              {detail.requests.map((request) => (
-                <li key={request.id}>
-                  {request.mine ? <a href={'#request/' + encodeURIComponent(request.id)}><span className="visually-hidden">Open request: </span>{request.title || 'Untitled request'}</a>
-                    : <span>{request.title || 'Teammate request'}</span>}
+              {[...detail.requests].sort((a, b) => requestRank[requestStatus(a).key] - requestRank[requestStatus(b).key]).map((request) => {
+                const title = request.title || (request.mine ? 'Untitled request' : 'Teammate request');
+                const name = <span className="two-lines" title={title}>{title}</span>;
+                // An older server does not say which requests open, so only the reader's own are links there.
+                return <li key={request.id}>
+                  <span>{request.can_open ?? request.mine ? <a href={'#request/' + encodeURIComponent(request.id)}>{name}</a> : name}<Comma/></span>
                   <StatusChip status={requestStatus(request)} className="status"/>
-                </li>
-              ))}
+                </li>;
+              })}
             </ul>
           </section>}
           {detail.pull_requests.length > 0 && <section aria-labelledby="goal-pr-title">

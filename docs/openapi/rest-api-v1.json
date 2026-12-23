@@ -2610,7 +2610,7 @@
       },
       "GoalRequestRow": {
         "type": "object",
-        "required": ["id", "title", "status", "state", "mine", "created_at", "updated_at"],
+        "required": ["id", "title", "status", "state", "mine", "can_open", "created_at", "updated_at"],
         "properties": {
           "id": { "type": "string" },
           "title": { "type": "string", "description": "First non-empty line of the request's task, at most 80 characters. Empty for an API token submitter who may not open the request when it would be the whole task." },
@@ -2622,6 +2622,7 @@
           "can_stop": { "type": "boolean", "description": "The caller's own requests only: the latest Job has not ended and the caller may stop it. The submitter may stop any run, the assigned person only a run they started. It says nothing about an operator's own right to cancel any Job." },
           "queued": { "type": "boolean", "description": "The caller's own requests only: the latest Job is still waiting for a Worker." },
           "mine": { "type": "boolean", "description": "True when the caller created the request or currently owns it." },
+          "can_open": { "type": "boolean", "description": "True when the caller may read the request at `/v1/threads/{id}`: an operator every request, a submitter their own, and in the dashboard also those of the projects they may submit to." },
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" }
         }

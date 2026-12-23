@@ -247,7 +247,7 @@ test.describe('owner digest', () => {
   test('grouping by owner is off by default and puts "No owner" last', async ({ page }) => {
     await openDigest(page);
     await expect(page.getByLabel('Group by owner')).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.locator('.digest-group h2').first()).toHaveText('Finished 1');
+    await expect(page.locator('.digest-group h2').first()).toHaveText('Needs attention 1');
     await page.getByLabel('Group by owner').click();
     await expect(page.locator('.digest-group h2')).toHaveText(['Alice Ray 1', 'Bob Lee 1', 'No owner 1']);
     await expect(page.locator('.digest-group').filter({ hasText: 'Bob Lee' }).getByText('Ship the login page')).toBeVisible();

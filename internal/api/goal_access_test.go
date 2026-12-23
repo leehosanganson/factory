@@ -1,11 +1,14 @@
 package restapi
 
 import (
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 // An outsider cannot read, change, delete, or attach to a Goal they cannot see.
@@ -80,5 +83,66 @@ func TestGoalAwaitingAnswerHasNoPullRequestLink(t *testing.T) {
 	}
 	if !strings.Contains(body, `"in_progress":1`) {
 		t.Fatalf("progress = %s, want the pending request in progress", body)
+	}
+}
+
+// can_open says exactly what the request page allows: whoever gets true reads the request, and whoever gets false
+// is told it does not exist and gets no private title.
+func TestGoalRequestCanOpenMatchesTheRequestPage(t *testing.T) {
+	handler, manager := goalTestHandler(t)
+	goal := createGoalForTest(t, handler, namedPrincipalToken("alice"), goalTestBody)
+	request, _, err := manager.AdmitThreadAs("goal-can-open", "alice", restjobs.Request{Repository: "widget", Task: "Private plan"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.SetThreadGoal("alice", request.Thread.ID, goal.ID, "widget", false); err != nil {
+		t.Fatal(err)
+	}
+	direct := func(token string) func(string) *httptest.ResponseRecorder {
+		return func(path string) *httptest.ResponseRecorder {
+			return principalRequest(handler, http.MethodGet, path, "", namedPrincipalToken(token))
+		}
+	}
+	dashboard := func(path string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		handler.ServeAsDashboardSubmitter(response, httptest.NewRequest(http.MethodGet, path, nil), restserver.Principal{ID: "bob", Role: "submitter"})
+		return response
+	}
+	for _, test := range []struct {
+		name string
+		get  func(string) *httptest.ResponseRecorder
+		want bool
+	}{
+		{"creator", direct("alice"), true},
+		{"operator", direct("admin"), true},
+		{"teammate in the dashboard", dashboard, true},
+		{"teammate with an API token", direct("bob"), false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			response := test.get("/v1/goals/" + goal.ID)
+			var detail struct {
+				Requests []struct {
+					Title   string `json:"title"`
+					CanOpen *bool  `json:"can_open"`
+				} `json:"requests"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &detail); err != nil || len(detail.Requests) != 1 || detail.Requests[0].CanOpen == nil {
+				t.Fatalf("goal status=%d body=%s err=%v, want one request with can_open", response.Code, response.Body.String(), err)
+			}
+			row := detail.Requests[0]
+			if *row.CanOpen != test.want {
+				t.Errorf("can_open = %t, want %t", *row.CanOpen, test.want)
+			}
+			if !test.want && row.Title != "" {
+				t.Errorf("title = %q for a request the caller cannot open, want none", row.Title)
+			}
+			wantStatus := http.StatusNotFound
+			if test.want {
+				wantStatus = http.StatusOK
+			}
+			if page := test.get("/v1/threads/" + request.Thread.ID); page.Code != wantStatus {
+				t.Errorf("request status=%d, want %d", page.Code, wantStatus)
+			}
+		})
 	}
 }
