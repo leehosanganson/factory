@@ -228,6 +228,7 @@ func TestScheduleChangesInALimitedProject(t *testing.T) {
 
 	// A teammate chosen for a schedule must open its project: chosen now, or kept while the schedule moves there.
 	assertError(t, w.ask(admin, "POST", "/v1/schedules", `{"repository":"`+limitedProject+`","task":"Paint","cron":"0 9 * * 1","assignee":`+dana+`}`), http.StatusBadRequest, "invalid_request")
+	w.must(admin, "POST", "/v1/schedules", `{"repository":" widget ","task":"Paint","cron":"0 9 * * 1","assignee":`+dana+`}`)
 	assertError(t, editDana(limitedProject, dana), http.StatusBadRequest, "invalid_request")
 	assertError(t, editDana(limitedProject, ""), http.StatusBadRequest, "invalid_request")
 	for name, response := range map[string]*httptest.ResponseRecorder{
