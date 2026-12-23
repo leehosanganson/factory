@@ -12,7 +12,7 @@ The accepted [three-service and spec-to-change decision](dogfood-three-service-d
 
 ## Product brief
 
-The [product brief](product-brief.md) states what makes Factory special: an opinionated Obsidian with a strong Linear accent, made multi-player, where people and AI agents take notes, run projects and build together on your own servers, and every agent change is approved by a person. Live editing and delegating to agents are the current focus. It guides design choices and review rounds.
+The [product brief](product-brief.md) states what makes Factory special: an opinionated Obsidian with a strong Linear accent, made multi-player, where people and AI agents take notes, run projects and build together on your own servers, and every agent change is approved by a person. It is not a chatbot: there is no chat window and no "ask the agent" feature. Live editing and delegating to agents are the current focus. It guides design choices and review rounds.
 
 The [live editing and delegation contract](live-editing-contract.md) is the target API and stream contract that the frontend and backend build live page editing and agent delegation against; it is not shipped behavior.
 
