@@ -34,6 +34,10 @@ func (s *previewStore) ListThreads(ctx context.Context, snapshot, before uint64,
 	return restjobs.ThreadPage{Threads: []restjobs.ThreadSummary{{ID: "thread-safe", Status: restjobs.ThreadStatusInProgress}}, HasMore: true}, nil
 }
 
+func (*previewStore) ProjectAccess(context.Context) (restjobs.ProjectAccessState, error) {
+	return restjobs.ProjectAccessState{AllOpen: true}, nil
+}
+
 func TestPreviewRequestBoundary(t *testing.T) {
 	for _, tc := range []struct {
 		name, peer, host, path, method string
@@ -55,7 +59,7 @@ func TestPreviewRequestBoundary(t *testing.T) {
 			request.Header.Set("X-Forwarded-For", "127.0.0.1")
 			request.Header.Set("X-Forwarded-Host", "localhost")
 			response := httptest.NewRecorder()
-			NewLocalPreview(store, store).ServeHTTP(response, request)
+			NewLocalPreview(store, store, store).ServeHTTP(response, request)
 			if response.Code != tc.status {
 				t.Fatalf("status = %d, want %d", response.Code, tc.status)
 			}
@@ -84,7 +88,7 @@ func TestPreviewStorageErrorsAreRedacted(t *testing.T) {
 	request := httptest.NewRequest("GET", "/ui/preview", nil)
 	request.RemoteAddr, request.Host = "127.0.0.1:1234", "localhost"
 	response := httptest.NewRecorder()
-	NewLocalPreview(store, store).ServeHTTP(response, request)
+	NewLocalPreview(store, store, store).ServeHTTP(response, request)
 	if response.Code != http.StatusServiceUnavailable || strings.Contains(response.Body.String(), "private") {
 		t.Fatalf("unsafe error response: %d %s", response.Code, response.Body.String())
 	}
