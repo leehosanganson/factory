@@ -1,4 +1,4 @@
-import { chooseOption, nativeField } from './controls.js';
+import { nativeField } from './controls.js';
 import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -40,7 +40,7 @@ test.describe('in London in summer', () => {
     await expect(page.getByRole('heading', { name: 'Tasks and schedules', exact: true })).toBeVisible();
     const sheet = page.getByRole('dialog', { name: 'New schedule', exact: true });
     await expect(sheet).toBeVisible();
-    await expect(page.locator('#schedule-repeat')).toBeFocused();
+    await expect(page.locator('#schedule-repeat').getByRole('radio', { name: 'Days', exact: true })).toBeFocused();
     await expect(nativeField(page.locator('#schedule-repository'))).toHaveValue('fixture');
     await expect(page.locator('#schedule-task')).toHaveValue(firstTask);
 
@@ -50,7 +50,7 @@ test.describe('in London in summer', () => {
       posted = route.request().postDataJSON() as typeof posted;
       return route.fulfill({ json: { schedule: { id: 'repeat-schedule' } } });
     });
-    await chooseOption(page.locator('#schedule-repeat'), 'daily');
+    for (const day of ['Saturday', 'Sunday']) await sheet.getByRole('button', { name: day, exact: true }).click();
     await expect(sheet.getByLabel('Time', { exact: true })).toHaveValue('09:00');
     await page.getByRole('button', { name: 'Create schedule', exact: true }).click();
     await expect(page.getByText('Schedule created. It runs every day at 9:00 AM.', { exact: true })).toBeVisible();
