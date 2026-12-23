@@ -199,6 +199,22 @@ func TestInitFollowsAnEditedSandboxSubnet(t *testing.T) {
 	if gateway.AdminListen != "10.213.7.18:9090" {
 		t.Fatalf("admin_listen = %q", gateway.AdminListen)
 	}
+	for subnet, want := range map[string][2]string{
+		"10.213.7.8/29":    {"10.213.7.10", "10.213.7.11"},
+		"172.30.128.0/20":  {"172.30.128.2", "172.30.128.3"},
+		"192.168.240.0/24": {"192.168.240.2", "192.168.240.3"},
+	} {
+		if err := SetEnvValue(options.EnvFile, "FACTORY_SANDBOX_SUBNET", subnet); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Init(options); err != nil {
+			t.Fatal(err)
+		}
+		_, env := loadSandboxStack(t, options)
+		if got := [2]string{env["FACTORY_GATEWAY_IP"], env["FACTORY_WORKER_IP"]}; got != want {
+			t.Errorf("%s: gateway and Worker = %v, want %v", subnet, got, want)
+		}
+	}
 	if err := SetEnvValue(options.EnvFile, "FACTORY_SANDBOX_SUBNET", "10.213.7.0/31"); err != nil {
 		t.Fatal(err)
 	}

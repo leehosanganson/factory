@@ -251,7 +251,7 @@ CHECK_DEPLOY_COMPOSE = def targets($$s): [.services[$$s].volumes[]?.target] | so
   ([$$d.services | to_entries[] | select(.value.ports) | .key] == ["ui"]) and \
   (($$d | socket) == ["prepare", "worker"]) and \
   all("postgres", "controller", "worker", "ui", "gateway"; . as $$s | $$d.services[$$s].networks == $$a.services[$$s].networks and $$d.services[$$s].healthcheck.test == $$a.services[$$s].healthcheck.test) and \
-  ($$d.services.prepare.network_mode == "none") and ($$d.networks["sandbox-control"] | .internal and .ipam.config[0].ip_range == "10.213.0.24/29") and ($$d.networks.web.ipam.config[0].gateway == "10.213.0.33") and \
+  ($$d.services.prepare.network_mode == "none") and ($$d.networks["sandbox-control"].internal) and ($$d.networks.web.ipam.config[0].gateway == "10.213.0.33") and \
   all("controller", "ui"; . as $$s | ($$d | targets($$s)) == ($$a | targets($$s))) and \
   (($$d | targets("worker")) == (($$a | targets("worker")) - ["/var/lib/factory/claude/.credentials.json"])) and \
   ($$d.services.gateway.entrypoint == $$a.services.gateway.entrypoint) and \
@@ -275,18 +275,18 @@ compose-check:
 	@# Public mode publishes only the UI, on ports 80 and 443 with the public Caddyfile, and tells the Controller.
 	@POSTGRES_PASSWORD=check FACTORY_UI_HOSTNAME=factory.example.com $(COMPOSE) --env-file /dev/null -f docker-compose.yaml -f docker-compose.public.yaml config --format json \
 		| jq -e '([.services | to_entries[] | select(.value.ports) | .key] == ["ui"]) and ([.services.ui.ports[] | .published] == ["80", "443"]) and (.services.ui.command | index("/etc/caddy/public.Caddyfile")) != null and .services.controller.environment.FACTORY_PUBLIC == "1"' >/dev/null || { echo 'docker-compose.public.yaml must publish only the ui ports 80 and 443 with the public Caddyfile and set FACTORY_PUBLIC for the Controller' >&2; exit 1; }
-	@# Sandbox mode adds the gateway, which publishes nothing, stays off the web network and alone holds the
-	@# control network's fixed address; only the Worker gets the Docker socket.
-	@POSTGRES_PASSWORD=check FACTORY_GATEWAY_CONTAINER=factory-gateway-check FACTORY_SANDBOX_SUBNET=10.213.0.16/28 FACTORY_GATEWAY_IP=10.213.0.18 FACTORY_DOCKER_GID=999 FACTORY_SANDBOX_IMAGE=check \
+	@# Sandbox mode adds the gateway, which publishes nothing, stays off the web network and has its own
+	@# address on the control network, as has the Worker; only the Worker gets the Docker socket.
+	@POSTGRES_PASSWORD=check FACTORY_GATEWAY_CONTAINER=factory-gateway-check FACTORY_SANDBOX_SUBNET=10.213.0.16/28 FACTORY_GATEWAY_IP=10.213.0.18 FACTORY_WORKER_IP=10.213.0.19 FACTORY_DOCKER_GID=999 FACTORY_SANDBOX_IMAGE=check \
 	  $(COMPOSE) --env-file /dev/null -f docker-compose.yaml -f docker-compose.sandbox.yaml config --format json \
-		| jq -e '([.services | to_entries[] | select(.value.ports) | .key] == ["ui"]) and ((.services.gateway.networks | keys) == ["default", "sandbox-control"]) and (.services.gateway.networks["sandbox-control"].ipv4_address == "10.213.0.18") and ((.services.worker.networks | keys) == ["default", "sandbox-control"]) and .networks["sandbox-control"].internal and ([.services | to_entries[] | select(any(.value.volumes[]?; .source == "/var/run/docker.sock")) | .key] == ["worker"]) and (.services.worker.group_add == ["999"])' >/dev/null \
-		|| { echo 'docker-compose.sandbox.yaml must keep the gateway unpublished and off the web network, give only it the control address, and give only the Worker the Docker socket' >&2; exit 1; }
-	@POSTGRES_PASSWORD=check FACTORY_GATEWAY_CONTAINER=factory-gateway-check FACTORY_SANDBOX_SUBNET=10.213.0.16/28 FACTORY_GATEWAY_IP=10.213.0.18 FACTORY_DOCKER_GID=999 FACTORY_SANDBOX_IMAGE=check \
+		| jq -e '([.services | to_entries[] | select(.value.ports) | .key] == ["ui"]) and ((.services.gateway.networks | keys) == ["default", "sandbox-control"]) and (.services.gateway.networks["sandbox-control"].ipv4_address == "10.213.0.18") and ((.services.worker.networks | keys) == ["default", "sandbox-control"]) and (.services.worker.networks["sandbox-control"].ipv4_address == "10.213.0.19") and .networks["sandbox-control"].internal and ([.services | to_entries[] | select(any(.value.volumes[]?; .source == "/var/run/docker.sock")) | .key] == ["worker"]) and (.services.worker.group_add == ["999"])' >/dev/null \
+		|| { echo 'docker-compose.sandbox.yaml must keep the gateway unpublished and off the web network, give it and the Worker each a fixed control address, and give only the Worker the Docker socket' >&2; exit 1; }
+	@POSTGRES_PASSWORD=check FACTORY_GATEWAY_CONTAINER=factory-gateway-check FACTORY_SANDBOX_SUBNET=10.213.0.16/28 FACTORY_GATEWAY_IP=10.213.0.18 FACTORY_WORKER_IP=10.213.0.19 FACTORY_DOCKER_GID=999 FACTORY_SANDBOX_IMAGE=check \
 	  $(COMPOSE) --env-file /dev/null -f docker-compose.yaml -f e2e/compose.yaml -f docker-compose.sandbox.yaml -f e2e/compose.sandbox.yaml config --quiet
 	@# Switching to published images must change only the Factory image names.
 	@set -eu; export POSTGRES_PASSWORD=check FACTORY_UI_HOSTNAME=factory.example.com \
 	  FACTORY_GATEWAY_CONTAINER=factory-gateway-check FACTORY_SANDBOX_SUBNET=10.213.0.16/28 \
-	  FACTORY_GATEWAY_IP=10.213.0.18 FACTORY_DOCKER_GID=999 FACTORY_SANDBOX_IMAGE=check; \
+	  FACTORY_GATEWAY_IP=10.213.0.18 FACTORY_WORKER_IP=10.213.0.19 FACTORY_DOCKER_GID=999 FACTORY_SANDBOX_IMAGE=check; \
 	  render() { $(COMPOSE) --env-file /dev/null -f docker-compose.yaml "$$@" config --format json; }; \
 	  check() { \
 	    local_config="$$(render "$$@")"; \
@@ -299,7 +299,7 @@ compose-check:
 	@# The stack from ready-made images: only the name is left to set, and it agrees with the one above.
 	@! $(COMPOSE) --env-file deploy/compose/.env.example -f deploy/compose/compose.yaml config --quiet 2>/dev/null || { echo 'deploy/compose must ask for FACTORY_UI_HOSTNAME' >&2; exit 1; }
 	@set -eu; export POSTGRES_PASSWORD=check FACTORY_GATEWAY_CONTAINER=factory-gateway-check FACTORY_SANDBOX_SUBNET=10.213.0.16/28 \
-	  FACTORY_GATEWAY_IP=10.213.0.18 FACTORY_DOCKER_GID=999 FACTORY_SANDBOX_IMAGE=check FACTORY_UI_HOSTNAME=factory.example.com; \
+	  FACTORY_GATEWAY_IP=10.213.0.18 FACTORY_WORKER_IP=10.213.0.19 FACTORY_DOCKER_GID=999 FACTORY_SANDBOX_IMAGE=check FACTORY_UI_HOSTNAME=factory.example.com; \
 	  deploy() { env "$$@" FACTORY_REGISTRY=registry.test FACTORY_VERSION=v9 $(COMPOSE) --env-file deploy/compose/.env.example -f deploy/compose/compose.yaml config --format json; }; \
 	  { $(COMPOSE) --env-file /dev/null -f docker-compose.yaml -f docker-compose.sandbox.yaml config --format json; \
 	    deploy FACTORY_PROXY_ADDRESS=; deploy FACTORY_PROXY_ADDRESS=192.168.1.5; } | jq -es '$(CHECK_DEPLOY_COMPOSE)' >/dev/null \

@@ -154,7 +154,10 @@ services:
       CLAUDE_CONFIG_DIR: /var/lib/factory/claude
     networks:
       default: {}
-      sandbox-control: {}
+      # Without an address of its own, the worker may take the gateway's while
+      # both restart.
+      sandbox-control:
+        ipv4_address: ${FACTORY_NETWORK:-10.213.0}.19
     volumes:
       - ${FACTORY_DATA_DIR:-./data}/worker:/etc/factory:ro
       - ${FACTORY_DATA_DIR:-./data}/shared:/run/factory-secrets:ro
@@ -203,6 +206,3 @@ networks:
     ipam:
       config:
         - subnet: ${FACTORY_NETWORK:-10.213.0}.16/28
-          # The worker gets an address from here, so it never takes the
-          # gateway's while both restart.
-          ip_range: ${FACTORY_NETWORK:-10.213.0}.24/29
