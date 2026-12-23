@@ -132,7 +132,7 @@ func (s *Session) AddSuggestionsOnText(author User, delegationID, baseText strin
 func lineChanges(before, after string) ChangeSet {
 	out := ChangeSet{}
 	pos := 0
-	for _, input := range LineSuggestions(before, after) {
+	for _, input := range lineReplacements(before, after, trimmedSuggestion) {
 		if input.From > pos {
 			out = append(out, ChangeSection{Keep: input.From - pos})
 		}
@@ -149,9 +149,9 @@ func lineChanges(before, after string) ChangeSet {
 	return out
 }
 
-// LineSuggestions turns the change from before to after into suggestions on before: one per run of
-// changed lines, each trimmed to the characters that differ. Positions are UTF-16 code units.
-func LineSuggestions(before, after string) []SuggestionInput {
+// lineReplacements is the change from before to after as one replacement per run of changed lines,
+// each cut down by trim. Positions are UTF-16 code units in before.
+func lineReplacements(before, after string, trim func(from int, removed, added string) SuggestionInput) []SuggestionInput {
 	a, b := strings.SplitAfter(before, "\n"), strings.SplitAfter(after, "\n")
 	if before == "" {
 		a = nil
@@ -169,7 +169,7 @@ func LineSuggestions(before, after string) []SuggestionInput {
 		from := offsets[hunk.aFrom]
 		removed := strings.Join(a[hunk.aFrom:hunk.aTo], "")
 		added := strings.Join(b[hunk.bFrom:hunk.bTo], "")
-		out = append(out, trimmedSuggestion(from, removed, added))
+		out = append(out, trim(from, removed, added))
 	}
 	return out
 }

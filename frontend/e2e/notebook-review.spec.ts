@@ -485,7 +485,11 @@ for (const restore of [false, true]) {
       await review.getByRole('button', { name: 'Restore the version before this' }).click();
       await review.getByRole('button', { name: 'Yes, restore it' }).click();
     } else {
-      await review.getByRole('button', { name: 'Undo', exact: true }).click();
+      const undo = review.getByRole('button', { name: 'Undo', exact: true });
+      const link = (await review.getByRole('link', { name: 'Open this review on its own page' }).boundingBox())!;
+      const button = (await undo.boundingBox())!;
+      expect(button.x + button.width, 'the link stands beside Undo').toBeLessThanOrEqual(link.x);
+      await undo.click();
     }
     await expect(status).toContainText('Ready to review');
     await expect(card('finished')).toHaveCount(1);

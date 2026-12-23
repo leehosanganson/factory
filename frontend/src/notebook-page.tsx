@@ -18,7 +18,7 @@ import { notify } from './actions';
 import { announce, useAnnounce } from './announcer';
 import { MarkdownEditor } from './markdown-editor';
 import type { EditorView } from '@codemirror/view';
-import { downloadFailure, findPages, messageOf, notebookCall, NotebookError, notebookWord, saveFile, type JobStatus, type PageInfo, type PageMatch, type PageRead } from './notebook-api';
+import { downloadFailure, findPages, messageOf, notebookCall, NotebookError, notebookWord, notebookZip, saveFile, type JobStatus, type PageInfo, type PageMatch, type PageRead } from './notebook-api';
 import { historyHref, notebookHref, pageHref } from './notebook-links';
 import { HandStatus, HandToAgent, readHighlight, sameHighlight, selectionAnnounced, shortened, type HandSetup, type Highlight, type PageFacts } from './notebook-hand';
 import { NotebookReview, PageMenu } from './notebook-review';
@@ -179,8 +179,9 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const [selection, setSelection] = useState<Highlight | null>(null);
   const pageEditor = useRef<EditorView | null>(null);
   const [copyNote, setCopyNote] = useState<{ ok: boolean; text: string } | null>(null);
-  const [wordBusy, setWordBusy] = useState(false);
-  const [wordError, setWordError] = useState('');
+  // The file Factory is making, while the page waits for it.
+  const [preparing, setPreparing] = useState<'' | 'Word file' | 'zip'>('');
+  const [downloadError, setDownloadError] = useState('');
   // mode is 'live' when the server opened the page live, and 'plain' when the page is read and saved by hand.
   const [mode, setMode] = useState<'probe' | 'live' | 'plain'>('probe');
   const [liveSession, setLiveSession] = useState<LiveSession | null>(null);
@@ -542,8 +543,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   useAnnounce(failed, 'assertive');
   useAnnounce(!failed && !loaded && 'Loading page', 'polite', 1000);
   useAnnounce(notice);
-  useAnnounce(wordBusy && 'Preparing the Word file', 'polite', 1000);
-  useAnnounce(wordError, 'assertive');
+  useAnnounce(preparing && `Preparing the ${preparing}`, 'polite', 1000);
+  useAnnounce(downloadError, 'assertive');
   useAnnounce(saveError, 'assertive');
   if (failed) {
     return (
@@ -585,17 +586,17 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     view.focus();
   }
 
-  // downloadWord saves the saved page as a Word file, which Factory makes from the page's Markdown.
-  async function downloadWord() {
-    setWordBusy(true);
-    setWordError('');
+  // download saves a file Factory makes from the saved pages: this page as a Word file, or the notebook's zip.
+  async function download(what: 'Word file' | 'zip') {
+    setPreparing(what);
+    setDownloadError('');
     try {
-      const { blob, fileName } = await notebookWord(name, file);
+      const { blob, fileName } = what === 'zip' ? { blob: await notebookZip(name), fileName: `${name}.zip` } : await notebookWord(name, file);
       saveFile(blob, fileName);
     } catch (caught) {
-      setWordError(caught instanceof NotebookError && caught.message ? caught.message : downloadFailure);
+      setDownloadError(caught instanceof NotebookError && caught.message ? caught.message : downloadFailure);
     } finally {
-      setWordBusy(false);
+      setPreparing('');
     }
   }
 
@@ -724,7 +725,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         {dirty && <IconButton icon="save" label="Save" title="Save" aria-keyshortcuts="Control+S Meta+S" disabled={saving || handing} onClick={() => void save()} />}
         <PageMenu>
           <button type="button" onClick={() => saveFile(new Blob([liveSession ? draft : loaded.content], { type: 'text/markdown;charset=utf-8' }), file)}>Download Markdown (.md)</button>
-          <button type="button" disabled={wordBusy} onClick={() => void downloadWord()}>{wordBusy ? 'Preparing the Word file…' : 'Download Word (.docx)'}</button>
+          <button type="button" disabled={preparing !== ''} onClick={() => void download('Word file')}>{preparing === 'Word file' ? 'Preparing the Word file…' : 'Download Word (.docx)'}</button>
+          <button type="button" disabled={preparing !== ''} onClick={() => void download('zip')}>{preparing === 'zip' ? 'Preparing the zip…' : 'Download notebook (.zip)'}</button>
           <a href={historyHref(name, file)}>History</a>
           <button type="button" onClick={() => void copyPage()}>Copy formatted text</button>
           <button type="button" title="To make a PDF, choose Save as PDF as the destination in the print dialog." aria-description="To make a PDF, choose Save as PDF as the destination in the print dialog." onClick={() => window.print()}>Print or save as PDF</button>
@@ -770,8 +772,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           </div>
         </section>
       )}
-      {wordBusy && <p data-message="note" className="notebook-status">Preparing the Word file…</p>}
-      {wordError && <p data-message="error" className="notebook-error">{wordError}</p>}
+      {preparing && <p data-message="note" className="notebook-status">Preparing the {preparing}…</p>}
+      {downloadError && <p data-message="error" className="notebook-error">{downloadError}</p>}
       {copyNote && <p data-message={copyNote.ok ? 'note' : 'error'} className={copyNote.ok ? 'notebook-status' : 'notebook-error'}>{copyNote.text}</p>}
       {saveError && <p data-message="error" className="notebook-error">{saveError}</p>}
       {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
