@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAnnounce } from './announcer';
 import { IconButton } from './icons';
-import { Sheet } from './layer';
+import { confirmLayer, Sheet } from './layer';
 import { type History, JobDetail, RecoveryCount, WorkerSessions } from './operations';
 import { ListError, LoadingRows, Page } from './page';
 import { RecentRequests } from './recent-requests';
@@ -45,21 +45,30 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
   const [sheetKey, setSheetKey] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [showRemoved, setShowRemoved] = useState(false);
+  const [editing, setEditing] = useState('');
   // The start is used once, so coming back to this page later does not open the sheet again.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => onStarted(), []);
   useAnnounce(schedules.error && schedulesFailure, 'assertive');
   useAnnounce(jobs.error && jobsFailure, 'assertive');
-  const kept = schedules.rows?.filter((schedule) => schedule.status !== 'removed');
-  const removed = schedules.rows?.filter((schedule) => schedule.status === 'removed') ?? [];
+  // A schedule removed while its Edit sheet is open keeps its row until the sheet closes, so the typed text is not lost.
+  const kept = schedules.rows?.filter((schedule) => schedule.status !== 'removed' || schedule.id === editing);
+  const removed = schedules.rows?.filter((schedule) => schedule.status === 'removed' && schedule.id !== editing) ?? [];
 
-  function repeat({ project, task }: RequestTemplate) {
+  // Text not sent yet is replaced only on a yes. The same request opened again keeps what was already chosen for it.
+  async function repeat({ project, task }: RequestTemplate) {
+    const unsent = document.querySelector<HTMLTextAreaElement>('#schedule-task')?.value ?? '';
+    if (unsent === task && filled?.task === task && filled.repository === project) {
+      setComposing(true);
+      return;
+    }
+    if (unsent.trim() && unsent !== task && !(await confirmLayer({ title: 'Replace your unsent schedule?', body: 'New schedule still holds text you typed earlier.', action: 'Replace', danger: true }))) return;
     setFilled({ repository: project, task });
     setSheetKey((value) => value + 1);
     setComposing(true);
   }
   const card = (schedule: Schedule) => <ScheduleCard key={schedule.id} schedule={schedule} repositories={session.repositories} people={people} me={session.principal_id}
-    revision={scheduleRevision} csrf={csrf} onInspect={onInspect} onRefresh={refreshSchedules} onError={onError}/>;
+    revision={scheduleRevision} csrf={csrf} onInspect={onInspect} onRefresh={refreshSchedules} onError={onError} onEditing={(open) => setEditing(open ? schedule.id : '')}/>;
 
   return <Page id="operations" title="Tasks and schedules" className="schedules-page" messages={messages} tools={<>
     <button type="button" aria-haspopup="dialog" onClick={() => setComposing(true)}>New schedule</button>
@@ -79,7 +88,7 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
         {showRemoved && removed.map(card)}
       </details>}
     </section>
-    <SavedRequests csrf={csrf} agents={session.agents} onUse={onUse} onRepeat={repeat}/>
+    <SavedRequests csrf={csrf} agents={session.agents} onUse={onUse} onRepeat={(template) => void repeat(template)}/>
     <section className="panel jobs-panel" aria-labelledby="jobs-title">
       <h2 id="jobs-title">Recent requests</h2>
       {jobs.error && <ListError message={jobsFailure} retry={() => void refreshJobs()}/>}

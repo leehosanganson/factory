@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { runAction } from './actions';
 import { useAnnounce } from './announcer';
 import { type ApiError, api, idempotency } from './api';
 import { Sheet } from './layer';
-import { RepositoryField } from './repository-field';
+import { shorten } from './recent-requests';
+import { FolderProjectsContext, RepositoryField, repositoryLabel } from './repository-field';
 import { SchedulePicker, describeCron } from './schedule-words';
 
 // ScheduleStart is a request to repeat, carried from a finished request or a saved one.
@@ -16,14 +17,15 @@ function values(form: HTMLFormElement) {
 }
 
 // ScheduleFields are the fields New schedule and Edit schedule share: the request, then when and where it runs as a sentence.
-function ScheduleFields({ picker, repositoryID, taskID, repositories, initial, run, error, children }: {
+function ScheduleFields({ picker, repositoryID, taskID, repositories, initial, run, error, note, children }: {
   picker: string;
   repositoryID: string;
   taskID: string;
   repositories?: string[];
   initial?: Partial<ScheduleDefinition>;
-  run: 'First' | 'Next';
+  run: 'First' | 'Next' | 'Paused';
   error: string;
+  note?: ReactNode;
   children: ReactNode;
 }) {
   useAnnounce(error, 'assertive');
@@ -34,6 +36,7 @@ function ScheduleFields({ picker, repositoryID, taskID, repositories, initial, r
       <span className="when-part when-project"><span aria-hidden="true">in</span>
         <RepositoryField id={repositoryID} label="Project" repositories={repositories} defaultValue={initial?.repository}/>
       </span>}/>
+    {note}
     {error && <p className="error" data-message="error">{error}</p>}
     <div className="composer-actions">{children}</div>
   </>;
@@ -96,12 +99,23 @@ export function NewScheduleSheet({ open, start, repositories, csrf, onClose, onC
 }
 
 // EditScheduleSheet changes one schedule. onSave rejects with the reason to show here.
-export function EditScheduleSheet({ definition, repositories, onClose, onSave }: {
+// newer is the version somebody saved while this sheet was open; the typed text stays, and saving replaces that version.
+export function EditScheduleSheet({ definition, newer, repositories, onClose, onSave, returnFocus }: {
   definition: ScheduleDefinition;
+  newer?: ScheduleDefinition;
   repositories?: string[];
   onClose: () => void;
   onSave: (change: { cron: string; repository: string; task: string }) => Promise<void>;
+  returnFocus: () => HTMLElement | null | undefined;
 }) {
+  const folders = useContext(FolderProjectsContext);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const removed = newer?.status === 'removed';
+  const conflict = newer && (removed ? 'This schedule was removed while you were editing, so your changes cannot be saved.'
+    : `This schedule changed while you were editing. Your changes are not saved. It now reads “${shorten(newer.task)}”, ${describeCron(newer.cron).replace(/^./, (first) => first.toLowerCase())}, in ${repositoryLabel(newer.repository, folders)}.`);
+  useAnnounce(conflict, 'assertive');
+  // The safe choice has the focus, so Enter never saves over the newer version by surprise.
+  useEffect(() => { if (newer) cancel.current?.focus(); }, [newer]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const mounted = useRef(true);
@@ -121,12 +135,12 @@ export function EditScheduleSheet({ definition, repositories, onClose, onSave }:
     }
   }
 
-  return <Sheet open onClose={onClose} className="request-composer schedule-sheet" labelledBy="edit-schedule-title">
+  return <Sheet open onClose={onClose} className="request-composer schedule-sheet" labelledBy="edit-schedule-title" returnFocus={returnFocus}>
     <h2 id="edit-schedule-title">Edit schedule</h2>
-    <form className="schedule-form schedule-edit" aria-label={`Edit schedule ${definition.id}`} autoComplete="off" onSubmit={(event) => void save(event)}>
-      <ScheduleFields picker={`edit-${definition.id}`} repositoryID={`edit-repository-${definition.id}`} taskID={`edit-task-${definition.id}`} repositories={repositories} initial={definition} run="Next" error={error}>
-        <button type="button" className="secondary" disabled={pending} onClick={onClose}>Cancel</button>
-        <button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save schedule'}</button>
+    <form className="schedule-form" aria-label={`Edit schedule ${definition.id}`} autoComplete="off" onSubmit={(event) => void save(event)}>
+      <ScheduleFields picker={`edit-${definition.id}`} repositoryID={`edit-repository-${definition.id}`} taskID={`edit-task-${definition.id}`} repositories={repositories} initial={definition} run={(newer ?? definition).status === 'paused' ? 'Paused' : 'Next'} error={error} note={conflict && <p className="schedule-conflict" data-message="error">{conflict}</p>}>
+        <button ref={cancel} type="button" className="secondary" onClick={onClose}>{removed ? 'Close' : 'Cancel'}</button>
+        {!removed && <button type="submit" className={newer ? 'danger' : undefined} disabled={pending}>{pending ? 'Saving…' : newer ? 'Replace newer version' : 'Save schedule'}</button>}
       </ScheduleFields>
     </form>
   </Sheet>;

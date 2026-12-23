@@ -105,6 +105,54 @@ test.describe('in New York in winter', () => {
   });
 });
 
+test.describe('in Los Angeles, when the UTC day is already the next one', () => {
+  test.use({ timezoneId: 'America/Los_Angeles', locale: 'en-US' });
+
+  test('days are the viewer\'s own, and midnight belongs to the day it starts', async ({ page }) => {
+    // Thursday, 6:00 PM in Los Angeles; already Friday in UTC.
+    await page.clock.setFixedTime(new Date('2026-01-16T02:00:00Z'));
+    const posted = await openSchedules(page, [row('0 4 * * 2-6'), row('0 1 * * 2-6', 'over'), row('0 8 * * 1-5', 'midnight'), row('0 8 * * 5', 'friday')]);
+    const facts = page.locator('.schedules-panel .schedule-facts');
+    await expect(facts.nth(0).locator('span')).toHaveText(['Every weekday at 8:00 PM', 'fixture', 'next today']);
+    await expect(facts.nth(1).locator('span')).toHaveText(['Every weekday at 5:00 PM', 'fixture', 'next tomorrow']);
+    await expect(facts.nth(2).locator('span')).toHaveText(['Every weekday at 12:00 AM', 'fixture', 'next tomorrow']);
+    await expect(facts.nth(3).locator('span')).toHaveText(['Every Friday at 12:00 AM', 'fixture', 'next tomorrow']);
+    const sheet = await newSchedule(page);
+    await chooseOption(sheet.getByLabel('How often'), 'weekly');
+    await chooseOption(sheet.getByLabel('Day', { exact: true }), 'Saturday');
+    await sheet.getByLabel('Time', { exact: true }).fill('20:00');
+    await expect(sheet.locator('.schedule-preview')).toContainText('First run Sat, Jan 17 at 8:00 PM, your time (America/Los_Angeles).');
+    await create(page);
+    await newSchedule(page);
+    await sheet.getByLabel('Time', { exact: true }).fill('00:00');
+    await expect(sheet.locator('.schedule-preview')).toContainText('First run tomorrow at 12:00 AM');
+    await create(page);
+    expect(posted).toEqual(['0 4 * * 0', '0 8 * * 1-5']);
+  });
+});
+
+test.describe('in New York around a daylight-saving change', () => {
+  test.use({ timezoneId: 'America/New_York', locale: 'en-US' });
+
+  test('the next run after the change is given in the new local time', async ({ page }) => {
+    // Friday noon; clocks go forward on Sunday, March 8.
+    await page.clock.setFixedTime(new Date('2026-03-06T17:00:00Z'));
+    await openSchedules(page, []);
+    const sheet = await newSchedule(page);
+    await chooseOption(sheet.getByLabel('How often'), 'weekly');
+    await chooseOption(sheet.getByLabel('Day', { exact: true }), 'Monday');
+    // 9:00 AM is stored with today's offset, so Monday's run comes an hour later on the clock, as the sheet says.
+    await expect(sheet.locator('.schedule-preview')).toHaveText('First run Mon, Mar 9 at 10:00 AM, your time (America/New_York). After a daylight-saving change it runs an hour earlier or later.');
+  });
+
+  test('the short day of the change still has a tomorrow', async ({ page }) => {
+    // Sunday noon, a day of 23 hours.
+    await page.clock.setFixedTime(new Date('2026-03-08T16:00:00Z'));
+    await openSchedules(page, [row('0 13 * * *')]);
+    await expect(page.locator('.schedules-panel .schedule-facts span')).toHaveText(['Every day at 9:00 AM', 'fixture', 'next tomorrow']);
+  });
+});
+
 test.describe('in India, with a half-hour offset and no daylight saving', () => {
   test.use({ timezoneId: 'Asia/Kolkata', locale: 'en-US' });
 

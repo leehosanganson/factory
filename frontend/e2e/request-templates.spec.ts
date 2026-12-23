@@ -154,6 +154,62 @@ test('Use asks before it replaces an unsent request', async ({ page }) => {
   await expect(dialog.getByLabel('Request', { exact: true })).toHaveValue(hours.task);
 });
 
+test('a saved request chosen just before leaving does not fill in a later New request', async ({ page }) => {
+  await mockTemplates(page, [hours]);
+  await openTasks(page);
+  // Use, then another page in the same moment: the board is never shown, so nothing takes the saved request.
+  await page.getByRole('button', { name: `Use ${hours.name}`, exact: true }).evaluate((button: HTMLButtonElement) => {
+    button.click();
+    window.location.hash = '#goals';
+  });
+  await expect(page.getByRole('heading', { level: 1, name: 'Goals', exact: true })).toBeVisible();
+  await page.locator('#new-request').click();
+  const dialog = page.getByRole('dialog', { name: 'New request' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Request', { exact: true })).toHaveValue('');
+});
+
+test('Repeat on a schedule asks before it replaces an unsent schedule', async ({ page }) => {
+  await mockTemplates(page, [hours]);
+  await openTasks(page);
+  await page.getByRole('button', { name: 'New schedule', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'New schedule', exact: true });
+  await page.locator('#schedule-task').fill('My own words.');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  const repeat = async () => {
+    await page.locator(`[data-template-id="${hours.id}"]`).getByRole('button', { name: `More for ${hours.name}`, exact: true }).click();
+    await page.getByRole('button', { name: 'Repeat on a schedule', exact: true }).click();
+  };
+  const confirm = page.getByRole('dialog', { name: 'Replace your unsent schedule?', exact: true });
+  await repeat();
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('#schedule-task')).toHaveValue('My own words.');
+  await repeat();
+  await confirm.getByRole('button', { name: 'Replace', exact: true }).click();
+  await expect(sheet).toBeVisible();
+  await expect(page.locator('#schedule-task')).toHaveValue(hours.task);
+  // The same request again asks nothing.
+  await page.keyboard.press('Escape');
+  await repeat();
+  await expect(sheet).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+});
+
+test('a server without saved requests shows no empty heading', async ({ page }) => {
+  await page.route('**/ui/api/v1/templates**', (route) => route.fulfill({ status: 404, json: { error: { message: 'Not found.' } } }));
+  const runtime = await fixture();
+  await page.goto(runtime.url);
+  await page.getByLabel('Access token').fill(runtime.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const read = page.waitForResponse('**/ui/api/v1/templates**');
+  await visitPage(page, 'Tasks and schedules');
+  await read;
+  await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Saved requests' })).toHaveCount(0);
+});
+
 test('a saved request is repeated, edited and deleted from its row on a phone', async ({ page }) => {
   const writes = await mockTemplates(page, [hours]);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -183,11 +239,11 @@ test('a saved request is repeated, edited and deleted from its row on a phone', 
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByRole('dialog', { name: 'Delete “Opening hours”?', exact: true }).getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(row).toHaveCount(0);
-  await expect(page.getByText('None saved.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Save a finished request to reuse it.', { exact: true })).toBeVisible();
   expect(writes.map((write) => write.method)).toEqual(['PUT', 'DELETE']);
 });
 
-test('saving a finished request asks for a name and keeps its task', async ({ page }) => {
+for (const [role, place] of [['submitter', 'Requests'], ['operator', 'Tasks and schedules']] as const) test(`saving a finished request asks for a name, keeps its task and tells the ${role} where it is`, async ({ page }) => {
   const runtime = await fixture();
   const threadID = 'template-source-thread';
   const thread = { id: threadID, status: 'done', created_at: created, updated_at: created };
@@ -196,7 +252,7 @@ test('saving a finished request asks for a name and keeps its task', async ({ pa
   await page.route(`**/ui/api/v1/threads/${threadID}`, (route) => route.fulfill({ json: { thread, jobs: [job] } }));
   const writes = await mockTemplates(page, []);
   await page.goto(runtime.url);
-  await page.getByLabel('Access token').fill(runtime.submitterToken);
+  await page.getByLabel('Access token').fill(role === 'operator' ? runtime.token : runtime.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await reopen(page);
@@ -207,7 +263,7 @@ test('saving a finished request asks for a name and keeps its task', async ({ pa
   await page.getByLabel('Name for this saved request', { exact: true }).fill('Tidy notes');
   await shot(page, 'saved-request-save-form-390', page.getByRole('form', { name: 'Save for reuse' }));
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved as “Tidy notes”' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: `Saved as “Tidy notes”. Find it on ${place}.` })).toBeVisible();
   expect(writes).toEqual([{ method: 'POST', body: { project: 'fixture', name: 'Tidy notes', task: 'Tidy the notes.', agent: '' } }]);
 });
 

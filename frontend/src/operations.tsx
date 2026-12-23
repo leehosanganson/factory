@@ -35,7 +35,8 @@ export function RecoveryCount({ refresh, csrf }: { refresh: number; csrf: string
     return () => controller.abort();
   }, [refresh, attempt]);
 
-  return <section className="panel" aria-labelledby="recovery-count-title">
+  // With nothing to recover this is one quiet line: the count, then how the helper is.
+  return <section className={'panel recovery-panel' + (count === 0 && !retrying ? ' recovery-none' : '')} aria-labelledby="recovery-count-title">
     <div className="section-heading"><h2 id="recovery-count-title">Requests needing recovery</h2><span data-message="note">{count === 'loading' ? 'Loading…' : count === 'unavailable' ? 'Not loaded' : count}</span></div>
     <HelperStatus csrf={csrf} refresh={refresh} />
     {(count === 'unavailable' || retrying) && <p className="muted">Factory could not load this count. <button type="button" className="secondary" disabled={retrying} onClick={() => { setRetrying(true); setAttempt((value) => value + 1); }}>Try again</button></p>}

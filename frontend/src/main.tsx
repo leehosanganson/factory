@@ -38,7 +38,7 @@ import { AccountName } from './account-name';
 import { ChoosePasswordPage } from './choose-password';
 import { InvitePage } from './invite';
 import { ProjectChecksSettings } from './project-checks';
-import { type RequestTemplate, RequestTemplatesPanel, startNextRequestFrom } from './request-templates';
+import { type RequestTemplate, RequestTemplatesPanel, startNextRequestFrom, takeNextStart } from './request-templates';
 import { GoalPage, GoalsPage, goalIDFromHash, type GoalRef } from './goals';
 import { WeeklyDigest } from './weekly-digest';
 import { NotebookScreen, NotebooksPage } from './notebooks';
@@ -664,10 +664,18 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectStatus]);
   useEffect(() => {
-    if (!newRequest || fullPage || route !== 'workbench') return;
-    document.getElementById('board-new-request')?.click();
+    if (!newRequest) return;
+    // Leaving before the board is there drops the saved request too, so it never fills in a later New request.
+    if (!session.authenticated || pageOf(window.location.hash) !== 'workbench') {
+      takeNextStart();
+      setNewRequest(false);
+      return;
+    }
+    const open = !fullPage && route === 'workbench' && document.getElementById('board-new-request');
+    if (!open) return;
+    open.click();
     setNewRequest(false);
-  }, [newRequest, route, fullPage]);
+  }, [newRequest, route, hash, fullPage, session.authenticated]);
 
   function chooseScope(scope: 'mine' | 'project') {
     setBoardScope(scope);

@@ -1,5 +1,5 @@
 import { Select } from './select';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 
 // The server stores five-field cron in UTC. These helpers let people choose a plain repeat in
 // their own time and read stored cron back in their own time. Conversions use today's UTC
@@ -118,6 +118,12 @@ export function cronFromPlan(plan: Plan, now = new Date()) {
   return `${at} * * ${(plan.day + shift + 7) % 7}`;
 }
 
+// Facts is a row's one quiet line. Each fact stays whole and carries the separator before it, which is real text for
+// copying and screen readers; the styles hide it where a line starts.
+export function Facts({ facts }: { facts: string[] }) {
+  return <p className="schedule-facts">{facts.map((fact, index) => <Fragment key={index}>{index > 0 && ' '}<bdi>{index > 0 && <i>· </i>}<span>{fact}</span></bdi></Fragment>)}</p>;
+}
+
 // WhenPart is one choice in the schedule sentence: a small joining word on screen, and the choice's own name for
 // screen readers.
 function WhenPart({ word, label, id, children }: { word: string; label: string; id: string; children: ReactNode }) {
@@ -126,7 +132,7 @@ function WhenPart({ word, label, id, children }: { word: string; label: string; 
 
 // SchedulePicker reads as a sentence, such as "Repeats every week on Monday at 09:00 in website", and submits the UTC
 // cron as the form field "cron". project is the sentence's last part.
-export function SchedulePicker({ id, initialCron, run, project }: { id: string; initialCron?: string; run: 'First' | 'Next'; project: ReactNode }) {
+export function SchedulePicker({ id, initialCron, run, project }: { id: string; initialCron?: string; run: 'First' | 'Next' | 'Paused'; project: ReactNode }) {
   const [plan, setPlan] = useState<Plan>(() => initialCron ? planFromCron(initialCron, new Date()) : { repeat: 'weekdays', time: '09:00', day: 1, cron: '' });
   const now = new Date();
   const cron = cronFromPlan(plan);
@@ -141,7 +147,7 @@ export function SchedulePicker({ id, initialCron, run, project }: { id: string; 
           <option value="daily">every day</option>
           <option value="weekly">every week</option>
           <option value="hourly">every hour</option>
-          <option value="custom">custom (cron, UTC)</option>
+          <option value="custom">custom</option>
         </Select>
       </WhenPart>
       {plan.repeat === 'weekly' && <WhenPart word="on" label="Day" id={`${id}-day`}>
@@ -150,14 +156,14 @@ export function SchedulePicker({ id, initialCron, run, project }: { id: string; 
       {timed && <WhenPart word="at" label="Time" id={`${id}-time`}>
         <input id={`${id}-time`} type="time" required value={plan.time} onChange={(event) => update({ time: event.target.value })}/>
       </WhenPart>}
-      {plan.repeat === 'custom' && <WhenPart word="at" label="Cron (UTC)" id={`${id}-cron`}>
+      {plan.repeat === 'custom' && <WhenPart word="cron (UTC)" label="Cron (UTC)" id={`${id}-cron`}>
         <input id={`${id}-cron`} name="cron" maxLength={128} required autoComplete="off" placeholder="0 9 * * 1-5" aria-describedby={`${id}-cron-help`} value={plan.cron} onChange={(event) => update({ cron: event.target.value })}/>
       </WhenPart>}
       {project}
     </div>
     {plan.repeat !== 'custom' && <input type="hidden" name="cron" value={cron}/>}
-    {plan.repeat === 'custom' && <p className="muted" id={`${id}-cron-help`}>Five fields in UTC (world time): minute, hour, day, month, weekday. Runs at most once a minute.</p>}
-    {next && <p className="muted schedule-preview">
+    {plan.repeat === 'custom' && <p className="muted" id={`${id}-cron-help`}>In order: minute, hour, day, month, weekday.</p>}
+    {run === 'Paused' ? <p className="muted schedule-preview">Paused, so nothing runs until you resume it.{timed && ` The time is ${zoneWords()}.`}</p> : next && <p className="muted schedule-preview">
       {plan.repeat === 'custom' && `${describeCron(cron, now)}. `}{run} run {dayWords(next, now)} at {clockWords(next)}, {zoneWords()}.
       {timed && observesDaylightSaving(now) ? ' After a daylight-saving change it runs an hour earlier or later.' : ''}
     </p>}
