@@ -73,10 +73,13 @@ func (x *accessHarness) refused(user string, snapshot livepage.Snapshot) {
 	}
 }
 
-// wantEndWithout reads the stream to its end, which must come before the text.
+// wantEndWithout reads the stream to its end, which must come within seconds and before the text.
 func (s *liveStream) wantEndWithout(text string) {
 	s.t.Helper()
-	for {
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		if time.Now().After(deadline) {
+			s.t.Fatal("the stream stays open")
+		}
 		frame, ok := s.nextAny()
 		if !ok {
 			return
@@ -119,10 +122,11 @@ func TestLivePageEndsWhenItsPersonMayNotSeeIt(t *testing.T) {
 				x.mustStep("alice", alice, 1, "a1", `[[0,"later "],10]`)
 			}
 			bobStream.wantEndWithout("later")
+			deadline := time.Now().Add(5 * time.Second)
 			for left := false; !left; {
 				frame, ok := aliceStream.nextAny()
-				if !ok {
-					t.Fatal("alice's stream ended")
+				if !ok || time.Now().After(deadline) {
+					t.Fatalf("alice does not see bob leave; her stream is open: %t", ok)
 				}
 				left = frame.event == livepage.EventParticipantLeave && strings.Contains(string(frame.data), bob.You.ClientID)
 			}

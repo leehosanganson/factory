@@ -54,7 +54,10 @@ func (f *leakWorker) answer(op notebookOpDeliver) (any, bool) {
 	case "working":
 		return map[string]any{"short_ids": f.waiting}, true
 	case "search_pages":
-		if args.Notebooks == nil || f.old {
+		if f.old {
+			return projectsfolder.PageSearch{Results: leakPages.Results}, true
+		}
+		if args.Notebooks == nil {
 			return leakPages, true
 		}
 		found := projectsfolder.PageSearch{Limited: true, Results: []projectsfolder.SearchResult{}}
@@ -251,7 +254,8 @@ func TestSearchOfLimitedNotebooks(t *testing.T) {
 		t.Errorf("a member finds %s, want everything", body)
 	}
 	sameAsToday(admin)
-	// An old Worker searches everything. What it left out may be of any notebook, so its answer always reads as cut.
+	// An old Worker searches everything. What it left out may be of any notebook, so its answer reads as cut to everyone
+	// but the admin. This one left out nothing.
 	w.worker.old = true
 	for _, caller := range []leakCaller{bob, dana} {
 		if body, _ := search(caller); body != open+"true}" {
@@ -259,8 +263,10 @@ func TestSearchOfLimitedNotebooks(t *testing.T) {
 		}
 	}
 	if body, _ := search(alice); body != string(all) {
-		t.Errorf("a member finds %s with an old Worker, want everything", body)
+		t.Errorf("a member finds %s with an old Worker, want every page, cut", body)
 	}
+	all, err = json.Marshal(projectsfolder.PageSearch{Results: leakPages.Results})
+	w.check(err)
 	sameAsToday(admin)
 }
 
