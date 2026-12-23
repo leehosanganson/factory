@@ -14,18 +14,18 @@ function localDay(now: Date) {
 }
 
 // dueDayWords writes a YYYY-MM-DD day as "Mon 15 Dec". The day is built from its parts, so no time zone shifts it.
-export function dueDayWords(day: string) {
+export function dueDayWords(day: string, showYear = false) {
   const [year, month, date] = day.split('-').map(Number);
-  return new Date(year, month - 1, date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  return new Date(year, month - 1, date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(showYear && { year: 'numeric' }) });
 }
 
 // dueWords is the card text for a due date: "Overdue · Mon 15 Dec" on a request past its day that no one has finished, "Due today" on the day, otherwise "Due Mon 15 Dec". A Done request never reads as overdue.
-export function dueWords(due: string | undefined, done: boolean, now: Date = new Date()): { text: string; overdue: boolean } | null {
+export function dueWords(due: string | undefined, done: boolean, now: Date = new Date(), showYear = false): { text: string; overdue: boolean } | null {
   if (!due) return null;
   const today = localDay(now);
-  if (!done && due < today) return { text: `Overdue · ${dueDayWords(due)}`, overdue: true };
+  if (!done && due < today) return { text: `Overdue · ${dueDayWords(due, showYear)}`, overdue: true };
   if (!done && due === today) return { text: 'Due today', overdue: false };
-  return { text: `Due ${dueDayWords(due)}`, overdue: false };
+  return { text: `Due ${dueDayWords(due, showYear)}`, overdue: false };
 }
 
 // DueFilter is the board's due date filter: any request, overdue ones, ones due from today through the next 7 days, or ones with no due date.
@@ -60,9 +60,9 @@ function DueParts({ text }: { text: string }) {
   return <>{lead}<span className="due-day">{dot}<span className="due-weekday">{weekday}</span>{day}</span></>;
 }
 
-// DueLine shows a request's due date on its board card. It renders nothing when no date is set.
-export function DueLine({ due, done }: { due?: string; done: boolean }) {
-  const words = dueWords(due, done);
+// DueLine shows a due date on a card or row. It renders nothing when no date is set.
+export function DueLine({ due, done, showYear }: { due?: string; done: boolean; showYear?: boolean }) {
+  const words = dueWords(due, done, new Date(), showYear);
   if (!words) return null;
   return <span className={`ticket-meta ticket-due${words.overdue ? ' is-overdue' : ''}`}><DueParts text={words.text}/></span>;
 }
@@ -91,6 +91,10 @@ async function writeDueDate(threadID: string, due: string, csrf: string, changed
   if (!response.ok) throw new Error('The due date was not saved. Try again.');
   const saved = await response.json() as DueFields;
   changed({ due_date: saved.due_date });
+}
+
+export function DueDateInput({ id, value, disabled, changed }: { id: string; value: string; disabled: boolean; changed: (day: string) => void }) {
+  return <span className="date-field"><Icon name="digest" /><input id={id} type="date" value={value} disabled={disabled} onChange={(event) => changed(event.currentTarget.value)} /></span>;
 }
 
 // ThreadDueDateControl sets or clears a request's due date. Only its submitter, the owner or an operator may change it; everyone else sees the date read-only.
@@ -139,7 +143,7 @@ export function ThreadDueDateControl({ threadID, due, done, canChange, csrf, cha
    <form className="thread-owner thread-owner-form thread-due" onSubmit={save}>
       {showLabel && <p>Due date: <DueSummary due={due} done={done} /></p>}
       <label htmlFor="thread-due-input">Due date</label>
-      <span className="date-field"><Icon name="digest" /><input id="thread-due-input" type="date" value={choice} disabled={pending} onChange={(event) => { setChoice(event.currentTarget.value); setSaved(false); }} /></span>
+      <DueDateInput id="thread-due-input" value={choice} disabled={pending} changed={(day) => { setChoice(day); setSaved(false); }}/>
       <div className="thread-owner-actions">
         <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={showReason ? 'thread-due-save-reason' : undefined}>{pending ? 'Saving…' : 'Save due date'}</button>
         {current && <button type="button" className="secondary" disabled={pending} onClick={() => void send('')}>Clear due date</button>}

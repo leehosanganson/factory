@@ -1099,10 +1099,10 @@ function App() {
     {session.account_name && !session.sign_in_off && <AccountName name={session.account_name} csrf={session.csrf || ''} saved={name => setSession(previous => ({ ...previous, account_name: name }))}/>}
     <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></Page>);
   if (current === 'agents') return frame(<AgentsPage agents={session.agents} operator={session.role === 'operator'} failed={sessionFailed} retry={() => void refreshReadiness()}/>);
-  if (current === 'goals') return frame(<GoalsPage csrf={session.csrf || ''} repositories={session.repositories}/>);
+  if (current === 'goals') return frame(<GoalsPage people={people} creator={session.principal_id} csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''}/>);
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
-  if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
+  if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage people={people} key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   const review = (
     <section className="thread-review" aria-label={fullPage ? "Request review" : undefined}>
       {notice && <div className="notice error" data-message="error">{notice}</div>}

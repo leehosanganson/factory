@@ -69,7 +69,15 @@ type digestCounts struct {
 	Waiting        int `json:"waiting"`
 }
 
+type digestGoal struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	DueDate string `json:"due_date"`
+	Overdue bool   `json:"overdue"`
+}
+
 type digestResponse struct {
+	DueGoals []digestGoal `json:"due_goals,omitempty"`
 	// Truncated is true when the Thread scan stopped at digestMaxThreadPages, so older Threads may be missing.
 	Truncated      bool         `json:"truncated"`
 	WeekStart      string       `json:"week_start"`
@@ -435,10 +443,25 @@ func (h *Handler) getDigest(w http.ResponseWriter, r *http.Request, caller rests
 		return
 	}
 	digest.Truncated = truncated
-	digest.CurrentWeek = startOfDigestWeek(now, window.location).Format(digestDateLayout)
+	currentWeek := startOfDigestWeek(now, window.location)
+	digest.CurrentWeek = currentWeek.Format(digestDateLayout)
+	if store, ok := h.manager.(restjobs.GoalStore); ok && window.start.Equal(currentWeek) && caller.ID != "" {
+		goals, err := store.ListGoals("")
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+		today := now.In(window.location)
+		last := today.AddDate(0, 0, 7).Format(digestDateLayout)
+		for _, g := range goals {
+			if g.Owner == caller.ID && g.ClosedAt == nil && g.DueDate != "" && g.DueDate <= last && h.goalReadable(caller, g) {
+				digest.DueGoals = append(digest.DueGoals, digestGoal{ID: g.ID, Name: g.Name, DueDate: g.DueDate, Overdue: g.DueDate < today.Format(digestDateLayout)})
+			}
+		}
+	}
 	// A submitter with an API token cannot read notebooks, so only a signed-in one gets their dated lines.
 	if caller.Role == "operator" || isDashboardSubmitter(r) {
-		digest.Reminders, digest.RemindersTruncated = h.digestRemindersFor(r, window, startOfDigestWeek(now, window.location))
+		digest.Reminders, digest.RemindersTruncated = h.digestRemindersFor(r, window, currentWeek)
 	}
 	writeJSON(w, http.StatusOK, digest)
 }

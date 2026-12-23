@@ -8,7 +8,7 @@ import (
 
 var _ GoalStore = (*SQLiteStore)(nil)
 
-const sqliteGoalColumns = `id,project,name,description,created_by,created_at,updated_at,closed_at`
+const sqliteGoalColumns = `id,project,name,description,created_by,created_at,updated_at,closed_at,owner,due_date`
 
 type sqliteGoalRow interface {
 	Scan(dest ...any) error
@@ -18,7 +18,7 @@ func scanSQLiteGoal(row sqliteGoalRow) (Goal, error) {
 	var goal Goal
 	var created, updated string
 	var closed sql.NullString
-	if err := row.Scan(&goal.ID, &goal.Repository, &goal.Name, &goal.Description, &goal.CreatedBy, &created, &updated, &closed); err != nil {
+	if err := row.Scan(&goal.ID, &goal.Repository, &goal.Name, &goal.Description, &goal.CreatedBy, &created, &updated, &closed, &goal.Owner, &goal.DueDate); err != nil {
 		return Goal{}, err
 	}
 	var err error
@@ -77,7 +77,7 @@ func (s *SQLiteStore) CreateGoal(actor string, input GoalInput) (Goal, error) {
 		return Goal{}, ErrGoalLimit
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	if _, err := s.db.Exec(`INSERT INTO factory_goals(id,project,name,description,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`, id, input.Repository, input.Name, input.Description, actor, now, now); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO factory_goals(id,project,name,description,created_by,created_at,updated_at,owner,due_date) VALUES(?,?,?,?,?,?,?,?,?)`, id, input.Repository, input.Name, input.Description, actor, now, now, input.Owner, input.DueDate); err != nil {
 		return Goal{}, errors.New("save SQLite goal")
 	}
 	return s.readSQLiteGoal(id)
@@ -133,22 +133,16 @@ func (s *SQLiteStore) UpdateGoal(id, actor string, operator bool, update GoalUpd
 	if err != nil {
 		return Goal{}, err
 	}
-	if err := authorizeGoalChange(current.CreatedBy, actor, operator); err != nil {
-		return Goal{}, err
-	}
-	input, err := normalizeGoalInput(GoalInput{Repository: current.Repository, Name: update.Name, Description: update.Description})
+	input, err := current.applyUpdate(actor, operator, update)
 	if err != nil {
 		return Goal{}, err
 	}
 	now := time.Now().UTC()
 	closedAt := sql.NullString{}
-	switch {
-	case update.Closed && current.ClosedAt == nil:
-		closedAt = sql.NullString{String: now.Format(time.RFC3339Nano), Valid: true}
-	case update.Closed && current.ClosedAt != nil:
-		closedAt = sql.NullString{String: current.ClosedAt.UTC().Format(time.RFC3339Nano), Valid: true}
+	if at := current.closedAfter(update, now); at != nil {
+		closedAt = sql.NullString{String: at.UTC().Format(time.RFC3339Nano), Valid: true}
 	}
-	if _, err := s.db.Exec(`UPDATE factory_goals SET name=?,description=?,closed_at=?,updated_at=? WHERE id=?`, input.Name, input.Description, closedAt, now.Format(time.RFC3339Nano), id); err != nil {
+	if _, err := s.db.Exec(`UPDATE factory_goals SET name=?,description=?,closed_at=?,owner=?,due_date=?,updated_at=? WHERE id=?`, input.Name, input.Description, closedAt, input.Owner, input.DueDate, now.Format(time.RFC3339Nano), id); err != nil {
 		return Goal{}, errors.New("update SQLite goal")
 	}
 	return s.readSQLiteGoal(id)
@@ -168,8 +162,8 @@ func (s *SQLiteStore) DeleteGoal(id, actor string, operator bool) error {
 	if err != nil {
 		return err
 	}
-	if err := authorizeGoalChange(current.CreatedBy, actor, operator); err != nil {
-		return err
+	if !current.CanDelete(actor, operator) {
+		return ErrGoalForbidden
 	}
 	// Foreign keys cascade to the membership rows, so the requests are detached.
 	if _, err := s.db.Exec(`DELETE FROM factory_goals WHERE id=?`, id); err != nil {

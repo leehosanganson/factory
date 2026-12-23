@@ -1,0 +1,2 @@
+ALTER TABLE factory_goals ADD COLUMN owner TEXT NOT NULL DEFAULT '';
+ALTER TABLE factory_goals ADD COLUMN due_date TEXT NOT NULL DEFAULT '';
