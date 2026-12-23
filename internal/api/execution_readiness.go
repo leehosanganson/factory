@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"sort"
 	"time"
+
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 func (h *Handler) recordWorkerReadiness(ready bool) {
@@ -30,8 +32,8 @@ func (h *Handler) CanExecute() bool { return h.executionReady() }
 func (h *Handler) ProviderBackend() string { return h.config.ProviderBackend }
 
 // Repositories returns the operator-approved repository aliases and connected
-// GitHub projects in name order.
-func (h *Handler) Repositories() []string {
+// GitHub projects the person may open, in name order.
+func (h *Handler) Repositories(person restserver.Principal) []string {
 	names := make([]string, 0, len(h.config.RepositoryAliases))
 	for name := range h.config.RepositoryAliases {
 		names = append(names, name)
@@ -48,7 +50,7 @@ func (h *Handler) Repositories() []string {
 		names = append(names, h.claimableFolderNames()...)
 	}
 	sort.Strings(names)
-	return names
+	return h.viewerOf(person).openNames(names)
 }
 
 func (h *Handler) executionReady() bool {

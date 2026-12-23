@@ -70,11 +70,11 @@ func (h *Handler) threadOwner(owner, callerID string) threadOwnerFields {
 	return threadOwnerFields{Owner: owner, OwnerName: h.PersonName(owner), OwnerMine: owner == callerID}
 }
 
-// assignableOwner reports whether id names an enabled submitter or operator.
-func (h *Handler) assignableOwner(id string) bool {
+// assignableOwner reports whether id names an enabled submitter or operator who may open the project alias.
+func (h *Handler) assignableOwner(id, alias string) bool {
 	for _, person := range h.people() {
 		if person.ID == id {
-			return person.Enabled && (person.Role == "submitter" || person.Role == "operator")
+			return person.Enabled && h.viewerOf(restserver.Principal{ID: person.ID, Role: person.Role}).CanOpen(alias)
 		}
 	}
 	return false
@@ -121,9 +121,8 @@ type threadOwnerResponse struct {
 // Only the submitter, the current owner, or an operator may change it; anyone
 // else gets 404. The former owner loses what the assignment gave them.
 func (h *Handler) assignThreadOwner(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
-	threadStore, ok := h.manager.(restjobs.ThreadStore)
+	threadStore, ok := h.threadWriter(w)
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 		return
 	}
 	contentTypes := r.Header.Values("Content-Type")
@@ -157,9 +156,13 @@ func (h *Handler) assignThreadOwner(w http.ResponseWriter, r *http.Request, thre
 		return
 	}
 	owner := *input.Owner
-	if owner != "" && !h.assignableOwner(owner) {
-		writeError(w, http.StatusBadRequest, "invalid_owner", "Owner must be an enabled teammate or admin on this server, or empty to clear the owner.")
-		return
+	if owner != "" {
+		// A ticket the caller cannot open has no project here, and the store refuses it below.
+		thread, _, _ := h.viewer(r, caller).Thread(threadID)
+		if !h.assignableOwner(owner, restjobs.ThreadRepository(thread)) {
+			writeError(w, http.StatusBadRequest, "invalid_owner", "Owner must be an enabled teammate or admin on this server, or empty to clear the owner.")
+			return
+		}
 	}
 	snapshot, err := threadStore.AssignThreadOwnerAs(threadID, caller.ID, caller.Role == "operator", owner)
 	if err != nil {

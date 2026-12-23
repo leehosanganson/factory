@@ -1,0 +1,144 @@
+package restapi
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// rawReads reach stored work or a notebook without asking who wants it. access.go asks.
+//
+// The guard only compares names, so these need a reviewer: a store kept under another name, a new read in a place
+// rawReadsAllowed already lists (above all a route in notebook_projects.go before its check), and a method of
+// access.go that forgets CanOpen, unless access_test.go calls it.
+var rawReads = []string{
+	"manager", "pages",
+	"notebookCall", "awaitNotebookCall", "answerNotebookCall", "callNotebook", "enqueue",
+	"readyNotebooks", "readyNotebookNames", "claimableFolderNames", "readyNames",
+	"Repositories", "FolderProjectNames",
+}
+
+// rawReadsAllowed lists the only places outside access.go that may use rawReads, and why. A key is a whole
+// file, or one function of a file. Prefer a viewer method in access.go to a new line here.
+var rawReadsAllowed = map[string]string{
+	// No person asks: work the server does on its own.
+	"browser_push.go":         "sends the notices of their recipient",
+	"phone_alerts.go":         "builds the operator's alerts",
+	"phone_reminders.go":      "builds the operator's reminders",
+	"remote_worker_api.go":    "a Worker claims a run",
+	"github_issue_webhook.go": "GitHub delivers an issue",
+	"handler.go New":          "connects the page store",
+
+	// Only an administrator reaches these routes.
+	"intake_handler.go":                         "issue intake settings, and the poller",
+	"project_checks.go serveProjectChecks":      "a project's checks",
+	"github_handler.go connectGitHub":           "GitHub settings",
+	"github_handler.go cancelQueuedProjectJobs": "stops the runs of a removed project",
+	"handler.go listWorkerSessions":             "Workers",
+	"handler.go listJobs":                       "all runs",
+	"handler.go getOperations":                  "totals",
+	"handler.go resolveInterrupted":             "recovery",
+	"handler.go reconcileProvider":              "recovery",
+	"handler.go getProviderRecovery":            "recovery",
+
+	// serveNotebook asks CanOpen before any of these.
+	"notebook_projects.go": "holds that check, and defines the notebook calls",
+	"notebook_choose.go":   "review of a result",
+	"notebook_combine.go":  "combine of a result",
+	"notebook_docx.go":     "download of a page",
+	"notebook_sources.go":  "sources of a notebook, and the check of a hand-off's sources",
+	"livepages.go":         "live pages, and their saves",
+	"livedelegations.go":   "work handed off from a live page",
+	"pagestore.go":         "defines the page store",
+
+	// Each limits the answer to the person in another way.
+	"thread_handler.go listNotifications": "the person's own notices",
+	"thread_events.go streamThreadEvents": "SeesThreads filters the changes",
+	"schedule_handler.go scheduleStore":   "the store checks who owns a schedule",
+	"dashboard_thread.go nameMerge":       "a ticket that is already open",
+	"dashboard_thread.go interrupted":     "a ticket that is already open",
+	"dashboard_job.go writeDashboardJob":  "a run that is already open",
+
+	// These define the lists.
+	"notebook_working.go readyNotebookNames": "names of readyNotebooks",
+	"execution_readiness.go Repositories":    "asks CanOpen",
+	"folder_projects.go":                     "asks CanOpen for the page; also what a Worker may claim",
+}
+
+func TestOnlyTheGateReadsStoredWork(t *testing.T) {
+	paths, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	used := map[string]bool{}
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") || path == "access.go" {
+			continue
+		}
+		source, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, use := range rawReadsIn(t, path, source) {
+			switch {
+			case rawReadsAllowed[path] != "":
+				used[path] = true
+			case rawReadsAllowed[path+" "+use.function] != "":
+				used[path+" "+use.function] = true
+			default:
+				t.Errorf("%s: %s uses .%s without asking who may see it: use h.viewer(r, caller) from access.go", use.at, use.function, use.name)
+			}
+		}
+	}
+	for place := range rawReadsAllowed {
+		if !used[place] {
+			t.Errorf("rawReadsAllowed lists %q, which no longer needs it: remove the line", place)
+		}
+	}
+}
+
+func TestTheGuardSeesARawRead(t *testing.T) {
+	source := `package restapi
+func (h *Handler) peek(id string) { store := h.manager; _, _ = store.Get(id) }
+func (r registry) look() { r.h.readyNotebooks() }
+func (h *Handler) fine(manager int) { manager++ }`
+	var got []string
+	for _, use := range rawReadsIn(t, "peek.go", []byte(source)) {
+		got = append(got, use.function+" "+use.name)
+	}
+	if want := []string{"peek manager", "look readyNotebooks"}; !slices.Equal(got, want) {
+		t.Fatalf("raw reads = %q, want %q", got, want)
+	}
+}
+
+type rawRead struct {
+	at             token.Position
+	function, name string
+}
+
+func rawReadsIn(t *testing.T, path string, source []byte) (found []rawRead) {
+	t.Helper()
+	files := token.NewFileSet()
+	file, err := parser.ParseFile(files, path, source, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, declaration := range file.Decls {
+		function := "a package variable"
+		if declared, ok := declaration.(*ast.FuncDecl); ok {
+			function = declared.Name.Name
+		}
+		ast.Inspect(declaration, func(node ast.Node) bool {
+			if selected, ok := node.(*ast.SelectorExpr); ok && slices.Contains(rawReads, selected.Sel.Name) {
+				found = append(found, rawRead{files.Position(selected.Sel.Pos()), function, selected.Sel.Name})
+			}
+			return true
+		})
+	}
+	return found
+}

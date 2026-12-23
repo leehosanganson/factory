@@ -10,6 +10,7 @@ import (
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 // workingScanTimeout bounds the Thread listing behind the Working on list.
@@ -74,15 +75,11 @@ func workingRequestLabel(task string) string {
 // succeeded with changes that no one has settled. A hand-off is listed only for its
 // sender, so one that another person started on the caller's Thread is left out. It asks each notebook's Worker which results still wait.
 // A notebook whose Worker does not answer keeps its queued and running hand-offs; only its waiting changes are left out.
-func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request, principal string) {
-	notebooks := h.readyNotebookNames()
+func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
+	principal, person := caller.ID, h.viewer(r, caller)
+	notebooks := person.NotebookNames()
 	if notebooks == nil {
 		writeError(w, http.StatusServiceUnavailable, "folder_unavailable", folderUnavailable)
-		return
-	}
-	threads, ok := h.manager.(restjobs.ThreadStore)
-	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), workingScanTimeout)
@@ -92,7 +89,7 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request, pr
 	more := false
 	var before, snapshot uint64
 	for pageNumber := 1; ; pageNumber++ {
-		page, err := threads.ListThreadsForPrincipal(ctx, principal, before, snapshot, restjobs.MaxThreadListLimit)
+		page, err := person.HeldThreads(ctx, before, snapshot, restjobs.MaxThreadListLimit)
 		if err != nil {
 			h.writeManagerError(w, err)
 			return
@@ -124,7 +121,7 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request, pr
 			writeError(w, http.StatusServiceUnavailable, "working_unavailable", "Could not read what is being worked on. Try again.")
 			return
 		}
-		snapshot, err := threads.GetThreadForPrincipal(summary.ID, principal)
+		snapshot, err := person.OwnThread(summary.ID)
 		if err != nil {
 			continue
 		}
@@ -140,7 +137,7 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request, pr
 	}
 	waiting := map[string]map[string]bool{}
 	for _, name := range asked {
-		if set, ok := h.notebookWaitingShortIDs(r, name); ok {
+		if set, ok := notebookWaitingShortIDs(r.Context(), person, name); ok {
 			waiting[name] = set
 		}
 	}
@@ -181,8 +178,8 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request, pr
 
 // notebookWaitingShortIDs asks one notebook's Worker which results still wait for review, by the
 // 8-character short ID of their job. The bool is false when the Worker did not answer.
-func (h *Handler) notebookWaitingShortIDs(r *http.Request, name string) (map[string]bool, bool) {
-	data, ok, _ := h.answerNotebookCall(r, "working", name, map[string]string{})
+func notebookWaitingShortIDs(ctx context.Context, person viewer, name string) (map[string]bool, bool) {
+	data, ok := person.AskNotebook(ctx, "working", name)
 	if !ok {
 		return nil, false
 	}
@@ -200,8 +197,9 @@ func (h *Handler) notebookWaitingShortIDs(r *http.Request, name string) (map[str
 }
 
 // readyNotebookNames lists the ready notebooks in the folder report, or returns nil when the report is stale.
-func (h *Handler) readyNotebookNames() []string {
-	notebooks := h.readyNotebooks()
+func (h *Handler) readyNotebookNames() []string { return notebookNames(h.readyNotebooks()) }
+
+func notebookNames(notebooks []FolderProject) []string {
 	if notebooks == nil {
 		return nil
 	}

@@ -383,14 +383,14 @@ func TestThreadEventsFollowProjectAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !handler.visibleThreads(request, bob)(readers[id]) {
+	if !handler.viewer(request, bob).SeesThreads()(readers[id]) {
 		t.Fatal("a teammate does not see a ticket of a shared project")
 	}
 	delete(handler.config.RepositoryAliases, "widget")
-	if handler.visibleThreads(request, bob)(readers[id]) {
+	if handler.viewer(request, bob).SeesThreads()(readers[id]) {
 		t.Fatal("a teammate still sees a ticket of a removed project")
 	}
-	if handler.visibleThreads(request, bob)(restjobs.ThreadReaders{Submitter: "alice"}) {
+	if handler.viewer(request, bob).SeesThreads()(restjobs.ThreadReaders{Submitter: "alice"}) {
 		t.Fatal("a teammate sees a ticket without a project")
 	}
 }

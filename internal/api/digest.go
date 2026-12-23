@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -141,19 +142,18 @@ type notebookReminderLine struct {
 // The notebooks are asked one at a time, all under one digestRemindersBudget. The first call that does not
 // answer, whether it timed out, found no Worker, or ran out of budget, ends the pass without a notice, so a
 // silent Worker costs one wait rather than one per notebook. The digest then shows the lines it has so far.
-func (h *Handler) digestRemindersFor(r *http.Request, window digestWindow, currentWeek time.Time) ([]digestReminder, bool) {
-	notebooks := h.readyNotebooks()
+func (h *Handler) digestRemindersFor(r *http.Request, person viewer, window digestWindow, currentWeek time.Time) ([]digestReminder, bool) {
+	notebooks := person.Notebooks()
 	truncated := len(notebooks) > digestMaxReminderNotebooks
 	if truncated {
 		notebooks = notebooks[:digestMaxReminderNotebooks]
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), digestRemindersBudget)
 	defer cancel()
-	probe := r.WithContext(ctx)
 	overdueShown := window.start.Equal(currentWeek)
 	var reminders []digestReminder
 	for _, notebook := range notebooks {
-		data, ok, _ := h.answerNotebookCall(probe, "reminders", notebook.Name, map[string]string{})
+		data, ok := person.AskNotebook(ctx, "reminders", notebook.Name)
 		if !ok {
 			break
 		}
@@ -347,7 +347,8 @@ func (h *Handler) digestNotebooksFor(r *http.Request, caller restserver.Principa
 	if caller.Role != "operator" && !isDashboardSubmitter(r) {
 		return nil
 	}
-	names := h.readyNotebookNames()
+	person := h.viewer(r, caller)
+	names := person.NotebookNames()
 	if names == nil {
 		return nil
 	}
@@ -362,7 +363,7 @@ func (h *Handler) digestNotebooksFor(r *http.Request, caller restserver.Principa
 			continue
 		}
 		asked[summary.Repository] = true
-		if set, ok := h.notebookWaitingShortIDs(r, summary.Repository); ok {
+		if set, ok := notebookWaitingShortIDs(r.Context(), person, summary.Repository); ok {
 			view.Waiting[summary.Repository] = set
 		}
 	}
@@ -382,16 +383,10 @@ func digestProjectAndPullRequest(thread restjobs.ThreadSnapshot) (string, *diges
 
 // listAllThreadSummaries pages through the caller's Thread listing, up to digestMaxThreadPages. The listing
 // already applies visibility. truncated reports that more Threads existed than the scan read.
-func listAllThreadSummaries(ctx context.Context, store restjobs.ThreadStore, caller restserver.Principal) (all []restjobs.ThreadSummary, truncated bool, err error) {
+func listAllThreadSummaries(ctx context.Context, person viewer) (all []restjobs.ThreadSummary, truncated bool, err error) {
 	var before, snapshot uint64
 	for pages := 1; ; pages++ {
-		var page restjobs.ThreadPage
-		var err error
-		if caller.Role == "submitter" {
-			page, err = store.ListThreadsForPrincipal(ctx, caller.ID, before, snapshot, restjobs.MaxThreadListLimit)
-		} else {
-			page, err = store.ListThreads(ctx, before, snapshot, restjobs.MaxThreadListLimit)
-		}
+		page, err := person.OwnThreads(ctx, before, snapshot, restjobs.MaxThreadListLimit)
 		if err != nil {
 			return nil, false, err
 		}
@@ -419,25 +414,16 @@ func (h *Handler) getDigest(w http.ResponseWriter, r *http.Request, caller rests
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	threadStore, ok := h.manager.(restjobs.ThreadStore)
-	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	summaries, truncated, err := listAllThreadSummaries(ctx, threadStore, caller)
+	person := h.viewer(r, caller)
+	summaries, truncated, err := listAllThreadSummaries(ctx, person)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
 	notebooks := h.digestNotebooksFor(r, caller, summaries, window)
-	digest, err := buildDigest(caller, window, summaries, notebooks, h.threadOwner, h.visibleThreads(r, caller), func(id string) (restjobs.ThreadSnapshot, error) {
-		if caller.Role == "submitter" {
-			return threadStore.GetThreadForPrincipal(id, caller.ID)
-		}
-		return threadStore.GetThread(id)
-	})
+	digest, err := buildDigest(caller, window, summaries, notebooks, h.threadOwner, person.SeesThreads(), person.OwnThread)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -445,23 +431,23 @@ func (h *Handler) getDigest(w http.ResponseWriter, r *http.Request, caller rests
 	digest.Truncated = truncated
 	currentWeek := startOfDigestWeek(now, window.location)
 	digest.CurrentWeek = currentWeek.Format(digestDateLayout)
-	if store, ok := h.manager.(restjobs.GoalStore); ok && window.start.Equal(currentWeek) && caller.ID != "" {
-		goals, err := store.ListGoals("")
-		if err != nil {
+	if window.start.Equal(currentWeek) && caller.ID != "" {
+		goals, err := person.Goals("")
+		if err != nil && !errors.Is(err, errGoalsUnavailable) {
 			h.writeManagerError(w, err)
 			return
 		}
 		today := now.In(window.location)
 		last := today.AddDate(0, 0, 7).Format(digestDateLayout)
 		for _, g := range goals {
-			if g.Owner == caller.ID && g.ClosedAt == nil && g.DueDate != "" && g.DueDate <= last && h.goalReadable(caller, g) {
+			if g.Owner == caller.ID && g.ClosedAt == nil && g.DueDate != "" && g.DueDate <= last {
 				digest.DueGoals = append(digest.DueGoals, digestGoal{ID: g.ID, Name: g.Name, DueDate: g.DueDate, Overdue: g.DueDate < today.Format(digestDateLayout)})
 			}
 		}
 	}
 	// A submitter with an API token cannot read notebooks, so only a signed-in one gets their dated lines.
 	if caller.Role == "operator" || isDashboardSubmitter(r) {
-		digest.Reminders, digest.RemindersTruncated = h.digestRemindersFor(r, window, currentWeek)
+		digest.Reminders, digest.RemindersTruncated = h.digestRemindersFor(r, person, window, currentWeek)
 	}
 	writeJSON(w, http.StatusOK, digest)
 }

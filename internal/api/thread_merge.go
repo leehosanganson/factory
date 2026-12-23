@@ -125,15 +125,12 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	store, ok := h.manager.(approvalStore)
+	store, ok := h.discussionWriter(w)
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 		return
 	}
-	snapshot, err := store.GetThread(threadID)
-	if err == nil && !mayApprove(snapshot.Thread, caller) {
-		err = restjobs.ErrNotFound
-	}
+	person := h.viewer(r, caller)
+	snapshot, err := person.OwnThread(threadID)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -190,7 +187,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 
 	if job.Provider == nil {
 		if change != nil {
-			h.approveFolder(w, r, snapshot, *change, caller, store)
+			h.approveFolder(w, r, snapshot, *change, person, store)
 			return
 		}
 		h.acceptResult(w, r, store, caller, threadID, job.ID)
@@ -227,11 +224,11 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	}
 	// Recheck after the provider reads, just before the irreversible PUT.
 	authorize := func() error {
-		current, err := store.GetThread(threadID)
+		current, err := person.OwnThread(threadID)
 		if err != nil {
 			return err
 		}
-		if !mayApprove(current.Thread, caller) || len(current.Jobs) == 0 || current.Jobs[len(current.Jobs)-1].ID != latest.ID || current.Thread.CompletedAt != nil {
+		if len(current.Jobs) == 0 || current.Jobs[len(current.Jobs)-1].ID != latest.ID || current.Thread.CompletedAt != nil {
 			return restjobs.ErrNotFound
 		}
 		pr := h.pullRequestJob(current)
@@ -279,7 +276,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	writeJSON(w, http.StatusOK, mergeThreadResponse{Thread: h.completedThreadView(r, completed, caller), Merged: true, AlreadyMerged: result.AlreadyMerged})
 }
 
-func (h *Handler) acceptResult(w http.ResponseWriter, r *http.Request, store approvalStore, caller restserver.Principal, threadID, jobID string) {
+func (h *Handler) acceptResult(w http.ResponseWriter, r *http.Request, store discussionWriter, caller restserver.Principal, threadID, jobID string) {
 	completed, err := store.CompleteLatestThreadAs(threadID, caller.ID, caller.Role == "operator", jobID)
 	if err != nil {
 		h.writeManagerError(w, err)
@@ -310,7 +307,7 @@ func approvalKey(number int) string { return fmt.Sprintf("merge-pr-approved-%d",
 
 // recordMerge adds the Thread entry naming the merged pull request and its method. It never
 // instructs an agent, also when the Thread is still open.
-func (h *Handler) recordMerge(ctx context.Context, store restjobs.EntryStore, threadID, actorID string, number int, result restprovider.MergeResult) error {
+func (h *Handler) recordMerge(ctx context.Context, store discussionWriter, threadID, actorID string, number int, result restprovider.MergeResult) error {
 	body := fmt.Sprintf("Merged pull request #%d.", number)
 	if result.Method != "" {
 		body = fmt.Sprintf("Merged pull request #%d (%s).", number, result.Method)

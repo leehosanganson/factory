@@ -38,6 +38,7 @@ func (h *Handler) githubProject(alias string) (GitHubProject, string, bool) {
 	return h.github.project(alias)
 }
 
+// repositoryAllowed reports that the project can take work now. Whether a person may see it is for viewer to say.
 func (h *Handler) repositoryAllowed(alias string) bool {
 	allowed, _ := h.repositoryAdmission(alias)
 	return allowed
