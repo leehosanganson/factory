@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sync/atomic"
 )
 
@@ -54,20 +55,46 @@ func (m *LocalManager) startStoppedLocked(thread *threadRecord, jobID string) {
 	}
 }
 
+func pendingInstructions(ctx context.Context, tx *sql.Tx, threadID, jobID string, postgres bool) ([]ThreadEntry, error) {
+	rows, err := tx.QueryContext(ctx, commentSelectSQL(postgres)+` AND steer_job_id=$2 AND delivery='pending' ORDER BY seq`, threadID, jobID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var entries []ThreadEntry
+	for rows.Next() {
+		entry, err := scanComment(rows)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry)
+	}
+	return entries, rows.Err()
+}
+
 func startStoppedTx(ctx context.Context, tx *sql.Tx, store commentStore, config Config, threadID, jobID string) error {
 	const pending = ` WHERE thread_id=$1 AND steer_job_id=$2 AND delivery='pending'`
 	_, postgres := store.(*PostgresStore)
-	first, err := scanComment(tx.QueryRowContext(ctx, commentSelectSQL(postgres)+` AND steer_job_id=$2 AND delivery='pending' ORDER BY seq LIMIT 1`, threadID, jobID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+	entries, err := pendingInstructions(ctx, tx, threadID, jobID, postgres)
+	if err != nil || len(entries) == 0 {
+		return err
 	}
+	rule, mayOpen, err := store.threadReader(ctx, tx, threadID, postgres)
 	if err != nil {
 		return err
 	}
-	// Only the first instruction becomes the task. All others go through normal note delivery.
+	// A Worker process with its own store does not know the admin, so it starts the run of anyone. A run is checked again
+	// when it is handed out.
+	next := slices.IndexFunc(entries, func(entry ThreadEntry) bool { return rule.people == nil || mayOpen(entry.Author) })
+	// Only the first instruction of someone who may still open the ticket becomes the task. All others go through normal
+	// note delivery, which leaves out the notes of people who may not.
 	if _, err = tx.ExecContext(ctx, `UPDATE factory_thread_entries SET delivery='next_run'`+pending, threadID, jobID); err != nil {
 		return err
 	}
+	if next < 0 {
+		return nil
+	}
+	first := entries[next]
 	// Disposition holds the recovery lock. Read members without deriving recovery status.
 	snapshot, err := store.threadMembersTx(ctx, tx, threadID, "")
 	if err != nil {

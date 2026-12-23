@@ -170,6 +170,16 @@ func (r projectRule) mayOpen(personID string, aliases ...string) bool {
 	return !slices.ContainsFunc(aliases, closed) && (r.people == nil || r.people.IsEnabled(personID))
 }
 
+// threadReader returns who may open a Thread at this moment: its own project and those of all its Jobs.
+func (p *projectAdmin) threadReader(ctx context.Context, tx *sql.Tx, threadID string, postgres bool) (projectRule, func(personID string) bool, error) {
+	rule, err := p.readProjectRule(ctx, tx)
+	if err != nil || rule.access.AllOpen {
+		return rule, func(string) bool { return err == nil }, err
+	}
+	aliases, err := threadProjects(ctx, tx, threadID, postgres)
+	return rule, func(personID string) bool { return err == nil && rule.mayOpen(personID, aliases...) }, err
+}
+
 // threadProjects are the projects a person needs for a Thread: its own and those of all its Jobs. One can be empty.
 func threadProjects(ctx context.Context, tx *sql.Tx, threadID string, postgres bool) ([]string, error) {
 	project := sqliteProjectSQL

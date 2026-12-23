@@ -725,7 +725,7 @@ func (s *SQLiteStore) claimNext(attemptAware bool) (AttemptClaim, error) {
 	if err != nil {
 		return AttemptClaim{}, errors.New("read claimed SQLite job")
 	}
-	if err := claimComments(ctx, tx, &snapshot, false); err != nil {
+	if err := s.claimComments(ctx, tx, &snapshot, false, false); err != nil {
 		return AttemptClaim{}, err
 	}
 	if err := tx.Commit(); err != nil {

@@ -533,7 +533,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 					return AttemptClaim{}, err
 				}
 			}
-			if err := claimComments(ctx, tx, &claim.Job, true); err != nil {
+			if err := s.claimComments(ctx, tx, &claim.Job, true, true); err != nil {
 				return AttemptClaim{}, err
 			}
 			if err = tx.Commit(); err != nil {
@@ -693,7 +693,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		}
 	}
 	if !slices.Contains(folders.Notebooks, snap.Request.Repository) {
-		if err := claimComments(ctx, tx, &claim.Job, false); err != nil {
+		if err := s.claimComments(ctx, tx, &claim.Job, false, true); err != nil {
 			return AttemptClaim{}, err
 		}
 	}
