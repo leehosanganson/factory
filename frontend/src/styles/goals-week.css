@@ -27,6 +27,8 @@
 .goal-assignment > div { display: grid; min-width: 0; gap: var(--space-1); }
 .goal-assignment > .goal-due-field { grid-template-columns: max-content auto; }
 .goal-due-field > label { grid-column: 1 / -1; }
+/* The row keeps the date box's height when the clear button gives way to Save. */
+.goal-due-field > .icon-action { align-self: center; margin-block: -7px; }
 .goal-assignment .assignee-trigger { max-width: min(100%, 14rem); }
 .goal-identity { display: grid; grid-template-columns: minmax(0, 1fr); }
 .goal-identity > .goal-link { min-width: 0; }

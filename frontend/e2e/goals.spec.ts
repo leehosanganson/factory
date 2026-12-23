@@ -77,7 +77,17 @@ for (const width of [390, 1280]) {
     await expect(page.locator('.goal-state')).toHaveText('Open');
     await page.getByLabel('Due date', { exact: true }).fill('2030-01-01');
     await page.getByRole('button', { name: 'Save due date' }).click();
-    await page.getByRole('button', { name: 'Clear due date' }).click();
+    const clear = page.getByRole('button', { name: 'Clear due date' });
+    await expect(clear).toBeVisible();
+    const rowHeight = () => page.locator('.goal-assignment').evaluate((row) => row.getBoundingClientRect().height);
+    const saved = await rowHeight();
+    await page.getByLabel('Due date', { exact: true }).fill('2030-01-02');
+    await expect(clear).toHaveCount(0);
+    expect(await rowHeight()).toBe(saved);
+    await page.getByLabel('Due date', { exact: true }).fill('2030-01-01');
+    const size = await clear.boundingBox();
+    if (width === 390) expect(Math.min(size!.width, size!.height)).toBeGreaterThanOrEqual(44);
+    await clear.click();
     await expect(page.getByLabel('Due date', { exact: true })).toHaveValue('');
     await page.getByRole('button', { name: 'Owner: Lee' }).click();
     await page.getByRole('menuitemradio', { name: 'No one' }).click();
