@@ -304,7 +304,10 @@ test('a newer version that cannot be read keeps the old name and offers Try agai
   const state = await openRows(page, [row('one')]);
   await expect(listed(page, 'one').locator('h3')).toHaveText('Task of one');
   await listed(page, 'one').locator('.schedule-open').click();
+  // Stopping the clock sets off one timed read of the list. It must finish before the change below, or it finds the new version first and Refresh then retries the row by itself.
+  const timedRead = page.waitForResponse('**/ui/api/v1/schedules');
   await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  await timedRead;
   state.failReads = true;
   Object.assign(state.store.get('one')!, { task: 'Their wording', revision: 2 });
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
