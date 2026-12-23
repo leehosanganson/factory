@@ -136,7 +136,7 @@ test('the first account is checked field by field before it is sent', async ({ p
   await expect(username).toHaveAccessibleDescription(/^Use letters, numbers/);
   await username.fill('owner');
   await password.fill('short');
-  await expect(password).toHaveAccessibleDescription('At least 16 characters: 11 more to go.');
+  await expect(password).toHaveAccessibleDescription('At least 16 characters 11 more');
   await create.click();
   await expect(password).toBeFocused();
   await expect(errors(page)).toHaveText('Use a password of at least 16 characters.');
@@ -290,15 +290,15 @@ test('an expired invite says who can help, also when it expires while the form i
   const expired = { status: 404, json: { error: { code: 'invite_invalid', message: 'This invite link is not valid.' } } };
   await page.route('**/ui/api/v1/invites/accept', (route) => route.fulfill(expired));
   await page.getByLabel('Password', { exact: true }).fill('a long enough phrase');
-  await page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
   const title = page.getByRole('heading', { name: "This invite link can't be used", exact: true });
   await expect(title).toBeFocused();
   await expect(page.getByText('Ask the person who invited you for a new one.')).toBeVisible();
   await page.route('**/ui/api/v1/invites/check', (route) => route.fulfill(expired));
   await page.reload();
   await expect(title).toBeFocused();
-  await expect(page.getByRole('link', { name: 'I already have an account', exact: true })).toHaveAttribute('href', '/ui');
-  await expect(page.getByRole('button', { name: 'Create account and sign in' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toHaveAttribute('href', '/ui');
+  await expect(page.getByRole('button', { name: 'Join' })).toHaveCount(0);
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {
@@ -314,7 +314,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       }
     };
     await openInvite(page, 'Alexandra'.repeat(8), { inviter: 'Featherstonehaugh'.repeat(4), team: 'Harbour'.repeat(8) });
-    await page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+    await page.getByRole('button', { name: 'Join', exact: true }).click();
     await expect(errors(page)).toBeVisible();
     await fits();
     const { url, token } = await fixture();
@@ -333,7 +333,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.route('**/ui/login', (route) => route.fulfill({ json: { two_step_required: true } }));
     await page.goto('about:blank');
     await page.goto(`${url}#sign-in=code`);
-    await expect(page.getByRole('button', { name: 'Use a recovery code instead', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Use a recovery code', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Start over', exact: true })).toBeVisible();
     await fits();
     await page.route('**/ui/session', (route) => route.fulfill({ json: { authenticated: true, role: 'submitter', csrf: 'mock', must_change_password: true } }));

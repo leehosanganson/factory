@@ -67,7 +67,7 @@ async function chooseOwnPassword(page: Page, chosen: string) {
   await expect(page.getByRole('heading', { name: 'Choose your password', exact: true })).toBeVisible();
   await expect(page.getByLabel('Starting password', { exact: true })).toHaveCount(0);
   await page.getByLabel('New password', { exact: true }).fill(chosen);
-  await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
+  await page.getByRole('button', { name: 'Save password', exact: true }).click();
 }
 
 test('an operator adds a teammate, passes the starting password on once, and the teammate chooses their own password', async ({ page, context }) => {
@@ -81,7 +81,7 @@ test('an operator adds a teammate, passes the starting password on once, and the
   const starting = await addTeammate(page, 'Riley Chen', 'riley');
   expect(starting.length).toBeGreaterThanOrEqual(16);
   await expect(issuedPanel(page).getByText('Pass this on privately')).toBeVisible();
-  await issuedPanel(page).getByRole('button', { name: 'Copy', exact: true }).click();
+  await issuedPanel(page).getByRole('button', { name: 'Copy password', exact: true }).click();
   await expect(issuedPanel(page).getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(starting);
 
@@ -168,28 +168,28 @@ test('a teammate who must choose a password sees only that screen until it is do
   await expect(page.getByRole('button', { name: 'Reset password', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Starting password', { exact: true })).toHaveCount(0);
   await page.getByLabel('New password', { exact: true }).fill('short one');
-  await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
+  await page.getByRole('button', { name: 'Save password', exact: true }).click();
   await expect(page.locator('[data-message="error"]')).toContainText('Use a new password of at least 16 characters.');
   await expect(page.getByLabel('New password', { exact: true })).toBeFocused();
 
   await page.getByLabel('New password', { exact: true }).fill(starting);
-  await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
+  await page.getByRole('button', { name: 'Save password', exact: true }).click();
   await expect(page.locator('[data-message="error"]')).toHaveText('Choose a password that is different from the starting password.');
 
   // Once the server no longer remembers the sign-in, the page asks for the starting password and keeps the new one.
   await page.route('**/ui/api/v1/account/password', (route) => route.fulfill({ status: 403, json: { error: { code: 'current_password_needed', message: 'Enter your current password.' } } }), { times: 1 });
   await page.getByLabel('New password', { exact: true }).fill('jo keeps a longer phrase');
-  await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
+  await page.getByRole('button', { name: 'Save password', exact: true }).click();
   await expect(page.locator('[data-message="error"]')).toHaveText('Enter the starting password you signed in with.');
   await expect(page.getByLabel('Starting password', { exact: true })).toBeFocused();
   await expect(page.getByLabel('New password', { exact: true })).toHaveValue('jo keeps a longer phrase');
   await page.getByLabel('Starting password', { exact: true }).fill('not the starting one 1');
-  await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
+  await page.getByRole('button', { name: 'Save password', exact: true }).click();
   await expect(page.locator('[data-message="error"]')).toContainText('The starting password is not right.');
   await expect(page.getByLabel('Starting password', { exact: true })).toBeFocused();
 
   await page.getByLabel('Starting password', { exact: true }).fill(starting);
-  await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
+  await page.getByRole('button', { name: 'Save password', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
 });
 
@@ -226,7 +226,7 @@ test('people change their own password, which signs out their other browsers and
     await expect(section.locator('[data-message="error"]')).toHaveText('Enter your current password.');
     await current.fill('not the current one');
     await next.fill('ada keeps');
-    await expect(section).toContainText('At least 16 characters: 7 more to go.');
+    await expect(section).toContainText('At least 16 characters7 more');
     await section.getByRole('button', { name: 'Show new password', exact: true }).click();
     await expect(next).toHaveAttribute('type', 'text');
     await next.fill('ada keeps the second phrase');

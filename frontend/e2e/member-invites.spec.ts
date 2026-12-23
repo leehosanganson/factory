@@ -24,7 +24,7 @@ test('the admin allows invites from members, sees who made each one, and is told
   });
   await visitSettings(page, 'teammates');
   await expect(allow(page)).not.toBeChecked();
-  await expect(allow(page)).toHaveAccessibleDescription('Up to 5 open links each, for up to 7 days. They add members, never admins.');
+  await expect(allow(page)).toHaveAccessibleDescription('Up to 5 open links each, up to 7 days, never admins');
   await allow(page).click();
   await expect(allow(page)).toBeChecked();
   server.invites.push(
@@ -32,9 +32,9 @@ test('the admin allows invites from members, sees who made each one, and is told
     { id: 'two', name: '', created_by: 'tom', created_by_name: 'Tom Becker', from_member: true },
   );
   await page.reload();
-  const pending = card(page).getByRole('list', { name: 'Pending invites', exact: true });
-  await expect(pending.locator('li').nth(0)).toContainText('From Priya Nair');
-  await expect(pending.locator('li').nth(1)).toContainText('From Tom Becker');
+  const pending = card(page).getByRole('list', { name: 'Open invites', exact: true });
+  await expect(pending.locator('li').nth(0)).toContainText(/From PN\s*Priya Nair/);
+  await expect(pending.locator('li').nth(1)).toContainText(/From TB\s*Tom Becker/);
   // Accounts from before this was recorded say nothing.
   await expect(card(page).locator('li', { hasText: 'Ana Silva' })).toContainText('Invited by Tom Becker');
   await expect(card(page).getByText('Invited by')).toHaveCount(1);

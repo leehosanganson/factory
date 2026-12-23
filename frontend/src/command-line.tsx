@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { announce } from './announcer';
+import { IconButton } from './icons';
 
 const byHand = 'Your browser did not allow copying. The text is selected, so you can copy it yourself.';
 
@@ -24,7 +25,7 @@ export function CommandLine({ what, children }: { what: string; children: string
 
   return <div className="command-line">
     <pre role="group" aria-label={what} ref={line}>{children}</pre>
-    <button type="button" className="secondary" onClick={() => void copy()}>{state === 'copied' ? 'Copied' : 'Copy'}<span className="sr-only"> {what}</span></button>
+    <IconButton icon={state === 'copied' ? 'check' : 'copy'} label={`${state === 'copied' ? 'Copied' : 'Copy'} ${what}`} onClick={() => void copy()}/>
     {state === 'selected' && <p className="entry-hint">{byHand}</p>}
   </div>;
 }

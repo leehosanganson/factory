@@ -1,25 +1,38 @@
 /* Teammate accounts: the one-time starting password panel and the removal confirmation. */
-.teammates-reach { margin: 12px 0 20px; padding: 10px 12px; background: var(--warn-tint); color: var(--ink-soft); border-radius: var(--radius); }
-.teammates-list li .actions { margin-top: 6px; }
-.teammates-list li > .actions { margin-top: 10px; align-items: center; }
-.teammates-list li > .actions > button:not(.icon-action) { width: auto; }
-.teammates-list li .muted code { font-size: .875rem; }
-.teammates-issued { margin: 16px 0 24px; padding: 16px; border: 1px solid var(--ok-line); border-radius: var(--radius); background: var(--ok-tint); }
-.teammates-issued h2 { margin: 0 0 6px; font-size: .875rem; }
-.teammates-issued p { margin: 6px 0; }
-.teammates-password { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
-.teammates-password code { font-size: .875rem; padding: 6px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; user-select: all; }
-.teammates-confirm { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--bad-line); border-radius: var(--radius); background: var(--bad-tint); }
-.teammates-confirm p { margin: 0 0 8px; }
-.teammates-form h2 { margin-top: 0; }
-.teammates-list { margin-top: 18px; }
-.teammate-identity { line-height: 1.6; }
-.teammate-identity code { font-size: .875rem; }
-.teammate-status { display: inline-block; margin-left: 6px; padding: 1px 9px; border-radius: 999px; border: 1px solid transparent; font-size: .875rem; font-weight: 500; line-height: 1.5; vertical-align: middle; }
-.teammate-status[data-state="choose"] { background: var(--warn-tint); color: var(--warn); border-color: var(--line-strong); }
-.teammate-status[data-state="removed"] { background: var(--sunk); color: var(--ink-soft); border-color: var(--line-strong); }
-.teammates-copy-now { margin: 12px 0 4px; color: var(--ink); font-size: .875rem; }
-.teammates-pass-on { color: var(--ink-soft); }
+.teammates-reach { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-6); padding: 10px 12px; background: var(--warn-tint); color: var(--warn); border-radius: var(--radius); }
+.teammates-reach svg { flex: none; }
+.teammates-issued { margin: var(--space-4) 0; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
+.workbench .teammates-issued :is(h2, h3) { margin: 0; font-size: .875rem; font-weight: 600; }
+.workbench .teammates-issued p { margin: var(--space-2) 0 0; }
+.teammates-issued .actions { margin-top: var(--space-4); }
+.teammates-password code { display: block; padding: 8px 10px; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; user-select: all; }
+.teammates-password code, .teammates-sign-in code { font-family: var(--font-mono); font-size: .875rem; }
+.teammates-link .teammates-password { margin-top: var(--space-3); }
+.teammates-sign-in { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-2) var(--space-4); max-width: 480px; margin: var(--space-3) 0 0; }
+.teammates-sign-in dt { color: var(--muted); }
+.teammates-sign-in dd { margin: 0; overflow-wrap: anywhere; }
+.teammates-confirm { grid-column: 1 / -1; margin: var(--space-2) 0; padding: 12px; border: 1px solid var(--bad-line); border-radius: var(--radius); background: var(--bad-tint); }
+.teammates-confirm p { margin: 0 0 var(--space-3); }
+.teammates-list { margin: var(--space-6) 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.teammates-list > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto var(--icon-size); align-items: center; gap: 0 var(--space-3); min-height: 56px; padding-block: 6px; border-bottom: 1px solid var(--line); }
+.teammates-invites > li { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.teammates-invites > li > .github-danger { grid-column: 4; }
+.teammates-list > li > .teammates-issued { grid-column: 1 / -1; }
+.teammates-list > [data-removed] strong { color: var(--muted); font-weight: 400; }
+.teammate-identity { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.teammate-name { display: flex; align-items: center; gap: 6px; }
+.teammate-name strong { min-width: 0; }
+.teammate-two-step { display: inline-flex; flex: none; color: var(--ok); }
+.teammate-facts { display: flex; flex-wrap: wrap; color: var(--muted); }
+.teammate-facts > span:not(:last-child)::after { content: "\B7"; margin-inline: 6px; }
+.teammate-role { color: var(--muted); }
+.teammate-role.is-waiting { color: var(--warn); font-weight: 500; }
+@media (max-width: 640px) {
+  .teammate-role.is-waiting, .teammates-maker { grid-column: 2; grid-row: 2; }
+  .teammates-list > li > :is(.icon-action, .github-danger) { grid-column: 4; grid-row: 1 / span 2; }
+  .teammates-invites > li { grid-template-columns: auto minmax(0, 1fr) 0 auto; }
+  .teammates-maker { width: auto; }
+}
 .issue-intake .muted { color: var(--muted); }
 .issue-intake .issue-intake-switch { min-height: 0; }
 .thread-job [data-message="note"] { text-wrap: pretty; }

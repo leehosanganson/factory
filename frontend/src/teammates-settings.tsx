@@ -2,16 +2,17 @@ import { ListError } from './page';
 import { Select } from './select';
 import { Face } from './face';
 import { useEffect, useRef, useState } from 'react';
-import { Hint } from './hint';
-import { IconButton } from './icons';
-import type { FormEvent } from 'react';
+import { Icon, IconButton } from './icons';
+import type { FormEvent, ReactNode } from 'react';
 import { useAnnounce } from './announcer';
+import { providerNames } from './sign-in-providers';
 import { NameForm } from './account-name';
 
 type Teammate = { username: string; name: string; principal_id: string; enabled: boolean; must_change_password: boolean; two_step?: boolean; sign_in_providers?: string[]; invited_by?: string };
 type Issued = { name: string; username: string; password: string; kind: 'added' | 'reset' };
 // Only the admin gets created_by_name, the maker's shown name, and from_member.
 type Invite = { id: string; name: string; created_by: string; created_by_name?: string; from_member?: boolean; created_at: string; expires_at: string };
+type Place = 'people' | 'add' | 'invite' | 'invites' | 'switch' | 'password' | 'link';
 type CreatedLink = { url: string; name: string; expiresAt: string };
 
 const base = '/ui/api/v1/teammates';
@@ -59,14 +60,9 @@ function when(value: string) {
 
 const openLinks = (count: number) => count === 1 ? '1 open invite link' : `${count} open invite links`;
 
-function statusOf(teammate: Teammate): { state: 'active' | 'choose' | 'removed'; words: string } {
-  if (!teammate.enabled) return { state: 'removed', words: 'Removed' };
-  return teammate.must_change_password ? { state: 'choose', words: 'Must choose a password' } : { state: 'active', words: 'Active' };
-}
-
 // TeammatesSettings lets the operator invite, add, reset and remove teammate accounts. The card is hidden on servers without teammates.
 // A member the admin lets invite people gets only the invite form and their own open invites.
-export function TeammatesSettings({ csrf, member = false }: { csrf: string; member?: boolean }) {
+export function TeammatesSettings({ csrf, self = '', member = false }: { csrf: string; self?: string; member?: boolean }) {
   const [teammates, setTeammates] = useState<Teammate[]>();
   // teamName is undefined until read.
   const [teamName, setTeamName] = useState<string>();
@@ -92,6 +88,8 @@ export function TeammatesSettings({ csrf, member = false }: { csrf: string; memb
   const [confirming, setConfirming] = useState('');
   const [notice, setNotice] = useState('');
   const [actionError, setActionError] = useState('');
+  // place is the part of the page the last change belongs to, where its answer shows.
+  const [place, setPlace] = useState<Place>('people');
   const loopback = typeof window !== 'undefined' && loopbackHosts.includes(window.location.hostname);
   // working stops a second change from starting while one is still in flight, even before the render shows busy.
   const working = useRef(false);
@@ -150,6 +148,7 @@ export function TeammatesSettings({ csrf, member = false }: { csrf: string; memb
   const run = async (key: string, action: () => Promise<void>) => {
     if (working.current) return;
     working.current = true;
+    setPlace(key === 'member-invites' ? 'switch' : key === 'add' ? 'add' : key === 'invite' ? 'invite' : key.startsWith('revoke:') ? 'invites' : 'people');
     setBusy(key);
     setActionError('');
     setNotice('');
@@ -257,10 +256,10 @@ export function TeammatesSettings({ csrf, member = false }: { csrf: string; memb
     } else if (sure) focusAfterRender('member-invites');
   });
 
-  const copy = (text: string, what: string) => {
+  const copy = (text: string, what: 'password' | 'link') => {
     void navigator.clipboard?.writeText(text).then(
       () => setCopied(true),
-      () => setActionError(`Copy did not work. Select the ${what} and copy it by hand.`),
+      () => { setPlace(what); setActionError(`Copy did not work. Select the ${what} and copy it by hand.`); },
     );
   };
 
@@ -275,42 +274,98 @@ export function TeammatesSettings({ csrf, member = false }: { csrf: string; memb
   if (refused) return <p className="narrow" data-message="note" tabIndex={-1} ref={at('refused')}>The admin turned off invites from members. Any open links you made no longer work.</p>;
   if (loadError && !teammates) return <ListError message={loadError} retry={reload}/>;
 
-  return <section className="panel narrow github-settings teammates-settings" data-member={member || undefined} aria-labelledby="settings-title">
-    {teamName !== undefined && <NameForm name={teamName} csrf={csrf} saved={setTeamName} id="team-name" label={<div className="label-hint"><label htmlFor="team-name">Team name (optional)</label><Hint id="team-name-hint" label="About the team name">People you invite see this name on their invite page.</Hint></div>} path={`${base}/team-name`} action="Save team name" done="Team name saved." failure="The team name was not saved. Try again."/>}
-    {!member && <p>Teammates can send requests but can't change settings.</p>}
-    {loopback && <div className="teammates-reach label-hint" role="note">Teammates can't connect here, so ask whoever set up Factory for a shared address.</div>}
+  // The answer to a change shows beside what was changed.
+  const answer = (where: Place) => place === where && <>
+    {notice && <p data-message="note" className="teammates-answer" tabIndex={-1} ref={at('notice')}>{notice}</p>}
+    {actionError && !confirming.startsWith('two-step:') && <p className="github-field-error" data-message="error">{actionError}</p>}
+  </>;
+  const until = (value: string) => <span className="teammates-clock"><Icon name="clock"/><span className="sr-only">Expires </span>{when(value)}</span>;
 
+  const issuedPanel = (kind: Issued['kind']) => issued?.kind === kind && <section className="teammates-issued" role="region" tabIndex={-1} ref={at('issued')} aria-labelledby="teammates-issued-title">
+    <h2 id="teammates-issued-title">{issued.kind === 'added' ? `${issued.name} was added` : `New starting password for ${issued.name}`}</h2>
+    <dl className="teammates-sign-in">
+      <dt>Username</dt><dd><code>{issued.username}</code></dd>
+      <dt>Starting password</dt><dd className="teammates-password"><code>{issued.password}</code></dd>
+    </dl>
+    <p className="shown-once"><Icon name="warning"/>Shown only once</p>
+    <p>Pass this on privately. {issued.name} must choose a new password at first sign-in.</p>
+    {answer('password')}
+    <div className="actions">
+      <button type="button" onClick={() => copy(issued.password, 'password')}>{copied ? 'Copied' : 'Copy password'}</button>
+      <button type="button" className="secondary" onClick={() => { setIssued(null); setCopied(false); focusAfterRender(issued.kind === 'reset' && invites !== null ? 'invite-name' : 'name'); }}>Done, I have passed it on</button>
+    </div>
+  </section>;
+
+  const makersShown = !member && (invites ?? []).some((pending) => pending.created_by_name);
+
+  return <section className="panel narrow github-settings teammates-settings" data-member={member || undefined} aria-labelledby="settings-title">
+    {loopback && <p className="teammates-reach" role="note"><Icon name="warning"/>Teammates can't connect here, so ask whoever set up Factory for a shared address.</p>}
     {loadError && <ListError message={loadError} retry={reload}/>}
     {!teammates && !loadError && <p data-message="note">{loading}...</p>}
 
-    {issued && <section className="teammates-issued" role="region" tabIndex={-1} ref={at('issued')} aria-labelledby="teammates-issued-title">
-      <h2 id="teammates-issued-title">{issued.kind === 'added' ? `${issued.name} was added` : `New starting password for ${issued.name}`}</h2>
-      <p>Sign in as <code>{issued.username}</code> with this starting password:</p>
-      <div className="teammates-password"><code>{issued.password}</code><button type="button" className="secondary" onClick={() => copy(issued.password, 'password')}>{copied ? 'Copied' : 'Copy'}</button></div>
-      <p className="teammates-copy-now"><strong>Copy it now. It won't be shown again.</strong></p>
-      <p className="teammates-pass-on">Pass this on privately, in person or in a message only {issued.name} will read. {issued.name} must choose a new password at first sign-in. When you select Done, the password is gone from this page.</p>
-      <div className="actions"><button type="button" onClick={() => { setIssued(null); setCopied(false); focusAfterRender(issued.kind === 'reset' && invites !== null ? 'invite-name' : 'name'); }}>Done, I have passed it on</button></div>
-    </section>}
+    {invites !== null && <div className="teammates-invite">
+      {member && invites && invites.length >= memberInviteLimit ? <p className="muted" tabIndex={-1} ref={at('invite-name')}>You have {memberInviteLimit} open invites, the most you can have. Revoke one to make another.</p>
+      : <form className="teammates-invite-form" onSubmit={invite} noValidate>
+        <div className="teammates-invite-name"><label htmlFor="invite-name">Their name (optional)</label>
+          <input id="invite-name" ref={at('invite-name')} value={inviteName} onChange={(event) => setInviteName(event.target.value)} autoComplete="off" maxLength={200} readOnly={busy !== ''} aria-invalid={inviteError ? true : undefined} aria-describedby={inviteError ? 'invite-name-error' : undefined}/></div>
+        <div><label htmlFor="invite-days">Link works for</label>
+          <Select listboxLabel="Link works for" id="invite-days" value={days} onChange={(event) => setDays(Number(event.target.value))} disabled={busy !== ''}>
+            {inviteDays.filter((count) => !member || count <= memberInviteDays).map((count) => <option key={count} value={count}>{count === 1 ? '1 day' : `${count} days`}</option>)}
+          </Select></div>
+        <button type="submit" aria-disabled={busy !== ''}>{busy === 'invite' ? 'Creating link...' : 'Create invite link'}</button>
+        {inviteError && <p className="github-field-error" id="invite-name-error" data-message="error">{inviteError}</p>}
+      </form>}
+      {answer('invite')}
+      {link && <section className="teammates-issued teammates-link" role="region" tabIndex={-1} ref={at('link')} aria-labelledby="teammates-link-title">
+        <h2 id="teammates-link-title">{link.name ? <>Invite link for <bdi>{link.name}</bdi></> : 'Invite link ready'}</h2>
+        <div className="teammates-password"><code>{link.url}</code></div>
+        <p className="teammates-link-facts"><span className="teammates-clock"><Icon name="clock"/>Works once, until {when(link.expiresAt)}</span><span className="shown-once"><Icon name="warning"/>Shown only once</span></p>
+        <p>Anyone with the link can join, so send it privately.</p>
+        {answer('link')}
+        <div className="actions">
+          <button type="button" onClick={() => copy(link.url, 'link')}>{copied ? 'Copied' : 'Copy link'}</button>
+          <button type="button" className="secondary" onClick={() => { setLink(null); setCopied(false); focusAfterRender('invite-name'); }}>Done, I have sent it</button>
+        </div>
+      </section>}
+    </div>}
 
-    {link && <section className="teammates-issued teammates-link" role="region" tabIndex={-1} ref={at('link')} aria-labelledby="teammates-link-title">
-      <h2 id="teammates-link-title">{link.name ? `Invite link for ${link.name}` : 'Invite link ready'}</h2>
-      <p>Send this link to {link.name || 'your teammate'}. It works once, until {when(link.expiresAt)}.</p>
-      <div className="teammates-password"><code>{link.url}</code><button type="button" className="secondary" onClick={() => copy(link.url, 'link')}>{copied ? 'Copied' : 'Copy link'}</button></div>
-      <p className="teammates-link-once" role="note"><strong>Copy it now. It won't be shown again.</strong></p>
-      <p className="teammates-pass-on">Anyone with the link can join, so send it privately, in a message only {link.name || 'your teammate'} will read. You can revoke it below until it is used.</p>
-      <div className="actions"><button type="button" onClick={() => { setLink(null); setCopied(false); focusAfterRender('invite-name'); }}>Done, I have sent it</button></div>
-    </section>}
+    {!member && <details className="starting-password" open={invites === null}>
+      <summary>{invites === null ? 'Add a teammate' : 'Add with a starting password'}</summary>
+      <form className="teammates-add-form" onSubmit={add} noValidate>
+        <div><label htmlFor="teammate-name">Name</label>
+          <input id="teammate-name" ref={at('name')} value={name} onChange={(event) => setName(event.target.value)} autoComplete="off" maxLength={200} readOnly={busy !== ''}/></div>
+        <div><label htmlFor="teammate-username">Username to sign in with</label>
+          <input id="teammate-username" ref={at('username')} value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" spellCheck={false} maxLength={200} readOnly={busy !== ''}/></div>
+        <button type="submit" className={invites === null ? undefined : 'secondary'} aria-disabled={busy !== ''}>{busy === 'add' ? 'Adding...' : 'Add teammate'}</button>
+        {formError && <p className="github-field-error" data-message="error">{formError}</p>}
+      </form>
+      {answer('add')}
+    </details>}
+    {issuedPanel('added')}
 
-    {!member && teammates && teammates.length === 0 && <p className="muted">No teammates yet. Invite one below.</p>}
-    {teammates && teammates.length > 0 && <ul className="github-repositories teammates-list">
+    {!member && teammates && <ul className="teammates-list" aria-label="Teammates">
+      {self && <li>
+        <Face className="team-avatar" name={self} captioned/>
+        <div className="teammate-identity"><strong><bdi>{self}</bdi></strong></div>
+        <span className="teammate-role">Admin</span>
+      </li>}
       {teammates.map((teammate) => {
         const removing = confirming === `remove:${teammate.username}`;
         const resettingTwoStep = confirming === `two-step:${teammate.username}`;
         const inProgress = busy.endsWith(`:${teammate.username}`);
-        const status = statusOf(teammate);
-        return <li key={teammate.username}>
+        const facts: ReactNode[] = [];
+        if (teammate.username !== teammate.name) facts.push(teammate.username);
+        if (teammate.enabled) for (const provider of teammate.sign_in_providers ?? []) facts.push(<span className="teammate-provider" data-provider={provider}>{providerNames[provider] ?? provider}</span>);
+        if (teammate.invited_by) facts.push(<>Invited by <bdi>{teammate.invited_by}</bdi></>);
+        return <li key={teammate.username} data-removed={!teammate.enabled || undefined}>
           <Face className="team-avatar" name={teammate.name} captioned/>
-          <div className="teammate-identity"><strong>{teammate.name}</strong> {teammate.username !== teammate.name && <code className="muted">{teammate.username}</code>} {status.state !== 'active' && <span className="teammate-status" data-state={status.state}>{status.words}</span>}{teammate.enabled && teammate.two_step && <span className="teammate-status" data-state="two-step">Two-step sign-in on</span>}{teammate.enabled && (teammate.sign_in_providers ?? []).map((provider) => <span key={provider} className="teammate-status" data-state="provider">{provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google' : provider}</span>)}{teammate.invited_by && <span className="teammate-invited-by muted">Invited by {teammate.invited_by}</span>}</div>
+          <div className="teammate-identity">
+            <span className="teammate-name"><strong><bdi>{teammate.name}</bdi></strong>{teammate.enabled && teammate.two_step && <span className="teammate-two-step" title="Two-step sign-in on"><Icon name="shield"/><span className="sr-only">Two-step sign-in on</span></span>}</span>
+            {facts.length > 0 && <span className="teammate-facts">{facts.map((fact, index) => <span key={index}>{fact}</span>)}</span>}
+          </div>
+          {!teammate.enabled ? <span className="teammate-role">Removed</span>
+            : teammate.must_change_password ? <span className="teammate-role is-waiting">Must choose a password</span>
+            : <span className="teammate-role">Member</span>}
           {teammate.enabled && !removing && !resettingTwoStep && <>
             <IconButton icon="more" label={`Actions for ${teammate.name}`} title={`Actions for ${teammate.name}`} popoverTarget={`actions-${teammate.username}`} ref={at(`actions:${teammate.username}`)}/>
             <div className="team-actions" popover="auto" id={`actions-${teammate.username}`}>
@@ -355,48 +410,35 @@ export function TeammatesSettings({ csrf, member = false }: { csrf: string; memb
               }}>Keep teammate</button>
             </div>
           </div>}
+          {issued?.kind === 'reset' && issued.username === teammate.username && issuedPanel('reset')}
         </li>;
       })}
     </ul>}
-
-    {notice && <p data-message="note" className="muted" tabIndex={-1} ref={at('notice')}>{notice}</p>}
-    {actionError && !confirming.startsWith('two-step:') && <p className="github-field-error" data-message="error">{actionError}</p>}
-
-    {invites !== null && <div className="teammates-invite-box">
-    {member && invites && invites.length >= memberInviteLimit ? <p className="muted" tabIndex={-1} ref={at('invite-name')}>You have {memberInviteLimit} open invites, the most you can have. Revoke one to make another.</p>
-    : <form className="github-form teammates-form teammates-invite-form" onSubmit={invite} noValidate>
-      {!member && <div className="label-hint"><h2 className="github-subheading">Invite a teammate</h2><Hint id="invite-link-info" label="About invite links">A one-time link lets a teammate choose a username and password. You never see their password.</Hint></div>}
-      <div className="label-hint"><label htmlFor="invite-name">Their name (optional)</label><Hint id="invite-name-hint" label="About display names">Shown on the team board. They can change it when they join. Without a name, their username is used.</Hint></div>
-      <input id="invite-name" ref={at('invite-name')} value={inviteName} onChange={(event) => setInviteName(event.target.value)} autoComplete="off" maxLength={200} readOnly={busy !== ''} aria-describedby="invite-name-hint"/>
-
-      <label htmlFor="invite-days">Link works for</label>
-      <Select listboxLabel="Link works for" id="invite-days" value={days} onChange={(event) => setDays(Number(event.target.value))} disabled={busy !== ''}>
-        {inviteDays.filter((count) => !member || count <= memberInviteDays).map((count) => <option key={count} value={count}>{count === 1 ? '1 day' : `${count} days`}</option>)}
-      </Select>
-      {inviteError && <p className="github-field-error" data-message="error">{inviteError}</p>}
-      <div className="actions"><button type="submit" aria-describedby={member ? undefined : 'invite-link-info'} aria-disabled={busy !== ''}>{busy === 'invite' ? 'Creating link...' : 'Create invite link'}</button></div>
-    </form>}
+    {answer('people')}
 
     {invites && invites.length > 0 && <>
-      <h2 className="github-subheading teammates-invites-title" id="teammates-invites-title">{member ? 'Your open invites' : 'Pending invites'}</h2>
-      <ul className="github-repositories teammates-list teammates-invites" aria-labelledby="teammates-invites-title">
-        {invites.map((pending) => <li key={pending.id} className="teammates-invite-row">
-          <div className="teammates-invite-identity">
-            <strong>{pending.name || 'Unnamed invite'}</strong>
-            <span className="muted">{membersCanInvite && pending.created_by_name && `From ${pending.created_by_name} · `}Expires {when(pending.expires_at)}</span>
+      <h2 className="teammates-invites-title" id="teammates-invites-title">{member ? 'Your open invites' : 'Open invites'}</h2>
+      <ul className="teammates-list teammates-invites" aria-labelledby="teammates-invites-title">
+        {invites.map((pending) => <li key={pending.id}>
+          {pending.name ? <Face className="team-avatar is-invited" name={pending.name} captioned/> : <span className="team-avatar is-invited" aria-hidden="true"><Icon name="person"/></span>}
+          <div className="teammate-identity">
+            <strong>{pending.name ? <bdi>{pending.name}</bdi> : 'Unnamed invite'}</strong>
+            <span className="teammate-facts">{until(pending.expires_at)}</span>
           </div>
+          {makersShown && pending.created_by_name && <span className="teammates-maker"><span className="sr-only">From </span><Face className="maker-avatar" name={pending.created_by_name} captioned/><bdi>{pending.created_by_name}</bdi></span>}
           <button type="button" className="github-danger" aria-disabled={busy !== ''} aria-label={`Revoke invite${pending.name ? ` for ${pending.name}` : ''}`} onClick={() => { if (busy === '') void revoke(pending); }}>{busy === `revoke:${pending.id}` ? 'Revoking...' : 'Revoke'}</button>
         </li>)}
       </ul>
     </>}
+    {answer('invites')}
 
-    {!member && teammates && <div className="member-invites">
+    {invites !== null && !member && teammates && <div className="member-invites">
       <label className="issue-intake-toggle">
         <input type="checkbox" role="switch" className="issue-intake-switch" ref={at('member-invites')} checked={membersCanInvite} aria-disabled={busy !== ''} aria-describedby="member-invites-about"
           onChange={(event) => { if (busy === '' && confirming !== 'member-invites') void switchMemberInvites(event.target.checked); }}/>
         Members can invite people
       </label>
-      <p className="muted" id="member-invites-about">Up to {memberInviteLimit} open links each, for up to {memberInviteDays} days. They add members, never admins.</p>
+      <p className="muted" id="member-invites-about">Up to {memberInviteLimit} open links each, up to {memberInviteDays} days, never admins</p>
       {confirming === 'member-invites' && <div className="teammates-confirm" role="group" aria-label="Turn off invites from members">
         <p>Members have {openLinks(membersOpen.length)}. {membersOpen.length === 1 ? 'It' : 'They'} will stop working for good.</p>
         <div className="actions">
@@ -408,21 +450,8 @@ export function TeammatesSettings({ csrf, member = false }: { csrf: string; memb
           }}>Keep on</button>
         </div>
       </div>}
+      {answer('switch')}
     </div>}
-    </div>}
-
-    {!member && <details className="starting-password" open={invites === null}>
-      <summary>{invites === null ? 'Add a teammate' : 'Add with a starting password'}</summary>
-      <form className="github-form teammates-form" onSubmit={add} noValidate>
-        {invites !== null && <p className="muted">Or create the account yourself and pass on a starting password. The teammate chooses their own password at first sign-in.</p>}
-        <label htmlFor="teammate-name">Name</label>
-        <input id="teammate-name" ref={at('name')} value={name} onChange={(event) => setName(event.target.value)} autoComplete="off" maxLength={200} readOnly={busy !== ''}/>
-        <div className="label-hint"><label htmlFor="teammate-username">Username to sign in with</label><Hint id="teammate-username-hint" label="Username rules">Letters, numbers, dashes or underscores, starting with a letter or number. Up to 64 characters.</Hint></div>
-        <input id="teammate-username" ref={at('username')} value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" spellCheck={false} maxLength={200} readOnly={busy !== ''} aria-describedby="teammate-username-hint"/>
-
-        {formError && <p className="github-field-error" data-message="error">{formError}</p>}
-        <div className="actions"><button type="submit" className={invites === null ? undefined : 'secondary'} aria-disabled={busy !== ''}>{busy === 'add' ? 'Adding...' : 'Add teammate'}</button></div>
-      </form>
-    </details>}
+    {teamName !== undefined && <NameForm name={teamName} csrf={csrf} saved={setTeamName} id="team-name" label={<label htmlFor="team-name">Team name (optional)</label>} path={`${base}/team-name`} action="Save team name" done="Team name saved." failure="The team name was not saved. Try again."/>}
   </section>;
 }
