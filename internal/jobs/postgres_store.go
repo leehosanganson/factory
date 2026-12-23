@@ -27,6 +27,7 @@ const postgresStoreMigrationLock int64 = 0x464143544F5253 // "FACTORS"
 // PostgresStore is the canonical durable REST job store. It shares one job
 // status authority for admission, lifecycle, history, and worker fencing.
 type PostgresStore struct {
+	scheduleDirectory
 	stopPolicy
 	db                  *sql.DB
 	config              Config

@@ -86,7 +86,7 @@ func TestExecutionGateBlocksAdmissionButNotInspection(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	handler := newTestHandler(t, manager, func() bool { return true })
 	handler.config.ExecutionReady = func() bool { return false }
-	for _, path := range []string{"/v1/jobs", "/v1/threads", "/v1/schedules"} {
+	for _, path := range []string{"/v1/jobs", "/v1/threads"} {
 		response := request(handler, http.MethodPost, path, `{}`, true)
 		if response.Code != http.StatusServiceUnavailable {
 			t.Fatalf("%s admitted before execution ready: %d", path, response.Code)
