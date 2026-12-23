@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"iter"
 	"net"
 	"net/http"
@@ -178,6 +179,10 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	if e.err != nil {
 		if ctx.Err() != nil {
 			return harness.Reply{}, ctx.Err()
+		}
+		// The Worker starts again without the session when it is gone, so that one reason passes through.
+		if errors.Is(e.err, harness.ErrSessionUnavailable) {
+			return harness.Reply{}, fmt.Errorf("A2A native %w", harness.ErrSessionUnavailable)
 		}
 		return harness.Reply{}, errors.New("A2A native execution failed")
 	}
