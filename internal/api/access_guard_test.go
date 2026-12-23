@@ -20,7 +20,7 @@ var rawReads = []string{
 	"manager", "pages",
 	"notebookCall", "awaitNotebookCall", "answerNotebookCall", "callNotebook", "enqueue",
 	"readyNotebooks", "readyNotebookNames", "claimableFolderNames", "readyNames",
-	"Repositories", "FolderProjectNames",
+	"ProjectNames",
 }
 
 // rawReadsAllowed lists the only places outside access.go that may use rawReads, and why. A key is a whole
@@ -66,8 +66,8 @@ var rawReadsAllowed = map[string]string{
 
 	// These define the lists.
 	"notebook_working.go readyNotebookNames": "names of readyNotebooks",
-	"execution_readiness.go Repositories":    "asks CanOpen",
-	"folder_projects.go":                     "asks CanOpen for the page; also what a Worker may claim",
+	"execution_readiness.go ProjectNames":    "asks CanOpen",
+	"folder_projects.go":                     "what a Worker may claim",
 }
 
 func TestOnlyTheGateReadsStoredWork(t *testing.T) {

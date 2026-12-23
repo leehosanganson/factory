@@ -145,7 +145,12 @@ func (h *Handler) serveInviteRedeem(w http.ResponseWriter, r *http.Request) {
 		_ = h.endSession(r.Context(), sessionHash(previous.Value), "")
 	}
 	h.rememberDevice(w, account.Username)
-	writeJSON(w, http.StatusOK, h.sessionReply(current))
+	reply, err := h.sessionReply(current)
+	if err != nil {
+		writeAccountError(w, http.StatusServiceUnavailable, "session_unavailable", "Your account is ready, but Factory could not sign you in. Sign in with your new username and password.")
+		return
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 // inviteRefused replies to a refused check or accept. A link that cannot be
