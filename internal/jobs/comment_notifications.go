@@ -73,11 +73,46 @@ func (m *LocalManager) notifyReplyLocked(jobID string, at time.Time) {
 	}
 }
 
+// noticeReaders returns those of people who may open the Thread at this moment: its own project and those of all its
+// Jobs. Nobody else is told about it.
+func (p *projectAdmin) noticeReaders(ctx context.Context, tx *sql.Tx, threadID string, people []string, postgres bool) ([]string, error) {
+	if len(people) == 0 {
+		return nil, nil
+	}
+	rule, err := p.readProjectRule(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	// A separate Worker process does not know the admin. It keeps every notice, and reading or sending one asks again.
+	if rule.access.AllOpen || rule.isAdmin == nil {
+		return people, nil
+	}
+	project := sqliteProjectSQL
+	if postgres {
+		project = postgresProjectSQL
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT COALESCE(repository,'') FROM factory_threads WHERE id=$1
+		UNION SELECT COALESCE(`+project.runProject("j")+`,'') FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1`, threadID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var aliases []string
+	for rows.Next() {
+		var alias string
+		if err := rows.Scan(&alias); err != nil {
+			return nil, err
+		}
+		aliases = append(aliases, alias)
+	}
+	return slices.DeleteFunc(people, func(person string) bool { return !rule.mayOpen(person, aliases...) }), rows.Err()
+}
+
 // insertComment already holds the Thread's write lock for this transaction.
-func notifyCommentTx(ctx context.Context, tx *sql.Tx, thread Thread, entry ThreadEntry, postgres bool) error {
-	recipients := commentRecipients(thread, entry)
-	if len(recipients) == 0 {
-		return nil
+func (p *projectAdmin) notifyCommentTx(ctx context.Context, tx *sql.Tx, thread Thread, entry ThreadEntry, postgres bool) error {
+	recipients, err := p.noticeReaders(ctx, tx, thread.ID, commentRecipients(thread, entry), postgres)
+	if err != nil {
+		return err
 	}
 	for _, owner := range recipients {
 		if err := groupCommentNoticeTx(ctx, tx, owner, thread.ID, entry.CreatedAt, postgres); err != nil {
@@ -88,7 +123,7 @@ func notifyCommentTx(ctx context.Context, tx *sql.Tx, thread Thread, entry Threa
 }
 
 // notifyReplyTx runs after a Job's terminal update and ignores other Jobs.
-func notifyReplyTx(ctx context.Context, tx *sql.Tx, jobID string, postgres bool) error {
+func (p *projectAdmin) notifyReplyTx(ctx context.Context, tx *sql.Tx, jobID string, postgres bool) error {
 	var threadID, owner, stamp string
 	err := tx.QueryRowContext(ctx, `SELECT r.thread_id,r.requested_by,j.updated_at FROM factory_agent_replies r JOIN factory_jobs j ON j.id=r.job_id WHERE r.job_id=$1 AND j.status IN ('succeeded','failed','canceled')`, jobID).Scan(&threadID, &owner, &stamp)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -103,6 +138,10 @@ func notifyReplyTx(ctx context.Context, tx *sql.Tx, jobID string, postgres bool)
 	}
 	// Take the same Thread lock as a comment so the two cannot split a group.
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=completed_at WHERE id=$1`, threadID); err != nil {
+		return err
+	}
+	asker, err := p.noticeReaders(ctx, tx, threadID, []string{owner}, postgres)
+	if err != nil || len(asker) == 0 {
 		return err
 	}
 	return groupCommentNoticeTx(ctx, tx, owner, threadID, at, postgres)

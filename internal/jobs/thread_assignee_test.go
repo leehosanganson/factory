@@ -99,7 +99,7 @@ func runThreadAssignee(t *testing.T, store assigneeStore) {
 	}
 	notices := func(principal string, want ...ThreadStatus) []ThreadNotification {
 		t.Helper()
-		page, err := store.ListNotificationsForPrincipal(ctx, principal, 0, 10)
+		page, err := store.ListNotificationsForPrincipal(ctx, principal, OpenProjects{All: true}, 0, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -250,7 +250,7 @@ func runThreadAssignee(t *testing.T, store assigneeStore) {
 	visible("carol", id)
 	visible("alice", other, id)
 	notices("carol", NotificationAssigned)
-	page, err := store.ListNotificationsForPrincipal(ctx, "bob", 0, 10)
+	page, err := store.ListNotificationsForPrincipal(ctx, "bob", OpenProjects{All: true}, 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func runThreadAssignee(t *testing.T, store assigneeStore) {
 	create("at-once", given2)
 	notices("erin", NotificationAssigned)
 	create("own", Ticket{Repository: "widget", Task: "Own", Owner: "alice"})
-	page, err = store.ListNotificationsForPrincipal(ctx, "alice", 0, 10)
+	page, err = store.ListNotificationsForPrincipal(ctx, "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}

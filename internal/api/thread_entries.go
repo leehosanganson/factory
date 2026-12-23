@@ -47,7 +47,9 @@ func (l *commentLimiter) allow(id string) bool {
 	return true
 }
 
-func (h *Handler) mentionDirectory(r *http.Request, repository string, policy *restjobs.ReplyPolicy) restjobs.MentionDirectory {
+// mentionDirectory lists who a comment on a ticket can name. Someone who may not open the ticket is left out, also its
+// submitter or owner, so their typed name stays text like one that does not exist.
+func (h *Handler) mentionDirectory(r *http.Request, thread restjobs.ThreadSnapshot, policy *restjobs.ReplyPolicy) restjobs.MentionDirectory {
 	var directory restjobs.MentionDirectory
 	for _, p := range h.people() {
 		if policy != nil {
@@ -56,8 +58,9 @@ func (h *Handler) mentionDirectory(r *http.Request, repository string, policy *r
 			}
 			policy.Names[p.ID] = h.PersonName(p.ID)
 		}
-		if p.Enabled && (p.Role == "submitter" || p.Role == "operator") {
-			directory = append(directory, restjobs.MentionCandidate{Mention: restjobs.Mention{Kind: "person", ID: p.ID, Name: h.PersonName(p.ID)}, RequiresMembership: !h.viewer(r, restserver.Principal{ID: p.ID, Role: p.Role}).ReadsProject(repository)})
+		person := h.viewer(r, restserver.Principal{ID: p.ID, Role: p.Role})
+		if p.Enabled && person.opensThread(thread) {
+			directory = append(directory, restjobs.MentionCandidate{Mention: restjobs.Mention{Kind: "person", ID: p.ID, Name: h.PersonName(p.ID)}, RequiresMembership: !person.ReadsProject(restjobs.ThreadRepository(thread))})
 		}
 	}
 	for _, a := range h.AgentChoices() {
@@ -105,7 +108,7 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		}
 		var choices []restjobs.Mention
 		if r.URL.Query().Get("after") == "" {
-			choices = h.mentionDirectory(r, repository, nil).Visible(snapshot.Thread)
+			choices = h.mentionDirectory(r, snapshot, nil).Visible(snapshot.Thread)
 		}
 		var steerable string
 		if holds && snapshot.Thread.CompletedAt == nil {
@@ -178,7 +181,7 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		if ready && !comment.Stop {
 			comment.Reply = &restjobs.ReplyPolicy{Repository: repository}
 		}
-		comment.Directory = h.mentionDirectory(r, repository, comment.Reply)
+		comment.Directory = h.mentionDirectory(r, snapshot, comment.Reply)
 	}
 	if holds && (comment.SteerJobID == "" || comment.Stop) {
 		comment.Agent = h.inheritedAgent(id, person)

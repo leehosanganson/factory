@@ -1901,7 +1901,7 @@ func TestPostgresRemoteAttemptFinishingFinalThreadJobNotifiesOwnerOnce(t *testin
 	if err != nil || inProgress.Thread.Status != ThreadStatusInProgress {
 		t.Fatalf("Thread after first Job=(%+v,%v), want in_progress", inProgress.Thread, err)
 	}
-	if page, err := store.ListNotificationsForPrincipal(ctx, "alice", 0, 10); err != nil || len(page.Notifications) != 0 {
+	if page, err := store.ListNotificationsForPrincipal(ctx, "alice", OpenProjects{All: true}, 0, 10); err != nil || len(page.Notifications) != 0 {
 		t.Fatalf("owner inbox before final Job=(%+v,%v), want empty", page, err)
 	}
 
@@ -1919,7 +1919,7 @@ func TestPostgresRemoteAttemptFinishingFinalThreadJobNotifiesOwnerOnce(t *testin
 	if err := store.FinishRemoteAttempt(finalClaim.Attempt, StatusSucceeded, evidence); err != nil {
 		t.Fatalf("exact final result retry: %v", err)
 	}
-	ownerInbox, err := store.ListNotificationsForPrincipal(ctx, "alice", 0, 10)
+	ownerInbox, err := store.ListNotificationsForPrincipal(ctx, "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(ownerInbox.Notifications) != 1 {
 		t.Fatalf("owner inbox after final result retry=(%+v,%v), want exactly one notification", ownerInbox, err)
 	}
@@ -1927,7 +1927,7 @@ func TestPostgresRemoteAttemptFinishingFinalThreadJobNotifiesOwnerOnce(t *testin
 	if notification.ThreadID != created.Thread.ID || notification.Status != ThreadStatusDone {
 		t.Fatalf("owner notification=%+v, want Done for Thread %s", notification, created.Thread.ID)
 	}
-	if foreignInbox, err := store.ListNotificationsForPrincipal(ctx, "bob", 0, 10); err != nil || len(foreignInbox.Notifications) != 0 {
+	if foreignInbox, err := store.ListNotificationsForPrincipal(ctx, "bob", OpenProjects{All: true}, 0, 10); err != nil || len(foreignInbox.Notifications) != 0 {
 		t.Fatalf("other principal inbox=(%+v,%v), want empty", foreignInbox, err)
 	}
 }
@@ -2013,7 +2013,7 @@ func TestPostgresThreadNotificationAtomicTransitionAndConcurrentStores(t *testin
 			t.Fatalf("retry after notification failure: %v", err)
 		}
 	}
-	page, err := second.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	page, err := second.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Notifications) != 1 {
 		t.Fatalf("PostgreSQL inbox=(%+v,%v), want one Done cycle", page, err)
 	}
@@ -2023,11 +2023,11 @@ func TestPostgresThreadNotificationAtomicTransitionAndConcurrentStores(t *testin
 		t.Fatal(err)
 	}
 	defer first.CloseStore()
-	page, err = first.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	page, err = first.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Notifications) != 1 {
 		t.Fatalf("restarted PostgreSQL inbox=(%+v,%v)", page, err)
 	}
-	if foreign, err := first.ListNotificationsForPrincipal(context.Background(), "bob", 0, 10); err != nil || len(foreign.Notifications) != 0 {
+	if foreign, err := first.ListNotificationsForPrincipal(context.Background(), "bob", OpenProjects{All: true}, 0, 10); err != nil || len(foreign.Notifications) != 0 {
 		t.Fatalf("foreign inbox=(%+v,%v)", foreign, err)
 	}
 	_, reopenedJob, _, err := first.AdmitThreadJobAs(created.Thread.ID, "reopen", "alice", Request{Repository: "widget", Task: "reopen"})
@@ -2040,7 +2040,7 @@ func TestPostgresThreadNotificationAtomicTransitionAndConcurrentStores(t *testin
 	if err := first.Finish(reopenedJob.ID, StatusSucceeded); err != nil {
 		t.Fatal(err)
 	}
-	page, err = first.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	page, err = first.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Notifications) != 2 {
 		t.Fatalf("reopened Done inbox=(%+v,%v), want two cycles", page, err)
 	}

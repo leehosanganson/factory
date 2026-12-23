@@ -20,6 +20,7 @@ import (
 // alertInbox stands in for the store: each finished request is one inbox entry.
 type alertInbox struct {
 	restjobs.Manager
+	restjobs.ProjectAccessStore
 	mu      sync.Mutex
 	entries []restjobs.ThreadNotification
 	threads map[string]restjobs.ThreadSnapshot
@@ -33,7 +34,11 @@ func (m *alertInbox) finish(owner string, id int64, task string, status restjobs
 	m.threads[threadID] = restjobs.ThreadSnapshot{Thread: restjobs.Thread{ID: threadID, Submitter: owner}, Jobs: []restjobs.Snapshot{{Request: restjobs.Request{Task: task}, Status: status}}}
 }
 
-func (m *alertInbox) ListNotificationsForPrincipal(_ context.Context, owner string, before int64, limit int) (restjobs.NotificationPage, error) {
+func (m *alertInbox) ProjectAccess(context.Context) (restjobs.ProjectAccessState, error) {
+	return restjobs.ProjectAccessState{AllOpen: true}, nil
+}
+
+func (m *alertInbox) ListNotificationsForPrincipal(_ context.Context, owner string, _ restjobs.OpenProjects, before int64, limit int) (restjobs.NotificationPage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	page := restjobs.NotificationPage{Notifications: []restjobs.ThreadNotification{}}

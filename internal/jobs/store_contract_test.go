@@ -79,7 +79,7 @@ func runReplyContract(t *testing.T, open func(Config) replyContractStore) {
 	}
 	inbox := func(owner string) []ThreadNotification {
 		t.Helper()
-		page, err := s.ListNotificationsForPrincipal(ctx, owner, 0, 10)
+		page, err := s.ListNotificationsForPrincipal(ctx, owner, OpenProjects{All: true}, 0, 10)
 		if err != nil {
 			t.Fatal(err)
 		}

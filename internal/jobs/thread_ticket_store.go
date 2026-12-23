@@ -50,7 +50,7 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	if err != nil {
 		return ThreadSnapshot{}, false, err
 	}
-	if err := insertSQLiteTicket(ctx, tx, threadID, principalID, ticket); err != nil {
+	if err := s.insertTicket(ctx, tx, threadID, principalID, ticket); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_idempotency(principal_id,key,thread_id,request_json) VALUES(?,?,?,?)`, principalID, key, threadID, encoded); err != nil {
@@ -267,7 +267,7 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 	if err != nil {
 		return ThreadSnapshot{}, false, err
 	}
-	if err := insertPostgresTicket(ctx, tx, threadID, principalID, ticket); err != nil {
+	if err := s.insertTicket(ctx, tx, threadID, principalID, ticket); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_idempotency(principal_id,key,thread_id,request_json) VALUES($1,$2,$3,$4)`, principalID, key, threadID, encoded); err != nil {
@@ -405,7 +405,7 @@ func (s *PostgresStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, subm
 	return jobID, nil
 }
 
-func insertSQLiteTicket(ctx context.Context, tx *sql.Tx, threadID, principalID string, ticket Ticket) error {
+func (s *SQLiteStore) insertTicket(ctx context.Context, tx *sql.Tx, threadID, principalID string, ticket Ticket) error {
 	var sequence int64
 	if err := tx.QueryRowContext(ctx, sqliteNextSequenceSQL).Scan(&sequence); err != nil {
 		return errors.New("allocate SQLite listing position")
@@ -418,13 +418,13 @@ func insertSQLiteTicket(ctx context.Context, tx *sql.Tx, threadID, principalID s
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,task,repository,list_sequence,owner,owner_changed_by,owner_changed_at) VALUES(?,?,?,?,?,?,?,?,?)`, threadID, principalID, stamp, ticket.Task, ticket.Repository, sequence, owner, ownerBy, ownerAt); err != nil {
 		return errors.New("persist SQLite Thread")
 	}
-	if err := notifyAssignedTx(ctx, tx, threadID, principalID, ticket.Owner, false); err != nil {
+	if err := s.notifyAssignedTx(ctx, tx, threadID, principalID, ticket.Owner, false); err != nil {
 		return errors.New("persist SQLite Thread assignment notice")
 	}
 	return nil
 }
 
-func insertPostgresTicket(ctx context.Context, tx *sql.Tx, threadID, principalID string, ticket Ticket) error {
+func (s *PostgresStore) insertTicket(ctx context.Context, tx *sql.Tx, threadID, principalID string, ticket Ticket) error {
 	var owner, ownerBy any
 	if ticket.Owner != "" {
 		owner, ownerBy = ticket.Owner, principalID
@@ -432,7 +432,7 @@ func insertPostgresTicket(ctx context.Context, tx *sql.Tx, threadID, principalID
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,thread_sessions,task,repository,list_sequence,owner,owner_changed_by,owner_changed_at) VALUES($1,$2,clock_timestamp(),$3,$4,$5,nextval('factory_rest_job_sequence'),$6::text,$7::text,CASE WHEN $6::text IS NULL THEN NULL ELSE clock_timestamp() END)`, threadID, principalID, ticket.Sessions, ticket.Task, ticket.Repository, owner, ownerBy); err != nil {
 		return errors.New("persist PostgreSQL Thread")
 	}
-	if err := notifyAssignedTx(ctx, tx, threadID, principalID, ticket.Owner, true); err != nil {
+	if err := s.notifyAssignedTx(ctx, tx, threadID, principalID, ticket.Owner, true); err != nil {
 		return errors.New("persist PostgreSQL Thread assignment notice")
 	}
 	return nil

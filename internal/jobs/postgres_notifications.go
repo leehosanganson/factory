@@ -8,7 +8,7 @@ import (
 
 var _ NotificationStore = (*PostgresStore)(nil)
 
-func (s *PostgresStore) ListNotificationsForPrincipal(ctx context.Context, principalID string, before int64, limit int) (NotificationPage, error) {
+func (s *PostgresStore) ListNotificationsForPrincipal(ctx context.Context, principalID string, open OpenProjects, before int64, limit int) (NotificationPage, error) {
 	if ctx == nil {
 		return NotificationPage{}, ErrInvalidInput
 	}
@@ -22,7 +22,11 @@ func (s *PostgresStore) ListNotificationsForPrincipal(ctx context.Context, princ
 	if err := validateNotificationPage(ctx, before, limit); err != nil {
 		return NotificationPage{}, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,thread_id,status,count,first_id,created_at FROM factory_thread_notifications WHERE owner=$1 AND ($2=0 OR id<$2) ORDER BY id DESC LIMIT $3`, principalID, before, limit+1)
+	query, args, err := notificationListQuery(postgresProjectSQL, principalID, open, before, limit)
+	if err != nil {
+		return NotificationPage{}, err
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return NotificationPage{}, errors.New("read PostgreSQL notification inbox")
 	}
@@ -49,7 +53,7 @@ func (s *PostgresStore) ListNotificationsForPrincipal(ctx context.Context, princ
 	return page, nil
 }
 
-func insertPostgresThreadNotification(ctx context.Context, tx *sql.Tx, threadID string, status ThreadStatus) error {
+func (s *PostgresStore) insertThreadNotification(ctx context.Context, tx *sql.Tx, threadID string, status ThreadStatus) error {
 	var submitter, owner string
 	var closed sql.NullTime
 	var cycle int64
@@ -61,7 +65,11 @@ func insertPostgresThreadNotification(ctx context.Context, tx *sql.Tx, threadID 
 	if closed.Valid {
 		return nil
 	}
-	for _, holder := range threadHolders(submitter, owner) {
+	holders, err := s.noticeReaders(ctx, tx, threadID, threadHolders(submitter, owner), true)
+	if err != nil {
+		return errors.New("read who may open the PostgreSQL Thread")
+	}
+	for _, holder := range holders {
 		cycle++
 		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_notifications(thread_id,done_cycle,owner,status) VALUES($1,$2,$3,$4)`, threadID, cycle, holder, string(status)); err != nil {
 			return errors.New("persist PostgreSQL Thread notification")
@@ -121,7 +129,7 @@ func postgresThreadDoneTransition(ctx context.Context, tx *sql.Tx, jobID string)
 // reply, which is not a Thread member, notifies its asker instead.
 func (s *PostgresStore) recordPostgresDoneTransition(ctx context.Context, tx *sql.Tx, jobID, threadID string, before ThreadStatus) error {
 	if threadID == "" {
-		if err := notifyReplyTx(ctx, tx, jobID, true); err != nil {
+		if err := s.notifyReplyTx(ctx, tx, jobID, true); err != nil {
 			return errors.New("persist PostgreSQL agent reply notification")
 		}
 		return nil
@@ -136,5 +144,5 @@ func (s *PostgresStore) recordPostgresDoneTransition(ctx context.Context, tx *sq
 	if after == before || !threadNotifies(after) {
 		return nil
 	}
-	return insertPostgresThreadNotification(ctx, tx, threadID, after)
+	return s.insertThreadNotification(ctx, tx, threadID, after)
 }

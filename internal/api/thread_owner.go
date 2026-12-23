@@ -10,7 +10,6 @@ import (
 	"sort"
 	"unicode/utf8"
 
-	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -83,6 +82,15 @@ func (h *Handler) enabledPerson(id string) (restserver.Principal, bool) {
 		}
 	}
 	return restserver.Principal{}, false
+}
+
+// isAdmin is for work done while the person makes no request, so nothing else has checked that they are still enabled.
+func (h *Handler) isAdmin(id string) bool {
+	person, enabled := h.enabledPerson(id)
+	if person.ID != "" && !enabled {
+		return false
+	}
+	return person.Role == "operator" || id != "" && id == h.config.DashboardOperatorID
 }
 
 type personView struct {
@@ -164,7 +172,8 @@ func (h *Handler) assignThreadOwner(w http.ResponseWriter, r *http.Request, thre
 	if owner != "" {
 		// A ticket the caller cannot open has no project here, and the store refuses it below.
 		thread, _, _ := h.viewer(r, caller).Thread(threadID)
-		if !h.assignableOwner(r, owner, restjobs.ThreadRepository(thread)) {
+		person, ok := h.enabledPerson(owner)
+		if !ok || !h.viewer(r, person).opensThread(thread) {
 			writeError(w, http.StatusBadRequest, "invalid_owner", "Owner must be an enabled teammate or admin on this server, or empty to clear the owner.")
 			return
 		}

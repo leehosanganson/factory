@@ -27,7 +27,6 @@ var rawReads = []string{
 // file, or one function of a file. Prefer a viewer method in access.go to a new line here.
 var rawReadsAllowed = map[string]string{
 	// No person asks: work the server does on its own.
-	"browser_push.go":         "sends the notices of their recipient",
 	"phone_alerts.go":         "builds the operator's alerts",
 	"phone_reminders.go":      "builds the operator's reminders",
 	"remote_worker_api.go":    "a Worker claims a run",
@@ -57,7 +56,6 @@ var rawReadsAllowed = map[string]string{
 	"pagestore.go":         "defines the page store",
 
 	// Each limits the answer to the person in another way.
-	"thread_handler.go listNotifications": "the person's own notices",
 	"thread_events.go streamThreadEvents": "SeesThreads filters the changes",
 	"dashboard_thread.go nameMerge":       "a ticket that is already open",
 	"dashboard_thread.go interrupted":     "a ticket that is already open",

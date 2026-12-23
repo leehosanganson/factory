@@ -364,7 +364,7 @@ func (w *leakWorld) limit(members ...string) {
 // {openTemplate} and {openSchedule} are the caller's own in the open project.
 type leakCall struct{ path, body string }
 
-// leakExamples has the calls of every route for tickets, runs, notebooks and what a project holds, by method and path. A change to a route adds its calls
+// leakExamples has the calls of every route for tickets, runs, notebooks, what a project holds and what is the person's own, by method and path. A change to a route adds its calls
 // here, and a new route without any fails TestLimitedProjectsAnswerLikeMissingOnes.
 var leakExamples = map[string][]leakCall{
 	// The lists and the board stream name no ticket. TestListsOfLimitedProjects and TestStreamsStopWhenAccessIsLost read them.
@@ -373,6 +373,12 @@ var leakExamples = map[string][]leakCall{
 	"GET /v1/jobs":           nil,
 	// The digest names no project. TestDigestOfLimitedProjects reads it.
 	"GET /v1/digest": nil,
+	// These hold what is the person's own. TestInboxOfLimitedProjects and TestPushOfLimitedProjects read them. The list of
+	// people names no project.
+	"GET /v1/notifications": nil,
+	"GET /v1/browser-push":  nil,
+	"POST /v1/browser-push": nil,
+	"GET /v1/people":        nil,
 	// Only an admin's token reaches these, for a path that is always wrong.
 	"GET /v1/goals/{path...}":    nil,
 	"PUT /v1/goals/{path...}":    nil,
@@ -612,13 +618,13 @@ const (
 
 var leakVersion = strings.Repeat("a", 40)
 
-// eachLeakCall runs check for every example. A route for tickets, runs, notebooks or what a project holds without one
-// fails the test.
+// eachLeakCall runs check for every example. A route for signed-in people without one fails the test, unless only an
+// administrator reaches it.
 func eachLeakCall(t *testing.T, check func(route route, method string, call leakCall)) {
 	t.Helper()
 	examples := maps.Clone(leakExamples)
 	for _, route := range routes {
-		if route.access != accessTicket && route.access != accessJob && route.access != accessProject && route.access != accessNotebook {
+		if !slices.Contains([]routeAccess{accessOwn, accessTicket, accessJob, accessProject, accessNotebook}, route.access) {
 			continue
 		}
 		for _, method := range strings.Split(route.methods, ", ") {
@@ -640,7 +646,7 @@ func eachLeakCall(t *testing.T, check func(route route, method string, call leak
 		}
 	}
 	for name := range examples {
-		t.Errorf("leakExamples has %s, which is no route for a ticket, a run, a notebook or what a project holds", name)
+		t.Errorf("leakExamples has %s, which is no such route", name)
 	}
 }
 
@@ -923,8 +929,10 @@ func TestStreamsStopWhenAccessIsLost(t *testing.T) {
 	w.addLimitedWork()
 	running := w.targets[2]
 	w.limit("alice", "bob")
+	var signedOut atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, r *http.Request) {
 		if user := r.Header.Get("X-Test-User"); user != "" {
+			r = r.WithContext(WithSessionCheck(r.Context(), func() bool { return !signedOut.Load() }))
 			w.handler.ServeAsDashboardSubmitter(response, r, restserver.Principal{ID: user, Role: "submitter"})
 			return
 		}
@@ -1003,9 +1011,33 @@ func TestStreamsStopWhenAccessIsLost(t *testing.T) {
 			t.Fatalf("event = %v, want the open ticket", ids)
 		}
 	}
-	w.store.fail.Store(true)
-	setPriority(t, w.store, w.open["bob"].thread, "high")
-	former.wantEnd("the project access could not be read")
+	// While the access cannot be read nothing is sent and the stream stays open. The change follows later.
+	refused := func(change string) {
+		t.Helper()
+		w.store.reads.Store(0)
+		w.store.fail.Store(true)
+		setPriority(t, w.store, w.open["bob"].thread, change)
+		// Each of the four streams asks once a second, so all have asked before the ninth time.
+		for deadline := time.Now().Add(10 * time.Second); w.store.reads.Load() < 9; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the streams asked for the access %d times, want them to go on asking", w.store.reads.Load())
+			}
+		}
+	}
+	refused("high")
+	for _, stream := range []*boardStream{former, byToken} {
+		stream.silent(300 * time.Millisecond)
+	}
+	w.store.fail.Store(false)
+	for _, stream := range []*boardStream{former, byToken} {
+		if ids := stream.ids(); !slices.Equal(ids, []string{w.open["bob"].thread}) {
+			t.Fatalf("event = %v after the access could be read again, want the open ticket", ids)
+		}
+	}
+	refused("low")
+	former.silent(300 * time.Millisecond)
+	signedOut.Store(true)
+	former.wantEnd("signing out while the project access could not be read")
 }
 
 // Without the project access no route for a ticket, a run or what a project holds answers a submitter, not even that it
@@ -1039,7 +1071,7 @@ func TestUnreadProjectAccessRefuses(t *testing.T) {
 		}
 	}
 	eachLeakCall(t, refused)
-	for _, path := range []string{"/v1/threads", "/v1/threads/events", "/v1/jobs", "/v1/digest", "/v1/goals", "/v1/templates", "/v1/schedules",
+	for _, path := range []string{"/v1/notifications", "/v1/threads", "/v1/threads/events", "/v1/jobs", "/v1/digest", "/v1/goals", "/v1/templates", "/v1/schedules",
 		"/v1/folder/notebooks", "/v1/folder/notebooks/search?q=paint", "/v1/folder/notebooks/working"} {
 		route, _, _ := findRoute(strings.Split(path, "?")[0])
 		refused(route, http.MethodGet, leakCall{path: path})
@@ -1049,7 +1081,7 @@ func TestUnreadProjectAccessRefuses(t *testing.T) {
 		t.Error("a refused call changed the store")
 	}
 	w.must(leakCaller{"admin", true}, "GET", "/v1/threads/"+w.targets[0].thread, "")
-	for _, path := range []string{"/v1/threads", "/v1/goals", "/v1/goals/" + w.holdings[0].goal, "/v1/templates", "/v1/schedules", "/v1/digest"} {
+	for _, path := range []string{"/v1/threads", "/v1/goals", "/v1/goals/" + w.holdings[0].goal, "/v1/templates", "/v1/schedules", "/v1/digest", "/v1/notifications"} {
 		w.must(leakCaller{"admin", false}, "GET", path, "")
 	}
 	for _, path := range []string{"", "/working", "/search?q=paint", "/" + limitedNotebook + "/pages", "/" + limitedNotebook + "/pages/" + leakMarker + ".md/live"} {
@@ -1065,7 +1097,7 @@ func TestProjectAccessIsReadOncePerRequest(t *testing.T) {
 	w.limit("alice", "bob")
 	thread, notes := "/v1/threads/"+w.targets[1].thread, "/v1/folder/notebooks/"+limitedNotebook
 	calls := []struct{ method, path, body string }{
-		{"GET", "/v1/threads", ""}, {"GET", thread, ""}, {"GET", thread + "/entries", ""},
+		{"GET", "/v1/notifications", ""}, {"GET", "/v1/threads", ""}, {"GET", thread, ""}, {"GET", thread + "/entries", ""},
 		{"POST", thread + "/comments", `{"body":"Hello @Bob"}`},
 		{"PUT", thread + "/priority", `{"priority":"low"}`},
 		{"PUT", thread + "/owner", `{"owner":"bob"}`},

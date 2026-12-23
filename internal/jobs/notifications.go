@@ -2,6 +2,7 @@ package restjobs
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"time"
 )
@@ -46,9 +47,10 @@ type NotificationPage struct {
 	NextCursor    int64                `json:"next_cursor,omitempty"`
 }
 
-// NotificationStore exposes only the authenticated principal's bounded inbox.
+// NotificationStore exposes only the authenticated principal's bounded inbox. A notice about a Thread that is not in
+// open is left out before the page is cut, so it changes neither HasMore nor the cursor. It stays stored.
 type NotificationStore interface {
-	ListNotificationsForPrincipal(ctx context.Context, principalID string, before int64, limit int) (NotificationPage, error)
+	ListNotificationsForPrincipal(ctx context.Context, principalID string, open OpenProjects, before int64, limit int) (NotificationPage, error)
 }
 
 type memoryNotification struct {
@@ -63,7 +65,23 @@ func validateNotificationPage(ctx context.Context, before int64, limit int) erro
 	return ctx.Err()
 }
 
-func (m *LocalManager) ListNotificationsForPrincipal(ctx context.Context, principalID string, before int64, limit int) (NotificationPage, error) {
+// notificationListQuery is one page of an inbox. SQLite numbers $n by first appearance, so args follow the query.
+func notificationListQuery(project projectSQL, principalID string, open OpenProjects, before int64, limit int) (string, []any, error) {
+	args := []any{principalID, before, limit + 1}
+	threadOpen := ""
+	if !open.All {
+		param, err := open.param()
+		if err != nil {
+			return "", nil, err
+		}
+		args = []any{principalID, before, param, limit + 1}
+		threadOpen = ` AND EXISTS (SELECT 1 FROM factory_threads t WHERE t.id=n.thread_id AND ` + project.threadOpen("$3") + `)`
+	}
+	return `SELECT id,thread_id,status,count,first_id,created_at FROM factory_thread_notifications n WHERE owner=$1 AND ($2=0 OR id<$2)` +
+		threadOpen + fmt.Sprintf(` ORDER BY id DESC LIMIT $%d`, len(args)), args, nil
+}
+
+func (m *LocalManager) ListNotificationsForPrincipal(ctx context.Context, principalID string, open OpenProjects, before int64, limit int) (NotificationPage, error) {
 	if ctx == nil {
 		return NotificationPage{}, ErrInvalidInput
 	}
@@ -82,6 +100,9 @@ func (m *LocalManager) ListNotificationsForPrincipal(ctx context.Context, princi
 	items := make([]memoryNotification, 0, limit+1)
 	for _, item := range m.notifications {
 		if item.owner != principalID || (before != 0 && item.ID >= before) {
+			continue
+		}
+		if thread := m.threads[item.ThreadID]; !open.All && (thread == nil || !m.threadOpenLocked(thread, open)) {
 			continue
 		}
 		items = append(items, item)

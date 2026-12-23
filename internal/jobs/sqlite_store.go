@@ -31,6 +31,7 @@ const sqliteBusyTimeout = 5 * time.Second
 // blindly re-queued because external effects may already have happened.
 type SQLiteStore struct {
 	scheduleDirectory
+	projectAdmin
 	stopPolicy
 	db             *sql.DB
 	dbPath         string

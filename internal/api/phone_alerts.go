@@ -445,13 +445,14 @@ func loopbackOrigin(origin string) bool {
 }
 
 // newestNotification is the inbox position a new link starts after, so saving
-// a link never sends alerts for work that finished earlier.
+// a link never sends alerts for work that finished earlier. It counts hidden
+// notices too: it is only a position, and no answer shows it.
 func (h *Handler) newestNotification(ctx context.Context, owner string) (int64, error) {
 	store, ok := h.manager.(restjobs.NotificationStore)
 	if !ok {
 		return 0, errors.New("notifications unavailable")
 	}
-	page, err := store.ListNotificationsForPrincipal(ctx, owner, 0, 1)
+	page, err := store.ListNotificationsForPrincipal(ctx, owner, restjobs.OpenProjects{All: true}, 0, 1)
 	if err != nil {
 		return 0, err
 	}
@@ -598,16 +599,18 @@ func (h *Handler) SendPhoneAlerts(ctx context.Context) error {
 	if target.URL == "" {
 		return nil
 	}
-	store, ok := h.manager.(restjobs.NotificationStore)
-	if !ok {
+	// Only the admin can save a link, but they may have stopped being the admin since.
+	owner := h.backgroundViewer(target.Owner, h.accessReader())
+	page, err := owner.Notices(ctx, 0, restjobs.MaxNotificationListLimit)
+	if errors.Is(err, errNotificationsUnavailable) {
 		return nil
 	}
-	page, err := store.ListNotificationsForPrincipal(ctx, target.Owner, 0, restjobs.MaxNotificationListLimit)
 	if err != nil {
 		return err
 	}
+	open, _ := owner.openProjects()
 	// An in-memory inbox starts again from 1 after a restart; every entry in it is then new.
-	if len(page.Notifications) > 0 && page.Notifications[0].ID < target.After {
+	if open.All && len(page.Notifications) > 0 && page.Notifications[0].ID < target.After {
 		target.After = 0
 	}
 	pending := make([]restjobs.ThreadNotification, 0, alertBatch)
