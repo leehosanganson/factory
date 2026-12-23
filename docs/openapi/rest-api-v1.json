@@ -100,7 +100,8 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only GET and POST are supported on this path." },
-          "500": { "$ref": "#/components/responses/InternalError" }
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
         }
       },
       "post": {
@@ -116,7 +117,8 @@
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only GET and POST are supported on this path." },
           "409": { "description": "Factory already holds the most goals it can keep (code goal_limit).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "500": { "$ref": "#/components/responses/InternalError" }
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
         }
       }
     },
@@ -134,7 +136,8 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only GET, PUT, and DELETE are supported on this path." },
-          "500": { "$ref": "#/components/responses/InternalError" }
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
         }
       },
       "put": {
@@ -150,7 +153,8 @@
           "403": { "description": "Only the creator, owner and operators may edit this Goal (code goal_forbidden).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only GET, PUT, and DELETE are supported on this path." },
-          "500": { "$ref": "#/components/responses/InternalError" }
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
         }
       },
       "delete": {
@@ -164,7 +168,8 @@
           "403": { "description": "Only the creator and operators may delete this Goal (code goal_forbidden).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only GET, PUT, and DELETE are supported on this path." },
-          "500": { "$ref": "#/components/responses/InternalError" }
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
         }
       }
     },
@@ -334,7 +339,8 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only GET and POST are supported on this path." },
-          "500": { "$ref": "#/components/responses/InternalError" }
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
         }
       },
       "post": {
@@ -350,7 +356,8 @@
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only GET and POST are supported on this path." },
           "409": { "description": "The template limit has been reached (code template_limit).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "500": { "$ref": "#/components/responses/InternalError" }
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
         }
       }
     },
@@ -368,7 +375,8 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only GET, PUT, and DELETE are supported on this path." },
-          "500": { "$ref": "#/components/responses/InternalError" }
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
         }
       },
       "put": {
@@ -384,7 +392,8 @@
           "403": { "description": "Only the template's creator or an operator can change it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only GET, PUT, and DELETE are supported on this path." },
-          "500": { "$ref": "#/components/responses/InternalError" }
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
         }
       },
       "delete": {
@@ -398,7 +407,8 @@
           "403": { "description": "Only the template's creator or an operator can delete it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only GET, PUT, and DELETE are supported on this path." },
-          "500": { "$ref": "#/components/responses/InternalError" }
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
         }
       }
     },
@@ -1776,6 +1786,10 @@
       },
       "NotFound": {
         "description": "The requested job, schedule, or other resource does not exist or is not exposed.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+      },
+      "ProjectsUnavailable": {
+        "description": "The server cannot read its projects now (projects_unavailable). Try again.",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
       },
       "NotReady": {
