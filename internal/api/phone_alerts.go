@@ -599,16 +599,18 @@ func (h *Handler) SendPhoneAlerts(ctx context.Context) error {
 	if target.URL == "" {
 		return nil
 	}
-	store, ok := h.manager.(restjobs.NotificationStore)
-	if !ok {
+	// Only the admin can save a link, but they may have stopped being the admin since.
+	owner := h.backgroundViewer(target.Owner, h.accessReader())
+	page, err := owner.Notices(ctx, 0, restjobs.MaxNotificationListLimit)
+	if errors.Is(err, errNotificationsUnavailable) {
 		return nil
 	}
-	page, err := store.ListNotificationsForPrincipal(ctx, target.Owner, restjobs.OpenProjects{All: true}, 0, restjobs.MaxNotificationListLimit)
 	if err != nil {
 		return err
 	}
+	open, _ := owner.openProjects()
 	// An in-memory inbox starts again from 1 after a restart; every entry in it is then new.
-	if len(page.Notifications) > 0 && page.Notifications[0].ID < target.After {
+	if open.All && len(page.Notifications) > 0 && page.Notifications[0].ID < target.After {
 		target.After = 0
 	}
 	pending := make([]restjobs.ThreadNotification, 0, alertBatch)

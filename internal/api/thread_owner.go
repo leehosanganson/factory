@@ -84,9 +84,12 @@ func (h *Handler) enabledPerson(id string) (restserver.Principal, bool) {
 	return restserver.Principal{}, false
 }
 
-// isAdmin is for work done while the person makes no request.
+// isAdmin is for work done while the person makes no request, so nothing else has checked that they are still enabled.
 func (h *Handler) isAdmin(id string) bool {
-	person, _ := h.enabledPerson(id)
+	person, enabled := h.enabledPerson(id)
+	if person.ID != "" && !enabled {
+		return false
+	}
 	return person.Role == "operator" || id != "" && id == h.config.DashboardOperatorID
 }
 

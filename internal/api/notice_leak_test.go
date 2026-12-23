@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -172,6 +173,53 @@ func TestPushOfLimitedProjects(t *testing.T) {
 			t.Errorf("sent old notices again: %q", got)
 		}
 	})
+}
+
+// Someone who was the admin keeps their browser and phone link, but gets nothing more about a project they are not in.
+func TestFormerAdminIsToldNothingOfLimitedProjects(t *testing.T) {
+	for name, change := range map[string]func(admin *Person, config *Config){
+		"still the admin": nil,
+		"disabled":        func(admin *Person, _ *Config) { admin.Enabled = false },
+		"now a teammate":  func(admin *Person, config *Config) { admin.Role, config.DashboardOperatorID = "submitter", "carol" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newLeakWorld(t)
+			service := w.pushWorld()
+			phone := &fakeAlertService{}
+			server := httptest.NewServer(phone)
+			defer server.Close()
+			var err error
+			w.handler.alerts, err = newPhoneAlerts(filepath.Join(t.TempDir(), "phone-alerts.json"), [32]byte{7})
+			w.check(err)
+			w.must(leakCaller{"admin", true}, "POST", "/v1/phone-alerts", `{"action":"save","url":"`+server.URL+`/topic","origin":"https://factory.example"}`)
+
+			// One notice waits from the time as admin. The other mention is written afterwards.
+			first, _ := w.run("alice", limitedProject, leakMarker+" first")
+			second, _ := w.run("alice", limitedProject, leakMarker+" second")
+			mention := func(thread string) {
+				w.must(leakCaller{"alice", true}, "POST", "/v1/threads/"+thread+"/comments", `{"body":"@Admin"}`)
+			}
+			mention(first)
+			w.limit("alice")
+			want := 2
+			if change != nil {
+				want = 0
+				change(&w.handler.config.People[0], &w.handler.config)
+			}
+			mention(second)
+
+			w.check(w.handler.SendBrowserPush(t.Context()))
+			w.check(w.handler.SendPhoneAlerts(t.Context()))
+			if browser, phone := service.pushed()["admin"], phone.messages(); len(browser) != want || len(phone) != want {
+				t.Errorf("sent %q to the browser and %+v to the phone, want %d of each", browser, phone, want)
+			}
+			page, err := w.store.ListNotificationsForPrincipal(t.Context(), "admin", restjobs.OpenProjects{All: true}, 0, 100)
+			w.check(err)
+			if written := len(page.Notifications); written != 1+want/2 {
+				t.Errorf("%d notices were written, want %d", written, 1+want/2)
+			}
+		})
+	}
 }
 
 // Nobody is told about what happens after they lost access, the admin always is, and an outsider's typed name is only text.
