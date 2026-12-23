@@ -178,6 +178,8 @@ var routes = append([]route{
 	{path: "/v1/worker-sessions", methods: "GET", callers: dashboardAdmin | operatorToken, access: accessAdmin, handle: func(h *Handler, c routeCall) { h.listWorkerSessions(c.w, c.r) }},
 	{path: "/v1/harness", methods: "GET, POST", callers: dashboardAdmin | operatorToken, access: accessAdmin, checksMethod: true, handle: func(h *Handler, c routeCall) { h.serveHarnessSettings(c.w, c.r) }},
 	{path: "/v1/phone-alerts", methods: "GET, POST", callers: dashboardAdmin | operatorToken, access: accessAdmin, checksMethod: true, handle: func(h *Handler, c routeCall) { h.servePhoneAlerts(c.w, c.r, c.caller.ID) }},
+	{path: "/v1/projects/access", methods: "GET", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).listProjectPeople)},
+	{path: "/v1/projects/{alias}/access", methods: "PUT", callers: dashboardAdmin, access: accessAdmin, handle: func(h *Handler, c routeCall) { h.setProjectPeople(c.w, c.r, c.params["alias"], c.caller.ID) }},
 	{path: "/v1/projects/{alias}/checks", methods: "GET, PUT", callers: dashboardAdmin, access: accessAdmin, handle: func(h *Handler, c routeCall) { h.serveProjectChecks(c.w, c.r, c.params["alias"]) }},
 	{path: "/v1/github", methods: "GET, DELETE", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveGitHub)},
 	{path: "/v1/github/token", methods: "POST", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveGitHub)},

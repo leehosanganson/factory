@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -114,7 +115,7 @@ func (h *Handler) serveGitHub(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 			return
 		}
-		h.removeGitHubProject(w, alias)
+		h.removeGitHubProject(w, r, alias)
 	default:
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 	}
@@ -203,7 +204,7 @@ func (h *Handler) addGitHubProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.projectAddMu.Lock()
-	project, err := h.github.addProject(token, repository, baseBranch, h.now().UTC(), h.takenProjectAliases())
+	project, err := h.github.addProject(token, repository, baseBranch, h.now().UTC(), h.takenProjectAliases(), h.closeNewProjectName(r.Context()))
 	h.projectAddMu.Unlock()
 	if err != nil {
 		writeGitHubFailure(w, err)
@@ -212,10 +213,18 @@ func (h *Handler) addGitHubProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, GitHubProjectView{Alias: project.Alias, Repository: project.Repository, BaseBranch: project.BaseBranch})
 }
 
-func (h *Handler) removeGitHubProject(w http.ResponseWriter, alias string) {
+func (h *Handler) removeGitHubProject(w http.ResponseWriter, r *http.Request, alias string) {
 	if h.github == nil {
 		writeError(w, http.StatusServiceUnavailable, "github_unavailable", githubUnavailableMessage)
 		return
+	}
+	h.projectAddMu.Lock()
+	defer h.projectAddMu.Unlock()
+	if _, _, _, projects := h.github.snapshot(); slices.ContainsFunc(projects, func(project GitHubProject) bool { return project.Alias == alias }) {
+		if err := h.closeProjectName(r.Context(), alias); err != nil {
+			h.writeManagerError(w, errProjectsUnavailable)
+			return
+		}
 	}
 	removed, err := h.github.removeProject(alias)
 	if err != nil {
