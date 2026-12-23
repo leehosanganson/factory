@@ -1,18 +1,26 @@
 import { expect, test } from './fixture.js';
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// A finished request with changes and no pull request says where the change went, and the operator alone gets
-// a Settings link where GitHub could give a pull request. The threads and the operator's GitHub and link reads are
+// A finished request with changes and no pull request shows where the change is, and the operator alone gets a GitHub
+// link in its menu where GitHub could give a pull request. The threads and the operator's GitHub and link reads are
 // mocked; the sign-in is the real runtime.
 const created = '2026-01-01T12:00:00Z';
 const threadID = 'no-pr-note-thread';
 const changes = [{ path: 'footer.html', added: 1, deleted: 1 }];
 const screenshotDir = process.env.NO_GITHUB_SHOT_DIR;
 const githubConnection = (page: Page) => page.locator('#github-connection');
-const note = (job: Locator) => job.locator('.delivery-note');
+const more = (page: Page) => page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true });
+const download = (page: Page) => page.locator('.decision-block .download-link');
+
+// githubOffers opens the result's menu and returns its GitHub links.
+async function githubOffers(page: Page) {
+  await more(page).click();
+  await expect(page.getByRole('button', { name: 'Save for reuse', exact: true })).toBeVisible();
+  return page.locator('.close-options-menu a[href="#github"]');
+}
 
 type Job = Record<string, unknown>;
 type Source = { link?: string; github?: 'connected' | 'not_connected' | 'unavailable' };
@@ -77,105 +85,70 @@ async function shot(page: Page, name: string) {
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
-test('operator: a public github.com link says so and offers Connect GitHub, which opens the connection card', { tag: '@core' }, async ({ page }) => {
+test('operator: a public github.com link offers Connect GitHub, which opens the connection card', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await mockProjectSource(page, { link: 'https://github.com/example/site', github: 'not_connected' });
   await signInAs(page, fixture, fixture.token);
   await openThread(page, [finished('link-github', { download: true })]);
-  const job = page.locator('.thread-job').first();
-  await expect(note(job)).toContainText('No pull request was opened, because this project is a public link, not a GitHub project.');
-  await expect(note(job)).toContainText('Download the changed files to copy them into your project');
-  await expect(job.locator('.decision-block .download-link')).toBeVisible();
-  const connect = note(job).getByRole('link', { name: 'Connect GitHub to get pull requests next time' });
-  await expect(connect).toHaveAttribute('href', '#github');
+  await expect(download(page)).toBeVisible();
+  await expect(page.locator('.thread-result')).not.toContainText('No pull request');
   await shot(page, 'operator-github-link');
-  await connect.click();
+  const offers = await githubOffers(page);
+  await expect(offers).toHaveText(['Connect GitHub']);
+  await offers.click();
   await expect(page.getByRole('heading', { level: 1, name: 'GitHub', exact: true })).toBeVisible();
   await expect(githubConnection(page)).toBeInViewport();
 });
 
-test('operator: a github.com link with GitHub connected offers to add the repository instead', { tag: '@core' }, async ({ page }) => {
-  const fixture = await runtime();
-  await mockProjectSource(page, { link: 'https://github.com/example/site', github: 'connected' });
-  await signInAs(page, fixture, fixture.token);
-  await openThread(page, [finished('link-connected', { download: true })]);
-  const job = page.locator('.thread-job').first();
-  await expect(note(job).getByRole('link', { name: 'Add this repository in GitHub to get pull requests next time' })).toHaveAttribute('href', '#github');
-  await expect(note(job)).not.toContainText('Connect GitHub');
-});
+for (const [name, source, offer] of [
+  ['a github.com link with GitHub connected offers to add the repository', { link: 'https://github.com/example/site', github: 'connected' }, ['Add this repository in GitHub']],
+  ['a public link to another host gives no GitHub link', { link: 'https://gitlab.example.org/team/site', github: 'not_connected' }, []],
+  ['a project without GitHub, with GitHub not connected, offers Connect GitHub', { github: 'not_connected' }, ['Connect GitHub']],
+  ['a project where GitHub is not set up gives no GitHub link', { github: 'unavailable' }, []],
+] satisfies [string, Source, string[]][]) {
+  test(`operator: ${name}`, { tag: '@core' }, async ({ page }) => {
+    const fixture = await runtime();
+    await mockProjectSource(page, source);
+    await signInAs(page, fixture, fixture.token);
+    await openThread(page, [finished('offer', { download: true })]);
+    await expect(download(page)).toBeVisible();
+    await expect(await githubOffers(page)).toHaveText(offer);
+  });
+}
 
-test('operator: a public link to another host gives no GitHub link', { tag: '@core' }, async ({ page }) => {
-  const fixture = await runtime();
-  await mockProjectSource(page, { link: 'https://gitlab.example.org/team/site', github: 'not_connected' });
-  await signInAs(page, fixture, fixture.token);
-  await openThread(page, [finished('link-other', { download: true })]);
-  const job = page.locator('.thread-job').first();
-  await expect(note(job)).toContainText('No pull request was opened, because this project is a public link, not a GitHub project.');
-  await expect(note(job).getByRole('link')).toHaveCount(0);
-  await expect(note(job)).not.toContainText('GitHub is not connected');
-  await shot(page, 'operator-other-host');
-});
-
-test('operator: a project without GitHub, with GitHub not connected, offers Connect GitHub', { tag: '@core' }, async ({ page }) => {
-  const fixture = await runtime();
-  await mockProjectSource(page, { github: 'not_connected' });
-  await signInAs(page, fixture, fixture.token);
-  await openThread(page, [finished('no-github', { download: true })]);
-  const job = page.locator('.thread-job').first();
-  await expect(note(job)).toContainText('No pull request was opened, because GitHub is not connected to Factory.');
-  await expect(note(job).getByRole('link', { name: 'Connect GitHub to get pull requests next time' })).toHaveAttribute('href', '#github');
-  await expect(job.locator('.decision-block .download-link')).toBeVisible();
-  await shot(page, 'operator-not-connected');
-});
-
-test('operator: a project where GitHub is not set up says no pull request was opened, with no link', { tag: '@core' }, async ({ page }) => {
-  const fixture = await runtime();
-  await mockProjectSource(page, { github: 'unavailable' });
-  await signInAs(page, fixture, fixture.token);
-  await openThread(page, [finished('unavailable', {})]);
-  const job = page.locator('.thread-job').first();
-  await expect(note(job)).toHaveText('No pull request was opened for this project. Follow-ups you send in this request build on this change.');
-  await expect(note(job).getByRole('link')).toHaveCount(0);
-});
-
-test('operator: a projects-folder change offers Approve, not to GitHub', { tag: '@core' }, async ({ page }) => {
+test('operator: a projects-folder change shows the folder Approve sends it to, not GitHub', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await mockProjectSource(page, { github: 'not_connected' });
   await signInAs(page, fixture, fixture.token);
   const folderResult = { project: 'site', branch: 'factory/folder1', can_approve: true, applied: false, undone: false };
   await openThread(page, [finished('folder', { folder_result: folderResult, download: true })]);
-  const job = page.locator('.thread-job').first();
-  await expect(note(job)).toContainText('No pull request was opened, because this project is kept on your Factory server.');
-  await expect(note(job).getByRole('link')).toHaveCount(0);
-  // Approve stays above the note.
-  const apply = job.getByRole('button', { name: 'Approve' });
-  await expect(apply).toBeVisible();
-  const applyBox = await apply.boundingBox();
-  const noteBox = await note(job).boundingBox();
-  expect(applyBox && noteBox && applyBox.y < noteBox.y).toBe(true);
-  await expect(job.locator('.decision-block .folder-result-line')).toContainText('The changes are');
+  const decision = page.locator('.decision-block');
+  const place = decision.getByRole('img', { name: 'The changes are kept apart from “site” until someone approves them.', exact: true });
+  await expect(place).toHaveText('site');
+  const approve = (await decision.getByRole('button', { name: 'Approve', exact: true }).boundingBox())!;
+  expect((await place.boundingBox())!.x).toBeGreaterThan(approve.x + approve.width);
+  await expect(await githubOffers(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(more(page)).toBeFocused();
   await shot(page, 'operator-folder');
 });
 
-test('owner: a public github.com link says the change came back as a download, with no GitHub offer', { tag: '@core' }, async ({ page }) => {
+test('owner: the change is a download, with no GitHub offer', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await signInAs(page, fixture, fixture.submitterToken);
   await openThread(page, [finished('owner', { download: true })]);
-  const job = page.locator('.thread-job').first();
-  await expect(note(job)).toContainText('No pull request was opened for this project.');
-  await expect(note(job)).toContainText('Download the changed files to copy them into your project');
-  await expect(note(job).getByRole('link')).toHaveCount(0);
-  await expect(note(job)).not.toContainText('GitHub');
-  await expect(job.locator('.decision-block .download-link')).toBeVisible();
+  await expect(download(page)).toBeVisible();
+  await expect(page.locator('.thread-result')).not.toContainText('GitHub');
+  await expect(await githubOffers(page)).toHaveCount(0);
   await shot(page, 'owner-download');
 });
 
-test('teammate: a teammate request says only that no pull request was opened', { tag: '@core' }, async ({ page }) => {
+test('teammate: a teammate request has no link or offer', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await signInAs(page, fixture, fixture.submitterToken);
   await openThread(page, [finished('teammate', {})], false);
-  const job = page.locator('.thread-job').first();
-  await expect(job.locator('.delivery-note')).toHaveText('No pull request was opened for this project.');
   await expect(page.getByPlaceholder('Add a comment')).toBeVisible();
-  await expect(job.getByRole('link')).toHaveCount(0);
+  await expect(page.locator('.thread-job').first().locator('.changed-files')).toContainText('footer.html');
+  await expect(page.locator('.thread-job').first().getByRole('link')).toHaveCount(0);
+  await expect(more(page)).toHaveCount(0);
 });

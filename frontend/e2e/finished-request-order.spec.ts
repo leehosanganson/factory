@@ -44,7 +44,7 @@ async function openThread(page: Page, fixture: Runtime, jobs: Job[], status = 'd
 
 for (const [failure, reason, next] of [
   ['no_changes', 'The agent finished without changing any files, so there is no pull request.', 'Add details in a comment and send it back.'],
-  ['timeout', 'The run reached its time limit.', 'Start again to retry, or send back with new instructions.'],
+  ['timeout', 'The run reached its time limit.', ''],
   ['unknown', 'Factory does not know why this run failed.', 'The admin can find more in the log of Factory’s helper on the server.'],
 ]) {
   test(`failed run: owner sees ${failure} on the card and in the ticket`, async ({ page }) => {
@@ -53,7 +53,7 @@ for (const [failure, reason, next] of [
     await page.route(detailPage + '/entries?*', route => route.fulfill({ json: { entries: [entry], has_more: false } }));
     await openThread(page, await runtime(), [attempt('links', { status: 'failed', changes: [], reply })], 'done', 'submitter', { outcome: 'failed', failure, failure_reason: reason });
     await expect(page.locator('.decision-block .outcome-sentence')).toHaveText(reason);
-    await expect(page.locator('.thread-job .check-next')).toHaveText(next);
+    await expect(page.locator('.thread-job .check-next')).toHaveText(next ? [next] : []);
     await expect(page.getByRole('button', { name: 'Start again', exact: true })).toHaveCount(failure === 'no_changes' ? 0 : 1);
     const result = page.locator('[data-kind=result]');
     await expect(result).toContainText('Reply from a failed run');
@@ -71,7 +71,7 @@ test('a failed run with a reason states each check once', async ({ page }) => {
   await expect(page.locator('.decision-block .outcome-sentence')).toHaveText(reason);
   const job = page.locator('.thread-job');
   await expect(job).toContainText('Project tests failed.');
-  await expect(job.locator('.check-headline, .checks-failed')).toHaveCount(0);
+  await expect(job.locator('.check-mark')).toHaveText('Failed');
   const empty = await page.context().newPage();
   const none = 'The agent finished without changing any files, so there is no pull request.';
   await openThread(empty, fixture, [attempt('none', { status: 'failed', changes: [], failure_reason: none, verification: { checks: [], limitations } })], 'done', 'submitter', { outcome: 'failed', failure: 'no_changes', failure_reason: none });
@@ -80,8 +80,7 @@ test('a failed run with a reason states each check once', async ({ page }) => {
   await admin.context().clearCookies();
   await openThread(admin, fixture, [attempt('none', { status: 'failed', changes: [], failure_reason: none })], 'done', 'operator', { outcome: 'failed', failure: 'no_changes', failure_reason: none });
   await expect(admin.locator('.thread-job .check-next')).toHaveText('Add details in a comment and send it back, or close the request.');
-  await expect(empty.locator('.thread-job')).not.toContainText('How it was checked');
-  await expect(empty.locator('.thread-job')).not.toContainText('Checks did not run');
+  await expect(empty.locator('.thread-job .check-mark')).toHaveCount(0);
 });
 
 const passedCheck = { checks: [{ name: 'check-01', outcome: 'passed' }] };
@@ -99,7 +98,12 @@ test('the owner sees delivered and waiting notes but no delivery label for the t
   ];
   await page.route(detailPage + '/entries?*', route => route.fulfill({ json: { entries, has_more: false } }));
   await openThread(page, await runtime(), [attempt('job', { status: 'running' })], 'in_progress', 'submitter', { agent: 'pi', owner_mine: true });
-  await expect(page.locator('.discussion-delivery')).toHaveText(['Seen by the agent', 'The agent will see this on its next run']);
+  // Each is a mark beside the note's time, with its words as the name.
+  const marks = page.locator('.delivery-mark');
+  await expect(marks).toHaveCount(2);
+  await expect(marks.first()).toHaveAccessibleName('Seen by the agent');
+  await expect(marks.last()).toHaveAccessibleName('The agent will see this on its next run');
+  await expect(page.locator('.discussion-delivery')).toHaveCount(0);
 });
 
 // top returns where a visible element sits on the page, so the test reads the layout the owner sees top-down.
@@ -120,14 +124,15 @@ test('a finished request leads with download, checks and changes, then discussio
   const result = page.locator('.thread-result');
   await expect(result.locator('.status')).toHaveText('Ready to review');
   const decision = result.locator('.decision-block');
-  await expect(decision.locator('.outcome-sentence')).toHaveText('Ready to download as a zip.');
+  await expect(decision.locator('.outcome-sentence')).toHaveCount(0);
   const download = decision.getByRole('link', { name: 'Download the changed files (.zip)' });
   await expect(download).toHaveAttribute('href', '/ui/api/v1/jobs/finished-once/download');
   const asked = result.locator('.submitted-specification');
   await expect(asked.locator('summary')).toHaveText('Instructions');
   await expect(asked.locator('.specification-text')).toBeHidden();
   const details = result.locator('.request-details');
-  const order = [download, ...['How it was checked', 'What changed'].map(name => result.getByRole('heading', { name, exact: true })), result.locator('.ticket-discussion'), asked, result.getByRole('button', { name: 'Save for reuse' }), details];
+  await expect(decision.locator('.check-mark')).toHaveText('Passed');
+  const order = [download, result.locator('.changed-files'), result.locator('.ticket-discussion'), details];
   for (const item of order) await expect(item).toBeVisible();
   // Each part starts at or below the end of the one before it. The agent's result reply is the discussion's first entry.
   for (let i = 1; i < order.length; i++) {
@@ -136,6 +141,7 @@ test('a finished request leads with download, checks and changes, then discussio
   }
   await expect(result.locator('.ticket-discussion [data-kind=result]')).toBeVisible();
   expect(await details.evaluate(el => el.nextElementSibling)).toBeNull();
+  await details.locator('> summary').click();
   await asked.locator('summary').click();
   await expect(asked.locator('.specification-text')).toHaveText('Fix the footer');
 });
@@ -195,12 +201,10 @@ test('a failed request says it was not finished or checked and gives one next st
   const fixture = await runtime();
   await openThread(page, fixture, [attempt('failed-evidence', { status: 'failed', reply: 'The build broke.', verification: failedEvidence })], 'need_attention');
   const job = page.locator('.thread-job');
-  await expect(job.locator('.check-headline')).toHaveText('This work was not checked.');
+  await expect(job.locator('.check-mark')).toHaveText('Not finished');
   await expect(job).toContainText('Project check 1 did not finish.');
   await expect(job).not.toContainText('The agent says it finished');
-  const next = job.locator('.check-next');
-  await expect(next).toHaveCount(1);
-  await expect(next).toHaveText('Start again to retry, or send back with new instructions.');
+  await expect(job.locator('.check-next')).toHaveCount(0);
   await expect(job.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Send back', exact: true })).toBeVisible();
 });
@@ -210,10 +214,10 @@ test('a failed request whose check ran and failed does not also say it was not c
   const evidence = { checks: [{ name: 'unit-tests', outcome: 'failed' }], limitations: ['Agent-reported completion is not an independent correctness verdict.'] };
   await openThread(page, fixture, [attempt('failed-check', { status: 'failed', reply: 'The tests broke.', verification: evidence })], 'need_attention');
   const job = page.locator('.thread-job');
-  await expect(job.locator('.check-headline')).toHaveText('This work did not finish, and a check failed.');
-  await expect(job).not.toContainText('This work was not checked.');
+  await expect(job.locator('.check-mark')).toHaveText('Failed');
+  await expect(job).not.toContainText(/not checked/i);
   await expect(job).toContainText('unit-tests failed');
-  await expect(job.locator('.check-next')).toHaveCount(1);
+  await expect(job.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
 });
 
 // A sandboxed Worker records this limitation when its sandbox or model gateway, not the agent, failed the job.
@@ -222,21 +226,21 @@ test('a failed request says when the sandbox, not the agent, caused the failure'
   const evidence = { checks: [], limitations: ['Agent-reported completion is not an independent correctness verdict.', 'The sandbox or model gateway on the Worker failed, not the agent.'] };
   await openThread(page, fixture, [attempt('sandbox-down', { status: 'failed', verification: evidence })], 'need_attention');
   const job = page.locator('.thread-job');
-  await expect(job.locator('.check-headline')).toHaveText('This work was not checked.');
+  await expect(job.locator('.check-mark')).toHaveText('Not checked');
   await expect(job).toContainText('The agent did not cause this. The sandbox Factory runs agents in, or its link to the AI service, was not working.');
   await expect(job).not.toContainText('The sandbox or model gateway on the Worker failed');
-  await expect(job.locator('.check-next')).toHaveCount(1);
+  await expect(job.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
 });
 
 test('a failed request without recorded evidence still gives the next step, and a stopped one says it was stopped', async ({ page }) => {
   const fixture = await runtime();
   await openThread(page, fixture, [attempt('failed-bare', { status: 'failed' })], 'need_attention');
-  await expect(page.locator('.thread-job .check-next')).toHaveText('Start again to retry, or send back with new instructions.');
+  await expect(page.locator('.thread-job .check-next')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
   const stopped = await page.context().newPage();
   await openThread(stopped, fixture, [attempt('canceled-evidence', { status: 'canceled', verification: { checks: [{ name: 'tests', outcome: 'canceled' }], limitations: ['Agent-reported completion is not an independent correctness verdict.'] } })], 'need_attention');
-  await expect(stopped.locator('.thread-job .check-headline')).toHaveText('This work was not checked.');
-  await expect(stopped.locator('.thread-job .check-next')).toHaveText('Start again to retry, or send back with new instructions.');
+  await expect(stopped.locator('.thread-job .check-mark')).toHaveText('Not finished');
+  await expect(stopped.locator('.thread-job .check-next')).toHaveCount(0);
   await expect(stopped.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
 });
 
@@ -249,7 +253,6 @@ test('only the latest failed attempt gets a next step, and a closed request poin
   await page.getByText('Earlier attempts', { exact: true }).click();
   await expect(page.locator('.thread-job').last()).toContainText('The run reached its time limit.');
   await expect(page.locator('.thread-job').last().locator('.check-next')).toHaveCount(0);
-  await expect(page.locator('.thread-job').first().locator('.check-next')).toHaveCount(1);
   await expect(page.locator('.thread-job').last().getByRole('button', { name: 'Start again', exact: true })).toHaveCount(0);
   await expect(page.locator('.thread-job').first().getByRole('button', { name: 'Start again', exact: true })).toHaveCount(1);
   const closed = await page.context().newPage();
@@ -417,7 +420,7 @@ for (const [status, label] of [['failed', 'failed'], ['canceled', 'stopped']] as
     await expect(caution).toBeHidden();
     await disclosure.click();
     await expect(caution).toBeVisible();
-    expect(await top(job.locator('.check-next'))).toBeLessThan(await top(caution));
+    expect(await top(job.getByRole('button', { name: 'Start again', exact: true }))).toBeLessThan(await top(caution));
     await expect(job.locator('.unfinished-changes')).toHaveAttribute('open', '');
     await expect(job.locator('.changed-files')).toContainText('footer.html');
     await expect(download).toBeVisible();
@@ -441,7 +444,7 @@ test('an unfinished request whose folder result was applied offers Undo but not 
   await page.route('**/ui/api/v1/folder/actions/act-undo', (route) => route.fulfill({ json: { id: 'act-undo', status: 'done', message: 'Undone.' } }));
   await openThread(page, fixture, [attempt('folder-applied', { status: 'failed', reply: 'Partway through.', verification: failedEvidence, folder_result: { project: 'site', branch: 'factory/folder-a', applied: true, undone: false } })], 'need_attention', 'operator');
   const job = page.locator('.thread-job');
-  await expect(job.getByText('The changes are now in “site”.', { exact: true })).toBeVisible();
+  await expect(job.getByRole('img', { name: 'The changes are now in “site”.', exact: true })).toBeVisible();
   await expect(job.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
   const undo = job.getByRole('button', { name: 'Undo', exact: true });
   await expect(undo).toBeEnabled();

@@ -378,7 +378,7 @@ test('a notebook job shows the review wording and hides the code-check and pull 
   await review.locator('.request-details > summary').click();
   await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
   await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toHaveCount(0);
-  await expect(review.locator('.check-headline')).toHaveCount(0);
+  await expect(review.locator('.check-mark')).toHaveCount(0);
   await expectNoCodeWording(review);
   await expectNoBannedNotebookWords(page, '.thread-result');
   await checkScreen(page, 'notebook-job', { tap: false, scope: '.thread-result' });

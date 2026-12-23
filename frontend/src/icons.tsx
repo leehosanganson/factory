@@ -56,6 +56,13 @@ const icons = {
   link: 'M10 14a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-1 1 M14 10a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l1-1',
   moveUp: 'M12 20V4 M5 11l7-7 7 7',
   moveDown: 'M12 4v16 M5 13l7 7 7-7',
+  arrow: 'M4 12h16 M14 6l6 6-6 6',
+  merge: 'M9 5.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M9 18.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M20 14a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M6.5 8v8 M6.5 8q0 6 8.5 6',
+  shield: 'M12 3l8 3v6c0 4.5-3.2 7.8-8 9.5C7.2 19.8 4 16.5 4 12V6z M8.5 12l2.5 2.5 4.5-5',
+  goal: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+  pageNew: 'M14 3H5v18h14V8z M14 3v5h5 M12 11.5v6 M9 14.5h6',
+  pageChanged: 'M12 21H5V3h9l5 5v3 M14 3v5h5 M14 21l.8-3 5-5 2.2 2.2-5 5z',
+  pageRemoved: 'M14 3H5v18h14V8z M14 3v5h5 M9 14.5h6',
 };
 
 export function Icon({ name }: { name: keyof typeof icons }) {

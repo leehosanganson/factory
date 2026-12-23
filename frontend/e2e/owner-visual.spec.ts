@@ -38,15 +38,15 @@ for (const width of [1440, 1024, 390]) {
     await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toBeVisible();
     await expect(page.locator('.submitted-specification')).toContainText(task);
     await expect(page.locator('.task-reply')).toHaveText(reply);
-    await expect(page.getByText('exact-content passed.', { exact: true })).toBeVisible();
+    await expect(page.locator('.check-mark').getByRole('img', { name: 'exact-content passed', exact: true })).toBeVisible();
     const changes = page.locator('.job-changes');
     await expect(changes.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();
     await expect(page.locator('.decision-block').getByRole('link', { name: 'Open pull request #7' })).toHaveAttribute('href', 'https://github.com/example/fixture/pull/7');
     await expect(changes.locator('li').first()).toContainText('config/release.yaml +1 −1');
-    await expect(changes.getByText('Green lines (+) were added; red lines (−) were removed.', { exact: true })).toBeVisible();
     const releaseDiff = changes.getByRole('group', { name: 'Change to config/release.yaml' });
     await expect(releaseDiff).toBeVisible();
-    await expect(releaseDiff.locator('.diff-hunk')).toHaveText(['Starting at line 1', 'The file has no line break at the end.']);
+    await expect(releaseDiff.locator('.diff-hunk')).toHaveText(['Starting at line 1']);
+    await expect(releaseDiff.getByText('The file has no line break at the end.', { exact: true })).toBeVisible();
     await expect(releaseDiff.locator('.diff-deleted .diff-text')).toHaveText('Removed: label: draft');
     await expect(releaseDiff.locator('.diff-added .diff-text')).toHaveText('Added: label: ready');
     await expect(changes.getByRole('group', { name: /^Change to docs\// })).toContainText("The rest of this file's change is not shown here.");

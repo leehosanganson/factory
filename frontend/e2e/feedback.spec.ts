@@ -176,7 +176,7 @@ test('on a phone in light mode the loading rows show, Refresh has an edge and Ne
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`disabled buttons recede but stay legible and What changed has room under the pull request in ${colorScheme}`, async ({ page }) => {
+  test(`disabled buttons recede but stay legible and the changed files have room under the pull request in ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
     const prLink = 'https://github.com/example/site/pull/3';
     const done = { ...row, id: 'shipped', title: 'Ship the footer', status: 'done', pull_request: { url: prLink, number: 3 } };
@@ -185,10 +185,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.route('**/ui/api/v1/threads/shipped', route => route.fulfill({ json: { thread: done, jobs: [{ id: 'job-1', status: 'succeeded', created_at: created, updated_at: created, changes: [{ path: 'footer.html', added: 1, deleted: 1 }], pull_request: { url: prLink, number: 3 } }] } }));
     await signIn(page);
     await page.locator('[data-thread-id="shipped"]').click();
-    const heading = page.getByRole('heading', { name: 'What changed' });
-    await expect(heading).toBeVisible();
+    const files = page.locator('.changed-files');
+    await expect(files).toBeVisible();
     const link = page.locator('.thread-result').getByRole('link', { name: /pull request #3/ });
-    const gap = (await heading.boundingBox())!.y - ((await link.boundingBox())!.y + (await link.boundingBox())!.height);
+    const gap = (await files.boundingBox())!.y - ((await link.boundingBox())!.y + (await link.boundingBox())!.height);
     expect(gap).toBeGreaterThanOrEqual(20);
     const disabled = page.locator('.thread-review button:disabled').filter({ visible: true });
     await expect(disabled.first()).toBeVisible();

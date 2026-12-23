@@ -7,6 +7,7 @@ import { Markdown } from './markdown';
 import type { Job } from './request-review';
 import { CommentField, mentionText, type Mention } from './mentions';
 import { announce } from './announcer';
+import { Icon, type IconName } from './icons';
 import { canSendBack, clearSentNotes, messageWithNotes, NotesToSend, useLineNotes } from './line-notes';
 import './discussion.css';
 
@@ -51,13 +52,34 @@ function skippedNote(entry: Entry) {
 
 // steerWords says what happened to a steer note. Stop instructions keep their own words.
 function steerWords(entry: Entry) {
-  if (entry.stop) return entry.delivery === 'pending' ? 'Starts when the agent has stopped.' : entry.delivery === 'delivered' ? 'Seen by the agent' : 'Not started. Saved for the next run.';
+  if (entry.stop) return entry.delivery === 'pending' ? 'Starts when the agent has stopped.' : entry.delivery === 'delivered' ? seenWords : 'Not started. Saved for the next run.';
   switch (entry.live_state) {
-    case 'waiting': return 'Waiting for the agent to read this';
-    case 'live': return 'Seen by the agent';
+    case 'waiting': return waitingWords;
+    case 'live': return seenWords;
     case 'uncertain': return entry.delivery === 'delivered' ? 'The agent may have missed this. The next run got it too.' : 'The agent may have missed this. It also goes to the next run.';
   }
-  return entry.delivery === 'delivered' ? 'Seen by the agent' : 'The agent will see this on its next run';
+  return entry.delivery === 'delivered' ? seenWords : nextRunWords;
+}
+
+const seenWords = 'Seen by the agent';
+const nextRunWords = 'The agent will see this on its next run';
+const waitingWords = 'Waiting for the agent to read this';
+// Who has read a comment is a mark beside its time. Anything that did not go as expected stays in words.
+const deliveryMarks: Record<string, IconName> = { [seenWords]: 'eye', [nextRunWords]: 'clock', [waitingWords]: 'progress' };
+function deliveryWords(entry: Entry, hasAgent: boolean) {
+  if (entry.job_id) return undefined;
+  if (entry.kind === 'steer_note') return steerWords(entry);
+  if (entry.kind !== 'comment') return undefined;
+  if (entry.delivery === 'next_run' || (entry.delivery === 'none' && hasAgent)) return nextRunWords;
+  return entry.delivery === 'delivered' ? seenWords : undefined;
+}
+
+// requestWords is what a request says beyond the ticket's title, which already stands at the top of the page.
+function requestWords(body: string, title: string) {
+  const said = body.trim();
+  const name = title.trim();
+  if (said === name) return '';
+  return said.startsWith(name + '\n') ? said.slice(name.length).trim() : body;
 }
 
 // Keep the owner's current reply and question available if the discussion read fails.
@@ -69,6 +91,11 @@ function jobMessages(jobs: Job[]): Entry[] {
     if (job.awaiting_answer) rows.push({ ...base, id: job.id + ':question', kind: 'question', body: job.awaiting_answer.question });
   }
   return rows;
+}
+
+function EntryTime({ created }: { created: string }) {
+  const date = new Date(created);
+  return <time dateTime={created} title={date.toLocaleString()}>{updatedAgo(date)}</time>;
 }
 
 export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
@@ -192,59 +219,73 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
     }
   }
 
-  return <>
-    <ol className="ticket-discussion" aria-label="Discussion">
-      {(entries ?? (threadReadOnly ? [] : jobMessages(threadJobs))).map(entry => {
-        const date = new Date(entry.created_at);
-        const person = entry.author_name || entry.author;
-        const time = <time dateTime={entry.created_at} title={date.toLocaleString()}>{updatedAgo(date)}</time>;
-        if (entry.kind === 'status') return <li key={entry.id} className="discussion-event">{entry.body}{time}</li>;
-        const reply = entry.kind === 'agent_reply';
-        const note = skippedNote(entry);
-        const job = threadJobs.find(item => item.id === entry.job_id);
-        const open = entry.kind === 'question' && answering && latest?.id === entry.job_id;
-        const waiting = entry.delivery === 'next_run' || (entry.delivery === 'none' && hasAgent);
-        return <li key={entry.id} className={open ? 'discussion-question' : ''} data-kind={entry.kind}>
-          <div className="discussion-byline">
-            {reply ? <><Face className="comment-avatar agent" name={person} agent captioned/>{person}</> : entry.author_kind === 'person' ? <><Face className="comment-avatar" name={person} captioned/>{person}</> :
-              <AgentChip name={job?.agent || entry.author_name || 'Any agent'} />}
-            {open && <strong>Needs your answer</strong>}
-            {entry.kind === 'result' && job?.status === 'failed' && <span className="muted">Reply from a failed run</span>}{time}
-          </div>
-          {reply && <small className="discussion-delivery">Reply to {entry.requested_by_name || entry.requested_by}</small>}
-          {reply && entry.reply_state !== 'done' ?
-            <p className="discussion-text muted">{entry.reply_state === 'pending' ? 'Replying…' : `Couldn't reply. Mention ${person} again to retry.`}</p> :
-            reply || entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :
-            <p className="discussion-text">{mentionText(entry.body, entry.mentions)}</p>}
-          {entry.kind === 'steer_note' && !entry.job_id && <small className="discussion-delivery steer-state" data-unsure={entry.live_state === 'uncertain' || undefined}>{steerWords(entry)}</small>}
-          {note && <small className="discussion-delivery">{note}</small>}
-          {entry.kind === 'comment' && !entry.job_id && (entry.delivery === 'delivered' || waiting) &&
-            <small className="discussion-delivery">{waiting ? 'The agent will see this on its next run' : 'Seen by the agent'}</small>}
-        </li>;
-      })}
-    </ol>
-    {failed && <p className="muted">Could not refresh comments. Retrying shortly.</p>}
-    <form ref={composer} className="comment-composer" aria-label="Post to discussion" onSubmit={event => { event.preventDefault(); void send(); }}>
-      <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : 'Add a comment'}</label>
-      <CommentField value={text} change={change} choices={choices} answering={answering} pending={threadPending} optional={!!going.length} />
-      <button type="submit" className={answering ? undefined : 'secondary'} disabled={threadPending || !message || tooLong || !!tooLarge}>{going.length ? `${action} with ${going.length} ${going.length === 1 ? 'note' : 'notes'}` : action}</button>
-      {running && canReadNow && <div className="read-choice">
-        <span id="read-choice-label" className="read-choice-label">Agent reads it</span>
-        <div role="radiogroup" aria-labelledby="read-choice-label" className="read-choice-options">
-          {([['now', 'Now'], ['next', 'Next run']] as const).map(([value, label]) => (
-            <label key={value}>
-              <input type="radio" name="read-choice" value={value} checked={readNow === value} disabled={threadPending}
-                onChange={() => { setReadNow(value); setFallback(''); }} />
-              {label}
-            </label>
-          ))}
+  const rows = entries ?? (threadReadOnly ? [] : jobMessages(threadJobs));
+  // The open question leads, with the answer field right under it, and what was said before follows.
+  const asked = answering ? rows.filter(entry => entry.kind === 'question' && entry.job_id === latest?.id).at(-1) : undefined;
+  const question = answering && <div key="question" className="discussion-question" data-kind="question">
+    <div className="discussion-byline">
+      <AgentChip name={latest!.agent || asked?.author_name || 'Any agent'} />
+      <EntryTime created={asked?.created_at ?? latest!.updated_at} />
+    </div>
+    <p className="discussion-text">{asked ? mentionText(asked.body, asked.mentions) : latest!.awaiting_answer!.question}</p>
+  </div>;
+  const list = <ol key="list" className="ticket-discussion" aria-label="Discussion">
+    {rows.filter(entry => entry !== asked).map(entry => {
+      const person = entry.author_name || entry.author;
+      const time = <EntryTime created={entry.created_at} />;
+      if (entry.kind === 'status') return <li key={entry.id} className="discussion-event">{entry.body}{time}</li>;
+      const reply = entry.kind === 'agent_reply';
+      const note = skippedNote(entry);
+      const job = threadJobs.find(item => item.id === entry.job_id);
+      const delivery = deliveryWords(entry, hasAgent);
+      const steer = entry.kind === 'steer_note' ? ' steer-state' : '';
+      const mark = delivery && deliveryMarks[delivery];
+      const body = entry.kind === 'request' ? requestWords(entry.body, thread.title ?? '') : entry.body;
+      return <li key={entry.id} className={entry.kind === 'request' && !body ? 'is-bare' : undefined} data-kind={entry.kind}>
+        <div className="discussion-byline">
+          {reply ? <><Face className="comment-avatar agent" name={person} agent captioned/>{person}</> : entry.author_kind === 'person' ? <><Face className="comment-avatar" name={person} captioned/>{person}</> :
+            <AgentChip name={job?.agent || entry.author_name || 'Any agent'} />}
+          {entry.kind === 'result' && job?.status === 'failed' && <span className="muted">Reply from a failed run</span>}{time}
+          {mark && <span className={'delivery-mark' + steer} role="img" aria-label={delivery} title={delivery}><Icon name={mark}/></span>}
         </div>
-        {(readNow === 'now' || !fallback) && <p className="muted read-choice-note">{readNow === 'now' ? 'The agent pauses, reads this note and carries on with its work kept.' : 'The agent keeps working and reads this when it next starts.'}</p>}
-      </div>}
-      {running && !canReadNow && !fallback && <p className="muted read-choice-note">The agent sees this on its next run.</p>}
-      {fallback && readNow === 'next' && <p className="muted read-choice-note">{fallback}</p>}
-      {!threadReadOnly && <NotesToSend threadID={thread.id} notes={notes} jobs={noteJobs} going={!!going.length} closed={requestStatus(thread).key === 'done'} length={[...message].length} />}
-      {(tooLong && !going.length) || tooLarge ? <p className="error">{tooLong && !going.length ? 'Use 4,000 characters or fewer.' : 'This note is too long. Shorten it.'}</p> : kept && text && <p className="draft-kept" role="note">Draft kept</p>}
-    </form>
+        {reply && <small className="discussion-delivery">Reply to {entry.requested_by_name || entry.requested_by}</small>}
+        {reply && entry.reply_state !== 'done' ?
+          <p className="discussion-text muted">{entry.reply_state === 'pending' ? 'Replying…' : `Couldn't reply. Mention ${person} again to retry.`}</p> :
+          reply || entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :
+          body && <p className="discussion-text">{mentionText(body, entry.mentions)}</p>}
+        {delivery && !mark && <small className={'discussion-delivery' + steer} data-unsure={entry.live_state === 'uncertain' || undefined}>{delivery}</small>}
+        {note && <small className="discussion-delivery">{note}</small>}
+      </li>;
+    })}
+  </ol>;
+  const readNote = readNow === 'now' ? 'The agent pauses, reads this note and carries on with its work kept.' : 'The agent keeps working and reads this when it next starts.';
+  const form = <form key="composer" ref={composer} className="comment-composer" data-answering={answering || undefined} aria-label="Post to discussion" onSubmit={event => { event.preventDefault(); void send(); }}>
+    <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : 'Add a comment'}</label>
+    <CommentField value={text} change={change} choices={choices} answering={answering} pending={threadPending} optional={!!going.length} />
+    {answering
+      ? <button type="submit" className="answer-button" aria-label={action} title={action} disabled={threadPending || !message || tooLong}><Icon name="send"/></button>
+      : <button type="submit" className="secondary" disabled={threadPending || !message || tooLong || !!tooLarge}>{going.length ? `${action} with ${going.length} ${going.length === 1 ? 'note' : 'notes'}` : action}</button>}
+    {running && canReadNow && <div className="read-choice">
+      <div role="radiogroup" aria-label="Agent reads it" aria-describedby="read-choice-note" title={readNote} className="read-choice-options">
+        {([['now', 'Read now'], ['next', 'Next run']] as const).map(([value, label]) => (
+          <label key={value}>
+            <input type="radio" name="read-choice" value={value} checked={readNow === value} disabled={threadPending}
+              onChange={() => { setReadNow(value); setFallback(''); }} />
+            {label}
+          </label>
+        ))}
+      </div>
+      <span id="read-choice-note" className="visually-hidden">{readNote}</span>
+    </div>}
+    {running && !canReadNow && !fallback && <p className="muted read-choice-note">Read on the next run</p>}
+    {fallback && readNow === 'next' && <p className="muted read-choice-note">{fallback}</p>}
+    {!threadReadOnly && <NotesToSend threadID={thread.id} notes={notes} jobs={noteJobs} going={!!going.length} closed={requestStatus(thread).key === 'done'} length={[...message].length} />}
+    {(tooLong && !going.length) || tooLarge ? <p className="error">{tooLong && !going.length ? 'Use 4,000 characters or fewer.' : 'This note is too long. Shorten it.'}</p> : kept && text && <p className="draft-kept" role="note">Draft kept</p>}
+  </form>;
+
+  return <>
+    {/* Keys keep the field, its text and its focus when the order changes. */}
+    {answering ? [question, form, list] : [list, form]}
+    {failed && <p className="muted">Could not refresh comments. Retrying shortly.</p>}
   </>;
 }

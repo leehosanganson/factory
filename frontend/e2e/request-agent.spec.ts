@@ -137,21 +137,20 @@ async function openAgentThread(page: Page, jobs: ThreadJob[], submitted: Submitt
 
 test('a finished request says which agent did the work', async ({ page }) => {
   await openAgentThread(page, [finishedJob({ agent: 'Codex', agent_name: 'codex', requested_agent: 'codex' })], { body: null });
-  await expect(page.locator('.agent-byline')).toHaveCount(1);
-  const byline = page.locator('.trust-line .agent-byline');
-  await expect(byline).toContainText('Done by');
-  await expect(byline).toContainText('Codex');
-  await expect(byline.locator('.agent-face')).toHaveText('CX');
+  // The ticket's assignee is the agent that did the work, so its face stands once.
+  const picker = page.locator('.request-context #thread-assignee');
+  await expect(picker).toHaveAccessibleName('Assignee: Codex');
+  await expect(page.locator('.request-context .agent-face')).toHaveText('CX');
   await shot(page, 'job-done-by-desktop');
   await page.getByRole('link', { name: 'Open full page' }).click();
-  await expect(page.getByRole('region', { name: 'Request review' }).locator('.trust-line .agent-byline')).toContainText(/Done by.*Codex/);
+  await expect(page.getByRole('region', { name: 'Request review' }).locator('.request-context #thread-assignee')).toHaveAccessibleName('Assignee: Codex');
 });
 
 for (const [name, fields] of [['failed', { status: 'failed' }], ['stopped', { status: 'canceled' }], ['waiting for an answer', { awaiting_answer: { question: 'Which notes?' } }]] as const) {
-  test(`a run that is ${name} says who ran it, never that it is done`, async ({ page }) => {
+  test(`a run that is ${name} says who ran it, never that it passed`, async ({ page }) => {
     await openAgentThread(page, [finishedJob({ agent: 'Codex', agent_name: 'codex', requested_agent: 'codex', ...fields })], { body: null });
-    await expect(page.locator('.trust-line .agent-byline')).toContainText(/Run by.*Codex/);
-    await expect(page.locator('.trust-line')).not.toContainText('Done by');
+    await expect(page.locator('.request-context #thread-assignee')).toHaveAccessibleName('Assignee: Codex');
+    await expect(page.locator('.thread-result')).not.toContainText(/Done by|Passed/);
   });
 }
 
@@ -181,17 +180,17 @@ test('the agent on a run is the assignee without being pinned', async ({ page })
   await expect(page.locator('.request-context .agent-byline')).toHaveCount(0);
 });
 
-test('a queued request says it is waiting to start', async ({ page }) => {
+test('a queued request says Queued once', async ({ page }) => {
   const queued = { id: 'agent-job-waiting', status: 'queued', requested_agent: 'claude', created_at: baseTime, updated_at: baseTime, specification: { repository: 'fixture', task: 'Tidy the fixture notes.' } };
   await openAgentThread(page, [queued], { body: null });
-  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Waiting to start. Factory will pick this up shortly.' })).toBeVisible();
+  await expect(page.locator('.request-context .status')).toHaveText('Queued');
   await shot(page, 'job-waiting-desktop');
 });
 
 test('the composer leaves agent inheritance to the server', async ({ page }) => {
   const submitted: Submitted = { body: null };
   await openAgentThread(page, [finishedJob({ requested_agent: 'codex', agent: 'Codex', agent_name: 'codex' })], submitted);
-  await expect(page.locator('.trust-line .agent-byline')).toContainText('Codex');
+  await expect(page.locator('#thread-assignee')).toHaveAccessibleName('Assignee: Codex');
   await shot(page, 'followup-agent-preselected-desktop');
   await page.locator('#thread-comment').fill('Also check the notes.');
   await page.getByRole('button', { name: 'Send back' }).click();
@@ -212,7 +211,7 @@ test('a comment cannot override the thread agent', async ({ page }) => {
 test('the job card and follow-up form fit a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openAgentThread(page, [finishedJob({ agent: 'Codex', agent_name: 'codex', requested_agent: 'codex' })], { body: null });
-  await expect(page.locator('.trust-line .agent-byline')).toContainText(/Done by.*Codex/);
+  await expect(page.locator('.request-context .agent-face')).toHaveText('CX');
   await expect(page.locator('#thread-comment')).toBeVisible();
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);

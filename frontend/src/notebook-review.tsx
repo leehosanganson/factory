@@ -1,4 +1,4 @@
-import { IconLink } from './icons';
+import { Icon, IconLink, type IconName } from './icons';
 import { MenuButton } from './layer';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
@@ -11,8 +11,6 @@ import { runAction, ToastSlot, UndoChip, useToastLive } from './actions';
 import { jobCall, notebookCall, NotebookError, type JobStatus, type WorkingHandOff } from './notebook-api';
 import { historyHref, notebookHref, notebookResultHref, pageHref } from './notebook-links';
 import { notebookJobStatus, refusalMessage } from './notebook-hand';
-
-export const notebookReviewWords = 'Review the changes before you keep them. Factory does not run checks on notebooks.';
 
 export function PageMenu({ children, label = 'Page options' }: { children: ReactNode; label?: string }) {
   return <MenuButton label={label} className="page-download" menuClassName="download-options">{children}</MenuButton>;
@@ -54,7 +52,7 @@ const choiceAsks: Record<ChoiceAction, string> = {
   both: "Keep both versions on each page you both changed? Your text stays, with Factory's text below a divider. Other changes are kept.",
 };
 const choiceYes: Record<ChoiceAction, string> = { mine: 'Yes, keep mine', factory: "Yes, use Factory's", both: 'Yes, keep both' };
-const reviewStatusWords: Record<string, string> = { added: 'New page', changed: 'Changed', removed: 'Removed' };
+const reviewMarks: Record<string, { icon: IconName; word: string }> = { added: { icon: 'pageNew', word: 'New page' }, changed: { icon: 'pageChanged', word: 'Changed' }, removed: { icon: 'pageRemoved', word: 'Removed' } };
 const reviewCannotKeep = "Can't keep";
 const reviewLeftOut = 'Left out';
 const reviewWillBeLeftOut = 'Will be left out';
@@ -83,28 +81,17 @@ const outsideLeftOutWords = "This file is outside the notebook's pages, so Facto
 // leftOutWords is the sentence shown for a change that will be left out when the rest can be kept: the reason, then
 // what happens. A page's reason is the server's problem without its next step.
 const leftOutWords = (page: ReviewPage) => (isOutsidePages(page) ? outsideLeftOutWords : `${(page.problem ?? '').split('. Discard these changes')[0]}. It will be left out if you keep the rest.`);
-// reviewSummaryWords says in one sentence what the result would do to the notebook, so the person knows what
-// Keep means before reading each page's Before and After text. Long name lists end with "and N more".
-const summaryVerbs: [string, string][] = [['added', 'adds'], ['changed', 'changes'], ['removed', 'removes']];
 function pageCount(count: number): string {
   return count === 1 ? '1 page' : `${count} pages`;
 }
+// nameList ends a long list of names with "and N more".
 function nameList(names: string[]): string {
   const shown = names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
   return shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
 }
-function reviewSummaryWords(pages: ReviewPage[]): string {
-  const parts = summaryVerbs.flatMap(([status, verb]) => {
-    const group = pages.filter((page) => (reviewStatusWords[page.status] ? page.status : 'changed') === status);
-    return group.length ? [`${verb} ${changeCount(group)} (${nameList(group.map(pageTitleOf))})`] : [];
-  });
-  return `This result ${nameList(parts)}.`;
-}
 const reviewLoadFailure = "Factory couldn't load this review. Try again.";
 const reviewActionFailure = "Factory couldn't finish that. Try again.";
 const reviewMissingWords = 'This result is no longer saved. It may have been discarded.';
-const reviewKeptHelp = 'You kept these changes. You can restore the version before this from here or from History.';
-const reviewRestoreHelp = 'This puts the changed pages back the way they were before you kept them.';
 const keepWords = 'Keep these changes in your notebook. You can restore the version before this from History.';
 const discardWords = "Discard these changes? This can't be undone.";
 const restoreWords = "Restore the version before this? The pages this result changed go back to how they were before it was kept. The newer text stays in each page's History.";
@@ -198,7 +185,6 @@ function ReviewSources({ sources, pages }: { sources: string[]; pages: ReviewPag
           </li>
         ))}
       </ul>
-      <p className="muted">Named means the file name appears in the changed text. A page or section is shown when the agent wrote one right after the name, such as (paper.pdf, p. 4).</p>
       {unsourced.length === 0 ? (
         <p className="muted">Every checked added line with a number names one of these files or a web link.</p>
       ) : (
@@ -224,22 +210,25 @@ function pageFile(path: string): string {
 
 // ReviewRegionBlocks shows one changed place in a page. The text is shown with the bounded Markdown renderer, so a
 // heading or list reads as one, and a region that starts or ends inside a list or code block still shows its text.
-// Its labels are words, so colour is not the only cue.
-function ReviewRegionBlocks({ region }: { region: ReviewRegion }) {
+// Removed text is struck through and new text is underlined; a screen reader hears the words instead.
+// A new page's first heading is left out when it only repeats the title above it.
+function ReviewRegionBlocks({ region, title }: { region: ReviewRegion; title?: string }) {
   const added = region.before === '';
   const removed = region.after === '';
+  const [first, ...rest] = region.after.trimEnd().split('\n');
+  const after = title && rest.join('').trim() && first.trim() === `# ${title}` ? rest.join('\n') : region.after.trimEnd();
   return (
     <div className="review-region">
       {!added && (
         <div className="review-block">
-          <p className="review-label">Before</p>
+          <span className="visually-hidden">Before</span>
           <div className="review-text"><Markdown source={region.before.trimEnd()} shift={3} /></div>
         </div>
       )}
       {!removed && (
         <div className="review-block review-after">
-          <p className="review-label">{added ? 'Added' : 'After'}</p>
-          <div className="review-text"><Markdown source={region.after.trimEnd()} shift={3} /></div>
+          <span className="visually-hidden">{added ? 'Added' : 'After'}</span>
+          <div className="review-text"><Markdown source={after} shift={3} /></div>
         </div>
       )}
     </div>
@@ -350,7 +339,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
     return () => { active = false; window.clearTimeout(timer); };
   }, [combineJob]);
 
-  const heading = <Heading id={headingID} className={level === 2 ? 'sr-only' : undefined}>Review</Heading>;
+  const heading = <Heading id={headingID} className={level === 1 ? undefined : 'sr-only'}>Review</Heading>;
   // An action's outcome takes focus, so it is read from there; loading and a failed load are announced.
   useAnnounce(loadError === 'failed' && reviewLoadFailure, 'assertive');
   useAnnounce(!loadError && !review && 'Loading the review', 'polite', 1000);
@@ -375,7 +364,6 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   const titleOf = (file: string) => review.pages.find((page) => pageFile(page.path) === file)?.title || file;
   const cannotKeepPages = review.pages.filter((page) => page.problem);
   const keepablePages = review.pages.filter((page) => !page.problem);
-  const linkedPages = keepablePages.filter((page) => page.status !== 'removed');
   const stateText = kept ? keptStateWords : outcome === 'discarded' || (outcome === 'settled' && !error) ? notKeptStateWords : outcome === 'restored' && !error ? restoredStateWords : '';
   const cannotKeep = cannotKeepPages.length;
   // Some pages can be kept: Keep offers those pages and leaves out the rest, including files outside the notebook's
@@ -559,8 +547,12 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   return (
     <section className="review" aria-labelledby={headingID} ref={sectionRef}>
       {heading}
-      <TrustLine job={review} checks={review.checks_skipped ? 'No automatic checks — read the changes before you keep them' : undefined} />
-      {!closed && kept && <p className="review-intro muted">{reviewKeptHelp}</p>}
+      {(level !== 3 || review.checks_skipped) && (
+        <div className="review-line">
+          {level !== 3 && <TrustLine job={review} />}
+          {review.checks_skipped && <span className="check-mark" data-check="quiet"><Icon name="clock" /><span>No automatic checks</span></span>}
+        </div>
+      )}
       {review.combined && (
         <div className="review-combined">
           <p>{combinedWords}</p>
@@ -576,29 +568,26 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
       )}
       {review.sources && review.sources.length > 0 && <ReviewSources sources={review.sources} pages={review.pages} />}
       {review.truncated && <p className="muted">Some of this review is left out. {review.truncated_reason}</p>}
-      {review.pages.length > 0 && !closed && !kept && !combining && (level !== 2 || review.pages.length > 1) && <p className="review-summary">{reviewSummaryWords(review.pages)}</p>}
       {review.pages.length === 0 && <p className="empty">No pages changed.</p>}
       {review.pages.length > 0 && !combining && (
         <ul className="review-pages" aria-label="Changed pages">
-          {review.pages.map((page) => (
-            <li className="review-page" key={page.path}>
-              <Subheading>{pageTitleOf(page)}</Subheading>
-              <p className="review-status">{page.problem ? (kept ? reviewLeftOut : keepSome ? reviewWillBeLeftOut : reviewCannotKeep) : reviewStatusWords[page.status] ?? 'Changed'}</p>
+          {review.pages.map((page) => {
+            const mark = reviewMarks[page.status] ?? reviewMarks.changed;
+            // A kept page's name opens it in the notebook.
+            const open = kept && !page.problem && page.status !== 'removed';
+            return <li className="review-page" key={page.path}>
+              <div className="review-page-head">
+                <span className="review-page-mark" data-status={page.status} role="img" aria-label={mark.word} title={mark.word}><Icon name={mark.icon} /></span>
+                <Subheading>{open ? <a href={pageHref(name, pageFile(page.path))}>{pageTitleOf(page)}</a> : pageTitleOf(page)}</Subheading>
+                {page.problem && <span className="review-status">{kept ? reviewLeftOut : keepSome ? reviewWillBeLeftOut : reviewCannotKeep}</span>}
+              </div>
               {page.problem && !kept && <p className="review-problem">{keepSome ? leftOutWords(page) : page.problem}</p>}
               <LoadedPageLinks name={name} text={page.regions.map((region) => `${region.before}\n${region.after}`).join('\n')}>
-                {page.regions.map((region, index) => <ReviewRegionBlocks key={index} region={region} />)}
+                {page.regions.map((region, index) => <ReviewRegionBlocks key={index} region={region} title={page.status === 'added' && index === 0 ? pageTitleOf(page) : undefined} />)}
               </LoadedPageLinks>
-            </li>
-          ))}
+            </li>;
+          })}
         </ul>
-      )}
-      {kept && linkedPages.length > 0 && (
-        <section className="review-kept-pages" aria-label="Kept pages">
-          <p className="review-caption">Changed pages:</p>
-          <ul className="review-links" aria-label="Changed pages in your notebook">
-            {linkedPages.map((page) => <li key={page.path}><a href={pageHref(name, pageFile(page.path))}>{page.title || pageFile(page.path)}</a></li>)}
-          </ul>
-        </section>
       )}
       {combining && combineJob && (
         <section className="review-combining" data-message="note" tabIndex={-1} data-outcome aria-labelledby={`${headingID}-combining`}>
@@ -659,7 +648,6 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
       )}
       {!closed && !pending && !combining && !handChoices && (
         <>
-          {kept && <p className="muted review-restore-help">{reviewRestoreHelp}</p>}
           <div className="review-actions actions">
             {!kept && !released && !clash && !elsewhere && !keepSome && !keepNone && <button type="button" data-action="keep" onClick={() => setPending('keep')} disabled={busy} aria-label="Keep these changes" title="Keep these changes">Keep</button>}
             {!kept && !released && !clash && !elsewhere && keepSome && <button type="button" data-action="keep-rest" onClick={() => setPending('keep-rest')} disabled={busy}>Keep the {pageCount(keepablePages.length)} that can be kept</button>}
@@ -675,8 +663,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
             <form className="notebook-form review-ask" onSubmit={sendChanges} aria-labelledby={`${headingID}-ask`}>
               <h3 id={`${headingID}-ask`}>Change this</h3>
               <label htmlFor={`${headingID}-changes`}>What should change?</label>
-              <textarea id={`${headingID}-changes`} ref={changesField} className="page-textarea" rows={4} value={changes} disabled={sendingChanges} aria-describedby={`${headingID}-changes-help`} aria-invalid={changesError ? true : undefined} onChange={(event) => setChanges(event.target.value)} />
-              <p id={`${headingID}-changes-help`} className="muted">The agent tries again from your notebook as it is now and sees the most recent earlier result in this request that changed this notebook. Its new result will wait for review. This result stays here until you keep or discard it.</p>
+              <textarea id={`${headingID}-changes`} ref={changesField} className="page-textarea" rows={4} value={changes} disabled={sendingChanges} aria-invalid={changesError ? true : undefined} onChange={(event) => setChanges(event.target.value)} />
               {changesError && <p data-message="error" className="notebook-error">{changesError}</p>}
               <div className="actions">
                 <button type="submit" disabled={sendingChanges || changes.trim() === ''}>{sendingChanges ? 'Sending…' : 'Send'}</button>
@@ -686,8 +673,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
           )}
         </>
       )}
-      {level === 2 && <IconLink className="inline-review-link" icon="expand" label="Open this review on its own page" href={notebookResultHref(name, jobID)} />}
-      {!standalone && level !== 2 && <p className="review-open"><a href={notebookResultHref(name, jobID)}>Open this review on its own page</a></p>}
+      {!standalone && <IconLink className="inline-review-link" icon={level === 2 ? 'expand' : 'external'} label="Open this review on its own page" href={notebookResultHref(name, jobID)} />}
     </section>
   );
 }

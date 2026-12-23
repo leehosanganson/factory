@@ -336,8 +336,9 @@ button.live-roster-row:is(:hover, :focus-visible) { background: var(--hover); }
 .writing-page .review { position: relative; gap: var(--space-2); margin: 0; padding: var(--space-3); border: 0; }
 .writing-page .review-page:first-child { padding-top: 0; border: 0; }
 .writing-page .review-page h3 { padding-right: var(--space-12); }
-.writing-page .review-page:only-child .review-status { margin-top: 0; }
-.writing-page .inline-review-link { position: absolute; top: 0; right: 0; }
+.review .inline-review-link { position: absolute; top: calc((var(--button-height) - var(--icon-size)) / 2); right: -4px; }
+.writing-page .review .inline-review-link { top: calc(25px - var(--icon-size) / 2); right: calc(20px - var(--icon-size) / 2); }
+@media (width >= 941px) { .writing-page .review .inline-review-link { top: var(--space-3); } }
 .writing-page .review > :first-child:not(.sr-only), .writing-page .review > .sr-only + *:not(.review-pages) { padding-right: var(--space-12); }
 .review-actions .download-options { bottom: 100%; top: auto; }
 .review-actions .page-download .icon-action { width: 44px; }

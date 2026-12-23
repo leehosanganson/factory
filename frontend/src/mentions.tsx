@@ -73,7 +73,7 @@ export function CommentField({ value, change, choices, answering, pending, optio
   }
 
   return <>
-    <textarea id="thread-comment" ref={input} placeholder={answering ? 'Answer the question' : 'Add a comment'}
+    <textarea id="thread-comment" ref={input} placeholder={answering ? undefined : 'Add a comment'}
       rows={1} data-kept required={!optional} value={value} readOnly={pending} aria-autocomplete="list"
       aria-controls={open ? id : undefined} aria-activedescendant={open ? `${id}-${active}` : undefined}
       onBlur={close} onClick={close} onChange={event => {
