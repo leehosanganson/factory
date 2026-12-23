@@ -29,10 +29,6 @@ type GitHubStatus struct {
 
 const githubUnavailableMessage = "Connecting GitHub needs the Controller's setup directory and model key secret."
 
-func isGitHubPath(path string) bool {
-	return path == "/v1/github" || path == "/v1/github/token" || path == "/v1/github/projects" || strings.HasPrefix(path, "/v1/github/projects/")
-}
-
 // githubProject returns a connected project and the token that serves it. It
 // is the lookup that job claims will use.
 func (h *Handler) githubProject(alias string) (GitHubProject, string, bool) {
@@ -240,19 +236,6 @@ func writeGitHubFailure(w http.ResponseWriter, err error) {
 		return
 	}
 	writeError(w, http.StatusInternalServerError, "github_save_failed", "Factory could not save the GitHub connection.")
-}
-
-// githubDashboardRoute lists the GitHub calls the operator dashboard may make.
-func githubDashboardRoute(path, method string) bool {
-	switch {
-	case path == "/v1/github":
-		return method == http.MethodGet || method == http.MethodDelete
-	case path == "/v1/github/token" || path == "/v1/github/projects":
-		return method == http.MethodPost
-	case strings.HasPrefix(path, "/v1/github/projects/"):
-		return method == http.MethodDelete
-	}
-	return false
 }
 
 // cancelQueuedProjectJobs cancels queued jobs for projects whose GitHub

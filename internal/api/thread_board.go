@@ -34,30 +34,10 @@ type threadBoardResponse struct {
 // threadBoardSetting is one Thread field with its own PUT route, /v1/threads/{id}/{name}.
 type threadBoardSetting func(h *Handler, w http.ResponseWriter, r *http.Request, store restjobs.ThreadStore, threadID string, caller restserver.Principal) (restjobs.ThreadSnapshot, bool)
 
-var threadBoardSettings = map[string]threadBoardSetting{
-	"priority": (*Handler).setThreadPriority,
-	"labels":   (*Handler).setThreadLabels,
-	"position": (*Handler).moveThread,
-}
-
-// ThreadSettingRoute reports whether PUT /v1/threads/{id}/{name} sets a field of a Thread that its
-// submitter, its owner or an operator may change.
-func ThreadSettingRoute(parts []string, method string) bool {
-	if len(parts) != 2 || parts[0] == "" || method != http.MethodPut {
-		return false
-	}
-	_, board := threadBoardSettings[parts[1]]
-	return board || parts[1] == "owner" || parts[1] == "due-date" || parts[1] == "agent"
-}
-
 // setThreadBoardField serves the priority, labels and position routes. The submitter, the current owner,
 // or an operator may change them, as for the owner label; anyone else gets 404. The answer holds the
 // Thread's three board fields.
 func (h *Handler) setThreadBoardField(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal, set threadBoardSetting) {
-	if r.Method != http.MethodPut {
-		methodNotAllowed(w, http.MethodPut)
-		return
-	}
 	store, ok := h.manager.(restjobs.ThreadStore)
 	if !ok {
 		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")

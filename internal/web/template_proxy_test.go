@@ -18,7 +18,7 @@ func TestTemplateProxyAllowlistIsExact(t *testing.T) {
 		{"/ui/api/v1/templates/tpl_1", http.MethodDelete},
 	}
 	for _, route := range allowed {
-		if !templateProxyAllowed(route.path, route.method) {
+		if !dashboardProxyAllowed(route.path, route.method) {
 			t.Errorf("%s %s is not proxied, want allowed", route.method, route.path)
 		}
 	}
@@ -31,7 +31,7 @@ func TestTemplateProxyAllowlistIsExact(t *testing.T) {
 		{"/ui/api/v1/templates/tpl_1", http.MethodPost},
 	}
 	for _, route := range denied {
-		if templateProxyAllowed(route.path, route.method) {
+		if dashboardProxyAllowed(route.path, route.method) {
 			t.Errorf("%s %s is proxied, want 404", route.method, route.path)
 		}
 	}

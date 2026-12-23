@@ -306,17 +306,14 @@ func isNotebookPath(path string) bool {
 }
 
 // notebookRouteSpec is one notebook route: its path after /v1/folder/notebooks, the methods it takes,
-// and the notebookRoute it parses to. In a pattern, {name}, {file}, {version}, {result}, {comment} and
-// {message} match one non-empty segment, {docx} a segment ending in .docx, {action} one of notebookResultActions, and
-// {decision} keep or drop.
+// and the notebookRoute it parses to. matchPath says what each {name} in a pattern matches.
 type notebookRouteSpec struct {
 	pattern string
 	methods []string
 	route   func(params map[string]string) notebookRoute
 }
 
-// notebookRoutes is the one list of notebook routes. The API serves it and the dashboard proxy allows
-// it, through NotebookRouteAllowed, so a new route is added here only.
+// notebookRoutes is the one list of notebook routes. It is part of routes, so a new route is added here only.
 var notebookRoutes = []notebookRouteSpec{
 	{"", []string{http.MethodGet, http.MethodPost}, func(map[string]string) notebookRoute { return notebookRoute{root: true} }},
 	{"search", []string{http.MethodGet}, func(map[string]string) notebookRoute { return notebookRoute{search: true} }},
@@ -381,50 +378,18 @@ var notebookRouteQueries = map[string][]string{
 	"{name}/pages/{file}/live/events": {"client_id", "epoch", "from_seq"},
 }
 
-// match returns the route's parameters when parts, the path after /v1/folder/notebooks/ split at each
-// slash, fits its pattern. The notebook list itself has no parts.
-func (spec notebookRouteSpec) match(parts []string) (map[string]string, bool) {
-	var pattern []string
-	if spec.pattern != "" {
-		pattern = strings.Split(spec.pattern, "/")
+// path returns the route's whole path pattern; see matchPath.
+func (spec notebookRouteSpec) path() string {
+	if spec.pattern == "" {
+		return "/v1/folder/notebooks"
 	}
-	if len(pattern) != len(parts) {
-		return nil, false
-	}
-	params := map[string]string{}
-	for i, segment := range pattern {
-		part := parts[i]
-		name, isParam := strings.CutPrefix(segment, "{")
-		if !isParam {
-			if part != segment {
-				return nil, false
-			}
-			continue
-		}
-		name = strings.TrimSuffix(name, "}")
-		switch {
-		case part == "":
-			return nil, false
-		case name == "docx" && (!strings.HasSuffix(part, ".docx") || part == ".docx"):
-			return nil, false
-		case name == "action" && !slices.Contains(notebookResultActions, part):
-			return nil, false
-		case name == "decision" && part != "keep" && part != "drop":
-			return nil, false
-		}
-		params[name] = part
-	}
-	return params, true
+	return "/v1/folder/notebooks/" + spec.pattern
 }
 
 // findNotebookRoute returns the route spec a notebook path matches and its parsed route.
 func findNotebookRoute(path string) (notebookRouteSpec, notebookRoute, bool) {
-	var parts []string
-	if path != "/v1/folder/notebooks" {
-		parts = strings.Split(strings.TrimPrefix(path, "/v1/folder/notebooks/"), "/")
-	}
 	for _, spec := range notebookRoutes {
-		if params, ok := spec.match(parts); ok {
+		if params, ok := matchPath(spec.path(), path); ok {
 			return spec, spec.route(params), true
 		}
 	}

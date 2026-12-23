@@ -194,31 +194,6 @@ type threadDetailResponse struct {
 	Goal  *goalRef `json:"goal,omitempty"`
 }
 
-func isGoalsPath(path string) bool {
-	return path == "/v1/goals" || strings.HasPrefix(path, "/v1/goals/")
-}
-
-// isThreadGoalPath matches /v1/threads/{id}/goal.
-func isThreadGoalPath(path string) bool {
-	return strings.HasPrefix(path, "/v1/threads/") && strings.HasSuffix(path, "/goal") && strings.Count(path, "/") == 4
-}
-
-// goalRouteAllowed reports whether the path and method exist for Goals and for a
-// request's Goal. Every caller that may use Goals uses the same route table.
-func goalRouteAllowed(path, method string) bool {
-	if isThreadGoalPath(path) {
-		return method == http.MethodPut
-	}
-	if path == "/v1/goals" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if strings.HasPrefix(path, "/v1/goals/") {
-		id := strings.TrimPrefix(path, "/v1/goals/")
-		return id != "" && !strings.Contains(id, "/") && (method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete)
-	}
-	return false
-}
-
 // goalStores returns the Goal and Thread stores, or writes 503 when the server has no Goal support.
 func (h *Handler) goalStores(w http.ResponseWriter) (restjobs.GoalStore, restjobs.ThreadStore, bool) {
 	goals, ok := h.manager.(restjobs.GoalStore)
@@ -287,18 +262,6 @@ func (h *Handler) threadGoalRef(caller restserver.Principal, threadID string) *g
 }
 
 func (h *Handler) serveGoals(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
-	if caller.Role != "submitter" && caller.Role != "operator" {
-		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
-		return
-	}
-	if !goalRouteAllowed(r.URL.Path, r.Method) {
-		if r.URL.Path == "/v1/goals" {
-			methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
-		} else {
-			methodNotAllowed(w, http.MethodGet+", "+http.MethodPut+", "+http.MethodDelete)
-		}
-		return
-	}
 	goals, threads, ok := h.goalStores(w)
 	if !ok {
 		return

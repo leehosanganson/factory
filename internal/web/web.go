@@ -447,25 +447,11 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := "/" + strings.TrimPrefix(r.URL.Path, "/ui/api/")
+	threadListQueryAllowed := submitterThreadListQueryAllowed
 	if current.principal.Role == "operator" {
-		if r.URL.Path == "/ui/api/v1/threads" && r.URL.RawQuery != "" && !dashboardOperatorThreadListQueryAllowed(query) {
-			http.NotFound(w, r)
-			return
-		}
-		if !dashboardProxyAllowed(r.URL.Path, r.Method) {
-			http.NotFound(w, r)
-			return
-		}
-	} else if current.principal.Role == "submitter" {
-		if r.URL.Path == "/ui/api/v1/threads" && r.URL.RawQuery != "" && !submitterThreadListQueryAllowed(query) {
-			http.NotFound(w, r)
-			return
-		}
-		if !submitterProxyAllowed(r.URL.Path, r.Method) {
-			http.NotFound(w, r)
-			return
-		}
-	} else {
+		threadListQueryAllowed = dashboardOperatorThreadListQueryAllowed
+	}
+	if !restapi.DashboardRouteAllowed(current.principal.Role, path, r.Method) || path == "/v1/threads" && r.URL.RawQuery != "" && !threadListQueryAllowed(query) {
 		http.NotFound(w, r)
 		return
 	}
@@ -490,26 +476,6 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// templateProxyAllowed lists the dashboard routes for request templates. The
-// API enforces who may change a template; the proxy only shapes the routes.
-func templateProxyAllowed(path, method string) bool {
-	if path == "/ui/api/v1/templates" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	tail := strings.TrimPrefix(path, "/ui/api/v1/templates/")
-	return tail != "" && !strings.Contains(tail, "/") && (method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete)
-}
-
-// goalProxyAllowed lists the dashboard routes for Goals. The API enforces who may
-// read, edit or move a Goal; the proxy only shapes the routes.
-func goalProxyAllowed(path, method string) bool {
-	if path == "/ui/api/v1/goals" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	tail := strings.TrimPrefix(path, "/ui/api/v1/goals/")
-	return tail != "" && !strings.Contains(tail, "/") && (method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete)
-}
-
 // templateListQueryAllowed accepts only one non-empty project filter.
 func templateListQueryAllowed(query map[string][]string) bool {
 	for key, values := range query {
@@ -518,93 +484,6 @@ func templateListQueryAllowed(query map[string][]string) bool {
 		}
 	}
 	return true
-}
-
-// notebookProxyAllowed allows the notebook routes the API serves, from the API's one route table.
-// The API checks each name and page; the proxy only shapes the routes.
-func notebookProxyAllowed(path, method string) bool {
-	apiPath, ok := strings.CutPrefix(path, "/ui/api")
-	return ok && restapi.NotebookRouteAllowed(apiPath, method)
-}
-
-// projectChecksProxyAllowed allows reading and saving one project's check preset.
-func projectChecksProxyAllowed(path, method string) bool {
-	rest, ok := strings.CutPrefix(path, "/ui/api/v1/projects/")
-	if !ok {
-		return false
-	}
-	alias, ok := strings.CutSuffix(rest, "/checks")
-	return ok && alias != "" && !strings.Contains(alias, "/") && (method == http.MethodGet || method == http.MethodPut)
-}
-
-func dashboardProxyAllowed(path, method string) bool {
-	if path == "/ui/api/v1/folder/notebooks" || strings.HasPrefix(path, "/ui/api/v1/folder/notebooks/") {
-		return notebookProxyAllowed(path, method)
-	}
-	if strings.HasPrefix(path, "/ui/api/v1/projects/") {
-		return projectChecksProxyAllowed(path, method)
-	}
-	if path == "/ui/api/v1/folder/projects" {
-		return method == http.MethodGet
-	}
-	if path == "/ui/api/v1/folder/projects/refresh" || path == "/ui/api/v1/folder/projects/new" || strings.HasPrefix(path, "/ui/api/v1/folder/projects/") {
-		return method == http.MethodPost
-	}
-	if strings.HasPrefix(path, "/ui/api/v1/folder/actions/") {
-		return method == http.MethodGet
-	}
-	if path == "/ui/api/v1/templates" || strings.HasPrefix(path, "/ui/api/v1/templates/") {
-		return templateProxyAllowed(path, method)
-	}
-	if path == "/ui/api/v1/github" || path == "/ui/api/v1/github/token" || path == "/ui/api/v1/github/projects" || strings.HasPrefix(path, "/ui/api/v1/github/projects/") {
-		return githubDashboardProxyAllowed(path, method)
-	}
-	if path == "/ui/api/v1/goals" || strings.HasPrefix(path, "/ui/api/v1/goals/") {
-		return goalProxyAllowed(path, method)
-	}
-	if path == "/ui/api/v1/harness" || path == "/ui/api/v1/phone-alerts" || path == "/ui/api/v1/browser-push" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if path == "/ui/api/v1/intake" {
-		return method == http.MethodGet
-	}
-	if strings.HasPrefix(path, "/ui/api/v1/intake/") {
-		return method == http.MethodPut && !strings.Contains(strings.TrimPrefix(path, "/ui/api/v1/intake/"), "/")
-	}
-	if path == "/ui/api/v1/threads" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if strings.HasPrefix(path, "/ui/api/v1/threads/") {
-		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/threads/"), "/")
-		return restapi.DiscussionRoute(parts, method) || (len(parts) == 1 && parts[0] != "" && method == http.MethodGet) ||
-			(len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete" || parts[1] == "merge") && method == http.MethodPost) ||
-			(len(parts) == 2 && parts[0] != "" && parts[1] == "goal" && method == http.MethodPut) ||
-			restapi.ThreadSettingRoute(parts, method)
-	}
-	if path == "/ui/api/v1/jobs" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if path == "/ui/api/v1/worker-sessions" || path == "/ui/api/v1/operations" || path == "/ui/api/v1/digest" || path == "/ui/api/v1/people" || path == "/ui/api/v1/notifications" {
-		return method == http.MethodGet
-	}
-	if strings.HasPrefix(path, "/ui/api/v1/jobs/") {
-		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/jobs/"), "/")
-		if len(parts) == 1 && parts[0] != "" {
-			return method == http.MethodGet
-		}
-		return len(parts) == 2 && parts[0] != "" && ((parts[1] == "history" || parts[1] == "events" || parts[1] == "download") && method == http.MethodGet || parts[1] == "cancel" && method == http.MethodPost)
-	}
-	if path == "/ui/api/v1/schedules" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if strings.HasPrefix(path, "/ui/api/v1/schedules/") {
-		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/schedules/"), "/")
-		if len(parts) == 1 && parts[0] != "" {
-			return method == http.MethodGet || method == http.MethodPatch || method == http.MethodDelete
-		}
-		return len(parts) == 2 && parts[0] != "" && (parts[1] == "runs" && method == http.MethodGet || parts[1] == "run" && method == http.MethodPost)
-	}
-	return false
 }
 
 // digestQueryAllowed accepts one week_start and one tz value, each at most once.
@@ -624,42 +503,6 @@ func notificationListQueryAllowed(query map[string][]string) bool {
 		}
 	}
 	return true
-}
-
-func submitterProxyAllowed(path, method string) bool {
-	if path == "/ui/api/v1/folder/notebooks" || strings.HasPrefix(path, "/ui/api/v1/folder/notebooks/") {
-		return notebookProxyAllowed(path, method)
-	}
-	if path == "/ui/api/v1/templates" || strings.HasPrefix(path, "/ui/api/v1/templates/") {
-		return templateProxyAllowed(path, method)
-	}
-	if path == "/ui/api/v1/threads" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if path == "/ui/api/v1/notifications" || path == "/ui/api/v1/digest" || path == "/ui/api/v1/people" {
-		return method == http.MethodGet
-	}
-	if path == "/ui/api/v1/goals" || strings.HasPrefix(path, "/ui/api/v1/goals/") {
-		return goalProxyAllowed(path, method)
-	}
-	if path == "/ui/api/v1/browser-push" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if strings.HasPrefix(path, "/ui/api/v1/threads/") {
-		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/threads/"), "/")
-		return restapi.DiscussionRoute(parts, method) || len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
-			len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete" || parts[1] == "merge") && method == http.MethodPost ||
-			len(parts) == 2 && parts[0] != "" && parts[1] == "goal" && method == http.MethodPut ||
-			restapi.ThreadSettingRoute(parts, method)
-	}
-	if strings.HasPrefix(path, "/ui/api/v1/jobs/") {
-		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/jobs/"), "/")
-		if method == http.MethodPost {
-			return len(parts) == 2 && parts[0] != "" && parts[1] == "cancel"
-		}
-		return method == http.MethodGet && (len(parts) == 1 && parts[0] != "" || len(parts) == 2 && parts[0] != "" && parts[1] == "download")
-	}
-	return false
 }
 
 func dashboardProxyQueryAllowed(path, method string) bool {
@@ -744,17 +587,4 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
-}
-
-// githubDashboardProxyAllowed lists the operator's GitHub connection calls.
-func githubDashboardProxyAllowed(path, method string) bool {
-	switch {
-	case path == "/ui/api/v1/github":
-		return method == http.MethodGet || method == http.MethodDelete
-	case path == "/ui/api/v1/github/token" || path == "/ui/api/v1/github/projects":
-		return method == http.MethodPost
-	case strings.HasPrefix(path, "/ui/api/v1/github/projects/"):
-		return method == http.MethodDelete
-	}
-	return false
 }

@@ -122,10 +122,6 @@ func (h *Handler) handleDashboardScheduleList(w http.ResponseWriter, r *http.Req
 }
 
 func (h *Handler) handleDashboardScheduleRuns(w http.ResponseWriter, r *http.Request, id string) {
-	if r.Method != http.MethodGet {
-		methodNotAllowed(w, http.MethodGet)
-		return
-	}
 	query, err := parseScheduleRunsQuery(r)
 	if err != nil || query.limit > 5 || query.beforeSequence != 0 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -204,10 +200,6 @@ func (h *Handler) handleSchedules(w http.ResponseWriter, r *http.Request, caller
 	}
 }
 func (h *Handler) handleScheduleRuns(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
-	if r.Method != http.MethodGet {
-		methodNotAllowed(w, http.MethodGet)
-		return
-	}
 	if (caller.Role != "submitter" && caller.Role != "operator") || id == "" || strings.Contains(id, "/") {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
@@ -244,10 +236,6 @@ func (h *Handler) handleScheduleRuns(w http.ResponseWriter, r *http.Request, id 
 // handleScheduleRun starts one run of the schedule now. It uses the same
 // admission path as a timed occurrence, and the run appears in Recent runs.
 func (h *Handler) handleScheduleRun(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
-	if r.Method != http.MethodPost {
-		methodNotAllowed(w, http.MethodPost)
-		return
-	}
 	if (caller.Role != "submitter" && caller.Role != "operator") || caller.ID == "legacy-shared" || id == "" || strings.Contains(id, "/") {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
@@ -277,10 +265,6 @@ func (h *Handler) handleScheduleRun(w http.ResponseWriter, r *http.Request, id s
 }
 
 func (h *Handler) handleScheduleHistory(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
-	if r.Method != http.MethodGet {
-		methodNotAllowed(w, http.MethodGet)
-		return
-	}
 	if (caller.Role != "submitter" && caller.Role != "operator") || id == "" || strings.Contains(id, "/") {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return

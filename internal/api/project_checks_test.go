@@ -89,7 +89,7 @@ func TestProjectChecksRouteAcceptsOnlyReadAndSaveOfOneProject(t *testing.T) {
 		{"/v1/projects/website/checks", http.MethodPut},
 	}
 	for _, route := range allowed {
-		if !projectChecksRoute(route.path, route.method) {
+		if !routeAllowed(dashboardAdmin, route.path, route.method) {
 			t.Errorf("%s %s is not routed", route.method, route.path)
 		}
 	}
@@ -99,7 +99,7 @@ func TestProjectChecksRouteAcceptsOnlyReadAndSaveOfOneProject(t *testing.T) {
 		{"/v1/projects/a/b/checks", http.MethodPut},
 		{"/v1/projects/website", http.MethodPut},
 	} {
-		if projectChecksRoute(route.path, route.method) {
+		if routeAllowed(dashboardAdmin, route.path, route.method) {
 			t.Errorf("%s %s is routed, want 404", route.method, route.path)
 		}
 	}

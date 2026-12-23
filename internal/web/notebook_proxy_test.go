@@ -41,7 +41,7 @@ func TestNotebookProxyMatchesAPI(t *testing.T) {
 			path := root + suffix + extra
 			for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
 				want := restapi.NotebookRouteAllowed(path, method)
-				if got := notebookProxyAllowed("/ui/api"+path, method); got != want {
+				if got := dashboardProxyAllowed("/ui/api"+path, method); got != want {
 					t.Errorf("%s %s: proxy allowed = %t, API allowed = %t", method, path, got, want)
 				}
 			}

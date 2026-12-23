@@ -15,16 +15,13 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-// DiscussionRoute keeps the REST and browser allowlists in sync.
-func DiscussionRoute(parts []string, method string) bool {
-	return len(parts) == 2 && parts[0] != "" && (parts[1] == "entries" && method == http.MethodGet || parts[1] == "comments" && method == http.MethodPost)
-}
+// threadEntriesPath is the only Thread sub-route that accepts a query string.
+const threadEntriesPath = "/v1/threads/{id}/entries"
 
-// IsEntriesPath reports whether path is /v1/threads/{id}/entries, the only Thread
-// sub-route that accepts a query string.
+// IsEntriesPath reports whether path is a Thread's entries.
 func IsEntriesPath(path string) bool {
-	parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
-	return strings.HasPrefix(path, "/v1/threads/") && DiscussionRoute(parts, http.MethodGet)
+	_, ok := matchPath(threadEntriesPath, path)
+	return ok
 }
 
 type commentLimiter struct {
@@ -77,14 +74,6 @@ func (h *Handler) mentionDirectory(repository string, policy *restjobs.ReplyPoli
 }
 
 func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resource string, caller restserver.Principal) {
-	method := http.MethodGet
-	if resource == "comments" {
-		method = http.MethodPost
-	}
-	if r.Method != method {
-		methodNotAllowed(w, method)
-		return
-	}
 	store, ok := h.manager.(interface {
 		restjobs.ThreadStore
 		restjobs.EntryStore

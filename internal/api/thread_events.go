@@ -176,10 +176,6 @@ func (h *Handler) visibleThreads(r *http.Request, caller restserver.Principal) f
 // threads event with the IDs of changed Threads the caller may read, at most one per gap. It sends nothing
 // else about a Thread, and nothing at all when only hidden Threads changed. There is no replay.
 func (h *Handler) streamThreadEvents(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
-	if r.Method != http.MethodGet {
-		methodNotAllowed(w, http.MethodGet)
-		return
-	}
 	if r.URL.RawQuery != "" || r.URL.ForceQuery {
 		writeError(w, http.StatusBadRequest, "invalid_request", "This stream takes no query parameters.")
 		return

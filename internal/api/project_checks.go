@@ -2,7 +2,6 @@ package restapi
 
 import (
 	"net/http"
-	"strings"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
@@ -14,29 +13,6 @@ const projectChecksRequestBytes = 512
 type ProjectChecksResponse struct {
 	Project string `json:"project"`
 	Preset  string `json:"preset"`
-}
-
-func isProjectChecksPath(path string) bool {
-	return strings.HasPrefix(path, "/v1/projects/")
-}
-
-// projectChecksAlias returns the project alias in /v1/projects/{alias}/checks.
-func projectChecksAlias(path string) (string, bool) {
-	rest, ok := strings.CutPrefix(path, "/v1/projects/")
-	if !ok {
-		return "", false
-	}
-	alias, ok := strings.CutSuffix(rest, "/checks")
-	if !ok || alias == "" || strings.Contains(alias, "/") {
-		return "", false
-	}
-	return alias, true
-}
-
-// projectChecksRoute reports whether the path and method exist for a project's check preset.
-func projectChecksRoute(path, method string) bool {
-	_, ok := projectChecksAlias(path)
-	return ok && (method == http.MethodGet || method == http.MethodPut)
 }
 
 // serveProjectChecks reads or saves a project's check preset. Only the dashboard
@@ -79,8 +55,6 @@ func (h *Handler) serveProjectChecks(w http.ResponseWriter, r *http.Request, ali
 			return
 		}
 		writeJSON(w, http.StatusOK, ProjectChecksResponse{Project: alias, Preset: input.Preset})
-	default:
-		methodNotAllowed(w, "GET, PUT")
 	}
 }
 

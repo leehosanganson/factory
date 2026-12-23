@@ -50,23 +50,6 @@ func templateWriter(caller restserver.Principal) bool {
 	return (caller.Role == "submitter" || caller.Role == "operator") && caller.ID != "legacy-shared"
 }
 
-func isTemplatesPath(path string) bool {
-	return path == "/v1/templates" || strings.HasPrefix(path, "/v1/templates/")
-}
-
-// templateRouteAllowed reports whether the path and method exist for templates.
-// Operators, submitters and the dashboard all use the same route table.
-func templateRouteAllowed(path, method string) bool {
-	if path == "/v1/templates" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	if strings.HasPrefix(path, "/v1/templates/") {
-		id := strings.TrimPrefix(path, "/v1/templates/")
-		return id != "" && !strings.Contains(id, "/") && (method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete)
-	}
-	return false
-}
-
 func (h *Handler) templateStore(w http.ResponseWriter) (restjobs.RequestTemplateStore, bool) {
 	store, ok := h.manager.(restjobs.RequestTemplateStore)
 	if !ok {
@@ -77,25 +60,7 @@ func (h *Handler) templateStore(w http.ResponseWriter) (restjobs.RequestTemplate
 }
 
 func (h *Handler) serveTemplates(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
-	if caller.Role != "submitter" && caller.Role != "operator" {
-		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
-		return
-	}
 	path := r.URL.Path
-	if path != "/v1/templates" {
-		if tail := strings.TrimPrefix(path, "/v1/templates/"); tail == "" || strings.Contains(tail, "/") {
-			writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
-			return
-		}
-	}
-	if !templateRouteAllowed(path, r.Method) {
-		if path == "/v1/templates" {
-			methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
-		} else {
-			methodNotAllowed(w, http.MethodGet+", "+http.MethodPut+", "+http.MethodDelete)
-		}
-		return
-	}
 	store, ok := h.templateStore(w)
 	if !ok {
 		return
