@@ -176,6 +176,9 @@ func (h *Handler) loginCode(w http.ResponseWriter, r *http.Request) {
 		writeAccountError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 		return
 	}
+	if signedIn.Provider == "" {
+		h.rememberStartingPassword(current)
+	}
 	writeJSON(w, http.StatusOK, h.sessionReply(current))
 }
 

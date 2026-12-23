@@ -197,12 +197,16 @@ test('a password can be shown while typing, by keyboard too, and is hidden again
   await expect(password).toHaveAttribute('type', 'password');
 });
 
-async function openInvite(page: Page, name: string) {
+async function openInvite(page: Page, name: string, from: { inviter?: string; team?: string } = {}) {
   const { url } = await fixture();
-  await page.route('**/ui/api/v1/invites/check', (route) => route.fulfill({ json: { name, expires_at: '2027-02-10T22:00:00Z', sign_in_providers: ['github'] } }));
+  await page.route('**/ui/api/v1/invites/check', (route) => route.fulfill({ json: { name, ...from, expires_at: '2027-02-10T22:00:00Z', sign_in_providers: ['github'] } }));
   await page.goto(`${url}/ui/invite#example`);
-  await expect(page.getByRole('heading', { name: 'Join Factory', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: from.inviter ? `${from.inviter} invited you to ${from.team || 'Factory'}` : `You're invited to ${from.team || 'Factory'}`, exact: true })).toBeVisible();
 }
+
+test('an invite from an admin without a shown name names only the team', async ({ page }) => {
+  await openInvite(page, '', { inviter: '', team: 'Harbour Lab' });
+});
 
 test('the username follows the name until the person chooses their own', async ({ page }) => {
   await openInvite(page, "Zoë O'Neill-Åberg");
@@ -309,7 +313,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         expect(Math.min(box.width, box.height), await control.innerText()).toBeGreaterThanOrEqual(44);
       }
     };
-    await openInvite(page, 'Alexandra'.repeat(8));
+    await openInvite(page, 'Alexandra'.repeat(8), { inviter: 'Featherstonehaugh'.repeat(4), team: 'Harbour'.repeat(8) });
     await page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
     await expect(errors(page)).toBeVisible();
     await fits();
@@ -338,6 +342,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
     await fits();
     await mockAISetup(page, { ready: true, repositories: ['fixture'] });
+    for (const path of ['**/ui/session', '**/ui/login']) await page.route(path, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), execution_ready: true, repositories: ['fixture'], password_change: 'here' } });
+    });
     await page.reload();
     await page.getByLabel('Access token').fill(token);
     await page.getByRole('button', { name: 'Sign in' }).click();
@@ -352,6 +360,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const label = page.locator('.linked-sign-in-label');
     await expect(label).toHaveAttribute('title', 'alexandra'.repeat(8));
     expect(await label.evaluate((element) => element.scrollWidth > element.clientWidth && element.clientHeight < 30)).toBe(true);
+    await fits();
+    // The password form, open and with a refusal.
+    await page.getByRole('button', { name: 'Change password', exact: true }).click();
+    await page.getByRole('button', { name: 'Save password', exact: true }).click();
+    await expect(errors(page)).toHaveText('Enter your current password.');
     await fits();
   });
 }

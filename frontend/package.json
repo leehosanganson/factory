@@ -12,7 +12,7 @@
     "dev": "vite",
     "lint": "eslint --max-warnings 0 .",
     "test:dev": "node --test dev-server.test.mjs",
-    "test:e2e": "tsc -p e2e/tsconfig.json --noEmit && playwright test && FACTORY_E2E_WORKERS=2 FACTORY_E2E_SETUP_DIR=1 playwright test teammate-accounts two-step && FACTORY_E2E_WORKERS=1 FACTORY_E2E_SETUP_DIR=1 FACTORY_E2E_SIGN_IN_PROVIDERS=1 playwright test sso"
+    "test:e2e": "tsc -p e2e/tsconfig.json --noEmit && playwright test && FACTORY_E2E_WORKERS=2 FACTORY_E2E_SETUP_DIR=1 playwright test teammate-accounts two-step && FACTORY_E2E_WORKERS=1 FACTORY_E2E_SETUP_DIR=1 FACTORY_E2E_SIGN_IN_PROVIDERS=1 playwright test sso && FACTORY_E2E_WORKERS=1 FACTORY_E2E_SETUP_DIR=1 playwright test invite-links"
   },
   "dependencies": {
     "@codemirror/collab": "6.1.1",

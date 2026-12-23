@@ -20,7 +20,7 @@ const friendly: Record<string, string> = {
 type Field = 'name' | 'username' | 'password';
 type FieldProblem = { field: Field; message: string } | null;
 
-type State = { step: 'checking' } | { step: 'ready'; inviteName: string; expiresAt: string; providers: string[] } | { step: 'invalid' } | { step: 'blocked'; message: string };
+type State = { step: 'checking' } | { step: 'ready'; inviter: string; team: string; inviteName: string; expiresAt: string; providers: string[] } | { step: 'invalid' } | { step: 'blocked'; message: string };
 
 async function post(path: string, body: unknown) {
   const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', cache: 'no-store', body: JSON.stringify(body) });
@@ -71,7 +71,7 @@ export function InvitePage() {
         if (response.ok) {
           setName(value.name || '');
           setUsername(suggestUsername(value.name || ''));
-          setState({ step: 'ready', inviteName: value.name || '', expiresAt: value.expires_at || '', providers: value.sign_in_providers ?? [] });
+          setState({ step: 'ready', inviter: value.inviter || '', team: value.team || '', inviteName: value.name || '', expiresAt: value.expires_at || '', providers: value.sign_in_providers ?? [] });
         } else if (response.status === 429) setState({ step: 'blocked', message: value.error?.message || tooManyTries });
         else if (code === 'invite_invalid' || response.status === 404) setState({ step: 'invalid' });
         else setState({ step: 'blocked', message: value.error?.message || unreachable });
@@ -202,7 +202,10 @@ export function InvitePage() {
 
   const expires = expiryWords(state.expiresAt);
   const offersProvider = state.providers.some((provider) => providerNames[provider]);
-  return <EntryPage titleID="invite-title" title="Join Factory">
+  // bdi keeps a name written right to left from rearranging the words around it.
+  const team = state.team ? <bdi>{state.team}</bdi> : 'Factory';
+  const title = state.inviter ? <><bdi>{state.inviter}</bdi> invited you to {team}</> : <>You're invited to {team}</>;
+  return <EntryPage titleID="invite-title" title={title}>
     <p className="entry-lead">Your team writes, plans and hands work to agents here.</p>
     <form onSubmit={submit} noValidate>
       <label htmlFor="invite-name">Your name</label>

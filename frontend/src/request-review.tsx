@@ -38,6 +38,10 @@ export type Session = {
   // account_name is the signed-in person's own shown name, sent only when they can change it.
   account_name?: string;
   must_change_password?: boolean;
+  // starting_password_known: this sign-in used the starting password a moment ago, so it need not be typed again.
+  starting_password_known?: boolean;
+  // password_change says where the signed-in person's password can be changed; absent when they have none.
+  password_change?: 'here' | 'password_file';
   sign_in_off?: boolean;
   sign_in_providers?: string[];
   authenticated: boolean;

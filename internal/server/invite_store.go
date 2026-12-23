@@ -42,6 +42,15 @@ type Invite struct {
 	ExpiresAt time.Time
 }
 
+// InviteCheck is what the invite page may show someone who holds a working link.
+type InviteCheck struct {
+	Invite
+	// Inviter is the shown name of the person who made the invite, or "" when they have none.
+	Inviter string
+	// Team is the name of this server's team, or "".
+	Team string
+}
+
 type inviteJSON struct {
 	ID        string  `json:"id"`
 	TokenHash string  `json:"token_hash"`
@@ -165,15 +174,17 @@ func (s *AccountStore) RevokeInvite(id string) error {
 }
 
 // CheckInvite reports whether token names a pending invite, so the invite page
-// can say at once when a link no longer works.
-func (s *AccountStore) CheckInvite(token string) (Invite, error) {
+// can say at once when a link no longer works. Only for a pending invite does it
+// also return who made it and the team name.
+func (s *AccountStore) CheckInvite(token string) (InviteCheck, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	index, err := s.pendingInviteLocked(token)
 	if err != nil {
-		return Invite{}, err
+		return InviteCheck{}, err
 	}
-	return s.invites[index].view(), nil
+	invite := s.invites[index]
+	return InviteCheck{Invite: invite.view(), Inviter: s.inviterLocked(invite.CreatedBy), Team: s.teamName}, nil
 }
 
 // chosenInviteeName cleans the name an invited person chose for themselves. A

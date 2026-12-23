@@ -62,9 +62,10 @@ async function addTeammate(page: Page, name: string, username: string) {
   return (await issuedPanel(page).locator('.teammates-password code').textContent()) ?? '';
 }
 
-async function chooseOwnPassword(page: Page, starting: string, chosen: string) {
+// Factory has just checked the starting password at sign-in, so the page asks only for the new one.
+async function chooseOwnPassword(page: Page, chosen: string) {
   await expect(page.getByRole('heading', { name: 'Choose your password', exact: true })).toBeVisible();
-  await page.getByLabel('Starting password', { exact: true }).fill(starting);
+  await expect(page.getByLabel('Starting password', { exact: true })).toHaveCount(0);
   await page.getByLabel('New password', { exact: true }).fill(chosen);
   await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
 }
@@ -97,7 +98,7 @@ test('an operator adds a teammate, passes the starting password on once, and the
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   const chosen = 'riley likes the quiet hour 2026';
   await signIn(page, url, 'riley', starting);
-  await chooseOwnPassword(page, starting, chosen);
+  await chooseOwnPassword(page, chosen);
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await openAccount(page);
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
@@ -165,20 +166,89 @@ test('a teammate who must choose a password sees only that screen until it is do
   await signIn(page, url, 'jo-park', starting);
   await expect(page.getByRole('heading', { name: 'Choose your password', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reset password', exact: true })).toHaveCount(0);
-  await page.getByLabel('Starting password', { exact: true }).fill(starting);
+  await expect(page.getByLabel('Starting password', { exact: true })).toHaveCount(0);
   await page.getByLabel('New password', { exact: true }).fill('short one');
   await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
   await expect(page.locator('[data-message="error"]')).toContainText('Use a new password of at least 16 characters.');
   await expect(page.getByLabel('New password', { exact: true })).toBeFocused();
 
+  await page.getByLabel('New password', { exact: true }).fill(starting);
+  await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
+  await expect(page.locator('[data-message="error"]')).toHaveText('Choose a password that is different from the starting password.');
+
+  // Once the server no longer remembers the sign-in, the page asks for the starting password and keeps the new one.
+  await page.route('**/ui/api/v1/account/password', (route) => route.fulfill({ status: 403, json: { error: { code: 'current_password_needed', message: 'Enter your current password.' } } }), { times: 1 });
   await page.getByLabel('New password', { exact: true }).fill('jo keeps a longer phrase');
+  await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
+  await expect(page.locator('[data-message="error"]')).toHaveText('Enter the starting password you signed in with.');
+  await expect(page.getByLabel('Starting password', { exact: true })).toBeFocused();
+  await expect(page.getByLabel('New password', { exact: true })).toHaveValue('jo keeps a longer phrase');
   await page.getByLabel('Starting password', { exact: true }).fill('not the starting one 1');
   await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
   await expect(page.locator('[data-message="error"]')).toContainText('The starting password is not right.');
   await expect(page.getByLabel('Starting password', { exact: true })).toBeFocused();
 
-  await chooseOwnPassword(page, starting, 'jo keeps a longer phrase');
+  await page.getByLabel('Starting password', { exact: true }).fill(starting);
+  await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+});
+
+test('people change their own password, which signs out their other browsers and keeps this one', async ({ page, browser }) => {
+  const { url, operatorPassword } = await runtime();
+  await signInOperator(page, url, operatorPassword!);
+  await openTeammates(page);
+  const starting = await addTeammate(page, 'Ada Quinn', 'ada-quinn');
+  // The admin has the same row; opening and closing it changes nothing.
+  await page.goto(`${url}/#account`);
+  const section = page.getByRole('region', { name: 'Password', exact: true });
+  await section.getByRole('button', { name: 'Change password', exact: true }).click();
+  await expect(section.getByLabel('Current password', { exact: true })).toBeFocused();
+  await section.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(section.getByRole('button', { name: 'Change password', exact: true })).toBeFocused();
+
+  await page.context().clearCookies();
+  await signIn(page, url, 'ada-quinn', starting);
+  await chooseOwnPassword(page, 'ada keeps the first phrase');
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  const laptop = await browser.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const other = await laptop.newPage();
+    await signIn(other, url, 'ada-quinn', 'ada keeps the first phrase');
+    await expect(other.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+
+    await page.goto(`${url}/#account`);
+    await section.getByRole('button', { name: 'Change password', exact: true }).click();
+    await expect(section).toContainText('Your other browsers will be signed out. This one stays signed in.');
+    const current = section.getByLabel('Current password', { exact: true });
+    const next = section.getByLabel('New password', { exact: true });
+    const save = section.getByRole('button', { name: 'Save password', exact: true });
+    await save.click();
+    await expect(section.locator('[data-message="error"]')).toHaveText('Enter your current password.');
+    await current.fill('not the current one');
+    await next.fill('ada keeps');
+    await expect(section).toContainText('At least 16 characters: 7 more to go.');
+    await section.getByRole('button', { name: 'Show new password', exact: true }).click();
+    await expect(next).toHaveAttribute('type', 'text');
+    await next.fill('ada keeps the second phrase');
+    await save.click();
+    await expect(section.locator('[data-message="error"]')).toHaveText('That is not your current password. Try again.');
+    await expect(current).toBeFocused();
+    await current.fill('ada keeps the first phrase');
+    await save.click();
+    const done = section.getByText("Password changed. You're still signed in here. Your other browsers were signed out.", { exact: true });
+    await expect(done).toBeVisible();
+    await expect(section.getByRole('button', { name: 'Change password', exact: true })).toBeFocused();
+
+    await page.reload();
+    await expect(section).toBeVisible();
+    await expect(done).toHaveCount(0);
+    await other.reload();
+    await expect(other.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    await signIn(other, url, 'ada-quinn', 'ada keeps the second phrase');
+    await expect(other.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  } finally {
+    await laptop.close();
+  }
 });
 
 test('on a phone a teammate changes the name other people see', async ({ page }) => {
@@ -189,7 +259,7 @@ test('on a phone a teammate changes the name other people see', async ({ page })
   await page.context().clearCookies();
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, url, 'noork', starting);
-  await chooseOwnPassword(page, starting, 'noork keeps a longer phrase');
+  await chooseOwnPassword(page, 'noork keeps a longer phrase');
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
 
   await page.goto(`${url}/#account`);

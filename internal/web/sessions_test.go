@@ -284,6 +284,15 @@ func testEndedSessionsStayEnded(t *testing.T, database sessionDatabase) {
 	c.restart(t)
 	wantSignedIn(t, c, laptop, false, "after a reset and a restart")
 
+	// The admin changes their own password: this browser stays, the other one ends.
+	tablet := mustSignIn(t, c, "owner", teammateOperatorPassword)
+	if w := owner.send(t, c, http.MethodPost, changePasswordPath, passwordBody(teammateOperatorPassword, otherLongPassword)); w.Code != http.StatusOK {
+		t.Fatalf("the admin's password change: %d %s", w.Code, w.Body)
+	}
+	c.restart(t)
+	wantSignedIn(t, c, owner, true, "the browser that changed the admin's password")
+	wantSignedIn(t, c, tablet, false, "the admin's other browser after a password change")
+
 	starting = addTeammate(t, c, owner, "sam")
 	sam := mustSignIn(t, c, "sam", starting)
 	if w := owner.send(t, c, http.MethodPost, teammateRemovePath, `{"username":"sam"}`); w.Code != http.StatusOK {
@@ -305,7 +314,7 @@ func testEndedSessionsStayEnded(t *testing.T, database sessionDatabase) {
 	wantSignedIn(t, c, kit, false, "after being disabled during downtime")
 
 	// Emptying the table is how an operator ends every sign-in at once.
-	rest := mustSignIn(t, c, "owner", teammateOperatorPassword)
+	rest := mustSignIn(t, c, "owner", otherLongPassword)
 	if _, err := database.db.Exec(`DELETE FROM factory_dashboard_sessions`); err != nil {
 		t.Fatal(err)
 	}
@@ -313,13 +322,13 @@ func testEndedSessionsStayEnded(t *testing.T, database sessionDatabase) {
 	wantSignedIn(t, c, rest, false, "after the table was emptied")
 
 	// Expiry counts from the sign-in, not from the restart.
-	owner = mustSignIn(t, c, "owner", teammateOperatorPassword)
+	owner = mustSignIn(t, c, "owner", otherLongPassword)
 	c.now = func() time.Time { return time.Now().Add(sessionTTL + time.Minute) }
 	wantSignedIn(t, c, owner, false, "after eight hours")
 	c.now = time.Now
 	c.restart(t)
 	c.now = func() time.Time { return time.Now().Add(sessionTTL + time.Minute) }
-	mustSignIn(t, c, "owner", teammateOperatorPassword)
+	mustSignIn(t, c, "owner", otherLongPassword)
 	if rows, stored := database.dump(t); rows != 1 {
 		t.Fatalf("expired sessions were kept in the database: %s", stored)
 	}

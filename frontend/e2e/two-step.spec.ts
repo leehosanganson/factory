@@ -75,7 +75,6 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await signOut(page).click();
   const password = 'sasha keeps the lighthouse 2026';
   await signInWithPassword(page, url, 'sasha', starting);
-  await page.getByLabel('Starting password', { exact: true }).fill(starting);
   await page.getByLabel('New password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
   await openAccount(page);

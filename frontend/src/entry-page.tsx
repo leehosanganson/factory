@@ -19,7 +19,7 @@ export function passwordProblem(password: string, kind = 'password') {
 }
 
 // EntryPage is the one frame for every screen before the app: sign-in, joining, choosing a password and setup.
-export function EntryPage({ titleID, title, headingRef, className, children }: { titleID: string; title: string; headingRef?: Ref<HTMLHeadingElement>; className?: string; children: ReactNode }) {
+export function EntryPage({ titleID, title, headingRef, className, children }: { titleID: string; title: ReactNode; headingRef?: Ref<HTMLHeadingElement>; className?: string; children: ReactNode }) {
   return <main className="entry">
     <section className={`narrow entry-page${className ? ` ${className}` : ''}`} aria-labelledby={titleID}>
       <a className="brand" href="/ui">Factory</a>

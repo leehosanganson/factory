@@ -6,6 +6,7 @@ import { Hint } from './hint';
 import { IconButton } from './icons';
 import type { FormEvent } from 'react';
 import { useAnnounce } from './announcer';
+import { NameForm } from './account-name';
 
 type Teammate = { username: string; name: string; principal_id: string; enabled: boolean; must_change_password: boolean; two_step?: boolean; sign_in_providers?: string[] };
 type Issued = { name: string; username: string; password: string; kind: 'added' | 'reset' };
@@ -61,6 +62,8 @@ function statusOf(teammate: Teammate): { state: 'active' | 'choose' | 'removed';
 // TeammatesSettings lets the operator invite, add, reset and remove teammate accounts. The card is hidden on servers without teammates.
 export function TeammatesSettings({ csrf }: { csrf: string }) {
   const [teammates, setTeammates] = useState<Teammate[]>();
+  // teamName is undefined until read.
+  const [teamName, setTeamName] = useState<string>();
   const [hidden, setHidden] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -109,6 +112,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
         const inviteValue = await inviteResponse.json().catch(() => ({}));
         if (!inviteResponse.ok && inviteResponse.status !== 404) throw new RequestFailure(inviteResponse.status, inviteValue.error?.code || '', loadFailure);
         setTeammates(value.teammates || []);
+        setTeamName(value.team_name || '');
         setInvites(inviteResponse.ok ? inviteValue.invites || [] : null);
         setLoadError('');
       } catch (cause) {
@@ -227,6 +231,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
   if (loadError && !teammates) return <ListError message={loadError} retry={reload}/>;
 
   return <section className="panel narrow github-settings teammates-settings" aria-labelledby="settings-title">
+    {teamName !== undefined && <NameForm name={teamName} csrf={csrf} saved={setTeamName} id="team-name" label={<div className="label-hint"><label htmlFor="team-name">Team name (optional)</label><Hint id="team-name-hint" label="About the team name">People you invite see this name on their invite page.</Hint></div>} path={`${base}/team-name`} action="Save team name" done="Team name saved." failure="The team name was not saved. Try again."/>}
     <p>Teammates can send requests but can't change settings.</p>
     {loopback && <div className="teammates-reach label-hint" role="note">Teammates can't connect here, so ask whoever set up Factory for a shared address.</div>}
 
