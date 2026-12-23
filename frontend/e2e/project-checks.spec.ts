@@ -42,28 +42,33 @@ async function openResult(page: Page, testInfo: { config: { metadata: Record<str
   return reads;
 }
 
+// openChoice opens the check choice from the ticket's More menu.
+async function openChoice(page: Page) {
+  await page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true }).click();
+  await page.getByRole('button', { name: checkButton, exact: true }).click();
+}
+
 test('the operator sees the check choice on an unchecked result and saves a preset', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', false, { check: 'not_checked', pill: 'Not checked' });
-  await expect(page.locator('.check-headline')).toHaveText('Finished, but not checked: no tests or checks ran.');
-  const open = page.getByRole('button', { name: checkButton, exact: true });
-  await expect(open).toBeVisible();
-  await open.click();
+  await expect(page.locator('.check-mark')).toHaveAttribute('data-check', 'unchecked');
+  await expect(page.locator('.check-mark')).toContainText('Not checked');
+  await openChoice(page);
   await expect(page.getByRole('radio', { name: /Check the website's pages and links/ })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /Automatic/ })).toBeFocused();
   await page.getByRole('radio', { name: /Check the website's pages and links/ }).check();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.project-checks-status')).toHaveText('Saved. Factory will use this for future requests in this project. This result stays as it is.');
+  await page.locator('.project-checks-panel').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.locator('.project-checks-panel')).toHaveCount(0);
+  await expect(page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true })).toBeFocused();
 });
 
-test('the operator can have an unchecked result checked before the project check choice', async ({ page }, testInfo) => {
+test('the operator can have an unchecked result checked in one press', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } });
-  await expect(page.locator('.check-next')).toHaveText(/^What to do next: /);
   const ask = page.getByRole('button', { name: 'Check this work', exact: true });
   await expect(ask).toBeVisible();
   await expect(ask).toHaveClass(/secondary/);
-  await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveClass(/secondary/);
-  const askBox = await ask.boundingBox();
-  const choiceBox = await page.getByRole('button', { name: checkButton, exact: true }).boundingBox();
-  expect(askBox && choiceBox && askBox.y < choiceBox.y).toBe(true);
+  await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveCount(0);
   let posted: { repository?: string; task?: string } = {};
   await page.route(`**/ui/api/v1/threads/${threadID}/jobs`, async (route) => {
     posted = route.request().postDataJSON() as { repository?: string; task?: string };
@@ -76,7 +81,7 @@ test('the operator can have an unchecked result checked before the project check
 
 test('a choice that cannot be read says so, and Try again reads it', async ({ page }, testInfo) => {
   const reads = await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', true);
-  await page.getByRole('button', { name: checkButton, exact: true }).click();
+  await openChoice(page);
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'Factory could not read the current choice.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   reads.fail = false;
@@ -88,28 +93,34 @@ test('a choice that cannot be read says so, and Try again reads it', async ({ pa
 
 test('a teammate does not see the check choice on an unchecked result', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'submitter', { verification: { checks: [], limitations: [unchecked] } });
-  await expect(page.locator('.check-headline')).toHaveText('Finished, but not checked: no tests or checks ran.');
+  await expect(page.locator('.check-mark')).toContainText('Not checked');
+  await page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Save for reuse', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveCount(0);
 });
 
 test('a result the operator chose not to check reads as a choice, not a warning', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: ['You chose to check this project yourself.'] } }, 'none');
-  await expect(page.locator('.check-headline')).toHaveText('Finished. You chose to check this project yourself, so Factory ran no checks.');
-  await expect(page.locator('.check-headline')).not.toHaveClass(/unchecked/);
-  await expect(page.getByText('You can change this in Settings.', { exact: true })).toBeVisible();
+  await expect(page.locator('.check-mark')).toContainText('Checks off');
+  await expect(page.locator('.check-mark')).toContainText('You chose to check this project yourself, so Factory ran no checks.');
+  await expect(page.locator('.check-mark')).toHaveAttribute('data-check', 'quiet');
+  await page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Save for reuse', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveCount(0);
 });
 
 test('a website check that failed names the first problem in plain words', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'submitter', { verification: { checks: [{ name: 'website', outcome: 'failed', detail: 'about.html links to images/team.jpg, which is missing.' }], limitations: [] } });
-  await expect(page.locator('.check-headline')).toHaveText('Finished, but not every check passed.');
+  await expect(page.locator('.check-mark')).toHaveText('Failed');
   await expect(page.getByText('Website pages and links', { exact: false })).toBeVisible();
   await expect(page.locator('.check-detail')).toHaveText('about.html links to images/team.jpg, which is missing.');
 });
 
 test('a website check that passed says so in plain words', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'submitter', { verification: { checks: [{ name: 'website', outcome: 'passed' }], limitations: [] } });
-  await expect(page.locator('.check-headline')).toHaveCount(0);
+  await expect(page.locator('.check-mark')).toHaveText('Passed');
+  await expect(page.locator('.check-mark').getByRole('img', { name: 'Website pages and links passed', exact: true })).toBeVisible();
+  await page.locator('.check-mark').click();
   await expect(page.locator('.safe-outcome').getByText('Website pages and links passed.', { exact: true })).toBeVisible();
 });
 

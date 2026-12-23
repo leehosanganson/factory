@@ -107,8 +107,7 @@ test.describe('Check this work', () => {
     await openRequest(page, 'pulled');
     await expect(sheet(page).getByRole('button', { name: 'Check this work', exact: true })).toBeVisible();
     await openRequest(page, 'in-folder');
-    await expect(sheet(page).getByText('Finished, but not checked')).toBeVisible();
-    await expect(sheet(page).getByText('If something looks wrong, send a follow-up.')).toBeVisible();
+    await expect(sheet(page).locator('.check-mark')).toContainText('Not checked');
     await expect(sheet(page).getByRole('button', { name: /Check this work/ })).toHaveCount(0);
   });
 });
@@ -117,14 +116,14 @@ for (const viewport of [wide, phone]) {
   test.describe(`at ${viewport.width}px`, () => {
     test.use({ viewport });
 
-    test('the assignee keeps its label and its whole name', async ({ page }, info) => {
+    test('the assignee shows its whole name, and its button says what it is', async ({ page }, info) => {
       const row = finished('labelled');
       await mockTickets(page, [row]);
       await serve(page, row, job({}));
       await signIn(page, info);
       await openRequest(page, row.id);
       const context = sheet(page).locator('.request-context');
-      await expect(context.getByText('Assignee', { exact: true })).toBeVisible();
+      await expect(context.getByRole('button', { name: 'Assignee: Pi', exact: true })).toBeVisible();
       const name = context.locator('.assignee-name');
       await expect(name).toHaveText('Pi');
       expect(await name.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);

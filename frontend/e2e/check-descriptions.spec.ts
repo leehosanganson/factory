@@ -6,9 +6,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// "How it was checked" leads every check with plain words ("Project check 1 passed."). The server sends
-// the command only to operators, who find it under "Show the commands these checks ran". The mocked responses
-// below mirror what the server sends to each role.
+// Each check has a mark beside the decision, with plain words ("Project check 1 passed.") as its name. The mark opens
+// the list in words. The server sends the command only to operators, who see it under its check. The mocked responses below mirror what the server sends to each role.
 // CHECK_DESCRIPTION_SHOTS, when set to a folder, saves the block at both widths and both colour schemes.
 const shotDir = process.env.CHECK_DESCRIPTION_SHOTS;
 const threadID = 'check-description-thread';
@@ -50,15 +49,18 @@ for (const scheme of ['light', 'dark'] as const) {
       ...checkedJob(['tests', 'vet', 'build'].map((name) => ({ name, outcome: 'passed' }))),
       agent: 'Codex', run: { service_label: 'OpenAI', isolation: 'sandbox', model: 'gpt-5.6-sol' },
     });
-    const line = page.locator('.trust-line');
-    const byline = line.locator('.agent-byline');
-    await expect(byline).toHaveText(/^Done by\s*CX\s*Codex$/);
-    await expect(byline.getByRole('img', { name: 'Codex', exact: true }).locator('.agent-face')).toHaveText('CX');
-    await expect(line.getByText('OpenAI', { exact: true }).locator('+ span')).toHaveText('gpt-5.6-sol');
-    await expect(line).toContainText('Sandboxed on your server');
-    // The checks stand by name beside the next action, not as a count here.
-    await expect(line).not.toContainText('check');
-    await expect(page.locator('.safe-outcome .check-results > li')).toHaveText(['Project tests passed.', 'Go code check passed.', 'Project build passed.']);
+    const context = page.locator('.request-context');
+    await expect(context.locator('.agent-face')).toHaveText('CX');
+    await expect(context.getByRole('img', { name: 'Sandboxed on your server', exact: true })).toBeVisible();
+    // Who read the text is always in view, also on a phone; the model is one press away.
+    await expect(context.getByText('OpenAI', { exact: true })).toBeVisible();
+    await expect(context).not.toContainText(/Done by|sandbox|gpt/i);
+    const mark = page.locator('.check-mark');
+    await expect(mark).toHaveText('Passed');
+    for (const name of ['Project tests passed', 'Go code check passed', 'Project build passed']) await expect(mark.getByRole('img', { name, exact: true })).toBeVisible();
+    await expect(page.locator('.safe-outcome')).toHaveCount(0);
+    await page.locator('.request-details > summary').click();
+    await expect(page.locator('.request-details').getByText('OpenAI · gpt-5.6-sol', { exact: true })).toBeVisible();
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
     expect(results.violations).toEqual([]);
   });
@@ -74,23 +76,7 @@ const colourOf = (page: Page, token: string) => page.evaluate((name) => {
   return colour;
 }, token);
 
-// Done by names who did the run. It is plain text, not a link, so neither the words nor the agent's name use the link
-// colour; only the agent's face is tinted.
 for (const scheme of ['light', 'dark'] as const) {
-  test('Done by is plain text, not a link, in ' + scheme, async ({ page }, testInfo) => {
-    await page.emulateMedia({ colorScheme: scheme });
-    const fixture = await runtime(testInfo);
-    await openRequest(page, fixture, fixture.submitterToken, { ...checkedJob([{ name: 'tests', outcome: 'passed' }]), agent: 'Codex' });
-    const byline = page.locator('.trust-line .agent-byline');
-    await expect(byline).toHaveText(/^Done by\s*CX\s*Codex$/);
-    await expect(byline.getByRole('link')).toHaveCount(0);
-    expect(await byline.evaluate((element) => element.closest('a'))).toBeNull();
-    const accent = await colourOf(page, '--accent');
-    await expect(byline).not.toHaveCSS('color', accent);
-    await expect(byline.locator('.agent-name')).not.toHaveCSS('color', accent);
-    await expect(byline.locator('.agent-face')).toBeVisible();
-  });
-
   // The comment box's button (Send back or Comment) is disabled while the box is empty. Once there is text its words turn
   // dark, as on every other secondary button.
   test('the comment button looks enabled once there is text, in ' + scheme, async ({ page }, testInfo) => {
@@ -122,18 +108,17 @@ test('a failed check prevents a pass claim for a process run', async ({ page }, 
     ...checkedJob([{ name: 'tests', outcome: 'passed' }, { name: 'vet', outcome: 'failed' }]),
     run: { service_label: 'Anthropic', isolation: 'process' },
   });
-  const line = page.locator('.trust-line');
-  await expect(line).toContainText('Ran on your server');
-  await expect(page.locator('.safe-outcome .check-headline')).toContainText('not every check passed');
-  await expect(page.locator('.safe-outcome .check-results > li').first()).toHaveText('Go code check failed.');
-  await expect(line).not.toContainText(/sandbox|passed/);
+  // A run without a sandbox is said in words, not only as a mark.
+  await expect(page.locator('.request-context').getByText('Ran without a sandbox', { exact: true })).toBeVisible();
+  await expect(page.locator('.check-mark')).toHaveText('Failed');
+  await expect(page.locator('.safe-outcome .check-results > li')).toHaveText(['Go code check failed.']);
 });
 
 test('older evidence shows only known facts', async ({ page }, testInfo) => {
   const fixture = await runtime(testInfo);
   await openRequest(page, fixture, fixture.submitterToken, checkedJob([]));
-  await expect(page.locator('.trust-line')).toHaveCount(0);
-  await expect(page.locator('.safe-outcome')).toHaveCount(1);
+  await expect(page.locator('.run-place')).toHaveCount(0);
+  await expect(page.locator('.check-mark')).toHaveCount(1);
 });
 
 async function shot(page: Page, name: string, block: Locator, scheme: string) {
@@ -151,16 +136,15 @@ test('operator reads plain check outcomes first and finds each command one press
     { name: 'check-02', outcome: 'failed', description: 'make lint' },
     { name: 'tests', outcome: 'passed' },
   ]));
-  const block = page.locator('.safe-outcome').filter({ has: page.getByRole('heading', { name: 'How it was checked', exact: true }) });
+  const block = page.locator('.safe-outcome');
+  await expect(block.locator('.check-results > li')).toHaveText(['Project check 2 failed.']);
+  const mark = page.locator('.check-mark');
+  await mark.click();
   await expect(block.getByText('Project check 1 passed.', { exact: true })).toBeVisible();
-  await expect(block.getByText('Project check 2 failed.', { exact: true })).toBeVisible();
   await expect(block.getByText('Project tests passed.', { exact: true })).toBeVisible();
-  const commands = block.locator('details.check-commands');
-  await expect(block.locator('code').first()).toBeHidden();
-  const toggle = commands.getByText('Show the commands these checks ran', { exact: true });
-  expect((await toggle.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
-  await toggle.click();
-  await expect(commands.getByRole('listitem')).toHaveText(['Project check 1: npm test', 'Project check 2: make lint']);
+  await expect(block.locator('code')).toHaveText(['make lint', 'npm test']);
+  await mark.click();
+  await expect(block.locator('code')).toHaveCount(0);
 });
 
 test('teammates and submitters see plain check wording without the command', async ({ page }, testInfo) => {
@@ -169,11 +153,11 @@ test('teammates and submitters see plain check wording without the command', asy
     { name: 'check-01', outcome: 'passed' },
     { name: 'check-02', outcome: 'failed' },
   ]));
-  const block = page.locator('.safe-outcome').filter({ has: page.getByRole('heading', { name: 'How it was checked', exact: true }) });
+  await page.locator('.check-mark').click();
+  const block = page.locator('.safe-outcome');
   await expect(block.getByText('Project check 1 passed.', { exact: true })).toBeVisible();
   await expect(block.getByText('Project check 2 failed.', { exact: true })).toBeVisible();
   await expect(block.locator('code')).toHaveCount(0);
-  await expect(block.locator('details.check-commands')).toHaveCount(0);
 });
 
 // The screenshot matrix: operator (command) and submitter (plain wording) at both widths and colour schemes.
@@ -182,7 +166,7 @@ for (const width of [1280, 390]) {
     test.describe(`${width}px ${scheme}`, () => {
       test.use({ viewport: { width, height: 900 }, colorScheme: scheme });
 
-      test('saves How it was checked for an operator', async ({ page }, testInfo) => {
+      test('saves the opened checks for an operator', async ({ page }, testInfo) => {
         const fixture = await runtime(testInfo);
         await openRequest(page, fixture, fixture.token, checkedJob([
           { name: 'check-01', outcome: 'passed', description: 'npm test' },
@@ -190,11 +174,11 @@ for (const width of [1280, 390]) {
           { name: 'check-03', outcome: 'passed', description: './scripts/verify-generated-translations-and-assets.sh --strict --report=reports/translations-and-assets.txt' },
           { name: 'website', outcome: 'passed' },
         ]));
-        const block = page.locator('.safe-outcome').filter({ has: page.getByRole('heading', { name: 'How it was checked', exact: true }) });
+        await page.locator('.check-mark').click();
+        const block = page.locator('.safe-outcome');
         await expect(block.getByText('Project check 1 passed.', { exact: true })).toBeVisible();
         await expect(block.getByText('Website pages and links passed.', { exact: true })).toBeVisible();
-        await block.getByText('Show the commands these checks ran', { exact: true }).click();
-        await expect(block.locator('details.check-commands code')).toHaveCount(3);
+        await expect(block.locator('code')).toHaveCount(3);
         const box = await block.boundingBox();
         for (const code of await block.locator('code').all()) {
           const inner = await code.boundingBox();
@@ -203,13 +187,14 @@ for (const width of [1280, 390]) {
         await shot(page, 'operator-check-descriptions', block, scheme);
       });
 
-      test('saves How it was checked for a submitter', async ({ page }, testInfo) => {
+      test('saves the opened checks for a submitter', async ({ page }, testInfo) => {
         const fixture = await runtime(testInfo);
         await openRequest(page, fixture, fixture.submitterToken, checkedJob([
           { name: 'check-01', outcome: 'passed' },
           { name: 'check-02', outcome: 'failed' },
         ]));
-        const block = page.locator('.safe-outcome').filter({ has: page.getByRole('heading', { name: 'How it was checked', exact: true }) });
+        await page.locator('.check-mark').click();
+        const block = page.locator('.safe-outcome');
         await expect(block.getByText('Project check 1 passed.', { exact: true })).toBeVisible();
         await shot(page, 'submitter-check-descriptions', block, scheme);
       });
@@ -223,7 +208,8 @@ test('named checks keep their plain words for operators', async ({ page }, testI
     { name: 'tests', outcome: 'passed' },
     { name: 'website', outcome: 'passed' },
   ]));
-  const block = page.locator('.safe-outcome').filter({ has: page.getByRole('heading', { name: 'How it was checked', exact: true }) });
+  await page.locator('.check-mark').click();
+  const block = page.locator('.safe-outcome');
   await expect(block.getByText('Project tests passed.', { exact: true })).toBeVisible();
   await expect(block.getByText('Website pages and links passed.', { exact: true })).toBeVisible();
 });
