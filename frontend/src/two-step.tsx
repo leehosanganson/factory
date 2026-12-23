@@ -278,7 +278,7 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
     case 'failed':
       body = <>
         <p className="github-field-error" data-message="error">Factory could not load your sign-in settings.</p>
-        <div className="actions"><button type="button" onClick={() => { setState({ step: 'loading' }); setAttempt((n) => n + 1); }}>Try again</button></div>
+        <div className="actions"><button type="button" className="secondary" onClick={() => { setState({ step: 'loading' }); setAttempt((n) => n + 1); }}>Try again</button></div>
       </>;
       break;
     case 'unavailable':

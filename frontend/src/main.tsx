@@ -22,15 +22,15 @@ import { HarnessSettings } from './harness-settings';
 import { GitHubSettings, useIntakeStore } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
-import { EmptyRequests, FirstRunCard } from './first-run-card';
+import { EmptyRequests } from './first-run-card';
 import { TeamWork } from './team-work';
 import { FirstRequestOffer, practiceProject } from './first-request';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
-import { StartChoice, hasCodeProject, hasLinkedProject } from './start-choice';
+import { hasCodeProject, hasLinkedProject } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { TeammatesSettings } from './teammates-settings';
 import { SettingsOverview, settingsTitle, settingsSection, notificationSettings } from './settings';
-import { GetStarted, SetupReminder, setupNeeds } from './setup-checklist';
+import { GetStarted, SetupReminder } from './setup-checklist';
 import { SignInCode, TwoStepSettings } from './two-step';
 import { LinkedSignIns, signInOutcome, startProviderSignIn } from './sign-in-providers';
 import { AccountName } from './account-name';
@@ -990,7 +990,7 @@ function App() {
   // threadPagination gains extended after the first list read, so the offer never shows before the list is known.
   const firstRequest = session.role === 'operator' && session.execution_ready === true && !firstRequestID && 'extended' in threadPagination
     && threads.length === 0 && (session.repositories ?? []).includes(practiceProject)
-    ? <FirstRequestOffer onSend={async (task, key) => {
+    ? <FirstRequestOffer step={route === 'workbench'} onSend={async (task, key) => {
       setFirstRequestID(await queueDraft({ repository: practiceProject, task }, key, undefined, true) ?? '');
     }}/> : null;
   const readiness = session.execution_ready === false ? <SetupReminder /> : null;
@@ -1145,13 +1145,7 @@ function App() {
       messages={!requestID && notice && <div className="notice error" data-message="error">{notice}</div>}
       listError={boardError && <ListError message={boardError} retry={() => projectFailed ? loadProjectThreads() : refreshThreads()} />}
       intro={session.role === 'operator' && <div className="setup-home">
-        <GetStarted needs={setupNeeds(session.execution_ready, session.repositories ?? [])} checking={session.execution_ready === undefined} practice={firstRun && firstRequest}>
-          <StartChoice
-            repositories={session.repositories ?? []}
-            folders={session.folder_projects ?? []}
-            fallback={!session.repositories?.some(name => name !== practiceProject) ? <FirstRunCard /> : null}
-          />
-        </GetStarted>
+        <GetStarted executionReady={session.execution_ready} repositories={session.repositories ?? []} practice={firstRun && firstRequest}/>
       </div>}
       label={boardScope === 'project' ? 'Requests on this project' : 'Your requests'}
       footer={<>

@@ -13,7 +13,8 @@ import { checkScreen, cropScreen } from './notebook-screens.js';
 const stepsText = ['Assign work to an agent.', 'It runs on your own servers.', 'Nothing changes until you approve it.'];
 const promise = stepsText.join(' ');
 const offerName = 'Try Factory with a practice request';
-const offerText = 'Changes nothing of yours. Never include passwords or API keys.';
+const offerText = 'It runs in an empty practice project and changes nothing of yours.';
+const securityText = 'Never include passwords or API keys.';
 const projectLine = 'Project: Practice project (empty)';
 const readyTask = 'Add a short welcome note to a new file called README.md.';
 const editedTask = 'Add a short welcome note to a new file called README.md, signed by the team.';
@@ -76,7 +77,7 @@ test('the offer appears after the first passing model test, and the edited task 
   await expect(offer(page)).toBeVisible({ timeout: 15000 });
   await expect(offer(page).getByText('Your AI model is ready', { exact: true })).toBeVisible();
   await expect(offer(page).getByText(offerText, { exact: true })).toBeVisible();
-  await expect(offer(page).getByText(projectLine, { exact: true })).toBeVisible();
+  await expect(taskField(page)).toHaveAccessibleDescription(securityText);
   await expect(taskField(page)).toHaveValue(readyTask);
   await visitSettings(page, 'checks');
   // The check settings name the practice project the way the offer does, and read its current choice.
@@ -190,7 +191,8 @@ test('with a ready model and no requests, the Requests page offers the ready-mad
   await expect(page.locator('.promise-steps')).toHaveCount(0);
   await expect(page.getByText(promise, { exact: true })).toHaveCount(0);
   await expect(page.locator('.setup-summary .done')).toHaveText('AI model');
-  // The start choice below stays, with its cards drawn as secondary.
+  // The step above says the model is ready, so the offer does not. The last step stays, with its buttons drawn as secondary.
+  await expect(offer(page).getByText('Your AI model is ready')).toHaveCount(0);
   await expect(page.getByRole('link', { name: /^Add a project/ })).toBeVisible();
   if (shots) {
     await checkScreen(page, 'offer-requests', { tap: false, scope: '.first-request', dir: shots, dark: true });
@@ -217,6 +219,20 @@ test('a refused send says why, keeps the offer, and a retry reuses the same requ
   expect(posted).toHaveLength(2);
   expect(posted[0].key).toBeTruthy();
   expect(posted[1].key).toBe(posted[0].key);
+});
+
+test('text typed in the practice request stays when the last setup step is done', async ({ page }) => {
+  const { token } = await fixture();
+  await mockAISetup(page, { ready: true, repositories: ['local'] });
+  await mockRequests(page);
+  await signIn(page, token);
+  await taskField(page).fill(editedTask);
+  await expect(page.getByRole('link', { name: 'New notebook', exact: true })).toBeVisible();
+  // A project is added in another tab, and Factory reads the projects again when this one gets the focus.
+  await mockAISetup(page, { ready: true, repositories: ['local', 'fixture'] });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('.setup-summary .done')).toHaveText(['AI model', 'Project or notebook']);
+  await expect(taskField(page)).toHaveValue(editedTask);
 });
 
 test('an operator who already has a request is not offered a first request', async ({ page }) => {

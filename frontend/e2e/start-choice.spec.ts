@@ -16,6 +16,7 @@ const widths = [
 const privacyLine = "Pages are saved as plain files on your Factory server. When you hand a request to an agent, the request and the notebook text go to the AI service shown on the Agents page.";
 const setupTitle = { name: 'Work on your own website', exact: true };
 const choiceTitle = { name: 'Start here' };
+const getStarted = { name: 'Get started', exact: true };
 
 type Notebooks = { name: string; title: string }[];
 
@@ -41,12 +42,12 @@ async function cropTop(page: Page, block: Locator, name: string, width: number) 
 // open signs in with a session whose projects, folders and role are given, and whose notebooks are listed.
 // A notebook list of null makes the notebook read fail, as it does when no Worker has synced.
 // An operator with only notebooks opens on Notebooks, so those tests open the Requests page by its link (#workbench).
-async function open(page: Page, options: { repositories: string[]; folders?: string[]; notebooks: Notebooks | null; role?: 'operator' | 'submitter'; hash?: string }) {
+async function open(page: Page, options: { repositories: string[]; folders?: string[]; notebooks: Notebooks | null; role?: 'operator' | 'submitter'; ready?: boolean; hash?: string }) {
   const runtime = await fixture();
   const withSession = async (route: Route) => {
     const response = await route.fetch();
     const body = await response.json();
-    await route.fulfill({ response, json: { ...body, role: options.role ?? 'operator', repositories: options.repositories, folder_projects: options.folders ?? [] } });
+    await route.fulfill({ response, json: { ...body, role: options.role ?? 'operator', repositories: options.repositories, folder_projects: options.folders ?? [], ...(options.ready === undefined ? {} : { execution_ready: options.ready }) } });
   };
   await page.route('**/ui/session', withSession);
   await page.route('**/ui/login', withSession);
@@ -69,7 +70,7 @@ async function open(page: Page, options: { repositories: string[]; folders?: str
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
 }
 
-test('an operator with no projects or notebooks sees both choices as cards, and no setup block', async ({ page }) => {
+test('an operator with no projects or notebooks sees both choices in the last step, and no setup block', async ({ page }) => {
   await open(page, { repositories: ['local'], notebooks: [] });
   await expect(page.getByRole('region', choiceTitle)).toBeVisible();
   const notebooks = page.getByRole('link', { name: 'New notebook' });
@@ -84,7 +85,7 @@ test('an operator with no projects or notebooks sees both choices as cards, and 
   await expect(page.getByRole('region', choiceTitle)).toHaveCount(1);
 });
 
-test('the two cards sit side by side at 1280 and 390', async ({ page }) => {
+test('the two choices sit side by side at 1280 and 390', async ({ page }) => {
   await open(page, { repositories: ['local'], notebooks: [] });
   const notebooks = page.getByRole('link', { name: 'New notebook' });
   const software = page.getByRole('link', { name: 'Add a project' });
@@ -96,7 +97,6 @@ test('the two cards sit side by side at 1280 and 390', async ({ page }) => {
   await expectNoHorizontalScroll(page);
   const narrow = [await notebooks.boundingBox(), await software.boundingBox()];
   expect(narrow[1]?.y).toBe(narrow[0]?.y);
-  expect(Math.abs((narrow[0]?.width ?? 0) - (narrow[1]?.width ?? 0))).toBeLessThan(2);
 });
 
 test('the notebook choice opens the New notebook form with templates', async ({ page }) => {
@@ -116,24 +116,25 @@ test('the software project choice opens the add-project controls in Settings', a
   await expect(page.getByRole('heading', { name: 'Add a project from a link', exact: true })).toBeInViewport();
 });
 
-test('an operator who only has notebooks sees them listed on Requests, with no setup block', async ({ page }) => {
-  // The server lists a notebook folder in both repositories and folder_projects.
-  await open(page, { repositories: ['local', 'house-plan'], folders: ['house-plan'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }], hash: '#workbench' });
-  const panel = page.getByRole('region', { name: 'Your notebooks' });
-  await expect(panel.getByRole('link', { name: 'House renovation plan' })).toHaveAttribute('href', '#notebook/house-plan');
+test('a notebook finishes the last step, so Requests shows no first steps and no list of notebooks', async ({ page }) => {
+  // The server lists a notebook folder in both repositories and folder_projects. Without the practice project there is no practice request.
+  await open(page, { ready: true, repositories: ['house-plan'], folders: ['house-plan'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }], hash: '#workbench' });
+  await expect(page.getByRole('region', { name: 'Your requests' })).toBeVisible();
+  await expect(page.getByRole('region', getStarted)).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'House renovation plan' })).toHaveCount(0);
   await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
   await expect(page.getByRole('region', setupTitle)).toHaveCount(0);
 });
 
-test('a notebook folder does not count as a project', async ({ page }) => {
-  await open(page, { repositories: ['local', 'house-plan'], folders: ['house-plan'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }], hash: '#workbench' });
-  await expect(page.getByRole('region', { name: 'Your notebooks' })).toBeVisible();
+test('a new notebook the session does not name yet finishes the step too', async ({ page }) => {
+  await open(page, { ready: false, repositories: ['local'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }], hash: '#workbench' });
+  await expect(page.getByRole('region', getStarted).locator('.done').last()).toHaveText('Project or notebook');
+  await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
 });
 
 test('a notebook and a non-notebook folder project show neither start panel nor setup block', async ({ page }) => {
   await open(page, { repositories: ['local', 'house-plan', 'site'], folders: ['house-plan', 'site'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] });
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Your notebooks' })).toHaveCount(0);
   await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
   await expect(page.getByRole('region', setupTitle)).toHaveCount(0);
 });
@@ -141,7 +142,6 @@ test('a notebook and a non-notebook folder project show neither start panel nor 
 test('an operator with a project sees neither start panel', async ({ page }) => {
   await open(page, { repositories: ['local', 'site'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] });
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Your notebooks' })).toHaveCount(0);
   await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
   await expect(page.getByRole('region', setupTitle)).toHaveCount(0);
 });
@@ -154,16 +154,16 @@ test('an existing user with a projects-folder project sees neither start panel n
 });
 
 test('a teammate never sees the start choice or the setup block', async ({ page }) => {
-  await open(page, { repositories: ['local'], notebooks: [], role: 'submitter' });
+  await open(page, { ready: false, repositories: ['local'], notebooks: [], role: 'submitter' });
+  await expect(page.getByRole('region', { name: 'Your requests' })).toBeVisible();
+  await expect(page.getByRole('region', getStarted)).toHaveCount(0);
   await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Your notebooks' })).toHaveCount(0);
   await expect(page.getByRole('region', setupTitle)).toHaveCount(0);
 });
 
 test('when the notebook list cannot load, no choice is offered and the setup block shows as before', async ({ page }) => {
   await open(page, { repositories: ['local'], notebooks: null });
   await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Your notebooks' })).toHaveCount(0);
   await expect(page.getByRole('region', setupTitle)).toBeVisible();
 });
 

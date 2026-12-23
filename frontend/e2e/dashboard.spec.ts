@@ -1040,7 +1040,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
 
   await page.getByLabel('Access token').fill('not-the-operator-token');
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.locator('[data-message="error"]')).toContainText('enabled account token was not accepted');
+  await expect(page.locator('[data-message="error"]')).toContainText('access token was not accepted');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 
   await page.getByLabel('Access token').fill(fixture.token);

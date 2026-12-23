@@ -202,7 +202,7 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
   if (state.step === 'loading') body = <p data-message="note">Loading…</p>;
   else if (state.step === 'failed') body = <>
     <p className="github-field-error" data-message="error">Factory could not load your linked sign-ins.</p>
-    <div className="actions"><button type="button" onClick={() => { setState({ step: 'loading' }); setAttempt((n) => n + 1); }}>Try again</button></div>
+    <div className="actions"><button type="button" className="secondary" onClick={() => { setState({ step: 'loading' }); setAttempt((n) => n + 1); }}>Try again</button></div>
   </>;
   else body = <>
     <p>Link your Google or GitHub account to sign in with it instead of your Factory password. Two-step sign-in, when it's on, still asks for your code.</p>
@@ -220,7 +220,7 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
             <div className="linked-sign-in-identity">
               <strong>{name}</strong>
               {linked
-                ? <span className="muted">Linked{linked.label ? <> as <span className="linked-sign-in-label">{linked.label}</span></> : null}{since ? `, since ${since}` : ''}</span>
+                ? <span className="muted">Linked{linked.label ? <> as <span className="linked-sign-in-name"><span className="linked-sign-in-label" title={linked.label}>{linked.label}</span>{since && ','}</span></> : since && ','}{since && ` since ${since}`}</span>
                 : <span className="muted">Not linked</span>}
             </div>
             {state.password && !editing && <button type="button" className="secondary" aria-disabled={busy} onClick={() => { if (!busy) { setNotice(''); setError(null); setPassword(''); setOpen({ provider, action: linked ? 'unlink' : 'link' }); } }}>{linked ? `Unlink ${name}` : `Link ${name}`}</button>}

@@ -93,7 +93,7 @@ test('a notebook-only operator who picks Requests stays there, also after a relo
   await expect(notebooksHeading(page)).toBeVisible();
   await pageLink(page, 'Requests').click();
   await expect(requestsHeading(page)).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Your notebooks' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your notebooks' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Work on your own website' })).toHaveCount(0);
   await reopen(page);
   await expect(requestsHeading(page)).toBeVisible();

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
 
 export const unreachable = 'Could not reach Factory. Check your connection, then try again.';
+export const tooManyTries = 'Too many tries. Wait a few minutes, then try again.';
 export const usernameRules = 'Use letters, numbers, dashes or underscores for the username, starting with a letter or number, up to 64 characters.';
 export const usernamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const minimumBytes = 16;
@@ -43,7 +44,7 @@ export function FieldError({ id, children }: { id: string; children?: string }) 
 }
 
 // PasswordField lets people check what they typed instead of typing it twice. choosing adds the length rule and
-// counts down to it. The password is hidden again when the form is sent, so a password manager still knows the field.
+// counts down to it, and lets a too long password in, so it is refused with a reason and never cut. The password is hidden again when the form is sent, so a password manager still knows the field.
 export function PasswordField({ id, name, label, value, onChange, choosing = false, error, describedBy, readOnly, inputRef }: {
   id: string;
   name: string;
@@ -65,20 +66,25 @@ export function PasswordField({ id, name, label, value, onChange, choosing = fal
     return () => form?.removeEventListener('submit', hide);
   }, []);
   const missing = value ? minimumBytes - byteLength(value) : 0;
-  const described = [error ? `${id}-error` : '', choosing ? `${id}-hint` : '', describedBy ?? ''].filter(Boolean).join(' ');
+  // An error already says what a new password needs, so the rule is not said twice.
+  const hint = choosing && !error;
+  const described = [error ? `${id}-error` : '', hint ? `${id}-hint` : '', describedBy ?? ''].filter(Boolean).join(' ');
   return <>
     <label htmlFor={id}>{label}</label>
     <div className="password-box" ref={box}>
-      <input id={id} name={name} type={shown ? 'text' : 'password'} autoComplete={choosing ? 'new-password' : 'current-password'} autoCapitalize="none" spellCheck={false} required maxLength={maximumBytes}
+      <input id={id} name={name} type={shown ? 'text' : 'password'} autoComplete={choosing ? 'new-password' : 'current-password'} autoCapitalize="none" spellCheck={false} required maxLength={choosing ? undefined : maximumBytes}
         value={value} onChange={(event) => onChange(event.target.value)} readOnly={readOnly} ref={inputRef} aria-invalid={error ? true : undefined} aria-describedby={described || undefined}/>
       <button type="button" className="password-show" aria-controls={id} onClick={() => setShown(!shown)}>{shown ? 'Hide' : 'Show'}<span className="sr-only"> {label.toLowerCase()}</span></button>
     </div>
     <FieldError id={`${id}-error`}>{error}</FieldError>
-    {choosing && <p className="entry-hint" id={`${id}-hint`}>{missing > 0 ? `At least 16 characters: ${missing} more to go.` : 'At least 16 characters. A few unrelated words make a strong password.'}</p>}
+    {hint && <p className="entry-hint" id={`${id}-hint`}>{missing > 0 ? `At least 16 characters: ${missing} more to go.` : 'At least 16 characters. A few unrelated words make a strong password.'}</p>}
   </>;
 }
 
+// Letters that do not split into a base letter and an accent.
+const plainLetters: Record<string, string> = { ø: 'o', ł: 'l', ß: 'ss', æ: 'ae', œ: 'oe', đ: 'd', þ: 'th', ð: 'd', ı: 'i' };
+
 // suggestUsername turns a person's name into a username the server accepts, or '' when it has no Latin letters or digits.
 export function suggestUsername(name: string) {
-  return name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').slice(0, 64).replace(/^-|-$/g, '');
+  return name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[øłßæœđþðı]/g, (letter) => plainLetters[letter]).replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').slice(0, 64).replace(/^-|-$/g, '');
 }

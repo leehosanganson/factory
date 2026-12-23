@@ -6,7 +6,7 @@ import { factoryPromise } from './promise';
 import { ProviderButtons } from './sign-in-providers';
 
 export const passwordRefused = 'Username or password was not accepted.';
-export const tokenRefused = 'This enabled account token was not accepted.';
+export const tokenRefused = 'That access token was not accepted.';
 // The same words whatever was wrong, so they never say whether an account exists.
 export const passwordAdvice = 'Check both, then try again. If you forgot your password, ask the person who runs this Factory to reset it.';
 
@@ -31,10 +31,11 @@ export function SignInPage({ passwordLogin, username, onUsername, secret, onSecr
   const usernameField = useRef<HTMLInputElement>(null);
   const secretField = useRef<HTMLInputElement>(null);
   const refused = error === passwordRefused || error === tokenRefused;
-  // On a phone, focus would open the keyboard over the other ways to sign in.
-  useEffect(() => { if (window.matchMedia('(pointer: fine)').matches) (usernameField.current ?? secretField.current)?.focus(); }, []);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // On a phone, focus in a field would open the keyboard over the other ways to sign in, so the title takes it.
+  useEffect(() => { (window.matchMedia('(pointer: fine)').matches ? usernameField.current ?? secretField.current : heading.current)?.focus(); }, []);
   useEffect(() => { if (refused && !pending) secretField.current?.focus(); }, [refused, pending]);
-  return <EntryPage titleID="login-title" title="Sign in">
+  return <EntryPage titleID="login-title" title="Sign in" headingRef={heading}>
     <p className="entry-lead">{factoryPromise}</p>
     <p className="sign-in-notice" data-message="note">{notice}</p>
     {hint && <p className="notice success" data-message="note">{hint}</p>}
@@ -46,7 +47,7 @@ export function SignInPage({ passwordLogin, username, onUsername, secret, onSecr
       </> : <>
         <label htmlFor="token">Access token</label>
         <input id="token" name="token" type="password" autoComplete="current-password" maxLength={1024} required value={secret} onChange={(event) => onSecret(event.target.value)} ref={secretField} aria-describedby={refused ? 'sign-in-error token-hint' : 'token-hint'}/>
-        <p className="entry-hint" id="token-hint">Use your enabled account token. It is held only in this form and is not saved.</p>
+        <p className="entry-hint" id="token-hint">Paste the access token you got from the person who runs this Factory. It stays in this form and is not saved.</p>
       </>}
       <div id="sign-in-error">
         <p className="error" data-message="error">{error}</p>

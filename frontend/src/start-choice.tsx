@@ -1,7 +1,6 @@
-import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
+import { FirstRunCard } from './first-run-card';
 import { loadNotebooks, type NotebookSummary } from './notebook-api';
-import { notebookHref } from './notebook-links';
 
 // The server lists notebook folders in repositories too, so a name is a project only if it is not a notebook.
 // A repository that is not a folder project is a GitHub or link project, which is never a notebook: no list call is needed.
@@ -15,44 +14,29 @@ export function hasCodeProject(repositories: string[], notebooks: NotebookSummar
   return repositories.some((name) => name !== 'local' && !notebookNames.has(name));
 }
 
-// Enough to pick up recent writing without pushing the board off the screen; All notebooks has the rest.
-const shownNotebooks = 5;
+// NotebookList is undefined while the list is loading, and null when it could not be read.
+export type NotebookList = NotebookSummary[] | null | undefined;
 
-// StartChoice shows on the Requests page to an operator with no projects. With no notebooks either, it offers
-// the two ways to begin as cards. With notebooks but no projects, it lists the notebooks. Teammates never see it.
-// When it offers neither, the fallback (the software setup block) is shown instead, so the two never appear together.
-export function StartChoice({ repositories, folders, fallback = null }: { repositories: string[]; folders: string[]; fallback?: ReactNode }) {
-  const linked = hasLinkedProject(repositories, folders);
-  // undefined is still loading, so nothing is drawn yet; null means the notebook list could not be read.
-  const [notebooks, setNotebooks] = useState<NotebookSummary[] | null>();
+// useNotebookList reads the notebooks when they are wanted.
+export function useNotebookList(wanted: boolean): NotebookList {
+  const [notebooks, setNotebooks] = useState<NotebookList>();
   useEffect(() => {
-    if (linked) return;
+    if (!wanted) return;
     let active = true;
     loadNotebooks()
       .then((value) => { if (active) setNotebooks(value); })
       .catch(() => { if (active) setNotebooks(null); });
     return () => { active = false; };
-  }, [linked]);
-  if (linked) return <>{fallback}</>;
+  }, [wanted]);
+  return notebooks;
+}
+
+// StartChoice offers the two places for work. When notebooks cannot be read, it offers only the ways to add a project.
+export function StartChoice({ notebooks }: { notebooks: NotebookList }) {
   if (notebooks === undefined) return null;
-  if (notebooks === null) return <>{fallback}</>;
-  if (hasCodeProject(repositories, notebooks)) return <>{fallback}</>;
-  if (notebooks.length > 0) {
-    return <section className="panel start-choice" aria-labelledby="your-notebooks-title">
-      <h2 id="your-notebooks-title">Your notebooks</h2>
-      <ul className="notebook-list" aria-label="Your notebooks">
-        {notebooks.slice(0, shownNotebooks).map((notebook) => <li key={notebook.name}><a className="notebook-link" href={notebookHref(notebook.name)}>{notebook.title || notebook.name}</a></li>)}
-      </ul>
-      <div className="actions">
-        <a className="secondary" href="#notebooks">All notebooks</a>
-        <a className="secondary" href="#notebooks/new">New notebook</a>
-      </div>
-    </section>;
-  }
+  if (notebooks === null) return <FirstRunCard/>;
   return <section className="start-choice" aria-label="Start here">
-    <div className="start-choice-cards">
-      <a className="start-choice-card" href="#notebooks/new">New notebook</a>
-      <a className="start-choice-card" href="#add-project">Add a project</a>
-    </div>
+    <a className="start-choice-card" href="#notebooks/new">New notebook</a>
+    <a className="start-choice-card" href="#add-project">Add a project</a>
   </section>;
 }

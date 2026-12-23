@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useAnnounce } from './announcer';
-import { EntryLoading, EntryPage, FieldError, PasswordField, passwordProblem, unreachable, usernamePattern, usernameRules } from './entry-page';
+import { CommandLine } from './command-line';
+import { EntryLoading, EntryPage, FieldError, PasswordField, passwordProblem, tooManyTries, unreachable, usernamePattern, usernameRules } from './entry-page';
 
 let created = { message: '', signedIn: false };
 
@@ -24,6 +25,9 @@ export function SetupGate({ children }: { children: ReactNode }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<Problem>(null);
   const [pending, setPending] = useState(false);
+  // inFlight blocks a second submit before the re-render, so a double click sends one request.
+  const inFlight = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   const tokenField = useRef<HTMLInputElement>(null);
   const usernameField = useRef<HTMLInputElement>(null);
   const passwordField = useRef<HTMLInputElement>(null);
@@ -45,6 +49,11 @@ export function SetupGate({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, [attempt]);
 
+  // Try again leaves the page with the button, so the next page's title takes the focus.
+  useEffect(() => {
+    if (state.step === 'failed' || (state.step === 'needed' && attempt > 0)) heading.current?.focus();
+  }, [state.step, attempt]);
+
   function fail(field: NonNullable<Problem>['field'], message: string) {
     setError({ field, message });
     ({ token: tokenField.current, username: usernameField.current, password: passwordField.current, form: null })[field]?.focus();
@@ -54,19 +63,20 @@ export function SetupGate({ children }: { children: ReactNode }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || state.step !== 'needed') return;
+    if (inFlight.current || state.step !== 'needed') return;
     const asksToken = state.token === 'ask';
     if (asksToken && !setupToken.trim()) { fail('token', 'Enter the setup token that command shows.'); return; }
     if (!usernamePattern.test(username)) { fail('username', usernameRules); return; }
     const problem = passwordProblem(password);
     if (problem) { fail('password', problem); return; }
+    inFlight.current = true;
     setPending(true);
     setError(null);
     try {
       const response = await fetch('/ui/setup', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ ...(asksToken ? { token: setupToken } : {}), username, password }) });
       if (!response.ok) {
         if (response.status === 401 && asksToken) fail('token', 'The setup token is not valid.');
-        else fail('form', 'Setup failed. Check your inputs and try again.');
+        else fail('form', response.status === 429 ? tooManyTries : 'Setup failed. Check your inputs and try again.');
         return;
       }
       const signIn = await fetch('/ui/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ username, password }), cache: 'no-store' }).catch(() => null);
@@ -75,29 +85,29 @@ export function SetupGate({ children }: { children: ReactNode }) {
       setPassword('');
       setState({ step: 'done' });
     } catch { fail('form', unreachable); }
-    finally { setPending(false); }
+    finally { inFlight.current = false; setPending(false); }
   }
   useAnnounce(state.step === 'checking' && 'Opening Factory', 'polite', 1000);
   useAnnounce(state.step === 'failed' && state.message, 'assertive');
   useAnnounce(error?.message, 'assertive');
   if (state.step === 'done') return children;
   if (state.step === 'checking') return <EntryLoading>Opening Factory…</EntryLoading>;
-  if (state.step === 'failed') return <EntryPage titleID="setup-title" title="Factory did not open">
+  if (state.step === 'failed') return <EntryPage titleID="setup-title" title="Factory did not open" headingRef={heading}>
     <p data-message="error">{state.message}</p>
     <button type="button" onClick={() => { setState({ step: 'checking' }); setAttempt((current) => current + 1); }}>Try again</button>
   </EntryPage>;
-  return <EntryPage titleID="setup-title" title="Set up Factory" className={state.token === 'elsewhere' ? 'is-wide' : undefined}>
+  return <EntryPage titleID="setup-title" title="Set up Factory" headingRef={heading} className={state.token === 'elsewhere' ? 'is-wide' : undefined}>
     {state.token === 'none' && <p className="entry-lead">You are the first person to open Factory on this computer. Choose a username and password; this account will own Factory. Next, you will choose the AI model that does the work.</p>}
     {state.token === 'ask' && <>
       <p className="entry-lead">Create the account that will own Factory. First, get the private setup token on the computer that runs it:</p>
-      <pre>docker compose exec controller /factory setup-token</pre>
+      <CommandLine what="setup command">docker compose exec controller /factory setup-token</CommandLine>
     </>}
     {state.token === 'elsewhere' ? <>
       <p className="entry-lead">Factory can be reached from other computers, so it does not let the first visitor become its owner. Create the account on the computer that runs Factory:</p>
       <ol className="entry-steps">
-        <li>Save a password of at least 16 characters in this file:<code>.local/factory-runtime/setup/admin-password</code></li>
-        <li>Add these two lines to <code className="is-inline">.env</code>, with your own username:<code>FACTORY_ADMIN_USERNAME=your-name</code><code>FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password</code></li>
-        <li>Start Factory again, then reload this page and sign in:<code>make up</code></li>
+        <li>Save a password of at least 16 characters in this file:<CommandLine what="password file">.local/factory-runtime/setup/admin-password</CommandLine></li>
+        <li>Add these two lines to <code>.env</code>, with your own username:<CommandLine what="username line">FACTORY_ADMIN_USERNAME=your-name</CommandLine><CommandLine what="password file line">FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password</CommandLine></li>
+        <li>Start Factory again, then reload this page and sign in:<CommandLine what="start command">make up</CommandLine></li>
       </ol>
     </> : <form onSubmit={submit} noValidate>
       {state.token === 'ask' && <>

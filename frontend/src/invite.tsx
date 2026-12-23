@@ -2,12 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, RefObject } from 'react';
 import { ProviderButtons, inviteLanding, inviteOutcomeMessages, providerNames, startProviderSignIn } from './sign-in-providers';
 import { useAnnounce } from './announcer';
-import { EntryLoading, EntryPage, FieldError, PasswordField, passwordProblem, suggestUsername, unreachable, usernamePattern, usernameRules } from './entry-page';
+import { EntryLoading, EntryPage, FieldError, PasswordField, passwordProblem, suggestUsername, tooManyTries, unreachable, usernamePattern, usernameRules } from './entry-page';
 
 // The token travels in the address's fragment (#...), which browsers never send to a server or in a Referer header.
 // The page posts it in a request body, so it stays out of every request line and access log.
 const failure = 'Factory could not create your account. Try again.';
-const tooMany = 'Too many tries. Wait a few minutes, then try again.';
 // Server codes for the choices on this page, turned into plain sentences; unknown codes keep the server's message.
 const friendly: Record<string, string> = {
   invalid_name: 'Enter your name, up to 80 characters.',
@@ -19,7 +18,7 @@ const friendly: Record<string, string> = {
 };
 
 type Field = 'name' | 'username' | 'password';
-type FieldError = { field: Field; message: string } | null;
+type FieldProblem = { field: Field; message: string } | null;
 
 type State = { step: 'checking' } | { step: 'ready'; inviteName: string; expiresAt: string; providers: string[] } | { step: 'invalid' } | { step: 'blocked'; message: string };
 
@@ -50,9 +49,11 @@ export function InvitePage() {
   // The username follows the name until the person edits it.
   const [ownUsername, setOwnUsername] = useState(false);
   // fieldError belongs to one field and shows under it; error is for the whole form (rate limit, network).
-  const [fieldError, setFieldError] = useState<FieldError>(() => landing.outcome === 'name' || landing.outcome === 'username' ? { field: landing.outcome, message: inviteOutcomeMessages[landing.outcome] } : null);
+  const [fieldError, setFieldError] = useState<FieldProblem>(() => landing.outcome === 'name' || landing.outcome === 'username' ? { field: landing.outcome, message: inviteOutcomeMessages[landing.outcome] } : null);
   const [error, setError] = useState(() => landing.outcome === 'name' || landing.outcome === 'username' ? '' : inviteOutcomeMessages[landing.outcome] || '');
   const [busy, setBusy] = useState(false);
+  // inFlight blocks a second submit before the re-render, so a double click cannot use the link twice.
+  const inFlight = useRef(false);
   const [providerPending, setProviderPending] = useState('');
   const clearProviderPending = useCallback(() => setProviderPending(''), []);
   const nameField = useRef<HTMLInputElement>(null);
@@ -71,7 +72,7 @@ export function InvitePage() {
           setName(value.name || '');
           setUsername(suggestUsername(value.name || ''));
           setState({ step: 'ready', inviteName: value.name || '', expiresAt: value.expires_at || '', providers: value.sign_in_providers ?? [] });
-        } else if (response.status === 429) setState({ step: 'blocked', message: value.error?.message || tooMany });
+        } else if (response.status === 429) setState({ step: 'blocked', message: value.error?.message || tooManyTries });
         else if (code === 'invite_invalid' || response.status === 404) setState({ step: 'invalid' });
         else setState({ step: 'blocked', message: value.error?.message || unreachable });
       } catch {
@@ -125,13 +126,14 @@ export function InvitePage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || providerPending) return;
+    if (inFlight.current || busy || providerPending) return;
     const chosen = choices();
     if (!chosen) return;
     const problem = passwordProblem(password);
     if (problem) { fail('password', problem); return; }
     setError('');
     setFieldError(null);
+    inFlight.current = true;
     setBusy(true);
     try {
       const { response, value, code } = await post('/ui/api/v1/invites/accept', { token, ...chosen, password });
@@ -141,7 +143,7 @@ export function InvitePage() {
         return;
       }
       if (code === 'invite_invalid') { setState({ step: 'invalid' }); return; }
-      const message = friendly[code] || value.error?.message || (response.status === 429 ? tooMany : failure);
+      const message = friendly[code] || value.error?.message || (response.status === 429 ? tooManyTries : failure);
       if (code === 'invalid_name' || code === 'name_taken') fail('name', message);
       else if (code === 'invalid_username' || code === 'username_taken') fail('username', message);
       else if (code === 'invalid_password') fail('password', message);
@@ -149,19 +151,22 @@ export function InvitePage() {
     } catch {
       setError(unreachable);
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
 
   // providerAccept creates the account through a provider with the name and username chosen here; the password fields are not used.
   async function providerAccept(provider: string) {
-    if (busy || providerPending) return;
+    if (inFlight.current || busy || providerPending) return;
     const chosen = choices();
     if (!chosen) return;
     setError('');
     setFieldError(null);
+    inFlight.current = true;
     setProviderPending(provider);
     const refused = await startProviderSignIn(provider, { purpose: 'invite', token, ...chosen });
+    inFlight.current = false;
     if (!refused) return;
     setProviderPending('');
     if (refused.code === 'invite_invalid') { setState({ step: 'invalid' }); return; }
@@ -209,7 +214,7 @@ export function InvitePage() {
     </form>
     {offersProvider && <>
       <ProviderButtons providers={state.providers} pending={busy ? 'password' : providerPending} onChoose={(provider) => void providerAccept(provider)} onBack={clearProviderPending} />
-      <p className="entry-hint">This uses the name and username above, and needs no password here.</p>
+      <p className="entry-hint">This uses the name and username above, with no password here. You then sign in with that account.</p>
     </>}
     <div className="entry-foot">
       {expires && <p>This link works once, until {expires}.</p>}
