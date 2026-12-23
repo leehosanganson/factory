@@ -77,3 +77,55 @@ export async function openSettingsPage(page: Page, hash: string) {
   await page.evaluate((value) => { location.hash = value; }, hash);
   await expect(page.locator('.settings-page h1')).toBeVisible();
 }
+
+export type MockInvite = { id: string; name: string; created_by?: string; created_by_name?: string; from_member?: boolean };
+
+// mockInvites keeps the Teammates page's invites and its "Members can invite people" setting as the server does.
+// A member's page gets only what the server gives a member.
+export async function mockInvites(page: Page, role: 'operator' | 'submitter', start: { on?: boolean; invites?: MockInvite[]; teammates?: Record<string, unknown>[] } = {}) {
+  const server = { on: start.on ?? role === 'submitter', invites: start.invites ?? [], sent: [] as unknown[] };
+  const expires_at = '2027-01-02T15:30:00Z';
+  await page.route('**/ui/session', async (route) => {
+    let response, body;
+    try { response = await route.fetch(); body = await response.json(); }
+    catch { return; } // The page dropped this read while it was in flight.
+    // Signed out, the page keeps the fixture's access token field.
+    await route.fulfill({ response, json: body.authenticated ? { ...body, password_login: true, can_invite: role === 'operator' || server.on } : body });
+  });
+  const refused = { status: 403, json: { error: { code: 'forbidden', message: 'Only the admin can invite people here.' } } };
+  await page.route('**/ui/api/v1/teammates', (route) => route.fulfill(role === 'operator' ? { json: { teammates: start.teammates ?? [], team_name: '', members_can_invite: server.on } } : refused));
+  await page.route('**/ui/api/v1/teammates/member-invites', async (route) => {
+    const body = route.request().postDataJSON() as { enabled: boolean };
+    server.sent.push(body);
+    server.on = body.enabled;
+    const kept = server.invites.filter((invite) => !invite.from_member);
+    const cancelled = server.invites.length - kept.length;
+    server.invites = kept;
+    await route.fulfill({ json: { members_can_invite: server.on, cancelled } });
+  });
+  await page.route('**/ui/api/v1/invites', async (route) => {
+    if (role === 'submitter' && !server.on) return route.fulfill(refused);
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as { name: string; expires_in_days: number };
+      server.sent.push(body);
+      const invite = { id: `made-${server.sent.length}`, name: body.name };
+      server.invites = [...server.invites, invite];
+      return route.fulfill({ status: 201, json: { invite: { ...invite, expires_at }, token: 'a'.repeat(43) } });
+    }
+    await route.fulfill({ json: { invites: server.invites.map((invite) => ({ expires_at, ...invite })) } });
+  });
+  await page.route('**/ui/api/v1/invites/revoke', async (route) => {
+    if (role === 'submitter' && !server.on) return route.fulfill(refused);
+    const { id } = route.request().postDataJSON() as { id: string };
+    server.invites = server.invites.filter((invite) => invite.id !== id);
+    await route.fulfill({ json: {} });
+  });
+  const { url, token, submitterToken }: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
+  await page.goto(url);
+  await page.getByLabel('Access token').fill(role === 'operator' ? token : submitterToken);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await page.reload(); // The session read, unlike the sign-in reply, is mocked.
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  return server;
+}

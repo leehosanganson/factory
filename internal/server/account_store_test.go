@@ -183,7 +183,7 @@ func TestRemoveDisablesAndKeepsReservedRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	removed, err := store.RemoveTeammate("dana")
+	removed, _, err := store.RemoveTeammate("dana")
 	if err != nil || removed.Enabled {
 		t.Fatalf("RemoveTeammate = %+v, %v", removed, err)
 	}
@@ -196,7 +196,7 @@ func TestRemoveDisablesAndKeepsReservedRecord(t *testing.T) {
 	if code := accountCode(func() error { _, _, err := store.ResetTeammate("dana"); return err }()); code != "removed" {
 		t.Fatalf("resetting a removed teammate: %q", code)
 	}
-	if _, err := store.RemoveTeammate("dana"); err != nil {
+	if _, _, err := store.RemoveTeammate("dana"); err != nil {
 		t.Fatalf("second removal: %v", err)
 	}
 	if data, _ := os.ReadFile(path); !strings.Contains(string(data), `"principal_id":"tm-dana"`) {
@@ -238,7 +238,7 @@ func TestSetTeammateNameChangesOnlyAnEnabledTeammate(t *testing.T) {
 			t.Fatalf("%s: %v", username, err)
 		}
 	}
-	if _, err := store.RemoveTeammate("dana"); err != nil {
+	if _, _, err := store.RemoveTeammate("dana"); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetTeammateName("dana", "Eve"); accountCode(err) != "removed" {
@@ -346,7 +346,7 @@ func TestSignInRacingAChangeIsRefused(t *testing.T) {
 	if !ok || !store.Current(account) {
 		t.Fatal("fresh sign-in not current")
 	}
-	if _, err := store.RemoveTeammate("dana"); err != nil {
+	if _, _, err := store.RemoveTeammate("dana"); err != nil {
 		t.Fatal(err)
 	}
 	if store.Current(account) {
@@ -445,7 +445,7 @@ func TestSessionCredentialEndsWithResetOrRemoval(t *testing.T) {
 	if !ok || !store.CredentialCurrent("dana", second.Credential()) {
 		t.Fatal("sign-in after reset is not current")
 	}
-	if _, err := store.RemoveTeammate("dana"); err != nil {
+	if _, _, err := store.RemoveTeammate("dana"); err != nil {
 		t.Fatal(err)
 	}
 	if store.CredentialCurrent("dana", second.Credential()) {
@@ -481,7 +481,7 @@ func TestFailedWriteChangesNothing(t *testing.T) {
 	if err := store.SetTeammateName("dana", "Dana Diaz"); accountCode(err) != "unavailable" {
 		t.Fatalf("name change in read-only directory: %v", err)
 	}
-	if _, err := store.RemoveTeammate("dana"); accountCode(err) != "unavailable" {
+	if _, _, err := store.RemoveTeammate("dana"); accountCode(err) != "unavailable" {
 		t.Fatalf("remove in read-only directory: %v", err)
 	}
 	after, err := os.ReadFile(path)

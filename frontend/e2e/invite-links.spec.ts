@@ -13,7 +13,8 @@ async function runtime(): Promise<Runtime> {
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 
-const teammateCard = (page: Page) => page.getByRole('region', { name: 'Teammates', exact: true });
+// A member who may invite gets only the invite part, titled Invite a teammate.
+const teammateCard = (page: Page) => page.getByRole('region', { name: /^(Teammates|Invite a teammate)$/ });
 const linkPanel = (page: Page) => page.getByRole('region', { name: /^Invite link/ });
 const pendingInvites = (page: Page) => teammateCard(page).getByRole('list', { name: 'Pending invites', exact: true });
 
@@ -236,4 +237,70 @@ test('a revoked invite link stops working', async ({ page, browser }) => {
   await expect(unusable(invited.page)).toBeVisible();
   await expect(unusable(invited.page)).toBeFocused();
   await invited.context.close();
+});
+
+test('the admin lets members invite: a member invites someone who joins, and turning it off stops the next link', async ({ page, browser }) => {
+  const allow = page.getByRole('switch', { name: 'Members can invite people', exact: true });
+  const password = 'a long phrase to sign in with';
+  const join = async (link: string, name: string, username: string) => {
+    const joined = await openInvite(browser, link);
+    await joined.page.getByLabel('Your name', { exact: true }).fill(name);
+    await joined.page.getByLabel('Username', { exact: true }).fill(username);
+    await joined.page.getByLabel('Password', { exact: true }).fill(password);
+    await joined.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+    await expect(joined.page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+    return joined;
+  };
+  await signInOperator(page);
+  await expect(allow).not.toBeChecked();
+  const member = await join(await createInvite(page, 'Tom Becker'), 'Tom Becker', 'tom-b');
+  const inviteLink = member.page.getByRole('link', { name: 'Invite a teammate', exact: true });
+  await openAccount(member.page);
+  await expect(member.page.getByRole('link', { name: 'Account settings', exact: true })).toBeVisible();
+  await expect(inviteLink).toHaveCount(0);
+
+  await allow.click();
+  await expect(allow).toBeChecked();
+  await reopen(member.page);
+  await openAccount(member.page);
+  await inviteLink.click();
+  await createInvite(member.page, 'Ana Silva');
+  const link = (await linkPanel(member.page).locator('code').textContent())!;
+
+  // The new person sees the member's name, never the username they sign in with.
+  const invited = await openInvite(browser, link);
+  await expect(invited.page.getByRole('heading', { name: 'Tom Becker invited you to Factory', exact: true })).toBeVisible();
+  await expect(invited.page.locator('body')).not.toContainText('tom-b');
+  await invited.context.close();
+  const ana = await join(link, 'Ana Silva', 'ana-s');
+  await openAccount(ana.page);
+  await expect(ana.page.getByRole('link', { name: 'Invite a teammate', exact: true })).toBeVisible();
+
+  await member.page.getByRole('button', { name: 'Done, I have sent it', exact: true }).click();
+  await createInvite(member.page, 'Max Berg');
+  const next = (await linkPanel(member.page).locator('code').textContent())!;
+  await reopen(page);
+  await visitSettings(page, 'teammates');
+  await expect(teammateCard(page).locator('.teammates-list li', { hasText: 'Ana Silva' })).toContainText('Invited by Tom Becker');
+  await expect(pendingInvites(page).locator('li', { hasText: 'Max Berg' })).toContainText('From Tom Becker');
+
+  await allow.click();
+  const confirm = page.getByRole('group', { name: 'Turn off invites from members' });
+  await expect(confirm).toContainText('Members have 1 open invite link.');
+  await confirm.getByRole('button', { name: 'Turn off', exact: true }).click();
+  await expect(allow).not.toBeChecked();
+  const late = await openInvite(browser, next);
+  await expect(unusable(late.page)).toBeVisible();
+  await expect(late.page.locator('body')).not.toContainText('Tom Becker');
+  await member.page.getByRole('button', { name: 'Done, I have sent it', exact: true }).click();
+  await member.page.getByRole('button', { name: 'Create invite link', exact: true }).click();
+  await expect(member.page.getByText('The admin turned off invites from members. Any open links you made no longer work.', { exact: true })).toBeVisible();
+  // Turning it on again does not bring the old link back.
+  await allow.click();
+  await expect(allow).toBeChecked();
+  await late.page.reload();
+  await expect(unusable(late.page)).toBeVisible();
+  await allow.click();
+  await expect(allow).not.toBeChecked();
+  for (const other of [member, ana, late]) await other.context.close();
 });

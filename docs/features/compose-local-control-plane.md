@@ -71,7 +71,7 @@ Factory saves the name and listens on every interface (`0.0.0.0`) unless `.env` 
 
 Sign in at the printed address, normally `https://factory.home.arpa:8443/ui`. If you have no account and haven't set admin credentials, Factory sets up `admin` with a random password in `.local/factory-runtime/setup/admin-password`. Keep this file private. Factory prints the path, not the password. Existing accounts and admin settings are not replaced. Keep sign-in required: `FACTORY_SIGN_IN=off` is ignored for a teammate name even on loopback.
 
-At the **shared address**, open **Settings > Teammates** and send each teammate a private invite link. Links use the address where you create them. Each works once for up to 14 days. The teammate chooses a username and password and is signed in. You can instead set a starting password that they replace on first sign-in.
+At the **shared address**, open **Settings > Teammates** and send each teammate a private invite link. Links use the address where you create them. Each works once for up to 14 days. To let teammates send invites too, turn on **Members can invite people** there. The teammate chooses a username and password and is signed in. You can instead set a starting password that they replace on first sign-in.
 
 **Manual alternative:** In `.env`, set `FACTORY_UI_HOSTNAME` and configure the owner with `FACTORY_ADMIN_USERNAME` and `FACTORY_ADMIN_PASSWORD_FILE` as described under [Start](#start). Alternatively, create the owner in the browser first: that works only at `localhost` while the UI is bound to this computer. Then set `FACTORY_UI_BIND` to the LAN address or `0.0.0.0` and run `make up`. The Controller rejects invalid names and logs why. Leave the name unset for `localhost` only.
 

@@ -16,7 +16,7 @@ func nameStore(t *testing.T) *AccountStore {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.RemoveTeammate("sam"); err != nil {
+	if _, _, err := store.RemoveTeammate("sam"); err != nil {
 		t.Fatal(err)
 	}
 	return store

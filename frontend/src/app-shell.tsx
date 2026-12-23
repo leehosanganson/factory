@@ -17,6 +17,8 @@ type Props = {
   theme: ReactNode;
   passwordLogin?: boolean;
   signInOff?: boolean;
+  // canInvite shows a member the way to invite people; the admin has it in Settings.
+  canInvite?: boolean;
   onNewRequest: () => void;
   onSwitchTheme: () => void;
   onSignOut: () => void;
@@ -24,7 +26,7 @@ type Props = {
 
 export const phoneLayout = '(width < 941px)';
 
-function AccountMenu({ current, theme, passwordLogin, signInOff, onSignOut, showHelp, closeDrawer }: Omit<Props, 'unread' | 'pages' | 'onNewRequest' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
+function AccountMenu({ current, theme, passwordLogin, signInOff, canInvite, onSignOut, showHelp, closeDrawer }: Omit<Props, 'unread' | 'pages' | 'onNewRequest' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -40,6 +42,7 @@ function AccountMenu({ current, theme, passwordLogin, signInOff, onSignOut, show
     {open && <div ref={panel} role="dialog" aria-label="Account menu" className="account-panel"
       onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) close(); }}>
       {!signInOff && passwordLogin && <a href="#account" aria-current={current === 'account' ? 'page' : undefined} onClick={() => { close(); closeDrawer(); }}>Account settings</a>}
+      {canInvite && <a href="#settings/teammates" aria-current={current === 'harness' ? 'page' : undefined} onClick={() => { close(); closeDrawer(); }}>Invite a teammate</a>}
       <a href="#agents" aria-current={current === 'agents' ? 'page' : undefined} onClick={() => { close(); closeDrawer(); }}>Agents</a>
       <button className="quiet" aria-haspopup="dialog" onClick={() => { close(); trigger.current?.focus(); showHelp(); }}>Keyboard shortcuts</button>
       <InstallApp place="sidebar" />
@@ -142,7 +145,7 @@ function CommandMenu({ commands, close }: { commands: Command[]; close: () => vo
   </Sheet>;
 }
 
-export function AppShell({ pages, unread, current, theme, passwordLogin, signInOff, onNewRequest, onSignOut, onSwitchTheme }: Props) {
+export function AppShell({ pages, unread, current, theme, passwordLogin, signInOff, canInvite, onNewRequest, onSignOut, onSwitchTheme }: Props) {
   const [panel, setPanel] = useState<'commands' | 'help' | null>(null);
   const dismiss = () => setPanel(null);
   const showHelp = () => setPanel('help');
@@ -201,7 +204,7 @@ export function AppShell({ pages, unread, current, theme, passwordLogin, signInO
           </a>
         ))}
       </nav>
-      <AccountMenu {...{ current, theme, passwordLogin, signInOff, onSignOut }} showHelp={showHelp} closeDrawer={close} />
+      <AccountMenu {...{ current, theme, passwordLogin, signInOff, canInvite, onSignOut }} showHelp={showHelp} closeDrawer={close} />
     </aside>
   );
   // The empty place keeps the panels third in both layouts, so words typed in the menu survive turning a phone or tablet.

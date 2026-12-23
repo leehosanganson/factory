@@ -307,7 +307,7 @@ func testEndedSessionsStayEnded(t *testing.T, database sessionDatabase) {
 	if err := c.store.CloseStore(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := restserver.OpenAccountStore(filepath.Join(dir, "web-passwords.json"), "admin", nil).RemoveTeammate("kit"); err != nil {
+	if _, _, err := restserver.OpenAccountStore(filepath.Join(dir, "web-passwords.json"), "admin", nil).RemoveTeammate("kit"); err != nil {
 		t.Fatal(err)
 	}
 	c.start()

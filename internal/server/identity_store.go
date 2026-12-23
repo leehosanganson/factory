@@ -246,7 +246,7 @@ func (s *AccountStore) AcceptInviteWithIdentity(token string, name *string, user
 		return Account{}, errIdentityTaken
 	}
 	now := s.clock().UTC().Truncate(time.Second)
-	record := storedAccount{Username: username, PrincipalID: TeammatePrincipalPrefix + username, Role: "submitter", Salt: salt, Hash: hash, NoPassword: true, DisplayName: cmp.Or(chosen, s.invites[index].Name, username), Enabled: true, CreatedAt: now.Format(time.RFC3339), Identities: []storedIdentity{{Identity: identity, LinkedAt: now.Format(time.RFC3339)}}, teammate: true}
+	record := storedAccount{Username: username, PrincipalID: TeammatePrincipalPrefix + username, Role: "submitter", Salt: salt, Hash: hash, NoPassword: true, DisplayName: cmp.Or(chosen, s.invites[index].Name, username), Enabled: true, CreatedAt: now.Format(time.RFC3339), InvitedBy: s.invites[index].CreatedBy, Identities: []storedIdentity{{Identity: identity, LinkedAt: now.Format(time.RFC3339)}}, teammate: true}
 	invites := slices.Clone(s.invites)
 	invites[index].UsedAt, invites[index].UsedBy = now, username
 	if err := s.commitLocked(append(slices.Clone(s.accounts), record), invites); err != nil {

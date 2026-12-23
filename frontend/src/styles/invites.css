@@ -14,3 +14,9 @@
 .teammates-invite-identity .muted { font-size: .875rem; }
 .teammates-invite-row .github-danger { justify-self: end; min-width: 44px; min-height: 44px; }
 @media (max-width: 640px) { .teammates-settings .select-picker { max-width: 100%; } }
+.member-invites { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); }
+.member-invites .issue-intake-switch { min-height: 0; }
+.member-invites > p { margin: 4px 0 0; font-size: .875rem; }
+.member-invites .teammates-confirm { margin-top: 12px; }
+.teammates-settings[data-member] > .teammates-invite-box:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.teammate-invited-by { display: block; font-size: .875rem; overflow-wrap: anywhere; }

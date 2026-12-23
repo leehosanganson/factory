@@ -49,14 +49,21 @@ func (s *AccountStore) inviterLocked(username string) string {
 		return ""
 	}
 	account := s.accounts[index]
+	name := s.shownNameLocked(account)
+	if strings.EqualFold(name, account.Username) || strings.EqualFold(name, account.PrincipalID) {
+		return ""
+	}
+	return name
+}
+
+// shownNameLocked is the name of account, from the account or else the server
+// configuration, or "". The caller holds mu.
+func (s *AccountStore) shownNameLocked(account storedAccount) string {
 	name := account.DisplayName
 	for _, principal := range s.configured {
 		if name == "" && principal.ID == account.PrincipalID {
 			name = principal.DisplayName
 		}
-	}
-	if strings.EqualFold(name, account.Username) || strings.EqualFold(name, account.PrincipalID) {
-		return ""
 	}
 	return name
 }
