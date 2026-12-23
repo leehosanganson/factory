@@ -29,7 +29,7 @@ test.describe("@github", () => {
     await page.locator('.settings-list a[href="#github"]').click();
 
     await page.getByLabel("GitHub token").fill(token);
-    await page.getByRole("button", { name: "Connect GitHub" }).click();
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(page.locator("#root").getByText("Connected as e2e-fake-user.")).toBeVisible();
     // The token is sent once and never shown again, so the page must not hold it.
     expect(await page.content()).not.toContain(token);

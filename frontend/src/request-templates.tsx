@@ -9,7 +9,7 @@ import { useAnnounce } from './announcer';
 import { notify } from './actions';
 import { ListError, LoadingRows } from './page';
 import { shorten } from './recent-requests';
-import { Facts } from './schedule-words';
+import { Face } from './face';
 
 // RequestTemplate is saved request wording for one project. can_edit is true for its creator and for operators.
 export type RequestTemplate = { id: string; project: string; name: string; task: string; agent: string; can_edit: boolean; created_by?: string; created_at: string; updated_at: string };
@@ -349,9 +349,13 @@ function SavedRequest({ template, agents, onUse, onRepeat, onEdit, onDelete }: {
   const more = `saved-more-${template.id}`;
   return <article className="schedule-row" data-template-id={template.id}>
     <div className="schedule-line">
-      <div className="schedule-words">
+      <span className="schedule-mark" aria-hidden="true"><Icon name="bookmark"/></span>
+      <div className="schedule-name">
         <h3><button type="button" className="schedule-open" aria-expanded={open} aria-controls={open ? more : undefined} data-whole onClick={() => setOpen(!open)}><span>{template.name}</span><Icon name="next"/></button></h3>
-        <Facts facts={[repositoryLabel(template.project, folders), ...(template.agent ? [agentLabel(agents, template.agent)] : [])]}/>
+      </div>
+      <div className="schedule-glance">
+        <span className="schedule-project">{repositoryLabel(template.project, folders)}</span>
+        {template.agent && <Face name={agentLabel(agents, template.agent)} agent/>}
       </div>
       <button type="button" className="secondary" aria-label={`Use ${template.name}`} onClick={() => onUse(template)}>Use</button>
       <MenuButton label={`More for ${shorten(template.name)}`} className="page-more" menuClassName="page-more-menu">

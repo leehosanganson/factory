@@ -222,7 +222,7 @@ test('a saved request is repeated, edited and deleted from its row on a phone', 
   const schedule = page.getByRole('dialog', { name: 'New schedule', exact: true });
   await expect(page.locator('#schedule-task')).toHaveValue(hours.task);
   await expect(nativeField(page.locator('#schedule-repository'))).toHaveValue('fixture');
-  await expect(page.locator('#schedule-repeat')).toBeFocused();
+  await expect(page.locator('#schedule-repeat').getByRole('radio', { name: 'Days', exact: true })).toBeFocused();
   await shot(page, 'saved-request-repeat-390');
   await page.keyboard.press('Escape');
   await expect(schedule).toBeHidden();

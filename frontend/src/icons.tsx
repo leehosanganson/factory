@@ -56,6 +56,10 @@ const icons = {
   link: 'M10 14a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-1 1 M14 10a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l1-1',
   moveUp: 'M12 20V4 M5 11l7-7 7 7',
   moveDown: 'M12 4v16 M5 13l7 7 7-7',
+  bookmark: 'M6 3h12v18l-6-5-6 5z',
+  pause: 'M8 5v14 M16 5v14',
+  key: 'M12 15.5a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M10.5 12L20 2.5 M16 6.5l3.5 3.5',
+  pullRequest: 'M9 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M21 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M6 9v12 M13 6h3q2 0 2 2v7',
 };
 
 export function Icon({ name }: { name: keyof typeof icons }) {

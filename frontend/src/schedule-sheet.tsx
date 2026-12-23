@@ -25,7 +25,7 @@ function values(form: HTMLFormElement) {
   return { assignee, cron: String(data.get('cron') || '').trim(), repository: String(data.get('repository') || '').trim(), task: String(data.get('task') || '') };
 }
 
-// ScheduleFields are the fields New schedule and Edit schedule share: the request, then when and where it runs as a sentence.
+// ScheduleFields are the fields New schedule and Edit schedule share: the request, when it runs, then where and who for.
 function ScheduleFields({ picker, repositoryID, taskID, repositories, people, agents, initial, run, error, note, children }: {
   picker: string;
   repositoryID: string;
@@ -48,16 +48,15 @@ function ScheduleFields({ picker, repositoryID, taskID, repositories, people, ag
     { value, name: saved?.kind === 'agent' ? saved.agent : 'Choose a teammate', agent: saved?.kind === 'agent', disabled: true },
   ] }).filter((option) => option.value);
   return <>
-    <label htmlFor={taskID}>Request</label>
+    <label className="visually-hidden" htmlFor={taskID}>Request</label>
     <textarea id={taskID} name="task" rows={4} maxLength={262144} required placeholder="What needs doing each time?" defaultValue={initial?.task}/>
-    <SchedulePicker id={picker} initialCron={initial?.cron} run={run} project={<>
-      <span className="when-part when-project"><span aria-hidden="true">in</span>
+    <SchedulePicker id={picker} initialCron={initial?.cron} run={run}>
+      <div className="schedule-where">
         <RepositoryField id={repositoryID} label="Project" repositories={repositories} defaultValue={initial?.repository}/>
-      </span>
-      <span className="when-part when-assignee"><span aria-hidden="true">for</span>
         <input type="hidden" name="assignee" value={value}/>
         <AssigneePicker id={`${picker}-assignee`} options={options} value={value} onPick={setValue}/>
-      </span></>}/>
+      </div>
+    </SchedulePicker>
     {note}
     {error && <p className="error" data-message="error">{error}</p>}
     <div className="composer-actions">{children}</div>
@@ -110,7 +109,7 @@ export function NewScheduleSheet({ open, start, repositories, people, agents, cs
   }
 
   return <Sheet open={open} onClose={onClose} className="request-composer schedule-sheet" labelledBy="new-schedule-title"
-    initialFocus={() => form.current?.querySelector<HTMLElement>(start ? '#schedule-repeat' : '#schedule-task')}
+    initialFocus={() => form.current?.querySelector<HTMLElement>(start ? '#schedule-repeat input:checked' : '#schedule-task')}
     kept={() => !!form.current?.querySelector<HTMLTextAreaElement>('#schedule-task')?.value.trim()}>
     <h2 id="new-schedule-title">New schedule</h2>
     <form key={formKey} ref={form} className="schedule-form" autoComplete="off" onSubmit={(event) => void create(event)}>

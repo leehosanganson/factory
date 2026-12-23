@@ -122,5 +122,5 @@
 .workbench .digest-date { white-space: nowrap; }
 .workbench .digest-tag { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 999px; background: var(--warn-tint); color: var(--warn); font-weight: 500; }
 .workbench .digest-list a { display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0; color: var(--accent); font-weight: 500; }
-.github-settings a.github-token-button { display: inline-flex; align-items: center; min-height: 44px; padding: 11px 16px; border-radius: var(--radius); background: var(--action); color: var(--on-action); font-weight: 500; text-decoration: none; }
+.github-settings a.github-token-button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--button-height); padding: 0 12px; border-radius: var(--radius); background: var(--action); color: var(--on-action); font-weight: 500; text-decoration: none; }
 .github-settings a.github-token-button:hover { background: var(--action-strong); }

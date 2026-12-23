@@ -63,7 +63,7 @@ test('a submitter reads that the admin must finish setup, with no settings form'
   await expect(draft(page, 'Check the contact page').getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   await expect(page.getByText('The admin needs to finish AI model setup before requests can be sent. Your drafts stay as they are until then.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Finish AI model setup here', exact: true })).toHaveCount(0);
-  await expect(page.getByLabel('AI service name', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('AI service', { exact: true })).toHaveCount(0);
 });
 
 test('a submitter whose draft was blocked can send it once the operator finishes setup, without reloading', async ({ page }) => {

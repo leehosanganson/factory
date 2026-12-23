@@ -23,10 +23,15 @@
 .issue-intake .muted { color: var(--muted); }
 .issue-intake .issue-intake-switch { min-height: 0; }
 .thread-job [data-message="note"] { text-wrap: pretty; }
+/* The heading with a hint is taller than the others, so all of them share one middle line. */
+.worker-session-table th { padding-block: 0; vertical-align: middle; }
 @media (max-width: 640px) {
-  .worker-session-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .worker-session-table, .worker-session-table tbody, .worker-session-table tr, .worker-session-table td { display: block; width: 100%; }
+  /* Each cell names itself, so of the headings only the one with a hint is seen. */
+  .worker-session-table th:not(:last-child) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .worker-session-table th:last-child { padding-left: 0; border-top: 0; }
+  .worker-session-table, .worker-session-table :is(thead, tbody), .worker-session-table tr, .worker-session-table td { display: block; width: 100%; }
   .worker-session-table tr { padding: 10px 0; border-top: 1px solid var(--line); }
+  .worker-session-table thead tr { padding: 0; }
   .worker-session-table td { padding: 3px 0; border-top: 0; }
   .worker-session-table td::before { content: attr(data-label); display: block; font-size: .875rem; color: var(--muted); }
   select { min-height: 44px; }

@@ -42,7 +42,7 @@ async function openDashboard(page: Page, sessionAgents: typeof agents) {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await visitPage(page, 'Tasks and schedules');
-  await expect(page.getByRole('heading', { name: 'Recent requests' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
 }
 
 test('Start sends the chosen available agent from the request dialog', async ({ page }) => {

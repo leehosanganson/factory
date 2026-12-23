@@ -1,7 +1,8 @@
 import { Breakable, ListError } from './page';
 import { Hint } from './hint';
 import { useEffect, useState } from 'react';
-import { IconButton } from './icons';
+import { Face } from './face';
+import { Icon, IconButton } from './icons';
 import type { FormEvent } from 'react';
 import { githubTokenLink, tokenPage } from './github-token-link';
 import { ProjectSetupChecks } from './project-checks';
@@ -89,6 +90,15 @@ function repositoryProblem(code: string | undefined, text: string): string {
 // NewTokenLink opens GitHub's token form with Factory's permissions already chosen. It opens in a new tab.
 export function NewTokenLink({ label, id }: { label: string; id?: string }) {
   return <a id={id} className="github-token-button" href={githubTokenLink()} target="_blank" rel="noopener noreferrer">{label}</a>;
+}
+
+// ConnectPicture is what connecting GitHub does: an agent's finished work becomes a pull request there.
+function ConnectPicture() {
+  return <div className="github-picture" role="img" aria-label="Agents turn finished work into pull requests on GitHub">
+    <Face name="Any agent" agent captioned/>
+    <span className="github-picture-line"><Icon name="next"/></span>
+    <span className="github-picture-card"><Icon name="pullRequest"/><i/><i/><Icon name="checkCircle"/></span>
+  </div>;
 }
 
 function OtherWays() {
@@ -249,24 +259,22 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
     {loadError && <ListError message={loadError} retry={() => setAttempt(value => value + 1)}/>}
     {status && !status.connected && <>
       {!rejected && <>
-      <p>Connect GitHub so finished work opens a pull request — a proposed change someone can review and merge — in your repository.</p>
-      <p className="muted">Factory needs a token: a password-like code that lets Factory act on GitHub for you.</p>
-      <div className="actions"><a className="github-token-button" href={githubTokenLink()} target="_blank" rel="noopener noreferrer">Create a GitHub token</a></div>
-      <ol>
-        <li>GitHub opens in a new tab with the name, expiry and permissions filled in.</li>
-        <li>Choose the repositories Factory may use.</li>
-        <li>Select "Generate token" and copy it right away. GitHub shows it only once.</li>
-      </ol>
-      <details><summary>Set permissions by hand</summary><p className="muted">To do it by hand, open <a href={tokenPage} target="_blank" rel="noreferrer">GitHub's token page</a> (it opens in a new tab), choose "Generate new token", and set Contents: Read and write, Issues: Read and write, and Pull requests: Read and write.</p></details>
+        <ConnectPicture/>
+        <div className="actions github-new-token"><NewTokenLink label="Create a GitHub token"/><span className="muted">Pick your repositories. Shown only once.</span></div>
       </>}
       <form className="github-form" onSubmit={connect}>
         {errors.token && <p className="github-field-error" id="github-token-error" data-message="error">{errors.token}</p>}
         {rejected && <div className="actions"><NewTokenLink label="Create a new GitHub token"/></div>}
-        <label htmlFor="github-token">GitHub token</label>
-        <input id="github-token" type="password" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} placeholder="Paste the token GitHub gave you" aria-describedby={errors.token ? 'github-token-help github-token-error' : 'github-token-help'} aria-invalid={errors.token ? true : undefined} disabled={busy}/>
-        <p id="github-token-help" className="muted">Factory stores the token encrypted and never shows it again.</p>
-        <div className="actions"><button type="submit" disabled={busy || token.trim() === ''}>Connect GitHub</button></div>
+        <div className="label-hint"><label htmlFor="github-token">GitHub token</label><span id="github-token-help" className="github-kept muted">Stored encrypted</span></div>
+        <div className="github-paste">
+          <input id="github-token" type="password" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} placeholder="github_pat_…" aria-describedby={errors.token ? 'github-token-help github-token-error' : 'github-token-help'} aria-invalid={errors.token ? true : undefined} disabled={busy}/>
+          <button type="submit" disabled={busy || token.trim() === ''}>Connect</button>
+        </div>
       </form>
+      {!rejected && <details className="github-by-hand"><summary>Set permissions by hand</summary>
+        <p><a href={tokenPage} target="_blank" rel="noreferrer">GitHub's token page</a></p>
+        <ul>{['Contents', 'Issues', 'Pull requests'].map((name) => <li key={name}><span>{name}</span><span className="muted">Read and write</span></li>)}</ul>
+      </details>}
     </>}
     {status?.connected && <>
       <p>{status.login ? <>Connected as <strong>{status.login}</strong>.</> : 'Connected to GitHub.'} Factory uses the GitHub token ending in {status.token_last_four}.</p>

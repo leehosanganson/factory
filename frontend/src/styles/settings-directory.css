@@ -2,10 +2,21 @@
 .settings-page .harness-form .label-hint label { margin: 0; }
 .settings-group { min-width: 0; }
 .settings-group h2 { margin: 0 0 var(--space-2); color: var(--muted); font-size: .875rem; font-weight: 500; }
-.settings-group .settings-list a { padding: 6px 0; }
+.settings-group .settings-list a { min-height: 44px; }
 .settings-group strong { font-weight: 500; }
-.setting-state[data-tone=action] { color: var(--accent); font-weight: 500; }
-.settings-page .setting-state { font-variant-numeric: tabular-nums; }
+/* A row ends in its state: the shortest detail, then a mark in one column. A row that waits for the person is tinted. */
+.settings-page .setting-state { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-height: 28px; font-variant-numeric: tabular-nums; text-align: right; }
+.settings-page .setting-state[data-tone=ok] { color: var(--muted); }
+.settings-page .setting-state:is([data-tone=action], [data-tone=todo], [data-tone=failed]) { padding: 0 10px; border-radius: 999px; font-weight: 500; }
+.settings-page .setting-state[data-tone=action] { background: var(--accent-tint); color: var(--accent); }
+.settings-page .setting-state[data-tone=todo] { background: var(--warn-tint); color: var(--warn); }
+.settings-page .setting-state[data-tone=failed] { background: var(--bad-tint); color: var(--bad); }
+.setting-mark { display: grid; }
+.settings-list .setting-mark > svg { color: inherit; }
+.setting-state[data-tone=ok] > .setting-mark { color: var(--ok); }
+.team-faces { display: flex; gap: var(--space-1); }
+.settings-list .team-faces > .ticket-face { font-size: var(--face-text); }
+.team-faces > .is-invited { border: 1.5px dashed var(--control-hover); background: var(--paper); color: var(--muted); }
 .workbench .settings-page .panel.narrow { padding: 0; border: none; border-radius: 0; box-shadow: none; background: transparent; overflow-wrap: anywhere; }
 .settings-page:has(.settings-back) .page-head { box-shadow: inset 0 -1px var(--line); }
 .settings-page .page-title { min-height: 44px; }
@@ -13,6 +24,10 @@
 .settings-page .setup-checklist-title { margin: 0; }
 .settings-page .harness-form { max-width: 34rem; grid-template-columns: minmax(0, 1fr); }
 .settings-page .harness-form p { margin: 0; }
+.settings-page .github-form { max-width: 34rem; }
+.settings-page .harness-form :is(.select-trigger, .harness-test > button, .harness-key > button) { margin-top: 0; }
+.settings-page .harness-form > input { height: var(--button-height); padding-block: 0; }
+.settings-page .harness-form ~ p { max-width: 34rem; }
 .settings-page .harness-form button { white-space: normal; overflow-wrap: anywhere; }
 .settings-page .project-checks-list { gap: 0; }
 .settings-page .project-checks-list li { min-height: 36px; padding: 0; border-top: 1px solid var(--line); }
@@ -56,14 +71,12 @@
 .settings-page .settings-list, .project-directory { font-size: .875rem; }
 
 @media (min-width: 641px) {
-  .settings-page .settings-list a { grid-template-columns: 11rem minmax(0, 1fr) 16px; }
   .settings-page .setup-step-detail, .settings-page .github-repositories:not(.teammates-list) li > :is(strong, .folder-state, .muted:not(.project-url)), .project-directory li > strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .settings-page .github-repositories:not(.teammates-list) li:not(:has(.project-url)) > .muted { flex-shrink: 0; max-width: 40%; }
   .settings-page .github-repositories button, .settings-page .intake-row button, .settings-page .issue-intake-toggle, .settings-page .setup-step-link, .settings-page .notify-row button { min-height: 30px; --icon-size: 30px; --button-height: 30px; }
   .settings-page .project-url { max-width: 45%; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 }
 @media (max-width: 640px) {
-  .settings-group .settings-list a { gap: 2px var(--space-2); min-height: 44px; }
   .settings-page .harness-form button { min-height: 44px; }
   .settings-page .project-checks-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-2); padding-block: 4px; }
   .settings-page .project-checks-current { grid-column: 1; }

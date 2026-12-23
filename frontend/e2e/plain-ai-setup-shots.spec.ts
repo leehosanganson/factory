@@ -44,7 +44,7 @@ async function openSettings(page: Page) {
   return section;
 }
 
-const service = (page: Page) => page.getByLabel('AI service name', { exact: true });
+const service = (page: Page) => page.getByLabel('AI service', { exact: true });
 const model = (page: Page) => page.getByLabel('Model', { exact: true });
 
 for (const scheme of ['light', 'dark'] as const) {
@@ -80,7 +80,7 @@ for (const viewport of [desktop, phone]) {
     await open(page, runtime, [], 'light', viewport);
     const section = await openSettings(page);
     await chooseOption(service(page), 'other');
-    await expect(page.getByLabel('Other AI service name', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Other AI service', { exact: true })).toBeVisible();
     await section.locator('form.harness-form').screenshot({ path: `${folder}/crop-none-other-light-${viewport.width}-settings.png` });
   });
 }

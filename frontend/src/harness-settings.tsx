@@ -1,6 +1,8 @@
 import { Select } from './select';
 import { Hint } from './hint';
+import { Icon } from './icons';
 import { ListError, LoadingRows } from './page';
+import { updatedAgo } from './thread-card';
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { announce, useAnnounce } from './announcer';
 
@@ -13,6 +15,9 @@ export type Snapshot = { settings: Settings; worker_online: boolean; execution_r
 
 const loadFailure = 'Factory could not load AI model settings. Check your connection.';
 
+// savedDate names a day, with its year only when that is not this year.
+const savedDate = (day: Date) => day.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: day.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+
 // withLinks turns web addresses in plain text, such as platform.openai.com, into links.
 function withLinks(text: string) {
   return text.split(/((?:https?:\/\/)?(?:[a-z0-9-]+\.)+(?:com|org|io|net|dev)(?:\/[^\s.,;)]*)?)/i).map((part, index) => {
@@ -22,15 +27,16 @@ function withLinks(text: string) {
   });
 }
 
-const failureMessages: Record<string, (provider: string, model: string) => string> = {
-  credentials_unavailable: (provider) => provider === 'openai' ? "Factory's helper has no OpenAI key. Create a key at platform.openai.com, paste it in the API key box, and save." : `Factory's helper has no login or key for ${provider}. If this page shows an API key box, paste your key there and save. Otherwise, for Claude Code, sign in with claude on this computer, then restart Factory's helper with make up. For Pi, add the key to the helper's Pi models.json or auth.json file, then restart Factory's helper with make up.`,
-  authentication_rejected: (provider) => `${provider} did not accept the login or key that Factory's helper uses. Replace the API key, or ask whoever runs Factory to sign the helper in again. Then test this model again.`,
-  model_unavailable: (provider, model) => `${provider} does not offer ${model}. Pick a different model from the list, then test it.`,
-  provider_unreachable: (provider) => `Factory's helper could not connect to ${provider}. Check the helper's internet connection and the AI service address, then test again.`,
-  timeout: (provider) => `${provider} took too long to answer. Wait a few minutes, then test again.`,
-  unknown_provider: (provider) => `Factory's helper does not know an AI service named ${provider}. Choose one of its models in the Model list, or correct the AI service name.`,
+// What happened, then what to do. keyBox says whether this page has an API key box for the service.
+const failureMessages: Record<string, (service: string, model: string, keyBox: boolean) => string> = {
+  credentials_unavailable: (service, _model, keyBox) => `Factory's helper has no login or key for ${service}. ${keyBox ? `${service === 'OpenAI' ? 'Create one at platform.openai.com and paste it' : 'Paste a key'} in the API key box.` : "Sign in with claude for Claude Code, or add the key to Pi's models.json or auth.json, then restart the helper with make up."}`,
+  authentication_rejected: (service) => `${service} did not accept the helper's login or key. Replace the key or sign the helper in again.`,
+  model_unavailable: (service, model) => `${service} does not offer ${model}. Pick another model.`,
+  provider_unreachable: (service) => `Factory's helper could not connect to ${service}. Check its internet connection and the AI service address.`,
+  timeout: (service) => `${service} took too long to answer. Wait a few minutes.`,
+  unknown_provider: (service) => `Factory's helper does not know an AI service named ${service}. Choose one from the list or correct the name.`,
 };
-const unknownFailure = "The test failed for an unknown reason. Run make logs, look for lines about Factory's helper, then test again.";
+const unknownFailure = "The test failed for an unknown reason. Check the helper's lines in make logs.";
 
 // Turns a failed API response into a sentence that says what to do next.
 function explainFailure(status: number, code: string | undefined, message: string | undefined): string {
@@ -277,7 +283,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     setManual(false); setOtherService(false); setProvider(item.provider); setModel(item.model);
   };
   const agentLabel = agents.length > 1 ? agents.find((item) => item.name === agentName)?.label : undefined;
-  const failure = settings?.status === 'failed' && !dirty ? (failureMessages[settings.failure_reason ?? '']?.(settings.provider, settings.model) ?? unknownFailure) : '';
+  const failure = settings?.status === 'failed' && !dirty ? (failureMessages[settings.failure_reason ?? '']?.(serviceLabel(settings.provider), settings.model, keyOffered) ?? unknownFailure) : '';
   const status = pending ? pending : !settings?.model && !model ? 'Not tested' : settings?.status === 'pending' ? 'Testing'
     : dirty && !untouched ? 'Unsaved'
     : settings?.confirmed ? snapshot.execution_ready ? 'In use' : 'Blocked'
@@ -294,53 +300,56 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     else if (status === 'Passed' || status === 'In use') announce(who + status);
   }, [status, failure, agentLabel]);
   useAnnounce(error, 'assertive');
+  // The state stands beside the model it is about.
+  const state = <span className="model-status"><span className="visually-hidden">Model status: {agentLabel && agentLabel + ': '}</span><span data-message="note" className="model-state" data-state={status}>{status}</span></span>;
   return <>
     <form className="harness-form" onSubmit={(event) => { event.preventDefault(); saveAndCheck(); }}>
-      <div className="label-hint"><label htmlFor="harness-provider-choice">AI service name</label><Hint id="service-info" label="About AI services">Choose who supplies your agent’s AI. The model is the version your agent will use.</Hint></div>
-      <Select listboxLabel="AI service name" id="harness-provider-choice" aria-describedby="service-info" value={typedProvider ? 'other' : provider} onChange={(event) => chooseService(event.target.value)}>
+      <label htmlFor="harness-provider-choice">AI service</label>
+      <Select listboxLabel="AI service" id="harness-provider-choice" value={typedProvider ? 'other' : provider} onChange={(event) => chooseService(event.target.value)}>
         {!provider && <option value="" disabled>Choose a service</option>}
         {services.map((name) => <option key={name} value={name}>{serviceLabel(name)}</option>)}
         <option value="other">Other (type a name)</option>
       </Select>
       {typedProvider && <>
-        <label htmlFor="harness-provider">Other AI service name</label>
+        <label htmlFor="harness-provider">Other AI service</label>
         <input id="harness-provider" list="harness-provider-names" value={provider} onChange={(event) => setProvider(event.target.value)} required maxLength={128} placeholder="For example: local" aria-describedby={unlistedProvider ? 'harness-provider-hint' : undefined} />
         <datalist id="harness-provider-names">{services.map((name) => <option key={name} value={name} />)}</datalist>
-        {unlistedProvider && <p id="harness-provider-hint" className="muted">Factory&apos;s helper does not list an AI service named &quot;{provider.trim()}&quot;. It lists: {providerNames.map(serviceLabel).join(', ')}. To use one of those, choose it under AI service name. Keep this name only for a local or self-hosted service.</p>}
+        {unlistedProvider && <p id="harness-provider-hint" className="muted">Factory&apos;s helper does not list an AI service named &quot;{provider.trim()}&quot;. It lists: {providerNames.map(serviceLabel).join(', ')}. To use one of those, choose it under AI service. Keep this name only for a local or self-hosted service.</p>}
         {suggestedService && <p className="service-suggestion">Did you mean {serviceLabel(suggestedService)}? <button type="button" className="secondary" onClick={() => { const keep = workerModels.some((item) => item.provider === suggestedService && item.model === model.trim()); const typed = model.trim(); chooseService(suggestedService); if (keep) setModel(typed); }}>Use {serviceLabel(suggestedService)}</button></p>}
       </>}
       {showModelSelect && <>
-        <label htmlFor="harness-choice">Model</label>
+        <div className="label-hint"><label htmlFor="harness-choice">Model</label>{state}</div>
         <Select listboxLabel="Model" id="harness-choice" value={manual || modelIndex < 0 ? 'other' : String(modelIndex)} onChange={(event) => chooseModel(event.target.value)}>
           {listedModels.map(({ item, index }) => <option key={`${item.provider}/${item.model}`} value={String(index)}>{serviceReported ? item.model : `${serviceLabel(item.provider)} — ${item.model}`}</option>)}
           <option value="other">Type a different model…</option>
         </Select>
       </>}
       {showModelInput && <>
-        <div className="label-hint"><label htmlFor="harness-model">Model name</label><Hint id="harness-model-help" label="About model names">Use the name from your AI service's list of models.</Hint></div>
+        <div className="label-hint"><label htmlFor="harness-model">Model name</label><Hint id="harness-model-help" label="About model names">Use the name from your AI service's list of models.</Hint>{!showModelSelect && state}</div>
         <input id="harness-model" value={model} onChange={(event) => setModel(event.target.value)} required maxLength={128} placeholder="Paste the model's name" aria-describedby="harness-model-help" />
       </>}
-      <p className="muted">Model status: <span data-message="note" className="model-state" data-state={status}>{agentLabel && agentLabel + ': '}{status}</span></p>
       {keyOffered && <>
         <div className="label-hint"><label htmlFor="harness-api-key">API key for {serviceLabel(provider)}</label><Hint id="key-info" label="About API keys">An API key is a private code that lets your agent use your AI account. Factory encrypts it, never shows it again and shares it only with its helper.</Hint></div>
-        <input id="harness-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value.trim())} maxLength={512} placeholder={savedKey ? 'Paste a new key to replace the saved one' : 'Paste your API key'} aria-describedby="key-info harness-api-key-help" />
-        <p id="harness-api-key-help" className="muted">{withLinks(savedKey
-          ? `A key is saved (since ${new Date(savedKey.saved_at).toLocaleDateString()}).`
-          : provider === 'openai' ? "OpenAI requires a key. Create one at platform.openai.com." : "No key saved. Factory will try the server’s own sign-in, if it has one.")}</p>
+        <input id="harness-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value.trim())} maxLength={512} placeholder={savedKey ? '••••••••' : 'Paste your API key'} aria-describedby="key-info harness-api-key-help" />
+        <div className="harness-key">
+          <p id="harness-api-key-help" className="muted">{savedKey && <Icon name="key"/>}<span>{withLinks(savedKey
+            ? `Saved ${savedDate(new Date(savedKey.saved_at))}`
+            : provider === 'openai' ? "OpenAI requires a key. Create one at platform.openai.com." : "No key. Uses the server’s own sign-in, if any.")}</span></p>
+          {savedKey && provider === settings?.provider && <button type="button" className="secondary" disabled={Boolean(pending)} onClick={removeKey}>Remove saved key</button>}
+        </div>
         {sharedWith.length > 0 && <p className="muted">Removing or replacing this key also affects {sharedWith.join(', ')}.</p>}
-        {savedKey && provider === settings?.provider && <div className="actions"><button type="button" className="secondary" disabled={Boolean(pending)} onClick={removeKey}>Remove saved key</button></div>}
       </>}
-      <div className="label-hint"><small>Your AI service may charge for one test message.</small><Hint id="model-test" label="About model tests">New tasks wait until the test passes. Tests use no tools and change no files. A passing test does not guarantee that later tasks will succeed. Running tasks keep their original model.</Hint></div>
       {!canCheck && !pending && <p className="muted">{checkReason}</p>}
-      <div className="actions"><button type="submit" className={retest ? 'secondary' : undefined} disabled={!canCheck} aria-describedby="model-test">{retest ? 'Test again' : 'Use this model'}{agentLabel ? ` for ${agentLabel}` : ''}</button></div>
+      <div className="actions harness-test"><button type="submit" className={retest ? 'secondary' : undefined} disabled={!canCheck} aria-describedby="model-test">{retest ? 'Test again' : 'Use this model'}{agentLabel ? ` for ${agentLabel}` : ''}</button>
+        <span className="label-hint muted"><span>{settings?.checked_at && <><time dateTime={settings.checked_at} title={new Date(settings.checked_at).toLocaleString()}>Tested {updatedAgo(new Date(settings.checked_at)).toLowerCase()}</time> · </>}May cost a little</span>
+          <Hint id="model-test" label="About model tests">The test sends your AI service one message, which it may charge for. New tasks wait until the test passes. Tests use no tools and change no files. A passing test does not guarantee that later tasks will succeed. Running tasks keep their original model.</Hint></span>
+      </div>
     </form>
     {status === 'Blocked' && <p className="error">Check that Factory's helper is running and signed in.</p>}
     {noneReady && <p className="error">Set up at least one agent to start tasks.</p>}
     {failure && <p className="error">{withLinks(failure)}</p>}
-    {failure && <p className="muted">{wasInUse ? 'The model that was in use before this test is paused too. New tasks wait until a model passes its test and is in use again.' : 'New tasks wait until a model passes its test and is in use.'}</p>}
+    {failure && <p className="muted">{wasInUse && 'The model that was in use is paused too. '}New tasks wait until a model passes.</p>}
     {!snapshot.worker_online && status !== 'Blocked' && status !== 'Passed' && <p className="muted">Factory&apos;s helper is not connected, so models cannot be tested. Check that it is running.</p>}
-    {settings?.checked_at && <p className="muted">Last test: {new Date(settings.checked_at).toLocaleString()}</p>}
-
     {settings?.status === 'passed' && !settings.confirmed && <>
       <div className="actions"><button type="button" disabled={Boolean(confirmReason)} onClick={confirm}>Use this model for new work</button></div>
       {confirmReason && <p className="muted">{confirmReason}</p>}

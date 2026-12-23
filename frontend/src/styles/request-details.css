@@ -99,5 +99,3 @@
 .job-changes h3 + .pr-link { margin-left: var(--space-2); }
 .result-destination { margin: 0; font-size: .875rem; }
 .job-changes .delivery-note { margin: 4px 0 8px; padding: 8px 12px; background: var(--sunk); border-radius: var(--radius); font-size: .875rem; }
-.schedule-picker { display: grid; gap: 10px; margin-bottom: 10px; }
-.schedule-picker .schedule-preview { margin: -4px 0 0; font-size: .875rem; }

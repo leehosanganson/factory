@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { serviceLabel, type Snapshot } from './harness-settings';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Face } from './face';
+import type { Snapshot } from './harness-settings';
 import { practiceProject } from './first-request';
 import { Breakable, ListError } from './page';
 import { useAnnounce } from './announcer';
@@ -37,10 +38,23 @@ export const notificationSettings = '#settings/notifications';
 
 export const settingsTitle = (section: Section) => sections[section];
 
-function Row({ section, status, label, href = `#settings/${section}`, tone = 'idle' }: { section: Section; href?: string; status: string; label?: string; tone?: 'ok' | 'todo' | 'idle' | 'action' }) {
+// A row that is on ends in a mark; one that waits for the person, or failed, ends in tinted words.
+type Tone = 'ok' | 'todo' | 'failed' | 'idle' | 'action';
+
+function Row({ section, status, label, href = `#settings/${section}`, tone = 'idle' }: { section: Section; href?: string; status?: ReactNode; label?: string; tone?: Tone }) {
   return <li><a href={href}>
-    <strong>{label ?? sections[section]}</strong><span className="setting-state" data-tone={tone}>{status}</span><Icon name="next"/>
+    <strong>{label ?? sections[section]}</strong><span className="setting-state" data-tone={tone}>{status}{tone === 'ok' && <span className="setting-mark" role="img" aria-label="On"><Icon name="checkCircle"/></span>}</span><Icon name="next"/>
   </a></li>;
+}
+
+// TeamFaces shows who is on the team, then the invites nobody has used yet as one dashed face.
+function TeamFaces({ names, invites }: { names: string[]; invites: number }) {
+  const shown = names.slice(0, 4);
+  return <span className="team-faces" role="img" aria-label={[`${names.length} active`, invites && `${plural(invites, 'invite')} pending`].filter(Boolean).join(', ')}>
+    {shown.map((name, index) => <Face key={index} name={name || 'Teammate'} captioned/>)}
+    {names.length > shown.length && <span className="ticket-face">+{names.length - shown.length}</span>}
+    {invites > 0 && <span className="ticket-face is-invited">+{invites}</span>}
+  </span>;
 }
 
 function useStatus<T>(path: string | undefined) {
@@ -61,17 +75,15 @@ function useStatus<T>(path: string | undefined) {
   return result;
 }
 
-function modelStatus(snapshot: Snapshot | undefined | null) {
-  if (snapshot === undefined) return 'Checking…';
-  if (!snapshot) return 'Status unavailable';
+function modelStatus(snapshot: Snapshot | undefined | null): { status: string; tone?: Tone } {
+  if (snapshot === undefined) return { status: 'Checking…' };
+  if (!snapshot) return { status: 'Status unavailable' };
   const settings = snapshot.agents?.find(agent => agent.ready)?.settings ?? snapshot.settings;
-  if (snapshot.execution_ready) return settings?.model ? `Ready · ${serviceLabel(settings.provider)} / ${settings.model}` : 'Ready';
-  if (!snapshot.worker_online) return 'Helper offline';
-  if (!settings?.model) return 'Choose an AI model';
-  if (settings.confirmed) return 'Confirmed · Helper not ready';
-  if (settings.status === 'failed') return 'Model test failed';
-  if (settings.status === 'pending') return 'Testing model…';
-  return settings.status === 'passed' ? 'Confirm the model' : 'Test the model';
+  if (snapshot.execution_ready) return { status: settings?.model || 'Ready', tone: 'ok' };
+  const failed = snapshot.worker_online && settings?.model && !settings.confirmed && settings.status === 'failed';
+  if (failed) return { status: 'Model test failed', tone: 'failed' };
+  return { tone: 'todo', status: !snapshot.worker_online ? 'Helper offline' : !settings?.model ? 'Choose a model' : settings.confirmed ? 'Helper not ready'
+    : settings.status === 'pending' ? 'Testing model…' : settings.status === 'passed' ? 'Confirm the model' : 'Test the model' };
 }
 
 export function CodeOverview({ session, source, retry }: { session: Session; source?: ProjectSource; retry: () => void }) {
@@ -95,11 +107,10 @@ export function CodeOverview({ session, source, retry }: { session: Session; sou
     </section>}
     <section className="settings-group">
       <h2>Add a project</h2>
-      {source && !projects.length && <p>A project gives agents a copy of your code to work on.</p>}
       <ul className="settings-list">
-        <Row section="code/github" status={failure ? 'Status unavailable' : source?.github === 'unavailable' ? 'Not available on this server' : 'Connect your account. Review changes on GitHub.'}/>
-        <Row section="code/folder" label="Folder on your server" status="Use code already on your server. Approve changes before they’re saved."/>
-        <Row section="code/link" status="Copy code from a web address. Download the result as a zip."/>
+        <Row section="code/github" status={failure ? 'Status unavailable' : source?.github === 'unavailable' ? 'Not available on this server' : 'Opens pull requests'}/>
+        <Row section="code/folder" label="Folder on your server" status="Approve before saving"/>
+        <Row section="code/link" status="Download the result"/>
       </ul>
     </section>
   </div>;
@@ -127,24 +138,23 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
   const unknown = source ? 'Status unavailable' : 'Checking…';
   const github = source?.github;
   const count = source?.githubAliases.length ?? 0;
-  const login = source?.login ? ` as ${source.login}` : '';
   return <>
     {failed && <ListError message={message} retry={retry}/>}
     <section className="settings-group" aria-labelledby="team-settings">
       <h2 id="team-settings">Workspace</h2>
       <ul className="settings-list">
-        <Row section="ai-model" tone={!model ? 'idle' : model.execution_ready ? 'ok' : 'todo'} status={modelStatus(model)}/>
-        {team.state !== 'hidden' && <Row section="teammates" status={team.state === 'known' ? team.teammates || team.invites ? `${team.teammates} active · ${plural(team.invites, 'invite')} pending` : 'Invite a teammate' : team.state === 'checking' ? 'Checking…' : 'Status unavailable'}/>}
-        <Row section="notifications" tone={alertsOn ? 'ok' : 'idle'} status={browserStatus}/>
+        <Row section="ai-model" {...modelStatus(model)}/>
+        {team.state !== 'hidden' && <Row section="teammates" status={team.state === 'known' ? team.teammates || team.invites ? <TeamFaces names={team.names} invites={team.invites}/> : 'Invite' : team.state === 'checking' ? 'Checking…' : 'Status unavailable'}/>}
+        <Row section="notifications" tone={alertsOn ? 'ok' : 'idle'} status={alertsOn ? '' : browserStatus === 'Off in this browser' ? 'Off' : browserStatus}/>
       </ul>
     </section>
     <section className="settings-group" aria-labelledby="code-settings">
       <h2 id="code-settings">Projects</h2>
       <ul className="settings-list">
         <Row section="code" status={!known ? unknown : own.length ? plural(own.length, 'project') : notebookOnly ? 'Notebooks only' : 'Add a project'} tone={known && !own.length && !notebookOnly ? 'action' : 'idle'}/>
-        {source?.githubFailed ? <Row section="code/github" href="#github" status="Status unavailable"/> : source && github !== 'unavailable' && <Row section="code" href="#github" label="GitHub" tone={github === 'connected' ? 'ok' : 'action'} status={github === 'connected' ? `Connected${login} · ${count} ${count === 1 ? 'repository' : 'repositories'}` : 'Connect GitHub'}/>}
-        <Row section="checks" status={!known ? unknown : projects.length ? plural(projects.length, 'project') + (choice ? ` · ${choice.title}` : '') : notebookOnly ? 'Notebooks only' : 'No projects yet'}/>
-        {source?.githubFailed || intakeFailed ? <Row section="issues" status="Status unavailable"/> : intake && source && github !== 'unavailable' && <Row section="issues" tone={enabled ? 'ok' : 'idle'} status={github !== 'connected' ? 'Needs GitHub' : enabled ? `On for ${plural(enabled, 'project')}` : 'Off'}/>}
+        {source?.githubFailed ? <Row section="code/github" href="#github" status="Status unavailable"/> : source && github !== 'unavailable' && <Row section="code" href="#github" label="GitHub" tone={github === 'connected' ? 'ok' : 'action'} status={github === 'connected' ? `${count} ${count === 1 ? 'repository' : 'repositories'}` : 'Connect'}/>}
+        <Row section="checks" status={!known ? unknown : projects.length ? choice?.title ?? plural(projects.length, 'project') : notebookOnly ? 'Notebooks only' : 'No projects yet'}/>
+        {source?.githubFailed || intakeFailed ? <Row section="issues" status="Status unavailable"/> : intake && source && github !== 'unavailable' && <Row section="issues" tone={github === 'connected' && enabled ? 'ok' : 'idle'} status={github !== 'connected' ? 'Needs GitHub' : enabled ? plural(enabled, 'project') : 'Off'}/>}
       </ul>
     </section>
     {(showSetup || setupNeeds(model?.execution_ready ?? ready, repositories).length > 0) && <SetupChecklist expanded={showSetup} loading={!source} githubFailed={source?.githubFailed} notebooks={source?.notebooks} csrf={csrf} team={team} modelFailed={model === null} executionReady={model?.execution_ready ?? ready} repositories={repositories} folders={folders} github={github} alertsOn={alertsOn}/>}

@@ -75,9 +75,9 @@ function StepMark({ done = false }: { done?: boolean }) {
   return <span className={done ? 'setup-step-mark is-done' : 'setup-step-mark'} aria-hidden="true">{done && <Icon name="check"/>}</span>;
 }
 
-type Team = { state: 'checking' | 'hidden' | 'failed' } | { state: 'known'; teammates: number; invites: number };
+type Team = { state: 'checking' | 'hidden' | 'failed' } | { state: 'known'; teammates: number; names: string[]; invites: number };
 
-// useTeam counts the enabled teammates and the invites not used yet. A server without teammate accounts has no such
+// useTeam counts and names the enabled teammates and the invites not used yet. A server without teammate accounts has no such
 // route, so the step is left out, as the Teammates page is. It reads again when the window gets focus.
 export function useTeam(csrf: string): Team {
   const [team, setTeam] = useState<Team>({ state: 'checking' });
@@ -95,11 +95,12 @@ export function useTeam(csrf: string): Team {
         const response = await read('/ui/api/v1/teammates');
         if (response.status === 404) { setTeam({ state: 'hidden' }); return; }
         if (!response.ok) throw new Error('teammates');
-        const body = await response.json() as { teammates?: { enabled?: boolean }[] };
+        const body = await response.json() as { teammates?: { name?: string; enabled?: boolean }[] };
         const invitesResponse = await read('/ui/api/v1/invites');
         if (!invitesResponse.ok && invitesResponse.status !== 404) throw new Error('invites');
         const invites = invitesResponse.ok ? ((await invitesResponse.json()) as { invites?: unknown[] }).invites?.length ?? 0 : 0;
-        setTeam({ state: 'known', teammates: (body.teammates ?? []).filter((teammate) => teammate.enabled).length, invites });
+        const active = (body.teammates ?? []).filter((teammate) => teammate.enabled);
+        setTeam({ state: 'known', teammates: active.length, names: active.map((teammate) => teammate.name ?? ''), invites });
       } catch {
         if (!controller.signal.aborted) setTeam({ state: 'failed' });
       }
