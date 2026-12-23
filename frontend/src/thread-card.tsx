@@ -110,7 +110,7 @@ export function useCardTools(thread: Thread, { submitter, asking, sending, onSel
     open && answer && submitter && { icon: 'reply', name: 'Answer', run: () => onSelect(thread.id, 'answer') },
     open && !answer && key !== 'todo' && { icon: 'reply', name: 'Send back', run: () => onSelect(thread.id, 'followup') },
     open && running && submitter && thread.can_stop && !stopChip && { icon: 'stop', name: 'Stop', run: () => onSelect(thread.id, 'stop') },
-    onCheck && canAskCheck(thread) && { icon: 'checkCircle', name: asking === thread.id ? 'Asking…' : 'Ask Factory to check this', title: 'Ask Factory to check this', disabled: sending, run: () => { if (!sending) onCheck(thread.id); } },
+    onCheck && canAskCheck(thread) && { icon: 'checkCircle', name: asking === thread.id ? 'Sending…' : 'Check this work', title: 'Check this work', disabled: sending, run: () => { if (!sending) onCheck(thread.id); } },
     { icon: 'digest', name: 'Set due date', run: () => onSelect(thread.id, 'due') },
   ];
   return tools.filter((tool): tool is CardTool => !!tool);
@@ -217,7 +217,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       {!menuTools && tools.map(({ icon, name, title = name, href, disabled, run }) => href
         ? <IconLink key={icon} icon={icon} className="ticket-pr-link" label={name} title={title} href={href} target="_blank" rel="noreferrer noopener"/>
         : <IconButton key={icon} icon={icon} title={title} label={name} aria-disabled={disabled} onClick={run}/>)}
-      {(menuTools || canMark) && <IconButton icon="more" title="More" label={menuTools && asking === thread.id ? 'Asking…' : 'More'} aria-haspopup="menu" aria-expanded={menuOpen} aria-disabled={menuTools && asking === thread.id ? true : undefined}
+      {(menuTools || canMark) && <IconButton icon="more" title="More" label={menuTools && asking === thread.id ? 'Sending…' : 'More'} aria-haspopup="menu" aria-expanded={menuOpen} aria-disabled={menuTools && asking === thread.id ? true : undefined}
         onClick={() => { if (menuTools && asking === thread.id) return; setRevealed(false); onMenu(thread.id); }}/>}
     </div>}
     <div className="ticket-label">

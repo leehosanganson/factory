@@ -263,7 +263,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   const [elsewhere, setElsewhere] = useState(false);
   const [combineJob, setCombineJob] = useState<JobStatus>();
   const [settled, setSettled] = useState(0);
-  // Ask for changes sends more instructions on the result's Thread. The thread id comes from the page when it is known,
+  // Send back sends more instructions on the result's Thread. The thread id comes from the page when it is known,
   // and otherwise from the Working on list, which names the Thread of each hand-off whose changes wait for review.
   const [askOpen, setAskOpen] = useState(false);
   const [changes, setChanges] = useState('');
@@ -667,13 +667,13 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
             {!kept && <button type="button" className={keepNone && !clash && !elsewhere && !released ? undefined : 'secondary'} data-action="discard" onClick={() => setPending('discard')} disabled={busy} aria-label="Discard these changes" title="Discard these changes">Discard</button>}
             {kept && !released && <button type="button" className="secondary" data-action="restore" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
             {askable && askThread && <PageMenu label="Review options">
-              <button type="button" data-action="ask" onClick={() => { setChangesSent(false); setAskOpen(true); }} disabled={busy || sendingChanges}>Ask for changes</button>
+              <button type="button" data-action="ask" onClick={() => { setChangesSent(false); setAskOpen(true); }} disabled={busy || sendingChanges}>Send back</button>
             </PageMenu>}
           </div>
           {changesSent && askable && <p data-message="note" className="notebook-status">Sent. When the new result is ready, find it under Working on or on the Requests page.</p>}
           {askOpen && askable && askThread && (
             <form className="notebook-form review-ask" onSubmit={sendChanges} aria-labelledby={`${headingID}-ask`}>
-              <h3 id={`${headingID}-ask`}>Ask for changes</h3>
+              <h3 id={`${headingID}-ask`}>Send back</h3>
               <label htmlFor={`${headingID}-changes`}>What should change?</label>
               <textarea id={`${headingID}-changes`} ref={changesField} className="page-textarea" rows={4} value={changes} disabled={sendingChanges} aria-describedby={`${headingID}-changes-help`} aria-invalid={changesError ? true : undefined} onChange={(event) => setChanges(event.target.value)} />
               <p id={`${headingID}-changes-help`} className="muted">The agent tries again from your notebook as it is now and sees the most recent earlier result in this request that changed this notebook. Its new result will wait for review. This result stays here until you keep or discard it.</p>

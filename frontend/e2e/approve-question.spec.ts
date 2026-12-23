@@ -42,14 +42,14 @@ test('Approve names the checks that did not pass', async ({ page }) => {
 test('the question offers the check first and Approve anyway last, and says the warning once', async ({ page }) => {
   await openReview(page, { jobs: [result({ verification: { checks: [{ name: 'tests', outcome: 'failed', detail: '2 tests failed.' }, { name: 'lint', outcome: 'passed' }], limitations: [agentOnly] } })] });
   const block = page.getByRole('region', { name: 'Outcome and next action' });
-  const ask = review(page).getByRole('button', { name: 'Ask Factory to check this work', exact: true });
+  const ask = review(page).getByRole('button', { name: 'Check this work', exact: true });
   await expect(block.locator('.check-headline')).toHaveText('Finished, but not every check passed.');
   await expect(block.locator('.check-next')).toHaveCount(1);
   await expect(block.getByText(/The agent can still be wrong/)).toHaveCount(0);
   await expect(ask).toHaveCount(1);
 
   await approve(page).click();
-  await expect(question(page).getByRole('button')).toHaveText(['Ask Factory to check this work', 'Cancel', 'Approve anyway']);
+  await expect(question(page).getByRole('button')).toHaveText(['Check this work', 'Cancel', 'Approve anyway']);
   await expect(question(page).getByRole('button', { name: 'Approve anyway', exact: true })).toHaveClass(/secondary/);
   await expect(ask).toHaveCount(1);
   await expect(ask).not.toHaveClass(/secondary/);

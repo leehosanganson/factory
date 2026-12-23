@@ -82,7 +82,7 @@ test.describe('a notice when the person goes to another page', () => {
   }
 });
 
-test.describe('Ask Factory to check', () => {
+test.describe('Check this work', () => {
   test.use({ viewport: wide });
   // A run that only tests the work saves no new change, so a request whose change waits in the projects folder would lose it.
   test('is offered for a pull request, and not for a change saved in the projects folder', async ({ page }, info) => {
@@ -92,7 +92,7 @@ test.describe('Ask Factory to check', () => {
     await serve(page, inFolder, job({ folder_result: { project: 'fixture', branch: 'factory/11111111', applied: false, undone: false, can_approve: true, applying: false, approval_error: '' } }));
     await serve(page, pulled, job({ pull_request: { url: 'https://github.com/e/s/pull/3', number: 3, review: { state: 'waiting' } } }));
     await signIn(page, info);
-    const ask = page.getByRole('menuitem', { name: 'Ask Factory to check this', exact: true });
+    const ask = page.getByRole('menuitem', { name: 'Check this work', exact: true });
     const more = (id: string) => page.locator('article.request-card').filter({ has: page.locator(`[data-thread-id="${id}"]`) }).getByRole('button', { name: /^More/ });
     await page.locator('[data-thread-id="pulled"]').hover();
     await more('pulled').click();
@@ -105,11 +105,11 @@ test.describe('Ask Factory to check', () => {
     await page.keyboard.press('Escape');
 
     await openRequest(page, 'pulled');
-    await expect(sheet(page).getByRole('button', { name: 'Ask Factory to check this work', exact: true })).toBeVisible();
+    await expect(sheet(page).getByRole('button', { name: 'Check this work', exact: true })).toBeVisible();
     await openRequest(page, 'in-folder');
     await expect(sheet(page).getByText('Finished, but not checked')).toBeVisible();
     await expect(sheet(page).getByText('If something looks wrong, send a follow-up.')).toBeVisible();
-    await expect(sheet(page).getByRole('button', { name: /Ask Factory/ })).toHaveCount(0);
+    await expect(sheet(page).getByRole('button', { name: /Check this work/ })).toHaveCount(0);
   });
 });
 
