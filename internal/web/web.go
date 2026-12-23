@@ -102,10 +102,14 @@ func (h *Handler) mustChangePassword(current session) bool {
 // sessionReply is the status the UI reads after sign-in or on load. A session that must
 // change its password gets only what it needs to do that.
 // Both name the sign-in providers, so the sign-in page can offer them after sign-out.
-func (h *Handler) sessionReply(current session) map[string]any {
+func (h *Handler) sessionReply(current session) (map[string]any, error) {
 	reply := map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": true, "must_change_password": true}
 	if !h.mustChangePassword(current) {
-		reply = map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordLoginEnabled(), "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.AcceptsWork(), "repositories": h.api.Repositories(current.principal), "folder_projects": h.api.FolderProjectNames(current.principal), "agents": h.api.AgentChoices()}
+		projects, folder, err := h.api.ProjectNames(current.principal)
+		if err != nil {
+			return nil, errSessionsUnavailable
+		}
+		reply = map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordLoginEnabled(), "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.AcceptsWork(), "repositories": projects, "folder_projects": folder, "agents": h.api.AgentChoices()}
 		reply["principal_id"] = current.principal.ID
 		if name := h.ownName(current); name != "" {
 			reply["account_name"] = name
@@ -119,7 +123,7 @@ func (h *Handler) sessionReply(current session) map[string]any {
 	if h.accounts != nil {
 		reply["sign_in_providers"] = h.signInProviderNames()
 	}
-	return reply
+	return reply, nil
 }
 
 func (h *Handler) passwordAccounts() *restserver.PasswordAccounts {
@@ -140,7 +144,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "sign_in_off": true, "principal_id": current.principal.ID, "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.AcceptsWork(), "repositories": h.api.Repositories(current.principal), "folder_projects": h.api.FolderProjectNames(current.principal), "agents": h.api.AgentChoices()})
+		projects, folder, err := h.api.ProjectNames(current.principal)
+		if err != nil {
+			http.Error(w, errSessionsUnavailable.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "sign_in_off": true, "principal_id": current.principal.ID, "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.AcceptsWork(), "repositories": projects, "folder_projects": folder, "agents": h.api.AgentChoices()})
 		return
 	}
 	if h.accounts != nil && !open {
@@ -232,15 +241,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		current, err := h.getSession(r)
+		var reply map[string]any
+		if err == nil {
+			reply, err = h.sessionReply(current)
+		}
 		if errors.Is(err, errSessionsUnavailable) {
 			// Never "signed out": an open page would drop its unsent text.
 			writeSessionError(w, err)
 			return
 		}
 		if err == nil {
-			writeJSON(w, http.StatusOK, h.sessionReply(current))
+			writeJSON(w, http.StatusOK, reply)
 		} else {
-			reply := map[string]any{"authenticated": false, "password_login": h.passwordLoginEnabled(), "execution_ready": h.api.AcceptsWork()}
+			reply = map[string]any{"authenticated": false, "password_login": h.passwordLoginEnabled(), "execution_ready": h.api.AcceptsWork()}
 			if h.accounts != nil {
 				reply["sign_in_providers"] = h.signInProviderNames()
 			}
@@ -364,7 +377,12 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	if signedIn.kind == signInAccount {
 		h.rememberStartingPassword(current)
 	}
-	writeJSON(w, http.StatusOK, h.sessionReply(current))
+	reply, err := h.sessionReply(current)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 // passwordCheckSlot applies the sign-in limits to any request that checks a password:

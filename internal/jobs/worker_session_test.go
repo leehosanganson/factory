@@ -807,7 +807,7 @@ func TestSQLiteScheduleDispatchMigrationBackfillsOldScheduleRows(t *testing.T) {
 	if err := store.db.QueryRow(`SELECT count(*) FROM factory_schedule_runs WHERE schedule_id='old-schedule'`).Scan(&runRows); err != nil || runRows != 0 {
 		t.Fatalf("pre-upgrade schedule run provenance rows=%d err=%v; want no backfill", runRows, err)
 	}
-	legacyRuns, err := store.ListScheduleRuns("old-schedule", "alice", false, 0, 10)
+	legacyRuns, err := store.ListScheduleRuns("old-schedule", "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(legacyRuns.Runs) != 0 {
 		t.Fatalf("historical matching idempotency key produced schedule runs=%+v err=%v; want no backfill", legacyRuns, err)
 	}
@@ -962,7 +962,7 @@ func TestPostgresScheduleAuditMigrationLeavesLegacyHistoryEmpty(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM factory_schedule_runs WHERE schedule_id='legacy-schedule'`).Scan(&runRows); err != nil || runRows != 0 {
 		t.Fatalf("pre-upgrade PostgreSQL schedule run provenance rows=%d err=%v; want no backfill", runRows, err)
 	}
-	legacyRuns, err := store.ListScheduleRuns("legacy-schedule", "alice", false, 0, 10)
+	legacyRuns, err := store.ListScheduleRuns("legacy-schedule", "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(legacyRuns.Runs) != 0 {
 		t.Fatalf("historical matching idempotency key produced PostgreSQL schedule runs=%+v err=%v; want no backfill", legacyRuns, err)
 	}

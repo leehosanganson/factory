@@ -131,3 +131,82 @@ func runOpenProjectLists(t *testing.T, store interface {
 		}
 	}
 }
+
+func TestOpenScheduleRunsSQLite(t *testing.T) {
+	store, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "schedule-runs.db"), testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.CloseStore() })
+	runOpenScheduleRuns(t, store)
+}
+
+func TestPostgresOpenScheduleRuns(t *testing.T) {
+	runOpenScheduleRuns(t, postgresTicketStore(t))
+}
+
+// The runs a schedule had in a closed project leave its list before a page is cut. So does a ticket it created that has
+// a run there.
+func runOpenScheduleRuns(t *testing.T, store interface {
+	ScheduleStore
+	ThreadStore
+}) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	input := func(repository string) *ScheduleInput {
+		return &ScheduleInput{Cron: "0 0 1 1 *", Repository: repository, Task: "Paint", Assignee: &ScheduleAssignee{Kind: "person", Owner: "carol"}}
+	}
+	schedule, _, err := store.CreateSchedule("alice", "schedule", *input("widget"))
+	check(err)
+	var want []ScheduleRun
+	run := func(repository, agent string) ScheduleRun {
+		t.Helper()
+		change := input(repository)
+		if agent != "" {
+			change.Assignee = &ScheduleAssignee{Kind: "agent", Agent: agent}
+		}
+		schedule, err = store.MutateScheduleAs(schedule.ID, "alice", false, schedule.Revision, ScheduleEdit, change)
+		check(err)
+		run, err := store.RunScheduleNow(schedule.ID, "alice", false)
+		check(err)
+		return run
+	}
+	for _, agent := range []string{"", "codex", ""} {
+		want = append(want, run("widget", agent))
+		run("secret", agent)
+		run("secret", "")
+	}
+	mixed := run("widget", "")
+	_, err = store.AssignThreadAgentAs(mixed.ThreadID, "start", "alice", false, "codex")
+	check(err)
+	_, _, _, err = store.AdmitThreadJobAs(mixed.ThreadID, "follow", "alice", Request{Repository: "secret", Task: "follow"})
+	check(err)
+	slices.Reverse(want)
+
+	access := ProjectAccessState{Projects: map[string]ProjectAccess{"widget": {}, "secret": {Limited: true, Members: []string{"bob"}}}}
+	first, err := store.ListScheduleRuns(schedule.ID, "alice", false, access.OpenTo("alice"), 0, 2)
+	check(err)
+	second, err := store.ListScheduleRuns(schedule.ID, "alice", false, access.OpenTo("alice"), first.NextBefore, 2)
+	check(err)
+	name := func(run ScheduleRun) string { return run.ThreadID + run.JobID }
+	var got, wanted []string
+	for _, run := range append(first.Runs, second.Runs...) {
+		got = append(got, name(run))
+	}
+	for _, run := range want {
+		wanted = append(wanted, name(run))
+	}
+	if !slices.Equal(got, wanted) || len(first.Runs) != 2 || !first.HasMore || second.HasMore {
+		t.Errorf("runs = %v in pages %+v and %+v, want %v", got, first, second, wanted)
+	}
+	for open, count := range map[string]int{"nobody's": 0, "a member's": 10, "all": 10} {
+		projects := map[string]OpenProjects{"a member's": access.OpenTo("bob"), "all": {All: true}}[open]
+		if page, err := store.ListScheduleRuns(schedule.ID, "alice", false, projects, 0, 50); err != nil || len(page.Runs) != count {
+			t.Errorf("%s projects list %d runs, %v, want %d", open, len(page.Runs), err, count)
+		}
+	}
+}

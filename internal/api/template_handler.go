@@ -82,6 +82,10 @@ func (h *Handler) serveTemplates(w http.ResponseWriter, r *http.Request, caller 
 			writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 			return
 		}
+		if _, err := h.viewer(r, caller).Template(id); err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
 		if err := store.DeleteRequestTemplate(id, caller.ID, caller.Role == "operator"); err != nil {
 			h.writeManagerError(w, err)
 			return

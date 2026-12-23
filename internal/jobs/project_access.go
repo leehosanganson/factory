@@ -113,6 +113,12 @@ func (p projectSQL) jobOpen(placeholder string) string {
 		` AND ` + p.runsOpen("(SELECT thread_id FROM factory_thread_jobs WHERE job_id=j.id)", placeholder)
 }
 
+// scheduleRunOpen is true for a row of scheduleRunsQuery whose run j and ticket t are open. Each can be NULL. An
+// earlier run can name another project than its schedule does now.
+func (p projectSQL) scheduleRunOpen(placeholder string) string {
+	return `(j.id IS NULL OR ` + p.jobOpen(placeholder) + `) AND (t.id IS NULL OR ` + p.threadOpen(placeholder) + `)`
+}
+
 // ProjectAccessChange replaces the access of one project.
 type ProjectAccessChange struct {
 	Alias   string

@@ -126,7 +126,7 @@ func runHistoryContract(t *testing.T, open func(*testing.T, Config) historyStore
 		if err := store.DispatchDueScheduleOccurrences(ctx, due, 1); err != nil {
 			t.Fatal(err)
 		}
-		if runs, err := store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10); err != nil || len(runs.Runs) != 1 {
+		if runs, err := store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10); err != nil || len(runs.Runs) != 1 {
 			t.Fatalf("runs=(%+v,%v), want the due occurrence", runs, err)
 		}
 	})
@@ -145,14 +145,14 @@ func runHistoryContract(t *testing.T, open func(*testing.T, Config) historyStore
 		if err := store.DispatchDueScheduleOccurrences(ctx, due, 1); err != nil {
 			t.Fatal(err)
 		}
-		if runs, err := store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10); err != nil || len(runs.Runs) != 0 {
+		if runs, err := store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10); err != nil || len(runs.Runs) != 0 {
 			t.Fatalf("runs=(%+v,%v), want none while the queue is full", runs, err)
 		}
 		finishNextJob(t, store)
 		if err := store.DispatchDueScheduleOccurrences(ctx, due, 1); err != nil {
 			t.Fatal(err)
 		}
-		if runs, err := store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10); err != nil || len(runs.Runs) != 1 {
+		if runs, err := store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10); err != nil || len(runs.Runs) != 1 {
 			t.Fatalf("runs=(%+v,%v), want the retried occurrence", runs, err)
 		}
 	})

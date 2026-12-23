@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -213,7 +214,7 @@ func (s *SQLiteStore) ListScheduleHistory(id, actor string, operator bool, after
 	return page, nil
 }
 
-func (s *SQLiteStore) ListScheduleRuns(id, actor string, operator bool, beforeSequence uint64, limit int) (ScheduleRunPage, error) {
+func (s *SQLiteStore) ListScheduleRuns(id, actor string, operator bool, open OpenProjects, beforeSequence uint64, limit int) (ScheduleRunPage, error) {
 	if err := s.checkOpen(); err != nil {
 		return ScheduleRunPage{}, err
 	}
@@ -235,6 +236,14 @@ func (s *SQLiteStore) ListScheduleRuns(id, actor string, operator bool, beforeSe
 	if beforeSequence > 0 {
 		query += ` AND COALESCE(j.queue_sequence,t.list_sequence)<?`
 		args = append(args, beforeSequence)
+	}
+	if !open.All {
+		param, err := open.param()
+		if err != nil {
+			return ScheduleRunPage{}, err
+		}
+		query += ` AND ` + sqliteProjectSQL.scheduleRunOpen(fmt.Sprintf("?%d", len(args)+1))
+		args = append(args, param)
 	}
 	query += ` ORDER BY COALESCE(j.queue_sequence,t.list_sequence) DESC LIMIT ?`
 	args = append(args, limit+1)

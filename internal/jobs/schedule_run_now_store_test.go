@@ -16,7 +16,7 @@ func assertRunNowStore(t *testing.T, store ScheduleStore, scheduleCreate func(ow
 	if err != nil || run.JobID == "" || run.Status != StatusQueued {
 		t.Fatalf("owner run=(%+v,%v), want one queued Job", run, err)
 	}
-	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Runs) != 1 || page.Runs[0].JobID != run.JobID {
 		t.Fatalf("runs=(%+v,%v), want exactly the run-now Job", page, err)
 	}
@@ -46,7 +46,7 @@ func assertRunNowStore(t *testing.T, store ScheduleStore, scheduleCreate func(ow
 	if _, err := store.RunScheduleNow(schedule.ID, "alice", false); !errors.Is(err, ErrScheduleTransition) {
 		t.Fatalf("removed schedule error=%v, want ErrScheduleTransition", err)
 	}
-	page, err = store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	page, err = store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Runs) != 2 {
 		t.Fatalf("runs after refused removed run=(%d,%v), want the two earlier admitted runs only", len(page.Runs), err)
 	}
@@ -100,7 +100,7 @@ func TestSQLiteScheduleRunNowRefusesWhenQueueFull(t *testing.T) {
 	if _, err := store.RunScheduleNow(schedule.ID, "alice", false); !errors.Is(err, ErrQueueFull) {
 		t.Fatalf("run error=%v, want ErrQueueFull", err)
 	}
-	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Runs) != 0 {
 		t.Fatalf("runs=(%+v,%v), want no admitted run", page, err)
 	}

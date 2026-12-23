@@ -31,9 +31,15 @@ func (h *Handler) CanExecute() bool { return h.executionReady() }
 
 func (h *Handler) ProviderBackend() string { return h.config.ProviderBackend }
 
-// Repositories returns the operator-approved repository aliases and connected
-// GitHub projects the person may open, in name order.
-func (h *Handler) Repositories(person restserver.Principal) []string {
+// ProjectNames lists what the page can offer the person: all the operator-approved repository aliases and connected
+// projects they may open, in name order, and which of those come from the projects folder, so the project picker can
+// label them. It returns an error, not fewer names, when the project access cannot be read.
+func (h *Handler) ProjectNames(person restserver.Principal) (all, folder []string, err error) {
+	viewer := h.viewerOf(person)
+	if _, err := viewer.openProjects(); err != nil {
+		return nil, nil, err
+	}
+	folder = []string{}
 	names := make([]string, 0, len(h.config.RepositoryAliases))
 	for name := range h.config.RepositoryAliases {
 		names = append(names, name)
@@ -47,10 +53,11 @@ func (h *Handler) Repositories(person restserver.Principal) []string {
 		names = append(names, h.gitLinks.aliases()...)
 	}
 	if h.folders != nil {
-		names = append(names, h.claimableFolderNames()...)
+		folder = append(folder, h.claimableFolderNames()...)
 	}
+	names = append(names, folder...)
 	sort.Strings(names)
-	return h.viewerOf(person).openNames(names)
+	return viewer.openNames(names), viewer.openNames(folder), nil
 }
 
 func (h *Handler) executionReady() bool {

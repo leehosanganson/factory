@@ -441,9 +441,13 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		return
 	}
 	r = h.withAccess(r)
-	if route.access == accessTicket || route.access == accessJob {
-		// Nothing about a ticket or run is answered without the project access, not even that it does not exist.
+	if route.access == accessTicket || route.access == accessJob || route.access == accessProject {
+		// Nothing about a ticket, a run or what a project holds is answered without the project access, not even that
+		// it does not exist.
 		if _, err := h.viewer(r, caller).openProjects(); err != nil {
+			if route.access == accessProject && errors.Is(err, errThreadsUnavailable) {
+				err = errProjectsUnavailable
+			}
 			h.writeManagerError(w, err)
 			return
 		}
@@ -1591,6 +1595,10 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errThreadsUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
+	case errors.Is(err, errProjectsUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "projects_unavailable", "Projects are unavailable. Try again.")
+	case errors.Is(err, errSchedulesUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "durable_store_required", "Schedule operations require SQLite or PostgreSQL persistence.")
 	case errors.Is(err, errGoalsUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "goals_unavailable", "Goals are not available on this server.")
 	case errors.Is(err, errTemplatesUnavailable):

@@ -51,7 +51,7 @@ func checkScheduleAssignee(t *testing.T, store interface {
 			}
 		}
 	}
-	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Runs) != 2 || page.Runs[0].ThreadID == page.Runs[1].ThreadID {
 		t.Fatalf("runs %+v %v", page, err)
 	}
@@ -86,7 +86,7 @@ func checkScheduleAssignee(t *testing.T, store interface {
 	if _, err := store.RunScheduleNow(schedule.ID, "alice", false); err != nil {
 		t.Fatal(err)
 	}
-	page, err = store.ListScheduleRuns(schedule.ID, "alice", false, 0, 2)
+	page, err = store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 2)
 	if err != nil || len(page.Runs) != 2 || !page.HasMore {
 		t.Fatalf("mixed runs %+v %v", page, err)
 	}
@@ -96,7 +96,7 @@ func checkScheduleAssignee(t *testing.T, store interface {
 			t.Fatalf("agent %+v %v", job, err)
 		}
 	}
-	older, err := store.ListScheduleRuns(schedule.ID, "alice", false, page.NextBefore, 1)
+	older, err := store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, page.NextBefore, 1)
 	if err != nil || len(older.Runs) != 1 || older.Runs[0].ThreadID != now.ThreadID {
 		t.Fatalf("older %+v %v", older, err)
 	}
@@ -126,7 +126,7 @@ func personSchedule(t *testing.T, store ScheduleStore, key string) Schedule {
 
 func scheduleRunCount(t *testing.T, store ScheduleStore, id string) int {
 	t.Helper()
-	page, err := store.ListScheduleRuns(id, "alice", false, 0, 10)
+	page, err := store.ListScheduleRuns(id, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func checkScheduleKinds(t *testing.T, store scheduleKindStore) {
 	if p, a := scheduleRunCount(t, store, person.ID), scheduleRunCount(t, store, agent.ID); p != 3 || a != 1 || skipped == nil || skipped.Count != 2 || waiting.PendingOccurrence() != nil {
 		t.Fatalf("while the agent is away: person runs=%d agent runs=%d schedule %+v", p, a, waiting)
 	}
-	page, err := store.ListScheduleRuns(agent.ID, "alice", false, 0, 1)
+	page, err := store.ListScheduleRuns(agent.ID, "alice", false, OpenProjects{All: true}, 0, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func checkMigratedSchedule(t *testing.T, store ScheduleStore) {
 	if err != nil || schedule.Assignee != (ScheduleAssignee{Kind: "automatic"}) {
 		t.Fatalf("migrated schedule=%+v err=%v, want automatic", schedule, err)
 	}
-	page, err := store.ListScheduleRuns("schedule-1", "alice", false, 0, 10)
+	page, err := store.ListScheduleRuns("schedule-1", "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Runs) != 1 || page.Runs[0].JobID != "job-1" || page.Runs[0].ThreadID != "" || page.Runs[0].Status != StatusSucceeded {
 		t.Fatalf("migrated runs=%+v err=%v", page, err)
 	}

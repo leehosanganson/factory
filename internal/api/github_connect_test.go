@@ -309,7 +309,7 @@ func TestGitHubProjectsAreAcceptedWithoutRestartAndRevokedOnDelete(t *testing.T)
 	if response := addGitHubProject(h, "octo/gadgets"); response.Code != http.StatusCreated {
 		t.Fatalf("add: %d %s", response.Code, response.Body.String())
 	}
-	if got := h.Repositories(restserver.Principal{ID: "admin", Role: "operator"}); !slices.Equal(got, []string{"gadgets", "widget"}) {
+	if got, _, err := h.ProjectNames(restserver.Principal{ID: "admin", Role: "operator"}); err != nil || !slices.Equal(got, []string{"gadgets", "widget"}) {
 		t.Fatalf("Repositories() = %v", got)
 	}
 	if response := submit("gadgets"); response.Code >= 300 || response.Code < 200 {
@@ -321,7 +321,7 @@ func TestGitHubProjectsAreAcceptedWithoutRestartAndRevokedOnDelete(t *testing.T)
 	if response := submit("gadgets"); response.Code != http.StatusBadRequest {
 		t.Fatalf("removed project admitted: %d %s", response.Code, response.Body.String())
 	}
-	if got := h.Repositories(restserver.Principal{ID: "admin", Role: "operator"}); !slices.Equal(got, []string{"widget"}) {
+	if got, _, err := h.ProjectNames(restserver.Principal{ID: "admin", Role: "operator"}); err != nil || !slices.Equal(got, []string{"widget"}) {
 		t.Fatalf("Repositories() after removal = %v", got)
 	}
 	if response := githubCall(h, http.MethodDelete, "/v1/github/projects/missing", ""); response.Code != http.StatusNotFound {
@@ -393,7 +393,7 @@ func TestGitHubProjectsAreRejectedWhenTheRemoteWorkerAPIIsOff(t *testing.T) {
 	if response := addGitHubProject(h, "octo/gadgets"); response.Code != http.StatusCreated {
 		t.Fatalf("add: %d %s", response.Code, response.Body.String())
 	}
-	if got := h.Repositories(restserver.Principal{ID: "admin", Role: "operator"}); !slices.Equal(got, []string{"widget"}) {
+	if got, _, err := h.ProjectNames(restserver.Principal{ID: "admin", Role: "operator"}); err != nil || !slices.Equal(got, []string{"widget"}) {
 		t.Fatalf("Repositories() = %v", got)
 	}
 	response := httptest.NewRecorder()
