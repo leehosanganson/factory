@@ -250,7 +250,8 @@ test('History names writers, approvers and restorers without guessing missing na
   const names = (i: number) => rows.nth(i).locator('.maker-name, .maker-approved, .maker-more').evaluateAll((parts) => parts.map((part) => part.className === 'maker-approved' ? 'approved' : part.textContent));
   expect(await names(1)).toEqual(['You']);
   expect(await names(3)).toEqual(['Claude Code', 'approved', 'Mira']);
-  expect(await names(4)).toEqual(['Mira', 'Leo', 'You', '+3']);
+  // The people make room, so an agent and who approved it are never behind the count.
+  expect(await names(4)).toEqual(['Mira', '+3', 'Claude Code', 'approved', 'Mira']);
   await expect(rows.nth(3).locator('.agent-face')).toHaveCount(1);
   // The title shows when it says more than who edited this page.
   await expect(rows.nth(0).getByRole('link', { name: 'Edited Renovation plan', exact: true }).locator('.sr-only')).toHaveCount(1);
