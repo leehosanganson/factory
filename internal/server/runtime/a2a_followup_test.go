@@ -21,7 +21,7 @@ func TestRemoteWorkerA2APiThreadFollowup(t *testing.T) {
 	for _, missingSession := range []bool{false, true} {
 		name := "retained_session"
 		if missingSession {
-			name = "missing_session_fails_without_replay"
+			name = "missing_session_starts_again_in_the_same_workspace"
 		}
 		t.Run(name, func(t *testing.T) {
 			const threadID = "00000000-0000-4000-9000-000000000001"
@@ -71,13 +71,19 @@ case "$task" in
   printf 'first reply\n'
   ;;
  followup-only)
-  [ -z "$session_id" ] && [ "$session" = "$session_dir/fixture_thread.jsonl" ]
   [ "$PWD" = "$(cat "$PI_CODING_AGENT_DIR/first-workdir")" ]
   [ "$session_dir" = "$(cat "$PI_CODING_AGENT_DIR/first-state-dir")" ]
   [ "$(cat retained-edit.txt)" = 'retained workspace edit' ]
+  printf 'followup workspace edit\n' >> retained-edit.txt
+  if [ -z "$session" ]; then
+   [ "$session_id" = thread ]
+   printf 'fresh-session-state\n' > "$session_dir/fixture_thread.jsonl"
+   printf 'reply without the old session\n'
+   exit 0
+  fi
+  [ -z "$session_id" ] && [ "$session" = "$session_dir/fixture_thread.jsonl" ]
   [ "$(cat "$session")" = 'seed-session-state' ]
   printf 'followup-session-state\n' >> "$session"
-  printf 'followup workspace edit\n' >> retained-edit.txt
   printf 'continued reply from retained session\n'
   ;;
  *) exit 22 ;;
@@ -165,6 +171,10 @@ esac
 				switch action {
 				case "heartbeat":
 					_, _ = fmt.Fprint(w, `{"cancellation_requested":false}`)
+				case "live-notes/take":
+					_, _ = fmt.Fprint(w, `{}`)
+				case "live-notes/close":
+					w.WriteHeader(http.StatusNoContent)
 				case "download":
 					// The project has no GitHub, so each changed Job sends its zip.
 					downloads++
@@ -258,46 +268,32 @@ esac
 			if len(gotFinishes) != 2 || gotClaims != 2 || gotRetries != 2 {
 				t.Fatalf("finishes=%+v claim IDs=%d second finish calls=%d", gotFinishes, gotClaims, gotRetries)
 			}
-			expectedStatus, expectedReply := restjobs.StatusSucceeded, "continued reply from retained session"
-			expectedInvocations := "invoked\ninvoked\n"
-			expectedSession := "seed-session-state\nfollowup-session-state\n"
-			expectedEdit := "retained workspace edit\nfollowup workspace edit\n"
+			expectedReply, expectedSession := "continued reply from retained session", "seed-session-state\nfollowup-session-state\n"
 			if missingSession {
-				expectedStatus, expectedReply = restjobs.StatusFailed, ""
-				expectedInvocations, expectedEdit = "invoked\n", "retained workspace edit\n"
+				expectedReply, expectedSession = "reply without the old session", "fresh-session-state\n"
 			}
 			for i, finish := range gotFinishes {
-				status, reply := restjobs.StatusSucceeded, "first reply"
+				reply := "first reply"
 				if i == 1 {
-					status, reply = expectedStatus, expectedReply
+					reply = expectedReply
 				}
-				// A harness failure never reaches check detection, so only a
-				// finished harness run reports the no-project-checks limitation.
-				noChecksLimitation := restjobs.LimitationNoProjectChecksFound
-				if status != restjobs.StatusSucceeded {
-					noChecksLimitation = restjobs.LimitationNoChecksConfigured
-				}
-				if finish.Status != status || finish.Evidence.Reply != reply || finish.Evidence.ReplyTruncated || len(finish.Evidence.Checks) != 0 || !reflect.DeepEqual(finish.Evidence.Limitations, []string{restjobs.LimitationAgentNotVerdict, noChecksLimitation}) {
-					t.Errorf("job %d finish=%+v, want status=%s reply=%q with no verification claims", i+1, finish, status, reply)
+				if finish.Status != restjobs.StatusSucceeded || finish.Evidence.Reply != reply || finish.Evidence.ReplyTruncated || len(finish.Evidence.Checks) != 0 || !reflect.DeepEqual(finish.Evidence.Limitations, []string{restjobs.LimitationAgentNotVerdict, restjobs.LimitationNoProjectChecksFound}) {
+					t.Errorf("job %d finish=%+v, want it succeeded with reply=%q and no verification claims", i+1, finish, reply)
 				}
 			}
 			for path, want := range map[string]string{
-				filepath.Join(state, "invocations"):                       expectedInvocations,
+				filepath.Join(state, "invocations"):                       "invoked\ninvoked\n",
 				filepath.Join(state, "first-workdir"):                     filepath.Join(threadDir, "worktree") + "\n",
 				filepath.Join(state, "first-state-dir"):                   filepath.Join(threadDir, "state") + "\n",
-				filepath.Join(threadDir, "worktree", "retained-edit.txt"): expectedEdit,
+				filepath.Join(threadDir, "worktree", "retained-edit.txt"): "retained workspace edit\nfollowup workspace edit\n",
 			} {
 				got, err := os.ReadFile(path)
 				if err != nil || string(got) != want {
 					t.Errorf("%s=%q, %v; want %q", path, got, err, want)
 				}
 			}
-			if missingSession {
-				if _, err := os.Stat(sessionPath); !os.IsNotExist(err) {
-					t.Errorf("failed follow-up recreated session: %v", err)
-				}
-			} else if data, err := os.ReadFile(sessionPath); err != nil || string(data) != expectedSession {
-				t.Errorf("retained session=%q, %v; want %q", data, err, expectedSession)
+			if data, err := os.ReadFile(sessionPath); err != nil || string(data) != expectedSession {
+				t.Errorf("session=%q, %v; want %q", data, err, expectedSession)
 			}
 			if _, err := os.Stat(filepath.Join(root, "retained-edit.txt")); !os.IsNotExist(err) {
 				t.Errorf("harness changed source repository: %v", err)
