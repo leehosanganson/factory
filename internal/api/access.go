@@ -941,6 +941,17 @@ func (v viewer) AskNotebook(ctx context.Context, kind, name string) (json.RawMes
 	return data, err == nil
 }
 
+// AskNotebookForDigest is AskNotebook for the weekly digest, whose readers share the answer of a call that is on its way.
+func (v viewer) AskNotebookForDigest(ctx context.Context, kind, name string) (json.RawMessage, bool) {
+	if !v.CanOpen(name) {
+		return nil, false
+	}
+	return v.h.digestCalls.ask(ctx, digestCallKey{kind, name}, func(ctx context.Context) (json.RawMessage, bool) {
+		data, err := v.h.callNotebook(ctx, kind, name, map[string]string{})
+		return data, err == nil
+	})
+}
+
 // pageSearch is what the Worker is asked to search. For a person who may not open everything it names the notebooks they
 // may open, so what the Worker leaves out for its limits says nothing about the others.
 func (v viewer) pageSearch(q string) map[string]any {

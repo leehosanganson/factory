@@ -105,7 +105,7 @@ func TestDigestOfLimitedProjects(t *testing.T) {
 		}
 		return map[string]any{"reminders": lines, "truncated": op.Notebook != openNotebook}, true
 	}))
-	digest := func(leakCaller) []string { return []string{"/v1/digest?tz=UTC"} }
+	digest := func(leakCaller) []string { return []string{"/v1/digest?tz=UTC", "/v1/digest?tz=UTC&notebooks=skip"} }
 
 	plan := FolderProject{Name: openNotebook, Title: "Plan"}
 	hold(plan)

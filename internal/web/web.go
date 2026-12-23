@@ -536,10 +536,10 @@ func jobFilesQueryAllowed(query map[string][]string) bool {
 	return query["path"] != nil && query["path"][0] != ""
 }
 
-// digestQueryAllowed accepts one week_start and one tz value, each at most once.
+// digestQueryAllowed accepts one week_start, one tz and one notebooks value, each at most once.
 func digestQueryAllowed(query map[string][]string) bool {
 	for key, values := range query {
-		if (key != "week_start" && key != "tz") || len(values) != 1 || values[0] == "" {
+		if (key != "week_start" && key != "tz" && key != "notebooks") || len(values) != 1 || values[0] == "" {
 			return false
 		}
 	}
