@@ -287,6 +287,14 @@ func dispatchSQLiteSchedule(ctx context.Context, tx *sql.Tx, config Config, sche
 	if count == 0 {
 		return nil
 	}
+	if waiting, err := agentRunWaiting(ctx, tx, schedule); err != nil {
+		return err
+	} else if waiting {
+		if schedule.pendingOccurrenceAt == nil {
+			_, err = skipMissedSQLiteOccurrences(ctx, tx, schedule, now.Add(time.Minute))
+		}
+		return err
+	}
 	skipAfter := occurrence
 	if schedule.pendingOccurrenceAt != nil && schedule.skippedRevision == schedule.Revision && schedule.skippedLastAt != nil {
 		skipAfter = *schedule.skippedLastAt
@@ -331,6 +339,21 @@ func dispatchSQLiteSchedule(ctx context.Context, tx *sql.Tx, config Config, sche
 		return ErrScheduleConflict
 	}
 	return nil
+}
+
+// agentRunWaiting reports whether an agent schedule still has a run in the queue. A new occurrence is then skipped, so
+// an agent that is away for days comes back to one run, not to a backlog that fills the queue for everyone.
+// Both drivers accept numbered parameters.
+func agentRunWaiting(ctx context.Context, tx *sql.Tx, schedule Schedule) (bool, error) {
+	if schedule.Assignee.Kind != "agent" {
+		return false, nil
+	}
+	var waiting bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_schedule_runs r JOIN factory_jobs j ON j.id=r.job_id WHERE r.schedule_id=$1 AND r.schedule_revision=$2 AND j.status='queued')`, schedule.ID, schedule.Revision).Scan(&waiting)
+	if err != nil {
+		return false, errors.New("read waiting schedule runs")
+	}
+	return waiting, nil
 }
 
 func skipMissedSQLiteOccurrences(ctx context.Context, tx *sql.Tx, schedule Schedule, now time.Time) (Schedule, error) {
@@ -386,6 +409,14 @@ func dispatchPostgresSchedule(ctx context.Context, tx *sql.Tx, config Config, sc
 	}
 	if count == 0 {
 		return nil
+	}
+	if waiting, err := agentRunWaiting(ctx, tx, schedule); err != nil {
+		return err
+	} else if waiting {
+		if schedule.pendingOccurrenceAt == nil {
+			_, err = skipMissedPostgresOccurrences(ctx, tx, schedule, now.Add(time.Minute))
+		}
+		return err
 	}
 	skipAfter := occurrence
 	if schedule.pendingOccurrenceAt != nil && schedule.skippedRevision == schedule.Revision && schedule.skippedLastAt != nil {

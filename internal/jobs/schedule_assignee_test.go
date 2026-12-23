@@ -107,6 +107,7 @@ type scheduleKindStore interface {
 	ScheduleKindDispatcher
 	ThreadStore
 	NotificationStore
+	Cancel(id string) (Snapshot, error)
 	SetScheduleDirectory(ScheduleDirectory)
 }
 
@@ -154,6 +155,33 @@ func checkScheduleKinds(t *testing.T, store scheduleKindStore) {
 		if p, a := scheduleRunCount(t, store, person.ID), scheduleRunCount(t, store, agent.ID); p != step.person || a != step.agent {
 			t.Fatalf("kinds %v: person runs=%d agent runs=%d, want %d and %d", step.kinds, p, a, step.person, step.agent)
 		}
+	}
+	// The agent stays away: its first run waits, and later occurrences are skipped, not queued behind it.
+	for minute := 1; minute <= 2; minute++ {
+		if err := store.DispatchDueScheduleKinds(t.Context(), due.Add(time.Duration(minute)*time.Minute), 8, []string{"person", "agent"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waiting, err := store.GetSchedule(agent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	skipped := waiting.SkippedOccurrences()
+	if p, a := scheduleRunCount(t, store, person.ID), scheduleRunCount(t, store, agent.ID); p != 3 || a != 1 || skipped == nil || skipped.Count != 2 || waiting.PendingOccurrence() != nil {
+		t.Fatalf("while the agent is away: person runs=%d agent runs=%d schedule %+v", p, a, waiting)
+	}
+	page, err := store.ListScheduleRuns(agent.ID, "alice", false, 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Cancel(page.Runs[0].JobID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DispatchDueScheduleKinds(t.Context(), due.Add(3*time.Minute), 8, []string{"agent"}); err != nil {
+		t.Fatal(err)
+	}
+	if a := scheduleRunCount(t, store, agent.ID); a != 2 {
+		t.Fatalf("agent runs=%d after the waiting one left the queue, want 2", a)
 	}
 }
 
