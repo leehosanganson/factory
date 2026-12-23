@@ -198,3 +198,59 @@ func TestTheSharedKeyIsAnAdmin(t *testing.T) {
 		t.Error("a removed shared key is still the admin")
 	}
 }
+
+// The admin reads on the project why its labelled issues make no tickets, and the other projects are still checked in time.
+func TestPostgresIssueIntakeSaysThatItsOwnerCannotOpenTheProject(t *testing.T) {
+	store, h := newPostgresIntakeFixture(t)
+	fake := newIntakeIssueFake(t)
+	h.github.apiBase = fake.server.URL
+	h.github.client = &http.Client{Timeout: 5 * time.Second}
+	connectGitHub(t, h, githubTestToken)
+	if response := addGitHubProject(h, "octo/gadgets"); response.Code != http.StatusCreated {
+		t.Fatalf("add: %d %s", response.Code, response.Body.String())
+	}
+	if response := intakeCall(h, http.MethodPut, "/v1/intake/gadgets", `{"enabled":true,"label":"factory"}`); response.Code != http.StatusOK {
+		t.Fatalf("enable: %d %s", response.Code, response.Body.String())
+	}
+	access, err := store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "gadgets", Limited: true, Members: []string{"bob"}, ChangedBy: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	poll := func(lastError string, tickets, removed int) {
+		t.Helper()
+		if err := h.pollIssueIntake(t.Context()); err != nil {
+			t.Errorf("poll = %v", err)
+		}
+		if body := intakeCall(h, http.MethodGet, "/v1/intake", "").Body.String(); !strings.Contains(body, `"last_error":"`+lastError+`"`) {
+			t.Errorf("intake = %s, want error %q", body, lastError)
+		}
+		if got := threadCount(t, store); got != tickets || len(fake.removedLabels()) != removed {
+			t.Errorf("%d tickets, labels removed %v", got, fake.removedLabels())
+		}
+	}
+	h.config.DashboardOperatorID = "someone-else"
+	poll("owner_no_access", 0, 0)
+	if _, err := store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "gadgets", Revision: access.Revision, ChangedBy: "someone-else"}); err != nil {
+		t.Fatal(err)
+	}
+	poll("", 1, 1)
+}
+
+// GitHub shows the admin this answer beside the delivery, like every other webhook problem.
+func TestPostgresIssueWebhookSaysThatItsOwnerCannotOpenTheProject(t *testing.T) {
+	store, _ := newPostgresIntakeFixture(t)
+	handler := configuredGitHubWebhook(t, store, 4096, 2048)
+	handler.config.GitHubWebhook.Generations = map[string]int64{"acme/issues": 1}
+	if _, err := store.RegisterIntakeOwner(t.Context(), "acme/issues", "factory:ready", restjobs.IntakeOwnerWebhook); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "widget", Limited: true, Members: []string{"bob"}, ChangedBy: "admin"}); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"action":"labeled","label":{"name":"factory:ready"},"issue":{"number":42,"title":"Fix","state":"open","labels":[{"name":"factory:ready"}]},"repository":{"full_name":"acme/issues"}}`
+	response := githubWebhookRequest(handler, body, "one", "issues", true)
+	assertError(t, response, http.StatusConflict, "owner_no_access")
+	if threadCount(t, store) != 0 {
+		t.Error("a refused issue made a ticket")
+	}
+}

@@ -25,7 +25,7 @@
           "202": { "description": "Delivery was admitted into the existing Thread/Job lifecycle or safely ignored." },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "409": { "description": "Delivery ID was previously accepted with a different body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "Delivery ID was previously accepted with a different body, or `owner_no_access`: the configured owner cannot open the project, so nothing was made.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "413": { "description": "Webhook body exceeds the configured limit.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
           "503": { "$ref": "#/components/responses/NotReady" },
