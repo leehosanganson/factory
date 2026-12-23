@@ -132,7 +132,8 @@ func (m *LocalManager) claimSnapshotLocked(job *job) Snapshot {
 // Freeze the eligible set in one write inside the claim transaction. Start with
 // all notes omitted, then promote only those that fit. A claim retry reads that
 // same set and cannot pick up comments posted while the Job was running.
-// What a person wrote who may not open the ticket any more is not in it, and stays in the ticket as it was.
+// What a person wrote who may not open the ticket any more is not in it, and stays in the ticket as it was. A retry
+// leaves out the notes of those who lost access since the claim.
 func (p *projectAdmin) claimComments(ctx context.Context, tx *sql.Tx, job *Snapshot, replay, postgres bool) error {
 	var thread, submitter, owner string
 	err := tx.QueryRowContext(ctx, `SELECT t.id,t.submitter,COALESCE(t.owner,'') FROM factory_thread_jobs j JOIN factory_threads t ON t.id=j.thread_id WHERE j.job_id=$1`, job.ID).Scan(&thread, &submitter, &owner)
@@ -142,7 +143,12 @@ func (p *projectAdmin) claimComments(ctx context.Context, tx *sql.Tx, job *Snaps
 	if err != nil {
 		return err
 	}
-	if !replay {
+	mayOpen := func(string) bool { return true }
+	if replay {
+		if _, mayOpen, err = p.threadReader(ctx, tx, thread, postgres); err != nil {
+			return err
+		}
+	} else {
 		// A new claim settles live batches of earlier generations and forgets live waiting.
 		if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_entries SET live_state='uncertain' WHERE steer_job_id=$1 AND live_state='sending'`, job.ID); err != nil {
 			return err
@@ -172,7 +178,7 @@ func (p *projectAdmin) claimComments(ctx context.Context, tx *sql.Tx, job *Snaps
 	defer rows.Close()
 	var comments TicketComments
 	var seqs []int64
-	var total int
+	var total, closed int
 	for rows.Next() {
 		var note PromptComment
 		var seq int64
@@ -184,13 +190,17 @@ func (p *projectAdmin) claimComments(ctx context.Context, tx *sql.Tx, job *Snaps
 		if err != nil {
 			return err
 		}
+		if !mayOpen(note.Author) {
+			closed++
+			continue
+		}
 		comments.Notes = append(comments.Notes, note)
 		seqs = append(seqs, seq)
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if total == 0 {
+	if total -= closed; total == 0 {
 		return nil
 	}
 	slices.Reverse(comments.Notes)

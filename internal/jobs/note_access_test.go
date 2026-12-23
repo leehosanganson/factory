@@ -177,6 +177,57 @@ func TestPostgresAndSQLiteLiveNotesNeedAccessOfTheWriter(t *testing.T) {
 	}
 }
 
+// The answer to a claim is lost, and a writer loses access before the Worker asks for the same claim again.
+func TestPostgresClaimRetryNeedsAccessOfTheWriter(t *testing.T) {
+	for _, test := range noteAccess {
+		t.Run(test.name, func(t *testing.T) {
+			store := postgresTicketStore(t)
+			store.SetProjectPeople(test.people)
+			ticket, first := noteRun(t, store)
+			for _, author := range []string{"bob", "alice"} {
+				write(t, store, Comment{ThreadID: ticket, Author: author, Body: author + " comments"})
+			}
+			noticeCheck(t, store.FinishAttempt(first.Attempt, StatusSucceeded))
+			_, _, _, err := store.AdmitThreadJobAs(ticket, "again", "alice", Request{Repository: "widget", Task: "again"})
+			noticeCheck(t, err)
+			ask := func() (AttemptClaim, error) {
+				return store.ClaimRemoteAttemptWithFolders(t.Context(), "claim", "worker", "boot", []string{"widget"}, FolderEligibility{Sandboxed: true}, false,
+					[]string{"codex"}, []HarnessSelection{{Agent: "codex", Revision: 1, Provider: "local", Model: "test"}})
+			}
+			all := []string{"bob comments", "alice comments"}
+			claim, err := ask()
+			noticeCheck(t, err)
+			if got := bodies(claim.Job.Comments); !slices.Equal(got, all) {
+				t.Fatalf("the run reads %v, want %v", got, all)
+			}
+			want := all
+			if test.change != nil {
+				setAccess(t, store, *test.change)
+			}
+			if !test.bob {
+				want = all[1:]
+			}
+			unread(t, store.db, func() error { _, err := ask(); return err })
+			again, err := ask()
+			noticeCheck(t, err)
+			if got := bodies(again.Job.Comments); again.Attempt != claim.Attempt || !slices.Equal(got, want) || again.Job.Comments.Omitted != 0 {
+				t.Errorf("asked again, the run reads %+v, want %v", again.Job.Comments, want)
+			}
+			// The admin is the only one left, so a retry has nothing from the others and says nothing about them.
+			revision := int64(0)
+			if test.change != nil {
+				revision = 1
+			}
+			setAccess(t, store, ProjectAccessChange{Alias: "secret", Limited: true, Revision: revision, KnownAliases: []string{"widget"}, ChangedBy: "root"})
+			last, err := ask()
+			noticeCheck(t, err)
+			if test.name != "bob is the admin" && last.Job.Comments != nil {
+				t.Errorf("without anyone's access the run reads %+v", last.Job.Comments)
+			}
+		})
+	}
+}
+
 // A Worker process with its own store does not know the admin. It makes the next run, which is checked when it is handed
 // out, so the instruction of an admin is not lost.
 func TestPostgresAndSQLiteNextRunIsMadeWithoutPeople(t *testing.T) {
