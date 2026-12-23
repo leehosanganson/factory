@@ -52,7 +52,7 @@ Factory considers the first two distinct agents per comment. Each agent can have
 
 Factory notifies the ticket submitter, the assigned person and mentioned people, never the author. Each person gets one notice even if they fill several roles. This includes comments that start a Job. Retrying the same comment does not send a second notice. When an agent reply finishes or fails, the person who mentioned the agent is notified; the agent and other people are not. A notice only goes to someone who can open the ticket at that moment.
 
-For each recipient, comments and finished agent replies on the same ticket less than five minutes apart share one Inbox row. Each new comment or reply increases the count and moves the row to the top as unread. Open it to review the ticket with your current access. The Inbox uses the ticket's title while you can open the ticket, otherwise a date. [Browser push and phone alerts](rest-web-ui.md#notifications-on-your-phone) send one generic alert per group, without a title or comment text.
+For each recipient, comments and finished agent replies on the same ticket less than five minutes apart share one Inbox row. Each new comment or reply increases the count on that row and moves the row to the top as unread. Open it to review the ticket with your current access. The Inbox uses the ticket's title while you can open the ticket, otherwise a date. [Browser push and phone alerts](rest-web-ui.md#notifications-on-your-phone) send one generic alert per group, without a title or comment text.
 
 ## What the agent sees
 
