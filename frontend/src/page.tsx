@@ -1,8 +1,13 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, type ReactNode } from 'react';
 import { ToastSlot } from './actions';
 
 export function LoadingRows() {
   return <div className="loading-rows" aria-hidden="true"><span /><span /><span /></div>;
+}
+
+// Breakable lets a long name wrap after "/" and "_", as it already does after "-".
+export function Breakable({ name }: { name: string }) {
+  return name.split(/(?<=[/_])/).map((part, index) => <Fragment key={index}>{index > 0 && <wbr/>}{part}</Fragment>);
 }
 
 export function ListError({ message, retry, pending }: { message: string; retry: () => void; pending?: boolean }) {
@@ -40,7 +45,7 @@ export function Page({ id, title, count, subtitle, back, tools, messages, classN
     <header className="page-head">
       {back}
       <div className="page-title">
-        <h1 id={titleID}>{title}</h1>
+        <h1 id={titleID} tabIndex={-1}>{title}</h1>
         {count !== undefined && count !== null && count !== false && <span className="page-count">{count}</span>}
       </div>
       {tools && <div className="page-actions">{tools}</div>}

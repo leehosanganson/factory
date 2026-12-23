@@ -51,8 +51,8 @@ test('AI model settings card before and after the pickers, desktop and phone', a
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await visitSettings(page, 'ai-model');
-  const region = page.getByRole('region', { name: 'AI model settings', exact: true });
-  await expect(region.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
+  const region = page.getByRole('region', { name: 'AI model', exact: true });
+  await expect(page.getByRole('heading', { level: 1, name: 'AI model', exact: true })).toBeVisible();
   await shoot(page, 'ai-settings', desktop, region);
   await shoot(page, 'ai-settings', phone, region);
 });

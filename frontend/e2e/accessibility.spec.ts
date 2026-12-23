@@ -103,7 +103,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
       await visitSettings(page, 'ai-model');
-      await expect(page.getByRole('heading', { name: 'AI model settings', exact: true, level: 2 })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'AI model', exact: true, level: 1 })).toBeVisible();
     },
   },
   {
@@ -414,7 +414,7 @@ test('secondary pages share one content width on desktop', async ({ page }, test
     ['This week', '.digest-panel'],
     ['Notifications', '.notifications-page'],
     ['Tasks and schedules', '.schedules-panel'],
-    ['Settings', 'section[aria-labelledby="harness-title"]'],
+    ['Settings', 'section[aria-labelledby="settings-title"]'],
   ]) {
     if (name === 'Settings') await visitSettings(page, 'ai-model');
     else if (name === 'Notifications') await visitSettings(page, 'notifications');

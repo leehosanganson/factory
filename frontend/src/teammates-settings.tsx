@@ -1,3 +1,4 @@
+import { ListError } from './page';
 import { Select } from './select';
 import { Face } from './face';
 import { useEffect, useRef, useState } from 'react';
@@ -15,7 +16,7 @@ const base = '/ui/api/v1/teammates';
 const invitesBase = '/ui/api/v1/invites';
 // The choices for how long an invite link works; the server accepts 1 to 14 days.
 const inviteDays = [1, 2, 3, 7, 14];
-const loadFailure = 'Factory could not load teammates. Try again.';
+const loadFailure = 'Factory could not load teammates. Check your connection.';
 const usernamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const loopbackHosts = ['localhost', '127.0.0.1', '[::1]', '::1'];
 // Server codes the page turns into sentences; any other code keeps the server's own plain message.
@@ -222,17 +223,14 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
   useAnnounce(actionError, 'assertive');
   useAnnounce(inviteError, 'assertive');
   useAnnounce(formError, 'assertive');
-  if (hidden) return null;
+  if (hidden) return <p>Teammate accounts aren't available on this server.</p>;
+  if (loadError && !teammates) return <ListError message={loadError} retry={reload}/>;
 
-  return <section className="panel narrow github-settings teammates-settings" aria-labelledby="teammates-title">
-    <h2 id="teammates-title">Teammate accounts</h2>
-    <p>Can send requests; can't change settings.</p>
-    {loopback && <div className="teammates-reach label-hint" role="note">Teammates can't connect.<Hint id="shared-address" label="About shared addresses">This address works only on your computer. Ask whoever set up Factory for a shared address.</Hint></div>}
+  return <section className="panel narrow github-settings teammates-settings" aria-labelledby="settings-title">
+    <p>Teammates can send requests but can't change settings.</p>
+    {loopback && <div className="teammates-reach label-hint" role="note">Teammates can't connect here, so ask whoever set up Factory for a shared address.</div>}
 
-    {loadError && <>
-      <p className="github-field-error" data-message="error">{loadError}</p>
-      <div className="actions"><button type="button" onClick={reload}>Try again</button></div>
-    </>}
+    {loadError && <ListError message={loadError} retry={reload}/>}
     {!teammates && !loadError && <p data-message="note">Loading teammates...</p>}
 
     {issued && <section className="teammates-issued" role="region" tabIndex={-1} ref={at('issued')} aria-labelledby="teammates-issued-title">
@@ -262,7 +260,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
         const status = statusOf(teammate);
         return <li key={teammate.username}>
           <Face className="team-avatar" name={teammate.name} captioned/>
-          <div className="teammate-identity"><strong>{teammate.name}</strong> <code className="muted">{teammate.username}</code> <span className="teammate-status" data-state={status.state}>{status.words}</span>{teammate.enabled && teammate.two_step && <span className="teammate-status" data-state="two-step">Two-step sign-in on</span>}{teammate.enabled && (teammate.sign_in_providers ?? []).map((provider) => <span key={provider} className="teammate-status" data-state="provider">{provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google' : provider}</span>)}</div>
+          <div className="teammate-identity"><strong>{teammate.name}</strong> {teammate.username !== teammate.name && <code className="muted">{teammate.username}</code>} {status.state !== 'active' && <span className="teammate-status" data-state={status.state}>{status.words}</span>}{teammate.enabled && teammate.two_step && <span className="teammate-status" data-state="two-step">Two-step sign-in on</span>}{teammate.enabled && (teammate.sign_in_providers ?? []).map((provider) => <span key={provider} className="teammate-status" data-state="provider">{provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google' : provider}</span>)}</div>
           {teammate.enabled && !removing && !resettingTwoStep && <>
             <IconButton icon="more" label={`Actions for ${teammate.name}`} title={`Actions for ${teammate.name}`} popoverTarget={`actions-${teammate.username}`} ref={at(`actions:${teammate.username}`)}/>
             <div className="team-actions" popover="auto" id={`actions-${teammate.username}`}>

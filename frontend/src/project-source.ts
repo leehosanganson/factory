@@ -7,7 +7,7 @@ export type GitHubReady = 'connected' | 'not_connected' | 'unavailable';
 // linksKnown is false when the public-link projects could not be read.
 // githubAliases are the projects added in GitHub settings. notebooks names the operator's notebooks, and is
 // undefined when they could not be read.
-export type ProjectSource = { github: GitHubReady; login?: string; linkURLs: Record<string, string>; linksKnown: boolean; githubAliases: string[]; notebooks?: string[] };
+export type ProjectSource = { github: GitHubReady; githubFailed: boolean; login?: string; linkURLs: Record<string, string>; linksKnown: boolean; githubAliases: string[]; notebooks?: string[] };
 
 // ProjectSourceContext carries the operator's project sources to the request forms. It is undefined until they load, and null for
 // other roles, who cannot read them.
@@ -19,11 +19,27 @@ export async function readJSON<T>(path: string, signal: AbortSignal): Promise<T 
   return response.ok ? (await response.json()) as T : undefined;
 }
 
+type GitHubInfo = { available?: boolean; connected?: boolean; login?: string; projects?: { alias?: string }[] };
+
+// GitHubNotReady means Factory is starting or busy, not that the read failed.
+export class GitHubNotReady extends Error {}
+
+export async function readGitHub(signal: AbortSignal): Promise<GitHubInfo> {
+  const response = await fetch('/ui/api/v1/github', { credentials: 'same-origin', cache: 'no-store', signal });
+  if (response.ok) return response.json();
+  if (response.status === 404) return { available: false };
+  if (response.status === 503) {
+    if ((await response.json().catch(() => ({}))).error?.code === 'github_unavailable') return { available: false };
+    throw new GitHubNotReady();
+  }
+  throw new Error('Factory could not check GitHub.');
+}
+
 // loadProjectSource reads the GitHub connection and the public-link projects. A failed read leaves that part
 // empty, so the note never offers a Settings link it cannot back up.
 async function loadProjectSource(signal: AbortSignal): Promise<ProjectSource> {
   const [github, links, notebooks] = await Promise.all([
-    readJSON<{ available?: boolean; connected?: boolean; login?: string; projects?: { alias?: string }[] }>('/ui/api/v1/github', signal).catch(() => undefined),
+    readGitHub(signal).catch(() => undefined),
     readJSON<{ projects?: { alias?: string; url?: string }[] }>('/ui/api/v1/git/projects', signal).catch(() => undefined),
     readJSON<{ notebooks?: { name: string }[] }>('/ui/api/v1/folder/notebooks', signal).catch(() => undefined),
   ]);
@@ -34,7 +50,7 @@ async function loadProjectSource(signal: AbortSignal): Promise<ProjectSource> {
   let state: GitHubReady = 'unavailable';
   if (github?.available) state = github.connected ? 'connected' : 'not_connected';
   const githubAliases = (github?.projects ?? []).flatMap((project) => (project.alias ? [project.alias] : []));
-  return { github: state, login: github?.login, linkURLs, linksKnown: links !== undefined, githubAliases, notebooks: notebooks?.notebooks?.map((notebook) => notebook.name) };
+  return { github: state, githubFailed: !github, login: github?.login, linkURLs, linksKnown: links !== undefined, githubAliases, notebooks: notebooks?.notebooks?.map((notebook) => notebook.name) };
 }
 
 // useProjectSource reads the operator's project sources once the operator is signed in. It reads again when the

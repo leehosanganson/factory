@@ -82,7 +82,7 @@ kubectl -n factory rollout status deploy/worker --timeout=10m
 
 ## Sign in
 
-Open `https://` and your host name. Sign in as `admin` with the password in `secrets/admin-password`. Invite people in **Settings > Teammate accounts**.
+Open `https://` and your host name. Sign in as `admin` with the password in `secrets/admin-password`. Invite people in **Settings > Teammates**.
 
 Factory creates this account before it accepts any connection, so a stranger who finds the address first cannot claim it. Changing the file later does not change the password. Change it in Factory instead.
 
