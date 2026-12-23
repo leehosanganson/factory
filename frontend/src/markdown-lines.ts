@@ -39,6 +39,8 @@ export function tableCells(line: string): string[] {
   cells.push(cell.trim());
   return cells;
 }
+// cellClass marks a table cell with only a word or two, which a phone keeps on one line.
+export const cellClass = (text: string) => text.length < 14 ? 'is-short' : undefined;
 function delimiterAlign(line: string | undefined): Align[] | undefined {
   if (line === undefined || !line.includes('-') || !line.includes('|')) return undefined;
   const cells = tableCells(line);
@@ -57,5 +59,24 @@ export function tableStart(lines: string[], i: number): Align[] | undefined {
 export function tableEnd(lines: string[], i: number, quotes = true): number {
   let j = i + 2;
   while (j < lines.length && lines[j].trim() !== '' && lines[j].includes('|') && !startsBlock(lines[j], quotes)) j++;
+  return j;
+}
+
+// fenceClose is the line that closes the fenced code opened by marker at lines[i]: the same marks alone. It is lines.length when none does.
+export function fenceClose(lines: string[], i: number, marker: string): number {
+  let j = i + 1;
+  while (j < lines.length && lines[j].trim() !== marker) j++;
+  return j;
+}
+
+// continuesItem is true for an indented line under a list item that is not an item itself.
+export function continuesItem(line: string | undefined): boolean {
+  return line !== undefined && /^\s{2,}\S/.test(line) && !itemLine.test(line.trimStart());
+}
+
+// paragraphEnd is the line after the paragraph that starts at lines[i].
+export function paragraphEnd(lines: string[], i: number, quotes = true): number {
+  let j = i + 1;
+  while (j < lines.length && lines[j].trim() !== '' && !startsBlock(lines[j], quotes) && !tableStart(lines, j)) j++;
   return j;
 }

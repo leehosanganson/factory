@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { IconButton } from './icons';
-import { fenceLine, headingLine, itemLine, quoteLine, ruleLine, startsBlock, tableCells, tableEnd, tableStart, type Align } from './markdown-lines';
+import { cellClass, continuesItem, fenceClose, fenceLine, headingLine, itemLine, paragraphEnd, quoteLine, ruleLine, tableCells, tableEnd, tableStart, type Align } from './markdown-lines';
 import { linkedPage, PageAnchor } from './page-links';
 import type { ReactNode } from 'react';
 
@@ -36,9 +36,7 @@ function parseBlocks(lines: string[], first: number, depth: number, breaks = fal
     }
     const fence = fenceLine.exec(raw);
     if (fence) {
-      const marker = fence[1];
-      let j = i + 1;
-      while (j < lines.length && lines[j].trim() !== marker) j++;
+      const j = fenceClose(lines, i, fence[1]);
       const close = Math.min(j, lines.length - 1);
       blocks.push({ kind: 'code', text: lines.slice(i + 1, j).join('\n'), start: line, end: first + close });
       i = close + 1;
@@ -88,7 +86,7 @@ function parseBlocks(lines: string[], first: number, depth: number, breaks = fal
         let text = lines[j].slice(next[0].length).trim();
         j++;
         // An indented line that is not a new item continues the item.
-        while (j < lines.length && /^\s{2,}\S/.test(lines[j]) && !itemLine.test(lines[j].trimStart())) {
+        while (continuesItem(lines[j])) {
           text += ` ${lines[j].trim()}`;
           j++;
         }
@@ -98,12 +96,8 @@ function parseBlocks(lines: string[], first: number, depth: number, breaks = fal
       i = j;
       continue;
     }
-    const parts = [raw.trim()];
-    let j = i + 1;
-    while (j < lines.length && lines[j].trim() !== '' && !startsBlock(lines[j], quotes) && !tableStart(lines, j)) {
-      parts.push(lines[j].trim());
-      j++;
-    }
+    const j = paragraphEnd(lines, i, quotes);
+    const parts = lines.slice(i, j).map((part) => part.trim());
     blocks.push({ kind: 'paragraph', text: parts.join(breaks ? '\n' : ' '), start: line, end: first + j - 1 });
     i = j;
   }
@@ -213,9 +207,9 @@ function renderBlock(block: Block, index: number, shift: number, tables?: TableT
       return (
         <MarkdownTable key={key} lines={lines} download={download}>
           <table>
-            <thead><tr>{block.header.map((cell, column) => <th key={column} scope="col" style={{ textAlign: block.align[column] }}>{renderInline(cell, `${key}-h${column}`)}</th>)}</tr></thead>
+            <thead><tr>{block.header.map((cell, column) => <th key={column} className={cellClass(cell)} scope="col" style={{ textAlign: block.align[column] }}>{renderInline(cell, `${key}-h${column}`)}</th>)}</tr></thead>
             <tbody>{block.rows.map((row, rowIndex) => (
-              <tr key={rowIndex}>{row.map((cell, column) => <td key={column} style={{ textAlign: block.align[column] }}>{renderInline(cell, `${key}-${rowIndex}-${column}`)}</td>)}</tr>
+              <tr key={rowIndex}>{row.map((cell, column) => <td key={column} className={cellClass(cell)} style={{ textAlign: block.align[column] }}>{renderInline(cell, `${key}-${rowIndex}-${column}`)}</td>)}</tr>
             ))}</tbody>
           </table>
         </MarkdownTable>

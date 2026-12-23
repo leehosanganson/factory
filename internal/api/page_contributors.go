@@ -22,9 +22,15 @@ func (h *Handler) pageCredits(id, agent string) string {
 	return projectsfolder.EncodeContributors([]projectsfolder.Contribution{h.contribution(id, agent)})
 }
 
+// pageMaker is one person who wrote in a version, or the agent whose changes that person approved.
+type pageMaker struct {
+	Name  string `json:"name"`
+	Agent string `json:"agent,omitempty"`
+}
+
 type pageVersion struct {
 	projectsfolder.Version
-	FullWho string `json:"full_who,omitempty"`
+	Makers []pageMaker `json:"makers,omitempty"`
 }
 
 func (h *Handler) pageVersion(v projectsfolder.Version, reader string, hideSubject bool) pageVersion {
@@ -45,6 +51,7 @@ func (h *Handler) pageVersion(v projectsfolder.Version, reader string, hideSubje
 		v.Who = projectsfolder.BeforeNames
 	}
 	var names []string
+	var makers []pageMaker
 	statuses := h.agentStatuses()
 	for _, c := range credits {
 		name := h.PersonName(c.Person)
@@ -57,6 +64,7 @@ func (h *Handler) pageVersion(v projectsfolder.Version, reader string, hideSubje
 		if c.Person == reader {
 			name = "you"
 		}
+		maker := pageMaker{Name: name}
 		if c.Agent != "" {
 			label := agentLabel(c.Agent, statuses)
 			if label == "" {
@@ -65,21 +73,20 @@ func (h *Handler) pageVersion(v projectsfolder.Version, reader string, hideSubje
 			if label == "" || c.Agent == automaticAgentID {
 				label = "An agent"
 			}
-			name = label + ", kept by " + name
+			maker.Agent = label
+			name = label + ", approved by " + name
 		}
 		names = append(names, name)
+		makers = append(makers, maker)
 	}
-	result := pageVersion{Version: v}
+	result := pageVersion{Version: v, Makers: makers}
 	switch len(names) {
 	case 0:
 	case 1:
 		result.Who = names[0]
 	case 2:
-		// A keeper's name may hold "and", so the names are also sent apart.
-		result.FullWho = strings.Join(names, "; ")
 		result.Who = strings.Join(names, " and ")
 	default:
-		result.FullWho = strings.Join(names, "; ")
 		result.Who = fmt.Sprintf("%s, %s and %d other", names[0], names[1], len(names)-2)
 		if len(names) > 3 {
 			result.Who += "s"
