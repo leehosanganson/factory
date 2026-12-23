@@ -263,11 +263,11 @@ func TestRequestOutsideReadableProjectsIsInvisible(t *testing.T) {
 	if res := teammateGet(t, handler, "/v1/threads?scope=project", bob); strings.Contains(res.Body.String(), retired) {
 		t.Errorf("project list leaked outside project: %s", res.Body.String())
 	}
-	if !handler.canReadProject(bob, "widget") || handler.canReadProject(bob, "retired") {
-		t.Error("canReadProject does not match the configured projects")
+	if person := handler.viewerOf(bob); !person.ReadsProject("widget") || person.ReadsProject("retired") {
+		t.Error("ReadsProject does not match the configured projects")
 	}
-	if handler.canReadProject(restserver.Principal{ID: "admin", Role: "operator"}, "widget") {
-		t.Error("a non-submitter role was granted project reads")
+	if handler.viewerOf(restserver.Principal{ID: "worker", Role: "worker"}).ReadsProject("widget") {
+		t.Error("a role that is not a person was granted project reads")
 	}
 }
 

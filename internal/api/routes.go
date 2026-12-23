@@ -104,7 +104,7 @@ var routes = append([]route{
 	}},
 	{path: "/v1/schedules/{id}/runs", methods: "GET", callers: dashboardAdmin | tokens, access: accessProject, handle: func(h *Handler, c routeCall) {
 		if isDashboardOperator(c.r) {
-			h.handleDashboardScheduleRuns(c.w, c.r, c.params["id"])
+			h.handleDashboardScheduleRuns(c.w, c.r, c.params["id"], c.caller)
 			return
 		}
 		h.handleScheduleRuns(c.w, c.r, c.params["id"], c.caller)
@@ -121,7 +121,7 @@ var routes = append([]route{
 		case c.r.Method == http.MethodPost:
 			h.createThread(c.w, c.r, c.caller)
 		case c.submitter():
-			h.listThreadsForPrincipal(c.w, c.r, c.caller.ID)
+			h.listThreadsForPrincipal(c.w, c.r, c.caller)
 		default:
 			h.listThreads(c.w, c.r, c.caller)
 		}
@@ -146,49 +146,25 @@ var routes = append([]route{
 		case c.r.Method == http.MethodPost:
 			h.createJob(c.w, c.r, c.caller)
 		case c.submitter():
-			h.listJobsForPrincipal(c.w, c.r, c.caller.ID)
+			h.listJobsForPrincipal(c.w, c.r, c.caller)
 		default:
 			h.listJobs(c.w, c.r, c.caller.ID)
 		}
 	}},
 	{path: "/v1/jobs/{id}", methods: "GET", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) {
 		if c.submitter() {
-			h.getJobForPrincipal(c.w, c.r, c.params["id"], c.caller.ID)
+			h.getJobForPrincipal(c.w, c.r, c.params["id"], c.caller)
 			return
 		}
-		h.getJob(c.w, c.r, c.params["id"], c.caller.ID)
+		h.getJob(c.w, c.r, c.params["id"], c.caller)
 	}},
 	// Only the person who asked for the change can download it or preview its files.
 	{path: "/v1/jobs/{id}/download", methods: "GET", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) { h.serveJobDownload(c.w, c.r, c.params["id"], c.caller) }},
-	{path: "/v1/jobs/{id}/files", methods: "GET", callers: signedIn, access: accessJob, apiOnly: true, handle: func(h *Handler, c routeCall) { h.serveJobFile(c.w, c.r, c.params["id"], c.caller) }},
-	{path: "/v1/jobs/{id}/cancel", methods: "POST", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) {
-		submitterID := ""
-		if c.submitter() {
-			submitterID = c.caller.ID
-		}
-		h.cancelJob(c.w, c.r, c.params["id"], submitterID)
-	}},
-	{path: "/v1/jobs/{id}/history", methods: "GET", callers: dashboardAdmin | tokens, access: accessJob, handle: func(h *Handler, c routeCall) {
-		if c.submitter() {
-			h.getHistoryForPrincipal(c.w, c.params["id"], c.caller.ID)
-			return
-		}
-		h.getHistory(c.w, c.params["id"])
-	}},
-	{path: "/v1/jobs/{id}/events", methods: "GET", callers: dashboardAdmin | tokens, access: accessJob, handle: func(h *Handler, c routeCall) {
-		if c.submitter() {
-			h.streamEventsForPrincipal(c.w, c.r, c.params["id"], c.caller.ID)
-			return
-		}
-		h.streamEvents(c.w, c.r, c.params["id"], "")
-	}},
-	{path: "/v1/jobs/{id}/issue-provenance", methods: "GET", callers: tokens, access: accessJob, handle: func(h *Handler, c routeCall) {
-		if c.submitter() {
-			h.getIssueProvenanceForPrincipal(c.w, c.params["id"], c.caller.ID)
-			return
-		}
-		h.getIssueProvenance(c.w, c.params["id"])
-	}},
+	{path: "/v1/jobs/{id}/files", methods: "GET", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) { h.serveJobFile(c.w, c.r, c.params["id"], c.caller) }},
+	{path: "/v1/jobs/{id}/cancel", methods: "POST", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) { h.cancelJob(c.w, c.r, c.params["id"], c.caller) }},
+	{path: "/v1/jobs/{id}/history", methods: "GET", callers: dashboardAdmin | tokens, access: accessJob, handle: func(h *Handler, c routeCall) { h.getHistory(c.w, c.r, c.params["id"], c.caller) }},
+	{path: "/v1/jobs/{id}/events", methods: "GET", callers: dashboardAdmin | tokens, access: accessJob, handle: func(h *Handler, c routeCall) { h.streamEvents(c.w, c.r, c.params["id"], c.caller) }},
+	{path: "/v1/jobs/{id}/issue-provenance", methods: "GET", callers: tokens, access: accessJob, handle: func(h *Handler, c routeCall) { h.getIssueProvenance(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/jobs/{id}/provider-recovery", methods: "GET", callers: operatorToken, access: accessJob, handle: func(h *Handler, c routeCall) { h.getProviderRecovery(c.w, c.params["id"]) }},
 	{path: "/v1/jobs/{id}/reconcile", methods: "POST", callers: operatorToken, access: accessJob, handle: func(h *Handler, c routeCall) { h.reconcileProvider(c.w, c.r, c.params["id"]) }},
 	{path: "/v1/jobs/{id}/disposition/{status?}", methods: "POST", callers: operatorToken, access: accessJob, handle: func(h *Handler, c routeCall) {
@@ -204,8 +180,8 @@ var routes = append([]route{
 	{path: "/v1/github/token", methods: "POST", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveGitHub)},
 	{path: "/v1/github/projects", methods: "POST", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveGitHub)},
 	{path: "/v1/github/projects/{alias...}", methods: "DELETE", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveGitHub)},
-	{path: "/v1/git/projects", methods: "GET, POST", callers: dashboardAdmin, access: accessAdmin, apiOnly: true, handle: adminRoute((*Handler).serveGitLinks)},
-	{path: "/v1/git/projects/{alias...}", methods: "DELETE", callers: dashboardAdmin, access: accessAdmin, apiOnly: true, handle: adminRoute((*Handler).serveGitLinks)},
+	{path: "/v1/git/projects", methods: "GET, POST", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveGitLinks)},
+	{path: "/v1/git/projects/{alias...}", methods: "DELETE", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveGitLinks)},
 	{path: "/v1/intake", methods: "GET", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveIntake)},
 	{path: "/v1/intake/{alias?}", methods: "PUT", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveIntake)},
 	// serveIntake refuses a longer path, and the proxy does so first.
@@ -247,7 +223,7 @@ func adminRoute(serve func(*Handler, http.ResponseWriter, *http.Request)) func(*
 	return func(h *Handler, c routeCall) { serve(h, c.w, c.r) }
 }
 
-func folderRoute(h *Handler, c routeCall) { h.serveFolder(c.w, c.r, c.caller.ID) }
+func folderRoute(h *Handler, c routeCall) { h.serveFolder(c.w, c.r, c.caller) }
 
 func attemptRoute(serve func(*Handler, http.ResponseWriter, *http.Request, RemoteWorkerStore, string)) func(*Handler, routeCall) {
 	return func(h *Handler, c routeCall) {

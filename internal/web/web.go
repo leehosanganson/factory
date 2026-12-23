@@ -105,7 +105,7 @@ func (h *Handler) mustChangePassword(current session) bool {
 func (h *Handler) sessionReply(current session) map[string]any {
 	reply := map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": true, "must_change_password": true}
 	if !h.mustChangePassword(current) {
-		reply = map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordLoginEnabled(), "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.AcceptsWork(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()}
+		reply = map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordLoginEnabled(), "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.AcceptsWork(), "repositories": h.api.Repositories(current.principal), "folder_projects": h.api.FolderProjectNames(current.principal), "agents": h.api.AgentChoices()}
 		reply["principal_id"] = current.principal.ID
 		if name := h.ownName(current); name != "" {
 			reply["account_name"] = name
@@ -141,7 +141,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "sign_in_off": true, "principal_id": current.principal.ID, "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.AcceptsWork(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()})
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "sign_in_off": true, "principal_id": current.principal.ID, "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.AcceptsWork(), "repositories": h.api.Repositories(current.principal), "folder_projects": h.api.FolderProjectNames(current.principal), "agents": h.api.AgentChoices()})
 		return
 	}
 	if h.accounts != nil && !open {
@@ -438,6 +438,9 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/ui/api/v1/digest" && r.URL.RawQuery != "" {
 		queryAllowed = digestQueryAllowed(query)
 	}
+	if isJobFilesPath(r.URL.Path) && r.URL.RawQuery != "" {
+		queryAllowed = r.Method == http.MethodGet && jobFilesQueryAllowed(query)
+	}
 	if apiPath, ok := strings.CutPrefix(r.URL.Path, "/ui/api"); ok && r.URL.RawQuery != "" && restapi.NotebookRouteAllowed(apiPath, r.Method) {
 		queryAllowed = restapi.NotebookRouteQueryAllowed(apiPath, r.Method, query)
 	}
@@ -495,6 +498,18 @@ func templateListQueryAllowed(query map[string][]string) bool {
 		}
 	}
 	return true
+}
+
+// isJobFilesPath reports whether path previews a file of a finished Job's change.
+func isJobFilesPath(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/ui/api/v1/jobs/")
+	id, isFiles := strings.CutSuffix(rest, "/files")
+	return ok && isFiles && id != "" && !strings.Contains(id, "/")
+}
+
+// jobFilesQueryAllowed accepts only the path of one file.
+func jobFilesQueryAllowed(query map[string][]string) bool {
+	return len(query) == 1 && len(query["path"]) == 1 && query["path"][0] != ""
 }
 
 // digestQueryAllowed accepts one week_start and one tz value, each at most once.
