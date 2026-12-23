@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -162,8 +163,12 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 	watch.expect("a ticket created with a run", run.Thread.ID)
 	readers, err := watched.(ThreadChangeStore).ThreadReaders(t.Context(), []string{before, run.Thread.ID, "missing"})
 	check(err)
-	if len(readers) != 2 || readers[before] != (ThreadReaders{Submitter: "alice", Owner: "bob", Repository: "widget"}) || readers[run.Thread.ID] != (ThreadReaders{Submitter: "bob", Repository: "gadget"}) {
-		t.Fatalf("readers=%+v", readers)
+	want := map[string]ThreadReaders{
+		before:        {Submitter: "alice", Owner: "bob", Repository: "widget", JobRepositories: []string{"widget", "widget"}},
+		run.Thread.ID: {Submitter: "bob", Repository: "gadget", JobRepositories: []string{"gadget"}},
+	}
+	if !reflect.DeepEqual(readers, want) {
+		t.Fatalf("readers=%+v, want %+v", readers, want)
 	}
 }
 
