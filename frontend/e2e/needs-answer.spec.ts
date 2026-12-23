@@ -164,7 +164,7 @@ for (const [label, viewport] of viewports) {
       await expect(page.getByText(question, { exact: true })).toBeVisible();
       await expect(page.locator('.thread-result p.status', { hasText: 'Needs you' })).toBeVisible();
       await expect(page.getByRole('textbox', { name: 'Follow-up task', exact: true })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: /Ask Factory to check this work/ })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /Check this work/ })).toHaveCount(0);
       const sendAnswer = page.getByRole('button', { name: 'Answer', exact: true });
       await capture(page, label, 'answer-box-disabled');
       await page.getByLabel('Your answer', { exact: true }).fill('Switch to the new grammar.');

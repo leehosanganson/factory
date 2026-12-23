@@ -18,11 +18,11 @@ import (
 const ReviewMaxBytes = 128 << 10
 
 const (
-	problemOutsidePages = "This change touches a file outside the notebook's pages, which Factory can't keep. Discard these changes, then ask the agent again and limit it to the notebook's pages."
-	problemPageLink     = "This page is a link to another file, which Factory can't show or keep. Discard these changes, then ask the agent again to write the page as a normal file."
-	problemPageNotText  = "This page is not plain text, which Factory can't show or keep. Discard these changes, then ask the agent again to write the page as plain text."
-	problemPageTooLarge = "This page is larger than 256 KB, which Factory can't keep. Discard these changes, then ask the agent again for a shorter page."
-	problemPageUnread   = "Factory couldn't read this page's changes. Discard these changes, then ask the agent again."
+	problemOutsidePages = "This change touches a file outside the notebook's pages, which Factory can't keep. Discard these changes, then assign the work again and limit it to the notebook's pages."
+	problemPageLink     = "This page is a link to another file, which Factory can't show or keep. Discard these changes, then assign the work again and say the page must be a normal file."
+	problemPageNotText  = "This page is not plain text, which Factory can't show or keep. Discard these changes, then assign the work again and say the page must be plain text."
+	problemPageTooLarge = "This page is larger than 256 KB, which Factory can't keep. Discard these changes, then assign the work again and say the page must be shorter."
+	problemPageUnread   = "Factory couldn't read this page's changes. Discard these changes, then assign the work again."
 	keepSubjectPrefix   = "Kept Factory's changes"
 )
 

@@ -13,7 +13,7 @@ import (
 )
 
 // notebookWordings are the words a notebook message must never show a person.
-var notebookWordings = regexp.MustCompile(`(?i)\b(chat|chatbot|assistant|repository|repo|branch|commit|merge|conflict|revert|diff|git|version control|pull request|ask factory)\b`)
+var notebookWordings = regexp.MustCompile(`(?i)\b(chat|chatbot|assistant|repository|repo|branch|commit|merge|conflict|revert|diff|git|version control|pull request|ask (factory|the agent|an agent))\b`)
 
 // newNotebookForTest creates a notebook from a template and fails the test on error.
 func newNotebookForTest(t *testing.T, folder *Folder, title, template string) string {

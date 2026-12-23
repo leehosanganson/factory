@@ -6,7 +6,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 // A finished card that was not checked offers the request page's check follow-up on the board.
 // The thread responses are the only mocked parts; the sign-in is the real runtime.
 const checkRequestTask = 'Add a test that proves this change works, or run the test that already covers it. Report what the test showed in your reply.';
-const cardButton = 'Ask Factory to check this';
+const cardButton = 'Check this work';
 const created = '2026-01-01T12:00:00Z';
 const ownID = 'board-check-own';
 const failedID = 'board-check-failed';
@@ -85,7 +85,7 @@ test('the card sends the check follow-up without opening the request, then moves
 
   await openTools(page, ownID);
   await check(page).click();
-  await expect(ownCard.getByRole('button', { name: 'Asking…', exact: true })).toBeDisabled();
+  await expect(ownCard.getByRole('button', { name: 'Sending…', exact: true })).toBeDisabled();
   await expect(ownCard.locator(`[data-thread-id="${ownID}"]`)).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0);
   release();
@@ -118,7 +118,7 @@ test('the card stays clickable to open the request', async ({ page }, testInfo) 
   await signIn(page, testInfo);
   await card(page, ownID).locator(`[data-thread-id="${ownID}"]`).click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Ask Factory to check this work', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check this work', exact: true })).toBeVisible();
 });
 
 test('a teammate card that was not checked has no check button', async ({ page }, testInfo) => {
