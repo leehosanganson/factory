@@ -29,6 +29,31 @@ For public HTTPS, use Compose 2.24.4 or later, point a public domain at this ser
 
 If a change fails halfway, the earlier settings may still be running. `factory server status` says so. Run `factory install` again to finish, or `factory server stop` to close the server.
 
+## Limiting who can open a project
+
+**This is not available yet.** Today everyone with an account can open every project, and no setting changes that. This section says what a limit will and will not keep private, so you can plan for it.
+
+People who are not on a limited project will not see its name, tickets, runs, files, notebook pages, goals, schedules, notices or live changes, in the browser or through the API. For them it looks as if the project does not exist. The admin still opens everything, and there is no history of who read what.
+
+Whether an agent can reach another project depends on where agents run:
+
+| Where agents run | Can an agent reach other projects? |
+|---|---|
+| Docker sandbox (the default here and for a new `make up` stack) | No. The agent gets a copy of its own project's files, its task and what earlier runs of the same ticket left. Its only network is the one to the AI service. |
+| Directly in the Worker, such as `--sandbox off`, a native Worker or the NixOS example without a sandbox | Yes. It can read every project on that Worker, including `.env` files. |
+| Kubernetes | Yes. It can also read the agent logins, the AI key and the Worker's secret. |
+
+Factory will give the runs of a limited project only to Workers that say they use the sandbox. It believes the Worker and cannot check, so run Workers only on machines you trust.
+
+A limit will never keep a project private from:
+
+- the admin, or anyone who can read the server's disk, database or backups
+- the AI service, which receives the text and files an agent works with
+- people with access to the repository on GitHub, which Factory does not control
+- anyone who already read, copied or downloaded something while they could open it
+
+People outside may still notice that some project on the server is limited, but not which one or what it holds.
+
 ## Upgrade
 
 Use the new binary and run `factory server upgrade`. For local builds, build the images with a new tag and set `FACTORY_IMAGE_TAG` to it. Keep the old images and tags for rollback. A plain `factory install` starts the saved version. Use that version of the binary to change settings or restore a backup.

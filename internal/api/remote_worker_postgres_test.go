@@ -21,14 +21,15 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-func newPostgresRemoteWorkerHTTPFixture(t *testing.T) (*restjobs.PostgresStore, *Handler) {
+// newPostgresAPIStore opens a store in a schema of its own, which goes away with the test.
+func newPostgresAPIStore(t *testing.T, connections int, jobs restjobs.Config) *restjobs.PostgresStore {
 	t.Helper()
 	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
 	if dsn == "" {
 		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
 			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
 		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL HTTP Worker integration tests")
+		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL API tests")
 	}
 
 	admin, err := openAPIPostgresDB(dsn)
@@ -56,16 +57,21 @@ func newPostgresRemoteWorkerHTTPFixture(t *testing.T) (*restjobs.PostgresStore, 
 	}
 	config.RuntimeParams["search_path"] = schema
 	db := stdlib.OpenDB(*config)
-	db.SetMaxOpenConns(1)
-	store, err := restjobs.NewPostgresStore(db, restjobs.Config{
-		QueueCapacity: 4, MaxConcurrentJobs: 2, MaxRecords: 16, MaxEventsPerJob: 8, MaxTaskBytes: 1024,
-	})
+	db.SetMaxOpenConns(connections)
+	store, err := restjobs.NewPostgresStore(db, jobs)
 	if err != nil {
 		_ = db.Close()
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.CloseStore() })
+	return store
+}
 
+func newPostgresRemoteWorkerHTTPFixture(t *testing.T) (*restjobs.PostgresStore, *Handler) {
+	t.Helper()
+	store := newPostgresAPIStore(t, 1, restjobs.Config{
+		QueueCapacity: 4, MaxConcurrentJobs: 2, MaxRecords: 16, MaxEventsPerJob: 8, MaxTaskBytes: 1024,
+	})
 	principalHandler := newPrincipalTestHandler(t, store,
 		restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true},
 		restserver.PrincipalConfig{ID: "bob", Role: "submitter", Enabled: true},
