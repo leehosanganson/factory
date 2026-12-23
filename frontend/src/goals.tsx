@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { confirmLayer, MenuButton, useLayer } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { phoneLayout } from './app-shell';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { RepositoryField } from './repository-field';
 import { requestStatus, statuses, StatusChip, type RequestFields, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
@@ -77,15 +77,16 @@ function ownerName(id: string, name: string) {
 }
 
 function GoalFacts({ goal }: { goal: Goal }) {
+  if (!goal.owner && !goal.due_date) return null;
   return <div className="goal-facts muted">
-    {goal.owner ? <Face name={ownerName(goal.owner, goal.owner_name)}/> : <span>No owner</span>}
-    {goal.due_date ? <DueLine due={goal.due_date} done={goal.closed}/> : <span>No due date</span>}
+    {goal.owner && <Face name={ownerName(goal.owner, goal.owner_name)}/>}
+    {goal.due_date && <DueLine due={goal.due_date} done={goal.closed} showYear={!goal.due_date.startsWith(`${new Date().getFullYear()}-`)}/>}
   </div>;
 }
 
-function GoalFields({ people, owner, name, day, pending, setOwner, setDay }: {
+function GoalFields({ people, owner, name, day, pending, setOwner, setDay, clear }: {
   people: Person[]; owner: string; name: string; day: string; pending: boolean;
-  setOwner: (id: string) => void; setDay: (day: string) => void;
+  setOwner: (id: string) => void; setDay: (day: string) => void; clear?: ReactNode;
 }) {
   const value = owner ? personValue(owner) : '';
   const options = assigneeOptions(people.map(({ id, name }) => ({ id, name: ownerName(id, name) })), undefined, {
@@ -98,7 +99,7 @@ function GoalFields({ people, owner, name, day, pending, setOwner, setDay }: {
         setOwner(choice.kind === 'person' ? choice.id : '');
       }}/>
     </div>
-    <div><label htmlFor="goal-date">Due date</label><DueDateInput id="goal-date" value={day} disabled={pending} changed={setDay}/></div>
+    <div className="goal-due-field"><label htmlFor="goal-date">Due date</label><DueDateInput id="goal-date" value={day} disabled={pending} changed={setDay}/>{clear}</div>
   </>;
 }
 
@@ -205,10 +206,10 @@ export function GoalForm({ csrf, repositories, cancel, people, creator }: GoalPe
       <input id="goal-name" autoFocus={!!project} name="name" maxLength={80} required autoComplete="off" aria-describedby="goal-example" value={name} onChange={(event) => setName(event.target.value)}/>
       <label htmlFor="goal-description">What does done look like? (optional)</label>
       <textarea id="goal-description" name="description" rows={3} maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)}/>
-      {error && <p className="notice error" data-message="error">{error}</p>}
       <div className="goal-assignment">
         <GoalFields people={people} owner={owner} name={owner === creator ? 'You' : ''} day={day} pending={pending} setOwner={setOwner} setDay={setDay}/>
       </div>
+      {error && <p className="notice error" data-message="error">{error}</p>}
       <div className="goal-actions">
         <button type="submit" disabled={pending || !project} aria-describedby={!pending && !project ? 'goal-create-reason' : undefined}>{pending ? 'Creating…' : 'Create goal'}</button>
         {!pending && !project && <p className="muted disabled-reason" id="goal-create-reason">Choose a project to create a goal.</p>}
@@ -223,9 +224,9 @@ function GoalAssignment({ goal, people, pending, update }: {
 }) {
   const [day, setDay] = useState(goal.due_date ?? '');
   return <div className="goal-assignment">
-    <GoalFields people={people} owner={goal.owner} name={goal.owner_name} day={day} pending={pending} setOwner={(owner) => update({ owner })} setDay={setDay}/>
+    <GoalFields people={people} owner={goal.owner} name={goal.owner_name} day={day} pending={pending} setOwner={(owner) => update({ owner })} setDay={setDay}
+      clear={goal.due_date && day === goal.due_date && <IconButton icon="close" label="Clear due date" disabled={pending} onClick={() => update({ due_date: null })}/>}/>
     {day !== (goal.due_date ?? '') && <button type="button" disabled={pending} onClick={() => update({ due_date: day || null })}>Save due date</button>}
-    {goal.due_date && <button type="button" className="secondary" disabled={pending} onClick={() => update({ due_date: null })}>Clear due date</button>}
   </div>;
 }
 
