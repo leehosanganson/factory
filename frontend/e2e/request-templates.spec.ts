@@ -259,11 +259,15 @@ for (const [role, place] of [['submitter', 'Requests'], ['operator', 'Tasks and 
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
+  const more = page.locator('.decision-block').getByRole('button', { name: 'More actions', exact: true });
+  await more.click();
   await page.getByRole('button', { name: 'Save for reuse', exact: true }).click();
+  await expect(page.getByLabel('Name for this saved request', { exact: true })).toBeFocused();
   await page.getByLabel('Name for this saved request', { exact: true }).fill('Tidy notes');
   await shot(page, 'saved-request-save-form-390', page.getByRole('form', { name: 'Save for reuse' }));
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: `Saved as “Tidy notes”. Find it on ${place}.` })).toBeVisible();
+  await expect(more).toBeFocused();
   expect(writes).toEqual([{ method: 'POST', body: { project: 'fixture', name: 'Tidy notes', task: 'Tidy the notes.', agent: '' } }]);
 });
 

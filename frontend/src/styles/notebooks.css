@@ -230,28 +230,34 @@
 }
 
 /* The review of an agent's result: readable text with words as labels, not code. */
-.review { display: grid; align-content: start; gap: 8px; min-width: 0; margin: 12px 0; }
+.review { position: relative; display: grid; align-content: start; gap: 8px; min-width: 0; margin: 12px 0; }
 .review h1, .review h3 { margin: 0; font-size: .875rem; overflow-wrap: anywhere; }
-.review-intro, .review-open, .review-notice { margin: 0; }
+.review-notice { margin: 0; }
 .review-notice { color: var(--ok); font-weight: 500; }
-.review-summary { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
-.review-open a, .review-links a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 500; overflow-wrap: anywhere; }
+.review-links a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 500; overflow-wrap: anywhere; }
 .review-pages { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .review-page { display: grid; gap: 8px; min-width: 0; padding-top: 12px; border-top: 1px solid var(--line); }
 .review-page h2, .review-page h4 { margin: 0; font-size: .875rem; overflow-wrap: anywhere; }
-.review-status { margin: 0; color: var(--muted); font-size: .875rem; font-weight: 500; }
+/* A changed page is its mark, its name and, when it can't be kept, the word that says so. */
+.review-page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); min-width: 0; }
+.review-page-head > :is(h2, h3, h4) { flex: 0 1 auto; min-width: 0; }
+.review-page-head a { color: inherit; text-decoration: none; }
+.review-page-head a:hover { color: var(--accent); }
+.review-page-mark { display: inline-flex; color: var(--accent); }
+.review-page-mark[data-status="added"] { color: var(--ok); }
+.review-page-mark[data-status="removed"] { color: var(--bad); }
+.review-status { color: var(--warn); font-size: .875rem; font-weight: 500; }
+.review-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-3); }
 .review-problem { margin: 0; color: var(--warn); }
 .review-cannot-keep { margin: 0; padding: 10px 12px; border-radius: var(--radius); background: var(--warn-tint); color: var(--ink); overflow-wrap: anywhere; }
 .review-region { display: grid; gap: 8px; min-width: 0; }
 .review-block { display: grid; gap: 4px; min-width: 0; }
 
-.review-label { margin: 0; color: var(--muted); font-size: .875rem; font-weight: 500; }
 .review-text { overflow-wrap: anywhere; color: var(--ink); }
 .review-text > .markdown > :first-child { margin-top: 0; }
 .review-text > .markdown > :last-child { margin-bottom: 0; }
+.review-text > .markdown > ul { list-style-type: disc; }
 .review-links { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
-.review-kept-pages { display: grid; gap: 8px; min-width: 0; margin-top: 20px; padding-top: 16px; border-top: 2px solid var(--line); }
-.review-kept-pages .review-links { gap: 4px; padding-left: 20px; list-style: disc; }
 .review-choices { display: grid; gap: 12px; min-width: 0; }
 .review-choices > p { margin: 0; }
 .review-choice-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
@@ -266,16 +272,23 @@
 .review-combining { display: grid; gap: 8px; min-width: 0; }
 .review-combining p { margin: 0; }
 .review-history a { min-height: 44px; font-size: .875rem; font-weight: 500; color: var(--muted); }
-.review-caption, .review-restore-help { margin: 0; }
+.review-caption { margin: 0; }
 .review-caption { font-weight: 500; }
 .review-submitter { gap: 4px; }
 .review-submitter > * { margin: 0; }
-.review-confirm { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--warn-tint); min-width: 0; }
+.review-confirm { display: grid; gap: 8px; margin-top: var(--space-2); padding: 12px 14px; border: 1px solid var(--control-line); border-radius: var(--radius); min-width: 0; }
+.review-confirm[data-message="error"] { border-color: var(--line); background: var(--warn-tint); }
 .review-confirm p { margin: 0; overflow-wrap: anywhere; }
 .review-confirm .review-links { margin-top: 4px; }
-.review-actions { margin: 0; }
-.review-actions button, .review-confirm button { min-height: 44px; }
-.review-screen .review { margin-top: 8px; }
+.review-actions { margin: var(--space-2) 0 0; }
+.review-actions button, .review-confirm button { min-height: var(--button-height); }
+@media (width >= 941px) { .notebook-page .review-actions > button:not(.icon-action) { padding-inline: 20px; } }
+/* The way back stands beside the heading. */
+.review-screen .review { margin-top: 0; }
+.review-screen:has(h1) > :is(p:first-child, .review) { grid-area: 1 / 1; }
+.review-screen:has(h1) > p:first-child { z-index: 1; display: flex; align-items: center; justify-self: start; align-self: start; height: 44px; margin: 0 0 0 -8px; }
+.review-screen .review > h1 { padding-left: 40px; line-height: 44px; }
+.thread-review .review { margin: 0; }
 @media (max-width: 640px) {
   .review-screen .review { --bar-height: calc(64px + env(safe-area-inset-bottom)); }
   .review-screen .review-actions:has([data-action="keep"]) {
@@ -331,7 +344,7 @@
   .notebook-page .page-tools { gap: var(--space-2); padding-inline: var(--space-2); justify-content: space-between; }
 }
 /* Tight spacing: the note under a card and the heading after a list get room, and Try again clears the error text. */
-.notebook-page .muted { margin-top: 6px; }
+.notebook-page .muted:not(.trust-line > *) { margin-top: 6px; }
 .page-body .markdown { max-width: 720px; line-height: 1.6; gap: var(--space-3); }
 .page-body .markdown > :is(h2, h3, h4, h5, h6) { margin: 0; }
 .page-body .markdown > * + :is(h2, h3, h4, h5, h6) { margin-top: var(--space-4); }

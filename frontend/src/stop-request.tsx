@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useAnnounce } from './announcer';
+import { IconButton } from './icons';
 
 // StopRequest lets the owner stop a queued or running job from its request page. Cancel
 // is applied by the Worker at its next heartbeat, so a running job reports "stopping"
@@ -140,7 +141,7 @@ export function StopRequest({ job, notebook, busy, cancel, readStatus, sendInstr
   if (working) {
     return (
       <div className="stop-request">
-        <p className="stop-status"><span className="stop-spinner" aria-hidden="true"/><strong>Stopping…</strong> this can take a few seconds. The request will show as Stopped.</p>
+        <p className="stop-status"><span className="stop-spinner" aria-hidden="true"/><strong>Stopping…</strong></p>
         {takingLong && <p className="muted">This is taking longer than usual. Ask whoever runs Factory to check it.</p>}
       </div>
     );
@@ -160,17 +161,17 @@ export function StopRequest({ job, notebook, busy, cancel, readStatus, sendInstr
       ) : (
         <div className="actions">
           <button type="button" className="secondary" ref={trigger} data-open-stop disabled={busy || redirecting} onClick={() => { setError(''); setConfirming(true); }}>Stop</button>
-          <button type="button" className="secondary stop-trigger" disabled={busy} aria-expanded={redirecting} onClick={() => { setError(''); setRedirecting(!redirecting); }}>Stop and send new instructions</button>
+          <IconButton icon="edit" label="Stop and send new instructions" className="stop-trigger" disabled={busy} aria-expanded={redirecting} onClick={() => { setError(''); setRedirecting(!redirecting); }}/>
         </div>
       )}
       {redirecting && (
         <form className="stop-redirect" onSubmit={(event) => void stopAndSend(event)}>
           <label htmlFor={`stop-instructions-${job.id}`}>New instructions</label>
           <textarea id={`stop-instructions-${job.id}`} name="instructions" rows={3} maxLength={4000} required value={instructions} onChange={(event) => setInstructions(event.target.value)}/>
-          <p className="muted">Factory saves your instructions now and starts work when the agent stops. {keptWords}</p>
+          <p className="muted">{keptWords}</p>
           <div className="actions">
             <button type="submit" disabled={busy || !instructions.trim()} aria-describedby={!busy && !instructions.trim() ? `stop-instructions-reason-${job.id}` : undefined}>Stop and send</button>
-            {!busy && !instructions.trim() && <p className="muted disabled-reason" id={`stop-instructions-reason-${job.id}`}>Write new instructions to send them.</p>}
+            {!busy && !instructions.trim() && <p className="visually-hidden" id={`stop-instructions-reason-${job.id}`}>Write new instructions to send them.</p>}
             <button type="button" className="secondary" onClick={() => { setRedirecting(false); setError(''); }}>Keep going</button>
           </div>
         </form>
