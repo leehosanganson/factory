@@ -1,4 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react';
+import { agentLabel, type AgentChoice } from './agent-field';
+import { Face } from './face';
 import { useAnnounce } from './announcer';
 import { type ApiError, api } from './api';
 import { date, shortDate } from './dates';
@@ -7,13 +9,13 @@ import { confirmLayer, MenuButton } from './layer';
 import { ListError } from './page';
 import { shorten } from './recent-requests';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
-import { EditScheduleSheet, type ScheduleDefinition } from './schedule-sheet';
+import { EditScheduleSheet, type ScheduleDefinition, type ScheduleAssignee } from './schedule-sheet';
 import { describeCron, type Fact, Facts, nextWords, plainCron } from './schedule-words';
 import { jobStatus, StatusChip, type StatusKey } from './status';
 import type { Person } from './thread-owner';
 
-export type Schedule = { id: string; status: string; cron: string; revision: number; next_run_at?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
-type ScheduleRun = { occurrence_at: string; status: string; job_id: string };
+export type Schedule = { assignee?: ScheduleAssignee; needs_assignee?: boolean; id: string; status: string; cron: string; revision: number; next_run_at?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
+type ScheduleRun = { occurrence_at: string; status: string; waiting?: string } & ({ job_id: string; thread_id?: never } | { thread_id: string; job_id?: never });
 
 // The newest run is worth a chip on the row only when it asks for attention or is still going. The words name the run,
 // so they are never read as the schedule being switched on.
@@ -25,10 +27,11 @@ const changedMeanwhile = (error: unknown) => ['revision_conflict', 'precondition
 
 // ScheduleCard is one schedule: what it does, when and where, and its next run. The row opens in place for the whole
 // request and its recent runs.
-export function ScheduleCard({ schedule, repositories, people, me, revision, csrf, onInspect, onRefresh, onError, onEditing }: {
+export function ScheduleCard({ schedule, repositories, people, agents, me, revision, csrf, onInspect, onRefresh, onError, onEditing }: {
   schedule: Schedule;
   repositories?: string[];
   people: Person[];
+  agents?: AgentChoice[];
   me?: string;
   revision: number;
   csrf: string;
@@ -104,7 +107,7 @@ export function ScheduleCard({ schedule, repositories, people, me, revision, csr
   // saveEdit saves over the version the sheet knows. When a newer one is in the way nothing is saved: the sheet stays
   // open with the typed text, shows the newer version, and only a second, knowing save replaces it. An answer that comes
   // after its sheet was closed never touches a sheet opened since; it is told as a notice.
-  async function saveEdit(values: { cron: string; repository: string; task: string }) {
+  async function saveEdit(values: { cron: string; repository: string; task: string; assignee?: ScheduleAssignee }) {
     if (!edit) return;
     const showing = () => mounted.current && sheet.current === edit;
     try {
@@ -130,10 +133,10 @@ export function ScheduleCard({ schedule, repositories, people, me, revision, csr
   }
 
   const runNow = () => act(async () => {
-    await api(`${path}/run`, { method: 'POST' }, csrf);
+    const run = await api<ScheduleRun>(`${path}/run`, { method: 'POST' }, csrf);
     if (!mounted.current) return;
     setOpen(true);
-    onError('Run started now. It appears under Recent runs.', 'success');
+    onError(run?.thread_id ? 'Ticket created.' : 'Run started now. It appears under Recent runs.', 'success');
     const page = await api<{ runs?: ScheduleRun[] }>(`${path}/runs?limit=5`, {}, csrf);
     if (mounted.current) setRuns(page.runs || []);
   });
@@ -188,10 +191,14 @@ export function ScheduleCard({ schedule, repositories, people, me, revision, csr
     : definition ? definition.task.trim().split('\n')[0].slice(0, 300) : definition === null ? 'Schedule' : 'Loading…';
   // A short request is its own title, which wraps when the row opens; a longer one is shown whole inside.
   const whole = !!definition && !other && shorten(definition.task) === definition.task.trim();
-  const last = !removed && runs?.length ? jobStatus(runs[0]) : null;
+  const last = !removed && runs?.length && !runs[0].thread_id ? jobStatus(runs[0]) : null;
   const lastWords = last && lastRunWords[last.key];
   const next = schedule.status === 'active' ? nextWords(schedule.cron, schedule.next_run_at) : '';
   const skipped = schedule.skipped_occurrences;
+  const pick = schedule.assignee ?? definition?.assignee;
+  // A teammate who left has no name to show; the line under the row asks for another one.
+  const assigned = pick?.kind === 'person' ? people.find((person) => person.id === pick.owner)?.name
+    : pick?.kind === 'agent' ? agentLabel(agents, pick.agent) : '';
   const facts = [when, definition && repositoryLabel(definition.repository, folders), next,
     schedule.pending_occurrence_at && 'waiting to start',
     skipped && { words: `skipped ${skipped.count} run${skipped.count === 1 ? '' : 's'}`, tone: 'warn' },
@@ -206,6 +213,8 @@ export function ScheduleCard({ schedule, repositories, people, me, revision, csr
             <button type="button" className="schedule-open" data-whole={whole || undefined} aria-expanded={open} aria-controls={open ? more : undefined} onClick={() => setOpen(!open)}><span>{name}</span><Icon name="next"/></button>
           </h3>
           <Facts facts={facts}/>
+          {assigned && <span className="schedule-assignee"><Face name={assigned} agent={pick?.kind === 'agent'} captioned/><bdi>{assigned}</bdi></span>}
+          {schedule.needs_assignee && !removed && <p className="schedule-unassigned">Choose a new teammate. Until then, new tickets have no assignee.</p>}
         </div>
         <span className="schedule-id" title={schedule.id} hidden />
         {paused ? <span className="status-chip status" data-status="paused">Paused</span>
@@ -230,17 +239,20 @@ export function ScheduleCard({ schedule, repositories, people, me, revision, csr
         {!runs ? <p className="muted">{runsFailed ? 'Factory could not load the runs. Try Refresh.' : 'Loading…'}</p>
           : !runs.length ? <p className="muted">No runs yet.</p>
             : <ul className="schedule-runs">
-              {runs.map((run) => <li key={run.job_id}>
+              {runs.map((run) => run.thread_id !== undefined ? <li key={run.thread_id}>
+                <a className="schedule-run-link" href={`#request/${encodeURIComponent(run.thread_id)}`} title={date(run.occurrence_at)}>Open ticket from {shortDate(run.occurrence_at)}</a>
+              </li> : <li key={run.job_id}>
                 <a className="schedule-run-link" href={`#job-${encodeURIComponent(run.job_id)}`} title={date(run.occurrence_at)} aria-label={`Open run from ${shortDate(run.occurrence_at)}`} data-job-id={run.job_id}
                   onClick={(event) => {
                     event.preventDefault();
                     onInspect(run.job_id);
                   }}>{shortDate(run.occurrence_at)}</a>
                 <StatusChip status={jobStatus(run)} className="status"/>
+                {run.waiting && <p className="muted">{run.waiting}</p>}
               </li>)}
             </ul>}
       </div>}
-      {edit && <EditScheduleSheet definition={edit.definition} newer={edit.newer} repositories={repositories} onClose={() => showEdit(null)} onSave={saveEdit}
+      {edit && <EditScheduleSheet agents={agents} people={people} definition={edit.definition} newer={edit.newer} repositories={repositories} onClose={() => showEdit(null)} onSave={saveEdit}
         returnFocus={() => row.current?.querySelector<HTMLElement>('.page-more > button') ?? document.getElementById('schedules-title')}/>}
     </article>
   );

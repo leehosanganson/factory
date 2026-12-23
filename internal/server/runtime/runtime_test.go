@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -131,6 +132,32 @@ func TestScheduleDispatcherPollRetriesAndStopsOnShutdown(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 	if calls < 2 || probe.calls.Load() != calls {
 		t.Fatalf("dispatcher calls after shutdown=%d, want no further poll", probe.calls.Load())
+	}
+}
+
+type scheduleKindsProbe struct{ kinds []string }
+
+func (p *scheduleKindsProbe) DispatchDueScheduleKinds(_ context.Context, _ time.Time, _ int, kinds []string) error {
+	p.kinds = kinds
+	return nil
+}
+
+func TestScheduleDispatchHoldsBackOnlyWorkForAnyAgent(t *testing.T) {
+	for _, tc := range []struct {
+		ready bool
+		want  []string
+	}{
+		{false, []string{"person", "agent"}},
+		{true, []string{"person", "agent", "automatic"}},
+	} {
+		probe := &scheduleKindsProbe{}
+		gate := gatedScheduleDispatcher{probe, func() bool { return tc.ready }}
+		if err := gate.DispatchDueScheduleOccurrences(context.Background(), time.Now(), 1); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(probe.kinds, tc.want) {
+			t.Errorf("ready=%v dispatched %v, want %v", tc.ready, probe.kinds, tc.want)
+		}
 	}
 }
 

@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"net/http"
 	"sort"
 	"time"
 )
@@ -84,4 +85,8 @@ func (h *Handler) agentReturning() bool {
 		}
 	}
 	return false
+}
+
+func writeExecutionNotReady(w http.ResponseWriter) {
+	writeError(w, http.StatusServiceUnavailable, "execution_not_ready", "Configure and validate Worker credentials before submitting work.")
 }

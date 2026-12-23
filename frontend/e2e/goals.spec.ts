@@ -11,13 +11,13 @@ const created = '2026-12-10T09:00:00Z';
 const agents = [{ name: 'codex', label: 'Codex', ready: true }];
 
 type Progress = { total: number; todo?: number; done: number; in_progress: number; needs_attention: number };
-type Goal = { id: string; project: string; name: string; description: string; closed: boolean; can_edit: boolean; created_by?: string; created_at: string; updated_at: string };
+type Goal = { id: string; project: string; name: string; description: string; closed: boolean; can_edit: boolean; can_delete?: boolean; owner?: string; owner_name?: string; due_date?: string | null; created_by?: string; created_at: string; updated_at: string };
 type Row = { id: string; title: string; status: string; state?: string; mine: boolean; can_open?: boolean; created_at: string; updated_at: string };
 type Detail = { goal: Goal; progress: Progress; requests: Row[]; pull_requests: { thread_id: string; title: string; url: string; number: number }[] };
 type Write = { method: string; path: string; body: Record<string, unknown> | null };
 
 const launch: Detail = {
-  goal: { id: 'goal_launch', project: 'fixture', name: 'Launch the spring menu', description: 'Every item on the spring menu is live on the website.', closed: false, can_edit: true, created_by: 'Submitter', created_at: created, updated_at: created },
+  goal: { id: 'goal_launch', can_delete: true, project: 'fixture', name: 'Launch the spring menu', description: 'Every item on the spring menu is live on the website.', closed: false, can_edit: true, created_by: 'Submitter', created_at: created, updated_at: created },
   progress: { total: 3, done: 1, in_progress: 2, needs_attention: 0 },
   requests: [
     { id: 'req-menu', title: 'Update the menu page', status: 'in_progress', mine: true, can_open: true, created_at: created, updated_at: created },
@@ -27,10 +27,80 @@ const launch: Detail = {
   pull_requests: [{ thread_id: 'req-prices', title: 'Check the prices', url: 'https://github.com/example/fixture/pull/7', number: 7 }],
 };
 
+test('the creator can choose another person and a date before creating a goal', async ({ page }) => {
+  const writes = await mockGoals(page, []);
+  await page.route('**/ui/api/v1/people', (route) => route.fulfill({ json: { people: [{ id: 'e2e-submitter', name: 'Alice' }, { id: 'other', name: 'Bob' }] } }));
+  await signIn(page, 'submitter');
+  await openGoals(page);
+  await page.getByRole('button', { name: 'New goal', exact: true }).click();
+  await page.getByLabel('Goal name', { exact: true }).fill('Menu');
+  await page.getByRole('button', { name: 'Owner: Alice' }).click();
+  await expect(page.getByRole('group', { name: 'Agents' })).toHaveCount(0);
+  await page.getByRole('menuitemradio', { name: 'Bob' }).click();
+  await page.getByLabel('Due date').fill('2031-12-01');
+  await page.getByRole('button', { name: 'Create goal' }).click();
+  await expect.poll(() => writes[0]?.body).toMatchObject({ owner: 'other', due_date: '2031-12-01' });
+});
+
+test('dated goals come first, only open goals show overdue, and unknown owners stay private', async ({ page }) => {
+  const goals = [null, '2031-06-10', '2001-06-01', '2000-12-01'].map((due_date, i) => ({
+    ...launch, goal: { ...launch.goal, id: 'goal_' + i, name: 'Menu ' + i, due_date, closed: i === 3, owner: 'raw-id', owner_name: i === 1 ? 'Alice' : 'raw-id' },
+  }));
+  await mockGoals(page, goals);
+  await signIn(page, 'submitter');
+  await openGoals(page);
+  await page.getByRole('button', { name: 'Filter goals' }).click();
+  await page.getByLabel('Show closed goals').check();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.goal-list a')).toHaveText(['Menu 2', 'Menu 1', 'Menu 0', 'Menu 3']);
+  await expect(page.locator('.goal-list').getByText(/Overdue/)).toHaveCount(1);
+  await expect(page.getByRole('img', { name: 'Alice' })).toBeVisible();
+  await expect(page.locator('.goal-card').first().getByRole('img', { name: 'Teammate' })).toBeVisible();
+  await expect(page.locator('.goal-card').last()).toContainText('1 Dec 2000');
+  await page.getByRole('link', { name: 'Menu 2' }).click();
+  await expect(page.getByRole('button', { name: 'Owner: Teammate' })).toBeVisible();
+  await expect(page.locator('.goal-page')).not.toContainText('raw-id');
+  await expect(page.locator('.goal-state')).toHaveText('Overdue');
+});
+
+for (const width of [390, 1280]) {
+  test('an owner edits dates and clears ownership but cannot delete at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 860 });
+    const writes = await mockGoals(page, [{ ...launch, goal: { ...launch.goal, owner: 'former', owner_name: 'Lee', can_delete: false } }]);
+    await signIn(page, 'submitter');
+    await openGoals(page);
+    await page.getByRole('link', { name: launch.goal.name }).click();
+    await expect(page.getByRole('button', { name: 'Edit goal' })).toBeVisible();
+    if (width === 390) await page.getByRole('button', { name: 'More goal actions' }).click();
+    await expect(page.getByRole('button', { name: 'Delete goal' })).toHaveCount(0);
+    if (width === 390) await page.keyboard.press('Escape');
+    await expect(page.locator('.goal-state')).toHaveText('Open');
+    await page.getByLabel('Due date', { exact: true }).fill('2030-01-01');
+    await page.getByRole('button', { name: 'Save due date' }).click();
+    const clear = page.getByRole('button', { name: 'Clear due date' });
+    await expect(clear).toBeVisible();
+    const rowHeight = () => page.locator('.goal-assignment').evaluate((row) => row.getBoundingClientRect().height);
+    const saved = await rowHeight();
+    await page.getByLabel('Due date', { exact: true }).fill('2030-01-02');
+    await expect(clear).toHaveCount(0);
+    expect(await rowHeight()).toBe(saved);
+    await page.getByLabel('Due date', { exact: true }).fill('2030-01-01');
+    const size = await clear.boundingBox();
+    if (width === 390) expect(Math.min(size!.width, size!.height)).toBeGreaterThanOrEqual(44);
+    await clear.click();
+    await expect(page.getByLabel('Due date', { exact: true })).toHaveValue('');
+    await page.getByRole('button', { name: 'Owner: Lee' }).click();
+    await page.getByRole('menuitemradio', { name: 'No one' }).click();
+    await expect(page.getByRole('button', { name: 'Owner: No one' })).toBeVisible();
+    // Each change sends only its own field, so an old page cannot undo a teammate's edit.
+    expect(writes.map((write) => write.body)).toEqual([{ due_date: '2030-01-01' }, { due_date: null }, { owner: '' }]);
+  });
+}
+
 // readOnly is the same Goal as a teammate sees it: no creator, no editor.
 function readOnly(detail: Detail): Detail {
   const { created_by: _creator, ...rest } = detail.goal;
-  return { ...detail, goal: { ...rest, can_edit: false } };
+  return { ...detail, goal: { ...rest, can_edit: false, can_delete: false } };
 }
 
 async function fixture(): Promise<Runtime> {
@@ -75,7 +145,7 @@ async function mockGoals(page: Page, initial: Detail[]): Promise<Write[]> {
     if (!detail) return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'Resource not found.' } } });
     if (method === 'GET') return route.fulfill({ json: detail });
     if (method === 'PUT') {
-      detail.goal = { ...detail.goal, name: String(body?.name), description: String(body?.description ?? ''), closed: body?.closed === true };
+      detail.goal = { ...detail.goal, ...body };
       return route.fulfill({ json: { goal: detail.goal } });
     }
     goals.delete(id);
@@ -368,7 +438,7 @@ test('an empty goals list invites a first goal, and creating one opens it', asyn
   await page.getByLabel('What does done look like? (optional)').fill('Get the menu live.');
   await page.getByRole('button', { name: 'Create goal', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Spring menu', exact: true })).toBeVisible();
-  expect(writes).toEqual([{ method: 'POST', path: '', body: { project: 'fixture', name: 'Spring menu', description: 'Get the menu live.' } }]);
+  expect(writes).toEqual([{ method: 'POST', path: '', body: { project: 'fixture', name: 'Spring menu', description: 'Get the menu live.', owner: 'e2e-submitter', due_date: null } }]);
 });
 
 // draftFlow queues a draft that picks the Goal, then checks the request page shows the Goal and its owner control.
@@ -497,7 +567,7 @@ test('closing a goal hides it until closed goals are shown, and reopening brings
   await page.getByLabel('Show closed goals').check();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('link', { name: 'Launch the spring menu', exact: true })).toBeVisible();
-  expect(writes).toEqual([{ method: 'PUT', path: '/goal_launch', body: { name: launch.goal.name, description: launch.goal.description, closed: true } }]);
+  expect(writes).toEqual([{ method: 'PUT', path: '/goal_launch', body: { closed: true } }]);
 });
 
 test('a failed goals page says so, and Try again loads the goals', async ({ page }) => {

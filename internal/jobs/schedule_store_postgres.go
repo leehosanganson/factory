@@ -25,6 +25,10 @@ func (s *PostgresStore) CreateSchedule(owner, key string, input ScheduleInput) (
 	if err != nil {
 		return Schedule{}, false, err
 	}
+	// Preserve pre-assignee idempotency keys for automatic schedules.
+	if input.Assignee != nil && input.Assignee.Kind == "automatic" {
+		input.Assignee = nil
+	}
 	request, _ := json.Marshal(input)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -61,8 +65,8 @@ func (s *PostgresStore) CreateSchedule(owner, key string, input ScheduleInput) (
 	if err != nil {
 		return Schedule{}, false, ErrInvalidInput
 	}
-	schedule := Schedule{ID: id, Owner: owner, Cron: input.Cron, Repository: input.Repository, Task: input.Task, Status: ScheduleActive, Revision: 1, CreatedAt: now, UpdatedAt: now, nextOccurrenceAt: nextOccurrence, skippedRevision: 1}
-	if _, err = tx.Exec(`INSERT INTO factory_schedules(id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,skipped_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$7)`, id, owner, input.Cron, input.Repository, input.Task, schedule.Status, schedule.Revision, now, now, nextOccurrence); err != nil {
+	schedule := Schedule{Assignee: input.initialAssignee(), ID: id, Owner: owner, Cron: input.Cron, Repository: input.Repository, Task: input.Task, Status: ScheduleActive, Revision: 1, CreatedAt: now, UpdatedAt: now, nextOccurrenceAt: nextOccurrence, skippedRevision: 1}
+	if _, err = tx.Exec(`INSERT INTO factory_schedules(id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,skipped_revision,assignee_kind,assignee_agent,assignee_owner) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$7,$11,$12,$13)`, id, owner, input.Cron, input.Repository, input.Task, schedule.Status, schedule.Revision, now, now, nextOccurrence, schedule.Assignee.Kind, schedule.Assignee.Agent, schedule.Assignee.Owner); err != nil {
 		return Schedule{}, false, errors.New("create PostgreSQL schedule")
 	}
 	if _, err = tx.Exec(`INSERT INTO factory_schedule_idempotency(owner,idempotency_key,schedule_id,request_json) VALUES($1,$2,$3,$4)`, owner, key, id, string(request)); err != nil {
@@ -90,7 +94,7 @@ func (s *PostgresStore) ListSchedules(owner string) ([]Schedule, error) {
 	if err != nil {
 		return nil, ErrInvalidInput
 	}
-	rows, err := s.db.Query(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count FROM factory_schedules WHERE owner=$1 ORDER BY created_at,id`, owner)
+	rows, err := s.db.Query(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner FROM factory_schedules WHERE owner=$1 ORDER BY created_at,id`, owner)
 	if err != nil {
 		return nil, errors.New("list PostgreSQL schedules")
 	}
@@ -118,7 +122,7 @@ func (s *PostgresStore) ListRecentSchedules(limit int) ([]Schedule, error) {
 	if limit < 1 || limit > 100 {
 		return nil, ErrInvalidInput
 	}
-	rows, err := s.db.Query(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count FROM (SELECT * FROM factory_schedules ORDER BY created_at DESC,id DESC LIMIT $1) recent ORDER BY created_at,id`, limit)
+	rows, err := s.db.Query(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner FROM (SELECT * FROM factory_schedules ORDER BY created_at DESC,id DESC LIMIT $1) recent ORDER BY created_at,id`, limit)
 	if err != nil {
 		return nil, errors.New("list recent PostgreSQL schedules")
 	}
@@ -144,7 +148,7 @@ func (s *PostgresStore) ListAllSchedules() ([]Schedule, error) {
 	if err := s.checkOpen(); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count FROM factory_schedules ORDER BY created_at,id`)
+	rows, err := s.db.Query(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner FROM factory_schedules ORDER BY created_at,id`)
 	if err != nil {
 		return nil, errors.New("list all PostgreSQL schedules")
 	}
@@ -228,13 +232,13 @@ func (s *PostgresStore) ListScheduleRuns(id, actor string, operator bool, before
 	if !operator && owner != actor {
 		return ScheduleRunPage{}, ErrNotFound
 	}
-	query := `SELECT r.occurrence_at,j.id,j.status,j.created_at,j.updated_at,j.queue_sequence FROM factory_schedule_runs r JOIN factory_jobs j ON j.id=r.job_id WHERE r.schedule_id=$1 AND j.submitter=$2`
+	query := scheduleRunsQuery + ` WHERE r.schedule_id=$1 AND COALESCE(j.submitter,t.submitter)=$2`
 	args := []any{id, owner}
 	if beforeSequence > 0 {
-		query += ` AND j.queue_sequence<$3`
+		query += ` AND COALESCE(j.queue_sequence,t.list_sequence)<$3`
 		args = append(args, beforeSequence)
 	}
-	query += ` ORDER BY j.queue_sequence DESC LIMIT $` + strconv.Itoa(len(args)+1)
+	query += ` ORDER BY COALESCE(j.queue_sequence,t.list_sequence) DESC LIMIT $` + strconv.Itoa(len(args)+1)
 	args = append(args, limit+1)
 	rows, err := s.db.Query(query, args...)
 	if err != nil {
@@ -247,13 +251,15 @@ func (s *PostgresStore) ListScheduleRuns(id, actor string, operator bool, before
 		var jobID string
 		var status Status
 		var sequence uint64
-		if err := rows.Scan(&occurrence, &jobID, &status, &created, &updated, &sequence); err != nil {
+		var threadID string
+		if err := rows.Scan(&occurrence, &jobID, &status, &created, &updated, &sequence, &threadID); err != nil {
 			return ScheduleRunPage{}, errors.New("read PostgreSQL schedule runs")
 		}
 		run, err := scanScheduleRun(occurrence.UTC().Format(time.RFC3339Nano), jobID, status, created.UTC().Format(time.RFC3339Nano), updated.UTC().Format(time.RFC3339Nano), sequence)
 		if err != nil {
 			return ScheduleRunPage{}, errors.New("decode PostgreSQL schedule occurrence")
 		}
+		run.ThreadID = threadID
 		result = append(result, run)
 	}
 	if err := rows.Err(); err != nil {
@@ -302,7 +308,7 @@ func (s *PostgresStore) MutateScheduleAs(id, actor string, operator bool, revisi
 		return Schedule{}, errors.New("PostgreSQL schedule store unavailable")
 	}
 	defer tx.Rollback()
-	schedule, err := scanPostgresSchedule(tx.QueryRow(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count FROM factory_schedules WHERE id=$1 FOR UPDATE`, id))
+	schedule, err := scanPostgresSchedule(tx.QueryRow(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner FROM factory_schedules WHERE id=$1 FOR UPDATE`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Schedule{}, ErrNotFound
 	}
@@ -334,6 +340,9 @@ func (s *PostgresStore) MutateScheduleAs(id, actor string, operator bool, revisi
 		schedule.Status = ScheduleActive
 	case ScheduleEdit:
 		schedule.Cron, schedule.Repository, schedule.Task = normalized.Cron, normalized.Repository, normalized.Task
+		if normalized.Assignee != nil {
+			schedule.Assignee = *normalized.Assignee
+		}
 	case ScheduleRemove:
 		schedule.Status = ScheduleRemoved
 	default:
@@ -352,7 +361,7 @@ func (s *PostgresStore) MutateScheduleAs(id, actor string, operator bool, revisi
 	}
 	var result sql.Result
 	if mutation == ScheduleEdit {
-		result, err = tx.Exec(`UPDATE factory_schedules SET cron=$1,repository=$2,task=$3,status=$4,revision=$5,updated_at=$6,next_occurrence_at=$7,pending_occurrence_at=NULL,skipped_revision=$5,skipped_first_at=NULL,skipped_last_at=NULL,skipped_count=0 WHERE id=$8 AND owner=$9 AND revision=$10`, schedule.Cron, schedule.Repository, schedule.Task, schedule.Status, schedule.Revision, schedule.UpdatedAt, schedule.nextOccurrenceAt, id, schedule.Owner, revision)
+		result, err = tx.Exec(`UPDATE factory_schedules SET cron=$1,repository=$2,task=$3,status=$4,revision=$5,updated_at=$6,next_occurrence_at=$7,pending_occurrence_at=NULL,skipped_revision=$5,skipped_first_at=NULL,skipped_last_at=NULL,skipped_count=0,assignee_kind=$11,assignee_agent=$12,assignee_owner=$13 WHERE id=$8 AND owner=$9 AND revision=$10`, schedule.Cron, schedule.Repository, schedule.Task, schedule.Status, schedule.Revision, schedule.UpdatedAt, schedule.nextOccurrenceAt, id, schedule.Owner, revision, schedule.Assignee.Kind, schedule.Assignee.Agent, schedule.Assignee.Owner)
 	} else {
 		result, err = tx.Exec(`UPDATE factory_schedules SET status=$1,revision=$2,updated_at=$3,next_occurrence_at=$4,pending_occurrence_at=NULL,skipped_revision=$2,skipped_first_at=NULL,skipped_last_at=NULL,skipped_count=0 WHERE id=$5 AND owner=$6 AND revision=$7`, schedule.Status, schedule.Revision, schedule.UpdatedAt, schedule.nextOccurrenceAt, id, schedule.Owner, revision)
 	}
@@ -417,7 +426,7 @@ func (s *PostgresStore) backfillScheduleCursors(ctx context.Context) error {
 type postgresScheduleQuery interface{ QueryRow(string, ...any) *sql.Row }
 
 func getPostgresSchedule(query postgresScheduleQuery, id string) (Schedule, error) {
-	schedule, err := scanPostgresSchedule(query.QueryRow(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count FROM factory_schedules WHERE id=$1`, id))
+	schedule, err := scanPostgresSchedule(query.QueryRow(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner FROM factory_schedules WHERE id=$1`, id))
 	if err != nil {
 		return Schedule{}, ErrNotFound
 	}
@@ -427,7 +436,7 @@ func scanPostgresSchedule(row scheduleRow) (Schedule, error) {
 	var schedule Schedule
 	var status string
 	var pending, skippedFirst, skippedLast sql.NullTime
-	if err := row.Scan(&schedule.ID, &schedule.Owner, &schedule.Cron, &schedule.Repository, &schedule.Task, &status, &schedule.Revision, &schedule.CreatedAt, &schedule.UpdatedAt, &schedule.nextOccurrenceAt, &pending, &schedule.skippedRevision, &skippedFirst, &skippedLast, &schedule.skippedCount); err != nil {
+	if err := row.Scan(&schedule.ID, &schedule.Owner, &schedule.Cron, &schedule.Repository, &schedule.Task, &status, &schedule.Revision, &schedule.CreatedAt, &schedule.UpdatedAt, &schedule.nextOccurrenceAt, &pending, &schedule.skippedRevision, &skippedFirst, &skippedLast, &schedule.skippedCount, &schedule.Assignee.Kind, &schedule.Assignee.Agent, &schedule.Assignee.Owner); err != nil {
 		return Schedule{}, err
 	}
 	schedule.Status = ScheduleStatus(status)
@@ -472,7 +481,7 @@ func (s *PostgresStore) RunScheduleNow(id, actor string, operator bool) (Schedul
 	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
 		return ScheduleRun{}, errors.New("lock PostgreSQL schedule admission")
 	}
-	schedule, err := scanPostgresSchedule(tx.QueryRow(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count FROM factory_schedules WHERE id=$1 FOR UPDATE`, id))
+	schedule, err := scanPostgresSchedule(tx.QueryRow(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner FROM factory_schedules WHERE id=$1 FOR UPDATE`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return ScheduleRun{}, ErrNotFound
 	}
@@ -488,12 +497,12 @@ func (s *PostgresStore) RunScheduleNow(id, actor string, operator bool) (Schedul
 	// Truncate to microseconds, the precision PostgreSQL stores, so the 201 response matches the runs listing.
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	key := scheduleRunNowKey(schedule.ID, schedule.Revision, now)
-	jobID, err := admitPostgresScheduleJob(context.Background(), tx, s.config, schedule, now, key)
+	targetID, err := admitPostgresScheduleRun(context.Background(), tx, s.config, s.resolve(schedule), now, key)
 	if err != nil {
 		return ScheduleRun{}, err
 	}
 	if err = tx.Commit(); err != nil {
 		return ScheduleRun{}, errors.New("commit PostgreSQL schedule run")
 	}
-	return ScheduleRun{OccurrenceAt: now, JobID: jobID, Status: StatusQueued, CreatedAt: now, UpdatedAt: now}, nil
+	return scheduleRunNow(schedule, targetID, now), nil
 }
