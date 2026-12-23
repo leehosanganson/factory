@@ -3,6 +3,7 @@ package poller
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -312,6 +313,42 @@ func TestPollerDoesNotAdvanceCursorWhenDurableAdmissionFails(t *testing.T) {
 	if store.cursors["source/repo"] != 1 {
 		t.Fatalf("cursor advanced past unprocessed candidate: %v", store.cursors)
 	}
+}
+
+// The issue keeps its label, and the log says that someone must act.
+func TestPollerLeavesIssueOfALimitedProjectAlone(t *testing.T) {
+	config, provider, store := fixture()
+	store.failure = fmt.Errorf("admit: %w", restjobs.ErrIntakeOwnerNoAccess)
+	poller := Poller{Config: config, Provider: provider, Store: store}
+	if err := poller.PollOnce(context.Background()); !errors.Is(err, restjobs.ErrIntakeOwnerNoAccess) {
+		t.Fatalf("poll = %v", err)
+	}
+	if store.cursors["source/repo"] != 1 || provider.removals != 0 {
+		t.Fatalf("cursor %v, removals %d, want the issue left alone", store.cursors, provider.removals)
+	}
+
+	// Another failure of the same round must not hide it.
+	store.pending = []restjobs.IssuePollerOutcome{{SourceRepository: "source/repo", IssueNumber: 9, Version: "old", Label: "ready"}}
+	ctx, cancel := context.WithCancel(context.Background())
+	log := stopAfterLog{stop: cancel}
+	poller.Log = &log
+	if err := poller.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if want := "issues of a limited project were left alone; the issue poller cannot open it\n"; log.String() != want {
+		t.Fatalf("log = %q, want %q", log.String(), want)
+	}
+}
+
+// stopAfterLog stops the poller once it has written a line.
+type stopAfterLog struct {
+	strings.Builder
+	stop func()
+}
+
+func (l *stopAfterLog) Write(line []byte) (int, error) {
+	l.stop()
+	return l.Builder.Write(line)
 }
 
 func TestPollerQuarantinesProvenanceConflictBeforeAdvancingCursor(t *testing.T) {

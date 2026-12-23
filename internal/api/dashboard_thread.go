@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -267,7 +268,7 @@ func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.Thr
 		row.Stopping, row.Queued = thread.Stopping, thread.Queued
 		row.Question = thread.Question
 		if thread.Queued && !thread.Stopping {
-			row.Waiting = waitingFor(thread.LatestAgent, row.RunAgent, statuses)
+			row.Waiting = cmp.Or(waitingFor(thread.LatestAgent, row.RunAgent, statuses), h.sandboxWait(thread.Repository))
 		}
 	}
 }
@@ -383,6 +384,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		switch {
 		case seesWholeJob(snapshot.Thread, job, caller.ID):
 			full := projectSubmitterThreadJob(job, statuses)
+			full.Waiting = h.waitingRun(job, full.Waiting)
 			full.CanAccept = canAccept
 			full.FolderResult = folder
 			full.CanStop = !job.Status.Terminal()

@@ -27,6 +27,22 @@ type IntakeOwner struct {
 // ErrIntakeOwnerConflict reports that a pair is already owned by the other adapter kind.
 var ErrIntakeOwnerConflict = errors.New("intake-owner pair is already assigned to another adapter")
 
+// ErrIntakeOwnerNoAccess reports that the person whose work the issues of a source become may not open its project.
+var ErrIntakeOwnerNoAccess = errors.New("the person the issues are for cannot open the project")
+
+// checkIntakeAccess refuses new work from an issue for a person who may not open the project. A poller process of its
+// own admits as no person, so it admits nothing into a limited project.
+func (p *projectAdmin) checkIntakeAccess(ctx context.Context, tx *sql.Tx, personID, project string) error {
+	rule, err := p.readProjectRule(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !rule.mayOpen(personID, project) {
+		return ErrIntakeOwnerNoAccess
+	}
+	return nil
+}
+
 // ErrIntakeOwnerNotRegistered reports that no adapter owns the exact pair yet.
 var ErrIntakeOwnerNotRegistered = errors.New("intake-owner pair is not registered")
 

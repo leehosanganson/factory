@@ -90,6 +90,9 @@ func (s *PostgresStore) AdmitGitHubIssueWebhook(ctx context.Context, deliveryID,
 	if !errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, false, errors.New("read PostgreSQL GitHub webhook delivery")
 	}
+	if err := s.checkIntakeAccess(ctx, tx, principalID, request.Repository); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
 	var collision int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM factory_thread_idempotency WHERE principal_id=$1 AND key=$2`, principalID, key).Scan(&collision); err != nil || collision != 0 {
 		return ThreadSnapshot{}, false, ErrIdempotencyConflict

@@ -677,9 +677,16 @@ func (s *SQLiteStore) claimNext(attemptAware bool) (AttemptClaim, error) {
 	if running >= s.config.MaxConcurrentJobs {
 		return AttemptClaim{}, ErrNoWorkerSlots
 	}
-	var id string
-	err = tx.QueryRowContext(ctx, `SELECT id FROM factory_jobs WHERE status='queued' ORDER BY queue_sequence LIMIT 1`).Scan(&id)
+	// Runs start in this process here, and never in a sandbox.
+	id, err := s.nextRun(ctx, tx, s, false, func(after int64) (id string, sequence int64, err error) {
+		err = tx.QueryRowContext(ctx, `SELECT id,queue_sequence FROM factory_jobs WHERE status='queued' AND queue_sequence>? ORDER BY queue_sequence LIMIT 1`, after).Scan(&id, &sequence)
+		return id, sequence, err
+	})
 	if errors.Is(err, sql.ErrNoRows) {
+		// Runs that nextRun ended stay ended.
+		if err := tx.Commit(); err != nil {
+			return AttemptClaim{}, errors.New("commit SQLite job claim")
+		}
 		return AttemptClaim{}, ErrNoQueuedJobs
 	}
 	if err != nil {
@@ -718,7 +725,7 @@ func (s *SQLiteStore) claimNext(attemptAware bool) (AttemptClaim, error) {
 	if err != nil {
 		return AttemptClaim{}, errors.New("read claimed SQLite job")
 	}
-	if err := claimComments(ctx, tx, &snapshot, false); err != nil {
+	if err := s.claimComments(ctx, tx, &snapshot, false, false); err != nil {
 		return AttemptClaim{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -2004,6 +2011,25 @@ func (s *SQLiteStore) cancelTx(ctx context.Context, tx *sql.Tx, id string) error
 		return ErrInvalidTransition
 	}
 	return nil
+}
+
+func (s *SQLiteStore) refuseRunTx(ctx context.Context, tx *sql.Tx, id string) error {
+	threadID, priorStatus, err := s.sqliteThreadDoneTransition(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	stamp := now.Format(time.RFC3339Nano)
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_jobs SET status='failed',updated_at=? WHERE id=? AND status='queued'`, stamp, id); err != nil {
+		return errors.New("refuse queued SQLite job")
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_verification_evidence(job_id,evidence_json,updated_at) VALUES(?,?,?)`, id, refusedRunEvidence, stamp); err != nil {
+		return errors.New("record SQLite job refusal")
+	}
+	if err := insertEvent(ctx, tx, id, string(StatusFailed), refusedRunEvent, now, s.config.MaxEventsPerJob); err != nil {
+		return errors.New("record SQLite job refusal")
+	}
+	return s.recordSQLiteDoneTransition(ctx, tx, id, threadID, priorStatus, now)
 }
 
 func (s *SQLiteStore) Finish(id string, status Status) error {

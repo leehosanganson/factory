@@ -89,7 +89,11 @@ func (p Poller) Run(ctx context.Context) error {
 	defer ticker.Stop()
 	for {
 		if err := p.PollOnce(ctx); err != nil && ctx.Err() == nil && p.Log != nil {
-			fmt.Fprintln(p.Log, "issue poll cycle failed; retrying after configured interval")
+			if errors.Is(err, restjobs.ErrIntakeOwnerNoAccess) {
+				fmt.Fprintln(p.Log, "issues of a limited project were left alone; the issue poller cannot open it")
+			} else {
+				fmt.Fprintln(p.Log, "issue poll cycle failed; retrying after configured interval")
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -197,7 +201,8 @@ func (p Poller) PollOnce(ctx context.Context) error {
 			}
 			pendingIssues[key] = struct{}{}
 			durable, err := p.dispatch(ctx, destination, current)
-			if err != nil && firstErr == nil {
+			// This one needs a person, so it is told before an error that the next cycle may solve.
+			if err != nil && (firstErr == nil || errors.Is(err, restjobs.ErrIntakeOwnerNoAccess)) {
 				firstErr = err
 			}
 			if !durable {
@@ -252,6 +257,9 @@ func (p Poller) dispatch(ctx context.Context, destination string, snapshot issue
 			return false, errors.New("issue provenance conflict quarantine was not durably confirmed; trigger label retained")
 		}
 		return true, nil
+	}
+	if errors.Is(err, restjobs.ErrIntakeOwnerNoAccess) {
+		return false, err
 	}
 	if err != nil {
 		return false, errors.New("durable issue admission was not confirmed; trigger label retained")

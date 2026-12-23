@@ -1095,6 +1095,8 @@ func TestProjectAccessIsReadOncePerRequest(t *testing.T) {
 	w.addLimitedNotebook()
 	w.addLimitedWork()
 	w.limit("alice", "bob")
+	// Without the sandbox, a queued run also asks why it waits, from the read that live pages share.
+	w.handler.recordSandboxedLocked("worker", true)
 	thread, notes := "/v1/threads/"+w.targets[1].thread, "/v1/folder/notebooks/"+limitedNotebook
 	calls := []struct{ method, path, body string }{
 		{"GET", "/v1/notifications", ""}, {"GET", "/v1/threads", ""}, {"GET", thread, ""}, {"GET", thread + "/entries", ""},

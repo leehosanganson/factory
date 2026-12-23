@@ -28,7 +28,7 @@ func announceLiveTx(ctx context.Context, tx *sql.Tx, ownership string, attempt A
 	return nil
 }
 
-func takeLiveNotesTx(ctx context.Context, tx *sql.Tx, attempt AttemptHandle, final bool) (LiveNoteBatch, error) {
+func (p *projectAdmin) takeLiveNotesTx(ctx context.Context, tx *sql.Tx, attempt AttemptHandle, final, postgres bool) (LiveNoteBatch, error) {
 	jobID := attempt.JobID
 	var cancelRequested bool
 	if err := tx.QueryRowContext(ctx, `SELECT cancellation_requested FROM factory_jobs WHERE id=$1`, jobID).Scan(&cancelRequested); err != nil {
@@ -65,6 +65,12 @@ func takeLiveNotesTx(ctx context.Context, tx *sql.Tx, attempt AttemptHandle, fin
 	if len(waiting.Notes) == 0 {
 		return LiveNoteBatch{}, nil
 	}
+	if waiting, err = p.openLiveNotes(ctx, tx, jobID, waiting, postgres); err != nil {
+		return LiveNoteBatch{}, err
+	}
+	if len(waiting.Notes) == 0 {
+		return LiveNoteBatch{}, nil
+	}
 	if !final && !liveSettled(noteTimes(waiting.Notes), liveNow()) {
 		return LiveNoteBatch{}, nil
 	}
@@ -84,6 +90,28 @@ func takeLiveNotesTx(ctx context.Context, tx *sql.Tx, attempt AttemptHandle, fin
 		}
 	}
 	return batch, nil
+}
+
+// openLiveNotes takes out the notes of people who may not open the ticket any more. They stop waiting for this run, and a
+// later claim leaves them out for the same reason.
+func (p *projectAdmin) openLiveNotes(ctx context.Context, tx *sql.Tx, jobID string, waiting liveNoteSet, postgres bool) (liveNoteSet, error) {
+	var threadID string
+	if err := tx.QueryRowContext(ctx, `SELECT thread_id FROM factory_thread_jobs WHERE job_id=$1`, jobID).Scan(&threadID); err != nil {
+		return liveNoteSet{}, errors.New("read live note thread")
+	}
+	_, mayOpen, err := p.threadReader(ctx, tx, threadID, postgres)
+	if err != nil {
+		return liveNoteSet{}, err
+	}
+	var open liveNoteSet
+	for i, note := range waiting.Notes {
+		if mayOpen(note.Author) {
+			open.Notes, open.IDs = append(open.Notes, note), append(open.IDs, waiting.IDs[i])
+		} else if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_entries SET live_state=NULL WHERE id=$1`, waiting.IDs[i]); err != nil {
+			return liveNoteSet{}, errors.New("end live waiting")
+		}
+	}
+	return open, nil
 }
 
 func noteTimes(notes []PromptComment) []time.Time {
@@ -232,7 +260,7 @@ func (s *SQLiteStore) TakeLiveNotes(attempt AttemptHandle, final bool) (LiveNote
 	}
 	defer cancel()
 	defer tx.Rollback()
-	batch, err := takeLiveNotesTx(ctx, tx, attempt, final)
+	batch, err := s.takeLiveNotesTx(ctx, tx, attempt, final, false)
 	if err != nil {
 		return LiveNoteBatch{}, err
 	}
@@ -300,7 +328,7 @@ func (s *PostgresStore) TakeLiveNotes(attempt AttemptHandle, final bool) (LiveNo
 		return LiveNoteBatch{}, err
 	}
 	defer tx.Rollback()
-	batch, err := takeLiveNotesTx(ctx, tx, attempt, final)
+	batch, err := s.takeLiveNotesTx(ctx, tx, attempt, final, true)
 	if err != nil {
 		return LiveNoteBatch{}, err
 	}
