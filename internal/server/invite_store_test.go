@@ -64,12 +64,12 @@ func TestInvitesSurviveReloadAndExpireOnTheirDay(t *testing.T) {
 	}
 	reopened := OpenAccountStore(path, "admin", nil)
 	reopened.clock = func() time.Time { return now.Add(time.Hour) }
-	pending := reopened.PendingInvites()
+	pending := reopened.PendingInvites("owner")
 	if len(pending) != 1 || pending[0].ID != invite.ID || pending[0].Name != "Dana Lee" || !pending[0].ExpiresAt.Equal(invite.ExpiresAt) {
 		t.Fatalf("pending after reload = %+v", pending)
 	}
 	reopened.clock = func() time.Time { return invite.ExpiresAt }
-	if got := reopened.PendingInvites(); len(got) != 0 {
+	if got := reopened.PendingInvites("owner"); len(got) != 0 {
 		t.Fatalf("expired invite still pending: %+v", got)
 	}
 	if _, err := reopened.AcceptInvite(token, nil, "dana", inviteePassword); accountCode(err) != "invite_invalid" {
@@ -116,7 +116,7 @@ func TestAcceptingAnInviteCreatesASignedInTeammateOnce(t *testing.T) {
 	if len(teammates) != 1 || teammates[0].Name != "Dana Lee" {
 		t.Fatalf("teammates = %+v", teammates)
 	}
-	if got := store.PendingInvites(); len(got) != 0 {
+	if got := store.PendingInvites("owner"); len(got) != 0 {
 		t.Fatalf("used invite still pending: %+v", got)
 	}
 	if _, err := store.AcceptInvite(token, nil, "dana2", inviteePassword); accountCode(err) != "invite_invalid" {
@@ -197,7 +197,7 @@ func TestAnInvalidChosenNameKeepsTheInvite(t *testing.T) {
 					t.Fatalf("check of name %q: %v", name, err)
 				}
 			}
-			if len(store.PendingInvites()) != 1 || len(store.Teammates()) != 0 {
+			if len(store.PendingInvites("owner")) != 1 || len(store.Teammates()) != 0 {
 				t.Fatal("a refused name changed the accounts")
 			}
 			if err := join(store, token, nil); err != nil {
@@ -217,7 +217,7 @@ func TestUnusableInvitesAllGetTheSameRefusal(t *testing.T) {
 		t.Fatal(err)
 	}
 	revokedInvite, revoked := createInvite(t, store, "", 7)
-	if err := store.RevokeInvite(revokedInvite.ID); err != nil {
+	if err := store.RevokeInvite(revokedInvite.ID, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	store.clock = func() time.Time { return now.Add(25 * time.Hour) }
@@ -262,7 +262,7 @@ func TestRefusedChoicesKeepTheInvite(t *testing.T) {
 			t.Fatalf("accept %q: %v, want %s", c.username, err, c.code)
 		}
 	}
-	if got := store.PendingInvites(); len(got) != 1 {
+	if got := store.PendingInvites("owner"); len(got) != 1 {
 		t.Fatalf("refused choices used the invite: %+v", got)
 	}
 	if _, err := store.AcceptInvite(token, nil, "dana", strings.Repeat("p", 1024)); err != nil {
@@ -315,13 +315,13 @@ func TestRevokeRemovesAPendingInvite(t *testing.T) {
 	store, _ := newAccountStore(t, nil)
 	invite, _ := createInvite(t, store, "", 7)
 	kept, _ := createInvite(t, store, "Kept", 7)
-	if err := store.RevokeInvite(invite.ID); err != nil {
+	if err := store.RevokeInvite(invite.ID, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if got := store.PendingInvites(); len(got) != 1 || got[0].ID != kept.ID {
+	if got := store.PendingInvites("owner"); len(got) != 1 || got[0].ID != kept.ID {
 		t.Fatalf("pending after revoke = %+v", got)
 	}
-	if err := store.RevokeInvite("0000000000000000"); accountCode(err) != "not_found" {
+	if err := store.RevokeInvite("0000000000000000", "owner"); accountCode(err) != "not_found" {
 		t.Fatalf("revoke unknown: %v", err)
 	}
 }
@@ -346,7 +346,7 @@ func TestStoredInvitesAreCappedUntilOldOnesExpire(t *testing.T) {
 	store.clock = func() time.Time { return now }
 	for range maxStoredInvites {
 		invite, _ := createInvite(t, store, "", 1)
-		if err := store.RevokeInvite(invite.ID); err != nil {
+		if err := store.RevokeInvite(invite.ID, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -354,7 +354,7 @@ func TestStoredInvitesAreCappedUntilOldOnesExpire(t *testing.T) {
 	if accountCode(err) != "invite_limit" || strings.Contains(err.Error(), "waiting") || !strings.Contains(err.Error(), "expire") {
 		t.Fatalf("invite over the stored limit: %v", err)
 	}
-	if len(store.PendingInvites()) != 0 {
+	if len(store.PendingInvites("owner")) != 0 {
 		t.Fatal("revoked invites still pending")
 	}
 	store.clock = func() time.Time { return now.Add(25 * time.Hour) }

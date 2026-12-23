@@ -25,19 +25,29 @@ type inviteView struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	CreatedBy string `json:"created_by"`
-	CreatedAt string `json:"created_at"`
-	ExpiresAt string `json:"expires_at"`
+	// CreatedByName is the shown name of the person who made the invite. Only the admin gets it.
+	CreatedByName string `json:"created_by_name,omitempty"`
+	// FromMember tells the admin which invites stop when member invites are turned off.
+	FromMember bool   `json:"from_member,omitempty"`
+	CreatedAt  string `json:"created_at"`
+	ExpiresAt  string `json:"expires_at"`
 }
 
 func viewInvite(invite restserver.Invite) inviteView {
 	return inviteView{ID: invite.ID, Name: invite.Name, CreatedBy: invite.CreatedBy, CreatedAt: invite.CreatedAt.UTC().Format(time.RFC3339), ExpiresAt: invite.ExpiresAt.UTC().Format(time.RFC3339)}
 }
 
-func (h *Handler) listInvites(w http.ResponseWriter) {
-	invites := h.accounts.PendingInvites()
+// listInvites answers the admin with every open invite and who made it, and
+// anyone else with their own.
+func (h *Handler) listInvites(w http.ResponseWriter, current session) {
+	invites := h.accounts.PendingInvites(current.username)
 	views := make([]inviteView, 0, len(invites))
 	for _, invite := range invites {
-		views = append(views, viewInvite(invite))
+		view := viewInvite(invite)
+		if current.principal.Role == "operator" {
+			view.CreatedByName, view.FromMember = h.accounts.ShownName(invite.CreatedBy), invite.FromMember
+		}
+		views = append(views, view)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"invites": views})
 }
@@ -59,20 +69,22 @@ func (h *Handler) createInvite(w http.ResponseWriter, r *http.Request, current s
 		writeAccountFailure(w, err)
 		return
 	}
+	h.logf("invite created: account %s", h.accountDigest(current.username))
 	writeJSON(w, http.StatusCreated, map[string]any{"invite": viewInvite(invite), "token": token})
 }
 
-func (h *Handler) revokeInvite(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) revokeInvite(w http.ResponseWriter, r *http.Request, current session) {
 	var input struct {
 		ID string `json:"id"`
 	}
 	if !decodeAccountBody(w, r, &input) {
 		return
 	}
-	if err := h.accounts.RevokeInvite(input.ID); err != nil {
+	if err := h.accounts.RevokeInvite(input.ID, current.username); err != nil {
 		writeAccountFailure(w, err)
 		return
 	}
+	h.logf("invite revoked: by account %s", h.accountDigest(current.username))
 	writeJSON(w, http.StatusOK, map[string]any{"revoked": input.ID})
 }
 

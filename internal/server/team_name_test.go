@@ -120,7 +120,7 @@ func TestAnInviteThatDoesNotWorkRevealsNoNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	revoked, revokedToken := createInvite(t, store, "", 7)
-	if err := store.RevokeInvite(revoked.ID); err != nil {
+	if err := store.RevokeInvite(revoked.ID, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	_, expired := createInvite(t, store, "", 1)

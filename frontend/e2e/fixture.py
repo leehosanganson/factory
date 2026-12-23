@@ -72,7 +72,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             or self.command == "GET" and path == "/ui/api/v1/intake" and not parsed.query
             or self.command == "PUT" and re.fullmatch(r"/ui/api/v1/intake/[A-Za-z0-9_.-]+", path) and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/teammates" and not parsed.query
-            or self.command == "POST" and path in ("/ui/api/v1/teammates", "/ui/api/v1/teammates/reset", "/ui/api/v1/teammates/remove", "/ui/api/v1/teammates/team-name", "/ui/api/v1/teammates/two-step/reset", "/ui/api/v1/account/password", "/ui/api/v1/account/name") and not parsed.query
+            or self.command == "POST" and path in ("/ui/api/v1/teammates", "/ui/api/v1/teammates/reset", "/ui/api/v1/teammates/remove", "/ui/api/v1/teammates/team-name", "/ui/api/v1/teammates/member-invites", "/ui/api/v1/teammates/two-step/reset", "/ui/api/v1/account/password", "/ui/api/v1/account/name") and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/account/two-step" and not parsed.query
             or self.command == "POST" and path in ("/ui/login/code", "/ui/api/v1/account/two-step/start", "/ui/api/v1/account/two-step/enable", "/ui/api/v1/account/two-step/disable", "/ui/api/v1/account/two-step/recovery-codes") and not parsed.query
             or self.command == "GET" and path in ("/ui/invite", "/ui/api/v1/invites") and not parsed.query
