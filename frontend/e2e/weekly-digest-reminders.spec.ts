@@ -93,10 +93,11 @@ test.describe('weekly digest reminders', () => {
   test('shows the Coming up list with each line, its day and its notebook and page', async ({ page }) => {
     await openDigest(page, () => withRequests);
     const section = comingUp(page);
+    await expect(page.locator('.digest-group h2')).toHaveText(['Needs attention 1', 'Coming up 2', 'In progress 1', 'Waiting to start 1', 'Finished 1']);
     await expect(section.getByRole('heading', { name: 'Coming up' })).toBeVisible();
     await expect(section.getByText('Plumber arrives')).toBeVisible();
-    await expect(section).toContainText('Fri 18 Dec, 14:30 · Home plan, Plan');
-    await expect(section).toContainText('Thu 3 Dec · Home plan, Bathroom');
+    await expect(section.getByRole('listitem').filter({ hasText: 'Plumber arrives' }).locator('.digest-meta')).toHaveText('Fri 18 Dec, 14:30, Home plan, Plan');
+    await expect(section.getByRole('listitem').filter({ hasText: 'Pay the tiler deposit' }).locator('.digest-meta')).toHaveText('Thu 3 Dec, Home plan, Bathroom, Overdue');
     await shoot(page, 'digest-desktop-light.png');
   });
 
@@ -135,7 +136,7 @@ test.describe('weekly digest reminders', () => {
       await page.setViewportSize(viewport);
       await openDigest(page, currentWeek, 'submitter');
       const row = comingUp(page).locator('li', { hasText: 'Plumber arrives' });
-      await expect(row).toContainText('Fri 18 Dec, 14:30 · Home plan, Plan');
+      await expect(row.locator('.digest-meta')).toHaveText('Fri 18 Dec, 14:30, Home plan, Plan');
       await expect(row.getByRole('link', { name: 'Open page' })).toHaveAttribute('href', '#notebook/home-plan/plan.md');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     });
@@ -172,12 +173,13 @@ test.describe('weekly digest reminders', () => {
     expect(text).toContain('Coming up\n- Pay the tiler deposit · Thu 3 Dec · Home plan, Bathroom · Overdue since Thu 3 Dec\n- Plumber arrives · Fri 18 Dec, 14:30 · Home plan, Plan');
   });
 
-  test('Group by owner keeps the Coming up list above the owner groups', async ({ page }) => {
+  test('Group by owner puts the Coming up list after the owner groups', async ({ page }) => {
     const owned = { ...thisWeek, counts: { ...emptyCounts, finished: 1 }, finished: [{ id: 'owned-1', status: 'done', created_at: '2026-12-08T09:00:00Z', finished_at: '2026-12-08T10:00:00Z', title: 'Book the tiler', owner: 'carol', owner_name: 'Carol Chen' }] };
     await openDigest(page, () => owned);
     await page.getByLabel('Group by owner').click();
     await expect(page.getByRole('heading', { name: 'Carol Chen 1' })).toBeVisible();
     await expect(comingUp(page).getByText('Plumber arrives')).toBeVisible();
+    await expect(page.locator('.digest-group h2')).toHaveText(['Carol Chen 1', 'Coming up 2']);
     await shoot(page, 'digest-desktop-coming-up-group-by-owner.png');
   });
 
@@ -197,7 +199,7 @@ test.describe('weekly digest reminders', () => {
     await shoot(page, 'digest-phone-light.png');
   });
 
-  test('a phone with Group by owner on keeps the Coming up list above the owner groups without horizontal scroll', async ({ page }) => {
+  test('a phone with Group by owner on puts the Coming up list after the owner groups without horizontal scroll', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openDigest(page, () => withRequests);
     // On a phone, grouping sits behind the More menu.
@@ -207,6 +209,7 @@ test.describe('weekly digest reminders', () => {
     await expect(comingUp(page).getByText('Plumber arrives')).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
+    await expect(page.locator('.digest-group h2').last()).toHaveText('Coming up 2');
     await shoot(page, 'digest-phone-group-by-owner.png');
   });
 

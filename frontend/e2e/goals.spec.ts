@@ -12,7 +12,7 @@ const agents = [{ name: 'codex', label: 'Codex', ready: true }];
 
 type Progress = { total: number; todo?: number; done: number; in_progress: number; needs_attention: number };
 type Goal = { id: string; project: string; name: string; description: string; closed: boolean; can_edit: boolean; created_by?: string; created_at: string; updated_at: string };
-type Row = { id: string; title: string; status: string; mine: boolean; created_at: string; updated_at: string };
+type Row = { id: string; title: string; status: string; state?: string; mine: boolean; can_open?: boolean; created_at: string; updated_at: string };
 type Detail = { goal: Goal; progress: Progress; requests: Row[]; pull_requests: { thread_id: string; title: string; url: string; number: number }[] };
 type Write = { method: string; path: string; body: Record<string, unknown> | null };
 
@@ -20,9 +20,9 @@ const launch: Detail = {
   goal: { id: 'goal_launch', project: 'fixture', name: 'Launch the spring menu', description: 'Every item on the spring menu is live on the website.', closed: false, can_edit: true, created_by: 'Submitter', created_at: created, updated_at: created },
   progress: { total: 3, done: 1, in_progress: 2, needs_attention: 0 },
   requests: [
-    { id: 'req-menu', title: 'Update the menu page', status: 'in_progress', mine: true, created_at: created, updated_at: created },
-    { id: 'req-prices', title: 'Check the prices', status: 'done', mine: true, created_at: created, updated_at: created },
-    { id: 'req-teammate', title: 'Order the new badges', status: 'in_progress', mine: false, created_at: created, updated_at: created },
+    { id: 'req-menu', title: 'Update the menu page', status: 'in_progress', mine: true, can_open: true, created_at: created, updated_at: created },
+    { id: 'req-prices', title: 'Check the prices', status: 'done', mine: true, can_open: true, created_at: created, updated_at: created },
+    { id: 'req-teammate', title: 'Order the new badges', status: 'in_progress', mine: false, can_open: true, created_at: created, updated_at: created },
   ],
   pull_requests: [{ thread_id: 'req-prices', title: 'Check the prices', url: 'https://github.com/example/fixture/pull/7', number: 7 }],
 };
@@ -112,7 +112,7 @@ test('the creator reads progress and pull requests and can edit the goal', async
   await expect(page.getByRole('heading', { name: 'Launch the spring menu', exact: true })).toBeVisible();
   await expect(page.getByRole('progressbar', { name: '1 of 3 done' })).toHaveAttribute('value', '1');
   await expect(page.getByText('2 in progress', { exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Check the prices', exact: true })).toHaveAttribute('href', 'https://github.com/example/fixture/pull/7');
+  await expect(page.getByRole('region', { name: 'Pull requests' }).getByRole('link', { name: 'Check the prices', exact: true })).toHaveAttribute('href', 'https://github.com/example/fixture/pull/7');
   await expect(page.getByRole('button', { name: 'Edit goal' })).toBeVisible();
   await shot(page, 'goal-creator-desktop');
 });
@@ -131,12 +131,12 @@ test('a goal counts its todo tickets apart from the work in progress, and leaves
   await signIn(page, 'submitter');
   await openGoals(page);
   const card = (name: string) => page.locator('.goal-card', { has: page.getByRole('link', { name, exact: true }) });
-  await expect(card('Plan the offsite').locator('.goal-progress .muted')).toHaveText('2 to do · 1 in progress');
+  await expect(card('Plan the offsite').locator('.goal-progress .muted')).toHaveText('2 to do, 1 in progress');
   await expect(card('Launch the spring menu').locator('.goal-progress .muted')).toHaveText('2 in progress');
-  await expect(card('Fix the till').locator('.goal-progress .muted')).toHaveText('2 to do · 1 in progress · 1 needs attention');
-  await expect(card('Paint the wall').locator('.goal-progress .muted')).toHaveText('2 to do · 1 in progress · 2 need attention');
+  await expect(card('Fix the till').locator('.goal-progress .muted')).toHaveText('2 to do, 1 in progress, 1 needs attention');
+  await expect(card('Paint the wall').locator('.goal-progress .muted')).toHaveText('2 to do, 1 in progress, 2 need attention');
   await page.getByRole('link', { name: 'Plan the offsite', exact: true }).click();
-  await expect(page.getByText('2 to do · 1 in progress', { exact: true })).toBeVisible();
+  await expect(page.locator('.goal-page .goal-progress .muted')).toHaveText('2 to do, 1 in progress');
 });
 
 test('a GitLab server names the goal results as merge requests', async ({ page }) => {
@@ -158,6 +158,128 @@ test('a GitLab server names the goal results as merge requests', async ({ page }
   await expect(pulls).not.toContainText('#7');
 });
 
+test('a long goal fits a phone and a failed detail load can be retried', async ({ page }) => {
+  const name = 'SpringMenu'.repeat(8);
+  await mockGoals(page, [{ ...launch, goal: { ...launch.goal, name } }]);
+  await page.route('**/ui/api/v1/goals/goal_launch', route => route.fulfill({ status: 500, json: {} }), { times: 1 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, 'submitter');
+  await openGoals(page);
+  const link = page.getByRole('link', { name, exact: true });
+  await expect(link).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await link.press('Enter');
+  await page.getByRole('button', { name: 'Try again' }).press('Enter');
+  await expect(page.getByRole('link', { name: 'Update the menu page', exact: true })).toHaveAttribute('href', '#request/req-menu');
+});
+
+test('a retry keeps its button in place until the goal loads, and saving the edit form returns to Edit goal', async ({ page }) => {
+  await mockGoals(page, [launch]);
+  let answer = () => {};
+  let calls = 0;
+  await page.route('**/ui/api/v1/goals/goal_launch', async (route) => {
+    if (route.request().method() !== 'GET' || ++calls > 3) return route.fallback();
+    if (calls > 1) await new Promise<void>((resolve) => { answer = resolve; });
+    return calls === 3 ? route.fallback() : route.fulfill({ status: 500, json: {} });
+  });
+  await signIn(page, 'submitter');
+  await openGoals(page);
+  await page.getByRole('link', { name: 'Launch the spring menu', exact: true }).click();
+  const error = page.locator('[data-message="error"]').filter({ hasText: 'Factory could not open this goal.' });
+  const retry = error.getByRole('button', { name: 'Try again' });
+  const assertive = page.locator('[data-announcer="assertive"]');
+  await expect(assertive).toHaveText('Factory could not open this goal.');
+  // Count each time the words are put in the region a screen reader follows.
+  await assertive.evaluate((region) => {
+    new MutationObserver(() => { if (region.textContent) region.setAttribute('data-said', String(Number(region.getAttribute('data-said')) + 1)); }).observe(region, { childList: true });
+  });
+  for (const attempt of [2, 3]) {
+    await retry.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => calls).toBe(attempt);
+    await expect(error).toBeVisible();
+    await expect(retry).toBeDisabled();
+    await expect(retry).toBeFocused();
+    answer();
+    if (attempt === 2) {
+      await expect(retry).toBeEnabled();
+      await expect(retry).toBeFocused();
+      // The same failure a second time is read again.
+      await expect(assertive).toHaveAttribute('data-said', '1');
+      await expect(assertive).toHaveText('Factory could not open this goal.');
+    }
+  }
+  await expect(page.getByRole('heading', { name: 'Launch the spring menu', exact: true })).toBeVisible();
+  await expect(error).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Edit goal' }).press('Enter');
+  await page.getByLabel('Goal name', { exact: true }).fill('Launch the summer menu');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Launch the summer menu', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit goal' })).toBeFocused();
+});
+
+test('on a desktop the filter and New goal end where the rows end', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await mockGoals(page, [launch]);
+  await signIn(page, 'submitter');
+  await openGoals(page);
+  const right = async (box: Promise<{ x: number; width: number } | null>) => { const found = (await box)!; return found.x + found.width; };
+  const row = page.locator('.goal-list > li').first();
+  await expect(row).toBeVisible();
+  const button = await right(page.getByRole('button', { name: 'New goal', exact: true }).boundingBox());
+  expect(Math.abs(button - await right(row.boundingBox()))).toBeLessThanOrEqual(1);
+});
+
+test('goals and requests that need attention come first, and every request the reader can open is a link', async ({ page }) => {
+  const row = (id: string, state: string, extra: Partial<Row> = {}): Row => ({ id, title: `Request ${id}`, status: 'in_progress', state, mine: false, can_open: true, created_at: created, updated_at: created, ...extra });
+  const goal = (id: string, name: string, needs_attention: number): Detail => ({ ...launch, goal: { ...launch.goal, id, name }, progress: { ...launch.progress, needs_attention } });
+  await mockGoals(page, [goal('g1', 'First calm goal', 0), goal('g2', 'First urgent goal', 1), goal('g3', 'Second calm goal', 0), {
+    ...goal('g4', 'Second urgent goal', 2),
+    requests: [row('done', 'done'), row('stopped', 'stopped'), row('todo', 'todo'), row('queued', 'queued'), row('working', 'working'), row('review', 'review'), row('failed', 'failed'), row('hidden', 'needs_you', { title: '', can_open: false })],
+  }]);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signIn(page, 'submitter');
+  await openGoals(page);
+  await expect(page.locator('.goal-list .goal-link')).toHaveText(['First urgent goal', 'Second urgent goal', 'First calm goal', 'Second calm goal']);
+  // Every bar starts and ends at the same place, whatever the numbers beside it.
+  const bars = await page.locator('.goal-list progress').evaluateAll((items) => items.map((item) => { const box = item.getBoundingClientRect(); return `${box.left} ${box.right}`; }));
+  expect(new Set(bars).size).toBe(1);
+  await page.getByRole('link', { name: 'Second urgent goal', exact: true }).click();
+  await expect(page.locator('.goal-requests li')).toHaveText(['Request failed, Run failed', 'Teammate request, Needs you', 'Request review, Ready to review', 'Request queued, Queued', 'Request working, Working', 'Request todo, Todo', 'Request stopped, Stopped', 'Request done, Done']);
+  await expect(page.locator('.goal-requests').getByRole('link')).toHaveCount(7);
+  await expect(page.locator('.goal-requests').getByRole('link', { name: 'Request working', exact: true })).toHaveAttribute('href', '#request/working');
+  await expect(page.locator('.goal-requests li').filter({ hasText: 'Teammate request' }).getByRole('link')).toHaveCount(0);
+});
+
+for (const width of [1280, 390]) {
+  test(`a long goal name wraps between words and stops after two lines at ${width}px`, async ({ page }) => {
+    const name = 'Launch the spring menu in every restaurant, shop and website before the end of May';
+    await mockGoals(page, [{ ...launch, goal: { ...launch.goal, name }, requests: [{ ...launch.requests[0], title: name }] }]);
+    await page.setViewportSize({ width, height: 844 });
+    await signIn(page, 'submitter');
+    await openGoals(page);
+    const card = page.locator('.goal-card');
+    const link = card.getByRole('link', { name, exact: true });
+    await expect(link).toHaveAttribute('title', name);
+    const text = link.locator('.two-lines');
+    expect(await text.evaluate((el) => el.clientHeight / parseFloat(getComputedStyle(el).lineHeight))).toBeLessThan(2.1);
+    // No line ends inside a word.
+    expect(await text.evaluate((el) => {
+      const node = el.firstChild!;
+      const words = [...node.textContent!.matchAll(/\S+/g)];
+      return words.filter((word) => {
+        const range = document.createRange();
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        return range.getClientRects().length > 1;
+      }).map((word) => word[0]);
+    })).toEqual([]);
+    await expect(card.getByText('fixture', { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(card.getByText('1 of 3 done', { exact: true })).toBeInViewport({ ratio: 1 });
+  });
+}
+
 test('a teammate reads the goal without edit controls and sees their own request in progress', async ({ page }) => {
   await mockGoals(page, [readOnly(launch)]);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -168,7 +290,7 @@ test('a teammate reads the goal without edit controls and sees their own request
   await expect(page.getByRole('button', { name: 'Edit goal' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Delete goal' })).toHaveCount(0);
   await expect(page.getByText('Order the new badges')).toBeVisible();
-  await expect(page.locator('.goal-requests .status').nth(2)).toHaveText('Working');
+  await expect(page.locator('.goal-requests li').filter({ hasText: 'Order the new badges' }).locator('.status')).toHaveText('Working');
   await shot(page, 'goal-teammate-desktop');
 });
 
@@ -181,7 +303,9 @@ test('the goal page fits a 390px phone without horizontal scrolling', async ({ p
   expect((await page.getByRole('link', { name: 'Launch the spring menu', exact: true }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await page.getByRole('link', { name: 'Launch the spring menu', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Edit goal' })).toBeVisible();
-  for (const name of ['All goals', 'Check the prices']) expect((await page.getByRole('link', { name, exact: true }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  const targets = page.getByRole('link', { name: /^(All goals|Check the prices)$/ });
+  await expect(targets).toHaveCount(3);
+  for (const target of await targets.all()) expect((await target.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   await shot(page, 'goal-creator-phone', true);
@@ -218,6 +342,7 @@ test('an empty goals list invites a first goal, and creating one opens it', asyn
   await signIn(page, 'submitter');
   await openGoals(page);
   await expect(page.getByText('No goals yet.')).toBeVisible();
+  await expect(page.locator('.goals-page').getByRole('button', { name: 'New goal', exact: true })).toHaveCount(1);
   const filter = page.getByRole('button', { name: 'Filter goals' });
   await filter.press('Enter');
   await page.keyboard.press('Tab');
@@ -233,7 +358,12 @@ test('an empty goals list invites a first goal, and creating one opens it', asyn
   await page.getByRole('button', { name: 'New goal', exact: true }).first().click();
   await expect(page.getByRole('form', { name: 'New goal' })).toBeVisible();
   await shot(page, 'goal-new-form-desktop');
+  await expect(page.getByLabel('Goal name', { exact: true })).toHaveAccessibleDescription(/Everyone on this project can see this\./);
+  await expect(page.getByText('Everyone on this project can see this.')).toBeHidden();
+  await page.getByRole('button', { name: 'Goal example' }).click();
   await expect(page.getByText('Everyone on this project can see this.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'New goal' })).toBeVisible();
   await page.getByLabel('Goal name', { exact: true }).fill('Spring menu');
   await page.getByLabel('What does done look like? (optional)').fill('Get the menu live.');
   await page.getByRole('button', { name: 'Create goal', exact: true }).click();
@@ -331,7 +461,7 @@ test('a teammate goal page at 390px has no edit controls', async ({ page }) => {
   await page.getByRole('link', { name: 'Launch the spring menu', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Launch the spring menu', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit goal' })).toHaveCount(0);
-  await expect(page.locator('.goal-requests .status').nth(2)).toHaveText('Working');
+  await expect(page.locator('.goal-requests li').filter({ hasText: 'Order the new badges' }).locator('.status')).toHaveText('Working');
   await shot(page, 'goal-teammate-phone', true);
 });
 
@@ -380,7 +510,7 @@ test('a failed goals page says so, and Try again loads the goals', async ({ page
   await signIn(page, 'submitter');
   failing = true;
   await openGoals(page);
-  const notice = page.locator('[data-message="note"]').filter({ hasText: 'Factory could not load your goals. Try again.' });
+  const notice = page.locator('[data-message="error"]').filter({ hasText: 'Factory could not load your goals.' });
   await expect(notice).toBeVisible();
   failing = false;
   await notice.getByRole('button', { name: 'Try again', exact: true }).click();
