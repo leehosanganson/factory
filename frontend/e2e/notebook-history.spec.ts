@@ -36,6 +36,12 @@ function freshMock(): Mock {
   };
 }
 
+// withNewest adds the save the page shows now, so the two versions under it are both old ones.
+function withNewest(mock: Mock): Mock {
+  mock.history.unshift({ id: 'c'.repeat(40), time: '2026-12-10T09:00:00Z', who: 'Mira', description: 'Mira edited Renovation plan', content: mock.current });
+  return mock;
+}
+
 async function fixture(): Promise<Runtime> {
   const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
@@ -96,9 +102,9 @@ async function openHistory(page: Page) {
   await expect(page.getByRole('heading', { name: 'History', exact: true, level: 1 })).toBeVisible();
 }
 
-async function openVersion(page: Page, description: string) {
+async function openVersion(page: Page, description: string, title = 'Old version') {
   await page.getByRole('link', { name: description, exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Old version', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
 }
 
 test('Changes shows words, rewrites and nearby text by default', async ({ page }) => {
@@ -107,18 +113,22 @@ test('Changes shows words, rewrites and nearby text by default', async ({ page }
   mock.history[0].content = '# Renovation plan\n\nConfirm estimates.\n\n## Kitchen\n\nOrder the green cabinets.\n\n- Fit shelves\n- Replace sink\n\nMeasure the windows.';
   await open(page, mock);
   await openHistory(page);
-  await openVersion(page, 'You edited Renovation plan');
+  await openVersion(page, 'You edited Renovation plan', 'Current version');
   const article = page.getByRole('article', { name: 'Page changes' });
   await expect(article).toBeVisible();
   await expect(article.locator('time')).toHaveAttribute('datetime', mock.history[1].time);
   await expect(article.locator('del')).toHaveText(['Removed: blue', 'Removed: Check the delivery date.']);
   await expect(article.locator('ins')).toHaveText(['Added: green', 'Added: Measure the windows.']);
+  // The page editor's tracked-change colours: indigo on its tint for new text, muted grey for removed text.
   await expect(article.locator('del').first()).toHaveCSS('text-decoration-line', 'line-through');
+  await expect(article.locator('del').first()).toHaveCSS('color', 'rgb(79, 80, 88)');
   await expect(article.locator('ins').first()).toHaveCSS('text-decoration-line', 'underline');
+  await expect(article.locator('ins').first()).toHaveCSS('color', 'rgb(75, 82, 196)');
+  await expect(article.locator('ins').first()).toHaveCSS('background-color', 'rgb(239, 240, 255)');
   await expect(article.getByRole('heading', { name: 'Kitchen' })).toBeVisible();
   await expect(article.getByRole('listitem')).toHaveCount(2);
   await expect(article).not.toContainText('Confirm estimates.');
-  await article.getByRole('button', { name: 'Show unchanged text' }).press('Enter');
+  await article.getByRole('button', { name: 'Show unchanged text starting with Renovation plan Confirm estimates', exact: true }).press('Enter');
   await expect(article).toContainText('Confirm estimates.');
   await page.getByRole('button', { name: 'Whole page' }).press('Space');
   await expect(page.getByRole('article')).toContainText('Order the green cabinets.');
@@ -132,7 +142,7 @@ test('Changes keeps table cells, link destinations and formatting changes visibl
   mock.history[0].content = 'Room | Cost\n--- | ---\nBath | 57\n\n**Budget**\n\n[Plan](b.md)';
   await open(page, mock);
   await openHistory(page);
-  await openVersion(page, mock.history[0].description);
+  await openVersion(page, mock.history[0].description, 'Current version');
   const article = page.getByRole('article');
   await expect(article.locator('del')).toHaveText([/Bath \| 42/, 'Removed: Budget', /a.md/]);
   await expect(article.locator('ins')).toHaveText([/Bath \| 57/, 'Added: **Budget**', /b.md/]);
@@ -144,7 +154,7 @@ test('added and removed paragraphs stay separate from unchanged text and code', 
   mock.history[0].content = 'Keep the chairs.\n\n~~~\n<new>\n~~~\n\nPaint the walls.';
   await open(page, mock);
   await openHistory(page);
-  await openVersion(page, mock.history[0].description);
+  await openVersion(page, mock.history[0].description, 'Current version');
   const article = page.getByRole('article');
   await expect(article.locator('del')).toHaveText(['Removed: Take down the old shelves.', /<old>/]);
   await expect(article.locator('ins')).toHaveText([/<new>/, 'Added: Paint the walls.']);
@@ -165,7 +175,7 @@ test('unreadable previous version leaves the saved page available', async ({ pag
   await open(page, mock);
   await openHistory(page);
   await page.route('**/history/' + oldestID, route => route.fulfill({ status: 404 }));
-  await openVersion(page, mock.history[0].description);
+  await openVersion(page, mock.history[0].description, 'Current version');
   await expect(page.locator('.old-version')).toContainText('Factory could not read the previous version.');
   await expect(page.getByRole('article')).toContainText('A first draft');
   await expect(page.getByRole('group', { name: 'Version view' })).toHaveCount(0);
@@ -173,12 +183,12 @@ test('unreadable previous version leaves the saved page available', async ({ pag
 
 for (const view of ['Changes', 'Whole page']) {
   test('Restore from ' + view + ' uses the selected save', async ({ page }) => {
-    const mock = freshMock();
+    const mock = withNewest(freshMock());
     await open(page, mock);
     await openHistory(page);
-    await openVersion(page, mock.history[0].description);
+    await openVersion(page, mock.history[1].description);
     await page.getByRole('button', { name: view, exact: true }).click();
-    await page.getByRole('button', { name: 'Restore this version', exact: true }).click();
+    await page.getByRole('button', { name: 'Restore', exact: true }).click();
     await page.getByRole('button', { name: 'Yes, restore this version' }).click();
     await expect(page.locator('[data-message="note"]').filter({ hasText: restored })).toBeVisible();
     expect(mock.restores).toEqual([{ version: newestID, baseHash: sha(currentText) }]);
@@ -203,7 +213,7 @@ test('a near-limit rewrite opens in Changes', async ({ page }) => {
   mock.history[0].content = 'New plans.\n\n'.repeat(21000);
   await open(page, mock);
   await openHistory(page);
-  await openVersion(page, mock.history[0].description);
+  await openVersion(page, mock.history[0].description, 'Current version');
   await expect(page.locator('article del')).toHaveCount(1);
   await expect(page.locator('article ins')).toHaveCount(1);
 });
@@ -236,7 +246,7 @@ test('History names writers, keepers and restorers without guessing missing name
   await expect(rows.nth(0)).toHaveAttribute('title', mock.history[0].who);
   await expect(rows.nth(4).getByText('Made by ' + full, { exact: true })).toBeAttached();
   await openVersion(page, 'Updated the schedule');
-  await expect(page.getByRole('region', { name: 'Old version notice' })).toContainText(full);
+  await expect(page.locator('.page-subtitle')).toContainText('Made by ' + full);
 });
 
 test('History lists each version with its time and who made it', async ({ page }) => {
@@ -267,7 +277,7 @@ test('a cut-short History says so in plain words', async ({ page }) => {
 });
 
 test('an old version opens read-only, labelled as an old version', async ({ page }) => {
-  const mock = freshMock();
+  const mock = withNewest(freshMock());
   await open(page, mock);
   await openHistory(page);
   await openVersion(page, 'You edited Renovation plan');
@@ -275,14 +285,79 @@ test('an old version opens read-only, labelled as an old version', async ({ page
   const text = page.getByRole('article', { name: 'Old version text' });
   await expect(text).toContainText('A first draft with rough numbers.');
   await expect(text.locator('em')).toHaveText('rough');
-  await expect(page.getByRole('region', { name: 'Old version notice' })).toContainText('This is not the current page.');
+  const saved = page.locator('.page-subtitle');
+  await expect(saved).toContainText('Renovation plan');
+  await expect(saved).toContainText('Made by you');
+  await expect(saved.locator('time')).toHaveAttribute('datetime', mock.history[1].time);
+  await expect(page.locator('main').getByText('Old version', { exact: true })).toHaveCount(1);
   await expect(page.getByLabel('Page text')).toHaveCount(0);
   await page.emulateMedia({ media: 'print' });
   await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Old version notice' })).toBeVisible();
+  await expect(saved).toBeVisible();
   await page.emulateMedia({ media: 'screen' });
   await expect(page.getByRole('button', { name: 'Edit page', exact: true })).toHaveCount(0);
-  await checkScreen(page, 'old-version');
+  await checkScreen(page, 'old-version', { tap: 'phone' });
+});
+
+test('the newest version is the current version and has no Restore', async ({ page }) => {
+  await open(page, freshMock());
+  await openHistory(page);
+  await openVersion(page, 'You edited Renovation plan', 'Current version');
+  await expect(page.getByRole('article', { name: 'Page changes' })).toBeVisible();
+  await expect(page.getByText('Old version')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Restore' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Whole page', exact: true }).click();
+  await expect(page.getByRole('article', { name: 'Current version text' })).toContainText('A first draft with rough numbers.');
+});
+
+test('the header of an old version holds its tools, with Restore as the one solid button', async ({ page }) => {
+  const mock = withNewest(freshMock());
+  await open(page, mock);
+  await openHistory(page);
+  await openVersion(page, mock.history[1].description);
+  const head = page.locator('.old-version > .page-head');
+  const tools = head.getByRole('button');
+  await expect(tools).toHaveText(['Changes', 'Whole page', 'Restore']);
+  const solid = () => page.locator('.old-version button').evaluateAll((buttons) => buttons.filter((button) => getComputedStyle(button).backgroundColor === 'rgb(75, 82, 196)').map((button) => button.textContent));
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(solid).toEqual(['Restore']);
+    const boxes = await tools.evaluateAll((buttons) => buttons.map((button) => { const box = button.getBoundingClientRect(); return { top: box.top, height: box.height, right: box.right }; }));
+    for (const box of boxes) {
+      expect(box.right).toBeLessThanOrEqual(width);
+      if (width < 941) expect(box.height).toBeGreaterThanOrEqual(44);
+      else expect(box.height).toBeLessThanOrEqual(30);
+    }
+    // One line of tools, and no sideways scroll.
+    expect(Math.abs(boxes[0].top - boxes[2].top)).toBeLessThanOrEqual(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    expect((await page.getByRole('article').boundingBox())!.y).toBeLessThan(220);
+  }
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect.poll(solid).toEqual(['Yes, restore this version']);
+});
+
+test('several folds of unchanged text each say what they start with', async ({ page }) => {
+  const mock = freshMock();
+  const text = (paint: string, tiles: string) => `First steps.\n\nCall the builder.\n\nPaint it ${paint}.\n\nOrder the lamps.\n\nMeasure the hall and the stairs again.\n\nPick a rug.\n\nUse ${tiles} tiles.`;
+  mock.history[1].content = text('white', 'small');
+  mock.history[0].content = text('cream', 'large');
+  await open(page, mock);
+  await openHistory(page);
+  await openVersion(page, mock.history[0].description, 'Current version');
+  const folds = page.getByRole('article').getByRole('button');
+  await expect(folds).toHaveCount(2);
+  await expect(folds.nth(0)).toHaveAccessibleName('Show unchanged text starting with First steps');
+  await expect(folds.nth(1)).toHaveAccessibleName('Show unchanged text starting with Measure the hall and the stairs');
+});
+
+test('a version that cannot be read says so in the same frame', async ({ page }) => {
+  await open(page, freshMock());
+  await openHistory(page);
+  await page.evaluate((id) => { location.hash = '#notebook/house-plan/plan.md/history/' + id; }, 'd'.repeat(40));
+  await expect(page.locator('.old-version .page-messages [data-message="error"]')).toContainText('This version is not in this page’s History.');
+  await expect(page.getByRole('link', { name: 'Back to History', exact: true })).toBeVisible();
+  await expect(page.locator('.old-version').getByRole('button')).toHaveCount(0);
 });
 
 test('a click anywhere on a History row opens its version', async ({ page }) => {
@@ -298,16 +373,15 @@ test('a click anywhere on a History row opens its version', async ({ page }) => 
   expect(await link.evaluate((element) => getComputedStyle(element, '::after').outlineStyle)).toBe('solid');
   const box = (await row.boundingBox())!;
   await row.click({ position: { x: box.width - 6, y: box.height - 6 } });
-  await expect(page.getByRole('heading', { name: 'Old version', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Current version', exact: true, level: 1 })).toBeVisible();
 });
 
 test('a page link in an old version opens the page, and one to a missing page says so', async ({ page }) => {
   const mock = freshMock();
-  mock.history[0].content = '# Renovation plan\n\nSee [the plan](plan.md) and [the garden](garden.md).';
+  mock.history[1].content = '# Renovation plan\n\nSee [the plan](plan.md) and [the garden](garden.md).';
   await open(page, mock);
   await openHistory(page);
-  await openVersion(page, 'You edited Renovation plan');
-  await page.getByRole('button', { name: 'Whole page' }).click();
+  await openVersion(page, 'Factory started the plan');
   const text = page.getByRole('article', { name: 'Old version text' });
   const missing = text.getByRole('link', { name: 'the garden (missing page)', exact: true });
   await expect(missing).toHaveAttribute('title', 'Missing page');
@@ -322,15 +396,17 @@ test('Restore asks first, and Cancel writes nothing', async ({ page }) => {
   await open(page, mock);
   await openHistory(page);
   await openVersion(page, 'Factory started the plan');
-  await page.getByRole('button', { name: 'Restore this version', exact: true }).click();
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(page.getByRole('article')).toContainText('Start here.');
   await expect(page.getByRole('group', { name: 'Version view' })).toHaveCount(0);
   await expect(page.locator('.old-version')).not.toContainText('not listed');
   const confirm = page.getByRole('region', { name: 'Confirm restore', exact: true });
   await expect(confirm).toContainText('The page will show this old version.');
-  await checkScreen(page, 'restore-confirm');
+  await expect(confirm.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  await checkScreen(page, 'restore-confirm', { tap: 'phone' });
   await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(confirm).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeFocused();
   expect(mock.restores).toEqual([]);
   expect(mock.current).toBe(currentText);
 });
@@ -340,7 +416,7 @@ test('Restore saves the old version as a new save and returns to the page with a
   await open(page, mock);
   await openHistory(page);
   await openVersion(page, 'Factory started the plan');
-  await page.getByRole('button', { name: 'Restore this version', exact: true }).click();
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, restore this version', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
   await expect(page.locator('[data-message="note"]').filter({ hasText: restored })).toBeVisible();
@@ -360,13 +436,14 @@ test('a stale Restore is refused, writes nothing, and offers Reload History', as
   await openVersion(page, 'Factory started the plan');
   // Someone else changes the page after this person opened its History.
   mock.current = '# Renovation plan\n\nChanged by someone else.';
-  await page.getByRole('button', { name: 'Restore this version', exact: true }).click();
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, restore this version', exact: true }).click();
-  await expect(page.locator('[data-message="error"]')).toHaveText(staleRestore);
+  await expect(page.locator('[data-message="error"] > span')).toHaveText(staleRestore);
+  await expect(page.getByRole('button', { name: 'Restore', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Confirm restore', exact: true })).toHaveCount(0);
   expect(mock.restores).toEqual([{ version: oldestID, baseHash: sha(currentText) }]);
   expect(mock.current).toBe('# Renovation plan\n\nChanged by someone else.');
-  await checkScreen(page, 'stale-restore');
+  await checkScreen(page, 'stale-restore', { tap: 'phone' });
   await page.getByRole('button', { name: 'Reload History', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'History', exact: true, level: 1 })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Versions' }).getByRole('listitem')).toHaveCount(2);

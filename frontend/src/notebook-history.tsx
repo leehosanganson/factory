@@ -9,7 +9,7 @@ import { messageOf, notebookCall, NotebookError, type PageRead, type VersionList
 import { historyHref, pageHref, versionHref } from './notebook-links';
 import { carryNotice, PageBoundary } from './notebook-page';
 
-// A page's History: the list of its saved versions, and one old version that can be restored.
+// A page's History: the list of its saved versions, and one version, read-only. An old version can be restored.
 
 const staleRestoreMessage = 'This page changed since you opened its History. Reload the History to see the newest versions, then restore again.';
 const restoredNotice = 'Restored. The page shows the earlier version now, and the newer text is still in its History.';
@@ -74,23 +74,14 @@ export function PageHistory({ name, file }: { name: string; file: string }) {
   );
 }
 
-async function earlierVersion(path: string, version: string): Promise<VersionRead | string> {
-  try {
-    const { versions, truncated } = await notebookCall<VersionList>(path);
-    const index = versions.findIndex(entry => entry.id === version);
-    if (index < 0) return 'The previous version is not listed.';
-    const previous = versions[index + 1];
-    if (!previous) return truncated ? 'The previous version is not listed.' : '';
-    return await notebookCall<VersionRead>(`${path}/${encodeURIComponent(previous.id)}`);
-  } catch {
-    return 'Factory could not read the previous version.';
-  }
-}
-
+// Unchanged is a fold in the text. Its accessible name adds the first hidden words, so several folds can be told apart.
 function Unchanged({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   if (open) return <Markdown source={text} shift={1} />;
-  return <button type="button" className="secondary" onClick={() => { setOpen(true); announce('Showing unchanged text.'); }}>Show unchanged text</button>;
+  const start = text.match(/[\p{L}\p{M}\p{N}]+/gu)?.slice(0, 6).join(' ');
+  return <button type="button" className="unchanged-fold" onClick={() => { setOpen(true); announce('Showing unchanged text.'); }}>
+    Show unchanged text{start && <span className="sr-only">starting with {start}</span>}
+  </button>;
 }
 
 function EditedBlock({ pieces }: { pieces: Piece[] }) {
@@ -100,7 +91,7 @@ function EditedBlock({ pieces }: { pieces: Piece[] }) {
     const value = i === 0 && marker ? text.slice(marker[0].length) : text;
     if (kind === 'same') return value;
     const Tag = kind === 'added' ? 'ins' : 'del';
-    return <Tag key={i} className={kind === 'added' ? 'diff-added' : 'diff-deleted'}><span className="sr-only">{kind === 'added' ? 'Added: ' : 'Removed: '}</span>{value}</Tag>;
+    return <Tag key={i}><span className="sr-only">{kind === 'added' ? 'Added: ' : 'Removed: '}</span>{value}</Tag>;
   });
   if (!marker) return <p>{content}</p>;
   if (marker[1] === '#') return <h2>{content}</h2>;
@@ -109,48 +100,34 @@ function EditedBlock({ pieces }: { pieces: Piece[] }) {
   return <ul><li>{content}</li></ul>;
 }
 
-function VersionText({ name, title, old, previous }: { name: string; title: string; old: VersionRead; previous?: VersionRead | string }) {
-  const [whole, setWhole] = useState(false);
-  const earlier = typeof previous === 'object' ? previous : undefined;
-  const comparing = earlier && !whole;
-  const same = comparing && earlier.content === old.content;
-  const note = typeof previous === 'string' ? previous : '';
-  useAnnounce(previous === undefined && 'Loading changes', 'polite', 1000);
-  useAnnounce(note, 'assertive');
-  useAnnounce(same ? 'Both versions have the same text.' : comparing && `Changes since the previous version, saved ${whenText(earlier.version.time)}.`);
-  if (previous === undefined) return <p className="muted" data-message="note">Loading changes…</p>;
+// ChangesText shows what this version changed since the one before it.
+function ChangesText({ earlier, old }: { earlier: VersionRead; old: VersionRead }) {
   return <>
-    {earlier && <div><div className="board-scope" role="group" aria-label="Version view">
-      <button type="button" aria-pressed={!whole} onClick={() => setWhole(false)}>Changes</button>
-      <button type="button" aria-pressed={whole} onClick={() => setWhole(true)}>Whole page</button>
-    </div></div>}
-    {note && <p className="muted" data-message="note">{note}</p>}
-    <article className="page-body old-version-text" aria-label={comparing ? 'Page changes' : 'Old version text'}>
-      <PageBoundary>
-        {comparing ? <>
-          <p className="muted">Changes since the previous version, saved <time dateTime={earlier.version.time}>{whenText(earlier.version.time)}</time>.</p>
-          {same ? <p>Both versions have the same text.</p> : <div className="markdown page-changes">
-            {pageChanges(earlier.content, old.content).map((change, i) => {
-              if (change.kind === 'edit') return <EditedBlock key={i} pieces={change.pieces} />;
-              if (change.kind === 'hidden') return <Unchanged key={i} text={change.text} />;
-              return <Markdown key={i} source={change.text} shift={1} />;
-            })}
-          </div>}
-        </> : <LoadedPageLinks name={name} text={old.content}><Markdown source={old.content} shift={1} skipTitle={title} /></LoadedPageLinks>}
-      </PageBoundary>
-    </article>
+    <p className="muted">Changes since the previous version, saved <time dateTime={earlier.version.time}>{whenText(earlier.version.time)}</time>.</p>
+    {earlier.content === old.content ? <p>Both versions have the same text.</p> : <div className="markdown page-changes">
+      {pageChanges(earlier.content, old.content).map((change, i) => {
+        if (change.kind === 'edit') return <EditedBlock key={i} pieces={change.pieces} />;
+        if (change.kind === 'hidden') return <Unchanged key={i} text={change.text} />;
+        return <Markdown key={i} source={change.text} shift={1} />;
+      })}
+    </div>}
   </>;
 }
 
-// OldVersion shows one saved version of a page, read-only. Restore asks first, then saves this version as the
-// person's new save. The base hash is the page's hash as it was when this screen opened, so a page changed since
-// is refused and nothing is written.
+// OldVersion shows one saved version of a page, read-only, as its changes or as the whole page. The newest version is
+// the current page, so it has no Restore. Restore asks first, then saves this version as the person's new save. The
+// base hash is the page's hash as it was when this screen opened, so a page changed since is refused and nothing is
+// written.
 export function OldVersion({ csrf, name, file, version }: { csrf: string; name: string; file: string; version: string }) {
   const [page, setPage] = useState<PageRead>();
   const [old, setOld] = useState<VersionRead>();
+  // newest is unknown until the version list is read. previous is the version before this one, or why there is none.
+  const [newest, setNewest] = useState<boolean>();
   const [previous, setPrevious] = useState<VersionRead | string>();
+  const [whole, setWhole] = useState(false);
   const [failed, setFailed] = useState('');
   const [confirming, setConfirming] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [restoreError, setRestoreError] = useState('');
   const [stale, setStale] = useState(false);
@@ -158,7 +135,21 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
   const versionPath = `${pagePath}/history/${encodeURIComponent(version)}`;
   useEffect(() => {
     let active = true;
-    void earlierVersion(`${pagePath}/history`, version).then(result => { if (active) setPrevious(result); });
+    async function readPrevious(): Promise<VersionRead | string> {
+      try {
+        const { versions, truncated } = await notebookCall<VersionList>(`${pagePath}/history`);
+        const index = versions.findIndex((entry) => entry.id === version);
+        if (active) setNewest(index === 0);
+        if (index < 0) return 'The previous version is not listed.';
+        const before = versions[index + 1];
+        if (!before) return truncated ? 'The previous version is not listed.' : '';
+        return await notebookCall<VersionRead>(`${pagePath}/history/${encodeURIComponent(before.id)}`);
+      } catch {
+        if (active) setNewest((known) => known ?? false);
+        return 'Factory could not read the previous version.';
+      }
+    }
+    void readPrevious().then((result) => { if (active) setPrevious(result); });
     Promise.all([notebookCall<PageRead>(pagePath), notebookCall<VersionRead>(versionPath)])
       .then(([loaded, read]) => {
         if (!active) return;
@@ -189,44 +180,59 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
     }
   }
 
+  const shown = !failed && page && old && newest !== undefined ? { page, old } : undefined;
+  const earlier = shown && typeof previous === 'object' ? previous : undefined;
+  const comparing = earlier && !whole ? earlier : undefined;
+  const note = shown && typeof previous === 'string' ? previous : '';
+  const loading = failed ? '' : !shown ? 'Loading version' : previous === undefined ? 'Loading changes' : '';
   useAnnounce(failed, 'assertive');
-  useAnnounce(!failed && (!page || !old) && 'Loading old version', 'polite', 1000);
+  useAnnounce(loading, 'polite', 1000);
   useAnnounce(restoreError, 'assertive');
-  if (failed) {
-    return (
-      <section className="notebook-page" aria-labelledby="old-version-title">
-        <p><IconLink icon="back" label="Back to History" href={historyHref(name, file)} /></p>
-        <h1 id="old-version-title">Old version</h1>
-        <p data-message="error" className="notebook-error">{failed}</p>
-      </section>
-    );
-  }
-  if (!page || !old) return <p className="muted" data-message="note">Loading old version…</p>;
+  useAnnounce(note, 'assertive');
+  useAnnounce(comparing && (comparing.content === old?.content ? 'Both versions have the same text.' : `Changes since the previous version, saved ${whenText(comparing.version.time)}.`));
+  const title = newest ? 'Current version' : shown || failed ? 'Old version' : 'Version';
   return (
-    <section className="notebook-page page-view old-version" aria-labelledby="old-version-title">
-      <p><IconLink icon="back" label="Back to History" href={historyHref(name, file)} /></p>
-      <h1 id="old-version-title">Old version</h1>
-      <section className="old-version-note" aria-label="Old version notice">
-        <p><strong>Old version.</strong> This is not the current page. It is read only. Saved {whenText(old.version.time)}. {byline(old.version.full_who || old.version.who)}.</p>
-      </section>
-      {restoreError && <p data-message="error" className="notebook-error">{restoreError}</p>}
-      {stale && (
-        <div className="actions">
-          <button type="button" onClick={() => { window.location.hash = historyHref(name, file); }}>Reload History</button>
-        </div>
-      )}
-      {!confirming && !stale && <div className="actions"><button type="button" onClick={() => setConfirming(true)} disabled={restoring}>Restore this version</button></div>}
-      {confirming && (
+    <Page id="old-version" className="notebook-page old-version" title={title}
+      back={<IconLink icon="back" label="Back to History" href={historyHref(name, file)} />}
+      subtitle={shown ? <>
+        <span>{shown.page.page.title}</span>
+        <span>Saved <time dateTime={shown.old.version.time}>{whenText(shown.old.version.time)}</time></span>
+        <span>{byline(shown.old.version.full_who || shown.old.version.who)}</span>
+      </> : file}
+      tools={shown && <>
+        {earlier && <div className="board-scope" role="group" aria-label="Version view">
+          <button type="button" aria-pressed={!whole} onClick={() => setWhole(false)}>Changes</button>
+          <button type="button" aria-pressed={whole} onClick={() => setWhole(true)}>Whole page</button>
+        </div>}
+        {!newest && !confirming && !stale && <button type="button" autoFocus={cancelled} onClick={() => setConfirming(true)}>Restore</button>}
+      </>}
+      messages={<>
+        {failed && <p data-message="error" className="notebook-error">{failed}</p>}
+        {restoreError && <p data-message="error" className="notebook-error">
+          <span>{restoreError}</span>
+          {stale && <button type="button" onClick={() => { window.location.hash = historyHref(name, file); }}>Reload History</button>}
+        </p>}
+        {loading && <p className="muted" data-message="note">{loading}…</p>}
+        {note && <p className="muted" data-message="note">{note}</p>}
+      </>}>
+      {shown && confirming && (
         <section className="restore-confirm" aria-label="Confirm restore">
           <h2>Restore this version?</h2>
           <p>The page will show this old version. The newer text stays in the page's History, so you can get it back.</p>
           <div className="actions">
             <button type="button" onClick={() => void restore()} disabled={restoring}>{restoring ? 'Restoring…' : 'Yes, restore this version'}</button>
-            <button type="button" className="secondary" onClick={() => setConfirming(false)} disabled={restoring}>Cancel</button>
+            <button type="button" className="secondary" autoFocus onClick={() => { setCancelled(true); setConfirming(false); }} disabled={restoring}>Cancel</button>
           </div>
         </section>
       )}
-      <VersionText name={name} title={page.page.title} old={old} previous={previous} />
-    </section>
+      {shown && previous !== undefined && (
+        <article className="page-body" aria-label={comparing ? 'Page changes' : `${title} text`}>
+          <PageBoundary>
+            {comparing ? <ChangesText earlier={comparing} old={shown.old} />
+              : <LoadedPageLinks name={name} text={shown.old.content}><Markdown source={shown.old.content} shift={1} skipTitle={shown.page.page.title} /></LoadedPageLinks>}
+          </PageBoundary>
+        </article>
+      )}
+    </Page>
   );
 }
