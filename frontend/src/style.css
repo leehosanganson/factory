@@ -23,3 +23,5 @@
 @import './styles/setup.css'; /* phone field sizes, hint popovers, digest counts and teammate rows */
 @import './styles/board-actions.css'; /* board gestures, status chips, messages and the request sheet */
 @import './styles/first-open.css'; /* screens before the app, the account page and the first steps */
+@import './styles/schedules.css'; /* Tasks and schedules: rows, the schedule sheet and a run's details */
+@import './styles/goals-week.css';

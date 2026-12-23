@@ -1,5 +1,4 @@
 .repeat-schedule > button { min-height: 44px; }
-.schedule-prefill { margin: 12px 0 0; padding: 10px 14px; background: var(--accent-tint); border-radius: var(--radius); }
 .teammates-settings [aria-disabled="true"] { background: var(--sunk); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); cursor: not-allowed; }
 .teammates-settings .secondary { border-color: var(--control-line); }
 .teammates-settings .github-danger { border-color: var(--bad-line); }

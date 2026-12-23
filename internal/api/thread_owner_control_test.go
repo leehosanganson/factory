@@ -211,7 +211,7 @@ func TestDigestOwnerLabelFollowsBoardProjection(t *testing.T) {
 		{ID: "assigned", Status: restjobs.ThreadStatusDone, Submitter: "alice", Owner: "bob", Title: "Assigned work", CreatedAt: inWeek, UpdatedAt: inWeek},
 		{ID: "unassigned", Status: restjobs.ThreadStatusDone, Submitter: "alice", Title: "Unassigned work", CreatedAt: inWeek, UpdatedAt: inWeek},
 	}
-	digest, err := buildDigest(restserver.Principal{ID: "alice", Role: "submitter"}, digestTestWindow(t), summaries, nil, handler.threadOwner, digestSnapshotFor(nil))
+	digest, err := buildDigest(restserver.Principal{ID: "alice", Role: "submitter"}, digestTestWindow(t), summaries, nil, handler.threadOwner, digestAllOpen, digestSnapshotFor(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

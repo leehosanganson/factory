@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAnnounce } from './announcer';
 import { type ApiError, api } from './api';
 import { useChangeRequest } from './change-request';
-import { date } from './dates';
+import { date, shortDate } from './dates';
 import { limitationWords } from './limitation-words';
 import { jobLabel } from './recent-requests';
 import { checkSentence } from './check-results';
@@ -35,32 +35,34 @@ export function RecoveryCount({ refresh, csrf }: { refresh: number; csrf: string
     return () => controller.abort();
   }, [refresh, attempt]);
 
-  return <section className="panel" aria-labelledby="recovery-count-title">
+  // With nothing to recover this is one quiet line: the count, then how the helper is.
+  return <section className={'panel recovery-panel' + (count === 0 && !retrying ? ' recovery-none' : '')} aria-labelledby="recovery-count-title">
     <div className="section-heading"><h2 id="recovery-count-title">Requests needing recovery</h2><span data-message="note">{count === 'loading' ? 'Loading…' : count === 'unavailable' ? 'Not loaded' : count}</span></div>
-    <HelperStatus csrf={csrf} refresh={refresh} />
+    <HelperStatus csrf={csrf} refresh={refresh} brief={count === 0 || count === 'loading'} />
     {(count === 'unavailable' || retrying) && <p className="muted">Factory could not load this count. <button type="button" className="secondary" disabled={retrying} onClick={() => { setRetrying(true); setAttempt((value) => value + 1); }}>Try again</button></p>}
-    <p className="muted">A request needs recovery when Factory restarted while its work was running. Factory does not run it again, because it may already have changed something outside Factory. If the count is above 0, open each request under Recent requests and check what it did before choosing a recovery action.</p>
+    {typeof count === 'number' && count > 0 && <p className="muted">A request needs recovery when Factory restarted while its work was running. Factory does not run it again, because it may already have changed something outside Factory. Open each request under Recent requests and check what it did before choosing a recovery action.</p>}
   </section>;
 }
 
 type HelperCheck = { worker_online?: boolean; helper_checked_at?: string | null; helper_mode?: 'in_process' | 'separate'; execution_ready?: boolean };
-type HelperLine = { tone: 'ok' | 'warn' | 'neutral'; text: string; link?: { label: string; href: string } };
+type HelperLine = { tone: 'ok' | 'warn' | 'neutral'; text: string; short?: string; link?: { label: string; href: string } };
 
 const helperName = "Factory's helper, the program that carries out requests,";
+const helperReady = "Factory's helper is ready.";
 const helperRetryLimit = 3;
 // helperFreshSeconds matches the server's worker_online window, so contact inside it is never called stale.
 const helperFreshSeconds = 15;
 
 // helperStatusLine words the helper state from the server snapshot; the age is read from the browser clock.
-// worker_online is the server's own freshness rule. An in-process helper sends no reports, so its line describes whether the server can take requests.
+// short is said instead while nothing needs attention. worker_online is the server's own freshness rule. An in-process helper sends no reports, so its line describes whether the server can take requests.
 function helperStatusLine(check: HelperCheck, now: number): HelperLine {
   if (check.helper_mode === 'in_process') {
-    if (check.execution_ready) return { tone: 'ok', text: `${helperName} is part of this server and takes requests while Factory is running.` };
+    if (check.execution_ready) return { tone: 'ok', text: `${helperName} is part of this server and takes requests while Factory is running.`, short: helperReady };
     return { tone: 'warn', text: `${helperName} is part of this server, but AI model setup is not finished, so requests cannot be sent yet.`, link: { label: 'Finish setup in AI model settings', href: '#harness' } };
   }
-  if (!check.helper_checked_at) return { tone: 'neutral', text: "Factory has had no check-in from a separate helper, the program that carries out requests, since this server started. Not every helper checks in here; open a request under Recent requests to see whether it ran." };
+  if (!check.helper_checked_at) return { tone: 'neutral', text: "Factory has had no check-in from a separate helper, the program that carries out requests, since this server started. Not every helper checks in here; open a request under Recent requests to see whether it ran.", short: 'No helper has checked in yet. That is normal for some helpers.' };
   const seconds = Math.max(0, Math.floor((now - Date.parse(check.helper_checked_at)) / 1000));
-  if (check.worker_online) return { tone: 'ok', text: `${helperName} is running. It checked in ${plural(seconds, 'second')} ago.` };
+  if (check.worker_online) return { tone: 'ok', text: `${helperName} is running. It checked in ${plural(seconds, 'second')} ago.`, short: helperReady };
   // A recent report that does not match the server's settings revision is contact without confirmation: never call it "not checked in".
   if (seconds < helperFreshSeconds) return { tone: 'warn', text: `${helperName} checked in ${plural(seconds, 'second')} ago, but its AI model settings are not confirmed yet.`, link: { label: 'Open AI model settings', href: '#harness' } };
   const since = seconds < 120 ? plural(seconds, 'second') : plural(Math.floor(seconds / 60), 'minute');
@@ -68,7 +70,8 @@ function helperStatusLine(check: HelperCheck, now: number): HelperLine {
 }
 
 // HelperStatus polls the snapshot while the page is visible, keeps the last good answer through brief failures, and ignores responses that arrive out of order.
-function HelperStatus({ csrf, refresh }: { csrf: string; refresh: number }) {
+// brief is true while no request needs recovery: then a helper that is well gets one short line.
+function HelperStatus({ csrf, refresh, brief }: { csrf: string; refresh: number; brief: boolean }) {
   const [state, setState] = useState<{ check?: HelperCheck; failures: number }>({ failures: 0 });
   const [now, setNow] = useState(() => Date.now());
 
@@ -111,7 +114,7 @@ function HelperStatus({ csrf, refresh }: { csrf: string; refresh: number }) {
     return <StatusRow tone="warn" text="Factory could not read whether its helper is running. Try Refresh." />;
   }
   const line = helperStatusLine(state.check, now);
-  return <StatusRow tone={line.tone} text={line.text} link={line.link} />;
+  return <StatusRow tone={line.tone} text={(brief && line.short) || line.text} link={line.link} />;
 }
 
 // StatusRow is a plain line beside the count; the dot carries the state, and the text stays the muted body colour for contrast.
@@ -161,7 +164,7 @@ export function WorkerSessions({ csrf }: { csrf: string }) {
 
   useEffect(() => { void load(); }, [load]);
 
-  // The table is folded away by default, so the page starts with the forms people use. The count is the rows loaded so far.
+  // The table is folded away by default, so the page starts with the work people set up. The count is the rows loaded so far.
   const count = loaded ? ` (${sessions.length}${hasMore ? '+' : ''})` : '';
   useAnnounce(error && `Could not load helper sessions: ${error}`, 'assertive');
   return (
@@ -225,13 +228,13 @@ export function WorkerSessions({ csrf }: { csrf: string }) {
                       {session.status}
                     </td>
                     <td data-label="Connected" role="cell">
-                      <time dateTime={session.created_at}>{session.created_at}</time>
+                      <time dateTime={session.created_at} title={date(session.created_at)}>{shortDate(session.created_at)}</time>
                     </td>
                     <td data-label="Stopped" role="cell">
-                      {session.retired_at ? <time dateTime={session.retired_at}>{session.retired_at}</time> : '—'}
+                      {session.retired_at ? <time dateTime={session.retired_at} title={date(session.retired_at)}>{shortDate(session.retired_at)}</time> : '—'}
                     </td>
                     <td data-label="Last seen (hint)" role="cell">
-                      {session.heartbeat_at ? <time dateTime={session.heartbeat_at}>{session.heartbeat_at}</time> : '—'}
+                      {session.heartbeat_at ? <time dateTime={session.heartbeat_at} title={date(session.heartbeat_at)}>{shortDate(session.heartbeat_at)}</time> : '—'}
                     </td>
                   </tr>
                 ))}
@@ -249,27 +252,29 @@ export function WorkerSessions({ csrf }: { csrf: string }) {
   );
 }
 
-export function JobDetail({ job, history, csrf, onRefresh, onError }: { job: Job; history: History; csrf: string; onRefresh: () => void; onError: (message: string) => void }) {
+export function JobDetail({ job, history, csrf, onRefresh }: { job: Job; history: History; csrf: string; onRefresh: () => void }) {
   const cr = useChangeRequest();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useAnnounce(error, 'assertive');
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const field = (label: string, value?: string) => <div key={label}><span className="detail-label">{label}</span><span className="detail-value">{value || 'Not available'}</span></div>;
   const recoveryLabel = job.recovery_state === 'needs_operator' ? 'Needs an admin' : job.recovery_state === 'not_needed' ? 'Not needed' : 'Unavailable';
   async function cancel() {
     setBusy(true);
+    setError('');
     try {
       await api(`/v1/jobs/${encodeURIComponent(job.id)}/cancel`, { method: 'POST' }, csrf);
       onRefresh();
-    } catch (error) {
-      onError((error as Error).message);
+    } catch (failure) {
+      if (mounted.current) setError((failure as Error).message);
     } finally {
       if (mounted.current) setBusy(false);
     }
   }
   return (
     <section id="detail" className="panel detail" aria-labelledby="detail-title">
-      <p className="eyebrow">Request details</p>
       <h2 id="detail-title">{jobLabel(job)}</h2>
       <details className="technical-details">
         <summary>More details</summary>
@@ -336,6 +341,7 @@ export function JobDetail({ job, history, csrf, onRefresh, onError }: { job: Job
       )}
       {!['succeeded', 'failed', 'canceled'].includes(job.status) && (
         <div className="actions">
+          {error && <p className="error" data-message="error">{error}</p>}
           {['queued', 'running'].includes(job.status) && (
             <button className="danger" type="button" disabled={busy} onClick={() => void cancel()}>
               Request cancellation

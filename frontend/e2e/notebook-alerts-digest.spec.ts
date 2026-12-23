@@ -84,12 +84,11 @@ test.describe('notebook hand-offs in This week', () => {
     const waiting = page.locator('#digest-ready-to-review').locator('..').locator('li[data-digest-id="nb-review"]');
     await expect(waiting.getByText('Add the builder questions')).toBeVisible();
     await expect(waiting).toContainText('Notebook house-plan');
-    await expect(waiting).toContainText('Waiting for your review');
     await expect(waiting).not.toContainText('Project house-plan');
     await expect(waiting.getByRole('link', { name: 'Review changes' })).toHaveAttribute('href', reviewHash);
     const kept = finished.locator('li[data-digest-id="nb-kept"]');
     await expect(kept).toContainText('Notebook house-plan');
-    await expect(kept).not.toContainText('Waiting for your review');
+    await expect(kept.getByRole('link', { name: 'Review changes' })).toHaveCount(0);
     await expect(finished.locator('li[data-digest-id="req-done"]')).toContainText('Project widget');
     await cropScreen(page, page.locator('.digest-panel'), 'digest-notebook', { dir: shots, dark: true });
   });

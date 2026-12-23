@@ -126,7 +126,10 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 	}
 
 	want := map[string]string{
-		"POST /v1/worker/attempts/{id}/provider-intent": "recordRemoteProviderIntent",
+		"POST /v1/worker/attempts/{id}/provider-intent":  "recordRemoteProviderIntent",
+		"POST /v1/worker/attempts/{id}/live-notes/take":  "takeLiveNotes",
+		"POST /v1/worker/attempts/{id}/live-notes/ack":   "acknowledgeLiveNotes",
+		"POST /v1/worker/attempts/{id}/live-notes/close": "closeLiveNotes",
 		"GET /healthz":                            "healthCheck",
 		"GET /readyz":                             "readinessCheck",
 		"GET /v1/jobs":                            "listJobs",
@@ -263,7 +266,7 @@ func TestScheduleOpenAPIExposesDispatchStateWithoutInternalFields(t *testing.T) 
 		t.Fatal(err)
 	}
 	properties := document.Components.Schemas["Schedule"].Properties
-	for _, field := range []string{"pending_occurrence_at", "skipped_occurrences"} {
+	for _, field := range []string{"next_run_at", "pending_occurrence_at", "skipped_occurrences"} {
 		if _, ok := properties[field]; !ok {
 			t.Errorf("Schedule schema lacks %q", field)
 		}
