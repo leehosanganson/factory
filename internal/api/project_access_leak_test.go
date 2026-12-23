@@ -1,0 +1,980 @@
+package restapi
+
+import (
+	"bufio"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
+	restserver "github.com/leehosanganson/factory/internal/server"
+)
+
+// leakMarker is in every text of the limited projects, so it may never reach a person who cannot open them.
+const leakMarker = "xsecretx"
+
+const (
+	limitedProject  = leakMarker + "-app"
+	limitedNotebook = leakMarker + "-notes"
+	unknownProject  = "ghost"
+	unknownID       = "00000000-0000-4000-8000-000000000000"
+)
+
+// leakStore counts the reads of the project access and can make them fail.
+type leakStore struct {
+	*restjobs.SQLiteStore
+	reads atomic.Int32
+	fail  atomic.Bool
+}
+
+func (s *leakStore) ProjectAccess(ctx context.Context) (restjobs.ProjectAccessState, error) {
+	s.reads.Add(1)
+	if s.fail.Load() {
+		return restjobs.ProjectAccessState{AllOpen: true}, errors.New("the database is away")
+	}
+	return s.SQLiteStore.ProjectAccess(ctx)
+}
+
+// leakWorld is a server where alice, bob and dana work, and one project that later opens only to alice.
+type leakWorld struct {
+	t       *testing.T
+	store   *leakStore
+	handler *Handler
+	keys    int
+	// open holds a ticket, a saved request and a schedule in the open project for each person.
+	open map[string]leakTarget
+	// targets are tickets and runs of the limited project, and holdings its goals, saved requests and schedules.
+	targets, holdings []leakTarget
+	// attempt is the one run at work, in the limited project.
+	attempt restjobs.AttemptHandle
+}
+
+// leakTarget is what one call names, by ID. filled puts an ID that does not exist where a target has none.
+type leakTarget struct{ name, thread, job, goal, template, schedule string }
+
+func (target leakTarget) filled() leakTarget {
+	for _, id := range []*string{&target.thread, &target.job, &target.goal, &target.template, &target.schedule} {
+		*id = cmp.Or(*id, unknownID)
+	}
+	return target
+}
+
+// targetsOf is what the calls of a route can name.
+func (w *leakWorld) targetsOf(route route) []leakTarget {
+	if route.access == accessProject {
+		return w.holdings
+	}
+	return w.targets
+}
+
+type leakCaller struct {
+	id        string
+	dashboard bool
+}
+
+func (c leakCaller) String() string {
+	if c.dashboard {
+		return c.id + " by dashboard"
+	}
+	return c.id + " by token"
+}
+
+// outsiders cannot open the limited project. dana never held anything there; bob created one of its tickets, is
+// assigned another, and started runs in both. He also created a goal, a saved request and schedules there, and owns a
+// goal of alice's.
+var outsiders = []leakCaller{{"dana", true}, {"dana", false}, {"bob", true}, {"bob", false}}
+
+func newLeakWorld(t *testing.T) *leakWorld {
+	t.Helper()
+	store, err := restjobs.OpenSQLiteStore(filepath.Join(webhookPrivateDir(t), "leak.db"), restjobs.Config{QueueCapacity: 64, MaxConcurrentJobs: 8, MaxRecords: 128, MaxEventsPerJob: 32, MaxTaskBytes: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.CloseStore() })
+	w := &leakWorld{t: t, store: &leakStore{SQLiteStore: store}, open: map[string]leakTarget{}}
+	w.handler = ownerControlHandler(t, w.store)
+	testChoosableAgents(w.handler, "codex", "claude")
+	w.handler.config.DashboardOperatorID = "admin"
+	w.handler.config.People = []Person{
+		{ID: "admin", Name: "Admin", Role: "operator", Enabled: true}, {ID: "alice", Name: "Alice", Role: "submitter", Enabled: true},
+		{ID: "bob", Name: "Bob", Role: "submitter", Enabled: true}, {ID: "dana", Name: "Dana", Role: "submitter", Enabled: true},
+	}
+	w.handler.config.MaxRequestBodyBytes, w.handler.config.MaxTaskBytes = 4096, 1024
+	w.handler.config.RepositoryAliases[limitedProject] = struct{}{}
+	w.handler.threadEvents.gap = 50 * time.Millisecond
+	if w.handler.downloads, err = newJobDownloads(filepath.Join(t.TempDir(), "downloads")); err != nil {
+		t.Fatal(err)
+	}
+	w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", WebResearch: true, NotebookSources: true,
+		Projects: []FolderProject{{Name: limitedNotebook, State: "ready", Versioned: true, Kind: projectsfolder.NotebookKind, Title: leakMarker}}})
+	return w
+}
+
+func (w *leakWorld) check(err error) {
+	w.t.Helper()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *leakWorld) key() string {
+	w.keys++
+	return fmt.Sprintf("leak-%d", w.keys)
+}
+
+// ask sends one request, which ends at the first byte of a stream.
+func (w *leakWorld) ask(caller leakCaller, method, path, body string) *httptest.ResponseRecorder {
+	w.t.Helper()
+	return w.askWith(caller, method, path, body, w.key(), 1)
+}
+
+// askWith is ask with the key of a create, and the revision a change to a schedule starts from.
+func (w *leakWorld) askWith(caller leakCaller, method, path, body, key string, revision int) *httptest.ResponseRecorder {
+	w.t.Helper()
+	ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	defer stop()
+	r := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(ctx)
+	r.Header.Set("Content-Type", "application/json")
+	if method != http.MethodGet {
+		r.Header.Set("Idempotency-Key", key)
+		r.Header.Set("If-Match", fmt.Sprintf("%q", fmt.Sprint(revision)))
+	}
+	recorder := httptest.NewRecorder()
+	response := firstWrite{recorder, stop}
+	switch {
+	case !caller.dashboard:
+		r.Header.Set("Authorization", "Bearer "+namedPrincipalToken(caller.id))
+		w.handler.ServeHTTP(response, r)
+	case caller.id == "admin":
+		w.handler.ServeAsDashboardOperator(response, r)
+	default:
+		w.handler.ServeAsDashboardSubmitter(response, r, restserver.Principal{ID: caller.id, Role: "submitter"})
+	}
+	return recorder
+}
+
+// must is ask for a request that has to succeed.
+func (w *leakWorld) must(caller leakCaller, method, path, body string) *httptest.ResponseRecorder {
+	w.t.Helper()
+	response := w.ask(caller, method, path, body)
+	if response.Code >= 300 {
+		w.t.Fatalf("%s %s %s %s = %d %s", caller, method, path, body, response.Code, response.Body)
+	}
+	return response
+}
+
+func (w *leakWorld) run(person, project, text string) (thread, job string) {
+	w.t.Helper()
+	created, _, err := w.store.AdmitThreadAs(w.key(), person, restjobs.Request{Repository: project, Task: text})
+	w.check(err)
+	return created.Thread.ID, created.Jobs[0].ID
+}
+
+// finish ends the oldest queued run with text in every field a run can hold.
+func (w *leakWorld) finish(status restjobs.Status, text string) {
+	claim, err := w.store.ClaimNextAttempt()
+	w.check(err)
+	w.check(w.store.RecordProviderOutcomeForAttempt(claim.Attempt, restjobs.ProviderOutcome{
+		Provider: "github", Repository: "example/" + text, Number: 21, URL: "https://github.com/example/" + text + "/pull/21", Branch: "factory/" + text, Commit: "abc123", State: "open",
+	}))
+	evidence := restjobs.VerificationEvidence{
+		Checks:  []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationPassed, Detail: text}},
+		Reply:   text,
+		Changes: []restjobs.ChangedFile{{Path: text + ".txt", Added: 3, Preview: "+" + text}},
+	}
+	if status == restjobs.StatusFailed {
+		evidence.Checks[0].Outcome = restjobs.VerificationFailed // Its detail is the failure text.
+	}
+	w.check(w.store.RecordVerificationEvidenceForAttempt(claim.Attempt, evidence))
+	w.check(w.store.FinishAttempt(claim.Attempt, status))
+	w.check(w.handler.downloads.save(claim.Job.ID, testChangeFilesZip(w.t, map[string][]byte{text + ".txt": []byte(text)})))
+}
+
+// created is the ID in the answer to a create, such as {"goal": {"id": ...}}.
+func (w *leakWorld) created(caller leakCaller, path, body string) string {
+	w.t.Helper()
+	var answer map[string]json.RawMessage
+	w.check(json.Unmarshal(w.must(caller, "POST", path, body).Body.Bytes(), &answer))
+	for _, raw := range answer {
+		var item struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(raw, &item) == nil && item.ID != "" {
+			return item.ID
+		}
+	}
+	w.t.Fatalf("POST %s returned no ID", path)
+	return ""
+}
+
+func (w *leakWorld) addOpenWork() {
+	for _, person := range []string{"dana", "bob"} {
+		open, token := leakTarget{}, leakCaller{person, false}
+		for i := range 3 {
+			thread, _ := w.run(person, "widget", fmt.Sprintf("Open work %d", i))
+			w.finish(restjobs.StatusSucceeded, "open")
+			open.thread = thread
+		}
+		open.goal = w.created(token, "/v1/goals", `{"project":"widget","name":"Open goal","owner":"`+person+`","due_date":"`+leakDay(0)+`"}`)
+		open.template = w.created(token, "/v1/templates", `{"project":"widget","name":"Open request","task":"Paint"}`)
+		open.schedule = w.created(token, "/v1/schedules", `{"repository":"widget","task":"Open schedule","cron":"0 0 1 1 *","assignee":{"kind":"person","owner":"dana"}}`)
+		w.must(token, "PUT", "/v1/threads/"+open.thread+"/goal", `{"goal_id":"`+open.goal+`"}`)
+		w.open[person] = open
+	}
+}
+
+// leakDay is a date, for a goal that is due or a dated line, some days from today.
+func leakDay(offset int) string {
+	return time.Now().UTC().AddDate(0, 0, offset).Format(digestDateLayout)
+}
+
+// addLimitedWork adds the tickets while everyone may still open the project.
+func (w *leakWorld) addLimitedWork() {
+	bob, alice, admin := leakCaller{"bob", true}, leakCaller{"alice", true}, leakCaller{"admin", false}
+	created, job := w.run("bob", limitedProject, leakMarker+" created")
+	w.finish(restjobs.StatusSucceeded, leakMarker)
+	w.targets = append(w.targets, leakTarget{name: "a ticket bob created", thread: created, job: job})
+
+	assigned, _ := w.run("alice", limitedProject, leakMarker+" assigned")
+	w.finish(restjobs.StatusFailed, leakMarker)
+	w.must(alice, "PUT", "/v1/threads/"+assigned+"/owner", `{"owner":"bob"}`)
+	var added struct {
+		Job struct {
+			ID string `json:"id"`
+		} `json:"job"`
+	}
+	response := w.must(bob, "POST", "/v1/threads/"+assigned+"/jobs", `{"repository":"`+limitedProject+`","task":"`+leakMarker+`"}`)
+	w.check(json.Unmarshal(response.Body.Bytes(), &added))
+	w.finish(restjobs.StatusSucceeded, leakMarker)
+	w.targets = append(w.targets, leakTarget{name: "a ticket assigned to bob", thread: assigned, job: added.Job.ID})
+
+	running, runningJob := w.run("bob", limitedProject, leakMarker+" running")
+	claim, err := w.store.ClaimNextAttempt()
+	w.check(err)
+	w.check(w.store.RecordProgressForAttempt(claim.Attempt, restjobs.ProgressSummary{Stage: "implement", State: "started"}))
+	w.attempt = claim.Attempt
+	w.targets = append(w.targets, leakTarget{name: "a running ticket", thread: running, job: runningJob})
+
+	todo, _, err := w.store.CreateTicketAs(w.key(), "bob", restjobs.Ticket{Repository: limitedProject, Task: leakMarker + " todo"})
+	w.check(err)
+	planned := todo.Thread.ID
+	reply, err := w.store.AddComment(context.Background(), restjobs.Comment{
+		ThreadID: planned, Key: w.key(), Author: "bob", Body: "@pi " + leakMarker,
+		Directory: restjobs.MentionDirectory{{Mention: restjobs.Mention{Kind: "agent", ID: "pi", Name: "pi"}}},
+		Reply:     &restjobs.ReplyPolicy{Repository: limitedProject, ReadyAgents: []string{"pi"}},
+	})
+	w.check(err)
+	w.targets = append(w.targets, leakTarget{name: "a planned ticket with an agent's reply to bob", thread: planned, job: w.replyJob(planned, reply.ID)})
+
+	single, _, err := w.store.AdmitAs(w.key(), "bob", restjobs.Request{Repository: limitedProject, Task: leakMarker, IssueProvenance: &restjobs.IssueProvenance{
+		Tracker: "github", SourceRepository: "example/" + leakMarker, IssueNumber: 4, Version: strings.Repeat("a", 64),
+		URL: "https://github.com/example/" + leakMarker + "/issues/4", Title: leakMarker,
+	}})
+	w.check(err)
+	w.targets = append(w.targets, leakTarget{name: "bob's run without a ticket", thread: unknownID, job: single.ID})
+
+	token := leakCaller{"bob", false}
+	mine := leakTarget{name: "what bob created"}
+	mine.goal = w.created(token, "/v1/goals", `{"project":"`+limitedProject+`","name":"`+leakMarker+`","description":"`+leakMarker+`","owner":"bob","due_date":"`+leakDay(0)+`"}`)
+	mine.template = w.created(token, "/v1/templates", `{"project":"`+limitedProject+`","name":"`+leakMarker+`","task":"`+leakMarker+`","agent":"codex"}`)
+	mine.schedule = w.created(token, "/v1/schedules", `{"repository":"`+limitedProject+`","task":"`+leakMarker+`","cron":"0 0 1 1 *","assignee":{"kind":"agent","agent":"codex"}}`)
+	w.must(token, "POST", "/v1/schedules/"+mine.schedule+"/run", "")
+	owned := leakTarget{name: "what bob owns, uses or gave to a teammate"}
+	owned.goal = w.created(alice, "/v1/goals", `{"project":"`+limitedProject+`","name":"`+leakMarker+`","owner":"bob","due_date":"`+leakDay(-1)+`"}`)
+	owned.template = w.created(alice, "/v1/templates", `{"project":"`+limitedProject+`","name":"`+leakMarker+`","task":"`+leakMarker+`"}`)
+	owned.schedule = w.created(token, "/v1/schedules", `{"repository":"`+limitedProject+`","task":"`+leakMarker+`","cron":"0 0 1 1 *","assignee":{"kind":"person","owner":"alice"}}`)
+	w.must(token, "POST", "/v1/schedules/"+owned.schedule+"/run", "")
+	w.holdings = append(w.holdings, mine, owned)
+	for i := range w.targets {
+		w.targets[i].goal = mine.goal
+	}
+	for _, id := range []string{created, assigned, running, planned} {
+		path := "/v1/threads/" + id
+		w.must(admin, "PUT", path+"/labels", `{"labels":["`+leakMarker+`"]}`)
+		w.must(admin, "PUT", path+"/priority", `{"priority":"urgent"}`)
+		w.must(admin, "PUT", path+"/due-date", `{"due_date":"2027-01-02"}`)
+		w.must(admin, "PUT", path+"/goal", `{"goal_id":"`+mine.goal+`"}`)
+		w.must(alice, "POST", path+"/comments", `{"body":"`+leakMarker+`"}`)
+	}
+}
+
+func (w *leakWorld) replyJob(thread, entry string) string {
+	w.t.Helper()
+	replies, err := w.store.ThreadReplies(context.Background(), thread)
+	w.check(err)
+	for _, reply := range replies {
+		if reply.TriggerEntryID == entry {
+			return reply.JobID
+		}
+	}
+	w.t.Fatal("the comment started no reply")
+	return ""
+}
+
+func (w *leakWorld) limit(members ...string) {
+	w.t.Helper()
+	for _, alias := range []string{limitedProject, limitedNotebook} {
+		state, err := w.store.SQLiteStore.ProjectAccess(context.Background())
+		w.check(err)
+		_, err = w.store.SetProjectAccess(context.Background(), restjobs.ProjectAccessChange{
+			Alias: alias, Limited: true, Members: members, Revision: state.Projects[alias].Revision,
+			KnownAliases: []string{"widget", limitedProject, limitedNotebook}, ChangedBy: "admin",
+		})
+		w.check(err)
+	}
+}
+
+// leakCall is one request of a route. The path and body name what the limited project holds: {thread}, {job}, {goal},
+// {template}, {schedule}, {project} and {notebook}. Each is also sent with a name that does not exist. {open},
+// {openTemplate} and {openSchedule} are the caller's own in the open project.
+type leakCall struct{ path, body string }
+
+// leakExamples has the calls of every route for tickets, runs and what a project holds, by method and path. A change to a route adds its calls
+// here, and a new route without any fails TestLimitedProjectsAnswerLikeMissingOnes.
+var leakExamples = map[string][]leakCall{
+	// The lists and the board stream name no ticket. TestListsOfLimitedProjects and TestStreamsStopWhenAccessIsLost read them.
+	"GET /v1/threads":        nil,
+	"GET /v1/threads/events": nil,
+	"GET /v1/jobs":           nil,
+	// The digest names no project. TestDigestOfLimitedProjects reads it.
+	"GET /v1/digest": nil,
+	// Only an admin's token reaches these, for a path that is always wrong.
+	"GET /v1/goals/{path...}":    nil,
+	"PUT /v1/goals/{path...}":    nil,
+	"DELETE /v1/goals/{path...}": nil,
+
+	"GET /v1/goals": {{path: "/v1/goals?project={project}"}, {path: "/v1/goals?project={notebook}"}},
+	"POST /v1/goals": {
+		{body: `{"project":"{project}","name":"Ship"}`},
+		{body: `{"project":" {project} ","name":"Ship"}`},
+		{body: `{"project":"{notebook}","name":"Ship"}`},
+		{body: `{"project":"{project}","name":""}`},
+		{body: `{"project":"{project}","name":"Ship","owner":"alice"}`},
+		{body: `{"project":"{project}","name":"Ship","owner":"dana"}`},
+		{body: `{"project":"{project}","name":"Ship","owner":"nobody"}`},
+		{body: `{"project":"{project}","name":"Ship","due_date":"soon"}`},
+	},
+	"GET /v1/goals/{id}": {{path: "/v1/goals/{goal}"}},
+	"PUT /v1/goals/{id}": {
+		{"/v1/goals/{goal}", `{"name":"Ship"}`},
+		{"/v1/goals/{goal}", `{"name":""}`},
+		{"/v1/goals/{goal}", `{"closed":true}`},
+		{"/v1/goals/{goal}", `{"owner":"alice"}`},
+		{"/v1/goals/{goal}", `{"owner":"dana"}`},
+		{"/v1/goals/{goal}", `{"owner":"nobody"}`},
+	},
+	"DELETE /v1/goals/{id}": {{path: "/v1/goals/{goal}"}},
+
+	"GET /v1/templates": {{path: "/v1/templates?project={project}"}, {path: "/v1/templates?project={notebook}"}},
+	"POST /v1/templates": {
+		{body: `{"project":"{project}","name":"Paint","task":"Paint"}`},
+		{body: `{"project":" {project} ","name":"Paint","task":"Paint"}`},
+		{body: `{"project":"{notebook}","name":"Paint","task":"Paint"}`},
+		{body: `{"project":"{project}","name":"Paint","task":"Paint","agent":"codex"}`},
+		{body: `{"project":"{project}","name":"Paint","task":"Paint","agent":"nobody"}`},
+		{body: `{"project":"{project}","name":"","task":"Paint"}`},
+	},
+	"GET /v1/templates/{id}": {{path: "/v1/templates/{template}"}},
+	"PUT /v1/templates/{id}": {
+		{"/v1/templates/{template}", `{"project":"{project}","name":"Paint","task":"Paint"}`},
+		{"/v1/templates/{template}", `{"project":"widget","name":"Paint","task":"Paint"}`},
+		{"/v1/templates/{template}", `{"project":"{project}","name":"","task":""}`},
+		{"/v1/templates/{openTemplate}", `{"project":"{project}","name":"Paint","task":"Paint"}`},
+	},
+	"DELETE /v1/templates/{id}": {{path: "/v1/templates/{template}"}},
+
+	// The list takes no query. TestHoldingsOfLimitedProjects reads it.
+	"GET /v1/schedules": nil,
+	"POST /v1/schedules": {
+		{body: `{"repository":"{project}","task":"Paint","cron":"0 9 * * 1"}`},
+		{body: `{"repository":" {project} ","task":"Paint","cron":"0 9 * * 1"}`},
+		{body: `{"repository":"{notebook}","task":"Paint","cron":"0 9 * * 1"}`},
+		{body: `{"repository":"{project}","task":"Paint","cron":"soon"}`},
+		{body: `{"repository":"{project}","task":" ","cron":"0 9 * * 1"}`},
+		{body: `{"repository":"{project}","task":"Paint","cron":"0 9 * * 1","assignee":{"kind":"agent","agent":"codex"}}`},
+		{body: `{"repository":"{project}","task":"Paint","cron":"0 9 * * 1","assignee":{"kind":"agent","agent":"nobody"}}`},
+		{body: `{"repository":"{project}","task":"Paint","cron":"0 9 * * 1","assignee":{"kind":"person","owner":"alice"}}`},
+		{body: `{"repository":"{project}","task":"Paint","cron":"0 9 * * 1","assignee":{"kind":"person","owner":"dana"}}`},
+		{body: `{"repository":" {project} ","task":"Paint","cron":"0 9 * * 1","assignee":{"kind":"person","owner":"dana"}}`},
+		{body: `{"repository":"{project}","task":"Paint","cron":"0 9 * * 1","assignee":{"kind":"person","owner":"nobody"}}`},
+	},
+	"GET /v1/schedules/{id}": {{path: "/v1/schedules/{schedule}"}},
+	"PATCH /v1/schedules/{id}": {
+		{"/v1/schedules/{schedule}", `{"action":"pause"}`},
+		{"/v1/schedules/{schedule}", `{"action":"resume"}`},
+		{"/v1/schedules/{schedule}", `{"action":"edit","repository":"{project}","task":"Paint","cron":"0 9 * * 1"}`},
+		{"/v1/schedules/{schedule}", `{"action":"edit","repository":"widget","task":"Paint","cron":"0 9 * * 1"}`},
+		{"/v1/schedules/{schedule}", `{"action":"edit","repository":"widget","task":" ","cron":"0 9 * * 1"}`},
+		{"/v1/schedules/{schedule}", `{"action":"edit","repository":"widget","task":"Paint","cron":"0 9 * * 1","assignee":{"kind":"person","owner":"dana"}}`},
+		{"/v1/schedules/{openSchedule}", `{"action":"edit","repository":"{project}","task":"Paint","cron":"0 9 * * 1"}`},
+		{"/v1/schedules/{openSchedule}", `{"action":"edit","repository":"{project}","task":"Paint","cron":"0 9 * * 1","assignee":{"kind":"person","owner":"alice"}}`},
+		{"/v1/schedules/{openSchedule}", `{"action":"edit","repository":"{project}","task":"Paint","cron":"0 9 * * 1","assignee":{"kind":"person","owner":"dana"}}`},
+	},
+	"DELETE /v1/schedules/{id}":      {{path: "/v1/schedules/{schedule}"}},
+	"GET /v1/schedules/{id}/runs":    {{path: "/v1/schedules/{schedule}/runs"}, {path: "/v1/schedules/{schedule}/runs?limit=1"}},
+	"POST /v1/schedules/{id}/run":    {{path: "/v1/schedules/{schedule}/run"}},
+	"GET /v1/schedules/{id}/history": {{path: "/v1/schedules/{schedule}/history"}, {path: "/v1/schedules/{schedule}/history?after_revision=1"}},
+
+	"POST /v1/threads": {
+		{body: `{"repository":"{project}","task":"Paint"}`},
+		{body: `{"repository":" {project} ","task":"Paint"}`},
+		{body: `{"repository":"{project}","task":"Paint","agent":"codex"}`},
+		{body: `{"repository":"{project}","task":"Paint","agent":"nobody"}`},
+		{body: `{"repository":"{project}","task":"Paint","start":false}`},
+		{body: `{"repository":"{project}","task":"Paint","start":false,"owner":"alice"}`},
+		{body: `{"repository":"{project}","task":"Paint","start":false,"owner":"dana"}`},
+		{body: `{"repository":"{project}","task":"Paint","start":false,"owner":"nobody"}`},
+		{body: `{"repository":"{notebook}","task":"Paint"}`},
+		{body: `{"repository":"{notebook}","task":"Paint","web_research":true}`},
+		{body: `{"repository":"{notebook}","task":"Paint","sources":["a.md"]}`},
+	},
+	"GET /v1/threads/{id}":         {{path: "/v1/threads/{thread}"}},
+	"GET /v1/threads/{id}/entries": {{path: "/v1/threads/{thread}/entries"}, {path: "/v1/threads/{thread}/entries?after=none"}, {path: "/v1/threads/{thread}/entries?limit=1"}},
+	"POST /v1/threads/{id}/comments": {
+		{"/v1/threads/{thread}/comments", `{"body":"Hello"}`},
+		{"/v1/threads/{thread}/comments", `{"body":"@codex hello @Alice"}`},
+		{"/v1/threads/{thread}/comments", `{"body":"Use blue","steer_job_id":"{job}"}`},
+		{"/v1/threads/{thread}/comments", `{"body":"Stop","steer_job_id":"{job}","stop":true}`},
+	},
+	"POST /v1/threads/{id}/jobs": {
+		{"/v1/threads/{thread}/jobs", `{"repository":"widget","task":"Again"}`},
+		{"/v1/threads/{thread}/jobs", `{"repository":"{project}","task":"Again"}`},
+		{"/v1/threads/{open}/jobs", `{"repository":"{project}","task":"Again"}`},
+	},
+	"POST /v1/threads/{id}/complete": {{path: "/v1/threads/{thread}/complete"}},
+	"POST /v1/threads/{id}/merge":    {{path: "/v1/threads/{thread}/merge"}},
+	"PUT /v1/threads/{id}/goal": {
+		{"/v1/threads/{thread}/goal", `{"goal_id":null}`},
+		{"/v1/threads/{thread}/goal", `{"goal_id":"{goal}"}`},
+		{"/v1/threads/{open}/goal", `{"goal_id":"{goal}"}`},
+	},
+	"PUT /v1/threads/{id}/owner": {
+		{"/v1/threads/{thread}/owner", `{"owner":""}`},
+		{"/v1/threads/{thread}/owner", `{"owner":"alice"}`},
+		{"/v1/threads/{thread}/owner", `{"owner":"dana"}`},
+		{"/v1/threads/{thread}/owner", `{"owner":"nobody"}`},
+	},
+	"PUT /v1/threads/{id}/agent": {
+		{"/v1/threads/{thread}/agent", `{"agent":""}`},
+		{"/v1/threads/{thread}/agent", `{"agent":"automatic"}`},
+		{"/v1/threads/{thread}/agent", `{"agent":"codex"}`},
+	},
+	"PUT /v1/threads/{id}/due-date": {{"/v1/threads/{thread}/due-date", `{"due_date":"2027-02-03"}`}, {"/v1/threads/{thread}/due-date", `{"due_date":"soon"}`}},
+	"PUT /v1/threads/{id}/priority": {{"/v1/threads/{thread}/priority", `{"priority":"low"}`}, {"/v1/threads/{thread}/priority", `{"priority":"most"}`}},
+	"PUT /v1/threads/{id}/labels":   {{"/v1/threads/{thread}/labels", `{"labels":["Design"]}`}},
+	"PUT /v1/threads/{id}/position": {
+		{"/v1/threads/{thread}/position", `{"above":"{open}","below":null}`},
+		{"/v1/threads/{open}/position", `{"above":"{thread}","below":null}`},
+		{"/v1/threads/{open}/position", `{"above":null,"below":"{thread}"}`},
+	},
+
+	"POST /v1/jobs": {
+		{body: `{"repository":"{project}","task":"Paint"}`},
+		{body: `{"repository":"{project}","task":"Paint","issue":3}`},
+	},
+	"GET /v1/jobs/{id}":                        {{path: "/v1/jobs/{job}"}},
+	"GET /v1/jobs/{id}/download":               {{path: "/v1/jobs/{job}/download"}},
+	"GET /v1/jobs/{id}/files":                  {{path: "/v1/jobs/{job}/files"}, {path: "/v1/jobs/{job}/files?path=" + leakMarker + ".txt"}, {path: "/v1/jobs/{job}/files?path=none.txt"}},
+	"POST /v1/jobs/{id}/cancel":                {{path: "/v1/jobs/{job}/cancel"}},
+	"GET /v1/jobs/{id}/history":                {{path: "/v1/jobs/{job}/history"}},
+	"GET /v1/jobs/{id}/events":                 {{path: "/v1/jobs/{job}/events"}, {path: "/v1/jobs/{job}/events?after=1"}},
+	"GET /v1/jobs/{id}/issue-provenance":       {{path: "/v1/jobs/{job}/issue-provenance"}},
+	"GET /v1/jobs/{id}/provider-recovery":      {{path: "/v1/jobs/{job}/provider-recovery"}},
+	"POST /v1/jobs/{id}/reconcile":             {{path: "/v1/jobs/{job}/reconcile"}},
+	"POST /v1/jobs/{id}/disposition/{status?}": {{path: "/v1/jobs/{job}/disposition/failed"}},
+}
+
+// eachLeakCall runs check for every example. A route for tickets, runs or what a project holds without one fails the test.
+func eachLeakCall(t *testing.T, check func(route route, method string, call leakCall)) {
+	t.Helper()
+	examples := maps.Clone(leakExamples)
+	for _, route := range routes {
+		if route.access != accessTicket && route.access != accessJob && route.access != accessProject {
+			continue
+		}
+		for _, method := range strings.Split(route.methods, ", ") {
+			name := method + " " + route.path
+			calls, ok := examples[name]
+			if !ok {
+				t.Errorf("%s has no example in leakExamples", name)
+			}
+			delete(examples, name)
+			for _, call := range calls {
+				if call.path == "" {
+					call.path = route.path
+				}
+				if reached, _, _ := findRoute(strings.Split(call.path, "?")[0]); reached.path != route.path {
+					t.Errorf("%s: the example %s reaches %s", name, call.path, reached.path)
+				}
+				check(route, method, call)
+			}
+		}
+	}
+	for name := range examples {
+		t.Errorf("leakExamples has %s, which is no route for a ticket, a run or what a project holds", name)
+	}
+}
+
+// both sends a call for a target of the limited project and for a name that does not exist.
+func (w *leakWorld) both(caller leakCaller, method string, call leakCall, target leakTarget) (limited, missing string) {
+	w.t.Helper()
+	return w.answer(caller, method, call.path, call.body, target.filled(), limitedProject, limitedNotebook),
+		w.answer(caller, method, call.path, call.body, leakTarget{}.filled(), unknownProject, unknownProject)
+}
+
+func TestLimitedProjectsAnswerLikeMissingOnes(t *testing.T) {
+	w := newLeakWorld(t)
+	w.addOpenWork()
+	w.addLimitedWork()
+	w.limit("alice")
+	stored := w.stored()
+	eachLeakCall(t, func(route route, method string, call leakCall) {
+		// A list of a project that does not exist is empty.
+		list := strings.Contains(call.path, "?project=")
+		bodies := []string{call.body}
+		if method != http.MethodGet {
+			bodies = append(bodies, `{}`, `{"unknown":1}`, `[`)
+		}
+		for _, caller := range outsiders {
+			for _, body := range bodies {
+				call.body = body
+				for _, target := range w.targetsOf(route) {
+					limited, missing := w.both(caller, method, call, target)
+					if limited != missing {
+						t.Errorf("%s: %s %s %s on %s\n  answers  %s\n  not like %s", caller, method, call.path, body, target.name, limited, missing)
+					}
+					if strings.HasPrefix(limited, "2") != list || strings.Contains(limited, leakMarker) {
+						t.Errorf("%s: %s %s %s on %s answers %s", caller, method, call.path, body, target.name, limited)
+					}
+				}
+			}
+		}
+	})
+	if now := w.stored(); !reflect.DeepEqual(now, stored) {
+		t.Errorf("a refused call changed the limited project\n  from %+v\n  to   %+v", stored, now)
+	}
+}
+
+// Someone who may open the project gets another answer from every route, so the examples do reach what it holds.
+func TestLeakExamplesReachTheProject(t *testing.T) {
+	w := newLeakWorld(t)
+	w.addOpenWork()
+	w.addLimitedWork()
+	w.limit("bob")
+	reached := map[string]bool{}
+	eachLeakCall(t, func(route route, method string, call leakCall) {
+		name := method + " " + route.path
+		reached[name] = reached[name] || route.callers&(dashboardSubmitter|submitterToken) == 0
+		for _, caller := range []leakCaller{{"bob", true}, {"bob", false}} {
+			for _, target := range w.targetsOf(route) {
+				limited, missing := w.both(caller, method, call, target)
+				reached[name] = reached[name] || limited != missing
+			}
+		}
+	})
+	for name, ok := range reached {
+		if !ok {
+			t.Errorf("%s answers a member as if the project did not exist", name)
+		}
+	}
+}
+
+// answer is the whole response to a call, with what the caller sent about the target replaced by its placeholder.
+func (w *leakWorld) answer(caller leakCaller, method, path, body string, target leakTarget, project, notebook string) string {
+	w.t.Helper()
+	open := w.open[caller.id]
+	fill := strings.NewReplacer("{thread}", target.thread, "{job}", target.job, "{goal}", target.goal, "{template}", target.template, "{schedule}", target.schedule,
+		"{project}", project, "{notebook}", notebook, "{open}", open.thread, "{openTemplate}", open.template, "{openSchedule}", open.schedule)
+	response := w.ask(caller, method, fill.Replace(path), fill.Replace(body))
+	header, err := json.Marshal(response.Header())
+	w.check(err)
+	return strings.NewReplacer(target.thread, "{id}", target.job, "{id}", target.goal, "{id}", target.template, "{id}", target.schedule, "{id}").Replace(fmt.Sprintf("%d %s %s", response.Code, header, strings.TrimSpace(response.Body.String())))
+}
+
+// stored is everything the refused calls could have changed.
+func (w *leakWorld) stored() []any {
+	var all []any
+	for _, target := range w.targets {
+		job, err := w.store.Get(target.job)
+		w.check(err)
+		all = append(all, job)
+		if target.thread == unknownID {
+			continue
+		}
+		thread, err := w.store.GetThread(target.thread)
+		w.check(err)
+		comments, err := w.store.ThreadComments(context.Background(), target.thread)
+		w.check(err)
+		all = append(all, thread, comments)
+	}
+	for _, person := range []string{"bob", "dana"} {
+		thread, err := w.store.GetThread(w.open[person].thread)
+		w.check(err)
+		all = append(all, thread)
+	}
+	page, err := w.store.ListThreads(context.Background(), 0, 0, 100)
+	w.check(err)
+	goals, err := w.store.ListGoals("")
+	w.check(err)
+	templates, err := w.store.ListRequestTemplates("")
+	w.check(err)
+	schedules, err := w.store.ListAllSchedules()
+	w.check(err)
+	return append(all, len(page.Threads), goals, templates, schedules)
+}
+
+// The lists of an outsider are what they were before the limited project had work, page for page.
+func TestListsOfLimitedProjects(t *testing.T) {
+	w := newLeakWorld(t)
+	w.addOpenWork()
+	type page struct {
+		rows   string
+		length int
+	}
+	pages := func(caller leakCaller, path string) (all []page) {
+		t.Helper()
+		for next := ""; ; {
+			response := w.must(caller, "GET", path+next, "")
+			var body map[string]json.RawMessage
+			w.check(json.Unmarshal(response.Body.Bytes(), &body))
+			var cursor string
+			if raw := body["next_cursor"]; raw != nil {
+				w.check(json.Unmarshal(raw, &cursor))
+			}
+			delete(body, "next_cursor") // It is random.
+			rest, err := json.Marshal(body)
+			w.check(err)
+			var rows []json.RawMessage
+			for _, name := range []string{"threads", "jobs"} {
+				if body[name] != nil {
+					w.check(json.Unmarshal(body[name], &rows))
+				}
+			}
+			all = append(all, page{string(rest), len(rows)})
+			if cursor == "" {
+				return all
+			}
+			if next = "&cursor=" + cursor; len(all) > 20 {
+				t.Fatalf("%s: %s never ends", caller, path)
+			}
+		}
+	}
+	lists := map[leakCaller][]string{}
+	for _, caller := range outsiders {
+		lists[caller] = []string{"/v1/threads?limit=2"}
+		if caller.dashboard {
+			lists[caller] = append(lists[caller], "/v1/threads?scope=project&limit=2")
+		} else {
+			lists[caller] = append(lists[caller], "/v1/jobs?limit=2")
+		}
+	}
+	before := map[string][]page{}
+	for caller, paths := range lists {
+		for _, path := range paths {
+			before[caller.String()+path] = pages(caller, path)
+		}
+	}
+	w.addLimitedWork()
+	// The limited work is newest, so a filter after the cut would leave the first page empty.
+	if len(pages(leakCaller{"bob", true}, "/v1/threads?limit=2")) == len(before["bob by dashboard/v1/threads?limit=2"]) {
+		t.Fatal("bob's list did not grow with his tickets in the project, so this test shows nothing")
+	}
+	w.limit("alice")
+	for caller, paths := range lists {
+		for _, path := range paths {
+			now := pages(caller, path)
+			if !reflect.DeepEqual(now, before[caller.String()+path]) {
+				t.Errorf("%s: %s = %+v\n  want %+v", caller, path, now, before[caller.String()+path])
+			}
+			for i, page := range now {
+				if page.length != 2 && i < len(now)-1 {
+					t.Errorf("%s: page %d of %s has %d rows and a cursor, want 2", caller, i+1, path, page.length)
+				}
+			}
+		}
+	}
+}
+
+func TestMembersAndAdminOpenLimitedProjects(t *testing.T) {
+	w := newLeakWorld(t)
+	w.addOpenWork()
+	w.addLimitedWork()
+	created, assigned, running := w.targets[0], w.targets[1], w.targets[2]
+	all := []leakCaller{{"alice", true}, {"alice", false}, {"bob", true}, {"bob", false}, {"admin", true}, {"admin", false}}
+	reads := []string{
+		"/v1/threads?limit=50", "/v1/jobs?limit=50", "/v1/threads/" + created.thread, "/v1/threads/" + assigned.thread, "/v1/threads/" + running.thread,
+		"/v1/threads/" + created.thread + "/entries", "/v1/jobs/" + created.job, "/v1/jobs/" + created.job + "/files?path=" + leakMarker + ".txt",
+		"/v1/jobs/" + created.job + "/history", "/v1/jobs/" + created.job + "/download",
+	}
+	// The people who cannot open the project leave the choices for a mention. Nothing else changes for a member.
+	const dana = `,{"kind":"person","id":"dana","name":"Dana"}`
+	read := func(caller leakCaller, path string) string {
+		response := w.ask(caller, "GET", path, "")
+		return fmt.Sprint(response.Code, response.Header(), response.Body)
+	}
+	answers := map[string]string{}
+	for _, caller := range all {
+		for _, path := range reads {
+			answers[caller.String()+path] = strings.Replace(read(caller, path), dana, "", 1)
+		}
+	}
+	if !strings.Contains(read(all[0], reads[5]), dana) {
+		t.Fatal("dana was no choice for a mention, so this test does not show that she leaves")
+	}
+	w.limit("alice", "bob")
+	seen := 0
+	for _, caller := range all {
+		for _, path := range reads {
+			answer := read(caller, path)
+			if answer != answers[caller.String()+path] {
+				t.Errorf("%s: %s changed\n  from %s\n  to   %s", caller, path, answers[caller.String()+path], answer)
+			}
+			if strings.Contains(answer, leakMarker) {
+				seen++
+			}
+		}
+	}
+	if seen < 30 {
+		t.Errorf("only %d of the answers show the project", seen)
+	}
+	bob, path := leakCaller{"bob", true}, "/v1/threads/"+assigned.thread
+	w.must(bob, "POST", path+"/comments", `{"body":"Hello"}`)
+	w.must(bob, "PUT", path+"/priority", `{"priority":"low"}`)
+	w.must(bob, "PUT", path+"/labels", `{"labels":["Design"]}`)
+	w.must(bob, "PUT", path+"/due-date", `{"due_date":null}`)
+	w.must(bob, "PUT", path+"/position", `{"above":"`+created.thread+`","below":null}`)
+	w.must(bob, "PUT", path+"/agent", `{"agent":"automatic"}`)
+	w.must(bob, "PUT", path+"/owner", `{"owner":"alice"}`)
+	w.must(bob, "POST", "/v1/jobs/"+running.job+"/cancel", "")
+	w.must(bob, "POST", "/v1/threads/"+created.thread+"/complete", "")
+	w.must(leakCaller{"bob", false}, "POST", "/v1/threads", `{"repository":"`+limitedProject+`","task":"More","start":false,"owner":"alice"}`)
+	// Only a member can be assigned a new ticket of the project.
+	assertError(t, w.ask(bob, "POST", "/v1/threads", `{"repository":"`+limitedProject+`","task":"More","start":false,"owner":"dana"}`), http.StatusBadRequest, "invalid_owner")
+}
+
+// A follow-up can name another project. The ticket and all its runs then need both.
+func TestATicketNeedsTheProjectsOfAllItsRuns(t *testing.T) {
+	w := newLeakWorld(t)
+	w.addOpenWork()
+	bob := leakCaller{"bob", true}
+	thread, first := w.run("bob", "widget", "Mixed")
+	w.finish(restjobs.StatusSucceeded, "open")
+	key := fmt.Sprintf("leak-%d", w.keys)
+	_, second, _, err := w.store.AdmitThreadJobAs(thread, w.key(), "bob", restjobs.Request{Repository: limitedProject, Task: leakMarker})
+	w.check(err)
+	w.finish(restjobs.StatusSucceeded, leakMarker)
+	w.must(bob, "GET", "/v1/threads/"+thread, "")
+	w.limit("alice")
+	for _, path := range []string{"/v1/threads/" + thread, "/v1/threads/" + thread + "/entries", "/v1/jobs/" + first, "/v1/jobs/" + second.ID, "/v1/jobs/" + first + "/download"} {
+		if response := w.ask(bob, "GET", path, ""); response.Code != http.StatusNotFound {
+			t.Errorf("%s = %d %s, want 404", path, response.Code, response.Body)
+		}
+	}
+	for caller, path := range map[leakCaller]string{bob: "/v1/threads?limit=50", {"bob", false}: "/v1/jobs?limit=50"} {
+		if body := w.must(caller, "GET", path, "").Body.String(); strings.Contains(body, thread) || strings.Contains(body, first) {
+			t.Errorf("%s lists the ticket or its run: %s", path, body)
+		}
+	}
+	// The key of the ticket answers with the ticket, so it is hidden too.
+	r := httptest.NewRequest("POST", "/v1/threads", strings.NewReader(`{"repository":"widget","task":"Mixed"}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer "+namedPrincipalToken("bob"))
+	r.Header.Set("Idempotency-Key", key)
+	response := httptest.NewRecorder()
+	w.handler.ServeHTTP(response, r)
+	assertError(t, response, http.StatusNotFound, "not_found")
+}
+
+func TestStreamsStopWhenAccessIsLost(t *testing.T) {
+	w := newLeakWorld(t)
+	w.addOpenWork()
+	w.addLimitedWork()
+	running := w.targets[2]
+	w.limit("alice", "bob")
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, r *http.Request) {
+		if user := r.Header.Get("X-Test-User"); user != "" {
+			w.handler.ServeAsDashboardSubmitter(response, r, restserver.Principal{ID: user, Role: "submitter"})
+			return
+		}
+		w.handler.ServeHTTP(response, r)
+	}))
+	t.Cleanup(server.Close)
+
+	former := openReadyBoardStream(t, server, "X-Test-User", "bob")
+	byToken := openReadyBoardStream(t, server, "Authorization", "Bearer "+namedPrincipalToken("bob"))
+	never := openReadyBoardStream(t, server, "X-Test-User", "dana")
+	member := openReadyBoardStream(t, server, "X-Test-User", "alice")
+	setPriority(t, w.store, running.thread, "low")
+	for _, stream := range []*boardStream{former, byToken, member} {
+		if ids := stream.ids(); !slices.Equal(ids, []string{running.thread}) {
+			t.Fatalf("a member's event = %v, want the ticket", ids)
+		}
+	}
+
+	request, err := http.NewRequest("GET", server.URL+"/v1/jobs/"+running.job+"/events", nil)
+	w.check(err)
+	request.Header.Set("Authorization", "Bearer "+namedPrincipalToken("bob"))
+	events, err := http.DefaultClient.Do(request)
+	w.check(err)
+	t.Cleanup(func() { events.Body.Close() })
+	if events.StatusCode != http.StatusOK {
+		t.Fatalf("a member's run events = %d", events.StatusCode)
+	}
+
+	progress := func(stage string) {
+		t.Helper()
+		w.check(w.store.RecordProgressForAttempt(w.attempt, restjobs.ProgressSummary{Stage: stage, State: "started"}))
+	}
+	seen := make(chan string, 64)
+	go func() {
+		defer close(seen)
+		for lines := bufio.NewScanner(events.Body); lines.Scan(); {
+			seen <- lines.Text()
+		}
+	}()
+	progress("review")
+	timeout := time.After(10 * time.Second)
+	for shown := false; !shown; {
+		select {
+		case line, more := <-seen:
+			if shown = strings.Contains(line, "review"); !more {
+				t.Fatal("a member's run events ended")
+			}
+		case <-timeout:
+			t.Fatal("a member's run events do not show the progress")
+		}
+	}
+	w.limit("alice")
+	progress("document")
+	for open := true; open; {
+		select {
+		case line, more := <-seen:
+			if open = more; strings.Contains(line, "document") {
+				t.Errorf("the run's events after access was lost: %s", line)
+			}
+		case <-timeout:
+			t.Fatal("the run's events stay open after access was lost")
+		}
+	}
+
+	setPriority(t, w.store, running.thread, "high")
+	if ids := member.ids(); !slices.Equal(ids, []string{running.thread}) {
+		t.Fatalf("the member's event = %v, want the ticket", ids)
+	}
+	for _, stream := range []*boardStream{former, byToken, never} {
+		stream.silent(300 * time.Millisecond)
+	}
+	// The stream still carries what the person may open.
+	setPriority(t, w.store, w.open["bob"].thread, "low")
+	for _, stream := range []*boardStream{former, byToken} {
+		if ids := stream.ids(); !slices.Equal(ids, []string{w.open["bob"].thread}) {
+			t.Fatalf("event = %v, want the open ticket", ids)
+		}
+	}
+	w.store.fail.Store(true)
+	setPriority(t, w.store, w.open["bob"].thread, "high")
+	former.wantEnd("the project access could not be read")
+}
+
+// Without the project access no route for a ticket, a run or what a project holds answers a submitter, not even that it
+// does not exist.
+func TestUnreadProjectAccessRefuses(t *testing.T) {
+	w := newLeakWorld(t)
+	w.addOpenWork()
+	w.addLimitedWork()
+	stored := w.stored()
+	w.store.fail.Store(true)
+	refused := func(route route, method string, call leakCall) {
+		code := `"thread_unavailable"`
+		if route.access == accessProject {
+			code = `"projects_unavailable"`
+		}
+		for _, caller := range outsiders {
+			kind := submitterToken
+			if caller.dashboard {
+				kind = dashboardSubmitter
+			}
+			if route.callers&kind == 0 {
+				continue
+			}
+			for _, target := range w.targetsOf(route) {
+				limited, missing := w.both(caller, method, call, target)
+				if limited != missing || !strings.HasPrefix(limited, "503 ") || !strings.Contains(limited, code) {
+					t.Errorf("%s: %s %s answers\n  %s\n  and %s for a name that does not exist, want 503 %s", caller, method, call.path, limited, missing, code)
+				}
+			}
+		}
+	}
+	eachLeakCall(t, refused)
+	for _, path := range []string{"/v1/threads", "/v1/threads/events", "/v1/jobs", "/v1/digest", "/v1/goals", "/v1/templates", "/v1/schedules"} {
+		route, _, _ := findRoute(path)
+		refused(route, http.MethodGet, leakCall{path: path})
+	}
+	w.must(leakCaller{"admin", true}, "GET", "/v1/threads/"+w.targets[0].thread, "")
+	for _, path := range []string{"/v1/threads", "/v1/goals", "/v1/goals/" + w.holdings[0].goal, "/v1/templates", "/v1/schedules", "/v1/digest"} {
+		w.must(leakCaller{"admin", false}, "GET", path, "")
+	}
+	if now := w.stored(); !reflect.DeepEqual(now, stored) {
+		t.Error("a refused call changed the store")
+	}
+}
+
+func TestProjectAccessIsReadOncePerRequest(t *testing.T) {
+	w := newLeakWorld(t)
+	w.addOpenWork()
+	w.addLimitedWork()
+	w.limit("alice", "bob")
+	thread := "/v1/threads/" + w.targets[1].thread
+	calls := []struct{ method, path, body string }{
+		{"GET", "/v1/threads", ""}, {"GET", thread, ""}, {"GET", thread + "/entries", ""},
+		{"POST", thread + "/comments", `{"body":"Hello @Bob"}`},
+		{"PUT", thread + "/priority", `{"priority":"low"}`},
+		{"PUT", thread + "/owner", `{"owner":"bob"}`},
+		{"POST", "/v1/threads", `{"repository":"` + limitedProject + `","task":"More","start":false,"owner":"bob"}`},
+		{"POST", thread + "/jobs", `{"repository":"` + limitedProject + `","task":"Again"}`},
+		{"GET", "/v1/jobs/" + w.targets[0].job, ""},
+		{"GET", "/v1/goals", ""}, {"GET", "/v1/goals/" + w.holdings[0].goal, ""},
+		{"POST", "/v1/goals", `{"project":"` + limitedProject + `","name":"More","owner":"bob"}`},
+		{"PUT", "/v1/goals/" + w.holdings[0].goal, `{"owner":"bob"}`},
+		{"GET", "/v1/templates", ""},
+		{"PUT", "/v1/templates/" + w.holdings[0].template, `{"project":"` + limitedProject + `","name":"More","task":"More"}`},
+		{"GET", "/v1/digest", ""},
+		{"GET", "/v1/schedules", ""},
+		{"POST", "/v1/schedules", `{"repository":"` + limitedProject + `","task":"More","cron":"0 0 1 1 *","assignee":{"kind":"person","owner":"bob"}}`},
+		{"GET", "/v1/schedules/" + w.holdings[1].schedule + "/runs?limit=5", ""},
+	}
+	for _, caller := range []leakCaller{{"bob", true}, {"bob", false}, {"admin", true}, {"admin", false}} {
+		for _, call := range calls {
+			if caller.id == "admin" && strings.HasSuffix(call.path, "/jobs") {
+				continue // Only the person who holds a ticket starts its runs.
+			}
+			if caller == (leakCaller{"bob", true}) && strings.HasPrefix(call.path, "/v1/schedules") {
+				continue // The dashboard shows schedules to the admin only.
+			}
+			w.store.reads.Store(0)
+			w.must(caller, call.method, call.path, call.body)
+			// The admin asks for no access of their own; naming a teammate asks for that person's.
+			names := strings.Contains(call.body, `"owner"`) || strings.HasSuffix(call.path, "/comments") || strings.HasSuffix(call.path, "/entries") || call.path == "/v1/schedules"
+			want := int32(1)
+			if caller.id == "admin" && !names {
+				want = 0
+			}
+			if got := w.store.reads.Load(); got != want {
+				t.Errorf("%s: %s %s read the access %d times, want %d", caller, call.method, call.path, got, want)
+			}
+		}
+	}
+}

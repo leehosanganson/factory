@@ -153,7 +153,7 @@ func runThreadBoardStore(t *testing.T, store ThreadStore) {
 		if err != nil || set.Thread.Priority != "high" || !slices.Equal(set.Thread.Labels, []string{"Zebra", "Ant"}) {
 			t.Fatalf("set=(%+v,%v), want high and both labels in order", set.Thread, err)
 		}
-		page, err := store.ListThreadsForPrincipal(t.Context(), "alice", 0, 0, 1)
+		page, err := store.ListThreadsForPrincipal(t.Context(), "alice", OpenProjects{All: true}, 0, 0, 1)
 		if err != nil || page.Threads[0].Priority != "high" || !slices.Equal(page.Threads[0].Labels, []string{"Zebra", "Ant"}) || page.Threads[0].Position != fresh.Thread.Position {
 			t.Fatalf("listing=(%+v,%v), want the same fields", page.Threads, err)
 		}

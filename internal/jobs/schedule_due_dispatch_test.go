@@ -62,7 +62,7 @@ func TestSQLiteDispatchDueScheduleOccurrencesCapsBatchAndDoesNotDuplicate(t *tes
 		runsBySchedule := make(map[string]string, want)
 		jobsFromRuns := make(map[string]struct{}, want)
 		for _, schedule := range schedules {
-			page, err := store.ListScheduleRuns(schedule.ID, "alice", false, 0, MaxScheduleHistoryLimit)
+			page, err := store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, MaxScheduleHistoryLimit)
 			if err != nil {
 				t.Fatalf("list runs for schedule %s: %v", schedule.ID, err)
 			}

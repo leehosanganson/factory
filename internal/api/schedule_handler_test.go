@@ -488,7 +488,7 @@ func TestScheduleRunsExposeRetainedJobsWithOwnerFilteringAndPagination(t *testin
 		t.Fatal(err)
 	}
 
-	if _, err := store.ListScheduleRuns(schedule.ID, "alice", false, 0, 1); err != nil {
+	if _, err := store.ListScheduleRuns(schedule.ID, "alice", false, restjobs.OpenProjects{All: true}, 0, 1); err != nil {
 		t.Fatalf("store runs: %v", err)
 	}
 	firstPage := principalRequest(handler, http.MethodGet, "/v1/schedules/"+schedule.ID+"/runs?limit=1", "", namedPrincipalToken("alice"))
@@ -721,7 +721,7 @@ func TestNamedOperatorsCanCreateOwnedSchedulesWithScopedIdempotency(t *testing.T
 	if err := store.DispatchScheduleOccurrences(context.Background(), schedule.NextOccurrence(), 1); err != nil {
 		t.Fatal(err)
 	}
-	runs, err := store.ListScheduleRuns(created.Schedule.ID, "admin", true, 0, 50)
+	runs, err := store.ListScheduleRuns(created.Schedule.ID, "admin", true, restjobs.OpenProjects{All: true}, 0, 50)
 	if err != nil || len(runs.Runs) != 1 {
 		t.Fatalf("operator schedule runs=%+v err=%v", runs, err)
 	}

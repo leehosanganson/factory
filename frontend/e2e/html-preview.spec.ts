@@ -6,17 +6,18 @@ import { join, resolve } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // A finished request that changed web pages shows a Preview for each .html or .htm change. The page is
-// loaded into an empty sandbox with a policy that blocks every request except inline styles and data: pictures
-// and fonts, so the mocked responses below are the only content the preview sees.
+// loaded into an empty sandbox from its own address, where the server sends a policy that allows only inline styles
+// and data: pictures and fonts. The mocked route sends that same policy (internal/api/job_file.go, checked by
+// internal/web/file_preview_proxy_test.go), so the browser applies it here as it does for real.
 // HTML_PREVIEW_SHOTS, when set, saves the result card before and after Preview opens, and the preview panel,
 // at both widths and both colour schemes under .local/html-preview-shots.
 const shotDir = process.env.HTML_PREVIEW_SHOTS ? resolve(import.meta.dirname, '../../.local/html-preview-shots') : '';
 const threadID = 'html-preview-thread';
 const jobID = 'html-preview-job';
 const created = '2026-01-01T12:00:00Z';
-const pageHTML = '<!doctype html><html><head><title>Hours</title></head><body><h1>Opening hours</h1><p>Open 9 to 5.</p></body></html>';
+const pageHTML = `<!doctype html><html><head><title>Hours</title><style>h1 { color: rgb(180, 20, 20); }</style></head><body><h1>Opening hours</h1><p style="color: rgb(20, 20, 180)">Open 9 to 5.</p><script>document.body.textContent = 'A script ran'</script></body></html>`;
 const externalHTML = '<!doctype html><html><head><link rel="stylesheet" href="https://preview-external.test/site.css"></head><body><h1>Visit</h1><img src="https://preview-external.test/photo.png" alt="Shop"></body></html>';
-const policy = '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:">';
+const policy = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 const changes = [
   { path: 'index.html', added: 2, deleted: 0 },
   { path: 'about.htm', added: 1, deleted: 1 },
@@ -44,7 +45,16 @@ async function openChanges(page: Page, fixture: Runtime, { overrides = {}, failA
   await page.route('**/ui/api/v1/threads?limit=50', (route: Route) => route.fulfill({ json: { threads: [thread] } }));
   await page.route(`**/ui/api/v1/threads/${threadID}`, (route: Route) => route.fulfill({ json: { thread, jobs: [job] } }));
   await page.route((url) => url.pathname === `/ui/api/v1/jobs/${jobID}/files`, (route: Route) => {
-    const path = new URL(route.request().url()).searchParams.get('path');
+    const query = new URL(route.request().url()).searchParams;
+    const path = query.get('path');
+    if (path === 'index.html' && query.get('view') === 'page') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/html; charset=utf-8',
+        headers: { 'Content-Security-Policy': policy, 'X-Frame-Options': 'SAMEORIGIN' },
+        body: indexBody,
+      });
+    }
     if (path === 'index.html') return route.fulfill({ status: 200, contentType: 'text/plain; charset=utf-8', body: indexBody });
     if (path === 'about.htm' && failAbout) return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'There is no file to preview for this request.' } } });
     if (path === 'about.htm') return route.fulfill({ status: 200, contentType: 'text/plain; charset=utf-8', body: '<p>About us</p>' });
@@ -100,7 +110,7 @@ test('no Preview is offered when the request has no downloadable change', async 
   await expect(changesSection.getByRole('button', { name: 'Preview', exact: true })).toHaveCount(0);
 });
 
-test('a Preview loads the page into an empty sandbox with the policy and the nothing-loads note', async ({ page }, testInfo) => {
+test('a Preview shows the page with its own styles in an empty sandbox, and says that nothing loads', async ({ page }, testInfo) => {
   const changesSection = await openChanges(page, await runtime(testInfo));
   const row = changesSection.locator('.changed-files > li').filter({ hasText: 'index.html' });
   await row.getByRole('button', { name: 'Preview', exact: true }).click();
@@ -109,10 +119,11 @@ test('a Preview loads the page into an empty sandbox with the policy and the not
   await expect(panel.getByText('Preview of the changed page. Scripts are off, and nothing loads from other files or websites, so some pictures or styles may not show.', { exact: true })).toBeVisible();
   const frame = panel.locator('iframe.html-preview-frame');
   await expect(frame).toHaveAttribute('sandbox', '');
-  await expect(frame).toHaveAttribute('srcdoc', /<h1>Opening hours<\/h1>/);
-  await expect(page.frameLocator('iframe.html-preview-frame').getByRole('heading', { name: 'Opening hours' })).toBeVisible();
-  const srcdoc = await frame.getAttribute('srcdoc');
-  expect(srcdoc?.startsWith(policy)).toBe(true);
+  await expect(frame).toHaveAttribute('src', `/ui/api/v1/jobs/${jobID}/files?path=index.html&view=page`);
+  const shown = page.frameLocator('iframe.html-preview-frame');
+  await expect(shown.getByRole('heading', { name: 'Opening hours' })).toHaveCSS('color', 'rgb(180, 20, 20)');
+  await expect(shown.getByText('Open 9 to 5.')).toHaveCSS('color', 'rgb(20, 20, 180)');
+  await expect(shown.getByText('A script ran')).toHaveCount(0);
   await expect(row.getByRole('button', { name: 'Preview', exact: true })).toHaveAttribute('aria-expanded', 'true');
 });
 
@@ -125,8 +136,7 @@ test('an external picture or stylesheet in a changed page is never requested', a
   const changesSection = await openChanges(page, await runtime(testInfo), { indexBody: externalHTML });
   const row = changesSection.locator('.changed-files > li').filter({ hasText: 'index.html' });
   await row.getByRole('button', { name: 'Preview', exact: true }).click();
-  const frame = row.locator('iframe.html-preview-frame');
-  await expect(frame).toHaveAttribute('srcdoc', /<h1>Visit<\/h1>/);
+  await expect(page.frameLocator('iframe.html-preview-frame').getByRole('heading', { name: 'Visit' })).toBeVisible();
   await page.waitForTimeout(500);
   expect(requested).toEqual([]);
 });

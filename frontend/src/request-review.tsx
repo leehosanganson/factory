@@ -420,12 +420,11 @@ function isUnfinishedJob(job: Job) {
 const htmlPreviewable = (file: ChangedFile) => !file.binary && /\.html?$/i.test(file.path);
 const htmlPreviewNote =
   'Preview of the changed page. Scripts are off, and nothing loads from other files or websites, so some pictures or styles may not show.';
-// htmlPreviewPolicy blocks every request the page could make, except inline styles and data: pictures and fonts. Browsers intersect policies, so the page cannot loosen it. The doctype comes first so the page still renders in standards mode.
-const htmlPreviewPolicy =
-  '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:">';
-type HtmlPreviewState = { status: 'closed' } | { status: 'loading' } | { status: 'ready'; html: string } | { status: 'failed' };
+type HtmlPreviewState = { status: 'closed' } | { status: 'loading' } | { status: 'ready' } | { status: 'failed' };
 
 // HtmlPreview shows a changed web page the way it will look. The page is loaded into an empty sandbox, so its scripts never run and it cannot reach Factory.
+// The frame loads the page from its own address, where the server sends a policy that allows inline styles; a frame filled from here would get the dashboard's policy, which blocks them.
+// The first request only finds out whether there is a page to show, because a frame does not tell when it was refused.
 // Close returns focus to the Preview button, which stays in place while the panel is open.
 function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
   const [state, setState] = useState<HtmlPreviewState>({ status: 'closed' });
@@ -433,17 +432,17 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
   const attempt = useRef(0);
   const panelID = `html-preview-${useId()}`;
   const open = state.status !== 'closed';
+  const address = `/ui/api/v1/jobs/${encodeURIComponent(jobID)}/files?path=${encodeURIComponent(file.path)}`;
   async function openPreview() {
     const current = ++attempt.current;
     setState({ status: 'loading' });
     try {
-      const response = await fetch(`/ui/api/v1/jobs/${encodeURIComponent(jobID)}/files?path=${encodeURIComponent(file.path)}`, {
+      const response = await fetch(address, {
         credentials: 'same-origin',
         cache: 'no-store',
       });
       if (!response.ok) throw new Error(`Request failed (${response.status}).`);
-      const html = await response.text();
-      if (current === attempt.current) setState({ status: 'ready', html });
+      if (current === attempt.current) setState({ status: 'ready' });
     } catch {
       if (current === attempt.current) setState({ status: 'failed' });
     }
@@ -478,7 +477,7 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
             <p data-message="error">The preview could not be loaded. Download the changed files (.zip) to open this page on your computer.</p>
           )}
           {state.status === 'ready' && (
-            <iframe className="html-preview-frame" sandbox="" srcDoc={htmlPreviewPolicy + state.html} title={`Preview of ${file.path}`} />
+            <iframe className="html-preview-frame" sandbox="" src={`${address}&view=page`} title={`Preview of ${file.path}`} />
           )}
           <p>
             <IconButton icon="close" label="Close preview" onClick={close} />

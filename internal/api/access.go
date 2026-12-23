@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"sync"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
@@ -15,32 +16,110 @@ import (
 // This file is the one place that decides what a person may open. A handler reads tickets through a viewer
 // and changes them through the narrow writers below; access_guard_test.go refuses other ways in.
 
-// viewer is the person behind one request.
+// viewer is one person, and what they may open as of one read of the project access.
 type viewer struct {
 	h      *Handler
 	caller restserver.Principal
 	// teammate is true for a submitter signed in to the dashboard, who also reads other people's tickets.
 	// A submitter with an API token opens only their own.
 	teammate bool
+	access   accessReader
 }
 
-func (h *Handler) viewer(r *http.Request, caller restserver.Principal) viewer {
-	v := h.viewerOf(caller)
-	v.teammate = caller.Role == "submitter" && isDashboardSubmitter(r)
+// accessReader returns who may open which project. It asks the store at the first call only.
+type accessReader func() (restjobs.ProjectAccessState, error)
+
+func (h *Handler) accessReader() accessReader {
+	return sync.OnceValues(func() (restjobs.ProjectAccessState, error) {
+		store, ok := h.manager.(restjobs.ProjectAccessStore)
+		if !ok {
+			return restjobs.ProjectAccessState{}, errThreadsUnavailable
+		}
+		// The store sets its own timeout. A later part of the request also uses this answer.
+		state, err := store.ProjectAccess(context.Background())
+		if err != nil {
+			if !errors.Is(err, restjobs.ErrManagerClosed) {
+				err = errThreadsUnavailable
+			}
+			return restjobs.ProjectAccessState{}, err
+		}
+		return state, nil
+	})
+}
+
+type accessContextKey struct{}
+
+// withAccess makes every viewer of the request share one read of the project access.
+func (h *Handler) withAccess(r *http.Request) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), accessContextKey{}, h.accessReader()))
+}
+
+// viewer is a person in a request: who asks, or another person the request names, such as a new assignee.
+func (h *Handler) viewer(r *http.Request, person restserver.Principal) viewer {
+	v := h.viewerOf(person)
+	v.teammate = person.Role == "submitter" && isDashboardSubmitter(r)
+	if shared, ok := r.Context().Value(accessContextKey{}).(accessReader); ok {
+		v.access = shared
+	}
 	return v
 }
 
-// viewerOf is a person who is not the one asking, such as a possible assignee.
+// viewerOf is a person outside a request.
 func (h *Handler) viewerOf(person restserver.Principal) viewer {
-	return viewer{h: h, caller: person}
+	return viewer{h: h, caller: person, access: h.accessReader()}
+}
+
+// fresh is the same person with the project access read again. Work that goes on after the check uses it: each
+// event of a stream, and the last check before a merge.
+func (v viewer) fresh() viewer {
+	v.access = v.h.accessReader()
+	return v
 }
 
 func (v viewer) operator() bool { return v.caller.Role == "operator" }
 
-// CanOpen is the rule for who may see a project or notebook. Every signed-in person sees every one. It says
-// nothing about whether the project can take work now; that is repositoryAllowed.
-func (v viewer) CanOpen(string) bool {
-	return v.caller.Role == "submitter" || v.caller.Role == "operator"
+// openProjects is CanOpen for the lists of the store. Its error is the one to answer with.
+func (v viewer) openProjects() (restjobs.OpenProjects, error) {
+	switch v.caller.Role {
+	case "operator":
+		return restjobs.OpenProjects{All: true}, nil
+	case "submitter":
+		state, err := v.access()
+		if err != nil {
+			return restjobs.OpenProjects{}, err
+		}
+		return state.OpenTo(v.caller.ID), nil
+	}
+	return restjobs.OpenProjects{}, nil
+}
+
+// CanOpen is the rule for who may see a project or notebook. An administrator opens every one, and anyone else what
+// the stored project access says, or nothing when it cannot be read. Work with no project has only the other rules.
+// It says nothing about whether the project can take work now; that is repositoryAllowed.
+func (v viewer) CanOpen(alias string) bool {
+	if v.caller.Role != "submitter" {
+		return v.operator()
+	}
+	if alias == "" {
+		return true
+	}
+	state, err := v.access()
+	return err == nil && state.CanOpen(alias, v.caller.ID)
+}
+
+// opensThread reports whether the person may open the project of a ticket and of all its runs. A follow-up can name
+// another project, and a ticket shows all its runs.
+func (v viewer) opensThread(thread restjobs.ThreadSnapshot) bool {
+	return v.CanOpen(restjobs.ThreadRepository(thread)) &&
+		!slices.ContainsFunc(thread.Jobs, func(job restjobs.Snapshot) bool { return !v.CanOpen(job.Request.Repository) })
+}
+
+// openedThread hides a ticket that opensThread refuses, as if it did not exist.
+func (v viewer) openedThread(thread restjobs.ThreadSnapshot, err error) (restjobs.ThreadSnapshot, error) {
+	if err == nil && !v.opensThread(thread) {
+		return restjobs.ThreadSnapshot{}, restjobs.ErrNotFound
+	}
+	return thread, err
 }
 
 // ReadsProject reports whether the person may read what teammates did in a project. A submitter
@@ -76,6 +155,9 @@ func (v viewer) openNames(aliases []string) []string {
 	return slices.DeleteFunc(aliases, func(alias string) bool { return !v.CanOpen(alias) })
 }
 
+// errProjectsUnavailable answers a request for what projects hold, such as goals, when the project access cannot be read.
+var errProjectsUnavailable = errors.New("projects are unavailable")
+
 // errThreadsUnavailable answers a server whose store has no tickets.
 var errThreadsUnavailable = errors.New("thread operations are unavailable")
 
@@ -98,7 +180,7 @@ func (v viewer) Thread(id string) (thread restjobs.ThreadSnapshot, teammate bool
 	if err != nil {
 		return restjobs.ThreadSnapshot{}, false, err
 	}
-	thread, err = store.GetThreadForRepositories(id, v.Projects())
+	thread, err = v.openedThread(store.GetThreadForRepositories(id, v.Projects()))
 	// The store already filtered by project; this repeats the rule so it stays the gate.
 	if err == nil && !v.ReadsProject(restjobs.ThreadRepository(thread)) {
 		return restjobs.ThreadSnapshot{}, false, restjobs.ErrNotFound
@@ -107,21 +189,19 @@ func (v viewer) Thread(id string) (thread restjobs.ThreadSnapshot, teammate bool
 }
 
 // OwnThread reads a ticket the person may change: one they created or are assigned, and any for an operator.
+// Every other read of a ticket starts here, so an answer about a missing ticket also needs the project access.
 func (v viewer) OwnThread(id string) (restjobs.ThreadSnapshot, error) {
 	store, err := v.threads()
 	if err != nil {
 		return restjobs.ThreadSnapshot{}, err
 	}
-	var thread restjobs.ThreadSnapshot
+	if _, err := v.openProjects(); err != nil {
+		return restjobs.ThreadSnapshot{}, err
+	}
 	if v.operator() {
-		thread, err = store.GetThread(id)
-	} else {
-		thread, err = store.GetThreadForPrincipal(id, v.caller.ID)
+		return store.GetThread(id)
 	}
-	if err == nil && !v.CanOpen(restjobs.ThreadRepository(thread)) {
-		return restjobs.ThreadSnapshot{}, restjobs.ErrNotFound
-	}
-	return thread, err
+	return v.openedThread(store.GetThreadForPrincipal(id, v.caller.ID))
 }
 
 // Discussion reads a ticket for its timeline and comments. It is wider than Thread: a submitter with
@@ -135,7 +215,7 @@ func (v viewer) Discussion(id string) (restjobs.ThreadSnapshot, error) {
 	if err != nil {
 		return restjobs.ThreadSnapshot{}, err
 	}
-	thread, err = store.GetThread(id)
+	thread, err = v.openedThread(store.GetThread(id))
 	if err == nil && !v.ReadsProject(restjobs.ThreadRepository(thread)) {
 		return restjobs.ThreadSnapshot{}, restjobs.ErrNotFound
 	}
@@ -165,7 +245,7 @@ func (v viewer) OwnThreads(ctx context.Context, before, snapshot uint64, limit i
 	if !v.operator() {
 		return v.HeldThreads(ctx, before, snapshot, limit)
 	}
-	return v.openThreads(store.ListThreads(ctx, before, snapshot, limit))
+	return store.ListThreads(ctx, before, snapshot, limit)
 }
 
 // HeldThreads lists the tickets the person created or is assigned, also for an operator.
@@ -174,12 +254,11 @@ func (v viewer) HeldThreads(ctx context.Context, before, snapshot uint64, limit 
 	if err != nil {
 		return restjobs.ThreadPage{}, err
 	}
-	return v.openThreads(store.ListThreadsForPrincipal(ctx, v.caller.ID, before, snapshot, limit))
-}
-
-func (v viewer) openThreads(page restjobs.ThreadPage, err error) (restjobs.ThreadPage, error) {
-	page.Threads = slices.DeleteFunc(page.Threads, func(thread restjobs.ThreadSummary) bool { return !v.CanOpen(thread.Repository) })
-	return page, err
+	open, err := v.openProjects()
+	if err != nil {
+		return restjobs.ThreadPage{}, err
+	}
+	return store.ListThreadsForPrincipal(ctx, v.caller.ID, open, before, snapshot, limit)
 }
 
 // ProjectThreads lists the tickets of every project a teammate reads.
@@ -188,7 +267,11 @@ func (v viewer) ProjectThreads(ctx context.Context, before, snapshot uint64, lim
 	if err != nil {
 		return restjobs.ThreadPage{}, err
 	}
-	return store.ListThreadsForRepositories(ctx, v.Projects(), before, snapshot, limit)
+	open, err := v.openProjects()
+	if err != nil {
+		return restjobs.ThreadPage{}, err
+	}
+	return store.ListThreadsForRepositories(ctx, v.Projects(), open, before, snapshot, limit)
 }
 
 // SeesThreads returns the rule Thread applies, for tickets that are already read. It reads the
@@ -199,7 +282,7 @@ func (v viewer) SeesThreads() func(restjobs.ThreadReaders) bool {
 		projects = v.Projects()
 	}
 	return func(thread restjobs.ThreadReaders) bool {
-		if !v.CanOpen(thread.Repository) {
+		if !v.CanOpen(thread.Repository) || slices.ContainsFunc(thread.JobRepositories, func(alias string) bool { return !v.CanOpen(alias) }) {
 			return false
 		}
 		return v.operator() || restjobs.HoldsThread(v.caller.ID, thread.Submitter, thread.Owner) ||
@@ -208,8 +291,9 @@ func (v viewer) SeesThreads() func(restjobs.ThreadReaders) bool {
 }
 
 // threadWriter is the ticket store without its reads. Each change names the person, and the store itself refuses
-// one who does not hold the ticket.
+// one who does not hold the ticket. threadChanges first refuses one who may not open it.
 type threadWriter interface {
+	AdmitSessionThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 	AdmitThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 	AdmitThreadJobAs(threadID, idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, restjobs.Snapshot, bool, error)
 	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (restjobs.AgentAssignment, error)
@@ -223,13 +307,13 @@ type threadWriter interface {
 	SetThreadPriorityAs(id, actorID string, operator bool, priority string) (restjobs.ThreadSnapshot, error)
 }
 
-// threadWriter returns the ticket changes, or writes 503 when the store has no tickets.
-func (h *Handler) threadWriter(w http.ResponseWriter) (threadWriter, bool) {
+// threadWriter returns the ticket changes for the person, or writes 503 when the store has no tickets.
+func (h *Handler) threadWriter(w http.ResponseWriter, person viewer) (threadWriter, bool) {
 	store, ok := h.manager.(restjobs.ThreadStore)
 	if !ok {
 		h.writeManagerError(w, errThreadsUnavailable)
 	}
-	return store, ok
+	return threadChanges{person: person, store: store}, ok
 }
 
 // discussionWriter changes a ticket and adds to its discussion: a comment, or the record of an approval. LiveSteerReady
@@ -240,39 +324,176 @@ type discussionWriter interface {
 	LiveSteerReady(ctx context.Context, jobID string) (bool, error)
 }
 
-// discussionWriter returns ticket changes with comments, or writes 503 when the store lacks either.
-func (h *Handler) discussionWriter(w http.ResponseWriter) (discussionWriter, bool) {
-	store, ok := h.manager.(interface {
-		restjobs.ThreadStore
-		restjobs.EntryStore
+// discussionWriter returns ticket changes with comments for the person, or writes 503 when the store lacks either.
+func (h *Handler) discussionWriter(w http.ResponseWriter, person viewer) (discussionWriter, bool) {
+	store, ok := h.manager.(restjobs.ThreadStore)
+	entries, hasEntries := h.manager.(restjobs.EntryStore)
+	if !ok || !hasEntries {
+		h.writeManagerError(w, errThreadsUnavailable)
+		return nil, false
+	}
+	return threadChanges{person: person, store: store, entries: entries}, true
+}
+
+// threadChanges asks whether the person may open a ticket before each change to it. It embeds no store, so a new
+// change must be written here. A merge or a project change that already happened is recorded with the access read
+// before it.
+type threadChanges struct {
+	person  viewer
+	store   restjobs.ThreadStore
+	entries restjobs.EntryStore // nil for a threadWriter
+}
+
+func (t threadChanges) check(id string) error {
+	open, err := t.person.openProjects()
+	if err != nil || open.All {
+		return err
+	}
+	_, err = t.person.openedThread(t.store.GetThread(id))
+	return err
+}
+
+// created hides the ticket of an earlier request with the same key when it has since closed to the person.
+func (t threadChanges) created(thread restjobs.ThreadSnapshot, replayed bool, err error) (restjobs.ThreadSnapshot, bool, error) {
+	thread, err = t.person.openedThread(thread, err)
+	return thread, replayed, err
+}
+
+func (t threadChanges) AdmitThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error) {
+	return t.created(t.store.AdmitThreadAs(idempotencyKey, principalID, request))
+}
+
+func (t threadChanges) AdmitSessionThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error) {
+	store, ok := t.store.(interface {
+		AdmitSessionThreadAs(string, string, restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 	})
 	if !ok {
-		h.writeManagerError(w, errThreadsUnavailable)
+		return restjobs.ThreadSnapshot{}, false, errThreadsUnavailable
 	}
-	return store, ok
+	return t.created(store.AdmitSessionThreadAs(idempotencyKey, principalID, request))
+}
+
+func (t threadChanges) CreateTicketAs(idempotencyKey, principalID string, ticket restjobs.Ticket) (restjobs.ThreadSnapshot, bool, error) {
+	return t.created(t.store.CreateTicketAs(idempotencyKey, principalID, ticket))
+}
+
+func (t threadChanges) AdmitThreadJobAs(threadID, idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, restjobs.Snapshot, bool, error) {
+	if err := t.check(threadID); err != nil {
+		return restjobs.ThreadSnapshot{}, restjobs.Snapshot{}, false, err
+	}
+	return t.store.AdmitThreadJobAs(threadID, idempotencyKey, principalID, request)
+}
+
+func (t threadChanges) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (restjobs.AgentAssignment, error) {
+	if err := t.check(id); err != nil {
+		return restjobs.AgentAssignment{}, err
+	}
+	return t.store.AssignThreadAgentAs(id, idempotencyKey, actorID, operator, agent)
+}
+
+// change makes one change to a ticket the person may open.
+func (t threadChanges) change(id string, change func() (restjobs.ThreadSnapshot, error)) (restjobs.ThreadSnapshot, error) {
+	if err := t.check(id); err != nil {
+		return restjobs.ThreadSnapshot{}, err
+	}
+	return change()
+}
+
+func (t threadChanges) AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (restjobs.ThreadSnapshot, error) {
+	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+		return t.store.AssignThreadDueDateAs(id, actorID, operator, dueDate)
+	})
+}
+
+func (t threadChanges) AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (restjobs.ThreadSnapshot, error) {
+	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+		return t.store.AssignThreadOwnerAs(id, actorID, operator, newOwner)
+	})
+}
+
+func (t threadChanges) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error) {
+	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+		return t.store.CompleteLatestThreadAs(id, principalID, operator, jobID)
+	})
+}
+
+func (t threadChanges) CompleteThreadAs(id, principalID string, operator bool) (restjobs.ThreadSnapshot, error) {
+	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+		return t.store.CompleteThreadAs(id, principalID, operator)
+	})
+}
+
+func (t threadChanges) MoveThreadAs(id, actorID string, operator bool, above, below string) (restjobs.ThreadSnapshot, error) {
+	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+		return t.store.MoveThreadAs(id, actorID, operator, above, below)
+	})
+}
+
+func (t threadChanges) SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (restjobs.ThreadSnapshot, error) {
+	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+		return t.store.SetThreadLabelsAs(id, actorID, operator, labels)
+	})
+}
+
+func (t threadChanges) SetThreadPriorityAs(id, actorID string, operator bool, priority string) (restjobs.ThreadSnapshot, error) {
+	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+		return t.store.SetThreadPriorityAs(id, actorID, operator, priority)
+	})
+}
+
+func (t threadChanges) AddComment(ctx context.Context, comment restjobs.Comment) (restjobs.ThreadEntry, error) {
+	if err := t.check(comment.ThreadID); err != nil {
+		return restjobs.ThreadEntry{}, err
+	}
+	return t.entries.AddComment(ctx, comment)
+}
+
+func (t threadChanges) LiveSteerReady(ctx context.Context, jobID string) (bool, error) {
+	return t.entries.LiveSteerReady(ctx, jobID)
 }
 
 // Job reads a run the person may open: any for an operator, and for a submitter one they own or one that answers
 // their comment while they still read its project.
 func (v viewer) Job(id string) (restjobs.Snapshot, error) {
-	var job restjobs.Snapshot
-	var err error
 	if v.operator() {
-		job, err = v.h.manager.Get(id)
-	} else {
-		job, err = v.h.manager.GetForPrincipal(id, v.caller.ID)
-		if errors.Is(err, restjobs.ErrNotFound) {
-			job, err = v.replyJob(id)
-		}
+		return v.h.manager.Get(id)
+	}
+	if _, err := v.openProjects(); err != nil {
+		return restjobs.Snapshot{}, err
+	}
+	job, err := v.h.manager.GetForPrincipal(id, v.caller.ID)
+	if errors.Is(err, restjobs.ErrNotFound) {
+		job, err = v.replyJob(id)
 	}
 	return v.openedJob(job, err)
 }
 
+// openedJob hides a run whose project the person may not open, or whose ticket opensThread refuses.
 func (v viewer) openedJob(job restjobs.Snapshot, err error) (restjobs.Snapshot, error) {
-	if err == nil && !v.CanOpen(job.Request.Repository) {
+	if err != nil {
+		return restjobs.Snapshot{}, err
+	}
+	open, err := v.openProjects()
+	if err != nil {
+		return restjobs.Snapshot{}, err
+	}
+	if !v.CanOpen(job.Request.Repository) {
 		return restjobs.Snapshot{}, restjobs.ErrNotFound
 	}
-	return job, err
+	store, ok := v.h.manager.(restjobs.ThreadStore)
+	if open.All || !ok {
+		return job, nil
+	}
+	threadID, err := store.JobThreadID(context.Background(), job.ID)
+	if err != nil {
+		return restjobs.Snapshot{}, errThreadsUnavailable
+	}
+	if threadID != "" {
+		if _, err := v.openedThread(store.GetThread(threadID)); err != nil {
+			return restjobs.Snapshot{}, err
+		}
+	}
+	return job, nil
 }
 
 // Only the API knows which projects a submitter can read. A requester who
@@ -323,19 +544,21 @@ func (v viewer) JobHistory(id string) (restjobs.History, error) {
 // JobStream reads the state and events of a run that Job reads. It asks again at every call, so an open
 // stream stops when the person may no longer read the run.
 func (v viewer) JobStream(ctx context.Context, id string) (restjobs.Snapshot, restjobs.History, error) {
-	job, history, err := v.h.manager.EventStreamState(ctx, id)
-	if err == nil && !v.operator() {
-		_, err = v.Job(id)
+	if !v.operator() {
+		if _, err := v.fresh().Job(id); err != nil {
+			return restjobs.Snapshot{}, restjobs.History{}, err
+		}
 	}
-	if job, err = v.openedJob(job, err); err != nil {
-		return restjobs.Snapshot{}, restjobs.History{}, err
-	}
-	return job, history, nil
+	return v.h.manager.EventStreamState(ctx, id)
 }
 
-// OwnJobs lists the runs a submitter owns. A summary names no project, so this list does not ask CanOpen.
+// OwnJobs lists the runs a submitter owns. The store leaves out what openedJob hides, before it cuts a page.
 func (v viewer) OwnJobs(ctx context.Context, after, snapshot uint64, limit int) (restjobs.JobPage, error) {
-	return v.h.manager.ListForPrincipal(ctx, v.caller.ID, after, snapshot, limit)
+	open, err := v.openProjects()
+	if err != nil {
+		return restjobs.JobPage{}, err
+	}
+	return v.h.manager.ListForPrincipal(ctx, v.caller.ID, open, after, snapshot, limit)
 }
 
 // DownloadJob reads a run whose files the person may take away. An operator can still download a run they
@@ -424,7 +647,7 @@ func (v viewer) GoalThreads(goalID string) ([]restjobs.ThreadSnapshot, error) {
 		if err != nil {
 			return nil, err
 		}
-		if v.CanOpen(restjobs.ThreadRepository(snapshot)) {
+		if v.opensThread(snapshot) {
 			snapshots = append(snapshots, snapshot)
 		}
 	}
@@ -512,6 +735,136 @@ func (h *Handler) templateChanges(w http.ResponseWriter) (templateChanges, bool)
 		h.writeManagerError(w, errTemplatesUnavailable)
 	}
 	return store, ok
+}
+
+// errSchedulesUnavailable answers a server whose store has no schedules.
+var errSchedulesUnavailable = errors.New("schedules are unavailable")
+
+func (v viewer) schedules() (restjobs.ScheduleStore, error) {
+	store, ok := v.h.manager.(restjobs.ScheduleStore)
+	if !ok {
+		return nil, errSchedulesUnavailable
+	}
+	return store, nil
+}
+
+// Schedule reads a schedule the person created, or any for an operator. Missing and hidden schedules are both ErrNotFound.
+func (v viewer) Schedule(id string) (restjobs.Schedule, error) {
+	store, err := v.schedules()
+	if err != nil {
+		return restjobs.Schedule{}, err
+	}
+	schedule, err := store.GetSchedule(id)
+	if err == nil && (!v.operator() && schedule.Owner != v.caller.ID || !v.CanOpen(schedule.Repository)) {
+		return restjobs.Schedule{}, restjobs.ErrNotFound
+	}
+	return schedule, err
+}
+
+// Schedules lists what Schedule reads.
+func (v viewer) Schedules() ([]restjobs.Schedule, error) {
+	store, err := v.schedules()
+	if err != nil {
+		return nil, err
+	}
+	if v.operator() {
+		return store.ListAllSchedules()
+	}
+	schedules, err := store.ListSchedules(v.caller.ID)
+	return slices.DeleteFunc(schedules, func(schedule restjobs.Schedule) bool { return !v.CanOpen(schedule.Repository) }), err
+}
+
+// RecentSchedules lists the newest schedules for the operator's dashboard.
+func (v viewer) RecentSchedules(limit int) ([]restjobs.Schedule, error) {
+	store, err := v.schedules()
+	if err != nil || !v.operator() {
+		return nil, err
+	}
+	return store.ListRecentSchedules(limit)
+}
+
+// ScheduleRuns lists the runs of a schedule that Schedule reads. An earlier run can name another project, so the
+// store leaves out what the person may not open before it cuts a page.
+func (v viewer) ScheduleRuns(id string, before uint64, limit int) (restjobs.ScheduleRunPage, error) {
+	store, err := v.schedules()
+	if err != nil {
+		return restjobs.ScheduleRunPage{}, err
+	}
+	if _, err := v.Schedule(id); err != nil {
+		return restjobs.ScheduleRunPage{}, err
+	}
+	open, err := v.openProjects()
+	if err != nil {
+		return restjobs.ScheduleRunPage{}, err
+	}
+	return store.ListScheduleRuns(id, v.caller.ID, v.operator(), open, before, limit)
+}
+
+// ScheduleHistory lists the changes to a schedule that Schedule reads. They name no project.
+func (v viewer) ScheduleHistory(id string, after int64, limit int) (restjobs.ScheduleAuditPage, error) {
+	store, err := v.schedules()
+	if err != nil {
+		return restjobs.ScheduleAuditPage{}, err
+	}
+	if _, err := v.Schedule(id); err != nil {
+		return restjobs.ScheduleAuditPage{}, err
+	}
+	return store.ListScheduleHistory(id, v.caller.ID, v.operator(), after, limit)
+}
+
+// scheduleChanges changes the schedules the person may open. The store refuses one they did not create.
+type scheduleChanges struct {
+	person viewer
+	store  restjobs.ScheduleStore
+}
+
+// scheduleWriter returns the schedule changes for the person, or writes 503 when the store has no schedules.
+func (h *Handler) scheduleWriter(w http.ResponseWriter, person viewer) (scheduleChanges, bool) {
+	store, err := person.schedules()
+	if err != nil {
+		h.writeManagerError(w, err)
+	}
+	return scheduleChanges{person: person, store: store}, err == nil
+}
+
+// openID is the ID to change, or none for a schedule the person may not open. The store then answers as it does for
+// one that does not exist, whatever else is wrong with the change.
+func (s scheduleChanges) openID(id string) (string, error) {
+	schedule, err := s.store.GetSchedule(id)
+	switch {
+	case errors.Is(err, restjobs.ErrNotFound):
+		return id, nil
+	case err != nil:
+		return "", err
+	case !s.person.CanOpen(schedule.Repository):
+		return "", nil
+	}
+	return id, nil
+}
+
+// Create hides the schedule of an earlier request with the same key when it has since closed to the person.
+func (s scheduleChanges) Create(key string, input restjobs.ScheduleInput) (restjobs.Schedule, bool, error) {
+	schedule, replayed, err := s.store.CreateSchedule(s.person.caller.ID, key, input)
+	if err == nil && !s.person.CanOpen(schedule.Repository) {
+		return restjobs.Schedule{}, false, restjobs.ErrNotFound
+	}
+	return schedule, replayed, err
+}
+
+func (s scheduleChanges) Mutate(id string, revision int64, mutation restjobs.ScheduleMutation, input *restjobs.ScheduleInput) (restjobs.Schedule, error) {
+	id, err := s.openID(id)
+	if err != nil {
+		return restjobs.Schedule{}, err
+	}
+	return s.store.MutateScheduleAs(id, s.person.caller.ID, s.person.operator(), revision, mutation, input)
+}
+
+func (s scheduleChanges) RunNow(id string) (restjobs.ScheduleRun, error) {
+	id, err := s.openID(id)
+	if err != nil {
+		return restjobs.ScheduleRun{}, err
+	}
+	return s.store.RunScheduleNow(id, s.person.caller.ID, s.person.operator())
 }
 
 // Notebooks lists the ready notebooks the person may open, or returns nil when the folder report is stale.

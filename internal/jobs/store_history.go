@@ -40,18 +40,18 @@ func (m *LocalManager) RecentJobs(ctx context.Context, limit int) (JobPage, erro
 	m.mu.Unlock()
 	slices.Sort(newest)
 	slices.Reverse(newest)
-	return recentJobPage(ctx, newest, limit, m.listJobs)
+	return recentJobPage(ctx, newest, limit, m.ListJobs)
 }
 
 func (s *SQLiteStore) RecentJobs(ctx context.Context, limit int) (JobPage, error) {
-	return recentJobs(ctx, s.db, s.checkOpen, limit, `SELECT queue_sequence FROM factory_jobs WHERE request_json->>'reply' IS NULL ORDER BY queue_sequence DESC LIMIT ?`, s.listJobs)
+	return recentJobs(ctx, s.db, s.checkOpen, limit, `SELECT queue_sequence FROM factory_jobs WHERE request_json->>'reply' IS NULL ORDER BY queue_sequence DESC LIMIT ?`, s.ListJobs)
 }
 
 func (s *PostgresStore) RecentJobs(ctx context.Context, limit int) (JobPage, error) {
-	return recentJobs(ctx, s.db, s.checkOpen, limit, `SELECT queue_sequence FROM factory_jobs WHERE request_json::jsonb->>'reply' IS NULL ORDER BY queue_sequence DESC LIMIT $1`, s.listJobs)
+	return recentJobs(ctx, s.db, s.checkOpen, limit, `SELECT queue_sequence FROM factory_jobs WHERE request_json::jsonb->>'reply' IS NULL ORDER BY queue_sequence DESC LIMIT $1`, s.ListJobs)
 }
 
-type jobLister func(ctx context.Context, principalID string, after, snapshot uint64, limit int) (JobPage, error)
+type jobLister func(ctx context.Context, after, snapshot uint64, limit int) (JobPage, error)
 
 func recentJobs(ctx context.Context, db *sql.DB, checkOpen func() error, limit int, query string, list jobLister) (JobPage, error) {
 	if err := validateJobPageRequest(ctx, 0, 0, limit); err != nil {
@@ -94,7 +94,7 @@ func recentJobPage(ctx context.Context, newest []uint64, limit int, list jobList
 	if older {
 		newest = newest[:limit]
 	}
-	page, err := list(ctx, "", newest[len(newest)-1]-1, newest[0], limit)
+	page, err := list(ctx, newest[len(newest)-1]-1, newest[0], limit)
 	page.HasMore = older
 	return page, err
 }
@@ -203,8 +203,7 @@ func combineRuns(ctx context.Context, db *sql.DB, checkOpen func() error, query,
 // The position index serves the order, so a page does not sort every Thread. The
 // admission position, which a Thread created without a run keeps itself and any
 // other Thread takes from its first Job, only decides what the snapshot includes.
-// jobRepository is the store's expression for the first Job's project alias.
-func threadListQuery(jobRepository string, filter threadFilter, before, snapshotSequence uint64, limit int) (string, []any) {
+func threadListQuery(project projectSQL, filter threadFilter, before, snapshotSequence uint64, limit int) (string, []any, error) {
 	// SQLite numbers parameters by first appearance, so args follow the query text.
 	query := `SELECT t.id,t.position FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=$1`
 	args := []any{snapshotSequence}
@@ -225,9 +224,17 @@ func threadListQuery(jobRepository string, filter threadFilter, before, snapshot
 				args = append(args, alias)
 				marks = append(marks, "$"+fmt.Sprint(len(args)))
 			}
-			query += ` AND COALESCE(` + jobRepository + `,NULLIF(t.repository,'')) IN (` + strings.Join(marks, ",") + `)`
+			query += ` AND COALESCE(` + project.runProject("j") + `,NULLIF(t.repository,'')) IN (` + strings.Join(marks, ",") + `)`
 		}
 	}
+	if !filter.open.All {
+		open, err := filter.open.param()
+		if err != nil {
+			return "", nil, err
+		}
+		args = append(args, open)
+		query += ` AND ` + project.threadOpen("$"+fmt.Sprint(len(args)))
+	}
 	args = append(args, limit+1)
-	return query + ` ORDER BY t.position DESC LIMIT $` + fmt.Sprint(len(args)), args
+	return query + ` ORDER BY t.position DESC LIMIT $` + fmt.Sprint(len(args)), args, nil
 }

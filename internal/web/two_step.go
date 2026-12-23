@@ -179,7 +179,12 @@ func (h *Handler) loginCode(w http.ResponseWriter, r *http.Request) {
 	if signedIn.Provider == "" {
 		h.rememberStartingPassword(current)
 	}
-	writeJSON(w, http.StatusOK, h.sessionReply(current))
+	reply, err := h.sessionReply(current)
+	if err != nil {
+		writeAccountError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 // serveTwoStep handles an account's own two-step sign-in settings. Only a

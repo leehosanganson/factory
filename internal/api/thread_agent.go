@@ -23,7 +23,7 @@ type ticketInput struct {
 // Thread created with a run, the default, and writes the error itself when the body is invalid.
 // A ticket takes a task, a repository and an optional owner; it never names an agent, since
 // assigning one is what starts the first Job.
-func (h *Handler) ticketFields(w http.ResponseWriter, fields map[string]json.RawMessage) (*ticketInput, bool) {
+func (h *Handler) ticketFields(w http.ResponseWriter, r *http.Request, person viewer, fields map[string]json.RawMessage) (*ticketInput, bool) {
 	start := true
 	if raw, ok := fields["start"]; ok {
 		if string(raw) == "null" || json.Unmarshal(raw, &start) != nil {
@@ -57,12 +57,15 @@ func (h *Handler) ticketFields(w http.ResponseWriter, fields map[string]json.Raw
 	input := &ticketInput{}
 	var alias string
 	_ = json.Unmarshal(fields["repository"], &alias) // The caller refuses a bad project after the owner.
+	if alias = strings.TrimSpace(alias); !person.CanOpen(alias) {
+		alias = "" // The answer about the owner must not tell that the project exists.
+	}
 	if hasOwner {
 		if json.Unmarshal(fields["owner"], &input.owner) != nil {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return nil, false
 		}
-		if input.owner != "" && !h.assignableOwner(input.owner, alias) {
+		if input.owner != "" && !h.assignableOwner(r, input.owner, alias) {
 			writeError(w, http.StatusBadRequest, "invalid_owner", "Owner must be an enabled teammate or admin on this server, or empty to clear the owner.")
 			return nil, false
 		}
@@ -111,7 +114,7 @@ type threadAgentResponse struct {
 // On a todo Thread, setting an agent starts the first Job, as the caller, with the ticket's task. On a Thread
 // with Jobs it only pins the agent that later follow-ups use, and clearing it never stops a Job.
 func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
-	threadStore, ok := h.threadWriter(w)
+	threadStore, ok := h.threadWriter(w, h.viewer(r, caller))
 	if !ok {
 		return
 	}

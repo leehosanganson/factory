@@ -29,7 +29,7 @@ func (f *folderRegistry) approving(threadID string) bool {
 }
 
 func (a *folderApproval) current() bool {
-	s, err := a.approver.OwnThread(a.threadID)
+	s, err := a.approver.fresh().OwnThread(a.threadID)
 	if err != nil || len(s.Jobs) == 0 || s.Jobs[len(s.Jobs)-1].ID != a.latestID {
 		return false
 	}
