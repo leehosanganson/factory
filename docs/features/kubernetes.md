@@ -34,6 +34,8 @@ cp -r example my-factory
 cd my-factory
 ```
 
+Do you keep your cluster in Git, or your secrets in another tool? Read [Your own GitOps repository and Secrets](#your-own-gitops-repository-and-secrets) first.
+
 Then edit these files:
 
 | File | What to set |
@@ -79,6 +81,45 @@ kubectl apply -k .
 kubectl -n factory rollout status deploy/controller --timeout=10m
 kubectl -n factory rollout status deploy/worker --timeout=10m
 ```
+
+## Your own GitOps repository and Secrets
+
+You do not need a checkout, and you can use Secrets that Flux or Argo CD already manages, from External Secrets, SOPS or by hand. Copy the files of [`overlays/example`](../../deploy/kubernetes/overlays/example) into your repository. In `kustomization.yaml`, delete the whole `secretGenerator` part and point `resources` and `components` at Factory's repository. Give every address the same tag or commit:
+
+```yaml
+resources:
+  - namespace.yaml
+  - ingress.yaml
+  - secrets.yaml
+  - https://github.com/leehosanganson/factory//deploy/kubernetes/base?ref=COMMIT
+components:
+  - https://github.com/leehosanganson/factory//deploy/kubernetes/components/postgres?ref=COMMIT
+```
+
+`secrets.yaml` is yours. It must make these three Secrets in the `factory` namespace, with exactly these names and keys. The commands under [Install](#install) show how to make each value:
+
+| Secret | Keys |
+| --- | --- |
+| `factory-controller` | `admin-username`, `admin-password`, `api-key`, `database-url`, `model-key-secret`, `operator-verifier.json` |
+| `factory-worker` | `remote-worker-secret` |
+| `factory-postgres` | `postgres-password`. Leave it out with [your own PostgreSQL](#your-own-postgresql) |
+
+With SOPS, that file is three plain Secrets, encrypted. With External Secrets, it is three of these:
+
+```yaml
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: factory-controller
+spec:
+  secretStoreRef: {kind: ClusterSecretStore, name: my-store}
+  dataFrom:
+    - extract: {key: factory-controller}
+```
+
+Then `kubectl apply -k .`, or let Flux or Argo CD apply the folder. Pods wait until their Secrets exist. When a Secret changes, restart the Pods yourself: `kubectl -n factory rollout restart deploy`. The admin password and the database password are used on the first start only.
+
+To upgrade, change the addresses and `FACTORY_VERSION` together. Before a [backup](#back-up) or restore, pause the tool that applies the folder, for example with `flux suspend kustomization factory`, or it starts Factory again halfway. The commands there read `../../backup-pods.yaml`: copy that file from [Factory's repository](../../deploy/kubernetes/backup-pods.yaml) and use your copy.
 
 ## Sign in
 
