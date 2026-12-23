@@ -37,7 +37,7 @@ type threadBoardSetting func(h *Handler, w http.ResponseWriter, r *http.Request,
 // or an operator may change them, as for the owner label; anyone else gets 404. The answer holds the
 // Thread's three board fields.
 func (h *Handler) setThreadBoardField(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal, set threadBoardSetting) {
-	store, ok := h.threadWriter(w)
+	store, ok := h.threadWriter(w, h.viewer(r, caller))
 	if !ok {
 		return
 	}

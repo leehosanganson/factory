@@ -298,7 +298,7 @@ func (h *Handler) createGoal(w http.ResponseWriter, r *http.Request, caller rest
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	owner, due, ok := h.goalAssignment(w, input.Repository, body.Owner, body.DueDate)
+	owner, due, ok := h.goalAssignment(w, r, input.Repository, body.Owner, body.DueDate)
 	if !ok {
 		return
 	}
@@ -319,14 +319,14 @@ func (h *Handler) createGoal(w http.ResponseWriter, r *http.Request, caller rest
 }
 
 // goalAssignment distinguishes omitted fields from explicit nulls (clear).
-func (h *Handler) goalAssignment(w http.ResponseWriter, alias string, rawOwner, rawDue json.RawMessage) (owner, due *string, ok bool) {
+func (h *Handler) goalAssignment(w http.ResponseWriter, r *http.Request, alias string, rawOwner, rawDue json.RawMessage) (owner, due *string, ok bool) {
 	if rawOwner != nil {
 		var id string
 		if json.Unmarshal(rawOwner, &id) != nil {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return nil, nil, false
 		}
-		if id != "" && !h.assignableOwner(id, alias) {
+		if id != "" && !h.assignableOwner(r, id, alias) {
 			writeError(w, http.StatusBadRequest, "invalid_owner", "Choose an enabled teammate or admin, or clear the owner.")
 			return nil, nil, false
 		}
@@ -419,7 +419,7 @@ func (h *Handler) updateGoal(w http.ResponseWriter, r *http.Request, id string, 
 	if !h.validGoalFields(w, name, description) {
 		return
 	}
-	owner, due, ok := h.goalAssignment(w, existing.Repository, body.Owner, body.DueDate)
+	owner, due, ok := h.goalAssignment(w, r, existing.Repository, body.Owner, body.DueDate)
 	if !ok {
 		return
 	}

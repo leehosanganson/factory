@@ -20,7 +20,7 @@ var rawReads = []string{
 	"manager", "pages",
 	"notebookCall", "awaitNotebookCall", "answerNotebookCall", "callNotebook", "enqueue",
 	"readyNotebooks", "readyNotebookNames", "claimableFolderNames", "readyNames",
-	"Repositories", "FolderProjectNames",
+	"ProjectNames",
 }
 
 // rawReadsAllowed lists the only places outside access.go that may use rawReads, and why. A key is a whole
@@ -59,15 +59,14 @@ var rawReadsAllowed = map[string]string{
 	// Each limits the answer to the person in another way.
 	"thread_handler.go listNotifications": "the person's own notices",
 	"thread_events.go streamThreadEvents": "SeesThreads filters the changes",
-	"schedule_handler.go scheduleStore":   "the store checks who owns a schedule",
 	"dashboard_thread.go nameMerge":       "a ticket that is already open",
 	"dashboard_thread.go interrupted":     "a ticket that is already open",
 	"dashboard_job.go writeDashboardJob":  "a run that is already open",
 
 	// These define the lists.
 	"notebook_working.go readyNotebookNames": "names of readyNotebooks",
-	"execution_readiness.go Repositories":    "asks CanOpen",
-	"folder_projects.go":                     "asks CanOpen for the page; also what a Worker may claim",
+	"execution_readiness.go ProjectNames":    "asks CanOpen",
+	"folder_projects.go":                     "what a Worker may claim",
 }
 
 func TestOnlyTheGateReadsStoredWork(t *testing.T) {

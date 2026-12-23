@@ -71,13 +71,18 @@ func (h *Handler) threadOwner(owner, callerID string) threadOwnerFields {
 }
 
 // assignableOwner reports whether id names an enabled submitter or operator who may open the project alias.
-func (h *Handler) assignableOwner(id, alias string) bool {
+func (h *Handler) assignableOwner(r *http.Request, id, alias string) bool {
+	person, ok := h.enabledPerson(id)
+	return ok && h.viewer(r, person).CanOpen(alias)
+}
+
+func (h *Handler) enabledPerson(id string) (restserver.Principal, bool) {
 	for _, person := range h.people() {
 		if person.ID == id {
-			return person.Enabled && h.viewerOf(restserver.Principal{ID: person.ID, Role: person.Role}).CanOpen(alias)
+			return restserver.Principal{ID: person.ID, Role: person.Role}, person.Enabled
 		}
 	}
-	return false
+	return restserver.Principal{}, false
 }
 
 type personView struct {
@@ -121,7 +126,7 @@ type threadOwnerResponse struct {
 // Only the submitter, the current owner, or an operator may change it; anyone
 // else gets 404. The former owner loses what the assignment gave them.
 func (h *Handler) assignThreadOwner(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
-	threadStore, ok := h.threadWriter(w)
+	threadStore, ok := h.threadWriter(w, h.viewer(r, caller))
 	if !ok {
 		return
 	}
@@ -159,7 +164,7 @@ func (h *Handler) assignThreadOwner(w http.ResponseWriter, r *http.Request, thre
 	if owner != "" {
 		// A ticket the caller cannot open has no project here, and the store refuses it below.
 		thread, _, _ := h.viewer(r, caller).Thread(threadID)
-		if !h.assignableOwner(owner, restjobs.ThreadRepository(thread)) {
+		if !h.assignableOwner(r, owner, restjobs.ThreadRepository(thread)) {
 			writeError(w, http.StatusBadRequest, "invalid_owner", "Owner must be an enabled teammate or admin on this server, or empty to clear the owner.")
 			return
 		}
