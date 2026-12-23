@@ -43,7 +43,7 @@ With a wrong `FACTORY_PROXY_ADDRESS` you can still sign in, but Factory sees eve
 
 ## Your files and secrets
 
-`data` holds everything Factory keeps. `projects` is yours: put a Git repository in it and you can pick it for a request. Set `FACTORY_DATA_DIR` and `FACTORY_PROJECTS_DIR` to keep them elsewhere. Portainer needs full paths there. Both belong to user 1000 unless you set `FACTORY_UID` and `FACTORY_GID`.
+`data` holds everything Factory keeps, readable only by its user and root. `projects` is yours: put a Git repository in it and you can pick it for a request. Set `FACTORY_DATA_DIR` and `FACTORY_PROJECTS_DIR` to keep them elsewhere. Portainer needs full paths there. Both belong to user 1000 unless you set `FACTORY_UID` and `FACTORY_GID`.
 
 Factory makes every secret on the first start and never replaces one. To bring your own, write each in a file with one line and set its path before the first start:
 

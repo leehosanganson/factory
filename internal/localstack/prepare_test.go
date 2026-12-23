@@ -241,7 +241,7 @@ func TestPrepareRefusesSettingsThatCannotWork(t *testing.T) {
 		"localhost by proxy":       {func(o *PrepareOptions) { o.ProxyAddresses, o.Hostname = "192.168.1.5", "localhost" }, "FACTORY_UI_HOSTNAME"},
 		"proxy trusts everyone":    {func(o *PrepareOptions) { o.ProxyAddresses = "0.0.0.0/0" }, "FACTORY_PROXY_ADDRESS"},
 		"proxy trusts a keyword":   {func(o *PrepareOptions) { o.ProxyAddresses = "192.168.1.5 private_ranges" }, "private_ranges"},
-		"gateway outside network":  {func(o *PrepareOptions) { o.GatewayIP = "10.213.0.99" }, "FACTORY_GATEWAY_IP=10.213.0.18"},
+		"gateway outside network":  {func(o *PrepareOptions) { o.GatewayIP = "10.213.0.99" }, "FACTORY_NETWORK"},
 		"short secret for AI keys": {func(o *PrepareOptions) { o.ModelKeySecret = secretFile(t, "FACTORY_MODEL_KEY_SECRET_FILE", "short") }, "at least 32"},
 	} {
 		t.Run(name, func(t *testing.T) {

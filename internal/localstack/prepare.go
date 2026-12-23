@@ -226,10 +226,8 @@ func checkPrepare(o PrepareOptions) error {
 	if err := restweb.ValidateOwnerName(o.AdminUsername); err != nil {
 		return fmt.Errorf("FACTORY_ADMIN_USERNAME: %w", err)
 	}
-	if ip, err := gatewayAddress(o.SandboxSubnet); err != nil {
-		return err
-	} else if ip != o.GatewayIP {
-		return fmt.Errorf("FACTORY_SANDBOX_SUBNET=%s needs FACTORY_GATEWAY_IP=%s", o.SandboxSubnet, ip)
+	if ip, err := gatewayAddress(o.SandboxSubnet); err != nil || ip != o.GatewayIP {
+		return errors.New("set FACTORY_NETWORK to the first three numbers of a private network, such as 10.213.0")
 	}
 	if o.ProxyAddresses == "" {
 		return nil
