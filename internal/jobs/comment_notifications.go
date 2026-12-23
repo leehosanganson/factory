@@ -87,25 +87,11 @@ func (p *projectAdmin) noticeReaders(ctx context.Context, tx *sql.Tx, threadID s
 	if rule.access.AllOpen || rule.people == nil {
 		return people, nil
 	}
-	project := sqliteProjectSQL
-	if postgres {
-		project = postgresProjectSQL
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT COALESCE(repository,'') FROM factory_threads WHERE id=$1
-		UNION SELECT COALESCE(`+project.runProject("j")+`,'') FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1`, threadID)
+	aliases, err := threadProjects(ctx, tx, threadID, postgres)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var aliases []string
-	for rows.Next() {
-		var alias string
-		if err := rows.Scan(&alias); err != nil {
-			return nil, err
-		}
-		aliases = append(aliases, alias)
-	}
-	return slices.DeleteFunc(people, func(person string) bool { return !rule.mayOpen(person, aliases...) }), rows.Err()
+	return slices.DeleteFunc(people, func(person string) bool { return !rule.mayOpen(person, aliases...) }), nil
 }
 
 // insertComment already holds the Thread's write lock for this transaction.

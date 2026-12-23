@@ -52,6 +52,14 @@ func (s ProjectAccessState) CanOpen(alias, personID string) bool {
 	return ok && (!access.Limited || slices.Contains(access.Members, personID))
 }
 
+// Limited reports whether one of the projects is not open to everyone. Work that names no project is open.
+func (s ProjectAccessState) Limited(aliases ...string) bool {
+	return slices.ContainsFunc(aliases, func(alias string) bool {
+		access, known := s.Projects[alias]
+		return alias != "" && !s.AllOpen && (!known || access.Limited)
+	})
+}
+
 // OpenProjects are the projects a list may show. Its zero value shows nothing.
 type OpenProjects struct {
 	// All is true when nothing is left out, and Aliases is then unused.
@@ -153,21 +161,36 @@ func (p *projectAdmin) readProjectRule(ctx context.Context, tx *sql.Tx) (project
 	return projectRule{access: access, people: p.people.Load()}, nil
 }
 
-// limited reports whether one of the projects is not open to everyone. Work that names no project is open.
-func (r projectRule) limited(aliases ...string) bool {
-	return slices.ContainsFunc(aliases, func(alias string) bool {
-		access, known := r.access.Projects[alias]
-		return alias != "" && !r.access.AllOpen && (!known || access.Limited)
-	})
-}
-
 // mayOpen reports whether a person may open every one of the projects.
 func (r projectRule) mayOpen(personID string, aliases ...string) bool {
-	if !r.limited(aliases...) || r.people != nil && r.people.IsAdmin(personID) {
+	if !r.access.Limited(aliases...) || r.people != nil && r.people.IsAdmin(personID) {
 		return true
 	}
 	closed := func(alias string) bool { return alias != "" && !r.access.CanOpen(alias, personID) }
 	return !slices.ContainsFunc(aliases, closed) && (r.people == nil || r.people.IsEnabled(personID))
+}
+
+// threadProjects are the projects a person needs for a Thread: its own and those of all its Jobs. One can be empty.
+func threadProjects(ctx context.Context, tx *sql.Tx, threadID string, postgres bool) ([]string, error) {
+	project := sqliteProjectSQL
+	if postgres {
+		project = postgresProjectSQL
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT COALESCE(repository,'') FROM factory_threads WHERE id=$1
+		UNION SELECT COALESCE(`+project.runProject("j")+`,'') FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1`, threadID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var aliases []string
+	for rows.Next() {
+		var alias string
+		if err := rows.Scan(&alias); err != nil {
+			return nil, err
+		}
+		aliases = append(aliases, alias)
+	}
+	return aliases, rows.Err()
 }
 
 // ProjectAccessChange replaces the access of one project.

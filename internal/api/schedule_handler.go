@@ -139,7 +139,7 @@ func (h *Handler) handleDashboardScheduleRuns(w http.ResponseWriter, r *http.Req
 		view := scheduleRunView(run)
 		if run.Status == restjobs.StatusQueued {
 			if job, err := person.Job(run.JobID); err == nil && job.Status == restjobs.StatusQueued {
-				view.Waiting = waitingFor(job.Request.Agent, agentLabel(job.Request.Agent, statuses), statuses)
+				view.Waiting = h.waitingRun(job, waitingFor(job.Request.Agent, agentLabel(job.Request.Agent, statuses), statuses))
 			}
 		}
 		runs = append(runs, view)

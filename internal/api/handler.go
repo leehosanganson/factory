@@ -1154,6 +1154,7 @@ func (h *Handler) getJobForPrincipal(w http.ResponseWriter, r *http.Request, id 
 	}
 	if isDashboardSubmitter(r) {
 		projected := projectSubmitterDashboardJob(snapshot, h.agentStatuses())
+		projected.Waiting = h.waitingRun(snapshot, projected.Waiting)
 		projected.Download = h.jobHasDownload(snapshot)
 		projected.FolderResult = h.folderResultFor(snapshot)
 		writeJSON(w, http.StatusOK, projected)

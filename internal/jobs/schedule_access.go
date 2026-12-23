@@ -39,7 +39,7 @@ func (p *projectAdmin) scheduleBlocked(ctx context.Context, tx *sql.Tx, schedule
 	switch {
 	case err != nil:
 		return "", err
-	case !rule.limited(schedule.Repository):
+	case !rule.access.Limited(schedule.Repository):
 		return "", nil
 	case rule.people == nil:
 		// Without the admin's name an admin's schedule would look blocked.
