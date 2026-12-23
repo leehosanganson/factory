@@ -294,7 +294,7 @@ func (h *Handler) createGoal(w http.ResponseWriter, r *http.Request, caller rest
 	if !h.validGoalFields(w, input.Name, input.Description) {
 		return
 	}
-	if !h.repositoryAllowed(input.Repository) || !h.viewer(r, caller).CanOpen(input.Repository) {
+	if !h.viewer(r, caller).CanStartIn(input.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}

@@ -834,7 +834,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		}
 	}
 	allowed, folder := h.repositoryAdmission(request.Repository)
-	if !allowed {
+	if !allowed || !h.viewer(r, caller).CanOpen(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -977,7 +977,7 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller rests
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	if !h.repositoryAllowed(request.Repository) {
+	if !h.viewer(r, caller).CanStartIn(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}

@@ -439,7 +439,7 @@ func NotebookRouteQueryAllowed(path, method string, query url.Values) bool {
 }
 
 func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
-	principal := caller.ID
+	principal, person := caller.ID, h.viewer(r, caller)
 	route, ok := parseNotebookRoute(r.URL.Path)
 	if !ok || !notebookRouteAllowed(r.URL.Path, r.Method) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
@@ -451,22 +451,25 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 			writeError(w, http.StatusBadRequest, "invalid_request", "Enter 1 to 200 characters to search pages.")
 			return
 		}
-		h.notebookCall(w, r, http.StatusOK, "search_pages", "", map[string]string{"q": q})
+		if data, ok := h.awaitNotebookCall(w, r, "search_pages", "", map[string]string{"q": q}); ok {
+			writeNotebookAnswer(w, person.OpenPages(data))
+		}
 		return
 	}
 	if route.working {
-		h.listWorkingHandOffs(w, r, principal)
+		h.listWorkingHandOffs(w, r, caller)
 		return
 	}
 	if route.root {
 		if r.Method == http.MethodGet {
-			h.listNotebooks(w)
+			listNotebooks(w, person)
 			return
 		}
 		h.createNotebook(w, r)
 		return
 	}
-	if !projectsfolder.ValidName(route.name) {
+	// Every route below reads or changes this one notebook, so this is the gate for all of them.
+	if !projectsfolder.ValidName(route.name) || !person.CanOpen(route.name) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -748,21 +751,15 @@ type notebookSummary struct {
 }
 
 // listNotebooks answers from the Worker's last folder report, so it needs no call.
-func (h *Handler) listNotebooks(w http.ResponseWriter) {
-	f := h.folders
-	f.mu.Lock()
-	fresh := f.freshLocked()
-	projects := append([]FolderProject(nil), f.projects...)
-	f.mu.Unlock()
-	if !fresh {
+func listNotebooks(w http.ResponseWriter, person viewer) {
+	ready := person.Notebooks()
+	if ready == nil {
 		writeError(w, http.StatusServiceUnavailable, "folder_unavailable", folderUnavailable)
 		return
 	}
 	notebooks := []notebookSummary{}
-	for _, project := range projects {
-		if project.Kind == projectsfolder.NotebookKind && project.State == string(projectsfolder.StateReady) {
-			notebooks = append(notebooks, notebookSummary{Name: project.Name, Title: project.Title})
-		}
+	for _, notebook := range ready {
+		notebooks = append(notebooks, notebookSummary{Name: notebook.Name, Title: notebook.Title})
 	}
 	writeJSON(w, http.StatusOK, map[string][]notebookSummary{"notebooks": notebooks})
 }

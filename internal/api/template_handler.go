@@ -123,7 +123,7 @@ func (h *Handler) createRequestTemplate(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	input, ok := h.decodeRequestTemplateInput(w, r)
+	input, ok := h.decodeRequestTemplateInput(w, r, caller)
 	if !ok {
 		return
 	}
@@ -152,7 +152,7 @@ func (h *Handler) updateRequestTemplate(w http.ResponseWriter, r *http.Request, 
 		h.writeManagerError(w, restjobs.ErrRequestTemplateForbidden)
 		return
 	}
-	input, ok := h.decodeRequestTemplateInput(w, r)
+	input, ok := h.decodeRequestTemplateInput(w, r, caller)
 	if !ok {
 		return
 	}
@@ -168,7 +168,7 @@ func (h *Handler) updateRequestTemplate(w http.ResponseWriter, r *http.Request, 
 
 // decodeRequestTemplateInput reads and checks the JSON body shared by create and
 // update. Limits are checked here so the reader gets a specific message.
-func (h *Handler) decodeRequestTemplateInput(w http.ResponseWriter, r *http.Request) (restjobs.RequestTemplateInput, bool) {
+func (h *Handler) decodeRequestTemplateInput(w http.ResponseWriter, r *http.Request, caller restserver.Principal) (restjobs.RequestTemplateInput, bool) {
 	var body struct {
 		Project string `json:"project"`
 		Name    string `json:"name"`
@@ -187,7 +187,7 @@ func (h *Handler) decodeRequestTemplateInput(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "invalid_template_task", "The saved request's wording is empty or too long.")
 		return restjobs.RequestTemplateInput{}, false
 	}
-	if !h.repositoryAllowed(input.Repository) {
+	if !h.viewer(r, caller).CanStartIn(input.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return restjobs.RequestTemplateInput{}, false
 	}

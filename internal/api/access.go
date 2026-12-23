@@ -2,11 +2,13 @@ package restapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -47,6 +49,11 @@ func (v viewer) ReadsProject(alias string) bool {
 	return v.CanOpen(alias) && (v.operator() || v.h.repositoryAllowed(alias))
 }
 
+// CanStartIn reports whether the person may give a project new work now.
+func (v viewer) CanStartIn(alias string) bool {
+	return v.CanOpen(alias) && v.h.repositoryAllowed(alias)
+}
+
 // Projects lists the projects whose tickets a teammate reads. It leaves out projects of the projects folder.
 func (v viewer) Projects() []string {
 	h := v.h
@@ -62,6 +69,10 @@ func (v viewer) Projects() []string {
 	if h.gitLinkOffered() {
 		aliases = append(aliases, h.gitLinks.aliases()...)
 	}
+	return v.openNames(aliases)
+}
+
+func (v viewer) openNames(aliases []string) []string {
 	return slices.DeleteFunc(aliases, func(alias string) bool { return !v.CanOpen(alias) })
 }
 
@@ -151,12 +162,22 @@ func (v viewer) OwnThreads(ctx context.Context, before, snapshot uint64, limit i
 	if err != nil {
 		return restjobs.ThreadPage{}, err
 	}
-	var page restjobs.ThreadPage
-	if v.operator() {
-		page, err = store.ListThreads(ctx, before, snapshot, limit)
-	} else {
-		page, err = store.ListThreadsForPrincipal(ctx, v.caller.ID, before, snapshot, limit)
+	if !v.operator() {
+		return v.HeldThreads(ctx, before, snapshot, limit)
 	}
+	return v.openThreads(store.ListThreads(ctx, before, snapshot, limit))
+}
+
+// HeldThreads lists the tickets the person created or is assigned, also for an operator.
+func (v viewer) HeldThreads(ctx context.Context, before, snapshot uint64, limit int) (restjobs.ThreadPage, error) {
+	store, err := v.threads()
+	if err != nil {
+		return restjobs.ThreadPage{}, err
+	}
+	return v.openThreads(store.ListThreadsForPrincipal(ctx, v.caller.ID, before, snapshot, limit))
+}
+
+func (v viewer) openThreads(page restjobs.ThreadPage, err error) (restjobs.ThreadPage, error) {
 	page.Threads = slices.DeleteFunc(page.Threads, func(thread restjobs.ThreadSummary) bool { return !v.CanOpen(thread.Repository) })
 	return page, err
 }
@@ -491,4 +512,37 @@ func (h *Handler) templateChanges(w http.ResponseWriter) (templateChanges, bool)
 		h.writeManagerError(w, errTemplatesUnavailable)
 	}
 	return store, ok
+}
+
+// Notebooks lists the ready notebooks the person may open, or returns nil when the folder report is stale.
+func (v viewer) Notebooks() []FolderProject {
+	return slices.DeleteFunc(v.h.readyNotebooks(), func(notebook FolderProject) bool { return !v.CanOpen(notebook.Name) })
+}
+
+// NotebookNames names what Notebooks lists, or returns nil when the folder report is stale.
+func (v viewer) NotebookNames() []string { return notebookNames(v.Notebooks()) }
+
+// AskNotebook asks the Worker about a notebook the person may open. The bool is false when it did not answer.
+func (v viewer) AskNotebook(ctx context.Context, kind, name string) (json.RawMessage, bool) {
+	if !v.CanOpen(name) {
+		return nil, false
+	}
+	data, err := v.h.callNotebook(ctx, kind, name, map[string]string{})
+	return data, err == nil
+}
+
+// OpenPages keeps the pages of a search that the person may open. The Worker searches every notebook. An answer with
+// nothing to hide stays as the Worker sent it.
+func (v viewer) OpenPages(answer json.RawMessage) json.RawMessage {
+	var found projectsfolder.PageSearch
+	hidden := func(page projectsfolder.SearchResult) bool { return !v.CanOpen(page.Notebook) }
+	if json.Unmarshal(answer, &found) != nil || !slices.ContainsFunc(found.Results, hidden) {
+		return answer
+	}
+	found.Results = slices.DeleteFunc(found.Results, hidden)
+	kept, err := json.Marshal(found)
+	if err != nil {
+		return json.RawMessage(`{"results":[],"truncated":true}`)
+	}
+	return kept
 }

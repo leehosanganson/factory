@@ -142,19 +142,18 @@ type notebookReminderLine struct {
 // The notebooks are asked one at a time, all under one digestRemindersBudget. The first call that does not
 // answer, whether it timed out, found no Worker, or ran out of budget, ends the pass without a notice, so a
 // silent Worker costs one wait rather than one per notebook. The digest then shows the lines it has so far.
-func (h *Handler) digestRemindersFor(r *http.Request, window digestWindow, currentWeek time.Time) ([]digestReminder, bool) {
-	notebooks := h.readyNotebooks()
+func (h *Handler) digestRemindersFor(r *http.Request, person viewer, window digestWindow, currentWeek time.Time) ([]digestReminder, bool) {
+	notebooks := person.Notebooks()
 	truncated := len(notebooks) > digestMaxReminderNotebooks
 	if truncated {
 		notebooks = notebooks[:digestMaxReminderNotebooks]
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), digestRemindersBudget)
 	defer cancel()
-	probe := r.WithContext(ctx)
 	overdueShown := window.start.Equal(currentWeek)
 	var reminders []digestReminder
 	for _, notebook := range notebooks {
-		data, ok, _ := h.answerNotebookCall(probe, "reminders", notebook.Name, map[string]string{})
+		data, ok := person.AskNotebook(ctx, "reminders", notebook.Name)
 		if !ok {
 			break
 		}
@@ -348,7 +347,8 @@ func (h *Handler) digestNotebooksFor(r *http.Request, caller restserver.Principa
 	if caller.Role != "operator" && !isDashboardSubmitter(r) {
 		return nil
 	}
-	names := h.readyNotebookNames()
+	person := h.viewer(r, caller)
+	names := person.NotebookNames()
 	if names == nil {
 		return nil
 	}
@@ -363,7 +363,7 @@ func (h *Handler) digestNotebooksFor(r *http.Request, caller restserver.Principa
 			continue
 		}
 		asked[summary.Repository] = true
-		if set, ok := h.notebookWaitingShortIDs(r, summary.Repository); ok {
+		if set, ok := notebookWaitingShortIDs(r.Context(), person, summary.Repository); ok {
 			view.Waiting[summary.Repository] = set
 		}
 	}
@@ -447,7 +447,7 @@ func (h *Handler) getDigest(w http.ResponseWriter, r *http.Request, caller rests
 	}
 	// A submitter with an API token cannot read notebooks, so only a signed-in one gets their dated lines.
 	if caller.Role == "operator" || isDashboardSubmitter(r) {
-		digest.Reminders, digest.RemindersTruncated = h.digestRemindersFor(r, window, currentWeek)
+		digest.Reminders, digest.RemindersTruncated = h.digestRemindersFor(r, person, window, currentWeek)
 	}
 	writeJSON(w, http.StatusOK, digest)
 }

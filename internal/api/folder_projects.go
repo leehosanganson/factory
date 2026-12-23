@@ -482,9 +482,9 @@ func randomHex() (string, error) {
 
 func (h *Handler) folderOffered() bool { return h.folders != nil }
 
-// FolderProjectNames lists the project names the page can offer that come from the
+// FolderProjectNames lists the project names the page can offer the person that come from the
 // projects folder, so the project picker can label them.
-func (h *Handler) FolderProjectNames() []string {
+func (h *Handler) FolderProjectNames(person restserver.Principal) []string {
 	if h.folders == nil {
 		return []string{}
 	}
@@ -492,7 +492,7 @@ func (h *Handler) FolderProjectNames() []string {
 	if names == nil {
 		return []string{}
 	}
-	return names
+	return h.viewerOf(person).openNames(names)
 }
 
 // claimableFolderNames are the ready folder projects whose aliases no other project uses.
