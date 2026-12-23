@@ -203,13 +203,17 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		}
 		return json.Marshal(map[string]string{"name": name, "title": strings.TrimSpace(args.Title)})
 	case "search_pages":
-		var args struct{ Q string }
+		var args struct {
+			Q string `json:"q"`
+			// Notebooks are the only ones to search. An older Controller sends none, which searches them all.
+			Notebooks []string `json:"notebooks"`
+		}
 		if json.Unmarshal(call.Args, &args) != nil {
 			return nil, projectsfolder.ErrBadInput
 		}
 		searchCtx, cancel := context.WithTimeout(ctx, notebookSearchTimeout)
 		defer cancel()
-		answer, err := folder.SearchPages(searchCtx, args.Q)
+		answer, err := folder.SearchPages(searchCtx, args.Q, args.Notebooks)
 		if err != nil {
 			return nil, err
 		}

@@ -167,7 +167,7 @@ func TestSQLiteScheduleAllowsOverlappingQueuedOccurrences(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,14 +223,14 @@ func TestSQLiteScheduleRunsIgnorePublicKeysInReservedNamespace(t *testing.T) {
 	if _, err := store.db.Exec(`UPDATE factory_job_idempotency SET key=? WHERE principal_id=? AND job_id=?`, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence.Add(-time.Minute)), "alice", forgedJob.ID); err != nil {
 		t.Fatal(err)
 	}
-	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Runs) != 0 {
 		t.Fatalf("runs before dispatcher admission=(%+v,%v), want none despite matching key", page, err)
 	}
 	if err := store.DispatchScheduleOccurrences(context.Background(), occurrence, 1); err != nil {
 		t.Fatalf("dispatch scheduled occurrence after rejected spoof: %v", err)
 	}
-	page, err = store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	page, err = store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Runs) != 1 {
 		t.Fatalf("schedule runs=(%+v,%v), want one dispatcher-admitted run", page, err)
 	}
@@ -250,7 +250,7 @@ func TestSQLiteScheduleRunsIgnorePublicKeysInReservedNamespace(t *testing.T) {
 	if _, err := store.db.Exec(`DELETE FROM factory_jobs WHERE id=?`, job.ID); err != nil {
 		t.Fatal(err)
 	}
-	page, err = store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	page, err = store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Runs) != 0 {
 		t.Fatalf("runs after canonical Job deletion=(%+v,%v), want empty after provenance cascade", page, err)
 	}
@@ -313,7 +313,7 @@ func TestSQLiteScheduleDispatchSkipsMissedOccurrencesWithoutBacklogReplay(t *tes
 		t.Errorf("skipped occurrences=%+v, want revision %d, count 5, range [%s, %s]", skipped, schedule.Revision, first, first.Add(4*time.Minute))
 	}
 
-	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func TestSQLiteScheduleDispatchSkipsMissedOccurrencesWithoutBacklogReplay(t *tes
 	if skipped := got.SkippedOccurrences(); skipped == nil || skipped.Revision != schedule.Revision || skipped.Count != 5 || !skipped.FirstAt.Equal(first) || !skipped.LastAt.Equal(first.Add(4*time.Minute)) {
 		t.Errorf("skipped occurrences after repeat dispatch=%+v, want unchanged exact range and count", skipped)
 	}
-	page, err = store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	page, err = store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Runs) != 1 || !page.Runs[0].OccurrenceAt.Equal(wantRun) {
 		t.Fatalf("schedule runs after repeat dispatch=%+v err=%v, want only occurrence %s", page.Runs, err, wantRun)
 	}
@@ -409,7 +409,7 @@ func TestSQLiteScheduleDispatchRollsBackAndRetriesFailedAdmission(t *testing.T) 
 	if got := assertRowCount("factory_schedule_runs", "WHERE schedule_id=?", schedule.ID); got != 1 {
 		t.Fatalf("schedule run rows after retry=%d, want exactly one", got)
 	}
-	page, err := store.ListScheduleRuns(schedule.ID, schedule.Owner, false, 0, 10)
+	page, err := store.ListScheduleRuns(schedule.ID, schedule.Owner, false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Runs) != 1 || !page.Runs[0].OccurrenceAt.Equal(occurrence) {
 		t.Fatalf("schedule runs after retry=(%+v,%v), want one run for %s", page.Runs, err, occurrence)
 	}

@@ -153,7 +153,7 @@ test('focus returns to the row menu when Edit is cancelled, and a paused schedul
   await expect(sheet).toHaveCount(0);
   await expect(listed(page, 'one').getByRole('button', { name: /^More for / })).toBeFocused();
   sheet = await openEdit(page, 'still');
-  await expect(sheet.locator('.schedule-preview')).toContainText('Paused, so nothing runs until you resume it.');
+  await expect(sheet.locator('.schedule-preview')).toContainText('Paused');
   await expect(sheet).not.toContainText('Next run');
 });
 
@@ -166,7 +166,7 @@ test('a closed row says when runs were skipped, one is waiting, or the last one 
     row('failed'), row('running'), row('fine'), row('paused', { status: 'paused' }),
   ], { failed: run('failed'), running: run('running'), fine: run('succeeded'), paused: run('failed') });
   const facts = (id: string) => listed(page, id).locator('.schedule-facts span');
-  const chip = (id: string) => listed(page, id).locator('.schedule-line .status');
+  const mark = (id: string) => listed(page, id).locator('.schedule-mark');
   await expect(facts('skipped').last()).toHaveText('skipped 3 runs');
   // Trouble is coloured as well as said, and stays readable; waiting is not trouble.
   const colour = (id: string) => facts(id).last().evaluate((element) => getComputedStyle(element).color);
@@ -185,17 +185,21 @@ test('a closed row says when runs were skipped, one is waiting, or the last one 
     for (const id of ['skipped', 'paused']) expect(await facts(id).last().evaluate(textContrast)).toBeGreaterThanOrEqual(4.5);
   }
   await expect(facts('waiting').last()).toHaveText('waiting to start');
-  await expect(chip('failed')).toHaveText('Last run failed');
-  await expect(chip('failed')).toHaveAttribute('data-tone', 'bad');
-  await expect(chip('running')).toHaveText('Running now');
-  await expect(chip('running')).toHaveAttribute('data-tone', 'accent');
-  await expect(chip('fine')).toHaveCount(0);
-  await expect(chip('paused')).toHaveText('Paused');
+  await expect(mark('failed')).toHaveAccessibleName('Last run failed');
+  await expect(mark('failed')).toHaveAttribute('data-tone', 'bad');
+  await expect(mark('running')).toHaveAccessibleName('Running now');
+  await expect(mark('running')).toHaveAttribute('data-tone', 'accent');
+  await expect(mark('fine')).toHaveAccessibleName('Last run done');
+  await expect(mark('waiting')).toHaveAccessibleName('Active');
+  await expect(mark('paused')).toHaveAccessibleName('Paused');
+  // Each state has its own picture, so none is told by colour alone.
+  const pictures = await Promise.all(['failed', 'running', 'fine', 'paused', 'waiting'].map((id) => mark(id).locator('svg').innerHTML()));
+  expect(new Set(pictures).size).toBe(5);
   await expect(facts('paused').last()).toHaveText('last run failed');
   // The dates are inside.
   await listed(page, 'skipped').locator('.schedule-open').click();
-  await expect(listed(page, 'skipped').locator('.schedule-more')).toContainText(/^Between .+ and .+/);
-  await expect(listed(page, 'skipped').locator('.schedule-more')).not.toContainText('kipped');
+  await expect(listed(page, 'skipped').locator('.schedule-skipped')).toHaveText(/^Skipped between .+ and .+/);
+  await expect(listed(page, 'skipped').locator('.schedule-more')).not.toContainText('skipped 3 runs');
   await listed(page, 'waiting').locator('.schedule-open').click();
   await expect(listed(page, 'waiting').locator('.schedule-more')).toContainText('Waiting to start: the run due');
 });
@@ -214,10 +218,10 @@ test('another person\'s schedule is named by who set it up', async ({ page }) =>
 test('on a phone each fact stays whole and no line shows a separator at its edge', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const at = '2026-01-15T09:00:00Z';
-  await openRows(page, [row('one', { pending_occurrence_at: at, skipped_occurrences: { count: 12, first_at: at, last_at: at } })]);
-  const line = listed(page, 'one').locator('.schedule-facts');
-  await expect(line.locator('span')).toHaveCount(5);
-  expect(await line.evaluate((element) => element.textContent)).toMatch(/^Every day at .+ · fixture · next .+ · waiting to start · skipped 12 runs$/);
+  await openRows(page, [row('one', { needs_assignee: true, pending_occurrence_at: at, skipped_occurrences: { count: 12, first_at: at, last_at: at } })]);
+  const line = listed(page, 'one').locator('.schedule-name .schedule-facts');
+  await expect(line.locator('span')).toHaveCount(3);
+  expect(await line.evaluate((element) => element.textContent)).toBe('needs a new assignee · waiting to start · skipped 12 runs');
   const shape = await line.evaluate((element) => {
     const clip = element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).clipPath.split(' ').at(-1)!);
     const pieces = [...element.querySelectorAll('bdi')].map((piece) => {
@@ -235,7 +239,7 @@ test('on a phone each fact stays whole and no line shows a separator at its edge
 });
 
 for (const width of [1280, 390]) {
-  test(`an open row lines its run chips up with its own chip at ${width}`, async ({ page }) => {
+  test(`an open row lines its run chips up with each other and keeps them inside the row at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await openRows(page, [row('one')], { one: [{ occurrence_at: '2026-01-15T09:00:00Z', status: 'failed', job_id: 'run-1' }, { occurrence_at: '2026-01-14T09:00:00Z', status: 'succeeded', job_id: 'run-2' }] });
     const open = listed(page, 'one').locator('.schedule-open');
@@ -244,8 +248,8 @@ for (const width of [1280, 390]) {
     await open.click();
     await expect.poll(turn).not.toBe(closed);
     const right = async (selector: string) => { const box = (await listed(page, 'one').locator(selector).first().boundingBox())!; return box.x + box.width; };
-    expect(Math.abs(await right('.schedule-runs li:first-child .status') - await right('.schedule-line .status'))).toBeLessThan(1.5);
-    expect(Math.abs(await right('.schedule-runs li:last-child .status') - await right('.schedule-line .status'))).toBeLessThan(1.5);
+    expect(Math.abs(await right('.schedule-runs li:first-child .status') - await right('.schedule-runs li:last-child .status'))).toBeLessThan(1.5);
+    expect(await right('.schedule-runs li:first-child .status')).toBeLessThanOrEqual(await right('.schedule-line') + 0.5);
     const link = listed(page, 'one').locator('.schedule-run-link').first();
     await page.mouse.move(0, 0);
     await expect(link).toHaveCSS('text-decoration-line', 'none');
@@ -256,18 +260,18 @@ for (const width of [1280, 390]) {
   });
 }
 
-test('a phone row gives its title the whole width and keeps its chip with the facts', async ({ page }) => {
+test('a phone row gives its title the whole width and draws when it runs under it', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openRows(page, [row('one', { task: 'Write the weekly summary' })], { one: [{ occurrence_at: '2026-01-15T09:00:00Z', status: 'failed', job_id: 'run-1' }] });
-  await expect(listed(page, 'one').locator('.schedule-line .status')).toHaveText('Last run failed');
+  await expect(listed(page, 'one').locator('.schedule-mark')).toHaveAccessibleName('Last run failed');
   const box = async (selector: string) => (await listed(page, 'one').locator(selector).first().boundingBox())!;
   const title = listed(page, 'one').locator('.schedule-open > span');
   await expect(title).toHaveText('Write the weekly summary');
   expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  const [heading, chip, facts, menu] = [await box('h3'), await box('.schedule-line .status'), await box('.schedule-facts'), await box('.page-more')];
-  expect(chip.y).toBeGreaterThanOrEqual(heading.y + heading.height - 1);
-  expect(Math.abs(chip.y - facts.y)).toBeLessThan(4);
-  expect(menu.x - (heading.x + heading.width)).toBeLessThan(12);
+  const [heading, when, project, menu] = [await box('.schedule-name'), await box('.schedule-when'), await box('.schedule-project'), await box('.page-more')];
+  expect(when.y).toBeGreaterThanOrEqual(heading.y + heading.height - 1);
+  expect(Math.abs(when.y + when.height / 2 - project.y - project.height / 2)).toBeLessThan(4);
+  expect(menu.x - (heading.x + heading.width)).toBeLessThan(12.5);
 });
 
 test('on a phone the skipped dates are as wide as the runs', async ({ page }) => {
@@ -353,7 +357,7 @@ test('Pause works when another refresh overtakes its own, and tells a failed rea
   await expect(page.locator('.schedules-panel')).not.toContainText('Factory could not load your schedules.');
   release();
   await expect.poll(() => state.saves.map((save) => save.body.action)).toEqual(['pause']);
-  await expect(listed(page, 'one').locator('.schedule-line .status')).toHaveText('Paused');
+  await expect(listed(page, 'one').locator('.schedule-mark')).toHaveAccessibleName('Paused');
   await expect(page.locator('main').getByText('Schedule is no longer available.', { exact: false })).toHaveCount(0);
 
   mode = 'gone';
@@ -371,24 +375,34 @@ async function schedulePeople(page: Page, name = 'Mia Chen') {
   }
 }
 
-test('the schedule sentence chooses a person or an agent and can return to automatic', async ({ page }) => {
+test('one column names the assignee in the opened row, where the face has no tooltip', async ({ page }) => {
+  await schedulePeople(page);
+  await openRows(page, [row('one', { assignee: { kind: 'person', owner: 'mia' } })]);
+  const who = listed(page, 'one').locator('.schedule-more').getByText('Mia Chen', { exact: true });
+  await listed(page, 'one').locator('.schedule-open').click();
+  await expect(listed(page, 'one').getByRole('heading', { name: 'Recent runs' })).toBeVisible();
+  await expect(who).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(who).toBeVisible();
+});
+
+test('the schedule form chooses a person or an agent and can return to automatic', async ({ page }) => {
   await schedulePeople(page);
   const state = await openRows(page, [row('one', { assignee: { kind: 'person', owner: 'mia' } })]);
   const item = listed(page, 'one');
-  await expect(item.locator('.schedule-assignee bdi')).toHaveText('Mia Chen');
-  await item.locator('.schedule-open').click();
-  await expect(item.locator('.schedule-assignee')).toBeVisible();
+  const face = item.locator('.schedule-glance').getByRole('img').last();
+  await expect(face).toHaveAccessibleName('Mia Chen');
   const edit = await openEdit(page, 'one');
   await edit.getByRole('button', { name: 'Assignee: Mia Chen' }).click();
   await page.getByRole('menuitemradio', { name: 'Claude' }).click();
   await edit.getByRole('button', { name: 'Save schedule' }).click();
-  await expect(item.locator('.schedule-assignee bdi')).toHaveText('Claude');
+  await expect(face).toHaveAccessibleName('Claude');
   expect(state.saves[0].body.assignee).toEqual({ kind: 'agent', agent: 'claude' });
   await openEdit(page, 'one');
   await edit.getByRole('button', { name: 'Assignee: Claude' }).click();
   await page.getByRole('menuitemradio', { name: 'Any agent' }).click();
   await edit.getByRole('button', { name: 'Save schedule' }).click();
-  await expect(item.locator('.schedule-assignee')).toHaveCount(0);
+  await expect(face).toHaveAccessibleName('Any agent');
   expect(state.saves[1].body.assignee).toEqual({ kind: 'automatic' });
   await page.getByRole('button', { name: 'New schedule', exact: true }).click();
   await page.locator('#schedule-task').fill('Count stock');
@@ -397,6 +411,38 @@ test('the schedule sentence chooses a person or an agent and can return to autom
   const posted = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/schedules'));
   await page.getByRole('button', { name: 'Create schedule' }).click();
   expect((await posted).postDataJSON().assignee).toEqual({ kind: 'person', owner: 'mia' });
+});
+
+test.describe('removed schedules', () => {
+  const last = { occurrence_at: '2026-01-15T09:00:00Z', status: 'succeeded', job_id: 'run-1' };
+
+  test('the Removed fold marks its rows as removed, and never as active', async ({ page }) => {
+    await openRows(page, [row('kept'), row('gone', { status: 'removed', needs_assignee: true })], { gone: [last] });
+    await expect(listed(page, 'gone')).toHaveCount(0);
+    await page.getByText('Removed (1)', { exact: true }).click();
+    const gone = listed(page, 'gone');
+    await expect(gone.locator('.schedule-mark')).toHaveAccessibleName('Removed');
+    await expect(gone.locator('h3')).toHaveText('Task of gone');
+    await expect(gone.getByRole('button', { name: /^More for / })).toHaveCount(0);
+    await expect(gone).not.toContainText('needs a new assignee');
+    await expect(listed(page, 'kept').locator('.schedule-mark')).toHaveAccessibleName('Active');
+  });
+
+  test('a schedule removed while its sheet is open is marked as removed at once and folds away when the sheet closes', async ({ page }) => {
+    const state = await openRows(page, [row('one'), row('two')], { one: [last] });
+    await expect(listed(page, 'one').locator('.schedule-mark')).toHaveAccessibleName('Last run done');
+    const sheet = await openEdit(page, 'one');
+    Object.assign(state.store.get('one')!, { status: 'removed', revision: 2 });
+    await sheet.getByRole('button', { name: 'Save schedule', exact: true }).click();
+    await expect(sheet.locator('.schedule-conflict')).toBeVisible();
+    // The row stays behind the sheet, so its picture is read by its label, not by role.
+    await expect(listed(page, 'one').locator('.schedule-mark')).toHaveAttribute('aria-label', 'Removed');
+    await sheet.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await expect(sheet).toHaveCount(0);
+    await expect(listed(page, 'one')).toHaveCount(0);
+    await page.getByText('Removed (1)', { exact: true }).click();
+    await expect(listed(page, 'one').locator('.schedule-mark')).toHaveAccessibleName('Removed');
+  });
 });
 
 test('a missing teammate leaves a warning and Run now links to the ticket', async ({ page }) => {
@@ -408,10 +454,11 @@ test('a missing teammate leaves a warning and Run now links to the ticket', asyn
   });
   const state = await openRows(page, [row('one', { assignee: { kind: 'person', owner: 'gone' }, needs_assignee: true })], { one: runs });
   const item = listed(page, 'one');
-  await expect(item.getByText(/Choose a new teammate/)).toBeVisible();
+  await expect(item.locator('.schedule-line [data-tone="warn"]')).toHaveText('needs a new assignee');
   await item.getByRole('button', { name: /^More for / }).click();
   await page.getByRole('button', { name: 'Run now' }).click();
   await expect(item.getByRole('link', { name: /Open ticket from/ })).toHaveAttribute('href', '#request/ticket1');
+  await expect(item.getByText('New tickets have no assignee.', { exact: true })).toBeVisible();
   await expect(page.locator('.action-toast')).toHaveText('Ticket created.');
   await expect(item).not.toContainText('gone');
   // The server refuses the removed teammate, so a change to the text alone does not send them again.
@@ -441,5 +488,5 @@ test('a long teammate name stays inside the schedule form', async ({ page }) => 
   const right = async (selector: string) => { const box = (await edit.locator(selector).boundingBox())!; return box.x + box.width; };
   const limit = await right('textarea');
   expect(await right('.assignee-trigger')).toBeLessThanOrEqual(limit);
-  expect(await right('.when-project')).toBeLessThanOrEqual(limit);
+  expect(await right('.schedule-where')).toBeLessThanOrEqual(limit);
 });

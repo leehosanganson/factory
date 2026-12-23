@@ -327,10 +327,10 @@ func (x *liveHarness) streamFor(user string, snapshot livepage.Snapshot) *liveSt
 // next returns the next frame other than pings and participant events.
 func (s *liveStream) next() sseFrame {
 	s.t.Helper()
-	for {
+	for deadline := time.Now().Add(5 * time.Second); ; {
 		frame, ok := s.nextAny()
-		if !ok {
-			s.t.Fatal("the stream ended")
+		if !ok || time.Now().After(deadline) {
+			s.t.Fatalf("no such event within 5 seconds; the stream is open: %t", ok)
 		}
 		if frame.event != livepage.EventPing && frame.event != livepage.EventParticipantJoin && frame.event != livepage.EventParticipantLeave {
 			return frame

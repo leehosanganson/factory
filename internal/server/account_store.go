@@ -35,16 +35,18 @@ const (
 	maxTeammateNameRunes     = 80
 )
 
-var teammateFieldNames = map[string]bool{"role": true, "display_name": true, "enabled": true, "must_change_password": true, "created_at": true}
+var teammateFieldNames = map[string]bool{"role": true, "display_name": true, "enabled": true, "must_change_password": true, "created_at": true, "invited_by": true}
 
 // accountFile is the setup-directory account file. Version 1 holds only the
-// operator's fields; version 2 adds the optional teammate fields, invites and team name.
-// The store always writes version 2, and leaves out invites and the team name when there are none.
+// operator's fields; version 2 adds the optional teammate fields, invites, team name
+// and member invites. The store always writes version 2, and leaves out what is empty or off.
 type accountFile struct {
-	Version  int           `json:"version"`
-	TeamName *string       `json:"team_name,omitempty"`
-	Accounts []accountJSON `json:"accounts"`
-	Invites  []inviteJSON  `json:"invites,omitempty"`
+	Version  int     `json:"version"`
+	TeamName *string `json:"team_name,omitempty"`
+	// MembersCanInvite is left out while it is off, so an older Factory can still read the file.
+	MembersCanInvite bool          `json:"members_can_invite,omitempty"`
+	Accounts         []accountJSON `json:"accounts"`
+	Invites          []inviteJSON  `json:"invites,omitempty"`
 }
 
 type accountJSON struct {
@@ -57,6 +59,7 @@ type accountJSON struct {
 	Enabled            *bool          `json:"enabled,omitempty"`
 	MustChangePassword *bool          `json:"must_change_password,omitempty"`
 	CreatedAt          *string        `json:"created_at,omitempty"`
+	InvitedBy          *string        `json:"invited_by,omitempty"`
 	TOTP               *totpJSON      `json:"totp,omitempty"`
 	NoPassword         *bool          `json:"no_password,omitempty"`
 	Identities         []identityJSON `json:"identities,omitempty"`
@@ -72,6 +75,8 @@ type storedAccount struct {
 	Enabled     bool
 	MustChange  bool
 	CreatedAt   string
+	// InvitedBy is the username of the account whose invite made this one, or "" when it is not known.
+	InvitedBy string
 	// TwoStep is nil while two-step sign-in is off.
 	TwoStep *twoStep
 	// NoPassword marks a teammate who joined through a sign-in provider; no password signs in.
@@ -88,7 +93,9 @@ type Teammate struct {
 	Enabled            bool
 	MustChangePassword bool
 	CreatedAt          string
-	TwoStep            bool
+	// InvitedBy is the username of the account whose invite made this one, or "" when it is not known.
+	InvitedBy string
+	TwoStep   bool
 	// SignInProviders names the providers linked for sign-in, such as "google".
 	SignInProviders []string
 }
@@ -140,10 +147,12 @@ type AccountStore struct {
 	accounts   []storedAccount
 	invites    []storedInvite
 	// teamName is the name the operator gave this server's team, or "".
-	teamName   string
-	clock      func() time.Time
-	changeLink func(provider, username, link string) error
-	agentNames func() []string
+	teamName string
+	// membersCanInvite lets every account make invites, not only the operator's.
+	membersCanInvite bool
+	clock            func() time.Time
+	changeLink       func(provider, username, link string) error
+	agentNames       func() []string
 	// sealer seals two-step secrets; without it two-step sign-in cannot be turned on.
 	sealer cipher.AEAD
 }
@@ -179,11 +188,11 @@ func (s *AccountStore) ensureLoadedLocked() error {
 	if err != nil {
 		return err
 	}
-	accounts, invites, teamName, err := parseAccountFile(data, s.operatorID, s.configured)
+	content, err := parseAccountFile(data, s.operatorID, s.configured)
 	if err != nil {
 		return err
 	}
-	s.accounts, s.invites, s.teamName, s.loaded = accounts, invites, teamName, true
+	s.accounts, s.invites, s.teamName, s.membersCanInvite, s.loaded = content.accounts, content.invites, content.teamName, content.membersCanInvite, true
 	s.generation++
 	return nil
 }
@@ -323,25 +332,27 @@ func (s *AccountStore) ResetTeammate(username string) (Teammate, string, error) 
 	return next[index].view(), password, nil
 }
 
-// RemoveTeammate disables a teammate. The record stays, so the principal ID and
-// username are not reused and past requests still show the name. Removing a
-// removed teammate changes nothing.
-func (s *AccountStore) RemoveTeammate(username string) (Teammate, error) {
+// RemoveTeammate disables a teammate and cancels the invites they made, in one
+// file write. It returns how many invites it cancelled. The record stays, so the
+// principal ID and username are not reused and past requests still show the name.
+// Removing a removed teammate changes nothing.
+func (s *AccountStore) RemoveTeammate(username string) (Teammate, int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	index, err := s.teammateLocked(username)
 	if err != nil {
-		return Teammate{}, err
+		return Teammate{}, 0, err
 	}
 	if !s.accounts[index].Enabled {
-		return s.accounts[index].view(), nil
+		return s.accounts[index].view(), 0, nil
 	}
 	next := slices.Clone(s.accounts)
 	next[index].Enabled = false
-	if err := s.commitLocked(next, s.invites); err != nil {
-		return Teammate{}, err
+	invites, cancelled := s.withoutUnusedLocked(func(invite storedInvite) bool { return invite.CreatedBy == username })
+	if err := s.commitLocked(next, invites); err != nil {
+		return Teammate{}, 0, err
 	}
-	return next[index].view(), nil
+	return next[index].view(), cancelled, nil
 }
 
 // ChangePassword replaces the password of an account whose holder knows the
@@ -478,11 +489,11 @@ func (s *AccountStore) principalConfiguredLocked(principalID string) bool {
 	return false
 }
 
-// commitLocked publishes next, invites and the team name as the account file and makes them
-// current, leaving out invites past their expiry. A failed write drops the
+// commitLocked publishes next, invites, the team name and the member invites switch as the
+// account file and makes them current, leaving out invites past their expiry. A failed write drops the
 // loaded state, so the next use reads what is on disk.
 func (s *AccountStore) commitLocked(next []storedAccount, invites []storedInvite) error {
-	doc := accountFile{Version: 2, Accounts: make([]accountJSON, 0, len(next))}
+	doc := accountFile{Version: 2, MembersCanInvite: s.membersCanInvite, Accounts: make([]accountJSON, 0, len(next))}
 	for _, account := range next {
 		doc.Accounts = append(doc.Accounts, account.json())
 	}
@@ -500,7 +511,7 @@ func (s *AccountStore) commitLocked(next []storedAccount, invites []storedInvite
 	}
 	s.generation++
 	if err != nil {
-		s.loaded, s.accounts, s.invites, s.teamName = false, nil, nil, ""
+		s.loaded, s.accounts, s.invites, s.teamName, s.membersCanInvite = false, nil, nil, "", false
 		return errAccountsUnavailable
 	}
 	s.accounts, s.invites, s.loaded = next, invites, true
@@ -570,7 +581,7 @@ func (a storedAccount) view() Teammate {
 	for _, identity := range a.Identities {
 		providers = append(providers, identity.Provider)
 	}
-	return Teammate{Username: a.Username, PrincipalID: a.PrincipalID, Name: a.DisplayName, Enabled: a.Enabled, MustChangePassword: a.MustChange, CreatedAt: a.CreatedAt, TwoStep: a.TwoStep != nil, SignInProviders: providers}
+	return Teammate{Username: a.Username, PrincipalID: a.PrincipalID, Name: a.DisplayName, Enabled: a.Enabled, MustChangePassword: a.MustChange, CreatedAt: a.CreatedAt, InvitedBy: a.InvitedBy, TwoStep: a.TwoStep != nil, SignInProviders: providers}
 }
 
 func (a storedAccount) json() accountJSON {
@@ -584,6 +595,10 @@ func (a storedAccount) json() accountJSON {
 		created := a.CreatedAt
 		out.CreatedAt = &created
 	}
+	if a.InvitedBy != "" {
+		invitedBy := a.InvitedBy
+		out.InvitedBy = &invitedBy
+	}
 	if a.NoPassword {
 		noPassword := true
 		out.NoPassword = &noPassword
@@ -594,29 +609,37 @@ func (a storedAccount) json() accountJSON {
 	return out
 }
 
+// accountFileContent is what a valid account file holds.
+type accountFileContent struct {
+	accounts         []storedAccount
+	invites          []storedInvite
+	teamName         string
+	membersCanInvite bool
+}
+
 // parseAccountFile validates the account file. Version 1 files hold only the
 // operator and enabled configured submitters, as the strict loader does.
 // Version 2 files may also hold teammates, whose principal IDs are derived from
-// their usernames, invites, and a team name.
-func parseAccountFile(data []byte, operatorID string, configured []PrincipalConfig) ([]storedAccount, []storedInvite, string, error) {
+// their usernames, invites, a team name and the member invites switch.
+func parseAccountFile(data []byte, operatorID string, configured []PrincipalConfig) (accountFileContent, error) {
 	invalid := errors.New("invalid web password file")
 	if validatePasswordJSON(data, true) != nil {
-		return nil, nil, "", invalid
+		return accountFileContent{}, invalid
 	}
 	var doc accountFile
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&doc) != nil || dec.Decode(new(any)) != io.EOF || (doc.Version != 1 && doc.Version != 2) || len(doc.Accounts) == 0 || len(doc.Accounts) > MaxWebAccounts {
-		return nil, nil, "", invalid
+	if dec.Decode(&doc) != nil || dec.Decode(new(any)) != io.EOF || (doc.Version != 1 && doc.Version != 2) || len(doc.Accounts) == 0 || len(doc.Accounts) > MaxWebAccounts || doc.MembersCanInvite && doc.Version != 2 {
+		return accountFileContent{}, invalid
 	}
 	invites, err := parseInvites(doc.Version, doc.Invites)
 	if err != nil {
-		return nil, nil, "", invalid
+		return accountFileContent{}, invalid
 	}
 	teamName := ""
 	if doc.TeamName != nil {
 		if teamName = *doc.TeamName; doc.Version != 2 || !validTeamName(teamName) {
-			return nil, nil, "", invalid
+			return accountFileContent{}, invalid
 		}
 	}
 	submitters, ids := map[string]bool{}, map[string]bool{}
@@ -631,12 +654,12 @@ func parseAccountFile(data []byte, operatorID string, configured []PrincipalConf
 	for _, a := range doc.Accounts {
 		account, err := a.stored(doc.Version, operatorID, submitters, ids, identities)
 		if err != nil || seen[account.Username] {
-			return nil, nil, "", invalid
+			return accountFileContent{}, invalid
 		}
 		seen[account.Username] = true
 		accounts = append(accounts, account)
 	}
-	return accounts, invites, teamName, nil
+	return accountFileContent{accounts, invites, teamName, doc.MembersCanInvite}, nil
 }
 
 // stored validates one account. identities holds the identities of the
@@ -650,7 +673,7 @@ func (a accountJSON) stored(version int, operatorID string, submitters, configur
 	}
 	account := storedAccount{Username: a.Username, PrincipalID: a.PrincipalID, Salt: salt, Hash: hash, Enabled: true}
 	if version == 1 {
-		if a.Role != nil || a.DisplayName != nil || a.Enabled != nil || a.MustChangePassword != nil || a.CreatedAt != nil || a.TOTP != nil || a.NoPassword != nil || a.Identities != nil {
+		if a.Role != nil || a.DisplayName != nil || a.Enabled != nil || a.MustChangePassword != nil || a.CreatedAt != nil || a.InvitedBy != nil || a.TOTP != nil || a.NoPassword != nil || a.Identities != nil {
 			return storedAccount{}, invalid
 		}
 		switch {
@@ -675,6 +698,11 @@ func (a accountJSON) stored(version int, operatorID string, submitters, configur
 	}
 	if a.CreatedAt != nil {
 		account.CreatedAt = *a.CreatedAt
+	}
+	if a.InvitedBy != nil {
+		if account.InvitedBy = *a.InvitedBy; !webUsernamePattern.MatchString(account.InvitedBy) {
+			return storedAccount{}, invalid
+		}
 	}
 	if a.TOTP != nil {
 		state, err := a.TOTP.stored()

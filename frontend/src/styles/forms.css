@@ -20,6 +20,16 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .harness-form p + p { margin-top: 0; }
 .narrow .harness-form p:has(+ .actions) { margin-bottom: 0; }
 .narrow .harness-form .actions { margin-top: var(--space-2); }
+/* The model's state is a dot and a word at the end of its label; the key's is a key and a date under its field. */
+.model-status { margin-left: auto; font-size: .875rem; font-weight: 500; }
+.model-state { display: inline-flex; align-items: center; gap: 6px; }
+.model-state::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.model-state[data-state='Not tested']::before { border: 1.5px solid currentColor; background: transparent; }
+.harness-key { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3); }
+.harness-key > p { display: flex; align-items: center; gap: var(--space-2); font-size: .875rem; }
+.harness-key svg { flex: none; color: var(--ok); }
+.harness-form .harness-test { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); font-size: .875rem; }
+.harness-test .label-hint { gap: var(--space-1); }
 .harness-form .service-suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; }
 .harness-form .service-suggestion button { min-height: 44px; }
 @media (max-width: 760px) {

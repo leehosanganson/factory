@@ -325,11 +325,11 @@ function App() {
   const refreshJobs = useCallback(async () => {
     const generation = ++jobRefreshGeneration.current;
     try {
-      const page = await api<{ jobs?: Job[] }>('/v1/jobs?newest=true&limit=50', {}, session.csrf);
+      const page = await api<{ jobs?: Job[]; has_more?: boolean }>('/v1/jobs?newest=true&limit=50', {}, session.csrf);
       if (generation !== jobRefreshGeneration.current || !mounted.current) return;
-      setJobs({ rows: page.jobs || [] });
+      setJobs({ rows: page.jobs || [], more: page.has_more });
       if (activeSelection.current) await inspect(activeSelection.current);
-    } catch (error) { if (generation === jobRefreshGeneration.current && mounted.current) { const reason = (error as Error).message; setJobs(({ rows }) => ({ rows, error: reason })); } }
+    } catch (error) { if (generation === jobRefreshGeneration.current && mounted.current) { const reason = (error as Error).message; setJobs((last) => ({ ...last, error: reason })); } }
     // inspect is a new function each render; depending on it would rebuild this callback and restart polling every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.csrf, setNotice]);
@@ -497,8 +497,12 @@ function App() {
         if (!active || !mounted.current) return false;
         if (current.authenticated && current.role === session.role && current.csrf === session.csrf) {
           // A submitter cannot change settings, but the operator's setup changes whether their sends are blocked and what runs each agent, so the same check re-reads them.
-          if (typeof current.execution_ready === 'boolean') setSession((previous) => previous.execution_ready === current.execution_ready && JSON.stringify(previous.agents ?? []) === JSON.stringify(current.agents ?? [])
-            ? previous : { ...previous, execution_ready: current.execution_ready, agents: current.agents });
+          if (typeof current.execution_ready === 'boolean') setSession((previous) => {
+            // Someone on the invite page stays there when the admin turns invites off, and the page says so on their next action.
+            const can_invite = current.can_invite || previous.can_invite && settingsSection(window.location.hash) === 'teammates';
+            return previous.execution_ready === current.execution_ready && previous.can_invite === can_invite && JSON.stringify(previous.agents ?? []) === JSON.stringify(current.agents ?? [])
+              ? previous : { ...previous, execution_ready: current.execution_ready, can_invite, agents: current.agents };
+          });
           return true;
         }
         // Another tab may have replaced the shared cookie. Do not carry this tab's state, including unsent text, into that session.
@@ -1012,14 +1016,15 @@ function App() {
     providers={session.sign_in_providers ?? []} providerPending={providerPending} onProvider={(provider) => void providerSignIn(provider)} onProviderBack={clearProviderPending}
   />;
 
-  // A submitter has no settings except their own Notifications section.
-  const submitterBlocked = route === 'operations' || (route === 'harness' && settingsSection(hash) !== 'notifications');
+  // A submitter has no settings except their own Notifications section and, while the admin allows it, inviting people.
+  const inviting = session.role === 'submitter' && session.can_invite === true && settingsSection(hash) === 'teammates';
+  const submitterBlocked = route === 'operations' || (route === 'harness' && settingsSection(hash) !== 'notifications' && !inviting);
   const current: Route = session.role === 'submitter' && submitterBlocked ? 'workbench' : route;
   // A Goal page is listed under Goals in the navigation.
   // A submitter opens Notifications from the Inbox and has no Settings link, so the Inbox stays marked as the current page.
   const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'notebooks'
     : current === 'agents' && session.role === 'operator' ? 'harness'
-    : current === 'harness' && session.role === 'submitter' ? 'inbox' : current;
+    : current === 'harness' && session.role === 'submitter' && !inviting ? 'inbox' : current;
   function refreshBoard() {
     void refreshThreads();
     if (thread) void inspectThread(thread.id);
@@ -1052,6 +1057,7 @@ function App() {
           onSwitchTheme={() => chooseTheme(getComputedStyle(document.documentElement).colorScheme === 'dark' ? 'light' : 'dark')}
           passwordLogin={session.password_login}
           signInOff={session.sign_in_off}
+          canInvite={session.role === 'submitter' && session.can_invite === true}
           onNewRequest={openNewRequest}
           onSignOut={() => { void confirmLeave().then((ok) => { if (ok) void logout(); }); }}
         />
@@ -1216,7 +1222,7 @@ function App() {
       : <IconLink className="settings-back" icon="back" label="Back to Settings" href="#settings" />;
     const notificationsSection = section === 'notifications';
     return frame(<Page id="settings" key={csrf} className={'settings-page' + (notificationsSection ? ' notifications-page' : '')}
-      label={notificationsSection ? 'Notifications' : undefined} title={section ? settingsTitle(section) : 'Settings'} back={section && back}>
+      label={notificationsSection ? 'Notifications' : undefined} title={inviting ? 'Invite a teammate' : section ? settingsTitle(section) : 'Settings'} back={section && !inviting && back}>
       {!section && <SettingsOverview key={settingsAttempt} retry={retrySettings} session={session} source={projectSource} alertsOn={alerts.enabled} browserStatus={alerts.browserStatus} showSetup={hash === '#setup'} />}
       {section === 'ai-model' && <>
         <HarnessSettings csrf={csrf} onReady={refreshReadiness} />
@@ -1226,7 +1232,7 @@ function App() {
       {section === 'code/link' && <GitLinkSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
       {section === 'code/folder' && <FolderSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
       {section === 'code/github' && <GitHubSettings csrf={csrf} onRepositoriesChanged={refreshReadiness} />}
-      {section === 'teammates' && <TeammatesSettings csrf={csrf} />}
+      {section === 'teammates' && <TeammatesSettings csrf={csrf} member={inviting} />}
       {(section === 'issues' || section === 'code/github') && <IssueIntakeSettings csrf={csrf} monitorOnly={section === 'code/github'} />}
       {notificationsSection && <NotificationChoices alerts={alerts} csrf={csrf} operator={session.role === 'operator'} />}
       {section === 'checks' && <ProjectChecksSettings csrf={csrf} projects={session.repositories ?? []} folders={folderNames} notebooks={projectSource?.notebooks} />}

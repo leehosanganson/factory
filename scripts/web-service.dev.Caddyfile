@@ -8,9 +8,14 @@ https://localhost {
 	tls internal
 	header {
 		X-Content-Type-Options nosniff
-		X-Frame-Options DENY
 		Referrer-Policy no-referrer
 		Cache-Control no-store
+	}
+	# The preview of a changed page is the one answer the dashboard shows in a frame.
+	# The Controller sends its own stricter policy; a second one here would block it.
+	@notPagePreview not path /ui/api/v1/jobs/*/files
+	header @notPagePreview {
+		X-Frame-Options DENY
 	}
 	@controller path /ui/login /ui/login/code /ui/sign-in/* /ui/logout /ui/session /ui/setup /ui/setup/* /ui/api/* /ui/preview /ui/preview/*
 	handle @controller {

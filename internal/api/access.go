@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
@@ -50,8 +51,33 @@ func (h *Handler) accessReader() accessReader {
 type accessContextKey struct{}
 
 // withAccess makes every viewer of the request share one read of the project access.
-func (h *Handler) withAccess(r *http.Request) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), accessContextKey{}, h.accessReader()))
+func withAccess(r *http.Request, read accessReader) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), accessContextKey{}, read))
+}
+
+// recentAccess is a read of the project access that everyone typing on live pages shares for a short time.
+type recentAccess struct {
+	reuse time.Duration
+
+	mu    sync.Mutex
+	until time.Time
+	state restjobs.ProjectAccessState
+	err   error
+}
+
+// recentAccessReader is accessReader for what a live page does many times a second. Its answer is at most reuse old.
+// Callers wait for a read that is on its way, so a slow store gets one at a time. An error is shared too and opens nothing.
+func (h *Handler) recentAccessReader() accessReader {
+	return sync.OnceValues(func() (restjobs.ProjectAccessState, error) {
+		recent := &h.live.access
+		recent.mu.Lock()
+		defer recent.mu.Unlock()
+		if !time.Now().Before(recent.until) {
+			recent.state, recent.err = h.accessReader()()
+			recent.until = time.Now().Add(recent.reuse)
+		}
+		return recent.state, recent.err
+	})
 }
 
 // viewer is a person in a request: who asks, or another person the request names, such as a new assignee.
@@ -73,6 +99,12 @@ func (h *Handler) viewerOf(person restserver.Principal) viewer {
 // event of a stream, and the last check before a merge.
 func (v viewer) fresh() viewer {
 	v.access = v.h.accessReader()
+	return v
+}
+
+// recent is fresh for an open live page, which checks before everything it sends.
+func (v viewer) recent() viewer {
+	v.access = v.h.recentAccessReader()
 	return v
 }
 
@@ -154,6 +186,9 @@ func (v viewer) Projects() []string {
 func (v viewer) openNames(aliases []string) []string {
 	return slices.DeleteFunc(aliases, func(alias string) bool { return !v.CanOpen(alias) })
 }
+
+// errProjectsUnavailable answers a request for what projects hold, such as goals, when the project access cannot be read.
+var errProjectsUnavailable = errors.New("projects are unavailable")
 
 // errThreadsUnavailable answers a server whose store has no tickets.
 var errThreadsUnavailable = errors.New("thread operations are unavailable")
@@ -734,6 +769,136 @@ func (h *Handler) templateChanges(w http.ResponseWriter) (templateChanges, bool)
 	return store, ok
 }
 
+// errSchedulesUnavailable answers a server whose store has no schedules.
+var errSchedulesUnavailable = errors.New("schedules are unavailable")
+
+func (v viewer) schedules() (restjobs.ScheduleStore, error) {
+	store, ok := v.h.manager.(restjobs.ScheduleStore)
+	if !ok {
+		return nil, errSchedulesUnavailable
+	}
+	return store, nil
+}
+
+// Schedule reads a schedule the person created, or any for an operator. Missing and hidden schedules are both ErrNotFound.
+func (v viewer) Schedule(id string) (restjobs.Schedule, error) {
+	store, err := v.schedules()
+	if err != nil {
+		return restjobs.Schedule{}, err
+	}
+	schedule, err := store.GetSchedule(id)
+	if err == nil && (!v.operator() && schedule.Owner != v.caller.ID || !v.CanOpen(schedule.Repository)) {
+		return restjobs.Schedule{}, restjobs.ErrNotFound
+	}
+	return schedule, err
+}
+
+// Schedules lists what Schedule reads.
+func (v viewer) Schedules() ([]restjobs.Schedule, error) {
+	store, err := v.schedules()
+	if err != nil {
+		return nil, err
+	}
+	if v.operator() {
+		return store.ListAllSchedules()
+	}
+	schedules, err := store.ListSchedules(v.caller.ID)
+	return slices.DeleteFunc(schedules, func(schedule restjobs.Schedule) bool { return !v.CanOpen(schedule.Repository) }), err
+}
+
+// RecentSchedules lists the newest schedules for the operator's dashboard.
+func (v viewer) RecentSchedules(limit int) ([]restjobs.Schedule, error) {
+	store, err := v.schedules()
+	if err != nil || !v.operator() {
+		return nil, err
+	}
+	return store.ListRecentSchedules(limit)
+}
+
+// ScheduleRuns lists the runs of a schedule that Schedule reads. An earlier run can name another project, so the
+// store leaves out what the person may not open before it cuts a page.
+func (v viewer) ScheduleRuns(id string, before uint64, limit int) (restjobs.ScheduleRunPage, error) {
+	store, err := v.schedules()
+	if err != nil {
+		return restjobs.ScheduleRunPage{}, err
+	}
+	if _, err := v.Schedule(id); err != nil {
+		return restjobs.ScheduleRunPage{}, err
+	}
+	open, err := v.openProjects()
+	if err != nil {
+		return restjobs.ScheduleRunPage{}, err
+	}
+	return store.ListScheduleRuns(id, v.caller.ID, v.operator(), open, before, limit)
+}
+
+// ScheduleHistory lists the changes to a schedule that Schedule reads. They name no project.
+func (v viewer) ScheduleHistory(id string, after int64, limit int) (restjobs.ScheduleAuditPage, error) {
+	store, err := v.schedules()
+	if err != nil {
+		return restjobs.ScheduleAuditPage{}, err
+	}
+	if _, err := v.Schedule(id); err != nil {
+		return restjobs.ScheduleAuditPage{}, err
+	}
+	return store.ListScheduleHistory(id, v.caller.ID, v.operator(), after, limit)
+}
+
+// scheduleChanges changes the schedules the person may open. The store refuses one they did not create.
+type scheduleChanges struct {
+	person viewer
+	store  restjobs.ScheduleStore
+}
+
+// scheduleWriter returns the schedule changes for the person, or writes 503 when the store has no schedules.
+func (h *Handler) scheduleWriter(w http.ResponseWriter, person viewer) (scheduleChanges, bool) {
+	store, err := person.schedules()
+	if err != nil {
+		h.writeManagerError(w, err)
+	}
+	return scheduleChanges{person: person, store: store}, err == nil
+}
+
+// openID is the ID to change, or none for a schedule the person may not open. The store then answers as it does for
+// one that does not exist, whatever else is wrong with the change.
+func (s scheduleChanges) openID(id string) (string, error) {
+	schedule, err := s.store.GetSchedule(id)
+	switch {
+	case errors.Is(err, restjobs.ErrNotFound):
+		return id, nil
+	case err != nil:
+		return "", err
+	case !s.person.CanOpen(schedule.Repository):
+		return "", nil
+	}
+	return id, nil
+}
+
+// Create hides the schedule of an earlier request with the same key when it has since closed to the person.
+func (s scheduleChanges) Create(key string, input restjobs.ScheduleInput) (restjobs.Schedule, bool, error) {
+	schedule, replayed, err := s.store.CreateSchedule(s.person.caller.ID, key, input)
+	if err == nil && !s.person.CanOpen(schedule.Repository) {
+		return restjobs.Schedule{}, false, restjobs.ErrNotFound
+	}
+	return schedule, replayed, err
+}
+
+func (s scheduleChanges) Mutate(id string, revision int64, mutation restjobs.ScheduleMutation, input *restjobs.ScheduleInput) (restjobs.Schedule, error) {
+	id, err := s.openID(id)
+	if err != nil {
+		return restjobs.Schedule{}, err
+	}
+	return s.store.MutateScheduleAs(id, s.person.caller.ID, s.person.operator(), revision, mutation, input)
+}
+
+func (s scheduleChanges) RunNow(id string) (restjobs.ScheduleRun, error) {
+	id, err := s.openID(id)
+	if err != nil {
+		return restjobs.ScheduleRun{}, err
+	}
+	return s.store.RunScheduleNow(id, s.person.caller.ID, s.person.operator())
+}
+
 // Notebooks lists the ready notebooks the person may open, or returns nil when the folder report is stale.
 func (v viewer) Notebooks() []FolderProject {
 	return slices.DeleteFunc(v.h.readyNotebooks(), func(notebook FolderProject) bool { return !v.CanOpen(notebook.Name) })
@@ -751,19 +916,37 @@ func (v viewer) AskNotebook(ctx context.Context, kind, name string) (json.RawMes
 	return data, err == nil
 }
 
-// OpenPages keeps the pages of a search that the person may open. The Worker searches every notebook. An answer with
-// nothing to hide stays as the Worker sent it, and one that cannot be read shows no page.
+// pageSearch is what the Worker is asked to search. For a person who may not open everything it names the notebooks they
+// may open, so what the Worker leaves out for its limits says nothing about the others.
+func (v viewer) pageSearch(q string) map[string]any {
+	args := map[string]any{"q": q}
+	if open, err := v.openProjects(); err != nil || !open.All {
+		// Never null, which asks for every notebook. The empty alias stands for work without a project.
+		names := slices.DeleteFunc(append([]string{}, open.Aliases...), func(alias string) bool { return alias == "" })
+		slices.Sort(names)
+		args["notebooks"] = names
+	}
+	return args
+}
+
+// OpenPages keeps the pages of a search that the person may open. For a person who may open everything the answer stays
+// as the Worker sent it. An older Worker ignores the names of pageSearch and searches every notebook. Whether it left
+// out more pages then says something about the others, so its answer always reads as truncated. An answer that cannot
+// be read shows no page.
 func (v viewer) OpenPages(answer json.RawMessage) json.RawMessage {
 	nothing := json.RawMessage(`{"results":[],"truncated":true}`)
 	var found projectsfolder.PageSearch
 	if json.Unmarshal(answer, &found) != nil {
 		return nothing
 	}
-	hidden := func(page projectsfolder.SearchResult) bool { return !v.CanOpen(page.Notebook) }
-	if !slices.ContainsFunc(found.Results, hidden) {
+	if open, err := v.openProjects(); err == nil && open.All {
 		return answer
 	}
-	found.Results = slices.DeleteFunc(found.Results, hidden)
+	found.Truncated = found.Truncated || !found.Limited
+	found.Limited = false
+	found.Results = append([]projectsfolder.SearchResult{}, slices.DeleteFunc(found.Results, func(page projectsfolder.SearchResult) bool {
+		return !v.CanOpen(page.Notebook)
+	})...)
 	kept, err := json.Marshal(found)
 	if err != nil {
 		return nothing

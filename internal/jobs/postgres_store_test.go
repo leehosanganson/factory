@@ -1322,7 +1322,7 @@ func TestPostgresScheduleRunMappingRecordsRevisionAndOccurrence(t *testing.T) {
 	if _, err := store.db.Exec(`DELETE FROM factory_schedules WHERE id=$1`, schedule.ID); err == nil {
 		t.Fatal("schedule deletion succeeded while run provenance references it; want default restrict")
 	}
-	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Runs) != 1 || page.Runs[0].JobID != jobID {
 		t.Fatalf("schedule runs=(%+v,%v), want mapping-backed canonical Job", page, err)
 	}
@@ -1360,7 +1360,7 @@ func TestPostgresScheduleAllowsOverlappingQueuedOccurrences(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1423,14 +1423,14 @@ func TestPostgresScheduleRunsAssociateOnlyRetainedAdmittedJobs(t *testing.T) {
 	if _, err := store.db.Exec(`UPDATE factory_job_idempotency SET key=$1 WHERE principal_id=$2 AND job_id=$3`, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence.Add(-time.Minute)), "alice", forgedJob.ID); err != nil {
 		t.Fatal(err)
 	}
-	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	page, err := store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Runs) != 0 {
 		t.Fatalf("runs before dispatcher admission=(%+v,%v), want none despite matching key", page, err)
 	}
 	if err := store.DispatchScheduleOccurrences(context.Background(), occurrence, 1); err != nil {
 		t.Fatal(err)
 	}
-	page, err = store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	page, err = store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Runs) != 1 || !page.Runs[0].OccurrenceAt.Equal(occurrence) {
 		t.Fatalf("scheduled runs=(%+v,%v)", page, err)
 	}
@@ -1443,13 +1443,13 @@ func TestPostgresScheduleRunsAssociateOnlyRetainedAdmittedJobs(t *testing.T) {
 	if mappedSchedule != schedule.ID || !mappedOccurrence.Equal(occurrence) || mappedRevision != schedule.Revision {
 		t.Fatalf("schedule run mapping=(%s,%s,%d), want (%s,%s,%d)", mappedSchedule, mappedOccurrence, mappedRevision, schedule.ID, occurrence, schedule.Revision)
 	}
-	if _, err := store.ListScheduleRuns(schedule.ID, "bob", false, 0, 10); !errors.Is(err, ErrNotFound) {
+	if _, err := store.ListScheduleRuns(schedule.ID, "bob", false, OpenProjects{All: true}, 0, 10); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("foreign schedule runs error=%v, want not found", err)
 	}
 	if _, err := store.db.Exec(`DELETE FROM factory_job_idempotency WHERE principal_id=$1 AND job_id=$2`, "alice", page.Runs[0].JobID); err != nil {
 		t.Fatal(err)
 	}
-	page, err = store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	page, err = store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Runs) != 1 {
 		t.Fatalf("run without idempotency identity=(%+v,%v), want mapping-backed run", page, err)
 	}
@@ -1459,7 +1459,7 @@ func TestPostgresScheduleRunsAssociateOnlyRetainedAdmittedJobs(t *testing.T) {
 	if _, err := store.db.Exec(`DELETE FROM factory_jobs WHERE id=$1`, page.Runs[0].JobID); err != nil {
 		t.Fatal(err)
 	}
-	page, err = store.ListScheduleRuns(schedule.ID, "alice", false, 0, 10)
+	page, err = store.ListScheduleRuns(schedule.ID, "alice", false, OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Runs) != 0 {
 		t.Fatalf("run after canonical Job deletion=(%+v,%v), want empty after provenance cascade", page, err)
 	}
