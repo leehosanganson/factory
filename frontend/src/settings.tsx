@@ -120,11 +120,11 @@ export function SettingsOverview({ retry, session, source, alertsOn, browserStat
   const notebookOnly = !own.length && !!source?.notebooks?.length;
   // Avoid a request per project on the overview.
   const check = useStatus<{ preset: ProjectCheckPreset }>(known && projects.length === 1 ? projectChecksPath(projects[0]) : undefined);
-  const failed = source?.githubFailed || model === null || team.state === 'failed' || intakeFailed || check === null;
+  const failed = source?.githubFailed || (source && !known) || model === null || team.state === 'failed' || intakeFailed || check === null;
   const message = failed ? 'Factory could not load some settings. Check your connection.' : '';
   useAnnounce(message, 'assertive');
   const choice = presetChoices.find(option => option.value === check?.preset);
-  const unknown = source ? 'Review projects' : 'Checking…';
+  const unknown = source ? 'Status unavailable' : 'Checking…';
   const github = source?.github;
   const count = source?.githubAliases.length ?? 0;
   const login = source?.login ? ` as ${source.login}` : '';

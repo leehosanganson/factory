@@ -93,7 +93,9 @@ test('a status that could not load is quiet everywhere and never counted', async
   control.fail = true;
   await openSettingsPage(page, '#setup');
   const unavailable = page.locator('.settings-page .setting-state, .settings-page .setup-step-detail, .settings-page .setup-checklist-count').filter({ hasText: /^Status unavailable$/ });
-  await expect(page.locator('.settings-list a[href="#settings/ai-model"] .setting-state')).toHaveText('Status unavailable');
+  for (const section of ['ai-model', 'code', 'checks']) {
+    await expect(page.locator(`.settings-list a[href="#settings/${section}"] .setting-state`), section).toHaveText('Status unavailable');
+  }
   await expect(page.locator('.setup-checklist-count')).toHaveText('Status unavailable');
   const colours = await unavailable.evaluateAll((nodes) => {
     const probe = document.createElement('i');
@@ -105,4 +107,12 @@ test('a status that could not load is quiet everywhere and never counted', async
   });
   expect(colours.length).toBeGreaterThanOrEqual(6);
   expect(colours.every(Boolean)).toBe(true);
+});
+
+test('Settings says so when only the notebooks list could not load', async ({ page }) => {
+  await mockSettings(page, 'many');
+  await page.route('**/ui/api/v1/folder/notebooks', (route) => route.fulfill({ status: 500, json: {} }));
+  await openSettingsPage(page, '#setup');
+  await expect(page.locator('.settings-list a[href="#settings/code"] .setting-state')).toHaveText('Status unavailable');
+  await expect(page.locator('.settings-page [data-message="error"] span')).toHaveText('Factory could not load some settings. Check your connection.');
 });
