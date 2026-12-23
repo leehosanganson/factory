@@ -194,8 +194,8 @@ services:
     restart: unless-stopped
 
 networks:
-  # A proxy on this computer reaches the ui's port from the .33 address, whether
-  # or not it runs in a container.
+  # A proxy in a container on this computer, or one that forwards to 127.0.0.1,
+  # reaches the ui's port from the .33 address.
   web:
     ipam:
       config:
