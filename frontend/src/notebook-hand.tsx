@@ -3,7 +3,9 @@ import { useLayer } from './layer';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { jobStatus, statusEntry, StatusChip } from './status';
-import { agentLabel as labelForAgent, AgentField, type AgentChoice } from './agent-field';
+import { agentLabel as labelForAgent, type AgentChoice } from './agent-field';
+import { agentValue, anyAgent, AssigneePicker, assigneeOptions, parseAssignee } from './assignee-picker';
+import { AgentChip } from './thread-card';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
 import { announce, useAnnounce, useAnnounceChange } from './announcer';
 import { jobCall, messageOf, notebookCall, NotebookError, type JobStatus } from './notebook-api';
@@ -347,6 +349,9 @@ export function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSen
   const [web, setWeb] = useState(false);
   const [selectedAgent, setSelectedAgent] = useState(initialAgent);
   const [options, setOptions] = useState(false);
+  // Any agent leads the list when there is a choice. An agent this page named that is not set up any more stays on it.
+  const several = (setup.agents?.length ?? 0) > 1;
+  const agentOptions = assigneeOptions([], setup.agents, { keep: initialAgent ? [{ value: agentValue(initialAgent), name: initialAgent, agent: true }] : [] }).filter((option) => option.agent);
   const agentLabel = labelForAgent(setup.agents, selectedAgent || (setup.agents?.length === 1 ? setup.agents[0].name : undefined));
   const serviceLabel = handService(setup.agents, selectedAgent);
   // The key stays the same while the same request is retried, so a send whose reply was lost does not
@@ -369,10 +374,9 @@ export function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSen
     if (busy || !instruction || setup.blocked) return;
     const task = highlight ? selectionTask({ instruction, highlight }) : instruction;
     const form = new FormData(event.currentTarget);
-    const agent = form.get('agent');
     const body = {
       repository: name, task,
-      ...(agent ? { agent } : {}),
+      ...(several && selectedAgent ? { agent: selectedAgent } : {}),
       ...(sources.length ? { sources } : {}),
       ...(form.has('web_research') ? { web_research: true } : {}),
     };
@@ -414,7 +418,10 @@ export function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSen
             {note && <p className="muted">{note}</p>}
           </div>
         )}
-        <AgentField id="hand-off-agent" agents={setup.agents} value={selectedAgent} onChange={setSelectedAgent} disabled={busy}/>
+        {several ? <AssigneePicker id="hand-off-agent" label="Assign to" value={agentValue(selectedAgent || anyAgent)} options={agentOptions} disabled={busy} onPick={(value) => {
+          const choice = parseAssignee(value);
+          setSelectedAgent(choice.kind === 'agent' && choice.name !== anyAgent ? choice.name : '');
+        }}/> : !!setup.agents?.length && <p className="hand-agent"><span className="sr-only">Assign to:</span> <AgentChip name={setup.agents[0].label}/></p>}
         <label className="sr-only" htmlFor="hand-off-task">{boxName}</label>
         <textarea id="hand-off-task" ref={area} className="page-textarea" rows={3} value={text} disabled={busy} autoFocus placeholder={boxName} onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !event.repeat) {

@@ -67,7 +67,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .ticket-stack:empty { display: none; }
 .workbench .ticket, .workbench .panel.narrow,
 .goal-card, .workbench .digest-group, .workbench .digest-empty, .notify-choice,
-.notebook-link, .page-link, .working-on, .new-notebook {
+.notebook-link, .page-link, .new-notebook {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--line);

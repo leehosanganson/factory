@@ -9,6 +9,7 @@ import { ListError, Page } from './page';
 import { messageOf, notebookCall, NotebookError, type PageRead, type VersionList, type Version, type VersionRead } from './notebook-api';
 import { historyHref, pageHref, versionHref } from './notebook-links';
 import { carryNotice, PageBoundary } from './notebook-page';
+import { Makers } from './maker-faces';
 import { makerWords } from './version-makers';
 
 // A page's History: the list of its saved versions, and one version, read-only. An old version can be restored.
@@ -27,6 +28,27 @@ function whenText(value: string): string {
   if (Number.isNaN(time.getTime())) return '';
   const year = time.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
   return time.toLocaleString(undefined, { year, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+const clockText = (value: string) => new Date(value).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
+// dayText names the day of a version: Today, Yesterday, or its date.
+function dayText(value: string): string {
+  const time = new Date(value), now = new Date();
+  if (Number.isNaN(time.getTime())) return '';
+  const day = (days: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days).toDateString();
+  if (time.toDateString() === day(0)) return 'Today';
+  if (time.toDateString() === day(1)) return 'Yesterday';
+  const year = time.getFullYear() === now.getFullYear() ? undefined : 'numeric';
+  return time.toLocaleDateString(undefined, { year, month: 'short', day: 'numeric' });
+}
+
+// changeTitle is a version's title when it says more than who edited this page, which the row and the page name already show.
+function changeTitle({ description, who, makers = [] }: Version, title: string): string {
+  if (!description || description === 'Saved version') return '';
+  const text = description.toLowerCase(), plain = 'edited ' + title.toLowerCase();
+  const names = ['', 'you', who, ...makers.flatMap(({ name, agent }) => [name, agent ?? ''])];
+  return title && names.some((name) => text === `${name} ${plain}`.toLowerCase().trim()) ? '' : description;
 }
 
 // pageTitles keeps the titles these screens have read, so the next one can show a page's title while it loads or when it fails.
@@ -58,8 +80,9 @@ export function PageHistory({ name, file }: { name: string; file: string }) {
   }, [pagePath]);
   useAnnounce(failed, 'assertive');
   useAnnounce(!failed && !history && 'Loading history', 'polite', 1000);
+  const pageTitle = page?.page.title || pageTitles.get(pagePath) || '';
   return (
-    <Page id="history" className="notebook-page history-page" title="History" subtitle={page?.page.title || pageTitles.get(pagePath) || (failed ? file : '\u00a0')}
+    <Page id="history" className="notebook-page history-page" title="History" subtitle={pageTitle || (failed ? file : '\u00a0')}
       back={<IconLink icon="back" label="Back to page" href={pageHref(name, file)} />}
       messages={<>
         {failed && <p data-message="error" className="notebook-error">{failed}</p>}
@@ -69,17 +92,17 @@ export function PageHistory({ name, file }: { name: string; file: string }) {
       {history && history.versions.length > 0 && (
         <ol className="history-list" aria-label="Versions">
           {history.versions.map((version, index) => {
-            const short = makerWords(version.who, version.makers, true).join(' '), full = makerWords(version.who, version.makers).join(' ');
-            return <li key={version.id} className="history-item" title={full}>
-              <a className="history-version" href={versionHref(name, file, version.id)}>{version.description || 'Changed this page'}</a>
-              <span className="history-meta">
-                <time dateTime={version.time}>{whenText(version.time)}</time>
-                <span className="history-who">
-                  <span aria-hidden={short !== full}>{short}</span>
-                  {short !== full && <span className="sr-only">{full}</span>}
-                </span>
-              </span>
-              {index === 0 && <span className="history-current">Current</span>}
+            const day = dayText(version.time), title = changeTitle(version, pageTitle);
+            return <li key={version.id} className="history-item" title={makerWords(version.who, version.makers).join(' ')}>
+              {day && (index === 0 || day !== dayText(history.versions[index - 1].time)) && <p className="history-day">{day}</p>}
+              <div className="history-row" data-current={index === 0 || undefined}>
+                {index === 0 && <span className="sr-only">Current version</span>}
+                <Makers who={version.who} makers={version.makers} most={3}/>
+                <a className="history-version" href={versionHref(name, file, version.id)}>
+                  <span className={title ? undefined : 'sr-only'}>{version.description || 'Changed this page'}</span>
+                </a>
+                {day && <time dateTime={version.time}>{clockText(version.time)}</time>}
+              </div>
             </li>;
           })}
         </ol>
@@ -166,13 +189,13 @@ function ChangedTable({ align, columns, rows }: TableChange) {
   </MarkdownTable>;
 }
 
-// comparedWith names the version the changes are counted from.
+// comparedWith names the version the changes are counted from, for screen readers.
 const comparedWith = (earlier: VersionRead) => 'Compared with ' + whenText(earlier.version.time);
 
 // ChangesText shows what this version changed since the one before it.
 function ChangesText({ earlier, changes }: { earlier: VersionRead; changes: Change[] }) {
   return <>
-    <p className="muted"><time dateTime={earlier.version.time}>{comparedWith(earlier)}</time></p>
+    <p className="muted">Since <time dateTime={earlier.version.time}>{whenText(earlier.version.time)}</time></p>
     {changes.length === 0 ? <p>{sameText}</p> : <div className="markdown page-changes">
       {changes.map((change, i) => {
         switch (change.kind) {
@@ -300,7 +323,7 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
       subtitle={<span className="version-facts">
         <span>{page?.page.title || pageTitles.get(pagePath) || (failed ? file : '\u00a0')}</span>
         {newest && when && <span>{when}</span>}
-        {info && <span>{makerWords(info.who, info.makers).map((sentence, i) => <Fragment key={i}>{i > 0 && ' '}<span>{sentence}</span></Fragment>)}</span>}
+        {info && <Makers who={info.who} makers={info.makers}/>}
       </span>}
       tools={shown && <>
         {earlier && changes && <div className="board-scope" role="group" aria-label="Version view">
