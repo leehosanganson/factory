@@ -1,0 +1,32 @@
+/* A document in a ticket's result: a page inside a hairline, with room at its left for the control that adds a note. */
+.document-result { --page-edge: 20px; margin: 4px 0 var(--space-2); padding: 18px var(--page-edge); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow-wrap: anywhere; }
+.document-result[data-notes] { --page-edge: 34px; }
+.document-result > .markdown { max-width: 720px; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); line-height: 1.6; }
+.document-result .document-block { position: relative; min-width: 0; margin-left: calc(-1 * var(--page-edge)); padding-left: var(--page-edge); }
+.document-result li > .document-block { margin-left: calc(-22px - var(--page-edge)); padding-left: calc(22px + var(--page-edge)); }
+.document-result .document-block > :is(h4, h5, h6) { margin: 0; line-height: 1.3; font-weight: 500; }
+.document-result > .markdown > .document-block:not(:first-child):has(> :is(h4, h5, h6)) { margin-top: var(--space-2); }
+.document-result > .markdown h4 { font-size: 20px; }
+.document-result > .markdown h5 { font-size: 17px; }
+.document-result > .markdown h6 { font-size: 15px; }
+/* In a change each list item is its own list, so neighbours sit as close as in one list. */
+.document-result .document-block:has(> :is(ul, ol)) + .document-block:has(> :is(ul, ol)) { margin-top: calc(4px - var(--space-3)); }
+/* A part that starts inside a table has no header to show, and one that starts at the end of code has no code. */
+.document-result thead:not(:has(th:not(:empty))), .document-result pre:has(> code:empty) { display: none; }
+.document-result .diff-hunk[data-gap] { height: 0; margin-inline: calc(-1 * var(--page-edge)); border: 0; border-top: 1px dashed var(--control-line); background: none; }
+.document-result ul { list-style-type: disc; }
+.document-result > .diff-marker { margin: var(--space-3) calc(-1 * var(--page-edge)) 0; padding: 10px var(--page-edge) 0; border-top: 1px dashed var(--control-line); }
+.document-result > .diff-marker:last-child { margin-bottom: -6px; }
+.changed-files .removed-name { color: var(--muted); text-decoration: line-through; }
+/* The switch stands at the end of the file's row, which keeps room for it while the file is open. */
+.changed-files details { position: relative; }
+.changed-files .view-switch { position: absolute; top: 3px; right: 0; display: flex; gap: 2px; }
+.workbench .changed-files .view-switch button { width: 30px; min-width: 30px; height: 30px; min-height: 30px; padding: 0; color: var(--muted); }
+.workbench .changed-files .view-switch button[aria-pressed="true"] { background: var(--hover); color: var(--ink); }
+.workbench .changed-files details[open]:has(> .view-switch) > summary { padding-right: 70px; }
+@media (width < 941px) {
+  .changed-files .view-switch { top: 0; gap: 0; }
+  .workbench .changed-files .view-switch button { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+  .workbench .changed-files details[open]:has(> .view-switch) > summary { padding-right: 92px; }
+}
+@media (max-width: 640px) { .document-result, .document-result[data-notes] { --page-edge: 14px; } }

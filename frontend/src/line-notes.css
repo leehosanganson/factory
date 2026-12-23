@@ -1,12 +1,13 @@
 /* Notes on lines of a diff. The add control covers the line's number on hover or focus, so the diff stays quiet. */
-.workbench .diff-line > .line-note-add { position: absolute; right: auto; left: calc((var(--gutter) - 22px) / 2); top: 0; z-index: 1; width: 22px; min-width: 22px; height: 21px; min-height: 21px; padding: 0; display: grid; place-items: center; border-radius: var(--radius); background: var(--action); color: var(--on-action); opacity: 0; }
+.workbench :is(.diff-line, .document-block) > .line-note-add { position: absolute; right: auto; left: calc((var(--gutter) - 22px) / 2); top: 0; z-index: 1; width: 22px; min-width: 22px; height: 21px; min-height: 21px; padding: 0; display: grid; place-items: center; border-radius: var(--radius); background: var(--action); color: var(--on-action); opacity: 0; }
 .line-note-add > svg { width: 14px; height: 14px; }
-.diff-line:hover > .line-note-add, .workbench .diff-line > .line-note-add:focus-visible { opacity: 1; }
+.workbench .document-block > .line-note-add { left: 6px; top: 1px; }
+:is(.diff-line, .document-block):hover > .line-note-add, .workbench :is(.diff-line, .document-block) > .line-note-add:focus-visible { opacity: 1; }
 /* On touch a tap on the line opens the box, so the small control only appears for a keyboard. */
 @media (hover: none) {
-  .diff-line:has(> .line-note-add) { cursor: pointer; }
-  .workbench .diff-line > .line-note-add { pointer-events: none; }
-  .workbench .diff-line > .line-note-add:not(:focus-visible) { opacity: 0; }
+  :is(.diff-line, .document-block):has(> .line-note-add) { cursor: pointer; }
+  .workbench :is(.diff-line, .document-block) > .line-note-add { pointer-events: none; }
+  .workbench :is(.diff-line, .document-block) > .line-note-add:not(:focus-visible) { opacity: 0; }
 }
 /* A note is a draft that belongs to the line above it: a tint in the reading font, not another line of the file. */
 .line-note, .line-note-box { padding: 8px 10px 8px 12px; border-block: 1px solid var(--line); background: var(--accent-tint); color: var(--ink); font-family: var(--font-ui); font-size: .875rem; }

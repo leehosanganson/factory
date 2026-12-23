@@ -1,6 +1,6 @@
 import { useNarrowScreen } from './phone-fold';
 import { TicketMarks } from './ticket-marks';
-import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, type PublishingProvider } from './change-request';
 import { RunPlace, TrustLine, type RunDetails } from './trust-line';
@@ -23,7 +23,8 @@ import type { ProjectSource } from './project-source';
 import type { CheckEvidence } from './check-results';
 import { checkState, isNotebookJob, isUnfinishedJob, useRunChecks } from './run-checks';
 import { approvalDoubts, approvalEffect, ApproveQuestion } from './approve-question';
-import { canSendBack, diffLines, useLineNotes, useNoteRows, type NoteScope } from './line-notes';
+import { DocumentPreview, documentParts, isRemovedDocument, useFileLines, ViewSwitch } from './document-result';
+import { canSendBack, useLineNotes, useNoteRows, type DiffLine, type NoteScope } from './line-notes';
 import { confirmLayer, MenuButton } from './layer';
 import { announce, useAnnounce } from './announcer';
 
@@ -170,7 +171,7 @@ function StartAgain({ busy, secondary, start }: { busy: boolean; secondary?: boo
 // The fixed follow-up sent by "Check this work". Plain words, so the owner can read what was sent.
 export const checkRequestTask =
   'Add a test that proves this change works, or run the test that already covers it. Report what the test showed in your reply.';
-type ChangedFile = { path: string; added: number; deleted: number; binary?: boolean; preview?: string; preview_truncated?: boolean };
+export type ChangedFile = { path: string; added: number; deleted: number; binary?: boolean; preview?: string; preview_truncated?: boolean };
 // The first few files open by default so the change itself is visible without a click.
 const openPreviews = 3;
 
@@ -186,7 +187,7 @@ function changeBar({ added, deleted }: ChangedFile) {
 function FileSummary({ file }: { file: ChangedFile }) {
   return (
     <>
-      <code>{file.path}</code>{' '}
+      {isRemovedDocument(file) ? <code className="removed-name"><span className="visually-hidden">Removed: </span>{file.path}</code> : <code>{file.path}</code>}{' '}
       <span className="file-counts">
         {file.binary ? (
           'binary file'
@@ -204,8 +205,7 @@ function FileSummary({ file }: { file: ChangedFile }) {
 
 // DiffPreview shows the recorded diff lines with their numbers. A gap between two parts is a dashed line, and the + and −
 // signs stay so the meaning does not depend on colour alone.
-function DiffPreview({ file, notes }: { file: ChangedFile; notes?: NoteScope }) {
-  const lines = diffLines(file.preview ?? '');
+function DiffPreview({ file, lines, cut, notes }: { file: ChangedFile; lines: DiffLine[]; cut?: boolean; notes?: NoteScope }) {
   const hint = useId();
   const { rows, onKeyDown, tap, control, under } = useNoteRows(file.path, lines, notes);
   const digits = String(Math.max(0, ...lines.map(({ line }) => line ?? 0))).length;
@@ -237,8 +237,22 @@ function DiffPreview({ file, notes }: { file: ChangedFile; notes?: NoteScope }) 
           </Fragment>
         );
       })}
-      {file.preview_truncated && <div className="diff-marker">The rest of this file's change is not shown here.</div>}
+      {cut && <div className="diff-marker">The rest of this file's change is not shown here.</div>}
     </div>
+  );
+}
+
+// FileChange is one file's change. A document opens as a page, and its switch shows the lines instead, for this visit.
+function FileChange({ file, jobID, notes }: { file: ChangedFile; jobID?: string; notes?: NoteScope }) {
+  const place = useRef<HTMLDivElement>(null);
+  const { lines, cut } = useFileLines(file, place, jobID);
+  const parts = useMemo(() => documentParts(file, lines), [file, lines]);
+  const [asLines, setAsLines] = useState(false);
+  return (
+    <>
+      {parts && <ViewSwitch place={place} path={file.path} asLines={asLines} choose={setAsLines} />}
+      {parts && !asLines ? <DocumentPreview file={file} lines={lines} parts={parts} cut={cut} notes={notes} /> : <DiffPreview file={file} lines={lines} cut={cut} notes={notes} />}
+    </>
   );
 }
 
@@ -392,11 +406,11 @@ function ChangedFiles({ job, notes }: { job: Job; notes?: NoteScope }) {
           {job.changes.map((file, index) => (
             <li key={file.path}>
               {file.preview ? (
-                <details open={index < openPreviews}>
+                <details open={index < openPreviews && !isRemovedDocument(file)}>
                   <summary>
                     <FileSummary file={file} />
                   </summary>
-                  <DiffPreview file={file} notes={notes} />
+                  <FileChange file={file} jobID={job.download ? job.id : undefined} notes={notes} />
                 </details>
               ) : (
                 <div className="file-row"><FileSummary file={file} /></div>

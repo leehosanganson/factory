@@ -54,7 +54,7 @@ test('each file change is readable inline without a download', async ({ page }, 
   await expect(greeting).toBeVisible();
   await expect(greeting.locator('.diff-added').first()).toContainText('hello');
   await expect(greeting.locator('.diff-number')).toHaveText(['1', '2', '3']);
-  await expect(changesSection.getByRole('group', { name: 'Change to README.md' }).locator('.diff-deleted')).toContainText('old note');
+  await expect(changesSection.getByRole('group', { name: 'Change to README.md' }).locator('del')).toContainText('old note');
 });
 
 test('a truncated change list says so and keeps the zip as the way to get the rest', async ({ page }, testInfo) => {

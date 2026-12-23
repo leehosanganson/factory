@@ -181,7 +181,7 @@
 .markdown p, .markdown li { margin: 0; }
 .markdown ul, .markdown ol { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
 /* A task's box stands where the item's bullet would, and looks like the editor's. After a number it follows the number. */
-.markdown ul > li:has(> .task-box) { list-style: none; }
+.markdown ul > li:has(> .task-box, > .document-block > .task-box) { list-style: none; }
 .task-box { position: relative; display: inline-block; box-sizing: border-box; width: 16px; height: 16px; margin: 0 6px 0 -22px; vertical-align: -3px; border: 1.5px solid var(--line-strong); border-radius: 4px; background: var(--panel); print-color-adjust: exact; }
 .markdown ol .task-box { margin-left: 0; }
 .task-box[data-done] { border-color: var(--accent); background: var(--accent); }

@@ -81,7 +81,7 @@ test('one Tab stop for each file, arrow keys for its lines, and Escape closes on
 test('Send back sends the typed text and every note as one message', async ({ page }) => {
   const mock = await openReview(page);
   await addNote(page, 'removed line 11', 'Keep this.\n\nIt is used.');
-  await addNote(page, 'line 1', 'Say which folder.', 'README.md');
+  await addNote(page, '“Use make run to start.”', 'Say which folder.', 'README.md');
   const send = page.locator(composer).locator('button[type="submit"]');
   await expect(send).toHaveText('Send back with 2 notes');
   await expect(page.locator(composer)).toContainText('2 notes on lines go with it.');
@@ -132,6 +132,7 @@ test('lines of a deleted file take notes by their old number', async ({ page }) 
 
 test('backticks and Windows line ends do not break the quoted words', async ({ page }) => {
   const mock = await preview(page, [{ path: 'a`b.md', preview: '@@ -1 +1 @@\n-old\r\n+`` x ` y\r\n' }]);
+  await review(page).getByRole('button', { name: 'Lines', exact: true }).click();
   await addNote(page, 'line 1', 'Too many marks.', 'a`b.md');
   await page.getByRole('button', { name: 'Send back with 1 note', exact: true }).click();
   await expect.poll(() => mock.bodies).toEqual(['Notes on lines of the change:\n\n- ``a`b.md``, line 1: ``` `` x ` y ```\n  Too many marks.']);
@@ -200,11 +201,11 @@ test('notes survive a closed ticket, another screen and a reload', async ({ page
 test('a newer run keeps old notes beside Send back, not on its own lines', async ({ page }) => {
   const mock = await openReview(page);
   await addNote(page, 'line 12', 'Once is enough.');
-  await addNote(page, 'line 1', 'Say which folder.', 'README.md');
+  await addNote(page, '“Use make run to start.”', 'Say which folder.', 'README.md');
   mock.jobs = [earlier, result({ id: 'run-2', changes: [{ path: 'src/greet.go', added: 2, deleted: 1, preview: newerPreview }] })];
   await page.reload();
   await expect(diff(page).first()).toContainText('later');
-  await expect(page.locator('.diff-preview .line-note')).toHaveCount(0);
+  await expect(page.locator('.changed-files .line-note')).toHaveCount(0);
   const old = page.getByRole('group', { name: 'Unsent notes on an earlier result' });
   await expect(old).toContainText('src/greet.go, line 12');
   await expect(old).toContainText('print("again")');
