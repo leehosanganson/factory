@@ -160,7 +160,7 @@ var routes = append([]route{
 	}},
 	// Only the person who asked for the change can download it or preview its files.
 	{path: "/v1/jobs/{id}/download", methods: "GET", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) { h.serveJobDownload(c.w, c.r, c.params["id"], c.caller) }},
-	{path: "/v1/jobs/{id}/files", methods: "GET", callers: signedIn, access: accessJob, apiOnly: true, handle: func(h *Handler, c routeCall) { h.serveJobFile(c.w, c.r, c.params["id"], c.caller) }},
+	{path: "/v1/jobs/{id}/files", methods: "GET", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) { h.serveJobFile(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/jobs/{id}/cancel", methods: "POST", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) {
 		submitterID := ""
 		if c.submitter() {
@@ -204,8 +204,8 @@ var routes = append([]route{
 	{path: "/v1/github/token", methods: "POST", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveGitHub)},
 	{path: "/v1/github/projects", methods: "POST", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveGitHub)},
 	{path: "/v1/github/projects/{alias...}", methods: "DELETE", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveGitHub)},
-	{path: "/v1/git/projects", methods: "GET, POST", callers: dashboardAdmin, access: accessAdmin, apiOnly: true, handle: adminRoute((*Handler).serveGitLinks)},
-	{path: "/v1/git/projects/{alias...}", methods: "DELETE", callers: dashboardAdmin, access: accessAdmin, apiOnly: true, handle: adminRoute((*Handler).serveGitLinks)},
+	{path: "/v1/git/projects", methods: "GET, POST", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveGitLinks)},
+	{path: "/v1/git/projects/{alias...}", methods: "DELETE", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveGitLinks)},
 	{path: "/v1/intake", methods: "GET", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveIntake)},
 	{path: "/v1/intake/{alias?}", methods: "PUT", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveIntake)},
 	// serveIntake refuses a longer path, and the proxy does so first.
