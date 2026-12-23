@@ -13,13 +13,10 @@ Run Factory on your own Kubernetes cluster, such as k3s on a home server. You co
 - A network plugin that enforces NetworkPolicy, such as the one in k3s, Calico or Cilium. Without one, the rules that keep agents away from the database and your home network do nothing.
 - About 1 GB of free memory, and up to 4 GB more while an agent works.
 
-**No images have been released yet.** For now, build them from this repository on a computer with Docker, then copy them to every node. For k3s:
+**No images have been released yet.** For now, [build the first three](docker-compose.md#build-the-images) on a computer with Docker, then copy them to every node. For k3s:
 
 ```sh
 registry=ghcr.io/leehosanganson
-docker build --target controller -t "$registry/factory-controller:dev" .
-docker build --target agent-worker -t "$registry/factory-worker:dev" .
-docker build --target web -t "$registry/factory-ui:dev" .
 docker save "$registry/factory-controller:dev" "$registry/factory-worker:dev" "$registry/factory-ui:dev" -o factory-images.tar
 sudo k3s ctr images import factory-images.tar
 ```
