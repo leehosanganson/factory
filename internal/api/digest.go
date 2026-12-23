@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -430,16 +431,16 @@ func (h *Handler) getDigest(w http.ResponseWriter, r *http.Request, caller rests
 	digest.Truncated = truncated
 	currentWeek := startOfDigestWeek(now, window.location)
 	digest.CurrentWeek = currentWeek.Format(digestDateLayout)
-	if store, ok := h.manager.(restjobs.GoalStore); ok && window.start.Equal(currentWeek) && caller.ID != "" {
-		goals, err := store.ListGoals("")
-		if err != nil {
+	if window.start.Equal(currentWeek) && caller.ID != "" {
+		goals, err := person.Goals("")
+		if err != nil && !errors.Is(err, errGoalsUnavailable) {
 			h.writeManagerError(w, err)
 			return
 		}
 		today := now.In(window.location)
 		last := today.AddDate(0, 0, 7).Format(digestDateLayout)
 		for _, g := range goals {
-			if g.Owner == caller.ID && g.ClosedAt == nil && g.DueDate != "" && g.DueDate <= last && h.goalReadable(caller, g) {
+			if g.Owner == caller.ID && g.ClosedAt == nil && g.DueDate != "" && g.DueDate <= last {
 				digest.DueGoals = append(digest.DueGoals, digestGoal{ID: g.ID, Name: g.Name, DueDate: g.DueDate, Overdue: g.DueDate < today.Format(digestDateLayout)})
 			}
 		}

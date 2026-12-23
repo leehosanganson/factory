@@ -885,12 +885,13 @@ type threadLinksDTO struct {
 }
 
 func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
-	snapshot, teammateView, err := h.viewer(r, caller).Thread(id)
+	person := h.viewer(r, caller)
+	snapshot, teammateView, err := person.Thread(id)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
-	goal := h.threadGoalRef(caller, snapshot.Thread.ID)
+	goal := threadGoalRef(person, snapshot.Thread.ID)
 	if teammateView {
 		response := h.projectTeammateThreadDetail(snapshot, caller.ID)
 		response.Goal = goal
@@ -1578,6 +1579,10 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errThreadsUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
+	case errors.Is(err, errGoalsUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "goals_unavailable", "Goals are not available on this server.")
+	case errors.Is(err, errTemplatesUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "templates_unavailable", "Request templates are not available on this server.")
 	case errors.Is(err, restjobs.ErrGoalForbidden):
 		writeError(w, http.StatusForbidden, "goal_forbidden", "You cannot make this change to the goal.")
 	case errors.Is(err, restjobs.ErrGoalLimit):

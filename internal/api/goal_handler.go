@@ -2,7 +2,6 @@ package restapi
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"sort"
@@ -194,46 +193,11 @@ type threadDetailResponse struct {
 	Goal  *goalRef `json:"goal,omitempty"`
 }
 
-// goalStores returns the Goal and Thread stores, or writes 503 when the server has no Goal support.
-func (h *Handler) goalStores(w http.ResponseWriter) (restjobs.GoalStore, restjobs.ThreadStore, bool) {
-	goals, ok := h.manager.(restjobs.GoalStore)
-	threads, threadOK := h.manager.(restjobs.ThreadStore)
-	if !ok || !threadOK {
-		writeError(w, http.StatusServiceUnavailable, "goals_unavailable", "Goals are not available on this server.")
-		return nil, nil, false
-	}
-	return goals, threads, true
-}
-
-// goalReadable reports whether the caller may read a Goal. Operators read every
-// Goal; submitters read Goals in projects they may submit to. Others get a 404 so
-// a hidden Goal's existence stays hidden.
-func (h *Handler) goalReadable(caller restserver.Principal, goal restjobs.Goal) bool {
-	return h.viewerOf(caller).ReadsProject(goal.Repository)
-}
-
-// goalProjectWritable reports whether the caller may start a Goal in a project.
-func (h *Handler) goalProjectWritable(caller restserver.Principal, alias string) bool {
-	return h.repositoryAllowed(alias) && h.viewerOf(caller).ReadsProject(alias)
-}
-
 // goalRequests loads the requests in a Goal, oldest first.
-func (h *Handler) goalRequests(goals restjobs.GoalStore, threads restjobs.ThreadStore, goalID string) ([]restjobs.ThreadSnapshot, error) {
-	ids, err := goals.ListGoalThreadIDs(goalID)
+func goalRequests(person viewer, goalID string) ([]restjobs.ThreadSnapshot, error) {
+	snapshots, err := person.GoalThreads(goalID)
 	if err != nil {
 		return nil, err
-	}
-	snapshots := make([]restjobs.ThreadSnapshot, 0, len(ids))
-	for _, id := range ids {
-		snapshot, err := threads.GetThread(id)
-		if errors.Is(err, restjobs.ErrNotFound) {
-			// A request removed since membership was read no longer belongs to the Goal's view.
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		snapshots = append(snapshots, snapshot)
 	}
 	sort.SliceStable(snapshots, func(i, j int) bool {
 		if !snapshots[i].Thread.CreatedAt.Equal(snapshots[j].Thread.CreatedAt) {
@@ -245,24 +209,16 @@ func (h *Handler) goalRequests(goals restjobs.GoalStore, threads restjobs.Thread
 }
 
 // threadGoalRef returns the Goal of a request when the caller may read it, or nil.
-func (h *Handler) threadGoalRef(caller restserver.Principal, threadID string) *goalRef {
-	goals, ok := h.manager.(restjobs.GoalStore)
-	if !ok {
-		return nil
-	}
-	goalID, err := goals.ThreadGoalID(threadID)
-	if err != nil || goalID == "" {
-		return nil
-	}
-	goal, err := goals.GetGoal(goalID)
-	if err != nil || !h.goalReadable(caller, goal) {
+func threadGoalRef(person viewer, threadID string) *goalRef {
+	goal, err := person.ThreadGoal(threadID)
+	if err != nil {
 		return nil
 	}
 	return &goalRef{ID: goal.ID, Name: goal.Name}
 }
 
 func (h *Handler) serveGoals(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
-	goals, threads, ok := h.goalStores(w)
+	goals, ok := h.goalWriter(w)
 	if !ok {
 		return
 	}
@@ -271,21 +227,21 @@ func (h *Handler) serveGoals(w http.ResponseWriter, r *http.Request, caller rest
 			h.createGoal(w, r, caller, goals)
 			return
 		}
-		h.listGoals(w, r, caller, goals, threads)
+		h.listGoals(w, r, caller)
 		return
 	}
 	id := strings.TrimPrefix(r.URL.Path, "/v1/goals/")
 	switch r.Method {
 	case http.MethodGet:
-		h.getGoal(w, r, caller, id, goals, threads)
+		h.getGoal(w, r, caller, id)
 	case http.MethodPut:
 		h.updateGoal(w, r, id, caller, goals)
 	case http.MethodDelete:
-		h.deleteGoal(w, id, caller, goals)
+		h.deleteGoal(w, r, id, caller, goals)
 	}
 }
 
-func (h *Handler) listGoals(w http.ResponseWriter, r *http.Request, caller restserver.Principal, goals restjobs.GoalStore, threads restjobs.ThreadStore) {
+func (h *Handler) listGoals(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -299,17 +255,15 @@ func (h *Handler) listGoals(w http.ResponseWriter, r *http.Request, caller rests
 		}
 		project = strings.TrimSpace(values[0])
 	}
-	stored, err := goals.ListGoals(project)
+	person := h.viewer(r, caller)
+	stored, err := person.Goals(project)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
 	response := []goalListItem{}
 	for _, goal := range stored {
-		if !h.goalReadable(caller, goal) {
-			continue
-		}
-		snapshots, err := h.goalRequests(goals, threads, goal.ID)
+		snapshots, err := goalRequests(person, goal.ID)
 		if err != nil {
 			h.writeManagerError(w, err)
 			return
@@ -321,7 +275,7 @@ func (h *Handler) listGoals(w http.ResponseWriter, r *http.Request, caller rests
 	}{response})
 }
 
-func (h *Handler) createGoal(w http.ResponseWriter, r *http.Request, caller restserver.Principal, goals restjobs.GoalStore) {
+func (h *Handler) createGoal(w http.ResponseWriter, r *http.Request, caller restserver.Principal, goals goalWriter) {
 	if !templateWriter(caller) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
@@ -340,7 +294,7 @@ func (h *Handler) createGoal(w http.ResponseWriter, r *http.Request, caller rest
 	if !h.validGoalFields(w, input.Name, input.Description) {
 		return
 	}
-	if !h.goalProjectWritable(caller, input.Repository) {
+	if !h.repositoryAllowed(input.Repository) || !h.viewer(r, caller).CanOpen(input.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -401,17 +355,14 @@ func (h *Handler) validGoalFields(w http.ResponseWriter, name, description strin
 	return true
 }
 
-func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restserver.Principal, id string, goals restjobs.GoalStore, threads restjobs.ThreadStore) {
-	goal, err := goals.GetGoal(id)
+func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restserver.Principal, id string) {
+	person := h.viewer(r, caller)
+	goal, err := person.Goal(id)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
-	if !h.goalReadable(caller, goal) {
-		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
-		return
-	}
-	snapshots, err := h.goalRequests(goals, threads, id)
+	snapshots, err := goalRequests(person, id)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -419,7 +370,7 @@ func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restser
 	rows := make([]goalRequestRow, 0, len(snapshots))
 	pulls := []goalPullRequest{}
 	dashboard := isDashboardOperator(r) || isDashboardSubmitter(r)
-	visible := h.viewer(r, caller).SeesThreads()
+	visible := person.SeesThreads()
 	for _, snapshot := range snapshots {
 		row := goalRequestView(snapshot, caller, dashboard)
 		row.CanOpen = visible(restjobs.ThreadReaders{Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, Repository: restjobs.ThreadRepository(snapshot)})
@@ -432,18 +383,14 @@ func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restser
 }
 
 // Check permission before reading the body so a viewer without edit access always gets 403.
-func (h *Handler) updateGoal(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal, goals restjobs.GoalStore) {
+func (h *Handler) updateGoal(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal, goals goalWriter) {
 	if !templateWriter(caller) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	existing, err := goals.GetGoal(id)
+	existing, err := h.viewer(r, caller).Goal(id)
 	if err != nil {
 		h.writeManagerError(w, err)
-		return
-	}
-	if !h.goalReadable(caller, existing) {
-		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
 	if !existing.CanEdit(caller.ID, caller.Role == "operator") {
@@ -487,18 +434,13 @@ func (h *Handler) updateGoal(w http.ResponseWriter, r *http.Request, id string, 
 	}{h.goalView(goal, caller)})
 }
 
-func (h *Handler) deleteGoal(w http.ResponseWriter, id string, caller restserver.Principal, goals restjobs.GoalStore) {
+func (h *Handler) deleteGoal(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal, goals goalWriter) {
 	if !templateWriter(caller) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	existing, err := goals.GetGoal(id)
-	if err != nil {
+	if _, err := h.viewer(r, caller).Goal(id); err != nil {
 		h.writeManagerError(w, err)
-		return
-	}
-	if !h.goalReadable(caller, existing) {
-		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
 	if err := goals.DeleteGoal(id, caller.ID, caller.Role == "operator"); err != nil {
@@ -511,7 +453,7 @@ func (h *Handler) deleteGoal(w http.ResponseWriter, id string, caller restserver
 // setThreadGoal moves, sets or clears the Goal of a request. Only the request's
 // owner or an operator may change it; anyone else gets 404 so the request stays hidden.
 func (h *Handler) setThreadGoal(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
-	goals, threads, ok := h.goalStores(w)
+	goals, ok := h.goalWriter(w)
 	if !ok {
 		return
 	}
@@ -519,13 +461,8 @@ func (h *Handler) setThreadGoal(w http.ResponseWriter, r *http.Request, threadID
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	var snapshot restjobs.ThreadSnapshot
-	var err error
-	if caller.Role == "operator" {
-		snapshot, err = threads.GetThread(threadID)
-	} else {
-		snapshot, err = threads.GetThreadForPrincipal(threadID, caller.ID)
-	}
+	person := h.viewer(r, caller)
+	snapshot, err := person.OwnThread(threadID)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -546,13 +483,8 @@ func (h *Handler) setThreadGoal(w http.ResponseWriter, r *http.Request, threadID
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
 		}
-		goal, err := goals.GetGoal(goalID)
-		if err != nil {
+		if _, err := person.Goal(goalID); err != nil {
 			h.writeManagerError(w, err)
-			return
-		}
-		if !h.goalReadable(caller, goal) {
-			writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 			return
 		}
 	}
@@ -564,5 +496,5 @@ func (h *Handler) setThreadGoal(w http.ResponseWriter, r *http.Request, threadID
 	writeJSON(w, http.StatusOK, struct {
 		ThreadID string   `json:"thread_id"`
 		Goal     *goalRef `json:"goal"`
-	}{threadID, h.threadGoalRef(caller, threadID)})
+	}{threadID, threadGoalRef(person, threadID)})
 }

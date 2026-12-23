@@ -343,3 +343,152 @@ type jobWriter interface {
 }
 
 func (h *Handler) jobWriter() jobWriter { return h.manager }
+
+// errGoalsUnavailable answers a server whose store has no goals.
+var errGoalsUnavailable = errors.New("goals are unavailable")
+
+func (v viewer) goals() (restjobs.GoalStore, error) {
+	store, ok := v.h.manager.(restjobs.GoalStore)
+	if !ok {
+		return nil, errGoalsUnavailable
+	}
+	return store, nil
+}
+
+// Goal reads a goal of a project the person reads. Missing and hidden goals are both ErrNotFound.
+func (v viewer) Goal(id string) (restjobs.Goal, error) {
+	store, err := v.goals()
+	if err != nil {
+		return restjobs.Goal{}, err
+	}
+	goal, err := store.GetGoal(id)
+	if err == nil && !v.ReadsProject(goal.Repository) {
+		return restjobs.Goal{}, restjobs.ErrNotFound
+	}
+	return goal, err
+}
+
+// Goals lists what Goal reads, in one project or, when project is empty, in all.
+func (v viewer) Goals(project string) ([]restjobs.Goal, error) {
+	store, err := v.goals()
+	if err != nil {
+		return nil, err
+	}
+	goals, err := store.ListGoals(project)
+	return slices.DeleteFunc(goals, func(goal restjobs.Goal) bool { return !v.ReadsProject(goal.Repository) }), err
+}
+
+// GoalThreads reads the tickets of a goal that Goal returned. A person who reads the goal sees all of
+// them, also those Thread refuses; the handler chooses how much of each to show.
+func (v viewer) GoalThreads(goalID string) ([]restjobs.ThreadSnapshot, error) {
+	goals, err := v.goals()
+	if err != nil {
+		return nil, err
+	}
+	threads, err := v.threads()
+	if err != nil {
+		return nil, err
+	}
+	ids, err := goals.ListGoalThreadIDs(goalID)
+	if err != nil {
+		return nil, err
+	}
+	snapshots := make([]restjobs.ThreadSnapshot, 0, len(ids))
+	for _, id := range ids {
+		snapshot, err := threads.GetThread(id)
+		if errors.Is(err, restjobs.ErrNotFound) {
+			// A request removed since membership was read no longer belongs to the Goal's view.
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if v.CanOpen(restjobs.ThreadRepository(snapshot)) {
+			snapshots = append(snapshots, snapshot)
+		}
+	}
+	return snapshots, nil
+}
+
+// ThreadGoal reads the goal of a ticket, or ErrNotFound when it has none the person reads.
+func (v viewer) ThreadGoal(threadID string) (restjobs.Goal, error) {
+	store, err := v.goals()
+	if err != nil {
+		return restjobs.Goal{}, err
+	}
+	id, err := store.ThreadGoalID(threadID)
+	if err != nil || id == "" {
+		return restjobs.Goal{}, restjobs.ErrNotFound
+	}
+	return v.Goal(id)
+}
+
+// goalWriter is the goal store without its reads. The store refuses a person who may not edit the goal.
+type goalWriter interface {
+	CreateGoal(actor string, input restjobs.GoalInput) (restjobs.Goal, error)
+	UpdateGoal(id, actor string, operator bool, update restjobs.GoalUpdate) (restjobs.Goal, error)
+	DeleteGoal(id, actor string, operator bool) error
+	SetThreadGoal(actor, threadID, goalID, repository string, operator bool) error
+}
+
+// goalWriter returns the goal changes, or writes 503 when the server has no goals.
+func (h *Handler) goalWriter(w http.ResponseWriter) (goalWriter, bool) {
+	store, ok := h.manager.(interface {
+		restjobs.GoalStore
+		restjobs.ThreadStore
+	})
+	if !ok {
+		h.writeManagerError(w, errGoalsUnavailable)
+	}
+	return store, ok
+}
+
+// errTemplatesUnavailable answers a server whose store has no saved requests.
+var errTemplatesUnavailable = errors.New("request templates are unavailable")
+
+func (v viewer) templates() (restjobs.RequestTemplateStore, error) {
+	store, ok := v.h.manager.(restjobs.RequestTemplateStore)
+	if !ok {
+		return nil, errTemplatesUnavailable
+	}
+	return store, nil
+}
+
+// Template reads a saved request, also one whose project can no longer take work.
+func (v viewer) Template(id string) (restjobs.RequestTemplate, error) {
+	store, err := v.templates()
+	if err != nil {
+		return restjobs.RequestTemplate{}, err
+	}
+	template, err := store.GetRequestTemplate(id)
+	if err == nil && !v.CanOpen(template.Repository) {
+		return restjobs.RequestTemplate{}, restjobs.ErrNotFound
+	}
+	return template, err
+}
+
+// Templates lists what Template reads, in one project or, when project is empty, in all.
+func (v viewer) Templates(project string) ([]restjobs.RequestTemplate, error) {
+	store, err := v.templates()
+	if err != nil {
+		return nil, err
+	}
+	templates, err := store.ListRequestTemplates(project)
+	return slices.DeleteFunc(templates, func(template restjobs.RequestTemplate) bool { return !v.CanOpen(template.Repository) }), err
+}
+
+// templateChanges is the saved request store without its reads. The store refuses a person who may not edit one.
+type templateChanges interface {
+	CreateRequestTemplate(actor string, input restjobs.RequestTemplateInput) (restjobs.RequestTemplate, error)
+	UpdateRequestTemplate(id, actor string, operator bool, input restjobs.RequestTemplateInput) (restjobs.RequestTemplate, error)
+	DeleteRequestTemplate(id, actor string, operator bool) error
+}
+
+// templateChanges returns the saved request changes, or writes 503 when the server has no saved requests.
+func (h *Handler) templateChanges(w http.ResponseWriter) (templateChanges, bool) {
+	store, ok := h.manager.(restjobs.RequestTemplateStore)
+	if !ok {
+		h.writeManagerError(w, errTemplatesUnavailable)
+	}
+	return store, ok
+}
