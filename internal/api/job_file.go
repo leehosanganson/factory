@@ -17,6 +17,22 @@ import (
 // maxJobPreviewBytes caps the text of one changed file that a preview returns.
 const maxJobPreviewBytes = 1 << 20
 
+// jobPagePolicy is the whole policy of a changed page shown in the dashboard's
+// preview frame. The page has its own address because a frame filled from
+// srcdoc inherits the dashboard's policy, which blocks inline styles. The
+// sandbox gives the page no scripts, no forms and no origin, so it cannot act
+// as the dashboard, and it can load nothing but what it carries itself.
+const jobPagePolicy = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+
+// previewsAsPage reports whether a frame asked for the file as a page. A
+// browser that says where the answer goes must say a frame: opened in a tab of
+// its own, the page would look like part of Factory. Browsers say so only over
+// HTTPS and on localhost.
+func previewsAsPage(r *http.Request) bool {
+	destination := r.Header.Get("Sec-Fetch-Dest")
+	return r.URL.Query().Get("view") == "page" && (destination == "" || destination == "iframe")
+}
+
 // serveJobFile sends the full content of one file that a finished Job changed,
 // so its owner can preview the page before keeping it. The content comes from
 // the change zip the Worker sent, never from the filesystem, so a path can only
@@ -55,8 +71,12 @@ func (h *Handler) serveJobFile(w http.ResponseWriter, r *http.Request, jobID str
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	// The preview is inserted into a sandboxed frame; this header also keeps the body from loading anything if it is opened directly.
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	if previewsAsPage(r) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", jobPagePolicy)
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(content)
 }

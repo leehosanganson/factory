@@ -116,6 +116,24 @@ func TestPublicCaddyfileMatchesLocalAndAddsHSTS(t *testing.T) {
 	}
 }
 
+// Only the preview of a changed page may be shown in a frame, so only its address goes without the strict headers.
+func TestCaddyfilesRefuseFramesExceptThePagePreview(t *testing.T) {
+	for _, name := range []string{"web-service.Caddyfile", "web-service.public.Caddyfile", "web-service.ingress.Caddyfile", "web-service.dev.Caddyfile"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "scripts", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, strict, found := strings.Cut(string(data), "\t@notPagePreview not path /ui/api/v1/jobs/*/files\n\theader @notPagePreview {\n")
+		strict, _, closed := strings.Cut(strict, "\n\t}\n")
+		if !found || !closed || !strings.Contains(strict, "X-Frame-Options DENY") {
+			t.Errorf("%s must refuse frames everywhere but the page preview", name)
+		}
+		if name != "web-service.dev.Caddyfile" && !strings.Contains(strict, "frame-ancestors 'none'") {
+			t.Errorf("%s must send the dashboard's policy everywhere but the page preview", name)
+		}
+	}
+}
+
 // The Caddyfile behind an Ingress serves the public routes and headers over plain
 // HTTP. It takes the visitor's address only from the configured Ingress and hands
 // the Controller that one address, which the sign-in limits count by.

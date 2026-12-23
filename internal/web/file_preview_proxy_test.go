@@ -65,12 +65,30 @@ func TestDashboardPreviewsAChangedPage(t *testing.T) {
 			t.Errorf("preview %s = %q, want %q", name, got, want)
 		}
 	}
+	// For the preview frame it is a page, under a policy of its own that allows its inline styles and nothing else.
+	const policy = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+	framed := f.call(t, "alice", http.MethodGet, preview+"&view=page", "")
+	if framed.Code != http.StatusOK || framed.Body.String() != page {
+		t.Errorf("framed preview = %d %q, want the changed page", framed.Code, framed.Body)
+	}
+	for name, want := range map[string]string{
+		"Content-Type":            "text/html; charset=utf-8",
+		"X-Content-Type-Options":  "nosniff",
+		"Content-Security-Policy": policy,
+		"X-Frame-Options":         "SAMEORIGIN",
+		"Cache-Control":           "no-store",
+	} {
+		if got := framed.Header().Values(name); len(got) != 1 || got[0] != want {
+			t.Errorf("framed preview %s = %q, want %q", name, got, want)
+		}
+	}
 	for _, who := range []string{"admin", "bob"} {
+		f.want(t, who, http.MethodGet, preview+"&view=page", "", http.StatusNotFound)
 		if body := f.want(t, who, http.MethodGet, preview, "", http.StatusNotFound); strings.Contains(body, "Hours") {
 			t.Errorf("%s read a page of alice's change", who)
 		}
 	}
-	for _, query := range []string{"?path=", "?path=a.html&path=b.html", "?path=a.html&job=other", "?file=a.html"} {
+	for _, query := range []string{"?path=", "?path=a.html&path=b.html", "?path=a.html&job=other", "?view=page", "?path=a.html&view=", "?path=a.html&view=text", "?path=a.html&view=page&view=page", "?file=a.html"} {
 		f.want(t, "alice", http.MethodGet, files+query, "", http.StatusNotFound)
 	}
 	f.want(t, "alice", http.MethodPost, files, "", http.StatusNotFound)

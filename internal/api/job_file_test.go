@@ -235,3 +235,26 @@ func TestJobFilePreviewIsReadOnly(t *testing.T) {
 		t.Fatalf("POST through the router reached the preview: %d", w.Code)
 	}
 }
+
+// Opened in a tab of its own, a changed page would look like part of Factory, so only a frame gets it as a page.
+func TestChangedFileIsAPageOnlyInAFrame(t *testing.T) {
+	for _, test := range []struct {
+		query, destination string
+		want               bool
+	}{
+		{"?path=index.html", "iframe", false},
+		{"?path=index.html&view=page", "iframe", true},
+		{"?path=index.html&view=page", "", true}, // Plain HTTP on a home network: the browser does not say.
+		{"?path=index.html&view=page", "document", false},
+		{"?path=index.html&view=page", "empty", false},
+		{"?path=index.html&view=page", "object", false},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/v1/jobs/x/files"+test.query, nil)
+		if test.destination != "" {
+			r.Header.Set("Sec-Fetch-Dest", test.destination)
+		}
+		if got := previewsAsPage(r); got != test.want {
+			t.Errorf("%s to %q as a page = %v, want %v", test.query, test.destination, got, test.want)
+		}
+	}
+}

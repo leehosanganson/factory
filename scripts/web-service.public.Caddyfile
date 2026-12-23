@@ -10,13 +10,18 @@
 
 {$FACTORY_UI_HOSTNAME} {
 	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 		X-Content-Type-Options nosniff
-		X-Frame-Options DENY
 		Referrer-Policy no-referrer
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		Cache-Control no-store
 		Strict-Transport-Security "max-age=31536000"
+	}
+	# The preview of a changed page is the one answer the dashboard shows in a frame.
+	# The Controller sends its own stricter policy; a second one here would block it.
+	@notPagePreview not path /ui/api/v1/jobs/*/files
+	header @notPagePreview {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+		X-Frame-Options DENY
 	}
 	route {
 		@controller path /ui/login /ui/login/code /ui/sign-in/* /ui/logout /ui/session /ui/setup /ui/api/* /ui/preview /ui/preview/*
