@@ -10,7 +10,6 @@ import (
 	"sort"
 	"unicode/utf8"
 
-	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -170,7 +169,8 @@ func (h *Handler) assignThreadOwner(w http.ResponseWriter, r *http.Request, thre
 	if owner != "" {
 		// A ticket the caller cannot open has no project here, and the store refuses it below.
 		thread, _, _ := h.viewer(r, caller).Thread(threadID)
-		if !h.assignableOwner(r, owner, restjobs.ThreadRepository(thread)) {
+		person, ok := h.enabledPerson(owner)
+		if !ok || !h.viewer(r, person).opensThread(thread) {
 			writeError(w, http.StatusBadRequest, "invalid_owner", "Owner must be an enabled teammate or admin on this server, or empty to clear the owner.")
 			return
 		}
