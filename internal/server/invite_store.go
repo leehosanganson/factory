@@ -164,8 +164,9 @@ func (s *AccountStore) CreateInvite(name, createdBy string, days int) (Invite, s
 }
 
 // PendingInvites lists the invites that can still be used, oldest first: all of
-// them for the operator, and only their own for anyone else.
-func (s *AccountStore) PendingInvites(viewer string) []Invite {
+// them for the operator, and only viewer's own for anyone else. The caller says who
+// is the operator, because an operator signed in without an account has no username.
+func (s *AccountStore) PendingInvites(viewer string, operator bool) []Invite {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ensureLoadedLocked() != nil {
@@ -174,7 +175,7 @@ func (s *AccountStore) PendingInvites(viewer string) []Invite {
 	now := s.clock()
 	invites := []Invite{}
 	for _, invite := range s.invites {
-		if s.usableLocked(invite, now) && s.seesInviteLocked(viewer, invite) {
+		if s.usableLocked(invite, now) && (operator || invite.CreatedBy == viewer) {
 			view := invite.view()
 			view.FromMember = !s.operatorLocked(invite.CreatedBy)
 			invites = append(invites, view)
@@ -185,7 +186,7 @@ func (s *AccountStore) PendingInvites(viewer string) []Invite {
 
 // RevokeInvite stops a pending invite from working. Only the operator can revoke
 // another person's invite; to anyone else it does not exist.
-func (s *AccountStore) RevokeInvite(id, by string) error {
+func (s *AccountStore) RevokeInvite(id, by string, operator bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.ensureLoadedLocked(); err != nil {
@@ -193,7 +194,7 @@ func (s *AccountStore) RevokeInvite(id, by string) error {
 	}
 	now := s.clock()
 	index := slices.IndexFunc(s.invites, func(invite storedInvite) bool {
-		return invite.ID == id && s.usableLocked(invite, now) && s.seesInviteLocked(by, invite)
+		return invite.ID == id && s.usableLocked(invite, now) && (operator || invite.CreatedBy == by)
 	})
 	if index < 0 {
 		return &AccountError{Code: "not_found", Message: "That invite is no longer waiting. Reload the page to see the current list."}

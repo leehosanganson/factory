@@ -266,3 +266,29 @@ func TestMemberInvitesNeedStoredAccounts(t *testing.T) {
 		t.Fatalf("with sign-in off: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestAnAdminWithoutAnAccountStillManagesInvites(t *testing.T) {
+	h, _ := teammateHandler(t)
+	owner, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
+	letMembersInvite(t, h, owner, true)
+	tom := joinByInvite(t, h, owner, "tom")
+	_, invite := createInviteAs(t, h, tom, `{}`)
+
+	// An access token or a page opened with sign-in off belongs to the admin but names no account.
+	accounts := h.accounts
+	h.accounts, h.passwords = nil, nil
+	b := newBrowser("192.0.2.9")
+	token, _ := b.session(b.request(h, http.MethodPost, "https://factory.example/ui/login", "token=web-test-token", map[string]string{"Origin": "https://factory.example", "Content-Type": "application/x-www-form-urlencoded"}, false))
+	h.accounts = accounts
+
+	list := b.request(h, http.MethodGet, "https://factory.example"+invitesPath, "", nil, false)
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), fmt.Sprint(invite["id"])) || !strings.Contains(list.Body.String(), `"from_member":true`) {
+		t.Fatalf("the invite list: %d %s", list.Code, list.Body)
+	}
+	if w := b.postJSON(h, inviteRevokePath, token.csrf, map[string]string{"id": fmt.Sprint(invite["id"])}); w.Code != http.StatusOK {
+		t.Fatalf("revoke: %d %s", w.Code, w.Body)
+	}
+	if w := b.postJSON(h, invitesPath, token.csrf, map[string]string{}); w.Code == http.StatusCreated {
+		t.Fatalf("an invite nobody made: %s", w.Body)
+	}
+}

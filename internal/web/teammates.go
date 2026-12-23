@@ -75,7 +75,7 @@ func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
 		h.serveTwoStep(w, r, current)
 	case isAccountSignInPath(r.URL.Path):
 		h.serveAccountSignIn(w, r, current)
-	case isInvitePath && !h.accounts.CanInvite(current.username):
+	case isInvitePath && !operator && !h.accounts.CanInvite(current.username):
 		writeAccountError(w, http.StatusForbidden, "forbidden", "Only the admin can invite people here.")
 	case isInvitePath && h.mustChangePassword(current):
 		writeAccountError(w, http.StatusForbidden, "password_change_required", "Choose a new password before using Factory.")

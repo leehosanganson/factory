@@ -40,11 +40,12 @@ func viewInvite(invite restserver.Invite) inviteView {
 // listInvites answers the admin with every open invite and who made it, and
 // anyone else with their own.
 func (h *Handler) listInvites(w http.ResponseWriter, current session) {
-	invites := h.accounts.PendingInvites(current.username)
+	operator := current.principal.Role == "operator"
+	invites := h.accounts.PendingInvites(current.username, operator)
 	views := make([]inviteView, 0, len(invites))
 	for _, invite := range invites {
 		view := viewInvite(invite)
-		if current.principal.Role == "operator" {
+		if operator {
 			view.CreatedByName, view.FromMember = h.accounts.ShownName(invite.CreatedBy), invite.FromMember
 		}
 		views = append(views, view)
@@ -80,7 +81,7 @@ func (h *Handler) revokeInvite(w http.ResponseWriter, r *http.Request, current s
 	if !decodeAccountBody(w, r, &input) {
 		return
 	}
-	if err := h.accounts.RevokeInvite(input.ID, current.username); err != nil {
+	if err := h.accounts.RevokeInvite(input.ID, current.username, current.principal.Role == "operator"); err != nil {
 		writeAccountFailure(w, err)
 		return
 	}

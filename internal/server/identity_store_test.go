@@ -200,7 +200,7 @@ func TestInviteWithATakenIdentityKeepsTheInvite(t *testing.T) {
 	if _, err := store.AcceptInviteWithIdentity(token, nil, "dana", danaGoogle); accountCode(err) != "identity_taken" {
 		t.Fatalf("invite with a taken identity: %v", err)
 	}
-	if len(store.PendingInvites("owner")) != 1 || len(store.Teammates()) != 0 {
+	if len(store.PendingInvites("owner", true)) != 1 || len(store.Teammates()) != 0 {
 		t.Fatal("a refused invite accept changed the accounts")
 	}
 }

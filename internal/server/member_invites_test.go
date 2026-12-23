@@ -155,7 +155,7 @@ func TestAMemberHasFewerAndShorterInvitesThanTheAdmin(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := store.RevokeInvite(first.ID, "tom"); err != nil {
+	if err := store.RevokeInvite(first.ID, "tom", false); err != nil {
 		t.Fatal(err)
 	}
 	memberInvite(t, store, "tom")
@@ -172,7 +172,7 @@ func TestConcurrentInvitesDoNotPassTheMembersLimit(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if got := len(store.PendingInvites("tom")); got != maxMemberInvites {
+	if got := len(store.PendingInvites("tom", false)); got != maxMemberInvites {
 		t.Fatalf("%d open invites, want %d", got, maxMemberInvites)
 	}
 }
@@ -182,32 +182,32 @@ func TestAMemberSeesAndRevokesOnlyTheirOwnInvites(t *testing.T) {
 	admins, _ := createInvite(t, store, "", 7)
 	danas, danasToken := memberInvite(t, store, "dana")
 	toms, tomsToken := memberInvite(t, store, "tom")
-	if got := store.PendingInvites("tom"); len(got) != 1 || got[0].ID != toms.ID {
+	if got := store.PendingInvites("tom", false); len(got) != 1 || got[0].ID != toms.ID {
 		t.Fatalf("tom sees %+v", got)
 	}
-	if got := store.PendingInvites("owner"); len(got) != 3 || got[1].CreatedBy != "dana" {
+	if got := store.PendingInvites("owner", true); len(got) != 3 || got[1].CreatedBy != "dana" {
 		t.Fatalf("the admin sees %+v", got)
 	}
-	if got := store.PendingInvites("nobody"); len(got) != 0 {
+	if got := store.PendingInvites("nobody", false); len(got) != 0 {
 		t.Fatalf("a stranger sees %+v", got)
 	}
-	unknown := store.RevokeInvite("0123456789abcdef", "tom")
+	unknown := store.RevokeInvite("0123456789abcdef", "tom", false)
 	if accountCode(unknown) != "not_found" {
 		t.Fatalf("unknown invite: %v", unknown)
 	}
 	for _, other := range []string{admins.ID, danas.ID} {
-		if err := store.RevokeInvite(other, "tom"); accountCode(err) != "not_found" || err.Error() != unknown.Error() {
+		if err := store.RevokeInvite(other, "tom", false); accountCode(err) != "not_found" || err.Error() != unknown.Error() {
 			t.Fatalf("another person's invite answers %v, an unknown one %v", err, unknown)
 		}
 	}
 	if _, err := store.CheckInvite(danasToken); err != nil {
 		t.Fatalf("a refused revoke stopped the invite: %v", err)
 	}
-	if err := store.RevokeInvite(toms.ID, "tom"); err != nil {
+	if err := store.RevokeInvite(toms.ID, "tom", false); err != nil {
 		t.Fatal(err)
 	}
 	refusedEverywhere(t, store, tomsToken)
-	if err := store.RevokeInvite(danas.ID, "owner"); err != nil {
+	if err := store.RevokeInvite(danas.ID, "owner", true); err != nil {
 		t.Fatalf("the admin cannot revoke a member's invite: %v", err)
 	}
 	refusedEverywhere(t, store, danasToken)
@@ -218,7 +218,7 @@ func TestRevokedMemberInvitesTakeNoRoom(t *testing.T) {
 	store, path := memberStore(t)
 	for range 20 {
 		invite, _ := memberInvite(t, store, "tom")
-		if err := store.RevokeInvite(invite.ID, "tom"); err != nil {
+		if err := store.RevokeInvite(invite.ID, "tom", false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -275,7 +275,7 @@ func TestAMemberInviteLeftInTheFileIsRefusedWhileOff(t *testing.T) {
 	}
 	store = OpenAccountStore(path, "admin", nil)
 	refusedEverywhere(t, store, token)
-	if got := store.PendingInvites("owner"); len(got) != 0 {
+	if got := store.PendingInvites("owner", true); len(got) != 0 {
 		t.Fatalf("the admin sees %+v", got)
 	}
 	setMembersCanInvite(t, store, true, 0)

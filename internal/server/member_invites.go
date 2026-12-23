@@ -76,10 +76,6 @@ func (s *AccountStore) usableLocked(invite storedInvite, now time.Time) bool {
 	return invite.pending(now) && s.canInviteLocked(invite.CreatedBy)
 }
 
-func (s *AccountStore) seesInviteLocked(viewer string, invite storedInvite) bool {
-	return invite.CreatedBy == viewer || s.operatorLocked(viewer)
-}
-
 // withoutUnusedLocked returns the invites without the unused ones that match, and how many of
 // those could still be used. The caller holds mu.
 func (s *AccountStore) withoutUnusedLocked(match func(storedInvite) bool) ([]storedInvite, int) {
