@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useAnnounce } from './announcer';
+import { unreachable } from './entry-page';
 
 // Sign-in with Google or GitHub for accounts that already exist. The provider
 // sends the browser back to the server, which answers with an address whose
@@ -8,7 +9,6 @@ import { useAnnounce } from './announcer';
 
 export const providerNames: Record<string, string> = { google: 'Google', github: 'GitHub' };
 export const unlinkedMessage = "This account isn't linked to Factory. Sign in with your password and link it from Account, or ask for an invite.";
-const unreachable = 'Could not reach Factory. Check your connection, then try again.';
 const tooMany = 'Too many sign-in attempts from this network. Try again in a few minutes.';
 const takenMessage = "That sign-in can't be linked to this account. Use a different one.";
 const base = '/ui/api/v1/account/sign-in';
@@ -202,7 +202,7 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
   if (state.step === 'loading') body = <p data-message="note">Loading…</p>;
   else if (state.step === 'failed') body = <>
     <p className="github-field-error" data-message="error">Factory could not load your linked sign-ins.</p>
-    <div className="actions"><button type="button" onClick={() => { setState({ step: 'loading' }); setAttempt((n) => n + 1); }}>Try again</button></div>
+    <div className="actions"><button type="button" className="secondary" onClick={() => { setState({ step: 'loading' }); setAttempt((n) => n + 1); }}>Try again</button></div>
   </>;
   else body = <>
     <p>Link your Google or GitHub account to sign in with it instead of your Factory password. Two-step sign-in, when it's on, still asks for your code.</p>
@@ -220,13 +220,13 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
             <div className="linked-sign-in-identity">
               <strong>{name}</strong>
               {linked
-                ? <span className="muted">Linked{linked.label ? <> as <span className="linked-sign-in-label">{linked.label}</span></> : null}{since ? `, since ${since}` : ''}</span>
+                ? <span className="muted">Linked{linked.label ? <> as <span className="linked-sign-in-name"><span className="linked-sign-in-label" title={linked.label}>{linked.label}</span>{since && ','}</span></> : since && ','}{since && ` since ${since}`}</span>
                 : <span className="muted">Not linked</span>}
             </div>
-            {state.password && !editing && <button type="button" className={linked ? 'github-danger' : 'secondary'} aria-disabled={busy} onClick={() => { if (!busy) { setNotice(''); setError(null); setPassword(''); setOpen({ provider, action: linked ? 'unlink' : 'link' }); } }}>{linked ? `Unlink ${name}` : `Link ${name}`}</button>}
+            {state.password && !editing && <button type="button" className="secondary" aria-disabled={busy} onClick={() => { if (!busy) { setNotice(''); setError(null); setPassword(''); setOpen({ provider, action: linked ? 'unlink' : 'link' }); } }}>{linked ? `Unlink ${name}` : `Link ${name}`}</button>}
           </div>
           {editing && open && <form className="github-form linked-sign-in-confirm" onSubmit={submit} noValidate aria-labelledby={`link-${provider}-title`}>
-            <h2 className="github-subheading" id={`link-${provider}-title`}>{open.action === 'link' ? `Link ${name}` : `Unlink ${name}`}</h2>
+            <h3 className="github-subheading" id={`link-${provider}-title`}>{open.action === 'link' ? `Link ${name}` : `Unlink ${name}`}</h3>
             <p className="muted">{open.action === 'link'
               ? `Confirm your password. Factory then opens ${name}, where you choose the account to link.`
               : `Confirm your password. Afterwards, ${name} no longer signs you in; your password still does.`}</p>
@@ -244,9 +244,8 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
     </ul>
   </>;
 
-  return <section className="panel narrow github-settings linked-sign-ins-settings" aria-labelledby="linked-sign-ins-title">
-    <p className="eyebrow">Your account</p>
-    <h1 id="linked-sign-ins-title">Sign in with Google or GitHub</h1>
+  return <section className="account-section github-settings linked-sign-ins-settings" aria-labelledby="linked-sign-ins-title">
+    <h2 id="linked-sign-ins-title">Sign in with Google or GitHub</h2>
     {body}
   </section>;
 }

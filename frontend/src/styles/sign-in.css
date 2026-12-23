@@ -1,9 +1,5 @@
 /* Installing Factory: one calm control, shown only when the browser can install it or, on an iPhone or iPad, as the Home Screen line. */
 
-/* An empty sign-in error takes no room, so the install control sits close under the form; it is still there to announce an error. */
-.narrow:has(> .install-app, > .install-app-line) > .error:empty { min-height: 0; margin: 0; }
-.narrow .install-app { display: block; width: fit-content; margin-top: 28px; }
-.narrow .install-app-line { margin: 28px 0 0; font-size: .875rem; }
 .install-app-menu { position: relative; }
 .install-app-menu summary { padding-inline: 8px; color: var(--ink-soft); font-size: .875rem; font-weight: 500; cursor: pointer; list-style: none; text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
 .install-app-menu summary::-webkit-details-marker { display: none; }
@@ -21,10 +17,6 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
 .two-step-field-error { margin: 0; color: var(--bad); font-size: .875rem; font-weight: 500; }
 .two-step-hint { margin: 0; font-size: .875rem; }
 .two-step-sign-in button, .two-step-settings button, .two-step-settings input { min-height: 44px; }
-.two-step-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin-top: 4px; }
-.two-step-links .link-button, .two-step-sign-in .two-step-links .link-button { min-height: 44px; padding: 0 2px; background: none; border: 0; box-shadow: none; color: var(--accent); font-weight: 500; text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
-.two-step-links .link-button:hover { background: none; color: var(--accent-strong); }
-.narrow .two-step-links button { width: auto; margin-top: 0; }
 .two-step-steps { display: grid; gap: 18px; margin: 12px 0 0; padding-left: 22px; }
 .two-step-steps > li::marker { font-weight: 500; color: var(--muted); }
 .two-step-steps p { margin: 0 0 8px; }
@@ -62,15 +54,9 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
 .linked-sign-in-label { color: var(--ink-soft); font-weight: 500; }
 .linked-sign-ins-settings button, .linked-sign-ins-settings input { min-height: 44px; }
 .linked-sign-in-confirm { margin-top: 8px; }
-.linked-sign-in-confirm > .github-subheading { margin: 4px 0 0; font-size: .875rem; }
 .linked-sign-in-confirm > p { margin: 0 0 4px; }
 .linked-sign-ins-settings input[aria-invalid="true"] { border-color: var(--bad); }
-.account-name { display: grid; gap: var(--space-2); justify-items: start; }
-.account-name input { width: 100%; }
 
-/* Advice after a provider sign-in, such as an unlinked account: an info note, not an error. */
-.sign-in-notice { margin: 4px 0 12px; padding: 8px 12px; background: var(--accent-tint); border-radius: var(--radius); color: var(--ink-soft); }
-.sign-in-notice:empty { margin: 0; padding: 0; border: 0; }
 .sign-in-providers-note { padding: 8px 12px; background: var(--sunk); border-radius: var(--radius); }
 @media (max-width: 480px) {
   .linked-sign-in-row { grid-template-columns: minmax(0, 1fr); }

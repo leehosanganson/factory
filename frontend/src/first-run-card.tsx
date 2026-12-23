@@ -15,9 +15,7 @@ export function EmptyRequests({ onNewRequest }: { onNewRequest: () => void }) {
 export function FirstRunCard() {
   const cr = useChangeRequest();
   return <section className="start-choice" aria-label="Work on your own website">
-    <div className="start-choice-cards">
-      <a className="start-choice-card" href="#settings/code">Add a project</a>
-      {!cr.gitlab && <a className="start-choice-card" href="#github">Connect GitHub</a>}
-    </div>
+    <a className="start-choice-card" href="#settings/code">Add a project</a>
+    {!cr.gitlab && <a className="start-choice-card" href="#github">Connect GitHub</a>}
   </section>;
 }

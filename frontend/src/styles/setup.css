@@ -30,27 +30,12 @@
 .setup-step.is-todo.is-optional .setup-step-status { background: var(--hover); color: var(--ink); }
 .setup-step.is-required .setup-step-need { color: var(--ink); font-weight: 500; }
 .setup-step-detail { margin: 4px 0 0; overflow-wrap: anywhere; }
-.setup-step-link, .setup-summary a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
+.setup-step-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
 
 /* Setup, settings, goals and weekly summary */
-.setup-home:empty { display: none; }
-.setup-home:not(:empty) { max-width: 36rem; margin: 0 auto var(--space-6); background: var(--panel); border-radius: var(--radius); padding: var(--space-4); }
-.setup-summary { display: grid; gap: var(--space-3); text-align: center; }
-.setup-summary a { justify-content: center; gap: var(--space-2); text-decoration: none; }
-.setup-summary a:first-child { color: var(--muted); font-size: .875rem; }
-.setup-summary a:first-child::before { content: ''; width: 3rem; height: 2px; background: var(--line-strong); }
-.setup-summary a span:first-child { order: -1; }
-.setup-summary .done, .setting-state[data-tone=ok], .model-state:is([data-state='In use'], [data-state=Passed]) { color: var(--ok); }
-/* A finished step is crossed off, so the colour is not its only sign. */
-.setup-summary .done { text-decoration: line-through; }
-.setup-summary .next, .model-state[data-state=Testing] { color: var(--accent); }
-.setup-summary .next { text-decoration: underline; text-underline-offset: .2em; }
+.setting-state[data-tone=ok], .model-state:is([data-state='In use'], [data-state=Passed]) { color: var(--ok); }
+.model-state[data-state=Testing] { color: var(--accent); }
 .icon-action.filtered, .page-actions [aria-pressed=true] { background: var(--accent-tint); color: var(--accent); }
-.setup-summary .setup-primary { background: var(--action); color: var(--on-action); padding: var(--space-3); border-radius: var(--radius); }
-.setup-summary .setup-primary:hover { background: var(--action-strong); }
-.setup-home .start-choice-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.setup-home .start-choice-card { align-items: center; text-align: center; padding: var(--space-2); background: var(--sunk); box-shadow: none; border: none; color: var(--ink); font-weight: 500; }
-.setup-home .first-request { padding: 0; border: none; background: none; margin: var(--space-4) 0; }
 .label-hint, .digest-counts, .digest-counts > span { display: flex; align-items: center; gap: var(--space-2); }
 .label-hint > :is(label, h2, h1) { margin: 0; }
 .label-hint > .icon-action { margin: -6px; }

@@ -1,0 +1,357 @@
+import AxeBuilder from '@axe-core/playwright';
+import type { Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { mockAISetup } from './ai-setup-mocks.js';
+import { expect, test } from './fixture.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
+
+// The screens before the app and the account page. Setup, sessions and invites are mocked, so each test sets a known state.
+async function fixture(): Promise<Runtime> {
+  return JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8')) as Runtime;
+}
+
+const errors = (page: Page) => page.locator('[data-message="error"]:not(:empty)');
+const violations = async (page: Page) => (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'best-practice']).analyze()).violations;
+const signedOut = (page: Page) => page.route('**/ui/session', (route) => route.fulfill({ json: { authenticated: false, password_login: true, sign_in_providers: ['github', 'google'] } }));
+
+test('when Factory does not answer, the page says so and opens on another try, without mentioning setup', async ({ page }) => {
+  const { url } = await fixture();
+  await page.route('**/ui/setup', (route) => route.abort());
+  await page.goto(url);
+  await expect(page.getByRole('heading', { name: 'Factory did not open', exact: true })).toBeVisible();
+  await expect(errors(page)).toHaveText('Could not reach Factory. Check your connection, then try again.');
+  await expect(page.getByText('Set up Factory')).toHaveCount(0);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.unroute('**/ui/setup');
+  await page.route('**/ui/setup', async (route) => { await gate; await route.fulfill({ json: { required: false } }); });
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(page.getByText('Opening Factory…')).toBeVisible();
+  await expect(page.getByText('Set up Factory')).toHaveCount(0);
+  release();
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+});
+
+test('after Try again the title of the next page has the focus', async ({ page }) => {
+  const { url } = await fixture();
+  let answer: 'nothing' | 'busy' | 'needed' = 'nothing';
+  await page.route('**/ui/setup', (route) => answer === 'nothing' ? route.abort() : answer === 'busy' ? route.fulfill({ status: 503, body: '' }) : route.fulfill({ json: { required: true, token_required: false } }));
+  await page.goto(url);
+  const failed = page.getByRole('heading', { name: 'Factory did not open', exact: true });
+  await expect(failed).toBeFocused();
+  answer = 'busy';
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(errors(page)).toHaveText('Factory answered, but it is not ready yet. Try again in a moment.');
+  await expect(failed).toBeFocused();
+  answer = 'needed';
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Set up Factory', exact: true })).toBeFocused();
+});
+
+// submitTwice sends the page's form twice in one go, before the page can draw the button as busy.
+const submitTwice = (page: Page) => page.locator('form').first().evaluate((form: HTMLFormElement) => { form.requestSubmit(); form.requestSubmit(); });
+
+test('setup sends one request for a double submit, and says so when it is offline or tried too often', async ({ page }) => {
+  const { url } = await fixture();
+  let answer: 'offline' | 'too many' | 'refused' = 'offline';
+  let posts = 0;
+  let release: () => void = () => undefined;
+  await page.route('**/ui/setup', async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { required: true, token_required: false } });
+    posts += 1;
+    if (answer === 'offline') return route.abort();
+    if (answer === 'too many') return route.fulfill({ status: 429, body: '' });
+    await new Promise<void>((resolve) => { release = resolve; });
+    return route.fulfill({ status: 503, body: '' });
+  });
+  await page.goto(url);
+  await page.getByLabel('Username', { exact: true }).fill('owner');
+  const password = page.getByLabel('Password', { exact: true });
+  await password.fill('a long enough phrase');
+  const create = page.getByRole('button', { name: 'Create account', exact: true });
+  await create.click();
+  await expect(errors(page)).toHaveText('Could not reach Factory. Check your connection, then try again.');
+  answer = 'too many';
+  await create.click();
+  await expect(errors(page)).toHaveText('Too many tries. Wait a few minutes, then try again.');
+  await expect(password).toHaveValue('a long enough phrase');
+  answer = 'refused';
+  posts = 0;
+  await submitTwice(page);
+  await expect.poll(() => posts).toBe(1);
+  release();
+  await expect(errors(page)).toHaveText('Setup failed. Check your inputs and try again.');
+  expect(posts).toBe(1);
+});
+
+test('each setup command shows whole with a copy button, and is selected when the browser refuses the clipboard', async ({ page, context }) => {
+  const { url } = await fixture();
+  await page.setViewportSize({ width: 360, height: 780 });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
+  await page.route('**/ui/setup', (route) => route.fulfill({ json: { required: true, token_required: true, token_available: false } }));
+  await page.goto(url);
+  const setting = 'FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password';
+  const line = page.getByRole('group', { name: 'password file line', exact: true });
+  await expect(line).toHaveText(setting);
+  await expect(page.locator('.command-line')).toHaveCount(4);
+  // A long line wraps inside its box, so none of it is cut off.
+  expect((await line.boundingBox())!.height).toBeGreaterThan(60);
+  expect(await line.evaluate((element) => element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight)).toBe(true);
+  const button = page.locator('.command-line').filter({ has: line }).getByRole('button');
+  await expect(button).toHaveAccessibleName('Copy password file line');
+  await button.click();
+  await expect(button).toHaveAccessibleName('Copied password file line');
+  await expect(page.locator('[data-announcer="polite"]')).toHaveText('Copied.');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(setting);
+  // A page opened over plain http from another computer has no clipboard at all.
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }));
+  await button.click();
+  await expect(page.getByText('Your browser did not allow copying. The text is selected, so you can copy it yourself.', { exact: true }).first()).toBeVisible();
+  await expect(button).toHaveAccessibleName('Copy password file line');
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(setting);
+});
+
+test('the first account is checked field by field before it is sent', async ({ page }) => {
+  const { url } = await fixture();
+  await signedOut(page);
+  const posted: string[] = [];
+  await page.route('**/ui/setup', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { required: true, token_required: true, token_available: true } });
+    posted.push(route.request().postData() ?? '');
+    return posted.length === 1 ? route.fulfill({ status: 401, body: '' }) : route.fulfill({ json: {} });
+  });
+  await page.route('**/ui/login', (route) => route.fulfill({ status: 401, json: {} }));
+  await page.goto(url);
+  await expect(page.getByRole('heading', { name: 'Set up Factory', exact: true })).toBeVisible();
+  const create = page.getByRole('button', { name: 'Create account', exact: true });
+  const token = page.getByLabel('Setup token', { exact: true });
+  const username = page.getByLabel('Username', { exact: true });
+  const password = page.getByLabel('Password', { exact: true });
+  await create.click();
+  await expect(token).toBeFocused();
+  await token.fill('wrong token');
+  await username.fill('two words');
+  await create.click();
+  await expect(username).toBeFocused();
+  await expect(username).toHaveAccessibleDescription(/^Use letters, numbers/);
+  await username.fill('owner');
+  await password.fill('short');
+  await expect(password).toHaveAccessibleDescription('At least 16 characters: 11 more to go.');
+  await create.click();
+  await expect(password).toBeFocused();
+  await expect(errors(page)).toHaveText('Use a password of at least 16 characters.');
+  // The error replaces the rule under the field, which comes back with the next key.
+  await expect(password).toHaveAccessibleDescription('Use a password of at least 16 characters.');
+  await expect(page.getByText(/at least 16 characters/i)).toHaveCount(1);
+  await password.fill('a long enough phrase');
+  await create.click();
+  await expect(token).toBeFocused();
+  await expect(errors(page)).toHaveText('The setup token is not valid.');
+  await token.fill('right token');
+  await create.click();
+  await expect(page.getByText('Account created. Sign in to continue.')).toBeVisible();
+  expect(new URLSearchParams(posted[1]).get('username')).toBe('owner');
+  expect(posted).toHaveLength(2);
+});
+
+test('a refused sign-in is explained between the password and the button, and the password is ready to retype', async ({ page }) => {
+  const { url } = await fixture();
+  await signedOut(page);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/ui/login', async (route) => { await gate; await route.fulfill({ status: 401, json: {} }); });
+  await page.goto(url);
+  const password = page.getByLabel('Password', { exact: true });
+  await expect(page.getByLabel('Username', { exact: true })).toBeFocused();
+  await page.keyboard.type('alex');
+  await password.fill('not the password');
+  await password.press('Enter');
+  await expect(page.getByRole('button', { name: 'Signing in…', exact: true })).toBeVisible();
+  release();
+  await expect(errors(page)).toHaveText('Username or password was not accepted.');
+  await expect(password).toBeFocused();
+  await expect(password).toHaveValue('');
+  await expect(password).toHaveAccessibleDescription(/^Username or password was not accepted\. Check both, then try again\./);
+  await expect(page.getByLabel('Username', { exact: true })).toHaveValue('alex');
+  const top = async (selector: string) => (await page.locator(selector).boundingBox())!.y;
+  expect(await top('#token')).toBeLessThan(await top('.error'));
+  expect(await top('.error')).toBeLessThan(await top('button[type=submit]'));
+  expect(await top('button[type=submit]')).toBeLessThan(await top('.sign-in-providers'));
+});
+
+test('a password can be shown while typing, by keyboard too, and is hidden again when it is sent', async ({ page }) => {
+  const { url } = await fixture();
+  await signedOut(page);
+  await page.route('**/ui/login', (route) => route.fulfill({ status: 401, json: {} }));
+  await page.goto(url);
+  const password = page.getByLabel('Password', { exact: true });
+  await page.getByLabel('Username', { exact: true }).fill('alex');
+  await password.fill('an example phrase');
+  await expect(password).toHaveAttribute('type', 'password');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Show password', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(password).toHaveAttribute('type', 'text');
+  await expect(page.getByRole('button', { name: 'Hide password', exact: true })).toBeFocused();
+  await password.press('Enter');
+  await expect(password).toHaveAttribute('type', 'password');
+});
+
+async function openInvite(page: Page, name: string) {
+  const { url } = await fixture();
+  await page.route('**/ui/api/v1/invites/check', (route) => route.fulfill({ json: { name, expires_at: '2027-02-10T22:00:00Z', sign_in_providers: ['github'] } }));
+  await page.goto(`${url}/ui/invite#example`);
+  await expect(page.getByRole('heading', { name: 'Join Factory', exact: true })).toBeVisible();
+}
+
+test('the username follows the name until the person chooses their own', async ({ page }) => {
+  await openInvite(page, "Zoë O'Neill-Åberg");
+  const name = page.getByLabel('Your name', { exact: true });
+  const username = page.getByLabel('Username', { exact: true });
+  await expect(username).toHaveValue('zoe-oneill-aberg');
+  await name.fill('陳');
+  await expect(username).toHaveValue('');
+  await name.fill('n'.repeat(70));
+  await expect(username).toHaveValue('n'.repeat(64));
+  await username.fill('zoe');
+  await name.fill('Zoë Åberg');
+  await expect(username).toHaveValue('zoe');
+  await username.fill('');
+  await name.fill('Zoë A');
+  await expect(username).toHaveValue('zoe-a');
+  await name.fill('Søren Straße');
+  await expect(username).toHaveValue('soren-strasse');
+  await name.fill('Łukasz Æther Þór Dağlı');
+  await expect(username).toHaveValue('lukasz-aether-thor-dagli');
+});
+
+test('a password that is too long is refused with the reason and is never cut', async ({ page }) => {
+  await openInvite(page, 'Alex');
+  let posts = 0;
+  await page.route('**/ui/api/v1/invites/accept', (route) => { posts += 1; return route.fulfill({ status: 503, json: {} }); });
+  const password = page.getByLabel('Password', { exact: true });
+  await password.fill('a'.repeat(1100));
+  await expect(password).toHaveValue('a'.repeat(1100));
+  await password.press('Enter');
+  await expect(errors(page)).toHaveText('Use a password of at most 1024 bytes.');
+  await expect(password).toBeFocused();
+  expect(posts).toBe(0);
+});
+
+test('an invite sends one request for a double submit, and a shown password is hidden when the send is refused', async ({ page }) => {
+  await openInvite(page, 'Alex');
+  let posts = 0;
+  let release: () => void = () => undefined;
+  await page.route('**/ui/api/v1/invites/accept', async (route) => {
+    posts += 1;
+    await new Promise<void>((resolve) => { release = resolve; });
+    await route.fulfill({ status: 409, json: { error: { code: 'username_taken', message: 'taken' } } });
+  });
+  const password = page.getByLabel('Password', { exact: true });
+  await password.fill('too short');
+  await page.getByRole('button', { name: 'Show password', exact: true }).click();
+  await expect(password).toHaveAttribute('type', 'text');
+  await password.press('Enter');
+  await expect(errors(page)).toHaveText('Use a password of at least 16 characters.');
+  await expect(password).toHaveAttribute('type', 'password');
+  await password.fill('a long enough phrase');
+  await page.getByRole('button', { name: 'Show password', exact: true }).click();
+  await submitTwice(page);
+  await expect.poll(() => posts).toBe(1);
+  release();
+  await expect(errors(page)).toHaveText('That username is already used on this server. Choose another.');
+  await expect(password).toHaveAttribute('type', 'password');
+  await expect(password).toHaveValue('a long enough phrase');
+  expect(posts).toBe(1);
+});
+
+test('an accepted invite is not sent again while the app opens', async ({ page }) => {
+  await openInvite(page, 'Alex');
+  let posts = 0;
+  await page.route('**/ui/api/v1/invites/accept', (route) => { posts += 1; return route.fulfill({ json: {} }); });
+  // The app answers with nothing to show, so the browser keeps the used form on screen.
+  const opening = page.waitForRequest((request) => request.isNavigationRequest());
+  await page.route('**/ui/', (route) => route.fulfill({ status: 204 }));
+  await page.getByLabel('Password', { exact: true }).fill('a long enough phrase');
+  await submitTwice(page);
+  await opening;
+  await submitTwice(page);
+  await page.waitForTimeout(200);
+  expect(posts).toBe(1);
+  await expect(errors(page)).toHaveCount(0);
+});
+
+test('an expired invite says who can help, also when it expires while the form is open', async ({ page }) => {
+  await openInvite(page, 'Alex');
+  const expired = { status: 404, json: { error: { code: 'invite_invalid', message: 'This invite link is not valid.' } } };
+  await page.route('**/ui/api/v1/invites/accept', (route) => route.fulfill(expired));
+  await page.getByLabel('Password', { exact: true }).fill('a long enough phrase');
+  await page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+  const title = page.getByRole('heading', { name: "This invite link can't be used", exact: true });
+  await expect(title).toBeFocused();
+  await expect(page.getByText('Ask the person who invited you for a new one.')).toBeVisible();
+  await page.route('**/ui/api/v1/invites/check', (route) => route.fulfill(expired));
+  await page.reload();
+  await expect(title).toBeFocused();
+  await expect(page.getByRole('link', { name: 'I already have an account', exact: true })).toHaveAttribute('href', '/ui');
+  await expect(page.getByRole('button', { name: 'Create account and sign in' })).toHaveCount(0);
+});
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`joining, signing in and the account page pass axe on a phone in ${colorScheme} mode`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    const fits = async () => {
+      expect(await violations(page)).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      for (const control of await page.locator('main :is(a, button, input, summary):visible').all()) {
+        const box = (await control.boundingBox())!;
+        expect(Math.min(box.width, box.height), await control.innerText()).toBeGreaterThanOrEqual(44);
+      }
+    };
+    await openInvite(page, 'Alexandra'.repeat(8));
+    await page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+    await expect(errors(page)).toBeVisible();
+    await fits();
+    const { url, token } = await fixture();
+    const setup = { required: true, token_required: true, token_available: false };
+    await page.route('**/ui/setup', (route) => route.fulfill({ json: setup }));
+    await page.goto(url);
+    await expect(page.getByText('does not let the first visitor become its owner')).toBeVisible();
+    await fits();
+    setup.required = false;
+    await mockAISetup(page, { ready: true, repositories: ['fixture'] });
+    await page.reload();
+    await expect(page.getByLabel('Access token')).toBeVisible();
+    await fits();
+    // The code page, with both of its ways out, then the page for someone with a starting password.
+    await signedOut(page);
+    await page.route('**/ui/login', (route) => route.fulfill({ json: { two_step_required: true } }));
+    await page.goto('about:blank');
+    await page.goto(`${url}#sign-in=code`);
+    await expect(page.getByRole('button', { name: 'Use a recovery code instead', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Start over', exact: true })).toBeVisible();
+    await fits();
+    await page.route('**/ui/session', (route) => route.fulfill({ json: { authenticated: true, role: 'submitter', csrf: 'mock', must_change_password: true } }));
+    await page.goto('about:blank');
+    await page.goto(url);
+    await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
+    await fits();
+    await mockAISetup(page, { ready: true, repositories: ['fixture'] });
+    await page.reload();
+    await page.getByLabel('Access token').fill(token);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+    await page.route('**/ui/api/v1/account/two-step', (route) => route.fulfill({ json: { available: true, enabled: false } }));
+    await page.route('**/ui/api/v1/account/sign-in', (route) => route.fulfill({ json: { providers: ['github'], linked: [{ provider: 'github', label: 'alexandra'.repeat(8), linked_at: '2026-12-01T10:00:00Z' }] } }));
+    await page.evaluate(() => { window.location.hash = '#account'; });
+    await expect(page.getByRole('heading', { name: 'Account', level: 1, exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Unlink GitHub', exact: true })).toBeVisible();
+    // A long linked name is cut on one line, with the whole name in its title.
+    const label = page.locator('.linked-sign-in-label');
+    await expect(label).toHaveAttribute('title', 'alexandra'.repeat(8));
+    expect(await label.evaluate((element) => element.scrollWidth > element.clientWidth && element.clientHeight < 30)).toBe(true);
+    await fits();
+  });
+}

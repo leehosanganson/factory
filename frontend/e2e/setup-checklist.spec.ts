@@ -23,6 +23,7 @@ async function mockSetup(page: Page, setup: Setup) {
   const teammates = Array.from({ length: setup.teammates }, (_, index) => ({ username: `mate${index}`, name: `Mate ${index}`, principal_id: `mate-${index}`, enabled: true, must_change_password: false }));
   await page.route('**/ui/api/v1/teammates', (route) => route.request().method() === 'GET' ? route.fulfill({ json: { teammates } }) : route.fallback());
   await page.route('**/ui/api/v1/invites', (route) => route.request().method() === 'GET' ? route.fulfill({ json: { invites: [] } }) : route.fallback());
+  await page.route('**/ui/api/v1/folder/notebooks', (route) => route.request().method() === 'GET' ? route.fulfill({ json: { notebooks: [] } }) : route.fallback());
   await page.route('**/ui/api/v1/browser-push', (route) => route.fulfill({ json: { available: false } }));
   const phone = setup.phone ? { available: true, configured: true, service: 'ntfy', host: 'ntfy.sh', saved_at: '2026-12-15T10:00:00Z' } : { available: true, configured: false };
   await page.route('**/ui/api/v1/phone-alerts', (route) => route.request().method() === 'GET' ? route.fulfill({ json: phone }) : route.fallback());
@@ -55,9 +56,15 @@ test('with nothing set up, Requests names what is still needed and Settings show
   await mockSetup(page, { ready: false, repositories: ['local'], github: 'not_connected', teammates: 0, phone: false });
   await signIn(page, token);
 
-  await expect(summaryLine(page).locator('[data-message="note"]')).toHaveText('Still needed: an AI model and your own project.');
+  await expect(summaryLine(page).locator('[data-message="note"]')).toHaveText('Still needed: an AI model and a project or notebook.');
   await expect(summaryLine(page).getByRole('link', { name: 'Choose an AI model' })).toHaveAttribute('href', '#settings/ai-model');
   await expect(summaryLine(page).locator('.next')).toHaveText('AI model');
+  // The steps are one ordered list, and the ways to begin sit in the last step. Only the next step has a filled button.
+  await expect(summaryLine(page).getByRole('heading', { name: 'Get started', exact: true })).toBeVisible();
+  await expect(summaryLine(page).getByRole('listitem')).toHaveCount(2);
+  await expect(summaryLine(page).getByRole('listitem').last().getByRole('link', { name: 'Add a project', exact: true })).toBeVisible();
+  await expect(summaryLine(page).getByRole('listitem').last()).toContainText('Project or notebook');
+  await expect(summaryLine(page).locator('.setup-primary, button:not(.secondary)')).toHaveText('Choose an AI model');
   await summaryLine(page).getByRole('link', { name: 'See all setup steps' }).click();
   await expect(page).toHaveURL(/#setup$/);
   await expect(checklist(page)).toBeInViewport();
@@ -117,6 +124,20 @@ test('with every step done, the checklist reads 5 of 5 done and each step is mar
   await expectStep(page, 'Phone alerts', 'Done', 'On');
 });
 
+test('someone with only a notebook has that step done, and all setup steps open that notebook list', async ({ page }) => {
+  const { token } = await fixture();
+  await mockSetup(page, { ready: false, repositories: ['local', 'house-plan'], github: 'not_connected', teammates: 0, phone: false });
+  await page.route('**/ui/api/v1/folder/notebooks', (route) => route.request().method() === 'GET' ? route.fulfill({ json: { notebooks: [{ name: 'house-plan', title: 'House plan' }] } }) : route.fallback());
+  await signIn(page, token);
+  await expect(summaryLine(page).locator('[data-message="note"]')).toHaveText('Still needed: an AI model.');
+  await expect(summaryLine(page).locator('.done')).toHaveText('Project or notebook');
+  await expect(summaryLine(page).getByRole('link', { name: 'Add a project' })).toHaveCount(0);
+  await summaryLine(page).getByRole('link', { name: 'See all setup steps' }).click();
+  await expectStep(page, 'Notebooks', 'Done', '1 notebook');
+  await step(page, 'Notebooks').getByRole('link').click();
+  await expect(page).toHaveURL(/#notebooks$/);
+});
+
 test('a submitter sees no setup line and no checklist', async ({ page }) => {
   const { submitterToken } = await fixture();
   await mockSetup(page, { ready: false, repositories: ['local'], github: 'not_connected', teammates: 0, phone: false });
@@ -166,7 +187,8 @@ for (const scheme of ['light', 'dark'] as const) {
 
     await expect(summaryLine(page)).toBeVisible();
     await noSidewaysScroll();
-    await tapSized(summaryLine(page).getByRole('link', { name: 'See all setup steps' }));
+    await expect(summaryLine(page).getByRole('link', { name: 'New notebook', exact: true })).toBeVisible();
+    for (const link of await summaryLine(page).getByRole('link').all()) await tapSized(link);
 
     await summaryLine(page).getByRole('link', { name: 'See all setup steps' }).click();
     await expect(checklist(page)).toBeVisible();

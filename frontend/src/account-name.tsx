@@ -32,10 +32,10 @@ export function AccountName({ name, csrf, saved }: { name: string; csrf: string;
       setBusy(false);
     }
   }
-  return <form className="panel narrow github-settings account-name" onSubmit={event => { event.preventDefault(); void save(); }}>
+  return <form className="account-section github-settings account-name" onSubmit={event => { event.preventDefault(); void save(); }}>
     <label htmlFor="account-name">Your name</label>
-    <input id="account-name" value={value} onChange={event => setValue(event.target.value)} disabled={busy} aria-invalid={!!error} aria-describedby={error ? 'name-error' : undefined}/>
-    {error && <p id="name-error" data-message="error">{error}</p>}
-    <button type="submit" disabled={busy || value.trim() === name}>{busy ? 'Saving…' : 'Save name'}</button>
+    <div className="account-name-row"><input id="account-name" value={value} onChange={event => setValue(event.target.value)} disabled={busy} aria-invalid={!!error} aria-describedby={error ? 'name-error' : undefined}/>
+      <button type="submit" disabled={busy || value.trim() === name}>{busy ? 'Saving…' : 'Save name'}</button></div>
+    {error && <p id="name-error" className="entry-field-error" data-message="error">{error}</p>}
   </form>;
 }

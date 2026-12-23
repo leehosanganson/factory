@@ -1,29 +1,24 @@
-import { Hint } from './hint';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FormEvent, ReactNode, RefObject } from 'react';
+import type { FormEvent, RefObject } from 'react';
 import { ProviderButtons, inviteLanding, inviteOutcomeMessages, providerNames, startProviderSignIn } from './sign-in-providers';
 import { useAnnounce } from './announcer';
+import { EntryLoading, EntryPage, FieldError, PasswordField, passwordProblem, suggestUsername, tooManyTries, unreachable, usernamePattern, usernameRules } from './entry-page';
 
 // The token travels in the address's fragment (#...), which browsers never send to a server or in a Referer header.
 // The page posts it in a request body, so it stays out of every request line and access log.
-const usernamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-const minimumBytes = 16;
-const maximumBytes = 1024;
-const unreachable = 'Could not reach Factory. Check your connection, then try again.';
 const failure = 'Factory could not create your account. Try again.';
-const tooMany = 'Too many tries. Wait a few minutes, then try again.';
 // Server codes for the choices on this page, turned into plain sentences; unknown codes keep the server's message.
 const friendly: Record<string, string> = {
   invalid_name: 'Enter your name, up to 80 characters.',
   name_taken: 'Someone here already uses that name. Add a last name or choose another.',
-  invalid_username: 'Use letters, numbers, dashes or underscores for the username, starting with a letter or number, up to 64 characters.',
+  invalid_username: usernameRules,
   username_taken: 'That username is already used on this server. Choose another.',
   invalid_password: 'Use a password of at least 16 characters.',
   account_limit: 'This server has reached its limit of accounts. Ask the person who invited you.',
 };
 
-type Field = 'name' | 'username' | 'password' | 'confirm';
-type FieldError = { field: Field; message: string } | null;
+type Field = 'name' | 'username' | 'password';
+type FieldProblem = { field: Field; message: string } | null;
 
 type State = { step: 'checking' } | { step: 'ready'; inviteName: string; expiresAt: string; providers: string[] } | { step: 'invalid' } | { step: 'blocked'; message: string };
 
@@ -39,18 +34,6 @@ function expiryWords(value: string) {
   return date.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-function Frame({ children }: { children: ReactNode }) {
-  return <>
-    <header className="topbar">
-      <div className="brand-group">
-        <a className="brand" href="/ui">Factory</a>
-        <span>Join</span>
-      </div>
-    </header>
-    <main>{children}</main>
-  </>;
-}
-
 // Read once when the page loads: a Google or GitHub accept comes back here only when it did not work.
 const landing = inviteLanding();
 
@@ -63,17 +46,19 @@ export function InvitePage() {
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
+  // The username follows the name until the person edits it.
+  const [ownUsername, setOwnUsername] = useState(false);
   // fieldError belongs to one field and shows under it; error is for the whole form (rate limit, network).
-  const [fieldError, setFieldError] = useState<FieldError>(() => landing.outcome === 'name' || landing.outcome === 'username' ? { field: landing.outcome, message: inviteOutcomeMessages[landing.outcome] } : null);
+  const [fieldError, setFieldError] = useState<FieldProblem>(() => landing.outcome === 'name' || landing.outcome === 'username' ? { field: landing.outcome, message: inviteOutcomeMessages[landing.outcome] } : null);
   const [error, setError] = useState(() => landing.outcome === 'name' || landing.outcome === 'username' ? '' : inviteOutcomeMessages[landing.outcome] || '');
   const [busy, setBusy] = useState(false);
+  // inFlight blocks a second submit before the re-render, so a double click cannot use the link twice.
+  const inFlight = useRef(false);
   const [providerPending, setProviderPending] = useState('');
   const clearProviderPending = useCallback(() => setProviderPending(''), []);
   const nameField = useRef<HTMLInputElement>(null);
   const usernameField = useRef<HTMLInputElement>(null);
   const passwordField = useRef<HTMLInputElement>(null);
-  const confirmField = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -85,8 +70,9 @@ export function InvitePage() {
         if (!live) return;
         if (response.ok) {
           setName(value.name || '');
+          setUsername(suggestUsername(value.name || ''));
           setState({ step: 'ready', inviteName: value.name || '', expiresAt: value.expires_at || '', providers: value.sign_in_providers ?? [] });
-        } else if (response.status === 429) setState({ step: 'blocked', message: value.error?.message || tooMany });
+        } else if (response.status === 429) setState({ step: 'blocked', message: value.error?.message || tooManyTries });
         else if (code === 'invite_invalid' || response.status === 404) setState({ step: 'invalid' });
         else setState({ step: 'blocked', message: value.error?.message || unreachable });
       } catch {
@@ -101,7 +87,7 @@ export function InvitePage() {
   }, [state.step]);
 
   const inviteName = state.step === 'ready' ? state.inviteName : '';
-  const fields: Record<Field, RefObject<HTMLInputElement | null>> = { name: nameField, username: usernameField, password: passwordField, confirm: confirmField };
+  const fields: Record<Field, RefObject<HTMLInputElement | null>> = { name: nameField, username: usernameField, password: passwordField };
 
   function fail(field: Field, message: string) {
     setError('');
@@ -109,15 +95,18 @@ export function InvitePage() {
     fields[field].current?.focus();
   }
 
+  const errorAt = (field: Field) => fieldError?.field === field ? fieldError.message : undefined;
+
   // fieldProps links a field to its hint and, while it has one, to its error.
-  function fieldProps(field: Field, hint?: string) {
+  function fieldProps(field: Field) {
     const invalid = fieldError?.field === field;
-    const described = [invalid ? `invite-${field}-error` : '', hint || ''].filter(Boolean).join(' ');
-    return { 'aria-invalid': invalid || undefined, 'aria-describedby': described || undefined };
+    return { 'aria-invalid': invalid || undefined, 'aria-describedby': `${invalid ? `invite-${field}-error ` : ''}invite-${field}-hint` };
   }
 
-  function fieldMessage(field: Field) {
-    return fieldError?.field === field ? <p className="invite-field-error" id={`invite-${field}-error`}>{fieldError.message}</p> : null;
+  function editName(value: string) {
+    setName(value);
+    edited('name');
+    if (!ownUsername) { setUsername(suggestUsername(value)); edited('username'); }
   }
 
   function edited(field: Field) {
@@ -137,25 +126,27 @@ export function InvitePage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || providerPending) return;
+    if (inFlight.current || busy || providerPending) return;
     const chosen = choices();
     if (!chosen) return;
-    const bytes = new TextEncoder().encode(password).length;
-    if (bytes < minimumBytes) { fail('password', friendly.invalid_password); return; }
-    if (bytes > maximumBytes) { fail('password', 'Use a password of at most 1024 bytes.'); return; }
-    if (password !== confirm) { fail('confirm', 'The passwords do not match. Type the same password in both boxes.'); return; }
+    const problem = passwordProblem(password);
+    if (problem) { fail('password', problem); return; }
     setError('');
     setFieldError(null);
+    inFlight.current = true;
     setBusy(true);
+    let leaving = false;
     try {
       const { response, value, code } = await post('/ui/api/v1/invites/accept', { token, ...chosen, password });
       if (response.ok) {
+        // The link is used up, so the form stays closed until the app opens.
+        leaving = true;
         // Replacing the address drops the used link from this tab's history.
         window.location.replace('/ui/');
         return;
       }
       if (code === 'invite_invalid') { setState({ step: 'invalid' }); return; }
-      const message = friendly[code] || value.error?.message || (response.status === 429 ? tooMany : failure);
+      const message = friendly[code] || value.error?.message || (response.status === 429 ? tooManyTries : failure);
       if (code === 'invalid_name' || code === 'name_taken') fail('name', message);
       else if (code === 'invalid_username' || code === 'username_taken') fail('username', message);
       else if (code === 'invalid_password') fail('password', message);
@@ -163,19 +154,24 @@ export function InvitePage() {
     } catch {
       setError(unreachable);
     } finally {
-      setBusy(false);
+      if (!leaving) {
+        inFlight.current = false;
+        setBusy(false);
+      }
     }
   }
 
   // providerAccept creates the account through a provider with the name and username chosen here; the password fields are not used.
   async function providerAccept(provider: string) {
-    if (busy || providerPending) return;
+    if (inFlight.current || busy || providerPending) return;
     const chosen = choices();
     if (!chosen) return;
     setError('');
     setFieldError(null);
+    inFlight.current = true;
     setProviderPending(provider);
     const refused = await startProviderSignIn(provider, { purpose: 'invite', token, ...chosen });
+    inFlight.current = false;
     if (!refused) return;
     setProviderPending('');
     if (refused.code === 'invite_invalid') { setState({ step: 'invalid' }); return; }
@@ -190,55 +186,44 @@ export function InvitePage() {
   useAnnounce(error, 'assertive');
   useAnnounce(fieldError?.message, 'assertive');
 
-  if (state.step === 'checking') return <Frame><p className="session-opening" data-message="note">Checking your invite link…</p></Frame>;
+  if (state.step === 'checking') return <EntryLoading>Checking your invite link…</EntryLoading>;
 
+  const haveAccount = <a href="/ui">I already have an account</a>;
   if (state.step === 'invalid' || state.step === 'blocked') {
     const invalid = state.step === 'invalid';
-    return <Frame>
-      <section className="panel narrow invite-page" aria-labelledby="invite-title">
-        <p className="eyebrow">Factory invite</p>
-        <h1 id="invite-title" tabIndex={-1} ref={heading}>{invalid ? "This invite link can't be used" : 'Try again in a few minutes'}</h1>
-        {invalid
-          ? <p>This invite link doesn't work any more. Ask the person who invited you for a new one.</p>
-          : <p data-message="error">{state.message}</p>}
-        <div className="actions">
-          {!invalid && <button type="button" onClick={() => { setState({ step: 'checking' }); setAttempt((current) => current + 1); }}>Try again</button>}
-          <a className="invite-sign-in" href="/ui">I already have an account</a>
-        </div>
-      </section>
-    </Frame>;
+    return <EntryPage titleID="invite-title" title={invalid ? "This invite link can't be used" : 'Try again in a few minutes'} headingRef={heading}>
+      {invalid
+        ? <p>This invite link doesn't work any more. Ask the person who invited you for a new one.</p>
+        : <p data-message="error">{state.message}</p>}
+      {!invalid && <button type="button" onClick={() => { setState({ step: 'checking' }); setAttempt((current) => current + 1); }}>Try again</button>}
+      <div className="entry-foot">{haveAccount}</div>
+    </EntryPage>;
   }
 
   const expires = expiryWords(state.expiresAt);
-  return <Frame>
-    <section className="panel narrow invite-page" aria-labelledby="invite-title">
-      <p className="eyebrow">Factory invite</p>
-      <h1 id="invite-title">Join Factory</h1>
-      <p>Join the team to send requests and follow the board.</p>
-      {expires && <p className="muted invite-expiry">This link works once, until {expires}.</p>}
-      <form onSubmit={submit} noValidate>
-        <label htmlFor="invite-name">Your name</label>
-        <input id="invite-name" name="name" autoComplete="name" value={name} onChange={(event) => { setName(event.target.value); edited('name'); }} readOnly={busy} {...fieldProps('name', 'invite-name-hint')} ref={nameField}/>
-        {fieldMessage('name')}
-        <p className="muted invite-hint" id="invite-name-hint">{inviteName ? 'Your teammates see this name.' : 'Your teammates see this name. Leave it empty to use your username.'}</p>
-        <div className="label-hint"><label htmlFor="invite-username">Username</label><Hint id="invite-username-hint" label="Username rules">Letters, numbers, dashes or underscores, starting with a letter or number.</Hint></div>
-        <input id="invite-username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={64} value={username} onChange={(event) => { setUsername(event.target.value); edited('username'); }} readOnly={busy} {...fieldProps('username', 'invite-username-hint')} ref={usernameField}/>
-        {fieldMessage('username')}
-
-        <label htmlFor="invite-password">Password</label>
-        <input id="invite-password" name="password" type="password" autoComplete="new-password" maxLength={1024} value={password} onChange={(event) => { setPassword(event.target.value); edited('password'); }} readOnly={busy} {...fieldProps('password', 'invite-password-hint')} ref={passwordField}/>
-        {fieldMessage('password')}
-        <p className="muted invite-hint" id="invite-password-hint">At least 16 characters. A few unrelated words make a strong password.</p>
-        <label htmlFor="invite-confirm">Confirm password</label>
-        <input id="invite-confirm" name="confirm_password" type="password" autoComplete="new-password" maxLength={1024} value={confirm} onChange={(event) => { setConfirm(event.target.value); edited('confirm'); }} readOnly={busy} {...fieldProps('confirm')} ref={confirmField}/>
-        {fieldMessage('confirm')}
-        {error && <p className="error invite-error" data-message="error">{error}</p>}
-        <button type="submit" className="invite-submit" aria-disabled={busy || providerPending !== ''}>{busy ? 'Creating your account…' : 'Create account and sign in'}</button>
-      </form>
-      {state.providers.length > 0 && <>
-        <ProviderButtons providers={state.providers} pending={busy ? 'password' : providerPending} onChoose={(provider) => void providerAccept(provider)} onBack={clearProviderPending} />
-        <p className="muted invite-hint">Continuing with {state.providers.filter((name) => providerNames[name]).map((name) => providerNames[name]).join(' or ')} creates your account with the name and username above, without a Factory password. You then sign in with that account.</p>
-      </>}
-    </section>
-  </Frame>;
+  const offersProvider = state.providers.some((provider) => providerNames[provider]);
+  return <EntryPage titleID="invite-title" title="Join Factory">
+    <p className="entry-lead">Your team writes, plans and hands work to agents here.</p>
+    <form onSubmit={submit} noValidate>
+      <label htmlFor="invite-name">Your name</label>
+      <input id="invite-name" name="name" autoComplete="name" value={name} onChange={(event) => editName(event.target.value)} readOnly={busy} {...fieldProps('name')} ref={nameField}/>
+      <FieldError id="invite-name-error">{errorAt('name')}</FieldError>
+      <p className="entry-hint" id="invite-name-hint">{inviteName ? 'Your teammates see this name.' : 'Your teammates see this name. Leave it empty to use your username.'}</p>
+      <label htmlFor="invite-username">Username</label>
+      <input id="invite-username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={64} value={username} onChange={(event) => { setUsername(event.target.value); setOwnUsername(event.target.value !== ''); edited('username'); }} readOnly={busy} {...fieldProps('username')} ref={usernameField}/>
+      <FieldError id="invite-username-error">{errorAt('username')}</FieldError>
+      <p className="entry-hint" id="invite-username-hint">You sign in with this.</p>
+      <PasswordField id="invite-password" name="password" label="Password" choosing value={password} onChange={(value) => { setPassword(value); edited('password'); }} error={errorAt('password')} readOnly={busy} inputRef={passwordField}/>
+      {error && <p className="error" data-message="error">{error}</p>}
+      <button type="submit" className="invite-submit" aria-disabled={busy || providerPending !== ''}>{busy ? 'Creating your account…' : 'Create account and sign in'}</button>
+    </form>
+    {offersProvider && <>
+      <ProviderButtons providers={state.providers} pending={busy ? 'password' : providerPending} onChoose={(provider) => void providerAccept(provider)} onBack={clearProviderPending} />
+      <p className="entry-hint">This uses the name and username above, with no password here. You then sign in with that account.</p>
+    </>}
+    <div className="entry-foot">
+      {expires && <p>This link works once, until {expires}.</p>}
+      {haveAccount}
+    </div>
+  </EntryPage>;
 }
