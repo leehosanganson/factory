@@ -15,13 +15,14 @@ const (
 	teammatesPath      = "/ui/api/v1/teammates"
 	teammateResetPath  = "/ui/api/v1/teammates/reset"
 	teammateRemovePath = "/ui/api/v1/teammates/remove"
+	teamNamePath       = "/ui/api/v1/teammates/team-name"
 	accountNamePath    = "/ui/api/v1/account/name"
 	changePasswordPath = "/ui/api/v1/account/password"
 )
 
 func isAccountPath(path string) bool {
 	switch path {
-	case accountNamePath, teammatesPath, teammateResetPath, teammateRemovePath, teammateTwoStepResetPath, changePasswordPath, invitesPath, inviteRevokePath:
+	case accountNamePath, teammatesPath, teamNamePath, teammateResetPath, teammateRemovePath, teammateTwoStepResetPath, changePasswordPath, invitesPath, inviteRevokePath:
 		return true
 	}
 	return isTwoStepPath(path) || isAccountSignInPath(path)
@@ -57,6 +58,8 @@ func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
 		h.listTeammates(w)
 	case r.URL.Path == teammatesPath && r.Method == http.MethodPost && operator:
 		h.addTeammate(w, r)
+	case r.URL.Path == teamNamePath && r.Method == http.MethodPost && operator:
+		h.saveTeamName(w, r)
 	case r.URL.Path == teammateResetPath && r.Method == http.MethodPost && operator:
 		h.resetTeammate(w, r)
 	case r.URL.Path == teammateRemovePath && r.Method == http.MethodPost && operator:
@@ -156,7 +159,27 @@ func (h *Handler) listTeammates(w http.ResponseWriter) {
 	for _, teammate := range teammates {
 		views = append(views, viewTeammate(teammate))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"teammates": views})
+	writeJSON(w, http.StatusOK, map[string]any{"teammates": views, "team_name": h.accounts.TeamName()})
+}
+
+// saveTeamName sets the name invite links show for this server's team; an empty name removes it.
+func (h *Handler) saveTeamName(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Name *string `json:"name"`
+	}
+	if !decodeAccountBody(w, r, &input) {
+		return
+	}
+	if input.Name == nil {
+		writeAccountError(w, http.StatusBadRequest, "invalid_request", "The request is not valid for this action.")
+		return
+	}
+	name, err := h.accounts.SetTeamName(*input.Name)
+	if err != nil {
+		writeAccountFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"name": name})
 }
 
 func (h *Handler) addTeammate(w http.ResponseWriter, r *http.Request) {
@@ -232,7 +255,7 @@ func writeAccountFailure(w http.ResponseWriter, err error) {
 	}
 	status := http.StatusConflict
 	switch accountErr.Code {
-	case "invalid_name", "invalid_username", "invalid_password", "same_password", "invalid_expiry":
+	case "invalid_name", "invalid_username", "invalid_password", "same_password", "invalid_expiry", "invalid_team_name":
 		status = http.StatusBadRequest
 	case "wrong_password", "wrong_code":
 		status = http.StatusForbidden

@@ -38,10 +38,11 @@ const (
 var teammateFieldNames = map[string]bool{"role": true, "display_name": true, "enabled": true, "must_change_password": true, "created_at": true}
 
 // accountFile is the setup-directory account file. Version 1 holds only the
-// operator's fields; version 2 adds the optional teammate fields and invites.
-// The store always writes version 2, and leaves out invites when there are none.
+// operator's fields; version 2 adds the optional teammate fields, invites and team name.
+// The store always writes version 2, and leaves out invites and the team name when there are none.
 type accountFile struct {
 	Version  int           `json:"version"`
+	TeamName *string       `json:"team_name,omitempty"`
 	Accounts []accountJSON `json:"accounts"`
 	Invites  []inviteJSON  `json:"invites,omitempty"`
 }
@@ -138,6 +139,8 @@ type AccountStore struct {
 	generation uint64
 	accounts   []storedAccount
 	invites    []storedInvite
+	// teamName is the name the operator gave this server's team, or "".
+	teamName   string
 	clock      func() time.Time
 	changeLink func(provider, username, link string) error
 	agentNames func() []string
@@ -176,11 +179,11 @@ func (s *AccountStore) ensureLoadedLocked() error {
 	if err != nil {
 		return err
 	}
-	accounts, invites, err := parseAccountFile(data, s.operatorID, s.configured)
+	accounts, invites, teamName, err := parseAccountFile(data, s.operatorID, s.configured)
 	if err != nil {
 		return err
 	}
-	s.accounts, s.invites, s.loaded = accounts, invites, true
+	s.accounts, s.invites, s.teamName, s.loaded = accounts, invites, teamName, true
 	s.generation++
 	return nil
 }
@@ -475,13 +478,16 @@ func (s *AccountStore) principalConfiguredLocked(principalID string) bool {
 	return false
 }
 
-// commitLocked publishes next and invites as the account file and makes them
+// commitLocked publishes next, invites and the team name as the account file and makes them
 // current, leaving out invites past their expiry. A failed write drops the
 // loaded state, so the next use reads what is on disk.
 func (s *AccountStore) commitLocked(next []storedAccount, invites []storedInvite) error {
 	doc := accountFile{Version: 2, Accounts: make([]accountJSON, 0, len(next))}
 	for _, account := range next {
 		doc.Accounts = append(doc.Accounts, account.json())
+	}
+	if s.teamName != "" {
+		doc.TeamName = &s.teamName
 	}
 	now := s.clock()
 	invites = slices.DeleteFunc(slices.Clone(invites), func(invite storedInvite) bool { return !now.Before(invite.ExpiresAt) })
@@ -494,7 +500,7 @@ func (s *AccountStore) commitLocked(next []storedAccount, invites []storedInvite
 	}
 	s.generation++
 	if err != nil {
-		s.loaded, s.accounts, s.invites = false, nil, nil
+		s.loaded, s.accounts, s.invites, s.teamName = false, nil, nil, ""
 		return errAccountsUnavailable
 	}
 	s.accounts, s.invites, s.loaded = next, invites, true
@@ -591,21 +597,27 @@ func (a storedAccount) json() accountJSON {
 // parseAccountFile validates the account file. Version 1 files hold only the
 // operator and enabled configured submitters, as the strict loader does.
 // Version 2 files may also hold teammates, whose principal IDs are derived from
-// their usernames, and invites.
-func parseAccountFile(data []byte, operatorID string, configured []PrincipalConfig) ([]storedAccount, []storedInvite, error) {
+// their usernames, invites, and a team name.
+func parseAccountFile(data []byte, operatorID string, configured []PrincipalConfig) ([]storedAccount, []storedInvite, string, error) {
 	invalid := errors.New("invalid web password file")
 	if validatePasswordJSON(data, true) != nil {
-		return nil, nil, invalid
+		return nil, nil, "", invalid
 	}
 	var doc accountFile
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&doc) != nil || dec.Decode(new(any)) != io.EOF || (doc.Version != 1 && doc.Version != 2) || len(doc.Accounts) == 0 || len(doc.Accounts) > MaxWebAccounts {
-		return nil, nil, invalid
+		return nil, nil, "", invalid
 	}
 	invites, err := parseInvites(doc.Version, doc.Invites)
 	if err != nil {
-		return nil, nil, invalid
+		return nil, nil, "", invalid
+	}
+	teamName := ""
+	if doc.TeamName != nil {
+		if teamName = *doc.TeamName; doc.Version != 2 || !validTeamName(teamName) {
+			return nil, nil, "", invalid
+		}
 	}
 	submitters, ids := map[string]bool{}, map[string]bool{}
 	for _, principal := range configured {
@@ -619,12 +631,12 @@ func parseAccountFile(data []byte, operatorID string, configured []PrincipalConf
 	for _, a := range doc.Accounts {
 		account, err := a.stored(doc.Version, operatorID, submitters, ids, identities)
 		if err != nil || seen[account.Username] {
-			return nil, nil, invalid
+			return nil, nil, "", invalid
 		}
 		seen[account.Username] = true
 		accounts = append(accounts, account)
 	}
-	return accounts, invites, nil
+	return accounts, invites, teamName, nil
 }
 
 // stored validates one account. identities holds the identities of the
@@ -779,7 +791,11 @@ func (s *AccountStore) SetTeammateName(username, name string) error {
 }
 
 func ValidTeammateName(name string) bool {
-	if name == "" || utf8.RuneCountInString(name) > maxTeammateNameRunes {
+	return validName(name, maxTeammateNameRunes)
+}
+
+func validName(name string, maxRunes int) bool {
+	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > maxRunes {
 		return false
 	}
 	for _, r := range name {

@@ -2,7 +2,7 @@
 .entry { max-width: none; margin: 0; padding: clamp(24px, 10vh, 112px) 16px 32px; }
 .entry-page { max-width: 384px; margin: 0 auto; font-size: .875rem; }
 .entry-page > .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; letter-spacing: -.02em; }
-.entry-page h1 { margin: var(--space-3) 0 var(--space-1); font-size: 18px; font-weight: 600; }
+.entry-page h1 { margin: var(--space-3) 0 var(--space-1); font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
 .entry-page h1:focus { outline: none; }
 .entry-page p { margin: 0; }
 .entry-lead { color: var(--ink-soft); }
@@ -59,10 +59,11 @@
 .account-section .password-form .actions { margin-top: var(--space-3); }
 .account-section .password-form input[aria-invalid=true] { border-color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
 .account-name { display: grid; gap: var(--space-2); }
-.account-name > label { color: var(--ink); font-weight: 600; }
+.account-name > label, .account-name .label-hint label { color: var(--ink); font-weight: 600; }
 .account-name-row { display: flex; gap: var(--space-2); }
-.account-name-row input { flex: 1; }
-.account-name-row button { flex: none; }
+.account-name-row input { flex: 1; min-width: 0; }
+.teammates-settings .account-name { max-width: 560px; margin-bottom: var(--space-4); }
+.account-name .account-name-row button { flex: none; width: auto; margin: 0; }
 .linked-sign-in-identity { grid-template-columns: minmax(0, 1fr); }
 .linked-sign-in-name { display: inline-flex; max-width: 100%; white-space: nowrap; }
 .linked-sign-in-label { overflow: hidden; text-overflow: ellipsis; }

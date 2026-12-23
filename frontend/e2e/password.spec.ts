@@ -43,7 +43,7 @@ test('configured password login preserves roles and sign-out login mode', async 
   await name.fill('Mira Chen');
   await page.route('**/ui/api/v1/account/name', route => route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Factory can\'t change its password file.' } } }), { times: 1 });
   await page.getByRole('button', { name: 'Save name' }).click();
-  await expect(page.locator('#name-error')).toHaveText("Factory can't change its password file.");
+  await expect(page.locator('#account-name-error')).toHaveText("Factory can't change its password file.");
   await expect(name).toHaveValue('Mira Chen');
   const posted = page.waitForResponse('**/ui/api/v1/account/name');
   await page.getByRole('button', { name: 'Save name' }).click();
