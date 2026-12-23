@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 // or "reverted" is. The text checked is what a person can read or hear: visible text, and the labels,
 // titles, placeholders and alternative text the page exposes to assistive technology.
 const bannedPatterns: RegExp[] = [
-  /\bask(s|ed|ing)?[\s-]+factory\b/i,
+  /\bask(s|ed|ing)?[\s-]+(factory|(the[\s-]+|an[\s-]+)?agents?|for changes|several)\b/i,
   /\bchat(s|ted|ting|bot|bots)?\b/i,
   /\bassistants?\b/i,
   /\brepositor(y|ies)\b/i,

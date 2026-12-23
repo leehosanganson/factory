@@ -87,7 +87,7 @@ test('the hand-off form lists the source files and sends the chosen ones with th
     "locked.docx — This Word file is protected with a password, so Factory can't read it. Save a copy without a password and use that.",
     "notes.pages — This type can't be used. Use PDF, Word (.docx), text, Markdown or CSV.",
   ]);
-  await form.getByLabel('What should the agent do?').fill(task);
+  await form.getByLabel('Describe the work').fill(task);
   await picker.getByRole('checkbox', { name: /Survey 2026\.pdf/ }).check();
   // The whole row is the label, so tapping the file name chooses it.
   await picker.getByText('interview-notes.txt', { exact: true }).click();
@@ -115,7 +115,7 @@ test('a hand-off without chosen sources sends no sources, and an empty folder sa
   const picker = form.getByRole('group', { name: 'Sources (optional)' });
   await expect(picker.getByText('No files to choose yet.', { exact: true })).toBeVisible();
   await expect(picker).toContainText(`To add files, put them in the sources folder inside this notebook's folder (${folderPath}).`);
-  await form.getByLabel('What should the agent do?').fill(task);
+  await form.getByLabel('Describe the work').fill(task);
   await form.getByRole('button', { name: 'Send to the agent', exact: true }).click();
   expect(posted).toEqual([{ repository: 'thesis', task }]);
 });

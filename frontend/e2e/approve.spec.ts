@@ -370,7 +370,7 @@ for (const width of [390, 1280]) {
 test('a reader sees who can approve a practice result', async ({ page }) => {
   await openResult(page, 'practice', true);
   await expect(approveButton(page)).toHaveCount(0);
-  await expect(sheet(page).getByText('The person who asked, the owner or an admin can approve.')).toBeVisible();
+  await expect(sheet(page).getByText('The person who sent it, the owner or an admin can approve.')).toBeVisible();
 });
 
 test.describe('Approve on a phone', () => {

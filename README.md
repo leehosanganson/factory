@@ -4,7 +4,7 @@ Factory lets you hand work to an AI agent from your browser and get back a resul
 
 - **Requests:** write one in plain words, reply in its thread, and get an alert on your phone when it finishes. Schedules repeat a request, and a GitHub issue with a chosen label can become one.
 - **Results:** each finished request says what changed and how it was checked. With GitHub connected it opens a pull request; without GitHub it is saved as a branch in a projects-folder project, or offered as a download of the changed files for a linked public repository.
-- **Notebooks:** keep plans and research as pages, ask for help on any part of a page, and review the changes before they are saved.
+- **Notebooks:** keep plans and research as pages, hand any part of a page to an agent, and review the changes before they are saved.
 - **Goals:** group related requests and see their progress together.
 
 ## Quick start

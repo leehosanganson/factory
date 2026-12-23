@@ -218,7 +218,7 @@ test('a reader sees who can approve, not the controls', async ({ page }) => {
     jobs: [{ id: jobID, status: 'succeeded', created_at: baseTime, updated_at: baseTime }],
   } }));
   await page.locator('[data-thread-id="thread-1"]').click();
-  await expect(page.getByText('The person who asked, the owner or an admin can approve.')).toBeVisible();
+  await expect(page.getByText('The person who sent it, the owner or an admin can approve.')).toBeVisible();
   await expect(page.getByRole('button', { name: /^(Approve|Undo)$/ })).toHaveCount(0);
 });
 

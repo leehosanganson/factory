@@ -816,7 +816,7 @@ test('owner can read the retained specification after reloading', async ({ page 
   const id = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   await reopen(page);
   await expect(page).toHaveURL(new RegExp('#request/' + id + '$'));
-  await expect(page.locator('.submitted-specification summary')).toHaveText('What you asked');
+  await expect(page.locator('.submitted-specification summary')).toHaveText('Instructions');
   await expect(page.locator('.submitted-specification')).toContainText('Retained specification <script>not executable</script>');
   await page.locator('.request-details > summary').click();
   await expect(page.locator('.request-details')).toContainText('Project: fixture');
