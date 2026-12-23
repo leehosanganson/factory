@@ -216,13 +216,13 @@ var webLeakCalls = []webLeakCall{
 }
 
 // webLeakVolatile is what differs between two servers for no reason that matters: secrets, IDs and times.
-var webLeakVolatile = regexp.MustCompile(`[A-Za-z0-9_-]{20,}|[0-9a-f]{16}|[0-9a-z]{4,5}(-[0-9a-z]{4,5})+|\d{4}-\d\d-\d\dT[\d:.]+Z|\w{3}, \d\d \w{3} \d{4} [\d:]+ GMT|127\.0\.0\.1:\d+`)
+var webLeakVolatile = regexp.MustCompile(`[A-Za-z0-9_-]{20,}|\.\d{10}\.|[0-9a-f]{16}|\b[0-9a-z]{4,5}(-[0-9a-z]{4,5})+\b|\d{4}-\d\d-\d\dT[\d:.]+Z|\w{3}, \d\d \w{3} \d{4} [\d:]+ GMT|127\.0\.0\.1:\d+`)
 
-// webLeakTold is all an answer tells, without what differs anyway.
+// webLeakTold is all an answer tells: its status, headers and body.
 func webLeakTold(answer *httptest.ResponseRecorder) string {
 	var headers strings.Builder
 	_ = answer.Header().Write(&headers)
-	return webLeakVolatile.ReplaceAllString(fmt.Sprintf("%d %s%s", answer.Code, &headers, answer.Body), "*")
+	return fmt.Sprintf("%d %s%s", answer.Code, &headers, answer.Body)
 }
 
 func TestLimitedProjectsOnTheDashboard(t *testing.T) {
@@ -234,8 +234,9 @@ func TestLimitedProjectsOnTheDashboard(t *testing.T) {
 			t.Errorf("%s: %s = %d %s, want %d", who, call, got.Code, got.Body, status)
 		}
 		told := webLeakTold(got)
-		if want := webLeakTold(want); told != want {
-			t.Errorf("%s: %s = %s\nwithout the limited project: %s", who, call, told, want)
+		same, wanted := webLeakVolatile.ReplaceAllString(told, "*"), webLeakVolatile.ReplaceAllString(webLeakTold(want), "*")
+		if same != wanted {
+			t.Errorf("%s: %s = %s\nwithout the limited project: %s", who, call, same, wanted)
 		}
 		// An answer may repeat the name that the caller put in the address.
 		if strings.Contains(call, webLeakProject) {
