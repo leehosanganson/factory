@@ -1,0 +1,11 @@
+{
+  "base_text": "# Notes on attention\n\nReading for the talk in January. Related: [habits](habits.md).\n\n## Main idea\n\nAttention is limited, so the tools we use should basically ask for less of it. The author makes the claim that a large number of alerts are sent because sending is free for the sender.\n\n## My questions\n\n- Does this hold for people who work alone?\n- What is the cost of missing something once a month?",
+  "result_text": "# Notes on attention\n\nReading for the talk in January. Related: [habits](habits.md).\n\n## Main idea\n\nAttention is limited, so the tools we use should mostly ask for less of it. The author makes the claim that a large number of alerts are sent because sending is free for the sender.\n\n## My questions\n\n- Does this hold for people who work alone?\n- What is the cost of missing something once a month?\n",
+  "suggestions": [
+    {
+      "from": 149,
+      "to": 158,
+      "insert": "mostly"
+    }
+  ]
+}

@@ -31,6 +31,7 @@ const types = {
   'request-delegation-send-back.json': 'DelegationRequest',
   'response-delegation.json': 'Delegation',
   'example-emoji-step.json': 'EmojiExample',
+  'example-suggestions.json': 'SuggestionsExample',
 };
 
 function typeFor(name) {
@@ -38,7 +39,7 @@ function typeFor(name) {
   if (name.startsWith('error-')) return 'C.ErrorResponse';
   const type = types[name];
   if (!type) throw new Error(`${name}: add its type to e2e/live-contract-fixtures.mjs`);
-  return type === 'EmojiExample' ? type : `C.${type}`;
+  return type.endsWith('Example') ? type : `C.${type}`;
 }
 
 const names = readdirSync(fixtures).filter((name) => name.endsWith('.json')).sort();
@@ -48,6 +49,7 @@ for (const name of Object.keys(types)) {
 
 let source = `import type * as C from ${JSON.stringify(contract)};\n`;
 source += 'type EmojiExample = { base_text: string; request: C.StepsRequest; expected_text: string };\n';
+source += "type SuggestionsExample = { base_text: string; result_text: string; suggestions: Pick<C.Suggestion, 'from' | 'to' | 'insert'>[] };\n";
 names.forEach((name, index) => {
   source += `// ${name}\nexport const fixture${index} = ${readFileSync(join(fixtures, name), 'utf8').trim()} satisfies ${typeFor(name)};\n`;
 });
