@@ -125,8 +125,12 @@ test('operator: a projects-folder change shows the folder Approve sends it to, n
   const decision = page.locator('.decision-block');
   const place = decision.getByRole('img', { name: 'The changes are kept apart from “site” until someone approves them.', exact: true });
   await expect(place).toHaveText('site');
-  const approve = (await decision.getByRole('button', { name: 'Approve', exact: true }).boundingBox())!;
-  expect((await place.boundingBox())!.x).toBeGreaterThan(approve.x + approve.width);
+  await expect(decision.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+  // Both edges are read together, because the ticket may still be sliding in.
+  expect(await decision.evaluate((block) => {
+    const approve = [...block.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Approve')!;
+    return block.querySelector('[role="img"][aria-label*="kept apart"]')!.getBoundingClientRect().left - approve.getBoundingClientRect().right;
+  })).toBeGreaterThan(0);
   await expect(await githubOffers(page)).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(more(page)).toBeFocused();
