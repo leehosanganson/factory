@@ -13,7 +13,7 @@ async function runtime(): Promise<Runtime> {
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 
-const teammateCard = (page: Page) => page.getByRole('region', { name: 'Teammate accounts', exact: true });
+const teammateCard = (page: Page) => page.getByRole('region', { name: 'Teammates', exact: true });
 const linkPanel = (page: Page) => page.getByRole('region', { name: /^Invite link/ });
 const pendingInvites = (page: Page) => teammateCard(page).getByRole('list', { name: 'Pending invites', exact: true });
 
@@ -98,7 +98,9 @@ test('an admin sends an invite link once, and the invited person chooses their o
 
   await reopen(page);
   await visitSettings(page, 'teammates');
-  await expect(teammateCard(page).locator('li', { hasText: 'Morgan Diaz' }).getByRole('button', { name: /Actions for/ })).toBeVisible();
+  const morgan = teammateCard(page).locator('li', { hasText: 'Morgan Diaz' });
+  await expect(morgan.getByRole('button', { name: 'Actions for Morgan Diaz' })).toBeVisible();
+  await expect(morgan).not.toContainText(/Removed|Must choose a password/);
   await expect(pendingInvites(page)).toHaveCount(0);
 
   const reused = await openInvite(browser, link);

@@ -22,7 +22,7 @@ const section = (page: Page) => page.getByRole('region', { name: 'Notifications'
 async function expectNotificationSettings(page: Page, role: Role) {
   await expect(heading(page)).toBeVisible();
   await expandNotifications(page);
-  await expect(section(page).getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
+  await expect(section(page).getByRole('button', { name: 'Turn on' })).toBeVisible();
   // Phone app alerts stay an operator choice, as they were on the old page.
   await expect(page.getByRole('button', { name: 'Use a phone app instead' })).toHaveCount(role === 'operator' ? 1 : 0);
   await expect(page.locator('[data-page="settings"]')).toHaveCount(1);
@@ -112,9 +112,9 @@ test('the setup checklist links to Settings › Notifications', async ({ page })
   await expect(checklist).toBeVisible();
   // With the required steps done, the list folds to one line; its summary opens the steps again.
   await expect(checklist.locator('summary')).toContainText('Required steps done');
-  await expect(checklist.locator('summary')).toContainText('Show steps');
+  await expect(checklist.locator('details')).not.toHaveAttribute('open', '');
   await checklist.locator('summary').click();
-  const link = checklist.getByRole('link', { name: 'Go to Notification settings', exact: true });
+  const link = checklist.getByRole('link', { name: 'Set up: Go to Notification settings', exact: true });
   await expect(link).toHaveAttribute('href', '#settings/notifications');
   await link.click();
   await expect(page).toHaveURL(/#settings\/notifications$/);

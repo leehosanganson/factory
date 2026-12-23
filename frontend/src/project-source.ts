@@ -19,11 +19,20 @@ export async function readJSON<T>(path: string, signal: AbortSignal): Promise<T 
   return response.ok ? (await response.json()) as T : undefined;
 }
 
+type GitHubInfo = { available?: boolean; connected?: boolean; login?: string; projects?: { alias?: string }[] };
+
+export async function readGitHub(signal: AbortSignal): Promise<GitHubInfo> {
+  const response = await fetch('/ui/api/v1/github', { credentials: 'same-origin', cache: 'no-store', signal });
+  if (response.ok) return response.json();
+  if (response.status === 404 || (response.status === 503 && (await response.json()).error?.code === 'github_unavailable')) return { available: false };
+  throw new Error('Factory could not check GitHub.');
+}
+
 // loadProjectSource reads the GitHub connection and the public-link projects. A failed read leaves that part
 // empty, so the note never offers a Settings link it cannot back up.
 async function loadProjectSource(signal: AbortSignal): Promise<ProjectSource> {
   const [github, links, notebooks] = await Promise.all([
-    readJSON<{ available?: boolean; connected?: boolean; login?: string; projects?: { alias?: string }[] }>('/ui/api/v1/github', signal).catch(() => undefined),
+    readGitHub(signal).catch(() => undefined),
     readJSON<{ projects?: { alias?: string; url?: string }[] }>('/ui/api/v1/git/projects', signal).catch(() => undefined),
     readJSON<{ notebooks?: { name: string }[] }>('/ui/api/v1/folder/notebooks', signal).catch(() => undefined),
   ]);

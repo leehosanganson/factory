@@ -87,12 +87,12 @@ test('with the required steps done, the checklist folds to one line that opens a
   await page.evaluate(() => { location.hash = '#setup'; });
   const summary = checklist(page).locator('summary');
   await expect(summary).toContainText('2 of 5 done. Required steps done');
-  await expect(summary).toContainText('Show steps');
+  await expect(summary.locator('..')).not.toHaveAttribute('open', '');
   await expect(checklist(page).locator('details')).not.toHaveAttribute('open', '');
   await expect(step(page, 'AI model')).toBeHidden();
 
   await summary.click();
-  await expect(summary).toContainText('Hide steps');
+  await expect(summary.locator('..')).toHaveAttribute('open', '');
   await expectStep(page, 'AI model', 'Done', 'Ready');
   await expectStep(page, 'Your projects', 'Done', 'fixture');
   await expectStep(page, 'GitHub', 'Not done');
@@ -135,10 +135,10 @@ test('each step link scrolls to its own control', async ({ page }) => {
   await signIn(page, token);
   await openSettings(page);
   const targets: [string, string, () => Locator][] = [
-    ['Go to AI model settings', '#ai-model', () => page.getByRole('heading', { name: 'AI model settings', exact: true })],
-    ['Go to project settings', '#add-project', () => page.locator('#add-project')],
-    ['Go to GitHub settings', '#github', () => page.getByRole('heading', { name: 'GitHub connection', exact: true })],
-    ['Go to teammate settings', '#teammates', () => page.getByRole('heading', { name: 'Teammate accounts', exact: true })],
+    ['Set up: Go to AI model settings', '#ai-model', () => page.getByRole('heading', { name: 'AI model', exact: true })],
+    ['Set up: Go to project settings', '#add-project', () => page.locator('#add-project')],
+    ['Set up: Go to GitHub settings', '#github', () => page.getByRole('heading', { name: 'GitHub', exact: true })],
+    ['Set up: Go to teammate settings', '#teammates', () => page.getByRole('heading', { name: 'Teammates', exact: true })],
   ];
   for (const [link, hash, target] of targets) {
     await page.evaluate(() => { window.location.hash = '#setup'; });
@@ -148,7 +148,7 @@ test('each step link scrolls to its own control', async ({ page }) => {
     await expect(target()).toBeInViewport();
   }
   await page.evaluate(() => { window.location.hash = '#setup'; });
-  await checklist(page).getByRole('link', { name: 'Go to Notification settings', exact: true }).click();
+  await checklist(page).getByRole('link', { name: 'Set up: Go to Notification settings', exact: true }).click();
   await expect(page).toHaveURL(/#settings\/notifications$/);
   await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
   await expect(page.locator('.notify')).toBeInViewport();

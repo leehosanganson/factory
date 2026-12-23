@@ -1,3 +1,4 @@
+import { ListError } from './page';
 import { useEffect, useRef, useState } from 'react';
 import { IconButton } from './icons';
 import { isAppleDevice, isHandheld, phoneWay } from './phone-address';
@@ -227,8 +228,8 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
     }
   }
 
-  const browserStatus = allowed === 'denied' ? 'Blocked by this browser'
-    : allowed === 'unsupported' || !window.isSecureContext ? 'Not supported in this browser'
+  const browserStatus = !window.isSecureContext ? 'Needs a secure address' : allowed === 'denied' ? 'Blocked by this browser'
+    : allowed === 'unsupported' ? 'Not supported in this browser'
     : enabled && allowed === 'granted' ? 'On in this browser' : 'Off in this browser';
   return { browserStatus, enabled: enabled && allowed === 'granted', allowed, push, pushNote, turnOn, turnOff, sendTest };
 }
@@ -236,7 +237,7 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
 const homeScreenHint = 'On iPhone or iPad, add Factory to your Home Screen first: tap Share, then Add to Home Screen. Open Factory from there and turn notifications on.';
 const phoneHelpUrl = 'https://github.com/leehosanganson/factory/blob/main/docs/features/rest-web-ui.md#notifications-on-your-phone';
 
-export function AlertsControl({ alerts }: { alerts: ReturnType<typeof useDoneAlerts> }) {
+function AlertsControl({ alerts }: { alerts: ReturnType<typeof useDoneAlerts> }) {
   useAnnounce(alerts.enabled && alerts.push === 'on' && alerts.pushNote);
   useAnnounce(alerts.enabled && alerts.push === 'failed' && `Notifications when Factory is closed could not be turned on: ${alerts.pushNote}`, 'assertive');
   // The callers say why an unsupported browser cannot show notifications, so there is no control to show.
@@ -244,17 +245,16 @@ export function AlertsControl({ alerts }: { alerts: ReturnType<typeof useDoneAle
   if (alerts.enabled && alerts.push === 'on') return <section className="alerts-control alerts-panel" aria-label="Notifications">
     <strong className="alerts-title">Notifications</strong>
     <p>Notifications are on for this browser: you get one when a request finishes, even when Factory is closed.</p>
-    <div className="alerts-actions"><button className="secondary" type="button" onClick={() => void alerts.sendTest()}>Send a test</button><button className="secondary alerts-off" type="button" onClick={() => void alerts.turnOff()}>Turn off</button></div>
+    <div className="alerts-actions"><button className="secondary" type="button" onClick={() => void alerts.sendTest()}>Send a test</button></div>
     {alerts.pushNote && <p className="alerts-note muted" data-message="note">{alerts.pushNote}</p>}
   </section>;
   if (alerts.enabled) return <section className="alerts-control alerts-panel" aria-label="Notifications">
     <strong className="alerts-title">Notifications</strong>
     <p>You will get a notification when a request finishes or needs you, while Factory is open in a tab.{needsHomeScreen() ? ` ${homeScreenHint}` : ''}</p>
-    <div className="alerts-actions"><button className="secondary alerts-off" type="button" onClick={() => void alerts.turnOff()}>Turn off</button></div>
     {alerts.push === 'failed' && <p className="alerts-note phone-alerts-failure" data-message="error">Notifications when Factory is closed could not be turned on: {alerts.pushNote}</p>}
   </section>;
-  if (alerts.allowed === 'denied') return <p className="alerts-control">This browser blocks notifications from Factory. To get them, allow notifications for this site in the browser's settings.</p>;
-  return <p className="alerts-control"><button type="button" onClick={() => void alerts.turnOn()}>Notify me when work finishes</button></p>;
+  if (alerts.allowed === 'denied') return <p className="alerts-control">Allow notifications for this site in your browser's settings.</p>;
+  return null;
 }
 
 // Each line names what stops a phone from getting notifications, so the person
@@ -334,7 +334,7 @@ function PhoneChoice({ s, operator }: { s: Phone; operator: boolean }) {
 
   // The code holds only the page address, never a token: the phone signs in on its own.
   return <>
-    <p>Scan this code with your phone's camera to open Factory. Sign in, open the Inbox and press its Notification settings button, then press <strong>Notify me when work finishes</strong>.</p>
+    <p>Scan this code with your phone's camera to open Factory. Sign in, open the Inbox and press its Notification settings button, then press <strong>Turn on</strong>.</p>
     <QrCode text={address} label="QR code that opens Factory on your phone"/>
     <p>Or open this address on your phone:</p>
     <div className="notify-address"><code>{address}</code><IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy address'} onClick={copy} /></div>
@@ -350,28 +350,34 @@ function phoneName(service?: string) {
   return 'your phone';
 }
 
-function NotificationRow({ id, title, state, children }: { id: string; title: string; state: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return <section className="notify-choice" aria-labelledby={id}>
-    <div className="notify-row">
-      <h2 id={id}>{title}</h2><span className="muted">{state}</span>
-      <button className="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Details'}</button>
-    </div>
-    {open && children}
-  </section>;
-}
-
 export function NotificationChoices({ alerts, csrf, operator }: { alerts: ReturnType<typeof useDoneAlerts>; csrf: string; operator: boolean }) {
   const s = usePhoneAlerts(csrf, operator);
+  const [open, setOpen] = useState(false);
   const mobile = handheld();
+  const way = phoneWay(window.location.hostname, window.isSecureContext, pushSupported(), addsToHomeScreen());
+  const canToggle = window.isSecureContext && alerts.allowed !== 'unsupported' && alerts.allowed !== 'denied'
+    && (!mobile || way === 'ready' || way === 'no-push');
   const phoneState = !s.checked ? 'Checking…' : s.status?.last_failure ? 'Last alert failed' : s.linked ? 'On · ' + phoneName(s.status?.service) : 'Off';
+  const failure = s.failed ? 'Factory could not check phone alerts. Check your connection.' : '';
+  useAnnounce(failure, 'assertive');
   return <div className="notify">
-    <NotificationRow id="notify-computer" title={mobile ? 'Browser alerts' : 'On this device'} state={alerts.push === 'failed' ? 'Only while open' : alerts.browserStatus}>
+    <section className="notify-choice" aria-labelledby="notify-computer">
+      <div className="notify-row">
+        <h2 id="notify-computer">{mobile ? 'Browser alerts' : 'On this device'}</h2>
+        <span className="muted">{alerts.push === 'failed' ? 'Only while open' : alerts.browserStatus}</span>
+        {canToggle && <button className="secondary" onClick={alerts.enabled ? alerts.turnOff : alerts.turnOn}>{alerts.enabled ? 'Turn off' : 'Turn on'}</button>}
+      </div>
       {mobile ? handheldBody(alerts) : computerChoice(alerts)}
-    </NotificationRow>
-    {(!mobile || s.status?.available) && <NotificationRow id="notify-phone" title="On your phone" state={phoneState}>
-      {(!mobile || s.linked) && (!s.open || s.linked) && <PhoneChoice s={s} operator={operator}/>}
-      {operator && <div className="notify-fallback"><PhoneAlertsSetup s={s}/></div>}
-    </NotificationRow>}
+    </section>
+    {failure ? <ListError message={failure} retry={s.retry}/> : (!mobile || s.status?.available) && <section className="notify-choice" aria-labelledby="notify-phone">
+      <div className="notify-row">
+        <h2 id="notify-phone">On your phone</h2><span className="muted">{phoneState}</span>
+        <button className="secondary" aria-expanded={open} disabled={!s.checked} onClick={() => setOpen(!open)}>{open ? 'Hide' : s.linked ? 'Change' : 'Set up'}</button>
+      </div>
+      {open && <>
+        {(!mobile || s.linked) && (!s.open || s.linked) && <PhoneChoice s={s} operator={operator}/>}
+        {operator && <div className="notify-fallback"><PhoneAlertsSetup s={s}/></div>}
+      </>}
+    </section>}
   </div>;
 }

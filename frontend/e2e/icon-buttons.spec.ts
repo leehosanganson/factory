@@ -57,7 +57,7 @@ for (const width of [390, 1280]) {
     await checkFocusHint(page, page.getByRole('button', { name: 'Page options', exact: true }), 'Page options');
     await checkControls(page, size);
     await page.evaluate(() => { location.hash = '#harness'; });
-    await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
     await checkControls(page, size);
   });
 }

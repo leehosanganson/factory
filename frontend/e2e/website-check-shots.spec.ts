@@ -44,8 +44,8 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Sign in' }).click();
       await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
       await visitSettings(page, 'code/link');
-      await expect(page.getByRole('heading', { name: 'Add a project from a link', exact: true })).toBeVisible();
-      await page.getByLabel('Public link').fill('https://example.com/notes.git');
+      await expect(page.getByRole('heading', { name: 'Public link', exact: true })).toBeVisible();
+      await page.getByRole('textbox', { name: 'Public link' }).fill('https://example.com/notes.git');
       await page.getByRole('button', { name: 'Add link', exact: true }).click();
       const setup = page.locator('.project-setup-checks');
       await expect(setup.getByRole('radio', { name: /Automatic/ })).toBeChecked();

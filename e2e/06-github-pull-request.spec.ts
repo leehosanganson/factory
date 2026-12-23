@@ -26,7 +26,7 @@ test.describe("@github", () => {
   test("an operator connects GitHub, adds a repository, and a finished task opens a pull request", async ({ page }) => {
     await signIn(page);
     await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Settings", exact: true }).click();
-    await page.locator('a[href="#github"]').click();
+    await page.locator('.settings-list a[href="#github"]').click();
 
     await page.getByLabel("GitHub token").fill(token);
     await page.getByRole("button", { name: "Connect GitHub" }).click();

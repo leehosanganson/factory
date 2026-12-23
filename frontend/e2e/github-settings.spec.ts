@@ -11,8 +11,8 @@ const secret = 'github_pat_TEST_ONLY_SECRET_0001';
 // The exact link the card should produce; the page must match it, parameter by parameter.
 const expectedTokenLink = 'https://github.com/settings/personal-access-tokens/new?name=Factory&description=Lets+Factory+read+issues+and+open+pull+requests+in+the+repositories+you+choose.&expires_in=90&contents=write&issues=write&pull_requests=write';
 const screenshotDir = process.env.GITHUB_UI_SHOT_DIR;
-const githubRegion = (page: Page) => page.getByRole('region', { name: 'GitHub connection', exact: true });
-const aiRegion = (page: Page) => page.getByRole('region', { name: 'AI model settings', exact: true });
+const githubRegion = (page: Page) => page.getByRole('region', { name: 'GitHub', exact: true });
+const aiRegion = (page: Page) => page.getByRole('region', { name: 'AI model', exact: true });
 
 type Repository = { alias: string; repository: string; base_branch: string };
 type Status = { available: boolean; connected: boolean; login?: string; token_last_four?: string; projects: Repository[] };
@@ -57,7 +57,7 @@ async function signInAsOperator(page: Page, fixture: Runtime) {
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openSettings(page);
-  await expect(githubRegion(page).getByRole('heading', { name: 'GitHub connection', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'GitHub', exact: true })).toBeVisible();
   // The first status is read by now, so an answer a test sets next cannot reach that read.
   await expect(page.getByText('Loading GitHub settings...')).toHaveCount(0);
 }
@@ -66,7 +66,7 @@ test('the operator sees the GitHub section on Settings', { tag: '@core' }, async
   const fixture = await runtime();
   await signInAsOperator(page, fixture);
   await visitSettings(page, 'ai-model');
-  await expect(aiRegion(page).getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'AI model', exact: true })).toBeVisible();
 });
 
 test('a submitter does not see the GitHub section', { tag: '@core' }, async ({ page }) => {
@@ -76,7 +76,7 @@ test('a submitter does not see the GitHub section', { tag: '@core' }, async ({ p
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await expect(page.locator('a[href="#settings"]')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'GitHub connection', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'GitHub', exact: true })).toHaveCount(0);
 });
 
 test('not connected: numbered token steps, a password field hidden from autofill, and a cleared field after connecting', { tag: '@core' }, async ({ page }) => {
@@ -261,7 +261,7 @@ for (const [name, reply] of [
 test('the connection screen on the real fixture is explained, not a broken form', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await signInAsOperator(page, fixture);
-  await expect(githubRegion(page).getByRole('heading', { name: 'GitHub connection', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'GitHub', exact: true })).toBeVisible();
   await expect(page.getByText(/This copy of Factory was started without GitHub support|Connect GitHub so finished work/).first()).toBeVisible();
 });
 
@@ -361,14 +361,14 @@ test('a Factory that is starting is not called unconfigured, and Try again loads
   const fixture = await runtime();
   const github = await stubGitHub(page, { status: 503, body: { error: { code: 'not_ready', message: 'The server is not accepting requests.' } } });
   await signInAsOperator(page, fixture);
-  await expect(githubRegion(page).locator('[data-message="note"]').filter({ hasText: 'Factory is starting or busy' })).toBeVisible();
+  await expect(githubRegion(page).locator('[data-message="error"]').filter({ hasText: 'Factory is starting or busy' })).toBeVisible();
   await expect(githubRegion(page)).not.toContainText('cannot be connected');
   await expect(githubRegion(page)).not.toContainText('started without GitHub support');
   await elementShot(page, 'github-starting');
   github.answer(connected);
   await githubRegion(page).getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(githubRegion(page).getByText('octo-user', { exact: true })).toBeVisible();
-  await expect(githubRegion(page).locator('[data-message="note"]').filter({ hasText: 'Factory is starting or busy' })).toHaveCount(0);
+  await expect(githubRegion(page).locator('[data-message="error"]').filter({ hasText: 'Factory is starting or busy' })).toHaveCount(0);
 });
 
 test('the other project paths are offered, and each button brings its card into view', { tag: '@core' }, async ({ page }) => {
@@ -377,10 +377,10 @@ test('the other project paths are offered, and each button brings its card into 
   await stubOtherPaths(page, { link: 'shown', folder: 'shown' });
   await signInAsOperator(page, fixture);
   await githubRegion(page).getByRole('button', { name: 'Paste a public link', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Add a project from a link', exact: true })).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Public link', exact: true })).toBeInViewport();
   await page.goBack();
   await githubRegion(page).getByRole('button', { name: 'Use your projects folder', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Your projects folder', exact: true })).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Projects folder', exact: true })).toBeInViewport();
 });
 
 for (const [name, cards, shownButtons] of [
@@ -471,7 +471,7 @@ test('screenshots of the GitHub states for review', async ({ page }) => {
 });
 
 const intakePath = /\/ui\/api\/v1\/intake(\/.*)?$/;
-const intakeRegion = (page: Page) => page.getByRole('region', { name: 'Start work from GitHub issues', exact: true });
+const intakeRegion = (page: Page) => page.getByRole('region', { name: 'Issue intake', exact: true });
 
 test('issue intake shows the label, the toggle, the status line, and the permission explanation', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
@@ -481,9 +481,9 @@ test('issue intake shows the label, the toggle, the status line, and the permiss
   await signInAsOperator(page, fixture);
   await visitSettings(page, 'issues');
   const region = intakeRegion(page);
-  await expect(region.getByRole('heading', { name: 'Start work from GitHub issues', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Issue intake', exact: true })).toBeVisible();
   await expect(region.getByRole('switch', { name: 'Start work from issues in octo/widgets' })).toBeChecked();
-  await region.getByRole('button', { name: 'factory', exact: true }).click();
+  await region.getByRole('button', { name: 'Edit label factory for octo/widgets', exact: true }).click();
   await expect(region.getByLabel('Label to watch')).toHaveValue('factory');
   await expect(region.getByText('Last checked 2 minutes ago.')).toHaveCount(0);
   await expect(region.locator('[data-message="error"]').filter({ hasText: 'GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.' })).toBeVisible();

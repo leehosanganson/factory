@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { serviceLabel, type Snapshot } from './harness-settings';
 import { practiceProject } from './first-request';
+import { ListError } from './page';
+import { useAnnounce } from './announcer';
 import { Icon } from './icons';
 import { presetChoices, projectChecksPath, type ProjectCheckPreset } from './project-checks';
-import { readJSON, type ProjectSource } from './project-source';
+import type { ProjectSource } from './project-source';
 import { plural, type Session } from './request-review';
 import { SetupChecklist, setupNeeds, useTeam } from './setup-checklist';
 
@@ -47,8 +49,12 @@ function useStatus<T>(path: string | undefined) {
     setResult(undefined);
     if (!path) return;
     const controller = new AbortController();
-    void readJSON<T>(path, controller.signal).catch(() => null).then(value => {
-      if (!controller.signal.aborted) setResult(value ?? null);
+    void fetch(path, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal }).then(async response => {
+      if (response.ok) return await response.json() as T;
+      if (path.endsWith('/intake') && (response.status === 404 || (response.status === 503 && (await response.json()).error?.code === 'durable_store_required'))) return undefined;
+      return null;
+    }).catch(() => null).then(value => {
+      if (!controller.signal.aborted) setResult(value);
     });
     return () => controller.abort();
   }, [path]);
@@ -68,9 +74,12 @@ function modelStatus(snapshot: Snapshot | undefined | null) {
   return settings.status === 'passed' ? 'Confirm the model' : 'Test the model';
 }
 
-export function CodeOverview({ session, source }: { session: Session; source?: ProjectSource }) {
+export function CodeOverview({ session, source, retry }: { session: Session; source?: ProjectSource; retry: () => void }) {
   const projects = session.repositories?.filter(name => !source?.notebooks?.includes(name)) ?? [];
+  const failure = source?.githubFailed ? 'Factory could not check GitHub.' : '';
+  useAnnounce(failure, 'assertive');
   return <div id="add-project">
+    {failure && <ListError message={failure} retry={retry}/>}
     {source && projects.length > 0 && <section className="settings-group">
       <h2>Projects</h2>
       <ul className="project-directory">
@@ -80,28 +89,30 @@ export function CodeOverview({ session, source }: { session: Session; source?: P
           const origin = name === practiceProject ? 'Practice' : folder ? 'Projects folder' : github ? 'GitHub' : source.linkURLs[name] ? 'Public link' : 'Server';
           const unknown = origin === 'Server' && (!source.linksKnown || source.githubFailed);
           return <li key={name}><strong title={name}>{name}</strong><span className="muted">{unknown ? 'Status unavailable' : origin}</span>
-            {!unknown && <span>{github && source.github !== 'connected' ? 'Disconnected' : 'Ready'}</span>}</li>;
+            {github && source.github !== 'connected' && <span>Disconnected</span>}</li>;
         })}
       </ul>
     </section>}
     <section className="settings-group">
-      <h2 tabIndex={-1} id="add-project-title">Add a project</h2>
+      <h2>Add a project</h2>
+      {source && !projects.length && <p>A project gives agents a copy of your code to work on.</p>}
       <ul className="settings-list">
-        <Row section="code/link" status="Download a zip"/>
-        <Row section="code/folder" status="On your server"/>
-        <Row section="code/github" status={source?.githubFailed ? 'Status unavailable' : 'Pull requests'}/>
+        <Row section="code/github" status={failure ? 'Status unavailable' : source?.github === 'unavailable' ? 'Not available on this server' : 'Connect your account. Review changes on GitHub.'}/>
+        <Row section="code/folder" label="Folder on your server" status="Use code already on your server. Approve changes before they’re saved."/>
+        <Row section="code/link" status="Copy code from a web address. Download the result as a zip."/>
       </ul>
     </section>
   </div>;
 }
 
-type Props = { session: Session; source?: ProjectSource; alertsOn: boolean; browserStatus: string; showSetup: boolean };
+type Props = { retry: () => void; session: Session; source?: ProjectSource; alertsOn: boolean; browserStatus: string; showSetup: boolean };
 
-export function SettingsOverview({ session, source, alertsOn, browserStatus, showSetup }: Props) {
+export function SettingsOverview({ retry, session, source, alertsOn, browserStatus, showSetup }: Props) {
   const { csrf = '', repositories = [], folder_projects: folders = [], execution_ready: ready } = session;
   const team = useTeam(csrf);
   const model = useStatus<Snapshot>('/ui/api/v1/harness');
   const intake = useStatus<{ sources?: { enabled: boolean }[] }>('/ui/api/v1/intake');
+  const intakeFailed = intake === null && source && source.github !== 'unavailable';
   const enabled = intake?.sources?.filter(item => item.enabled).length ?? 0;
   const projects = repositories.filter(name => !source?.notebooks?.includes(name));
   const known = source && (!folders.length || source.notebooks !== undefined);
@@ -109,12 +120,16 @@ export function SettingsOverview({ session, source, alertsOn, browserStatus, sho
   const notebookOnly = !own.length && !!source?.notebooks?.length;
   // Avoid a request per project on the overview.
   const check = useStatus<{ preset: ProjectCheckPreset }>(known && projects.length === 1 ? projectChecksPath(projects[0]) : undefined);
+  const failed = source?.githubFailed || model === null || team.state === 'failed' || intakeFailed || check === null;
+  const message = failed ? 'Factory could not load some settings. Check your connection.' : '';
+  useAnnounce(message, 'assertive');
   const choice = presetChoices.find(option => option.value === check?.preset);
   const unknown = source ? 'Review projects' : 'Checking…';
   const github = source?.github;
   const count = source?.githubAliases.length ?? 0;
   const login = source?.login ? ` as ${source.login}` : '';
   return <>
+    {failed && <ListError message={message} retry={retry}/>}
     <section className="settings-group" aria-labelledby="team-settings">
       <h2 id="team-settings">Workspace</h2>
       <ul className="settings-list">
@@ -129,9 +144,9 @@ export function SettingsOverview({ session, source, alertsOn, browserStatus, sho
         <Row section="code" status={!known ? unknown : own.length ? plural(own.length, 'project') : notebookOnly ? 'Notebooks only' : 'Add a project'} tone={known && !own.length && !notebookOnly ? 'action' : 'idle'}/>
         {source?.githubFailed ? <Row section="code/github" href="#github" status="Status unavailable"/> : source && github !== 'unavailable' && <Row section="code" href="#github" label="GitHub" tone={github === 'connected' ? 'ok' : 'action'} status={github === 'connected' ? `Connected${login} · ${count} ${count === 1 ? 'repository' : 'repositories'}` : 'Connect GitHub'}/>}
         <Row section="checks" status={!known ? unknown : projects.length ? plural(projects.length, 'project') + (choice ? ` · ${choice.title}` : '') : notebookOnly ? 'Notebooks only' : 'No projects yet'}/>
-        {source?.githubFailed ? <Row section="issues" status="Status unavailable"/> : intake && source && github !== 'unavailable' && <Row section="issues" tone={enabled ? 'ok' : 'idle'} status={github !== 'connected' ? 'Needs GitHub' : enabled ? `On for ${plural(enabled, 'project')}` : 'Off'}/>}
+        {source?.githubFailed || intakeFailed ? <Row section="issues" status="Status unavailable"/> : intake && source && github !== 'unavailable' && <Row section="issues" tone={enabled ? 'ok' : 'idle'} status={github !== 'connected' ? 'Needs GitHub' : enabled ? `On for ${plural(enabled, 'project')}` : 'Off'}/>}
       </ul>
     </section>
-    {(showSetup || setupNeeds(ready, repositories).length > 0) && <SetupChecklist expanded={showSetup} loading={!source} githubFailed={source?.githubFailed} notebooks={source?.notebooks} csrf={csrf} team={team} executionReady={ready} repositories={repositories} folders={folders} github={github} alertsOn={alertsOn}/>}
+    {(showSetup || setupNeeds(model?.execution_ready ?? ready, repositories).length > 0) && <SetupChecklist expanded={showSetup} loading={!source} githubFailed={source?.githubFailed} notebooks={source?.notebooks} csrf={csrf} team={team} executionReady={model?.execution_ready ?? ready} repositories={repositories} folders={folders} github={github} alertsOn={alertsOn}/>}
   </>;
 }

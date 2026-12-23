@@ -9,7 +9,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 // Two named agents: the Agent select appears, each agent keeps its own form, and a key shared by providers is noted.
 const harnessPath = '**/ui/api/v1/harness';
 const screenshotDir = process.env.HARNESS_UI_SHOT_DIR;
-const aiRegion = (page: Page) => page.getByRole('region', { name: 'AI model settings', exact: true });
+const aiRegion = (page: Page) => page.getByRole('region', { name: 'AI model', exact: true });
 const openSettings = (page: Page) => visitSettings(page, 'ai-model');
 
 async function runtime(): Promise<Runtime> {
@@ -48,7 +48,7 @@ async function signInAsOperator(page: Page, fixture: Runtime) {
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openSettings(page);
-  await expect(aiRegion(page).getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'AI model', exact: true })).toBeVisible();
 }
 
 test('the agent picker submits the stored agent and model IDs', async ({ page }) => {

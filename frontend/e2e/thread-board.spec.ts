@@ -859,7 +859,7 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await signIn(page, submitterToken);
   await expect(lane(page, 'Working').locator('[data-thread-id="alert-ticket"]')).toBeVisible();
   await visitNotifications(page);
-  await page.getByRole('button', { name: 'Notify me when work finishes' }).click();
+  await page.getByRole('button', { name: 'Turn on' }).click();
   await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
 
   await page.evaluate(() => (window as unknown as { setHidden: (value: boolean) => void }).setHidden(true));
@@ -884,13 +884,12 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await visitNotifications(page);
   await reopen(page);
   await expect(page.getByText('On in this browser', { exact: true })).toBeVisible();
-  await page.getByRole('region', { name: 'On this device' }).getByRole('button', { name: 'Details' }).click();
   await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
   await page.getByRole('button', { name: 'Turn off' }).click();
-  await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible();
 });
 
-test('a browser that blocks notifications is explained only after the owner asks', async ({ page }) => {
+test('a browser that blocks notifications is explained on the row', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   await page.addInitScript(() => {
     class BlockedNotification {
@@ -903,11 +902,9 @@ test('a browser that blocks notifications is explained only after the owner asks
   await signIn(page, submitterToken);
   await visitNotifications(page, false);
   await expect(page.getByText('Blocked by this browser')).toBeVisible();
-  const blocked = page.getByText('This browser blocks notifications from Factory.');
-  await expect(blocked).toHaveCount(0);
-  await page.getByRole('region', { name: 'On this device' }).getByRole('button', { name: 'Details' }).click();
+  const blocked = page.getByText('Allow notifications for this site');
   await expect(blocked).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0);
 });
 
 test('the Sent toast stays 10 seconds while the request waits, then ends', async ({ page }) => {

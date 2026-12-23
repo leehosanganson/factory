@@ -39,7 +39,7 @@ export function Page({ id, title, count, subtitle, back, tools, messages, classN
     <header className="page-head">
       {back}
       <div className="page-title">
-        <h1 id={titleID}>{title}</h1>
+        <h1 id={titleID} tabIndex={-1}>{title}</h1>
         {count !== undefined && count !== null && count !== false && <span className="page-count">{count}</span>}
       </div>
       {tools && <div className="page-actions">{tools}</div>}

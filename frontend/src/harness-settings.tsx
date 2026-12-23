@@ -68,7 +68,7 @@ export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: str
     const refresh = async () => {
       try {
         const response = await fetch('/ui/api/v1/harness', { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
-        if (!response.ok) throw new Error(`Could not load AI model settings (error ${response.status}).`);
+        if (!response.ok) throw new Error('Could not load AI model settings. Check your connection.');
         const value: Snapshot = await response.json();
         if (!controller.signal.aborted) { setSnapshot(value); setPollError(''); }
       } catch (cause) {
@@ -85,8 +85,8 @@ export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: str
   const agentName = agents.length > 0 ? (agents.find((item) => item.name === chosen) ?? agents[0]).name : undefined;
   useAnnounce(!snapshot && !pollError && 'Loading settings', 'polite', 1000);
   useAnnounce(pollError && !snapshot && pollError, 'assertive');
-  return <section className={embedded ? 'harness-embedded' : 'panel narrow'} aria-labelledby="harness-title">
-    {embedded ? <h3 id="harness-title">AI model settings</h3> : <h2 id="harness-title">AI model settings</h2>}
+  return <section className={embedded ? 'harness-embedded' : 'panel narrow'} aria-labelledby={embedded ? 'harness-title' : 'settings-title'}>
+    {embedded && <h3 id="harness-title">AI model settings</h3>}
     {!snapshot && !pollError && <LoadingRows />}
     {agents.length > 1 && <div className="harness-form">
       <div className="label-hint"><label htmlFor="harness-agent">Agent</label><Hint id="agent-hint" label="About agents">Each agent has its own settings.</Hint></div>
@@ -137,6 +137,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   const [apiKey, setApiKey] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState<'' | 'Testing' | 'Saving'>('');
+  const [testingAgain, setTestingAgain] = useState(false);
   const [wasInUse, setWasInUse] = useState(false);
   const preselected = useRef(false);
   // The model the form started from when the helper's first model was preselected; it is not an edit by the operator.
@@ -212,7 +213,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     for (let attempt = 1; ; attempt++) {
       try {
         const response = await fetch('/ui/api/v1/harness', { signal, cache: 'no-store', credentials: 'same-origin' });
-        if (!response.ok) throw new Error(`Could not load AI model settings (error ${response.status}).`);
+        if (!response.ok) throw new Error('Could not load AI model settings. Check your connection.');
         return await response.json();
       } catch (cause) {
         if (signal.aborted) throw cause;
@@ -238,6 +239,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   const saveAndCheck = () => void run(async () => {
     const signal = lifetime.current?.signal;
     if (!settings || !signal) return;
+    setTestingAgain(retest);
     setWasInUse(settings.confirmed);
     let current = settings;
     if (dirty) {
@@ -275,11 +277,12 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   };
   const agentLabel = agents.length > 1 ? agents.find((item) => item.name === agentName)?.label : undefined;
   const failure = settings?.status === 'failed' && !dirty ? (failureMessages[settings.failure_reason ?? '']?.(settings.provider, settings.model) ?? unknownFailure) : '';
-  const status = pending ? pending : settings?.status === 'pending' ? 'Testing'
+  const status = pending ? pending : !settings?.model && !model ? 'Not tested' : settings?.status === 'pending' ? 'Testing'
     : dirty && !untouched ? 'Unsaved'
     : settings?.confirmed ? snapshot.execution_ready ? 'In use' : 'Blocked'
     : settings?.status === 'passed' ? 'Passed'
     : settings?.status === 'failed' ? 'Failed' : 'Not tested';
+  const retest = pending === 'Testing' ? testingAgain : status === 'In use' || status === 'Passed';
   // A test's result is read once when it arrives; the first status shown when the page opens is not.
   const spoken = useRef(status);
   useEffect(() => {
@@ -318,9 +321,9 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
       </>}
       <p data-message="note" className="model-state" data-state={status}>{agentLabel && agentLabel + ': '}{status}</p>
       {keyOffered && <>
-        <div className="label-hint"><label htmlFor="harness-api-key">API key for {serviceLabel(provider)}</label><span className="muted">Never shown again</span><Hint id="key-info" label="About API keys">An API key is a private code that lets your agent use your AI account. Factory encrypts it and shares it only with its helper.</Hint></div>
+        <div className="label-hint"><label htmlFor="harness-api-key">API key for {serviceLabel(provider)}</label><Hint id="key-info" label="About API keys">An API key is a private code that lets your agent use your AI account. Factory encrypts it and shares it only with its helper.</Hint></div>
         <input id="harness-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value.trim())} maxLength={512} placeholder={savedKey ? 'Paste a new key to replace the saved one' : 'Paste your API key'} aria-describedby="key-info harness-api-key-help" />
-        <p id="harness-api-key-help" className="muted">{withLinks(savedKey
+        <p id="harness-api-key-help" className="muted">Factory won’t show your key again. {withLinks(savedKey
           ? `A key is saved (since ${new Date(savedKey.saved_at).toLocaleDateString()}). Leave this box empty to keep it.`
           : provider === 'openai' ? "OpenAI requires a key. Create one at platform.openai.com." : "No key saved. Factory will try the server’s own sign-in, if it has one.")}</p>
         {sharedWith.length > 0 && <p className="muted">Removing or replacing this key also affects {sharedWith.join(', ')}.</p>}
@@ -328,7 +331,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
       </>}
       <div className="label-hint"><small>Your AI service may charge for one test message.</small><Hint id="model-test" label="About model tests">New tasks wait until the test passes. Tests use no tools and change no files. A passing test does not guarantee that later tasks will succeed. Running tasks keep their original model.</Hint></div>
       {!canCheck && !pending && <p className="muted">{checkReason}</p>}
-      <div className="actions"><button type="submit" className={status === 'In use' || status === 'Passed' ? 'secondary' : undefined} disabled={!canCheck} aria-describedby="model-test">{status === 'In use' || status === 'Passed' ? 'Test again' : 'Use this model'}{agentLabel ? ` for ${agentLabel}` : ''}</button></div>
+      <div className="actions"><button type="submit" className={retest ? 'secondary' : undefined} disabled={!canCheck} aria-describedby="model-test">{retest ? 'Test again' : 'Use this model'}{agentLabel ? ` for ${agentLabel}` : ''}</button></div>
     </form>
     {status === 'Blocked' && <p className="error">Check that Factory's helper is running and signed in.</p>}
     {noneReady && <p className="error">Set up at least one agent to start tasks.</p>}

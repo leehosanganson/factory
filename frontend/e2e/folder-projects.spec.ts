@@ -151,7 +151,7 @@ test('the projects folder card shows the path, each state, and the picker label'
   await visitSettings(page, 'code/folder');
   await expect(page.getByText('~/.factory/projects', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
-  await expect(page.getByText('Ready', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Projects in your folder' })).not.toContainText('site');
   await expect(page.getByText('Not tracking changes yet', { exact: true }).first()).toBeVisible();
   for (const size of widths) {
     await page.setViewportSize({ width: size.width, height: size.height });
@@ -187,7 +187,7 @@ test('the first-run card links to code settings with the projects folder', async
   }
 });
 
-test('the projects folder card shows every state Factory reports', async ({ page }) => {
+test('the projects folder card shows states needing attention', async ({ page }) => {
   const mock = freshMock();
   mock.folders = [
     { name: 'site', versioned: true, state: 'ready', reason: '' },
@@ -199,7 +199,7 @@ test('the projects folder card shows every state Factory reports', async ({ page
   ];
   await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock });
   await visitSettings(page, 'code/folder');
-  for (const label of ['Ready', 'Not tracking changes yet', 'Too large', 'Rename this folder', 'Secrets to remove', 'Unsafe settings to remove']) {
+  for (const label of ['Not tracking changes yet', 'Too large', 'Rename this folder', 'Secrets to remove', 'Unsafe settings to remove']) {
     await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
   }
   await expect(page.getByText("This project's Git settings ask Factory to run other programs", { exact: false }).first()).toBeVisible();

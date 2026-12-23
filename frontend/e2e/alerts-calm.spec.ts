@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// Alerts that already work fold into two rows on Notifications, and Details opens the full choices.
+// Alerts that already work fold into two rows on Notifications, and Change opens the full choices.
 // When nothing is set up, or a saved alert has a problem, the full choices show as before. The server's
 // phone alert and browser push routes are mocked, so no message is sent anywhere.
 type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string; last_failure?: string; last_failure_at?: string };
@@ -51,7 +51,7 @@ function phoneCard(page: Page): Locator {
 }
 
 function changeAlerts(page: Page) {
-  return phoneCard(page).getByRole('button', { name: 'Details' });
+  return phoneCard(page).getByRole('button', { name: /^(Set up|Change)$/ });
 }
 
 async function noSidewaysScroll(page: Page) {
@@ -64,7 +64,7 @@ test('with nothing set up, the full choices show and stay open after a setup', a
   await expect(page.getByRole('heading', { name: 'On this device' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'On your phone' })).toBeVisible();
   await expandNotifications(page);
-  await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible();
   await expect(changeAlerts(page)).toHaveCount(0);
 
   // A setup that succeeds keeps its code on screen; the block does not fold under the person.
@@ -73,7 +73,7 @@ test('with nothing set up, the full choices show and stay open after a setup', a
   await expect(changeAlerts(page)).toHaveCount(0);
 });
 
-test('a saved phone link shows two rows, and Details opens every control', async ({ page }) => {
+test('a saved phone link shows two rows, and Change opens every control', async ({ page }) => {
   await openNotifications(page, { available: true, configured: true, service: 'slack', host: 'hooks.slack.com', saved_at: '2026-12-15T10:00:00Z' });
   const line = page.getByText('On · Slack', { exact: true });
   await expect(line).toBeVisible();
@@ -86,7 +86,7 @@ test('a saved phone link shows two rows, and Details opens every control', async
     await page.setViewportSize({ width, height: 844 });
     const box = await page.locator('.notify').boundingBox();
     expect(box!.height, `collapsed alerts at ${width}px`).toBeLessThanOrEqual(width === 1280 ? 90 : 140);
-    expect((await changeAlerts(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect((await changeAlerts(page).boundingBox())!.height).toBeGreaterThanOrEqual(width === 1280 ? 30 : 44);
     await noSidewaysScroll(page);
   }
   await page.setViewportSize({ width: 1280, height: 844 });
@@ -94,7 +94,7 @@ test('a saved phone link shows two rows, and Details opens every control', async
   await expandNotifications(page);
   await expect(changeAlerts(page)).toHaveCount(0);
   await expect(phoneCard(page).getByRole('button', { name: 'Hide' })).toBeFocused();
-  await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible();
   const card = phoneCard(page);
   await expect(card.getByText('Phone alerts are on:', { exact: false })).toBeVisible();
   for (const name of ['Send a test', 'Change link', 'Turn off']) await expect(card.getByRole('button', { name, exact: true })).toBeVisible();
@@ -119,7 +119,7 @@ test('this browser alone is named, and turning it off keeps the choices open', a
   // Turning the browser off from the open choices keeps them open, so the person sees the result.
   await expandNotifications(page);
   await page.getByRole('button', { name: 'Turn off' }).click();
-  await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible();
   await expect(changeAlerts(page)).toHaveCount(0);
 });
 

@@ -59,12 +59,12 @@ async function mockLinks(page: Page) {
 // openSettings opens the Settings page, where the link, folder and AI model cards live.
 async function openSettings(page: Page, section: 'ai-model' | 'code/link' | 'code/folder' | 'code/github') {
   await visitSettings(page, section);
-  await expect(page.getByRole("heading", { name: { 'code/link': 'Add a project from a link', 'code/folder': 'Your projects folder', 'code/github': 'GitHub connection', 'ai-model': 'AI model settings' }[section], exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: { 'code/link': 'Public link', 'code/folder': 'Projects folder', 'code/github': 'GitHub', 'ai-model': 'AI model' }[section], exact: true })).toBeVisible();
 }
 
 async function addLink(page: Page) {
   await openSettings(page, 'code/link');
-  await page.getByLabel('Public link').fill('https://example.com/notes.git');
+  await page.getByRole('textbox', { name: 'Public link' }).fill('https://example.com/notes.git');
   await page.getByRole('button', { name: 'Add link', exact: true }).click();
   await expect(page.locator('.project-setup-checks')).toBeVisible();
 }
@@ -138,7 +138,7 @@ test('the main screens use plain words for Factory\'s helper', async ({ page }, 
   await signIn(page, runtime);
   await openSettings(page, 'ai-model');
   await expect(page.getByText(helperStatus)).toBeVisible();
-  const settings = page.locator('section', { has: page.getByRole('heading', { name: 'AI model settings', exact: true }) });
+  const settings = page.getByRole('region', { name: 'AI model', exact: true });
   await expect(settings).not.toContainText('Worker');
   await page.getByRole("link", { name: "Tasks and schedules", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Send a request", exact: true })).toBeVisible();
@@ -241,7 +241,7 @@ for (const width of [1280, 390]) {
       const review = page.getByRole('dialog', { name: 'Request review', exact: true });
       await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
       // The review screen shows only the request board and its review, never the Settings page.
-      await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toHaveCount(0);
       await expect(page.getByRole('complementary', { name: 'Workspace navigation', includeHidden: true })).toHaveCount(1);
       await review.screenshot({ path: `${dir}/request-review-${width}-${scheme}.png` });
 

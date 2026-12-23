@@ -61,7 +61,7 @@ import { date, shortDate } from './dates';
 import { limitationWords } from './limitation-words';
 import { type History, RecoveryCount, WorkerSessions, JobDetail } from './operations';
 import { RecentRequests, shorten } from './recent-requests';
-import { type Route, decodeRequestID, pageOf, routeFromHash, scrollTargets } from './route';
+import { type Route, decodeRequestID, pageOf, routeFromHash } from './route';
 import { type Schedule, ScheduleCard } from './schedule-card';
 import { chooseTheme, ThemeSwitch } from './theme';
 import { type ThreadPage, type ThreadPagination, type ThreadRead, type ThreadReadMode, newestThreadRead, mergeThreadReads, type SavedFields, patchThread, withSaved } from './thread-reads';
@@ -140,12 +140,14 @@ function App() {
   // A finished action's message does not follow the person to another page.
   useEffect(() => leavePage(pageOf(hash)), [hash]);
   const [session, setSession] = useState<Session>({ authenticated: false });
-  // A link to one setup control opens its page lower down, so the page scrolls to that control once it is drawn.
   useEffect(() => {
-    const target = (scrollTargets[window.location.hash] ?? []).map((id) => document.getElementById(id)).find(Boolean);
-    if (target?.hasAttribute('tabindex')) { window.scrollTo(0, 0); target.focus({ preventScroll: true }); }
-    else if (target) target.scrollIntoView({ block: 'start' });
-    else if (route === 'harness' || route === 'inbox' || hash === '#workbench') window.scrollTo(0, 0);
+    if (route === 'harness' || route === 'agents') {
+      const id = hash === '#setup' ? 'setup-checklist-title' : route === 'agents' ? 'agents-title' : 'settings-title';
+      const heading = document.getElementById(id);
+      if (hash === '#setup') heading?.scrollIntoView({ block: 'start' });
+      else window.scrollTo(0, 0);
+      heading?.focus({ preventScroll: true });
+    } else if (route === 'inbox' || hash === '#workbench') window.scrollTo(0, 0);
   }, [route, hash, session.authenticated]);
   // The sign-in form waits for the first session read, so a signed-in person never sees it flash before the dashboard.
   const [sessionLoaded, setSessionLoaded] = useState(false);
@@ -199,7 +201,9 @@ function App() {
   // The operator's GitHub, public-link and notebook state decides what an open request's note offers and what the request forms say about where the result goes.
   // It is read again when GitHub settings connect or disconnect, so the setup checklist on the same page shows the change.
   const githubVersion = useIntakeStore().version;
-  const projectSource = useProjectSource(!!session.authenticated && session.role === 'operator', session.csrf ?? '', `${route === 'harness' ? hash : route}|${thread?.id ?? ''}|${githubVersion}`);
+  const [settingsAttempt, setSettingsAttempt] = useState(0);
+  const retrySettings = () => setSettingsAttempt(value => value + 1);
+  const projectSource = useProjectSource(!!session.authenticated && session.role === 'operator', session.csrf ?? '', `${route === 'harness' ? hash + settingsAttempt : route}|${thread?.id ?? ''}|${githubVersion}`);
   // Read notebook names when a request opens so a notebook job is labelled while it runs.
   const [, setNotebookListVersion] = useState(0);
   useEffect(() => {
@@ -1085,6 +1089,7 @@ function App() {
   // A Goal page is listed under Goals in the navigation.
   // A submitter opens Notifications from the Inbox and has no Settings link, so the Inbox stays marked as the current page.
   const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'notebooks'
+    : current === 'agents' && session.role === 'operator' ? 'harness'
     : current === 'harness' && session.role === 'submitter' ? 'inbox' : current;
   function refreshBoard() {
     void refreshThreads();
@@ -1303,12 +1308,12 @@ function App() {
     const notificationsSection = section === 'notifications';
     return frame(<Page id="settings" key={csrf} className={'settings-page' + (notificationsSection ? ' notifications-page' : '')}
       label={notificationsSection ? 'Notifications' : undefined} title={section ? settingsTitle(section) : 'Settings'} back={section && back}>
-      {!section && <SettingsOverview session={session} source={projectSource} alertsOn={alerts.enabled} browserStatus={alerts.browserStatus} showSetup={hash === '#setup'} />}
+      {!section && <SettingsOverview key={settingsAttempt} retry={retrySettings} session={session} source={projectSource} alertsOn={alerts.enabled} browserStatus={alerts.browserStatus} showSetup={hash === '#setup'} />}
       {section === 'ai-model' && <>
         <HarnessSettings csrf={csrf} onReady={refreshReadiness} />
         {firstRequest && <div className="narrow">{firstRequest}</div>}
       </>}
-      {section === 'code' && <CodeOverview session={session} source={projectSource}/>}
+      {section === 'code' && <CodeOverview retry={retrySettings} session={session} source={projectSource}/>}
       {section === 'code/link' && <GitLinkSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
       {section === 'code/folder' && <FolderSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
       {section === 'code/github' && <GitHubSettings csrf={csrf} onRepositoriesChanged={refreshReadiness} />}

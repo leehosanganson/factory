@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { ListError } from './page';
+import { readGitHub } from './project-source';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { reportIntakeNeedsToken, useIntakeStore } from './github-settings';
 import { announce, useAnnounce } from './announcer';
@@ -7,7 +9,6 @@ type IntakeSource = { alias: string; repository: string; label: string; enabled:
 type GitHubState = { available: boolean; connected: boolean };
 
 const base = '/ui/api/v1/intake';
-const githubBase = '/ui/api/v1/github';
 const loadFailure = 'Factory could not load issue settings.';
 const saveFailure = 'Factory could not save this issue setting. Try again.';
 // Codes that mean the GitHub token needs replacing; the GitHub card shows the matching next step.
@@ -37,7 +38,7 @@ function lastErrorText(code: string): string {
     case 'rate_limited': return 'GitHub asked Factory to slow down. It will try again later.';
     case 'poller_busy': return 'Another Factory process is checking issues right now. Factory will try again. If this keeps happening, close the other Factory copy that uses this database.';
     case 'project_disconnected': return 'This project is no longer connected. Add it again to keep checking its issues.';
-    case 'owner_changed': return 'Another copy of Factory already uses this label for this project. Pick a different label in Label to watch.';
+    case 'owner_changed': return 'Another copy of Factory already uses this label for this project.';
     default: return 'Factory could not check GitHub issues. It will try again.';
   }
 }
@@ -50,15 +51,6 @@ function problemAction(code: string, repository: string): ReactNode {
     case 'project_disconnected': return <div className="issue-intake-actions"><button type="button" onClick={() => { window.location.hash = '#settings/code/github-repository'; }}>{`Add ${repository} again`}</button></div>;
     default: return null;
   }
-}
-
-function minutesAgo(iso: string, now: number): string {
-  const seconds = Math.max(0, Math.floor((now - Date.parse(iso)) / 1000));
-  if (seconds < 60) return 'less than a minute ago';
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`;
-  const hours = Math.floor(minutes / 60);
-  return `${hours} ${hours === 1 ? 'hour' : 'hours'} ago`;
 }
 
 // IssueIntakeSettings lets the operator start Factory work from labelled GitHub issues, one block per connected project.
@@ -75,7 +67,22 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
   const [editing, setEditing] = useState('');
   const [notices, setNotices] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [now] = useState(() => Date.now());
+  const returnFocus = useRef('');
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editing) field.current?.focus();
+    else if (returnFocus.current) document.getElementById(returnFocus.current)?.focus();
+  }, [editing]);
+  const editLabel = (item: IntakeSource) => {
+    returnFocus.current = 'edit-label-' + item.alias;
+    setEditing(item.alias);
+    if (editing === item.alias) field.current?.focus();
+  };
+  const cancel = (item: IntakeSource) => {
+    setLabels(current => ({ ...current, [item.alias]: item.label }));
+    setErrors(current => ({ ...current, [item.alias]: '' }));
+    setEditing('');
+  };
   const gitHubVersion = useIntakeStore().version;
 
   useEffect(() => {
@@ -83,11 +90,12 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
     setUnavailable(false); setStarting(false); setLoadError(''); setHidden(false);
     const load = async () => {
       try {
-        const [githubResponse, response] = await Promise.all([
-          fetch(githubBase, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal }),
+        const [githubValue, response] = await Promise.all([
+          readGitHub(controller.signal),
           fetch(base, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal }),
         ]);
         if (controller.signal.aborted) return;
+        if (githubValue.available === false) { setGitHub({ available: false, connected: false }); return; }
         // Without the GitHub connection's routes, this copy has no intake card to show.
         if (response.status === 404) { setHidden(true); return; }
         if (response.status === 503) {
@@ -100,9 +108,8 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
           return;
         }
         const value = await response.json().catch(() => ({}));
-        const githubValue = await githubResponse.json().catch(() => ({}));
         if (controller.signal.aborted) return;
-        if (!response.ok || !githubResponse.ok) throw new RequestFailure(response.status, loadFailure);
+        if (!response.ok) throw new RequestFailure(response.status, loadFailure);
         const list: IntakeSource[] = value.sources || [];
         setGitHub({ available: Boolean(githubValue.available), connected: Boolean(githubValue.connected) });
         setSources(list);
@@ -145,93 +152,76 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
     reportIntakeNeedsToken(Boolean(github?.connected) && Boolean(sources?.some((item) => item.enabled && tokenCodes.includes(item.last_error))));
   }, [github, sources]);
 
-  const heading = <>
-    <p className="eyebrow">Issue intake</p>
-    <h2 id="issue-intake-title">Start work from GitHub issues</h2>
-  </>;
 
   useAnnounce(starting && 'Factory is starting or busy, so issue settings cannot be loaded yet.', 'assertive');
   useAnnounce(loadError, 'assertive');
-  useAnnounce(!sources && !loadError && !starting && 'Loading issue settings', 'polite', 1000);
+  useAnnounce(!sources && !loadError && !hidden && !monitorOnly && !unavailable && !github && !starting && 'Loading issue settings', 'polite', 1000);
 
   // Keep the token notice in sync on Code, without rendering the intake form there.
-  if (hidden || monitorOnly) return null;
+  if (monitorOnly) return null;
+  if (hidden) return <p>Issue intake isn’t available on this server. <a href="#github">GitHub settings</a></p>;
 
   if (unavailable) {
-    return <section className="panel narrow github-settings issue-intake" aria-labelledby="issue-intake-title">
-      {heading}
+    return <section className="panel narrow github-settings issue-intake" aria-labelledby="settings-title">
       <p>GitHub issue checking isn't available in this copy of Factory.</p>
     </section>;
   }
 
   if (starting) {
-    return <section className="panel narrow github-settings issue-intake" aria-labelledby="issue-intake-title">
-      {heading}
-      <p data-message="note">Factory is starting or busy, so issue settings cannot be loaded yet. Wait a moment, then select Try again.</p>
-      <div className="actions"><button type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
+    return <section className="panel narrow github-settings issue-intake" aria-labelledby="settings-title">
+      <ListError message="Factory is starting or busy. Wait a moment." retry={() => setAttempt(current => current + 1)}/>
     </section>;
   }
 
   if (github && !github.available) {
-    return <section className="panel narrow github-settings issue-intake" aria-labelledby="issue-intake-title">
-      {heading}
-      <p>GitHub isn't set up for this copy of Factory, so it can't watch issues. Start Factory with the desktop launcher, or ask the person who set it up to turn on GitHub.</p>
+    return <section className="panel narrow github-settings issue-intake" aria-labelledby="settings-title">
+      <p>GitHub isn’t set up on this server. <a href="#github">GitHub settings</a></p>
     </section>;
   }
 
   const connected = Boolean(github?.connected);
 
-  return <section className="panel narrow github-settings issue-intake" aria-labelledby="issue-intake-title">
-    {heading}
+  return <section className="panel narrow github-settings issue-intake" aria-labelledby="settings-title">
     {connected && Boolean(sources?.length) && <>
       <p>Factory checks open issues about once a minute. A matching label starts a request on the board. Factory removes the label without closing or commenting on the issue. GitHub links the pull request to the issue.</p>
       <p className="muted">Anyone who can add that label can start agent work. Limit access to people you trust.</p>
     </>}
-    {loadError && <>
-      <p className="github-field-error" data-message="error">{loadError}</p>
-      <div className="actions"><button type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
-    </>}
+    {loadError && <ListError message={loadError} retry={() => setAttempt(current => current + 1)}/>}
     {!sources && !loadError && <p data-message="note">Loading issue settings...</p>}
-    {sources && sources.length === 0 && <a className="intake-next" href="#github">{connected ? 'Add a repository' : 'Connect GitHub'}</a>}
-    {sources && sources.length > 0 && !connected && <div className="issue-intake-help">
-      <p className="github-field-error" data-message="error">Connect GitHub first, in Code settings.</p>
-      <div className="issue-intake-actions"><button type="button" className="secondary" onClick={() => { window.location.hash = '#settings/code/github-token'; }}>Fix this in GitHub settings</button></div>
-    </div>}
+    {sources && !connected && <p>Factory needs GitHub to watch issues. <a className="intake-next" href={sources.length ? '#settings/code/github-token' : '#github'}>Connect GitHub</a></p>}
+    {sources && connected && !sources.length && <a className="intake-next" href="#github">Add a repository</a>}
     {connected && sources?.map((item) => {
       const label = labels[item.alias] ?? item.label;
       const error = errors[item.alias];
-      const checked = item.last_checked_at ? `Last checked ${minutesAgo(item.last_checked_at, now)}.` : 'Factory has not checked yet.';
       const problem = item.enabled ? lastErrorText(item.last_error) : '';
       const action = item.enabled ? problemAction(item.last_error, item.repository) : null;
-      const hideChecked = tokenCodes.includes(item.last_error) || item.last_error === 'project_disconnected';
-      const status = notices[item.alias] || (item.enabled && !hideChecked ? checked : '');
+      const status = notices[item.alias];
       const expanded = editing === item.alias;
       return <div className="issue-intake-project" key={item.alias}>
         <div className="intake-row">
           <h2>{item.repository}</h2>
           {status && <span data-message="note" className="muted">{status}</span>}
-          <button className="secondary" type="button" aria-expanded={expanded} disabled={!!busy}
-            onClick={() => setEditing(expanded ? '' : item.alias)}>{item.label}</button>
+          <button className="secondary" type="button" id={`edit-label-${item.alias}`} aria-label={`Edit label ${item.label} for ${item.repository}`} aria-expanded={expanded} disabled={!!busy}
+            onClick={() => expanded ? cancel(item) : editLabel(item)}>{item.label}</button>
         <label className="issue-intake-toggle">
           <input
             type="checkbox"
             role="switch"
             className="issue-intake-switch"
-            aria-label={`Start work from issues in ${item.repository}`}
+            aria-label={`Start work from issues in ${item.repository}: ${item.enabled ? 'On' : 'Off'}`}
             checked={item.enabled}
             disabled={!!busy}
             onChange={(event) => void save(item, event.target.checked, item.label, event.target.checked ? 'Turned on.' : 'Turned off.')}
           />
-          <span className="issue-intake-state">{item.enabled ? 'On' : 'Off'}</span>
         </label>
         </div>
         {expanded && <form className="github-form" onSubmit={(event) => { event.preventDefault(); if (label.trim() && label.trim() !== item.label && !busy) void save(item, item.enabled, label.trim(), 'Label saved.'); }}>
           <label htmlFor={`issue-label-${item.alias}`}>Label to watch</label>
-          <input id={`issue-label-${item.alias}`} value={label} onChange={(event) => setLabels((current) => ({ ...current, [item.alias]: event.target.value }))} autoComplete="off" spellCheck={false} disabled={busy === item.alias} aria-invalid={error ? true : undefined}/>
+          <input ref={field} id={`issue-label-${item.alias}`} value={label} onChange={(event) => setLabels((current) => ({ ...current, [item.alias]: event.target.value }))} autoComplete="off" spellCheck={false} disabled={busy === item.alias} aria-invalid={error ? true : undefined}/>
           {!item.enabled && <p className="muted">This label takes effect when you turn intake on.</p>}
-          {label.trim() !== item.label && <div className="actions"><button className="secondary" type="submit" disabled={!!busy || !label.trim()}>Save label</button></div>}
+          <div className="actions">{label.trim() !== item.label && <button className="secondary" type="submit" disabled={!!busy || !label.trim()}>Save label</button>}<button type="button" className="secondary" disabled={!!busy} onClick={() => cancel(item)}>Cancel</button></div>
         </form>}
-        {problem && <p className="github-field-error" data-message="error">{problem}</p>}
+        {problem && <p className="github-field-error" data-message="error">{problem}{item.last_error === 'owner_changed' && <> <button type="button" className="secondary" disabled={!!busy} onClick={() => editLabel(item)}>Change the label</button></>}</p>}
         {action}
         {error && <p className="github-field-error" data-message="error">{error}</p>}
       </div>;

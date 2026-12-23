@@ -1,3 +1,4 @@
+import { ListError } from './page';
 import { useChangeRequest } from './change-request';
 import { IconButton } from './icons';
 import { useEffect, useState } from 'react';
@@ -10,7 +11,7 @@ type LinkStatus = { available: boolean; projects: LinkProject[] };
 type Errors = { link?: string; general?: string };
 
 const base = '/ui/api/v1/git/projects';
-const loadFailure = 'Factory could not load your link projects. Refresh the page to try again.';
+const loadFailure = 'Factory could not load your link projects.';
 
 // RequestFailure keeps the server's plain message for the screen; the HTTP status never reaches the page.
 class RequestFailure extends Error {
@@ -46,10 +47,12 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   // The link project just added, so its check choice can be offered before its first request.
+  const [attempt, setAttempt] = useState(0);
   const [checksFor, setChecksFor] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
+    setLoadError('');
     const load = async () => {
       try {
         const response = await fetch(base, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
@@ -65,7 +68,7 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
     };
     void load();
     return () => controller.abort();
-  }, [csrf]);
+  }, [csrf, attempt]);
 
   const run = async (field: keyof Errors, fallback: string, task: () => Promise<string>) => {
     setBusy(true); setNote(''); setConfirm(null); setErrors((current) => ({ ...current, [field]: '' }));
@@ -102,12 +105,11 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
   useAnnounce(note);
   useAnnounce(errors.link, 'assertive');
   useAnnounce(errors.general, 'assertive');
-  return <section className="panel narrow github-settings" aria-labelledby="git-link-title">
-    <p className="eyebrow">Your code</p><h2 id="git-link-title" tabIndex={-1}>Add a project from a link</h2>
+  return <section className="panel narrow github-settings" aria-labelledby="settings-title">
     <p>Factory works on a copy. You get a zip file, not a {cr.noun}.</p>
     {hidden && <p>Public links are not available on this server.</p>}
     {!hidden && !status && !loadError && <p data-message="note">Loading link projects...</p>}
-    {loadError && <p className="error" data-message="error">{loadError}</p>}
+    {loadError && <ListError message={loadError} retry={() => setAttempt(value => value + 1)}/>}
     {status && <>
       {status.projects.length > 0 && <h2 className="github-subheading">Link projects</h2>}
       <ul className="github-repositories">

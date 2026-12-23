@@ -213,7 +213,7 @@ test('Save for reuse names what is missing and hides the line once a name is wri
     await page.route(/\/ui\/api\/v1\/github(\/.*)?$/, (route: Route) => route.fulfill({ json: { available: true, connected: true, login: 'octo-user', token_last_four: '1234', projects: [{ alias: 'fixture', repository: 'fixture', base_branch: 'main' }] } }));
     await signInAsOperator(page, fixture);
     await visitSettings(page, 'issues');
-    await page.getByRole('button', { name: 'factory', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit label factory for fixture', exact: true }).click();
     const label = page.locator('#issue-label-fixture');
     const form = label.locator('xpath=ancestor::form');
     const save = form.getByRole('button', { name: 'Save label', exact: true });

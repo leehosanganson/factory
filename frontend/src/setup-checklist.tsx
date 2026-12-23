@@ -28,7 +28,7 @@ export function SetupSummary({ needs, checking = false }: { needs: string[]; che
   const model = needs.includes('an AI model');
   const project = needs.includes('your own project');
   return <div className="setup-summary">
-    <a href="#setup" aria-label="See all setup steps" title="See all setup steps">
+    <a href="#setup" aria-label="AI model, Project: See all setup steps" title="See all setup steps">
       <span className={checking ? '' : model ? 'next' : 'done'}>AI model</span>
       <span className={!project ? 'done' : model || checking ? '' : 'next'}>Project</span>
     </a>
@@ -59,6 +59,7 @@ export function useTeam(csrf: string): Team {
         if (!response.ok) throw new Error('teammates');
         const body = await response.json() as { teammates?: { enabled?: boolean }[] };
         const invitesResponse = await read('/ui/api/v1/invites');
+        if (!invitesResponse.ok && invitesResponse.status !== 404) throw new Error('invites');
         const invites = invitesResponse.ok ? ((await invitesResponse.json()) as { invites?: unknown[] }).invites?.length ?? 0 : 0;
         setTeam({ state: 'known', teammates: (body.teammates ?? []).filter((teammate) => teammate.enabled).length, invites });
       } catch {
@@ -90,7 +91,7 @@ function githubStep(state?: GitHubReady): Pick<Step, 'state' | 'detail'> {
 }
 
 function teamStep(team: Team): Pick<Step, 'state' | 'detail'> {
-  if (team.state !== 'known') return team.state === 'failed' ? { state: 'todo', detail: 'Factory could not check teammates. Reload the page to try again.' } : { state: 'checking', detail: 'Checking teammates.' };
+  if (team.state !== 'known') return team.state === 'failed' ? { state: 'todo', detail: 'Status unavailable' } : { state: 'checking', detail: 'Checking teammates.' };
   if (team.teammates) return { state: 'done', detail: `${team.teammates === 1 ? '1 teammate' : `${team.teammates} teammates`}` };
   const waiting = team.invites ? ` ${team.invites === 1 ? '1 invite is' : `${team.invites} invites are`} not used yet.` : '';
   return { state: 'todo', detail: `No teammates yet${waiting}` };
@@ -119,7 +120,7 @@ export function SetupChecklist({ csrf, team, executionReady, repositories, folde
     ...(team.state === 'hidden' ? [] : [{ key: 'teammates', name: 'Teammates', required: false, href: '#teammates', link: 'Go to teammate settings', ...teamStep(team) }]),
     {
       key: 'alerts', name: 'Phone alerts', required: false, href: '#settings/notifications', link: 'Go to Notification settings',
-      ...(phone.linked ? { state: 'done', detail: 'On' }
+      ...(phone.failed ? { state: 'todo', detail: 'Status unavailable' } : phone.linked ? { state: 'done', detail: 'On' }
         : alertsOn ? { state: 'done', detail: 'Browser only' }
           : !phone.checked ? { state: 'checking', detail: 'Checking your alerts.' }
             : { state: 'todo', detail: 'Off' }),
@@ -132,9 +133,8 @@ export function SetupChecklist({ csrf, team, executionReady, repositories, folde
   return <section id="setup-checklist" className="panel narrow setup-checklist" aria-labelledby="setup-checklist-title">
     <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
-        <span id="setup-checklist-title" className="setup-checklist-title">Set up Factory</span>
+        <h2 id="setup-checklist-title" tabIndex={-1} className="setup-checklist-title">Set up Factory</h2>
         <span className="setup-checklist-count">{done} of {steps.length} done{requiredDone && done < steps.length ? '. Required steps done' : ''}</span>
-        <span className="setup-checklist-toggle" aria-hidden="true">{open ? 'Hide steps' : 'Show steps'}</span>
       </summary>
       <ol className="setup-steps">
         {steps.map((step) => <li key={step.key} className={`setup-step is-${step.state} ${step.required ? 'is-required' : 'is-optional'}`}>
@@ -142,7 +142,7 @@ export function SetupChecklist({ csrf, team, executionReady, repositories, folde
           <span className="setup-step-need">{step.required ? 'Required' : 'Optional'}</span>
           <span className="sr-only setup-step-status">{stateWords[step.state]}</span>
           <span className="muted setup-step-detail" title={step.detail}>{step.detail}</span>
-          {step.href && step.state !== 'checking' && <a className="setup-step-link" aria-label={step.link} href={step.href}>{step.state === 'done' ? 'View' : 'Set up'}</a>}
+          {step.href && step.state !== 'checking' && <a className="setup-step-link" aria-label={`${step.state === 'done' ? 'View' : 'Set up'}: ${step.link}`} href={step.href}>{step.state === 'done' ? 'View' : 'Set up'}</a>}
         </li>)}
       </ol>
     </details>

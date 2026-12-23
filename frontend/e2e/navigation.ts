@@ -22,10 +22,7 @@ export async function visitNotifications(page: Page, expand = true) {
 }
 
 export async function expandNotifications(page: Page) {
-  const details = page.locator('.notify-row').getByRole('button', { name: 'Details' });
-  await expect(details).toHaveCount(2);
-  await details.first().click();
-  await details.last().click();
+  await page.locator('#notify-phone').locator('..').getByRole('button', { name: /^(Set up|Change)$/ }).click();
 }
 
 // openBoardFilters shows the Requests board's filter and sort fields, which sit behind the Filter button in the page tools.

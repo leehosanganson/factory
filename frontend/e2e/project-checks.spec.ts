@@ -129,7 +129,7 @@ test('cancelling a settings change closes the form and returns focus to its butt
 test('a current choice that cannot be read in Settings says so, and Try again reads it', async ({ page }, testInfo) => {
   const reads = await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', true);
   await visitSettings(page, 'checks');
-  const notice = page.locator('[data-message="note"]').filter({ hasText: 'Factory could not read the current choice.' });
+  const notice = page.locator('[data-message="error"]').filter({ hasText: 'Factory could not read the current choice.' });
   await expect(notice).toBeVisible();
   reads.fail = false;
   await notice.getByRole('button', { name: 'Try again', exact: true }).click();

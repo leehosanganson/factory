@@ -25,10 +25,10 @@ for (const role of ['operator', 'submitter'] as const) {
     await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
     const setup = page.getByRole('region', { name: 'Notifications', exact: true });
     await expect(setup).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0);
     await visitNotifications(page);
     await expect(page).toHaveURL(/#settings\/notifications$/);
-    await expect(setup.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
+    await expect(setup.getByRole('button', { name: 'Turn on' })).toBeVisible();
     await expect(setup.getByRole('button', { name: 'Use a phone app instead' })).toHaveCount(role === 'operator' ? 1 : 0);
     await expect(setup.getByRole('button', { name: 'Slack', exact: true })).toHaveCount(role === 'operator' ? 1 : 0);
     if (role === 'submitter') {
@@ -122,7 +122,7 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await expect(page.locator('#task')).toHaveValue('Keep this draft');
   await page.getByRole('link', { name: 'Choose an AI model' }).first().click();
   await expect(page).toHaveURL(/#settings\/ai-model$/);
-  await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
 });
 
 test('operator picks a Worker model, saves and tests it, then confirms new work', { tag: '@core' }, async ({ page }) => {
@@ -147,7 +147,7 @@ test('operator picks a Worker model, saves and tests it, then confirms new work'
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
-  await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
   // With nothing saved, the Worker's first model is preselected and ready to save.
   await expect(nativeField(page.getByLabel('Model', { exact: true }))).toHaveValue('0');
   await expect(page.locator('.model-state')).toHaveText('Not tested');
@@ -303,7 +303,7 @@ test('a newer test started elsewhere stops this check without confirming', { tag
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
   await page.getByRole('button', { name: 'Use this model', exact: true }).click();
-  const alert = page.getByRole('region', { name: 'AI model settings', exact: true }).locator('[data-message="error"]');
+  const alert = page.getByRole('region', { name: 'AI model', exact: true }).locator('[data-message="error"]');
   await expect(alert).toHaveText('A newer test started, perhaps from another window. Its result appears below.', { timeout: 15_000 });
   expect(actions).toEqual(['validate']);
 });
@@ -328,7 +328,7 @@ test('a status check that keeps failing mid-test says the result appears after a
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
   await page.getByRole('button', { name: 'Use this model', exact: true }).click();
-  const alert = page.getByRole('region', { name: 'AI model settings', exact: true }).locator('[data-message="error"]');
+  const alert = page.getByRole('region', { name: 'AI model', exact: true }).locator('[data-message="error"]');
   await expect(alert).toHaveText('Could not check the test result. The test may still be running; its result will appear after you refresh the page.', { timeout: 20_000 });
   expect(actions).toEqual(['validate']);
 });
@@ -360,17 +360,17 @@ test('operator saves an API key that is never shown again, then removes it',{ ta
   await expect(page.getByText(/If this page shows an API key box, paste your key there and save/)).toBeVisible();
   const key = page.getByLabel('API key for Anthropic', { exact: true });
   await expect(key).toHaveAttribute('type', 'password');
-  await expect(page.getByText("No key saved. Factory will try the server’s own sign-in, if it has one.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Factory won’t show your key again. No key saved. Factory will try the server’s own sign-in, if it has one.", { exact: true })).toBeVisible();
   await key.fill('sk-ant-e2e-0123456789');
   await expect(page.getByText('Unsaved', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Use this model', exact: true }).click();
-  await expect(page.getByText(/^A key is saved \(since .*\)\. Leave this box empty to keep it\.$/)).toBeVisible();
+  await expect(page.getByText(/^Factory won’t show your key again\. A key is saved \(since .*\)\. Leave this box empty to keep it\.$/)).toBeVisible();
   await expect(key).toHaveValue('');
   expect(posts.map((input) => input.action)).toEqual(['save', 'validate']);
   expect(posts[0].api_key).toBe('sk-ant-e2e-0123456789');
   expect(await page.locator('main').innerText()).not.toContain('sk-ant-e2e');
   await page.getByRole('button', { name: 'Remove saved key', exact: true }).click();
-  await expect(page.getByText("No key saved. Factory will try the server’s own sign-in, if it has one.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Factory won’t show your key again. No key saved. Factory will try the server’s own sign-in, if it has one.", { exact: true })).toBeVisible();
   expect(posts[2]).toMatchObject({ action: 'save', provider: 'anthropic', model: 'sonnet', remove_key: true });
   expect(posts[2].api_key).toBeUndefined();
 });
@@ -383,8 +383,8 @@ test('AI model settings labels every field and says why actions are off', { tag:
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
-  await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
-  const section = page.locator('section', { has: page.getByRole('heading', { name: 'AI model settings', exact: true }) });
+  await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
+  const section = page.getByRole('region', { name: 'AI model', exact: true });
   await expect(section).toContainText('AI service name');
   await expect(page.getByLabel('AI service name', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Model name', { exact: true })).toBeVisible();
@@ -420,7 +420,7 @@ test('AI model settings turns each failed save into a next step', { tag: '@core'
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
   await page.getByLabel('Model name', { exact: true }).fill('other-model');
-  const alert = page.getByRole('region', { name: 'AI model settings', exact: true }).locator('[data-message="error"]');
+  const alert = page.getByRole('region', { name: 'AI model', exact: true }).locator('[data-message="error"]');
   for (const expected of [
     'Names must start with a letter or digit and use only letters, digits, dots, underscores, slashes, and dashes. Pick a name from the list if you are unsure.',
     'These settings changed in another window. Reload this page, then try again.',
@@ -467,7 +467,7 @@ test('operator returning from confirmed AI model settings sees readiness without
   await expect(page.getByRole('link', { name: 'Choose an AI model' })).toBeVisible();
 
   await openAiModelSettings(page);
-  await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'AI model', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Use this model for new work', exact: true }).click();
   await expect(page.locator('.model-state').filter({ hasText: 'In use' })).toBeVisible();
 

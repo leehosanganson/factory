@@ -22,10 +22,3 @@ export function routeFromHash(hash: string): Route {
 export function pageOf(hash: string) {
   return routeFromHash(hash) === 'workbench' && !/^#request\/[^/]+\/page$/.test(hash) ? 'workbench' : hash;
 }
-
-export const scrollTargets: Record<string, string[]> = {
-  '#setup': ['setup-checklist'], '#ai-model': ['harness-title'], '#teammates': ['teammates-title'],
-  '#add-project': ['add-project-title'], '#settings/code': ['add-project-title'],
-  '#github': ['github-title'], '#settings/code/github': ['github-title'],
-  '#settings/code/link': ['git-link-title'], '#settings/code/folder': ['folder-title'],
-};

@@ -1,3 +1,4 @@
+import { ListError } from './page';
 import { Hint } from './hint';
 import { useEffect, useState } from 'react';
 import { IconButton } from './icons';
@@ -10,7 +11,7 @@ type FolderView = { path: string; available: boolean; projects: FolderProject[];
 type FolderAction = { id: string; status: string; message: string };
 
 const base = '/ui/api/v1/folder/projects';
-const loadFailure = 'Factory could not load your projects folder. Refresh the page to try again.';
+const loadFailure = 'Factory could not load your projects folder.';
 const stateWords: Record<string, string> = {
   ready: 'Ready',
   needs_version_control: 'Not tracking changes yet',
@@ -74,6 +75,7 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
 
   useEffect(() => {
     const controller = new AbortController();
+    setLoadError('');
     const load = async () => {
       try {
         const response = await fetch(base, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
@@ -128,20 +130,19 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
   useAnnounce(loadError, 'assertive');
   useAnnounce(note);
   useAnnounce(error, 'assertive');
-  return <section className="panel narrow github-settings" aria-labelledby="folder-title">
-    <h2 id="folder-title" tabIndex={-1}>Your projects folder</h2>
+  return <section className="panel narrow github-settings" aria-labelledby="settings-title">
     <p>Each folder on your server holds a project or notebook. Project changes wait for approval.</p>
     {view?.path && <p className="folder-path"><span>Projects folder: <code>{view.path}</code></span> <IconButton icon="copy" label="Copy" onClick={() => void navigator.clipboard.writeText(view.path).then(() => setNote('Copied the folder path.'), () => setError('Could not copy the path. Select it and copy it by hand.'))} /></p>}
     {hidden && <p>The projects folder is not available on this server.</p>}
     {!hidden && !view && !loadError && <p data-message="note">Loading your projects folder...</p>}
-    {loadError && <p className="error" data-message="error">{loadError}</p>}
+    {loadError && <ListError message={loadError} retry={() => setReload(value => value + 1)}/>}
     {view && !view.available && <p className="muted">{view.message || 'Your projects folder is not available yet. Check that Factory was started with its projects folder, then refresh this page.'}</p>}
     {view?.available && <>
       {view.refresh_pending && <p className="muted" data-message="note">Checking the folder again...</p>}
       {view.truncated && <p className="muted">There are more folders than Factory shows. Remove some to see the rest.</p>}
       {view.projects.length === 0 && <p className="muted">No projects yet. Create an empty project below, or add one to the folder yourself.</p>}
       <ul className="github-repositories" aria-label="Projects in your folder">
-        {view.projects.map((project) => <li key={project.name}>
+        {view.projects.filter(project => project.state !== 'ready' || project.reason).map((project) => <li key={project.name}>
           <strong title={project.name}>{project.name}</strong><span className="folder-state">{stateWords[project.state] || 'Not available'}</span>{project.reason && <span className="folder-reason">{project.reason}</span>}
           {project.state === 'needs_version_control' && <div className="actions"><button type="button" className="secondary" disabled={busy} aria-label={`Set up ${project.name} to track changes`} onClick={() => setUp(project.name)}>Set up</button></div>}
         </li>)}
@@ -150,7 +151,7 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
         <div className="label-hint"><label htmlFor="folder-new-name">Name for a new empty project</label><Hint label="Project name rules" id="folder-name-help">Use lowercase letters, numbers and dashes, up to 39 characters.</Hint></div>
         <input id="folder-new-name" aria-describedby="folder-name-help" type="text" value={name} onChange={(event) => setName(event.target.value)} placeholder="my-notes" autoComplete="off" spellCheck={false} disabled={busy}/>
 
-        <div className="actions reason-after-primary"><button type="submit" disabled={busy || name.trim() === ''}>Create empty project</button><button type="button" className="secondary" disabled={busy} onClick={refresh}>Check the folder again</button></div>
+        <div className="actions"><button type="submit" disabled={busy || name.trim() === ''}>Create empty project</button><button type="button" className="secondary" disabled={busy} onClick={refresh}>Check the folder again</button></div>
       </form>
     </>}
     {checksFor && <ProjectSetupChecks key={checksFor} project={checksFor} csrf={csrf} onDone={() => setChecksFor('')}/>}

@@ -1,5 +1,6 @@
 import type { AgentChoice } from './agent-field';
 import { Face } from './face';
+import { IconLink } from './icons';
 import { Page } from './page';
 
 const places = { sandbox: 'In a sandbox on your server', process: 'On your server, without a sandbox' };
@@ -16,7 +17,8 @@ function agentFacts({ service_label, model, isolation }: AgentChoice) {
 
 // AgentsPage shows everyone what runs each agent. The admin changes it in Settings.
 export function AgentsPage({ agents = [], operator }: { agents?: AgentChoice[]; operator: boolean }) {
-  return <Page id="agents" title="Agents" subtitle={operator ? <a href="#settings/ai-model">Change in AI settings</a> : 'Only the admin can change these.'}>
+  return <Page id="agents" title="Agents" className="settings-page" back={operator && <IconLink className="settings-back" icon="back" label="Back to Settings" href="#settings" />}>
+    {operator ? <p><a href="#settings/ai-model">Change in AI settings</a></p> : agents.length > 0 && <p className="muted">Only the admin can change these.</p>}
     {agents.length ? <ul className="agent-list" aria-labelledby="agents-title">
       {agents.map(agent => <li key={agent.name}>
         <Face name={agent.label} agent captioned />

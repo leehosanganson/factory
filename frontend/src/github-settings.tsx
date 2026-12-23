@@ -1,3 +1,4 @@
+import { ListError } from './page';
 import { Hint } from './hint';
 import { useEffect, useState } from 'react';
 import { IconButton } from './icons';
@@ -16,7 +17,7 @@ const base = '/ui/api/v1/github';
 const loadFailure = 'Factory could not load your GitHub settings.';
 const linkBase = '/ui/api/v1/git/projects';
 const folderBase = '/ui/api/v1/folder/projects';
-const startingText = 'Factory is starting or busy, so GitHub cannot be checked yet. Wait a moment, then select Try again.';
+const startingText = 'Factory is starting or busy, so GitHub cannot be checked yet. Wait a moment.';
 // Repository errors that mean the token cannot read or change the repository, so a new token with the right permissions can fix them.
 const permissionCodes = ['github_repository_not_writable', 'github_repository_not_found'];
 // Repository errors that need a new token, which also includes a rejected token from the Add form.
@@ -168,7 +169,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
   useEffect(() => {
     const target = window.location.hash.split('/')[2];
     if (!target?.startsWith('github-') || !(status || missing || starting || loadError)) return;
-    jumpTo(target, 'github-title');
+    jumpTo(target, 'settings-title');
   }, [status, missing, starting, loadError]);
 
   // run shows a failure under the field that caused it, so the message sits next to what to fix.
@@ -231,28 +232,21 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
   useAnnounce(errors.repository && repositoryProblem(codes.repository, errors.repository), 'assertive');
   useAnnounce(errors.general, 'assertive');
   if (missing || status?.available === false) {
-    return <section className="panel narrow github-settings" aria-labelledby="github-title">
-      <p className="eyebrow">GitHub setup</p><h2 id="github-title" tabIndex={-1}>GitHub connection</h2>
+    return <section className="panel narrow github-settings" aria-labelledby="settings-title">
       <p>This copy of Factory was started without GitHub support. Start Factory with the desktop launcher, or ask the person who set it up to turn on GitHub.</p>
       <OtherWays/>
     </section>;
   }
 
   if (starting) {
-    return <section className="panel narrow github-settings" aria-labelledby="github-title">
-      <p className="eyebrow">GitHub setup</p><h2 id="github-title" tabIndex={-1}>GitHub connection</h2>
-      <p data-message="note">{startingText}</p>
-      <div className="actions"><button type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
+    return <section className="panel narrow github-settings" aria-labelledby="settings-title">
+      <ListError message={startingText} retry={() => setAttempt(value => value + 1)}/>
     </section>;
   }
 
-  return <section id="github-connection" className="panel narrow github-settings" aria-labelledby="github-title">
-    <p className="eyebrow">GitHub setup</p><h2 id="github-title" tabIndex={-1}>GitHub connection</h2>
+  return <section id="github-connection" className="panel narrow github-settings" aria-labelledby="settings-title">
     {!status && !loadError && <p data-message="note">Loading GitHub settings...</p>}
-    {loadError && <>
-      <p className="github-field-error" data-message="error">{loadError}</p>
-      <div className="actions"><button type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
-    </>}
+    {loadError && <ListError message={loadError} retry={() => setAttempt(value => value + 1)}/>}
     {status && !status.connected && <>
       {!rejected && <>
       <p>Connect GitHub so finished work opens a pull request — a proposed change someone can review and merge — in your repository.</p>

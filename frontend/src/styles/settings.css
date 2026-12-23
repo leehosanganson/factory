@@ -48,18 +48,13 @@
 .github-settings a.github-token-button.secondary:hover { background: var(--hover); }
 @media (max-width: 480px) {
   .github-settings .issue-intake-actions > button { width: 100%; }
-  .github-settings #github-title { line-height: 1.2; }
 }
 /* The Inbox's Notification settings link sits at the right end of its heading row, after any unread count. */
 .threads-panel .section-heading > .icon-action { margin-left: auto; }
 /* Notifications on the Requests board: "On this device" and "On your phone" side by side. */
 .notify { display: grid; gap: var(--space-4); }
-.notify-choices { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); gap: var(--space-4); }
 /* On Settings › Notifications each card is only as tall as its own content. */
-.notifications-page .notify-choices { align-items: start; }
 .notify-fallback { margin-top: 10px; }
-.notify-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; color: var(--ink-soft); font-size: .875rem; }
-.notify-status p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .notify .phone-alerts, .notify .phone-alerts-form { max-width: none; }
 .notify-choice { min-width: 0; color: var(--ink-soft); font-size: .875rem; }
 .notify-choice .alerts-panel { background: transparent; }
@@ -79,12 +74,8 @@
 .phone-alerts .phone-alerts-links button { min-height: 44px; }
 .notify-address { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 .notify-address code { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border-radius: var(--radius); background: var(--sunk); white-space: nowrap; overflow-x: auto; }
-.notify-solo { max-width: none; }
 .notify-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .notify-app-helper { margin: 6px 0 0; }
-@media (max-width: 760px) {
-  .notify-choices { grid-template-columns: minmax(0, 1fr); }
-}
 
 /* ---- Batch 9: reasons for disabled actions ---- */
 /* A short line names what is missing. In a wide action row it takes its own line below the buttons, so the buttons stay in one row. On a phone the row is a column and the line sits directly under the primary button. */
@@ -92,7 +83,6 @@
 .actions:has(> .disabled-reason), .goal-actions:has(> .disabled-reason), .thread-goal:has(> .disabled-reason), .thread-owner-actions:has(> .disabled-reason), .ticket-actions:has(> .disabled-reason) { display: flex; flex-wrap: wrap; gap: 8px; }
 .actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason, .ticket-actions > .disabled-reason { order: 1; flex: 0 0 100%; margin: 0; }
 /* In a narrow column the buttons wrap, so the line sits directly under the primary button rather than after the secondary one. */
-.actions.reason-after-primary > .disabled-reason { order: 0; }
 @media (max-width: 640px) { .actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason, .ticket-actions > .disabled-reason { order: 0; flex: 0 0 auto; width: 100%; } .actions:has(> .disabled-reason) { flex-wrap: nowrap; } }
 /* ---- end Batch 9 ---- */
 
@@ -106,4 +96,4 @@
 .agent-facts li { overflow-wrap: anywhere; }
 .agent-facts li + li::before { content: '·'; margin-right: var(--space-2); }
 @media (max-width: 640px) { .agent-facts { display: grid; } .agent-facts li + li::before { content: none; } }
-@media (max-width: 640px) { [data-page=agents] .page-subtitle a { display: inline-flex; align-items: center; min-height: 44px; } }
+@media (max-width: 640px) { [data-page=agents] .page-content > p a { display: inline-flex; align-items: center; min-height: 44px; } }

@@ -48,7 +48,7 @@ test('Notebook-only settings lead to code setup without counting notebooks as pr
   await page.locator('#setup-checklist summary').click();
   await page.getByRole('link', { name: /Connect GitHub/ }).click();
   await expect(page).toHaveURL(/#github$/);
-  await expect(page.locator('#github-title')).toBeInViewport();
+  await expect(page.getByRole('heading', { level: 1, name: 'GitHub' })).toBeInViewport();
   await page.getByRole('link', { name: 'Back to Code' }).click();
   await page.getByRole('link', { name: 'Back to Settings' }).click();
   await page.locator('.settings-list a[href="#settings/checks"]').click();
@@ -56,7 +56,7 @@ test('Notebook-only settings lead to code setup without counting notebooks as pr
   await page.getByRole('link', { name: 'Add a project' }).click();
   await expect(page).toHaveURL(/#settings\/code$/);
   await page.getByRole('link', { name: /GitHub/ }).press('Enter');
-  await expect(page.locator('#github-title')).toBeFocused();
+  await expect(page.getByRole('heading', { level: 1, name: 'GitHub' })).toBeFocused();
   await page.getByRole('link', { name: 'Back to Code' }).click();
   await page.getByRole('link', { name: 'Back to Settings' }).click();
   await page.locator('.settings-list a[href="#settings/issues"]').click();
@@ -65,14 +65,13 @@ test('Notebook-only settings lead to code setup without counting notebooks as pr
 
 test('Settings shows current status and opens just the chosen section', async ({ page }) => {
   await openOverview(page);
-  for (const [section, name, heading] of [
-    ['ai-model', 'AI model', 'AI model settings'], ['code', 'Code', 'Add a project'], ['teammates', 'Teammates', 'Teammate accounts'],
-    ['checks', 'Project checks', 'How Factory checks projects'], ['issues', 'Issue intake', 'Start work from GitHub issues'],
+  for (const [section, name] of [
+    ['ai-model', 'AI model'], ['code', 'Code'], ['teammates', 'Teammates'], ['checks', 'Project checks'], ['issues', 'Issue intake'],
   ]) {
     await page.locator(`a[href="#settings/${section}"]`).click();
     await expect(page).toHaveURL(new RegExp(`#settings/${section}$`));
     await expect(page.locator('h1')).toHaveText([name]);
-    await expect(page.getByRole('heading', { name: heading, level: 2 })).toBeVisible();
+    await expect(page.getByRole('heading', { name, level: 1 })).toBeFocused();
     await expect(page.locator('.settings-list')).toHaveCount(section === 'code' ? 1 : 0);
     if (section === 'teammates') {
       await expect(page.locator('.team-avatar')).toHaveText(['JP', 'RC']);
@@ -85,7 +84,7 @@ test('Settings shows current status and opens just the chosen section', async ({
     await expect(page.locator('.settings-list')).toHaveCount(2);
   }
   await page.goBack();
-  await expect(page.locator('#issue-intake-title')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Issue intake' })).toBeVisible();
   await page.goForward();
   await expect(page.locator('.settings-list')).toHaveCount(2);
 });
@@ -113,13 +112,13 @@ test('Settings rows fit a phone and offer full-width tap targets', async ({ page
 test('Code opens one source at a time with keyboard focus', async ({ page }) => {
   await openOverview(page);
   await page.locator('a[href="#settings/code"]').click();
-  await expect(page.locator('.project-directory li')).toHaveText(['websiteGitHubReady']);
-  for (const [path, title] of [['link', 'git-link'], ['folder', 'folder'], ['github', 'github']]) {
+  await expect(page.locator('.project-directory li')).toHaveText(['websiteGitHub']);
+  for (const [path, title] of [['link', 'Public link'], ['folder', 'Projects folder'], ['github', 'GitHub']]) {
     await page.locator(`a[href="#settings/code/${path}"]`).press('Enter');
-    await expect(page.locator(`#${title}-title`)).toBeFocused();
-    await expect(page.locator('#folder-title, #github-title, #git-link-title')).toHaveCount(1);
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeFocused();
+    await expect(page.locator('.settings-page .github-settings')).toHaveCount(1);
     await page.getByRole('link', { name: 'Back to Code' }).click();
-    await expect(page.locator('#add-project-title')).toBeFocused();
+    await expect(page.getByRole('heading', { level: 1, name: 'Code' })).toBeFocused();
   }
 });
 
@@ -133,6 +132,7 @@ test('GitHub and AI load failures leave usable settings', async ({ page }) => {
   await retry.click();
   await expect(page.getByText('AI service name', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Back to Settings' }).click();
+  await expect(retry).toHaveCount(1);
   for (const name of ['GitHub', 'Issue intake']) await expect(page.getByRole('link', { name: name + ' Status unavailable' })).toBeVisible();
 });
 
@@ -144,4 +144,72 @@ test('an unsupported browser is not described as off', async ({ page }) => {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByRole('link', { name: 'Notifications Not supported in this browser' }).click();
   await expect(page.getByText('Not supported in this browser')).toBeVisible();
+});
+
+
+for (const status of [404, 503]) test(`GitHub not installed (${status}) is not a read failure`, async ({ page }) => {
+  await openOverview(page);
+  await page.route('**/ui/api/v1/github', route => route.fulfill({ status, json: { error: { code: 'github_unavailable' } } }));
+  await page.evaluate(() => { location.hash = '#setup'; });
+  await expect(page.locator('.setup-step-detail', { hasText: 'Not turned on' })).toHaveCount(1);
+  await expect(page.locator('.settings-list a[href="#github"], .settings-list a[href="#settings/issues"]')).toHaveCount(0);
+  await expect(page.getByText('Status unavailable')).toHaveCount(0);
+  await page.locator('.settings-list a[href="#settings/code"]').click();
+  await expect(page.getByRole('link', { name: 'GitHub Not available on this server' })).toBeVisible();
+});
+
+test('a network failure offers one retry for the directory', async ({ page }) => {
+  await openOverview(page);
+  await page.route('**/ui/api/v1/github', route => route.abort(), { times: 1 });
+  await page.evaluate(() => { location.hash = '#setup'; });
+  const retry = page.getByRole('button', { name: 'Try again' });
+  await expect(retry).toHaveCount(1);
+  await expect(page.locator('.settings-list a[href="#github"]')).toContainText('Status unavailable');
+  await retry.click();
+  await expect(page.locator('.settings-list a[href="#github"]')).toContainText('Connected');
+  await expect(retry).toHaveCount(0);
+});
+
+test('direct Settings addresses focus their headings', async ({ page }) => {
+  await openOverview(page);
+  for (const [hash, name] of [['github', 'GitHub'], ['add-project', 'Code'], ['setup', 'Set up Factory'], ['agents', 'Agents'], ['ai-model', 'AI model'], ['teammates', 'Teammates']]) {
+    await page.goto(page.url().split('#')[0] + '#' + hash);
+    await page.reload();
+    await expect(page.getByRole('heading', { name, exact: true })).toBeFocused();
+    if (hash === 'agents') {
+      await expect(page.getByRole('link', { name: 'Back to Settings' })).toHaveAttribute('href', '#settings');
+      await expect(page.getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
+    }
+  }
+});
+
+test('a failed read of phone alerts offers retry instead of Off', async ({ page }) => {
+  await openOverview(page);
+  await page.route('**/ui/api/v1/phone-alerts', route => route.fulfill({ status: 500 }));
+  await page.locator('a[href="#settings/notifications"]').click();
+  await expect(page.getByText(/could not check phone alerts/)).toBeVisible();
+  await expect(page.getByText('Off', { exact: true })).toHaveCount(0);
+  await page.route('**/ui/api/v1/phone-alerts', route => route.fulfill({ json: { available: true, configured: false } }));
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('button', { name: 'Set up' })).toBeVisible();
+});
+
+test('an insecure address is not a browser limitation', async ({ page }) => {
+  await openOverview(page);
+  await page.addInitScript(() => Object.defineProperty(window, 'isSecureContext', { value: false }));
+  await page.reload();
+  await page.getByRole('link', { name: 'Notifications Needs a secure address' }).click();
+  await expect(page.getByText('Needs a secure address')).toBeVisible();
+  await expect(page.getByText('Not supported in this browser')).toHaveCount(0);
+});
+
+test('testing a model again keeps the button label while waiting', async ({ page }) => {
+  await openOverview(page);
+  await page.locator('.settings-list a[href="#settings/ai-model"]').click();
+  const testAgain = page.getByRole('button', { name: 'Test again' });
+  await expect(testAgain).toBeVisible();
+  await page.route('**/ui/api/v1/harness', route => route.request().method() === 'POST' ? undefined : route.fallback());
+  await testAgain.click();
+  await expect(page.locator('.model-state')).toHaveText('Testing');
+  await expect(testAgain).toBeDisabled();
 });
