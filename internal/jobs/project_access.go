@@ -78,7 +78,7 @@ func (o OpenProjects) has(alias string) bool {
 
 // param is the list parameter projectSQL reads.
 func (o OpenProjects) param() (string, error) {
-	encoded, err := json.Marshal(o.Aliases)
+	encoded, err := json.Marshal(append([]string{}, o.Aliases...)) // Never null, which PostgreSQL cannot list.
 	if err != nil {
 		return "", ErrInvalidInput
 	}
