@@ -1,0 +1,60 @@
+/* Tasks and schedules: one column of hairline rows, each a name, one line of facts, at most one chip and its actions. */
+.schedules-page h2:focus { outline: none; }
+.workbench .schedules-page .panel { padding: var(--space-6) 0 var(--space-2); }
+.workbench .schedules-page .panel > h2 { margin: 0 0 var(--space-1); font-size: 1rem; font-weight: 600; }
+.workbench .schedules-page .schedule-row { padding: 0; }
+.schedule-line { position: relative; display: flex; align-items: center; gap: var(--space-2); min-height: 52px; padding-block: var(--space-1); }
+.schedule-line:hover { background: var(--hover); }
+.schedule-words { flex: 1; min-width: 0; }
+.schedule-words h3 { margin: 0; }
+/* The whole line opens the row; its own buttons stay above that. */
+.workbench .schedule-open { display: block; width: 100%; min-height: 0; padding: 0; background: transparent; color: var(--ink); font-size: .875rem; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-open::after { content: ''; position: absolute; inset: 0; }
+.workbench .schedule-open:hover { background: transparent; }
+.workbench .schedule-open:focus-visible { outline: none; box-shadow: none; }
+.schedule-line:has(> .schedule-words .schedule-open:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: var(--radius); }
+.schedule-line > :is(button, .page-more) { position: relative; flex: none; }
+.schedule-line > .page-more:has([aria-expanded="true"]) { z-index: 5; }
+.schedule-facts { margin: 0; color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
+.schedule-facts > span:not(:last-child)::after { content: ' · '; }
+.schedule-more { padding: 0 0 var(--space-4); }
+.schedule-more > p { margin: 0 0 var(--space-2); max-width: 72ch; font-size: .875rem; }
+.schedule-task { white-space: pre-wrap; overflow-wrap: anywhere; }
+.schedule-more h4 { margin: var(--space-3) 0 0; font-size: .875rem; color: var(--muted); }
+.workbench .schedule-more .schedule-runs { max-width: 28rem; }
+.workbench .schedule-more .schedule-runs li { grid-template-columns: minmax(0, 1fr) auto; padding: 0; min-height: var(--row-height); }
+.workbench .schedule-more .schedule-run-link { grid-column: auto; min-height: var(--row-height); }
+.schedules-page .job-list { margin-top: 0; }
+.schedules-page .job-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--space-3); padding: 0; }
+.schedules-page .job-row .status { order: 1; }
+.schedules-page .worker-sessions-panel { border-top: 0; padding-top: 0; }
+.workbench .schedules-page .worker-sessions-disclosure > summary { padding: 0 var(--space-1) 0 0; border: 0; border-block: 1px solid var(--line); border-radius: 0; background: transparent; }
+.removed-schedules { border-top: 1px solid var(--line); }
+.removed-schedules > summary { display: flex; align-items: center; min-height: 44px; color: var(--muted); font-size: .875rem; }
+
+/* The schedule sheet: the request, then when and where it runs as one sentence that wraps. */
+.page-content > :is(.schedule-sheet, .run-sheet) { margin-block: auto; }
+.request-composer .schedule-form { max-width: none; margin: 0; padding: 0; border: 0; }
+.schedule-picker { margin: var(--space-3) 0 0; }
+.schedule-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.when-part { display: flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; }
+.when-part > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.when-part > .select-picker { min-width: 9rem; }
+.request-composer .when-part > input[type="time"] { width: auto; height: var(--button-height); padding-block: 0; }
+.when-project > p { flex-basis: 100%; }
+.request-composer .schedule-picker .schedule-preview { margin: 0; }
+
+.run-sheet { width: min(640px, 94vw); }
+.run-sheet .detail { margin: 0; padding: 0; border: 0; }
+.run-sheet .detail h2 { padding-right: var(--space-12); }
+.run-sheet .run-close { position: absolute; top: var(--space-3); right: var(--space-3); }
+
+@media (max-width: 640px) {
+  .page-content > :is(.schedule-sheet, .run-sheet) { margin-block: auto 0; }
+  .schedules-page .job-row { grid-template-columns: minmax(0, 1fr) auto; padding-bottom: var(--space-2); }
+  .schedules-page .job-row .job-meta { order: 2; grid-column: 1 / -1; }
+  .schedule-sentence { display: grid; gap: var(--space-2); }
+  .when-part > [aria-hidden]:first-child { flex: none; width: 4.25rem; }
+  .when-part > .select-picker, .request-composer .when-part > input, .request-composer .when-part > input[type="time"] { flex: 1; width: auto; height: auto; }
+  .workbench .schedule-more .schedule-runs li, .workbench .schedule-more .schedule-run-link { min-height: 44px; }
+}

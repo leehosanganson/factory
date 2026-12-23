@@ -1,5 +1,5 @@
 import { expect, test } from './fixture.js';
-import { chooseOption, chooseProject } from './controls.js';
+import { chooseProject } from './controls.js';
 import type { Locator, Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -150,15 +150,6 @@ test('a GitHub repository gets no line while GitHub is not connected', async ({ 
   await expect(destination(form)).toBeHidden();
   await chooseProject(page, 'blog');
   await expect(destination(form)).toHaveText(downloadLine);
-});
-
-test('the request form on Tasks and schedules shows the same line', async ({ page }) => {
-  await mockProjects(page);
-  await signIn(page, (await fixture()).token);
-  await page.locator('a[href="#operations"]').first().click();
-  const form = page.getByRole('region', { name: 'Send a request' }).locator('form');
-  await chooseOption(form.getByLabel('Project', { exact: true }), 'site');
-  await expect(form.locator('.result-destination')).toHaveText(folderLine);
 });
 
 test('a submitter reads that a folder result waits for approval, and sees no line for other projects', async ({ page }) => {

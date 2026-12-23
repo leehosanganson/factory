@@ -111,14 +111,6 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
-  await chooseOption(page.locator('#repository'), 'fixture');
-  await page.locator('#task').fill('Keep this draft');
-  const queueJob = page.getByRole('button', { name: 'Send request', exact: true });
-  await expect(queueJob).toBeDisabled();
-  await expect(queueJob).toHaveClass('setup-blocked');
-  await expect(queueJob).toHaveAccessibleDescription(/AI model setup is not finished, so this request cannot be sent yet/);
-  await expect(page.locator('#task')).toHaveValue('Keep this draft');
   await page.getByRole('link', { name: 'Choose an AI model' }).first().click();
   await expect(page).toHaveURL(/#settings\/ai-model$/);
   await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
@@ -496,9 +488,9 @@ test('operator sees a specific message for a failed Worker check', { tag: '@core
   await expect(page.getByRole('button', { name: 'Use this model', exact: true })).toBeEnabled();
 });
 
-test('operator can manage schedules without exposing definitions in summaries', { tag: '@core' }, async ({ page }) => {
+test('operator can create, edit, pause and remove a schedule', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
-  const marker = 'schedule task stays inside edit form';
+  const marker = 'schedule task shown on its row';
   const requests: { method: string; path: string; ifMatch?: string }[] = [];
   page.on('request', (request) => {
     if (request.url().includes('/ui/api/v1/schedules/')) requests.push({ method: request.method(), path: new URL(request.url()).pathname, ifMatch: request.headers()['if-match'] });
@@ -509,68 +501,64 @@ test('operator can manage schedules without exposing definitions in summaries', 
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
 
-  await chooseOption(page.getByLabel('How often'), 'custom');
-  await page.getByLabel('Cron (UTC)').fill('0 9 * * 1-5');
-  await chooseOption(page.getByLabel('Project', { exact: true }).last(), 'fixture');
+  await page.getByRole('button', { name: 'New schedule', exact: true }).click();
   await page.locator('#schedule-task').fill(marker);
+  await chooseOption(page.locator('#schedule-repeat'), 'custom');
+  await page.getByLabel('Cron (UTC)').fill('0 9 * * 1-5');
+  await chooseOption(page.locator('#schedule-repository'), 'fixture');
   await page.getByRole('button', { name: 'Create schedule' }).click();
   const createdRow = page.locator('.schedule-row').filter({ has: page.locator('h3[title="Stored as 0 9 * * 1-5 (UTC)"]') });
   await expect(createdRow).toBeVisible();
   const scheduleID = await createdRow.locator('.schedule-id').getAttribute('title');
   expect(scheduleID).toBeTruthy();
   const row = page.locator('.schedule-row').filter({ has: page.locator(`.schedule-id[title="${scheduleID!}"]`) });
-  await expect(row.getByText(marker)).toHaveCount(0);
-  expect(requests.some((request) => request.path.endsWith(`/${scheduleID}`))).toBe(false);
+  await expect(row.locator('h3')).toHaveText(marker);
 
-  const runReads = requests.filter((request) => request.path.endsWith('/runs')).length;
-  await page.route('**/ui/api/v1/jobs', async (route) => {
-    if (route.request().method() === 'POST') await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Fixture admission unavailable.' }) });
-    else await route.continue();
-  });
-  await chooseOption(page.getByLabel('Project', { exact: true }).first(), 'fixture');
-  await page.getByLabel('Request', { exact: true }).first().fill('No Job is created by this intercepted request.');
-  await page.getByRole('button', { name: 'Send request' }).click();
-  await expect(page.locator('.action-toast')).toHaveText('Fixture admission unavailable.');
-  await expect(page.locator('.action-toast')).toHaveAttribute('data-toast', 'error');
-  await page.waitForTimeout(500);
-  expect(requests.filter((request) => request.path.endsWith('/runs')).length).toBe(runReads);
-  await page.unroute('**/ui/api/v1/jobs');
-  await row.getByRole('button', { name: 'Edit' }).click();
-  const editForm = row.getByRole('form', { name: `Edit schedule ${scheduleID}` });
+  const more = row.getByRole('button', { name: /^More for / });
+  const choose = async (name: string) => {
+    await more.click();
+    await page.getByRole('button', { name, exact: true }).click();
+  };
+  await choose('Edit');
+  const editForm = page.getByRole('form', { name: `Edit schedule ${scheduleID}` });
   await expect(editForm.getByLabel('Request', { exact: true })).toHaveValue(marker);
-  await expect.poll(() => requests.filter((request) => request.method === 'GET' && request.path === `/ui/api/v1/schedules/${scheduleID}`).length).toBe(1);
   await chooseOption(editForm.getByLabel('How often'), 'custom');
   await editForm.getByLabel('Cron (UTC)').fill('30 10 * * 1-5');
   await editForm.getByLabel('Request', { exact: true }).fill('updated schedule task');
   await editForm.getByRole('button', { name: 'Save schedule' }).click();
+  await expect(editForm).toHaveCount(0);
   await expect(row.locator('h3')).toHaveAttribute('title', 'Stored as 30 10 * * 1-5 (UTC)');
-  await expect(row.getByText('updated schedule task')).toHaveCount(0);
+  await expect(row.locator('h3')).toHaveText('updated schedule task');
 
-  await row.getByRole('button', { name: 'Pause' }).click();
-  await expect(row.locator('.status')).toHaveText('Paused');
+  await choose('Pause');
+  await expect(row.locator('.schedule-line .status')).toHaveText('Paused');
+  await expect(row.locator('.schedule-facts')).not.toContainText('next');
   await expect(page.locator('.action-toast')).toHaveText('Schedule paused.');
   await expect(page.locator('.action-toast')).toHaveAttribute('data-toast', 'note');
-  await row.getByRole('button', { name: 'Resume' }).click();
-  await expect(row.locator('.status')).toHaveText('Active');
-  const remove = row.getByRole('button', { name: `Remove schedule ${await row.locator('h3').innerText()}`, exact: true });
-  await remove.click();
+  await choose('Resume');
+  await expect(row.locator('.schedule-line .status')).toHaveCount(0);
+  await expect(row.locator('.schedule-facts')).toContainText('next');
   const confirm = page.getByRole('dialog', { name: 'Remove schedule?', exact: true });
+  await choose('Remove');
   await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(confirm).toHaveCount(0);
-  await expect(remove).toBeFocused();
-  await remove.click();
+  await expect(more).toBeFocused();
+  await choose('Remove');
   await expect(confirm).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(confirm).toHaveCount(0);
-  await expect(remove).toBeFocused();
-  await expect(row.locator('.status')).not.toHaveText('Removed');
+  await expect(more).toBeFocused();
   // Neither Cancel nor Escape sent anything.
   expect(requests.filter((request) => request.method === 'DELETE')).toEqual([]);
-  await remove.click();
+  await choose('Remove');
   await confirm.getByRole('button', { name: 'Remove', exact: true }).click();
-  await expect(row.locator('.status')).toHaveText('Removed');
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'Schedule removed.' })).toBeVisible();
-  expect(requests.filter((request) => request.method === 'GET' && request.path === `/ui/api/v1/schedules/${scheduleID}`).length).toBe(1);
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeFocused();
+  // A removed schedule stays readable, folded away, and can no longer be changed.
+  await page.locator('.removed-schedules summary').click();
+  await expect(row.locator('h3')).toHaveText('updated schedule task');
+  await expect(more).toHaveCount(0);
   expect(requests.filter((request) => ['PATCH', 'DELETE'].includes(request.method)).map((request) => request.ifMatch)).toEqual(['"1"', '"2"', '"3"', '"4"']);
 });
 
@@ -594,8 +582,11 @@ test('operator sees the recovery count and can refresh it without inferring Work
     expect(route.request().method()).toBe('GET');
     await route.fulfill({ json: { recovery_needed: 3, running: 9 } });
   });
+  // The explanation is there only while a request needs it.
+  await expect(panel).not.toContainText('Factory does not run it again');
   await refresh.click();
   await expect(count).toHaveText('3');
+  await expect(panel).toContainText('Factory does not run it again');
   await page.unroute(operationsURL);
 
   await page.route(operationsURL, (route) => route.fulfill({ status: 503, json: { error: { message: 'private diagnostic' } } }));
@@ -837,7 +828,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   const submitterCookie = (await page.context().cookies(new URL(fixture.url).origin)).find((cookie) => cookie.name === 'factory_operator_session');
   expect(submitterCookie?.httpOnly).toBe(true);
   expect(submitterCookie?.secure).toBe(true);
-  for (const forbidden of ['Schedules', 'Helper sessions', 'Requests needing recovery', 'Recent requests', 'Send a request']) {
+  for (const forbidden of ['Schedules', 'Helper sessions', 'Requests needing recovery', 'Recent requests']) {
     await expect(page.getByRole('heading', { name: forbidden, exact: true })).toHaveCount(0);
   }
 
@@ -1036,7 +1027,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   const origin = new URL(fixture.url).origin;
   await page.goto(fixture.url);
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Send request' })).toHaveCount(0);
+  await expect(page.locator('#new-request')).toHaveCount(0);
 
   await page.getByLabel('Access token').fill('not-the-operator-token');
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -1056,25 +1047,26 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
 
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Tasks and schedules', exact: true })).toBeVisible();
-  await chooseOption(page.getByLabel('Project', { exact: true }).first(), 'fixture');
-  await page.getByLabel('Request', { exact: true }).first().fill(sourceEditTask);
-  const admission = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/ui/api/v1/jobs');
-  await page.getByRole('button', { name: 'Send request' }).click();
-  await expect(page.locator('.action-toast')).toContainText('Request sent.');
-  await expect(page.locator('.action-toast')).toHaveAttribute('data-toast', 'note');
-  await expect(page.locator('a[href="#settings"]').first()).toHaveCSS('color', 'rgb(58, 59, 66)');
+  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
+  await chooseProject(page, 'fixture');
+  await page.getByLabel('Request', { exact: true }).fill(sourceEditTask);
+  const admission = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/ui/api/v1/threads');
+  await page.getByRole('dialog', { name: 'New request' }).getByRole('button', { name: 'Start', exact: true }).click();
   const jobID = (await (await admission).json() as { job: { id: string } }).job.id;
   expect(jobID).toBeTruthy();
+  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   const jobLink = page.locator(`.job-link[title="${jobID}"]`);
   await expect(jobLink).toBeVisible({ timeout: 10_000 });
   // The real job list names the operator's own request by its task.
   await expect(jobLink).toHaveText(sourceEditTask);
   await jobLink.click();
   await expect(page.locator('#detail-title')).toHaveText(sourceEditTask);
-  await expect(page.getByText('Done', { exact: true }).last()).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText('Pull request')).toHaveCount(0);
   const detail = page.locator('#detail');
+  await expect(detail.getByText('Ready to review', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Pull request')).toHaveCount(0);
   await expect(detail.getByText('Not needed', { exact: true })).toBeVisible();
+  const close = page.getByRole('button', { name: 'Close', exact: true });
+  await close.click();
   const jobURL = `**/ui/api/v1/jobs/${jobID}`;
   for (const [state, label] of [['needs_operator', 'Needs an admin'], ['unavailable', 'Unavailable']]) {
     await page.route(jobURL, async (route) => {
@@ -1086,6 +1078,8 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
     await expect(detail.getByText('Working', { exact: true })).toBeVisible();
     if (state === 'needs_operator') await expect(detail.getByText(/does not prove the process stopped/)).toBeVisible();
     await page.unroute(jobURL);
+    await close.click();
+    await expect(detail).toHaveCount(0);
   }
 
   // The fixture has no live model. Add its reply to the real timeline response.

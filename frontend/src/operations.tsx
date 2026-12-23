@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAnnounce } from './announcer';
 import { type ApiError, api } from './api';
 import { useChangeRequest } from './change-request';
-import { date } from './dates';
+import { date, shortDate } from './dates';
 import { limitationWords } from './limitation-words';
 import { jobLabel } from './recent-requests';
 import { checkSentence } from './check-results';
@@ -39,7 +39,7 @@ export function RecoveryCount({ refresh, csrf }: { refresh: number; csrf: string
     <div className="section-heading"><h2 id="recovery-count-title">Requests needing recovery</h2><span data-message="note">{count === 'loading' ? 'Loading…' : count === 'unavailable' ? 'Not loaded' : count}</span></div>
     <HelperStatus csrf={csrf} refresh={refresh} />
     {(count === 'unavailable' || retrying) && <p className="muted">Factory could not load this count. <button type="button" className="secondary" disabled={retrying} onClick={() => { setRetrying(true); setAttempt((value) => value + 1); }}>Try again</button></p>}
-    <p className="muted">A request needs recovery when Factory restarted while its work was running. Factory does not run it again, because it may already have changed something outside Factory. If the count is above 0, open each request under Recent requests and check what it did before choosing a recovery action.</p>
+    {typeof count === 'number' && count > 0 && <p className="muted">A request needs recovery when Factory restarted while its work was running. Factory does not run it again, because it may already have changed something outside Factory. Open each request under Recent requests and check what it did before choosing a recovery action.</p>}
   </section>;
 }
 
@@ -161,7 +161,7 @@ export function WorkerSessions({ csrf }: { csrf: string }) {
 
   useEffect(() => { void load(); }, [load]);
 
-  // The table is folded away by default, so the page starts with the forms people use. The count is the rows loaded so far.
+  // The table is folded away by default, so the page starts with the work people set up. The count is the rows loaded so far.
   const count = loaded ? ` (${sessions.length}${hasMore ? '+' : ''})` : '';
   useAnnounce(error && `Could not load helper sessions: ${error}`, 'assertive');
   return (
@@ -225,13 +225,13 @@ export function WorkerSessions({ csrf }: { csrf: string }) {
                       {session.status}
                     </td>
                     <td data-label="Connected" role="cell">
-                      <time dateTime={session.created_at}>{session.created_at}</time>
+                      <time dateTime={session.created_at} title={date(session.created_at)}>{shortDate(session.created_at)}</time>
                     </td>
                     <td data-label="Stopped" role="cell">
-                      {session.retired_at ? <time dateTime={session.retired_at}>{session.retired_at}</time> : '—'}
+                      {session.retired_at ? <time dateTime={session.retired_at} title={date(session.retired_at)}>{shortDate(session.retired_at)}</time> : '—'}
                     </td>
                     <td data-label="Last seen (hint)" role="cell">
-                      {session.heartbeat_at ? <time dateTime={session.heartbeat_at}>{session.heartbeat_at}</time> : '—'}
+                      {session.heartbeat_at ? <time dateTime={session.heartbeat_at} title={date(session.heartbeat_at)}>{shortDate(session.heartbeat_at)}</time> : '—'}
                     </td>
                   </tr>
                 ))}
@@ -249,27 +249,29 @@ export function WorkerSessions({ csrf }: { csrf: string }) {
   );
 }
 
-export function JobDetail({ job, history, csrf, onRefresh, onError }: { job: Job; history: History; csrf: string; onRefresh: () => void; onError: (message: string) => void }) {
+export function JobDetail({ job, history, csrf, onRefresh }: { job: Job; history: History; csrf: string; onRefresh: () => void }) {
   const cr = useChangeRequest();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useAnnounce(error, 'assertive');
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const field = (label: string, value?: string) => <div key={label}><span className="detail-label">{label}</span><span className="detail-value">{value || 'Not available'}</span></div>;
   const recoveryLabel = job.recovery_state === 'needs_operator' ? 'Needs an admin' : job.recovery_state === 'not_needed' ? 'Not needed' : 'Unavailable';
   async function cancel() {
     setBusy(true);
+    setError('');
     try {
       await api(`/v1/jobs/${encodeURIComponent(job.id)}/cancel`, { method: 'POST' }, csrf);
       onRefresh();
-    } catch (error) {
-      onError((error as Error).message);
+    } catch (failure) {
+      if (mounted.current) setError((failure as Error).message);
     } finally {
       if (mounted.current) setBusy(false);
     }
   }
   return (
     <section id="detail" className="panel detail" aria-labelledby="detail-title">
-      <p className="eyebrow">Request details</p>
       <h2 id="detail-title">{jobLabel(job)}</h2>
       <details className="technical-details">
         <summary>More details</summary>
@@ -336,6 +338,7 @@ export function JobDetail({ job, history, csrf, onRefresh, onError }: { job: Job
       )}
       {!['succeeded', 'failed', 'canceled'].includes(job.status) && (
         <div className="actions">
+          {error && <p className="error" data-message="error">{error}</p>}
           {['queued', 'running'].includes(job.status) && (
             <button className="danger" type="button" disabled={busy} onClick={() => void cancel()}>
               Request cancellation

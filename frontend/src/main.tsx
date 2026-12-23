@@ -1,11 +1,11 @@
 import { changeRequest, ChangeRequestContext } from './change-request';
-import { IconButton, IconLink } from './icons';
+import { IconLink } from './icons';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RequestPeek } from './request-peek';
-import { ConfirmHost } from './layer';
+import { ConfirmHost, confirmLayer } from './layer';
 import { Announcer, useAnnounce, announce } from './announcer';
 import { leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
@@ -26,7 +26,7 @@ import { EmptyRequests, FirstRunCard } from './first-run-card';
 import { TeamWork } from './team-work';
 import { factoryPromise } from './promise';
 import { FirstRequestOffer, practiceProject } from './first-request';
-import { DraftSetup, setupBlockedReason } from './draft-setup';
+import { DraftSetup } from './draft-setup';
 import { StartChoice, hasCodeProject, hasLinkedProject } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { TeammatesSettings } from './teammates-settings';
@@ -38,31 +38,30 @@ import { AccountName } from './account-name';
 import { ChoosePasswordPage } from './choose-password';
 import { InvitePage } from './invite';
 import { ProjectChecksSettings } from './project-checks';
-import { RequestTemplatesPanel, StartFromTemplate } from './request-templates';
+import { type RequestTemplate, RequestTemplatesPanel, startNextRequestFrom } from './request-templates';
 import { GoalPage, GoalsPage, goalIDFromHash, type GoalRef } from './goals';
 import { WeeklyDigest } from './weekly-digest';
 import { NotebookScreen, NotebooksPage } from './notebooks';
 import { confirmLeave, hasUnsavedText } from './notebook-page';
 import { readNotebooksOnce, refreshNotebookRepositories } from './notebook-api';
-import { ProjectUser, RepositoryField } from './repository-field';
-import { AgentField } from './agent-field';
+import { ProjectUser } from './repository-field';
 import { AgentsPage } from './agents-page';
 import { NotificationChoices, useDoneAlerts } from './alerts';
 import { AppShell, type ShellPage } from './app-shell';
 import { InstallApp } from './install-app';
-import { SchedulePicker, describeCron } from './schedule-words';
-import { clearUnsentText } from './draft-storage';
+import { clearUnsentText, loadCompose } from './draft-storage';
 import type { EntryPage } from './discussion';
 import { ProjectSourceContext, useProjectSource } from './project-source';
-import { ResultDestination } from './result-destination';
 import { FolderProjectsContext } from './repository-field';
 import { type ApiError, passwordChangeRequiredEvent, api, idempotency } from './api';
 import { date, shortDate } from './dates';
 import { limitationWords } from './limitation-words';
-import { type History, RecoveryCount, WorkerSessions, JobDetail } from './operations';
-import { RecentRequests, shorten } from './recent-requests';
+import type { History } from './operations';
+import { shorten } from './recent-requests';
 import { type Route, decodeRequestID, pageOf, routeFromHash, scrollTargets } from './route';
-import { type Schedule, ScheduleCard } from './schedule-card';
+import type { Schedule } from './schedule-card';
+import type { ScheduleStart } from './schedule-sheet';
+import { type Loaded, TasksAndSchedules } from './tasks-and-schedules';
 import { chooseTheme, ThemeSwitch } from './theme';
 import { type ThreadPage, type ThreadPagination, type ThreadRead, type ThreadReadMode, newestThreadRead, mergeThreadReads, type SavedFields, patchThread, withSaved } from './thread-reads';
 import './style.css';
@@ -184,15 +183,11 @@ function App() {
     setNoticeText(message);
     announce(message, 'assertive');
   }, []);
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [loading, setLoading] = useState('');
-  const [recoveryRefresh, setRecoveryRefresh] = useState(0);
-  const [admissionPending, setAdmissionPending] = useState(false);
+  const [jobs, setJobs] = useState<Loaded<Job>>({});
   const selectionGeneration = useRef(0);
   const activeSelection = useRef('');
   const [detail, setDetail] = useState<{ job: Job; history: History } | null>(null);
-  const [schedules, setSchedules] = useState<Schedule[]>([]);
-  const [scheduleLoading, setScheduleLoading] = useState('');
+  const [schedules, setSchedules] = useState<Loaded<Schedule>>({});
   const [scheduleRevision, setScheduleRevision] = useState(0);
   const [thread, setThread] = useState<Thread | null>(null);
   // The operator's GitHub, public-link and notebook state decides what an open request's note offers and what the request forms say about where the result goes.
@@ -303,38 +298,23 @@ function App() {
   const cardAction = useRef<{ id: string; action: CardAction } | null>(null);
   const threadSelection = useRef<{ id: string; action?: CardAction } | null>(null);
   const [threadFocus, setThreadFocus] = useState<typeof threadSelection.current>(null);
-  const [schedulePending, setSchedulePending] = useState(false);
-  const [scheduleFormKey, setScheduleFormKey] = useState(0);
-  // A finished request's project and task, carried to the schedule form by Repeat on a schedule.
-  const [schedulePrefill, setSchedulePrefill] = useState<{ repository: string; task: string } | null>(null);
-  const scheduleFocusPending = useRef(false);
-  useEffect(() => {
-    if (route !== 'operations' || !schedulePrefill || !scheduleFocusPending.current) return;
-    scheduleFocusPending.current = false;
-    document.getElementById('schedules-title')?.scrollIntoView({ block: 'start' });
-    document.getElementById('schedule-repeat')?.focus({ preventScroll: true });
-  }, [route, schedulePrefill]);
-  const scheduleKey = useRef('');
+  // A finished request's project and task, carried to New schedule by Repeat on a schedule.
+  const [scheduleStart, setScheduleStart] = useState<ScheduleStart | null>(null);
   const stream = useRef<EventSource | null>(null);
   const refreshTimer = useRef<number | undefined>(undefined);
   const appendAttempt = useRef<{ thread: string; fingerprint: string; key: string } | null>(null);
   const boardFollowupAttempt = useRef<{ thread: string; kind: BoardFollowup; key: string } | null>(null);
-  const scheduleAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
-  const admissionAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
-  const scheduleGeneration = useRef(0);
   const jobRefreshGeneration = useRef(0);
   const scheduleRefreshGeneration = useRef(0);
   const alerts = useDoneAlerts(threads, selectThread, session.csrf ?? '');
   const refreshJobs = useCallback(async () => {
     const generation = ++jobRefreshGeneration.current;
-    setLoading('Refreshing…');
     try {
       const page = await api<{ jobs?: Job[] }>('/v1/jobs?newest=true&limit=50', {}, session.csrf);
       if (generation !== jobRefreshGeneration.current || !mounted.current) return;
-      setJobs(page.jobs || []);
-      setLoading('');
-      if (activeSelection.current) await inspect(activeSelection.current, false);
-    } catch (error) { if (generation === jobRefreshGeneration.current && mounted.current) { setLoading(''); setNotice((error as Error).message); } }
+      setJobs({ rows: page.jobs || [] });
+      if (activeSelection.current) await inspect(activeSelection.current);
+    } catch (error) { if (generation === jobRefreshGeneration.current && mounted.current) { const reason = (error as Error).message; setJobs(({ rows }) => ({ rows, error: reason })); } }
     // inspect is a new function each render; depending on it would rebuild this callback and restart polling every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.csrf, setNotice]);
@@ -402,19 +382,17 @@ function App() {
   const refreshSchedules = useCallback(async (): Promise<Schedule[]> => {
     const generation = ++scheduleRefreshGeneration.current;
     const current = () => generation === scheduleRefreshGeneration.current;
-    setScheduleLoading('Refreshing…');
     try {
       const page = await api<{ schedules?: Schedule[] }>('/v1/schedules', {}, session.csrf);
       if (!current() || !mounted.current) return [];
       const rows = page.schedules || [];
-      setSchedules(rows);
+      setSchedules({ rows });
       setScheduleRevision(generation);
-      if (current()) setScheduleLoading('');
       return rows;
-    } catch (error) { if (current() && mounted.current) { setScheduleLoading(''); setNotice((error as Error).message); } return []; }
-  }, [session.csrf, setNotice]);
+    } catch (error) { if (current() && mounted.current) { const reason = (error as Error).message; setSchedules(({ rows }) => ({ rows, error: reason })); } return []; }
+  }, [session.csrf]);
 
-  async function inspect(id: string, scroll = true) {
+  async function inspect(id: string) {
     const changed = activeSelection.current !== id;
     const generation = ++selectionGeneration.current;
     activeSelection.current = id;
@@ -423,7 +401,6 @@ function App() {
       const [job, history] = await Promise.all([api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf), api<History>(`/v1/jobs/${encodeURIComponent(id)}/history`, {}, session.csrf)]);
       if (generation !== selectionGeneration.current || activeSelection.current !== id) return;
       setDetail({ job, history });
-      if (scroll) window.setTimeout(() => document.getElementById('detail')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }), 0);
       if (!stream.current && !['succeeded', 'failed', 'canceled'].includes(job.status)) {
         const source = new EventSource(`/ui/api/v1/jobs/${encodeURIComponent(id)}/events`);
         for (const event of ['queued', 'running', 'canceled', 'failed', 'succeeded', 'workflow_progress', 'terminal_snapshot']) source.addEventListener(event, () => { window.clearTimeout(refreshTimer.current); refreshTimer.current = window.setTimeout(() => void refreshJobs(), 200); });
@@ -432,6 +409,18 @@ function App() {
       if (['succeeded', 'failed', 'canceled'].includes(job.status) && stream.current) { stream.current.close(); stream.current = null; }
     } catch (error) { if (generation === selectionGeneration.current && activeSelection.current === id) setNotice((error as Error).message); }
   }
+
+  function closeDetail() {
+    activeSelection.current = '';
+    selectionGeneration.current++;
+    stream.current?.close();
+    stream.current = null;
+    setDetail(null);
+  }
+  // A run's details belong to Tasks and schedules, so going back to another page closes them.
+  useEffect(() => {
+    if (route !== 'operations') closeDetail();
+  }, [route]);
 
   useEffect(() => {
     void fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' }).then((response) => response.json()).then((value: Session) => {
@@ -584,24 +573,11 @@ function App() {
     read?.controller.abort();
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
-      stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++; scheduleGeneration.current++;
-      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setNotebookFirst(false); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice(''); setFirstRequestID('');
+      stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++;
+      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setNotebookFirst(false); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules({}); setJobs({}); setNotice(''); setSetupNotice(''); setFirstRequestID('');
       threadSelection.current = null;
-      appendAttempt.current = null; scheduleAttempt.current = null; scheduleKey.current = ''; admissionAttempt.current = null; setAdmissionPending(false);
+      appendAttempt.current = null;
     }
-  }
-  async function admit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (admissionPending || session.execution_ready === false) return; setAdmissionPending(true); setNotice(''); const formElement = event.currentTarget; const form = new FormData(formElement); const agent = String(form.get('agent') || ''); const input = { repository: String(form.get('repository') || '').trim(), task: String(form.get('task') || ''), ...(agent ? { agent } : {}) }; const fingerprint = JSON.stringify(input);
-    if (!admissionAttempt.current || admissionAttempt.current.fingerprint !== fingerprint) admissionAttempt.current = { fingerprint, key: idempotency() };
-    const key = admissionAttempt.current.key;
-    try {
-      const outcome = await runAction({ label: 'Request sent.', run: () => api<{ job: Job }>('/v1/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: fingerprint }, session.csrf) });
-      // A not_ready answer may mean AI model setup is not finished after all, so readiness is re-read and the reason shows if so.
-      if (!outcome.ok) { if ((outcome.error as ApiError).code === 'not_ready') void refreshReadiness(); return; }
-      if (!mounted.current || admissionAttempt.current?.key !== key) return;
-      admissionAttempt.current = null; formElement.reset(); await refreshJobs(); await inspect(outcome.value.job.id);
-    }
-    finally { if (mounted.current) setAdmissionPending(false); }
   }
   // The first request's page says it was sent in place, so that send leaves no toast (sentShown).
   async function queueDraft(request: ThreadRequest, key: string, goalID?: string, sentShown = false) {
@@ -958,30 +934,17 @@ function App() {
       return { ok: true };
     } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
   }
-  // repeatOnSchedule opens Tasks and schedules with the schedule form filled in from a finished request.
+  // repeatOnSchedule opens Tasks and schedules with New schedule filled in from a finished request.
   function repeatOnSchedule(repository: string, task: string) {
-    setSchedulePrefill({ repository, task });
-    scheduleFocusPending.current = true;
-    setScheduleFormKey((value) => value + 1);
+    setScheduleStart({ repository, task });
     window.location.hash = '#operations';
   }
-  async function createSchedule(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (schedulePending) return; setNotice(''); const formElement = event.currentTarget; const form = new FormData(formElement);
-    const input = { cron: String(form.get('cron') || '').trim(), repository: String(form.get('repository') || '').trim(), task: String(form.get('task') || '') }; const fingerprint = JSON.stringify(input);
-    if (!scheduleAttempt.current || scheduleAttempt.current.fingerprint !== fingerprint) scheduleAttempt.current = { fingerprint, key: idempotency() };
-    const key = scheduleAttempt.current.key;
-    scheduleKey.current = key;
-    setSchedulePending(true);
-    try {
-      const runs = describeCron(input.cron).replace(/^./, (first) => first.toLowerCase());
-      const outcome = await runAction({
-        label: (response) => response.replayed ? `Schedule was already created. It runs ${runs}.` : `Schedule created. It runs ${runs}.`,
-        run: () => api<{ schedule: { id: string }; replayed?: boolean }>('/v1/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: fingerprint }, session.csrf),
-      });
-      if (!outcome.ok || !mounted.current || scheduleAttempt.current?.key !== key) return;
-      formElement.reset(); setSchedulePrefill(null); setScheduleFormKey((value) => value + 1); scheduleAttempt.current = null; scheduleKey.current = ''; setSchedulePending(false); await refreshSchedules();
-    }
-    finally { if (mounted.current && scheduleKey.current === key) setSchedulePending(false); }
+  // openSavedRequest opens New request filled in from a saved one. Text not sent yet is replaced only on a yes.
+  async function openSavedRequest(template: RequestTemplate) {
+    const unsent = loadCompose();
+    if (unsent.trim() && unsent !== template.task && !(await confirmLayer({ title: 'Replace your unsent request?', body: 'New request still holds text you typed earlier.', action: 'Replace', danger: true }))) return;
+    startNextRequestFrom(template);
+    openNewRequest();
   }
 
   const notificationLabel = (item: Notification) => { const match = threads.find((row) => row.id === item.thread_id); return match ? threadLabel(match) : item.title || `Request from ${date(item.created_at)}`; };
@@ -1277,7 +1240,8 @@ function App() {
       queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} />}
       repositories={session.repositories}
     >
-      {!initialLoad && !boardError && <RequestTemplatesPanel csrf={session.csrf || ''} repositories={session.repositories} agents={session.agents} />}
+      {/* An admin keeps saved requests on Tasks and schedules, beside the work that repeats. */}
+      {session.role === 'submitter' && !initialLoad && !boardError && <RequestTemplatesPanel csrf={session.csrf || ''} repositories={session.repositories} agents={session.agents} />}
       {!initialLoad && !boardError && session.role === 'submitter' && !!notifications?.length && (
         <section className="panel threads-panel" aria-labelledby="inbox-title">
           <div className="section-heading">
@@ -1321,119 +1285,19 @@ function App() {
     </Page>);
   }
   return frame(
-    <Page id="operations" title="Tasks and schedules"
-      subtitle="Send one-off requests, check recent requests and schedules, and look into anything that needs attention."
-      tools={<IconButton icon="refresh" label="Refresh" onClick={() => {
-        void refreshJobs();
-        void refreshSchedules();
-        setRecoveryRefresh((current) => current + 1);
-      }} />}
+    <TasksAndSchedules session={session} people={people} schedules={schedules} scheduleRevision={scheduleRevision} jobs={jobs} detail={detail}
+      start={scheduleStart} onStarted={() => setScheduleStart(null)}
       messages={<>
         {readiness}
         {notice && <div className="notice error" data-message="error">{notice}</div>}
-      </>}>
-      <div className="layout">
-        <section className="panel admission" aria-labelledby="admit-title">
-          <h2 id="admit-title">Send a request</h2>
-          <form onSubmit={admit}>
-            <RepositoryField id="repository" label="Project" repositories={session.repositories} />
-            <ResultDestination />
-            <StartFromTemplate id="template" />
-            <AgentField id="agent" agents={session.agents} />
-            <label htmlFor="task">Request</label>
-            <textarea id="task" name="task" rows={6} maxLength={262144} required aria-describedby="task-security" />
-            <small id="task-security">Never include passwords or API keys.</small>
-            <button
-              type="submit"
-              disabled={admissionPending || session.execution_ready === false}
-              className={session.execution_ready === false ? 'setup-blocked' : undefined}
-              aria-describedby={session.execution_ready === false ? 'job-setup-help' : undefined}
-            >
-              {admissionPending ? 'Sending…' : 'Send request'}
-            </button>
-            {session.execution_ready === false && (
-              <p id="job-setup-help" className="muted disabled-reason">
-                {setupBlockedReason}
-              </p>
-            )}
-          </form>
-          {session.execution_ready === false && (
-            <DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} kept="Your request stays as it is." />
-          )}
-        </section>
-        <section className="panel jobs-panel" aria-labelledby="jobs-title">
-          <div className="section-heading">
-            <h2 id="jobs-title">Recent requests</h2>
-            <span className="muted" data-message="note">
-              {loading}
-            </span>
-          </div>
-          <RecentRequests onNewRequest={openNewRequest} jobs={jobs} onOpen={(id) => void inspect(id)} />
-        </section>
-      </div>
-      <RecoveryCount refresh={recoveryRefresh} csrf={session.csrf || ''} />
-      <section className="panel schedules-panel" aria-labelledby="schedules-title">
-        <div className="section-heading">
-          <h2 id="schedules-title">Schedules</h2>
-          <span className="muted" data-message="note">
-            {scheduleLoading}
-          </span>
-        </div>
-        <p className="muted">
-          A schedule sends the same request again and again, for example every weekday morning. Each run appears under Recent runs.
-        </p>
-        {schedulePrefill && (
-          <p className="schedule-prefill" data-message="note">
-            Filled in from your request. Choose how often it runs, then select Create schedule.
-          </p>
-        )}
-        <form key={scheduleFormKey} className="schedule-form" onSubmit={createSchedule}>
-          <SchedulePicker id="schedule" />
-          <RepositoryField
-            id="schedule-repository"
-            label="Project"
-            repositories={session.repositories}
-            defaultValue={schedulePrefill?.repository}
-          />
-          <label htmlFor="schedule-task">Request</label>
-          <textarea id="schedule-task" name="task" rows={4} maxLength={262144} required defaultValue={schedulePrefill?.task} />
-          <button id="schedule-submit" type="submit" disabled={schedulePending}>
-            Create schedule
-          </button>
-        </form>
-        <div className="schedule-list">
-          {schedules.length ? (
-            schedules.map((schedule) => (
-              <ScheduleCard
-                key={schedule.id}
-                schedule={schedule}
-                repositories={session.repositories}
-                revision={scheduleRevision}
-                csrf={session.csrf || ''}
-                onInspect={(id) => void inspect(id)}
-                onRefresh={refreshSchedules}
-                onError={setNotice}
-              />
-            ))
-          ) : (
-            <p className="empty">No schedules are configured.</p>
-          )}
-        </div>
-      </section>
-      {detail && (
-        <JobDetail
-          key={detail.job.id}
-          job={{ ...jobs.find((row) => row.id === detail.job.id && row.status === detail.job.status), ...detail.job }}
-          history={detail.history}
-          csrf={session.csrf || ''}
-          onRefresh={() => {
-            void refreshJobs();
-          }}
-          onError={setNotice}
-        />
-      )}
-      <WorkerSessions csrf={session.csrf || ''} />
-    </Page>,
+      </>}
+      onInspect={(id) => void inspect(id)} onCloseDetail={closeDetail}
+      onRefresh={() => {
+        void refreshJobs();
+        void refreshSchedules();
+      }}
+      refreshSchedules={refreshSchedules} refreshJobs={refreshJobs} onError={setNotice}
+      onUse={(template) => void openSavedRequest(template)}/>,
   );
 }
 

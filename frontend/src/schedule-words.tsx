@@ -1,5 +1,5 @@
 import { Select } from './select';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 // The server stores five-field cron in UTC. These helpers let people choose a plain repeat in
 // their own time and read stored cron back in their own time. Conversions use today's UTC
@@ -14,13 +14,10 @@ const pad = (value: number) => String(value).padStart(2, '0');
 const dayShift = (local: Date) => Math.round((Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - Date.UTC(local.getFullYear(), local.getMonth(), local.getDate())) / 86400000);
 const clockWords = (date: Date) => date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-// zoneWords names the reader's own zone once, for the time label and each run description:
-// "your time zone: <name>". A browser set to UTC reads "your time zone: UTC", so UTC is not
-// mistaken for the server's storage zone.
-export function zoneWords() {
+// zoneWords names the reader's own zone, for the one line in the schedule sheet that says when it runs.
+function zoneWords() {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (!zone) return 'your time zone';
-  return `your time zone: ${zone === 'Etc/UTC' ? 'UTC' : zone}`;
+  return zone ? `your time (${zone === 'Etc/UTC' ? 'UTC' : zone})` : 'your time';
 }
 
 function observesDaylightSaving(now: Date) {
@@ -57,7 +54,7 @@ function localView(cron: string, now: Date) {
 function daysWords(days: number[] | null) {
   if (!days) return 'Every day';
   const sorted = [...days].sort((a, b) => a - b);
-  if (sorted.join() === '1,2,3,4,5') return 'Every weekday (Monday to Friday)';
+  if (sorted.join() === '1,2,3,4,5') return 'Every weekday';
   if (sorted.length === 1) return `Every ${dayNames[sorted[0]]}`;
   return `Every ${sorted.map((day) => dayNames[day]).join(', ')}`;
 }
@@ -67,7 +64,33 @@ export function describeCron(cron: string, now = new Date()) {
   const view = localView(cron, now);
   if (!view) return 'Custom timing';
   if (view.hourly) return view.minute === 0 ? 'Every hour, on the hour' : `Every hour, at ${view.minute} minutes past`;
-  return `${daysWords(view.days)} at ${clockWords(view.local)} (${zoneWords()})`;
+  return `${daysWords(view.days)} at ${clockWords(view.local)}`;
+}
+
+// nextRun finds when a simple UTC cron runs next; null means the page cannot tell, as for custom timing.
+export function nextRun(cron: string, now = new Date()) {
+  if (!localView(cron, now)) return null;
+  const [minute, hour, , , days] = cron.trim().split(' ');
+  const [first, last = first] = days === '*' ? [0, 6] : days.split('-').map(Number);
+  for (let ahead = 0; ahead <= 8 * 24; ahead++) {
+    const at = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours() + ahead, Number(minute)));
+    if (at > now && (hour === '*' || at.getUTCHours() === Number(hour)) && at.getUTCDay() >= first && at.getUTCDay() <= last) return at;
+  }
+  return null;
+}
+
+// dayWords names a coming day: today, tomorrow, or its short date.
+function dayWords(at: Date, now: Date) {
+  const midnight = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const days = Math.round((midnight(at) - midnight(now)) / 86400000);
+  return days === 0 ? 'today' : days === 1 ? 'tomorrow' : at.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+// nextWords says when a schedule runs next. The hour is left out when the repeat already names it.
+export function nextWords(cron: string, now = new Date()) {
+  const at = nextRun(cron, now);
+  if (!at) return '';
+  return localView(cron, now)?.hourly ? `next at ${clockWords(at)}` : `next ${dayWords(at, now)}`;
 }
 
 function planFromCron(cron: string, now: Date): Plan {
@@ -95,27 +118,48 @@ export function cronFromPlan(plan: Plan, now = new Date()) {
   return `${at} * * ${(plan.day + shift + 7) % 7}`;
 }
 
-// SchedulePicker renders plain repeat choices and submits the UTC cron as the form field "cron".
-export function SchedulePicker({ id, initialCron }: { id: string; initialCron?: string }) {
+// WhenPart is one choice in the schedule sentence: a small joining word on screen, and the choice's own name for
+// screen readers.
+function WhenPart({ word, label, id, children }: { word: string; label: string; id: string; children: ReactNode }) {
+  return <span className="when-part"><span aria-hidden="true">{word}</span><label className="visually-hidden" htmlFor={id}>{label}</label>{children}</span>;
+}
+
+// SchedulePicker reads as a sentence, such as "Repeats every week on Monday at 09:00 in website", and submits the UTC
+// cron as the form field "cron". project is the sentence's last part.
+export function SchedulePicker({ id, initialCron, run, project }: { id: string; initialCron?: string; run: 'First' | 'Next'; project: ReactNode }) {
   const [plan, setPlan] = useState<Plan>(() => initialCron ? planFromCron(initialCron, new Date()) : { repeat: 'weekdays', time: '09:00', day: 1, cron: '' });
+  const now = new Date();
   const cron = cronFromPlan(plan);
   const update = (change: Partial<Plan>) => setPlan((current) => ({ ...current, ...change, cron: change.repeat === 'custom' && current.repeat !== 'custom' ? cronFromPlan(current) : change.cron ?? current.cron }));
+  const timed = ['weekdays', 'daily', 'weekly'].includes(plan.repeat);
+  const next = nextRun(cron, now);
   return <div className="schedule-picker">
-    <label htmlFor={`${id}-repeat`}>How often</label>
-    <Select listboxLabel="How often" id={`${id}-repeat`} value={plan.repeat} onChange={(event) => update({ repeat: event.target.value as Repeat })}>
-      <option value="weekdays">Every weekday (Monday to Friday)</option>
-      <option value="daily">Every day</option>
-      <option value="weekly">Once a week</option>
-      <option value="hourly">Every hour</option>
-      <option value="custom">Custom (cron, UTC)</option>
-    </Select>
-    {plan.repeat === 'weekly' && <><label htmlFor={`${id}-day`}>Day</label>
-      <Select listboxLabel="Day" id={`${id}-day`} value={plan.day} onChange={(event) => update({ day: Number(event.target.value) })}>{dayNames.map((name, day) => <option key={name} value={day}>{name}</option>)}</Select></>}
-    {['weekdays', 'daily', 'weekly'].includes(plan.repeat) && <><label htmlFor={`${id}-time`}>{`Time (${zoneWords()})`}</label>
-      <input id={`${id}-time`} type="time" required value={plan.time} onChange={(event) => update({ time: event.target.value })}/></>}
-    {plan.repeat === 'custom'
-      ? <><label htmlFor={`${id}-cron`}>Cron (UTC)</label><input id={`${id}-cron`} name="cron" maxLength={128} required autoComplete="off" placeholder="0 9 * * 1-5" value={plan.cron} onChange={(event) => update({ cron: event.target.value })}/><span className="muted">Five fields in UTC (world time). Runs at most once a minute.</span></>
-      : <input type="hidden" name="cron" value={cron}/>}
-    {cron && <p className="muted schedule-preview">Runs: {describeCron(cron)}.{['weekdays', 'daily', 'weekly'].includes(plan.repeat) && observesDaylightSaving(new Date()) ? ' Factory keeps schedule times in UTC (world time), so after a daylight-saving change this runs an hour earlier or later in your time.' : ''}</p>}
+    <div className="schedule-sentence">
+      <WhenPart word="Repeats" label="How often" id={`${id}-repeat`}>
+        <Select listboxLabel="How often" id={`${id}-repeat`} value={plan.repeat} onChange={(event) => update({ repeat: event.target.value as Repeat })}>
+          <option value="weekdays">every weekday</option>
+          <option value="daily">every day</option>
+          <option value="weekly">every week</option>
+          <option value="hourly">every hour</option>
+          <option value="custom">custom (cron, UTC)</option>
+        </Select>
+      </WhenPart>
+      {plan.repeat === 'weekly' && <WhenPart word="on" label="Day" id={`${id}-day`}>
+        <Select listboxLabel="Day" id={`${id}-day`} value={plan.day} onChange={(event) => update({ day: Number(event.target.value) })}>{dayNames.map((name, day) => <option key={name} value={day}>{name}</option>)}</Select>
+      </WhenPart>}
+      {timed && <WhenPart word="at" label="Time" id={`${id}-time`}>
+        <input id={`${id}-time`} type="time" required value={plan.time} onChange={(event) => update({ time: event.target.value })}/>
+      </WhenPart>}
+      {plan.repeat === 'custom' && <WhenPart word="at" label="Cron (UTC)" id={`${id}-cron`}>
+        <input id={`${id}-cron`} name="cron" maxLength={128} required autoComplete="off" placeholder="0 9 * * 1-5" aria-describedby={`${id}-cron-help`} value={plan.cron} onChange={(event) => update({ cron: event.target.value })}/>
+      </WhenPart>}
+      {project}
+    </div>
+    {plan.repeat !== 'custom' && <input type="hidden" name="cron" value={cron}/>}
+    {plan.repeat === 'custom' && <p className="muted" id={`${id}-cron-help`}>Five fields in UTC (world time): minute, hour, day, month, weekday. Runs at most once a minute.</p>}
+    {next && <p className="muted schedule-preview">
+      {plan.repeat === 'custom' && `${describeCron(cron, now)}. `}{run} run {dayWords(next, now)} at {clockWords(next)}, {zoneWords()}.
+      {timed && observesDaylightSaving(now) ? ' After a daylight-saving change it runs an hour earlier or later.' : ''}
+    </p>}
   </div>;
 }

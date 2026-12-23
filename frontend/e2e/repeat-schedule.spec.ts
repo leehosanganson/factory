@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// Repeat on a schedule: a finished request carries its project and first task to the schedule form.
+// Repeat on a schedule: a finished request carries its project and first task to New schedule.
 // The thread and job responses are mocked so the result is fixed; the schedule create call is caught.
 const threadID = 'repeat-schedule-thread';
 const created = '2026-01-01T12:00:00Z';
@@ -38,7 +38,8 @@ test.describe('in London in summer', () => {
     ]);
     await page.getByRole('button', { name: 'Repeat on a schedule', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Tasks and schedules', exact: true })).toBeVisible();
-    await expect(page.getByText('Filled in from your request. Choose how often it runs, then select Create schedule.', { exact: true })).toBeVisible();
+    const sheet = page.getByRole('dialog', { name: 'New schedule', exact: true });
+    await expect(sheet).toBeVisible();
     await expect(page.locator('#schedule-repeat')).toBeFocused();
     await expect(nativeField(page.locator('#schedule-repository'))).toHaveValue('fixture');
     await expect(page.locator('#schedule-task')).toHaveValue(firstTask);
@@ -50,13 +51,15 @@ test.describe('in London in summer', () => {
       return route.fulfill({ json: { schedule: { id: 'repeat-schedule' } } });
     });
     await chooseOption(page.locator('#schedule-repeat'), 'daily');
-    await expect(page.getByLabel('Time (your time zone: Europe/London)')).toHaveValue('09:00');
+    await expect(sheet.getByLabel('Time', { exact: true })).toHaveValue('09:00');
     await page.getByRole('button', { name: 'Create schedule', exact: true }).click();
-    await expect(page.getByText('Schedule created. It runs every day at 9:00 AM (your time zone: Europe/London).', { exact: true })).toBeVisible();
+    await expect(page.getByText('Schedule created. It runs every day at 9:00 AM.', { exact: true })).toBeVisible();
     expect(posted.repository).toBe('fixture');
     expect(posted.task).toBe(firstTask);
     expect(posted.cron).toBe('0 8 * * *');
-    await expect(page.locator('.schedule-prefill')).toHaveCount(0);
+    await expect(sheet).toBeHidden();
+    // The request was used once, so the next schedule starts empty.
+    await page.getByRole('button', { name: 'New schedule', exact: true }).click();
     await expect(page.locator('#schedule-task')).toHaveValue('');
   });
 });
