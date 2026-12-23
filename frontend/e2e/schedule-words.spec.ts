@@ -115,8 +115,9 @@ test.describe('in New York in winter', () => {
     // The stored cron is inside the row, and only where the sheet has no plain choice for it.
     await rows.nth(0).locator('.schedule-open').click();
     await expect(rows.nth(0).getByRole('heading', { name: 'Recent runs' })).toBeVisible();
-    // The open row says the same in words, for a phone.
-    await expect(rows.nth(0).locator('.schedule-more .schedule-facts span')).toHaveText(['Every weekday at 9:00 AM', 'next today', 'fixture', 'Any agent']);
+    // The open row adds the next run and does not say again what the closed line shows.
+    await expect(rows.nth(0).locator('.schedule-more > p').first()).toHaveText('Next run today');
+    await expect(rows.nth(0).locator('.schedule-more')).not.toContainText(/9:00 AM|fixture|Any agent/);
     await expect(rows.nth(0).locator('code')).toHaveCount(0);
     await rows.nth(3).locator('.schedule-open').click();
     await expect(rows.nth(3).locator('.schedule-more')).toContainText('Set as cron, in UTC: 0 * * * 1-5');
@@ -171,7 +172,7 @@ test.describe('in New York, with the next run the server sends', () => {
     await expect(when(page).nth(3)).toHaveText('1Monthly2:20 PM');
     await reads(4, 'Every weekday, every 20 minutes from 9:00 AM to 12:40 PM, next today at 9:00 AM');
     await reads(5, 'Custom timing, next today at 7:07 AM');
-    await expect(when(page).nth(5)).toHaveText('Custom · today at 7:07 AM');
+    await expect(when(page).nth(5)).toHaveText('Today at 7:07 AM');
     await reads(6, 'Every day at 9:00 AM, next today');
     await reads(7, 'Custom timing');
     await reads(8, 'Every weekday, every 20 minutes from 9:00 AM to 12:40 PM');

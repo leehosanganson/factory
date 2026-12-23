@@ -59,9 +59,7 @@ const icons = {
   bookmark: 'M6 3h12v18l-6-5-6 5z',
   pause: 'M8 5v14 M16 5v14',
   key: 'M12 15.5a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M10.5 12L20 2.5 M16 6.5l3.5 3.5',
-  model: 'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z',
   pullRequest: 'M9 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M21 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M6 9v12 M13 6h3q2 0 2 2v7',
-  issue: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M13 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0',
 };
 
 export function Icon({ name }: { name: keyof typeof icons }) {

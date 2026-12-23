@@ -75,7 +75,7 @@ test("an API key saved in the browser reaches the Worker and can be removed", as
   await page.getByLabel(`API key for ${keyProvider}`).fill("sk-e2e-not-the-fake-key");
   await page.getByRole("button", { name: "Use this model", exact: true }).click();
   await expect(readiness(page)).toHaveText(/(^|: )Failed$/, { timeout: 30_000 });
-  await expect(page.locator("#root").getByText(/did not accept the login or key that Factory's helper uses/)).toBeVisible();
+  await expect(page.locator("#root").getByText(/did not accept the helper's login or key/)).toBeVisible();
   await expect(page.locator("#root").getByText(/^Saved \D+ \d+$/)).toBeVisible();
   await expect(page.getByLabel(`API key for ${keyProvider}`)).toHaveValue("");
   await shot(page, "14-api-key-saved");

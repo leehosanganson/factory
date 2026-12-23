@@ -110,12 +110,15 @@ function everyWords(cron: string, now: Date) {
 // plainCron says whether the schedule sheet can draw this cron; anything else is custom timing there.
 export const plainCron = (cron: string, now = new Date()) => !!localView(cron, now);
 
+// customTiming names a cron that has no plain reading.
+export const customTiming = 'Custom timing';
+
 // describeCron says when a stored UTC cron runs, in the reader's own time.
 export function describeCron(cron: string, now = new Date()) {
   const view = localView(cron, now);
   const monthly = monthlyView(cron, now);
   if (monthly) return `Every month on day ${monthly.day} at ${clockWords(monthly.local)}`;
-  if (!view) return everyWords(cron, now) || 'Custom timing';
+  if (!view) return everyWords(cron, now) || customTiming;
   if (view.hourly) return view.minute === 0 ? 'Every hour, on the hour' : `Every hour, at ${view.minute} minutes past`;
   return `${daysWords(view.days)} at ${clockWords(view.local)}`;
 }
@@ -193,18 +196,18 @@ export function DayLetters() {
 }
 
 // ScheduleWhen is the picture of when a schedule runs: its days as dots, then its time. A day of the month gets a
-// calendar leaf, and timing with no plain reading says so beside its next run. label says the same in words.
+// calendar leaf, and timing with no plain reading is a calendar with its next run. label says the same in words.
 export function ScheduleWhen({ cron, next, label }: { cron: string; next: string; label: string }) {
   const now = new Date();
   const view = localView(cron, now);
   const every = view ? null : everyView(cron, now);
   const monthly = monthlyView(cron, now);
-  return <span className="schedule-when" role="img" aria-label={label}>
+  return <span className="schedule-when" role="img" aria-label={label} title={label}>
     {view?.hourly ? <><DayMarks days={null}/><span>Hourly{view.minute > 0 && ` :${pad(view.minute)}`}</span></>
       : view ? <><DayMarks days={view.days}/><span>{clockWords(view.local)}</span></>
         : every ? <><DayMarks days={every.days}/><span>Every {every.step} min{every.hours && <><br/>{every.hours.join('–')}</>}</span></>
           : monthly ? <><span className="month-mark"><b>{monthly.day}</b>Monthly</span><span>{clockWords(monthly.local)}</span></>
-            : <span className="custom-mark"><Icon name="digest"/>{['Custom', next.replace(/^next /, '')].filter(Boolean).join(' · ')}</span>}
+            : <span className="custom-mark"><Icon name="digest"/>{next.replace(/^next (.)/, (_, first: string) => first.toUpperCase())}</span>}
   </span>;
 }
 

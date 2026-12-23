@@ -10,7 +10,7 @@ import { ListError } from './page';
 import { shorten } from './recent-requests';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
 import { EditScheduleSheet, type ScheduleDefinition, type ScheduleAssignee } from './schedule-sheet';
-import { describeCron, type Fact, Facts, nextWords, plainCron, ScheduleWhen } from './schedule-words';
+import { customTiming, describeCron, type Fact, Facts, nextWords, plainCron, ScheduleWhen } from './schedule-words';
 import { jobStatus, StatusChip, type StatusKey } from './status';
 import type { Person } from './thread-owner';
 
@@ -193,32 +193,33 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   const whole = !!definition && !other && shorten(definition.task) === definition.task.trim();
   const last = !removed && runs?.length && !runs[0].thread_id ? jobStatus(runs[0]) : null;
   const lastWords = last && lastRunWords[last.key];
-  const mark: { icon: IconName; words: string; tone?: string } = paused ? { icon: 'pause', words: 'Paused' }
+  const mark: { icon: IconName; words: string; tone?: string } = removed ? { icon: 'trash', words: 'Removed' }
+    : paused ? { icon: 'pause', words: 'Paused' }
     : last && lastWords ? { icon: last.icon, words: lastWords, tone: last.tone } : { icon: 'clock', words: 'Active' };
   const next = schedule.status === 'active' ? nextWords(schedule.cron, schedule.next_run_at) : '';
   const skipped = schedule.skipped_occurrences;
   const pick = schedule.assignee ?? definition?.assignee;
-  // A teammate who left has no name to show; the line under the row asks for another one.
+  // A teammate who left has no name to show; the note beside the title asks for another one.
   const assigned = pick?.kind === 'person' ? people.find((person) => person.id === pick.owner)?.name
     : pick?.kind === 'agent' ? agentLabel(agents, pick.agent) : '';
   const automatic = !!(pick || definition) && (pick?.kind ?? 'automatic') === 'automatic' && !schedule.needs_assignee;
   const project = definition ? repositoryLabel(definition.repository, folders) : '';
   // What a picture cannot say, or what needs a person, stays in words beside the name.
-  const notes = [schedule.pending_occurrence_at && 'waiting to start',
+  const notes = [schedule.needs_assignee && !removed && { words: 'needs a new assignee', tone: 'warn' }, schedule.pending_occurrence_at && 'waiting to start',
     skipped && { words: `skipped ${skipped.count} run${skipped.count === 1 ? '' : 's'}`, tone: 'warn' },
     // A paused schedule spends its mark on that, so a last run that needs a look is said here.
     paused && last && lastWords && (last.key === 'failed' ? { words: lastWords.toLowerCase(), tone: 'bad' } : ['needs_you', 'working'].includes(last.key) && lastWords.toLowerCase())].filter((fact): fact is Fact => !!fact);
   const more = `schedule-more-${schedule.id}`;
   return (
     <article className="schedule-row" data-paused={paused || undefined} ref={row}>
-      <div className="schedule-line">
-        <span className="schedule-mark" role="img" aria-label={mark.words} data-tone={mark.tone}><Icon name={mark.icon}/></span>
+      {/* The line opens the row. Its pictures stand above the title's click area so they can show their tooltips. */}
+      <div className="schedule-line" onClick={(event) => { if ((event.target as Element).closest('[role="img"]')) setOpen(!open); }}>
+        <span className="schedule-mark" role="img" aria-label={mark.words} title={mark.words} data-tone={mark.tone}><Icon name={mark.icon}/></span>
         <div className="schedule-name">
           <h3>
             <button type="button" className="schedule-open" data-whole={whole || undefined} aria-expanded={open} aria-controls={open ? more : undefined} onClick={() => setOpen(!open)}><span>{name}</span><Icon name="next"/></button>
           </h3>
           {notes.length > 0 && <Facts facts={notes}/>}
-          {schedule.needs_assignee && !removed && <p className="schedule-unassigned">Choose a new teammate. Until then, new tickets have no assignee.</p>}
         </div>
         <div className="schedule-glance">
           <ScheduleWhen cron={schedule.cron} next={next} label={[when, next].filter(Boolean).join(', ')}/>
@@ -234,8 +235,8 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
         </MenuButton>}
       </div>
       {open && <div className="schedule-more" id={more}>
-        {/* The pictures of the closed line in words, for a phone, which has no tooltips. */}
-        <Facts facts={[when, next, project, assigned || automatic && 'Any agent'].filter((fact): fact is string => !!fact)}/>
+        {/* Custom timing already has its next run on the closed line. */}
+        {next && when !== customTiming && <p className="muted">{next.replace('next', 'Next run')}</p>}
         {/* The closed line says how many runs were skipped; these are their dates, right under it. */}
         {skipped && <p className="muted schedule-skipped" title={`${date(skipped.first_at)} to ${date(skipped.last_at)}`}>
           {skipped.count === 1 ? `Skipped ${shortDate(skipped.first_at)}` : `Skipped between ${shortDate(skipped.first_at)} and ${shortDate(skipped.last_at)}`}

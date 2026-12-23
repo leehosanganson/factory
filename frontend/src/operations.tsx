@@ -3,6 +3,7 @@ import { useAnnounce } from './announcer';
 import { type ApiError, api } from './api';
 import { useChangeRequest } from './change-request';
 import { date, shortDate } from './dates';
+import { Hint } from './hint';
 import { limitationWords } from './limitation-words';
 import { jobLabel } from './recent-requests';
 import { checkSentence } from './check-results';
@@ -13,8 +14,8 @@ export type History = { events?: { at: string; type: string; stage?: string; sta
 type WorkerSession = { id: string; principal_id: string; status: string; created_at: string; retired_at: string | null; heartbeat_at: string | null };
 type WorkerSessionPage = { sessions?: WorkerSession[]; has_more?: boolean; next_created_at?: string; next_id?: string };
 
-// Recovery is shown while a request needs recovery, or while that cannot be read: how many, what it means, how
-// Factory's helper is, then children, the requests to open. With nothing to recover only a helper in trouble is said.
+// Recovery is shown while a request needs recovery, or while that cannot be read: how many, then children, the requests
+// to open. Factory's helper is mentioned only when it is in trouble, with or without a request to recover.
 export function Recovery({ refresh, csrf, children }: { refresh: number; csrf: string; children: ReactNode }) {
   const [count, setCount] = useState<number | 'unavailable'>(0);
   const [attempt, setAttempt] = useState(0);
@@ -36,12 +37,12 @@ export function Recovery({ refresh, csrf, children }: { refresh: number; csrf: s
     return () => controller.abort();
   }, [refresh, attempt]);
 
-  if (count === 0 && !retrying) return <HelperStatus csrf={csrf} refresh={refresh} quiet/>;
+  if (count === 0 && !retrying) return <HelperStatus csrf={csrf} refresh={refresh} alone/>;
   return <>
     <section className="panel recovery-panel" aria-labelledby="recovery-count-title">
-      <div className="section-heading"><h2 id="recovery-count-title">Requests needing recovery</h2><span className="recovery-count" data-message="note">{count === 'unavailable' ? 'Not loaded' : count}</span></div>
+      <div className="section-heading"><h2 id="recovery-count-title">Requests needing recovery</h2><span className="recovery-count" data-message="note">{count === 'unavailable' ? 'Not loaded' : count}</span>
+        {typeof count === 'number' && <Hint id="recovery-help" label="About recovery">A request needs recovery when Factory restarted while its work was running. Factory does not run it again, because it may already have changed something outside Factory. Open each request under Recent requests and check what it did before choosing a recovery action.</Hint>}</div>
       {(count === 'unavailable' || retrying) && <p className="muted">Factory could not load this count. <button type="button" className="secondary" disabled={retrying} onClick={() => { setRetrying(true); setAttempt((value) => value + 1); }}>Try again</button></p>}
-      {typeof count === 'number' && count > 0 && <p className="muted">A request needs recovery when Factory restarted while its work was running. Factory does not run it again, because it may already have changed something outside Factory. Open each request under Recent requests and check what it did before choosing a recovery action.</p>}
       <HelperStatus csrf={csrf} refresh={refresh}/>
     </section>
     {count !== 0 && children}
@@ -49,32 +50,31 @@ export function Recovery({ refresh, csrf, children }: { refresh: number; csrf: s
 }
 
 type HelperCheck = { worker_online?: boolean; helper_checked_at?: string | null; helper_mode?: 'in_process' | 'separate'; execution_ready?: boolean };
-type HelperLine = { tone: 'ok' | 'warn' | 'neutral'; text: string; link?: { label: string; href: string } };
+type HelperLine = { text: string; link?: { label: string; href: string } };
 
 const helperName = "Factory's helper, the program that carries out requests,";
 const helperRetryLimit = 3;
 // helperFreshSeconds matches the server's worker_online window, so contact inside it is never called stale.
 const helperFreshSeconds = 15;
 
-// helperStatusLine words the helper state from the server snapshot; the age is read from the browser clock.
-// worker_online is the server's own freshness rule. An in-process helper sends no reports, so its line describes whether the server can take requests.
-function helperStatusLine(check: HelperCheck, now: number): HelperLine {
+// helperTrouble words what is wrong with the helper, from the server snapshot; the age is read from the browser clock.
+// worker_online is the server's own freshness rule. An in-process helper sends no reports, so only its setup can be wrong,
+// and not every separate helper checks in, so one that never did is not a fault.
+function helperTrouble(check: HelperCheck, now: number): HelperLine | null {
   if (check.helper_mode === 'in_process') {
-    if (check.execution_ready) return { tone: 'ok', text: `${helperName} is part of this server and takes requests while Factory is running.` };
-    return { tone: 'warn', text: `${helperName} is part of this server, but AI model setup is not finished, so requests cannot be sent yet.`, link: { label: 'Finish setup in AI model settings', href: '#harness' } };
+    return check.execution_ready ? null : { text: `${helperName} is part of this server, but AI model setup is not finished, so requests cannot be sent yet.`, link: { label: 'Finish setup in AI model settings', href: '#harness' } };
   }
-  if (!check.helper_checked_at) return { tone: 'neutral', text: "Factory has had no check-in from a separate helper, the program that carries out requests, since this server started. Not every helper checks in here; open a request under Recent requests to see whether it ran." };
+  if (!check.helper_checked_at || check.worker_online) return null;
   const seconds = Math.max(0, Math.floor((now - Date.parse(check.helper_checked_at)) / 1000));
-  if (check.worker_online) return { tone: 'ok', text: `${helperName} is running. It checked in ${plural(seconds, 'second')} ago.` };
   // A recent report that does not match the server's settings revision is contact without confirmation: never call it "not checked in".
-  if (seconds < helperFreshSeconds) return { tone: 'warn', text: `${helperName} checked in ${plural(seconds, 'second')} ago, but its AI model settings are not confirmed yet.`, link: { label: 'Open AI model settings', href: '#harness' } };
+  if (seconds < helperFreshSeconds) return { text: `${helperName} checked in ${plural(seconds, 'second')} ago, but its AI model settings are not confirmed yet.`, link: { label: 'Open AI model settings', href: '#harness' } };
   const since = seconds < 120 ? plural(seconds, 'second') : plural(Math.floor(seconds / 60), 'minute');
-  return { tone: 'warn', text: `${helperName} has not checked in for ${since}. Check that its process is still running.` };
+  return { text: `${helperName} has not checked in for ${since}. Check that its process is still running.` };
 }
 
 // HelperStatus polls the snapshot while the page is visible, keeps the last good answer through brief failures, and ignores responses that arrive out of order.
-// quiet is true while no request needs recovery: then a helper that is well is not mentioned.
-function HelperStatus({ csrf, refresh, quiet }: { csrf: string; refresh: number; quiet?: boolean }) {
+// It shows only a helper in trouble; alone gives that line its own panel.
+function HelperStatus({ csrf, refresh, alone }: { csrf: string; refresh: number; alone?: boolean }) {
   const [state, setState] = useState<{ check?: HelperCheck; failures: number }>({ failures: 0 });
   const [now, setNow] = useState(() => Date.now());
 
@@ -112,19 +112,16 @@ function HelperStatus({ csrf, refresh, quiet }: { csrf: string; refresh: number;
     return () => { active = false; stop(); inFlight?.abort(); document.removeEventListener('visibilitychange', onVisibility); };
   }, [csrf, refresh]);
 
-  const line: HelperLine = state.check === undefined && state.failures === 0 ? { tone: 'neutral', text: "Checking whether Factory's helper is running." }
-    : state.check === undefined || state.failures >= helperRetryLimit ? { tone: 'warn', text: 'Factory could not read whether its helper is running. Try Refresh.' }
-      : helperStatusLine(state.check, now);
-  if (!quiet) return <StatusRow {...line}/>;
-  return line.tone === 'warn' ? <section className="panel helper-panel" aria-label="Helper"><StatusRow {...line}/></section> : null;
-}
-
-// StatusRow is a plain line; the dot carries the state, and the text stays the muted body colour for contrast.
-function StatusRow({ tone, text, link }: HelperLine) {
-  return <div className={`helper-status helper-status-${tone}`}>
+  const line: HelperLine | null = state.check === undefined && state.failures === 0 ? null
+    : state.check === undefined || state.failures >= helperRetryLimit ? { text: 'Factory could not read whether its helper is running. Try Refresh.' }
+      : helperTrouble(state.check, now);
+  if (!line) return null;
+  // The text stays the muted body colour for contrast; the dot carries the state.
+  const status = <div className="helper-status">
     <span className="helper-dot" aria-hidden="true" />
-    <p className="muted">{text}{link && <> <a href={link.href}>{link.label}</a>.</>}</p>
+    <p className="muted">{line.text}{line.link && <> <a href={line.link.href}>{line.link.label}</a>.</>}</p>
   </div>;
+  return alone ? <section className="panel helper-panel" aria-label="Helper">{status}</section> : status;
 }
 
 export function WorkerSessions({ csrf }: { csrf: string }) {
@@ -210,7 +207,8 @@ export function WorkerSessions({ csrf }: { csrf: string }) {
                     Stopped
                   </th>
                   <th scope="col" role="columnheader">
-                    Last seen (hint)
+                    Last seen
+                    <Hint id="last-seen-help" label="About last seen">When this helper last checked in. It does not prove that the helper is running now.</Hint>
                   </th>
                 </tr>
               </thead>
@@ -232,7 +230,7 @@ export function WorkerSessions({ csrf }: { csrf: string }) {
                     <td data-label="Stopped" role="cell">
                       {session.retired_at ? <time dateTime={session.retired_at} title={date(session.retired_at)}>{shortDate(session.retired_at)}</time> : '—'}
                     </td>
-                    <td data-label="Last seen (hint)" role="cell">
+                    <td data-label="Last seen" role="cell">
                       {session.heartbeat_at ? <time dateTime={session.heartbeat_at} title={date(session.heartbeat_at)}>{shortDate(session.heartbeat_at)}</time> : '—'}
                     </td>
                   </tr>

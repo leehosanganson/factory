@@ -218,13 +218,10 @@ test('another person\'s schedule is named by who set it up', async ({ page }) =>
 test('on a phone each fact stays whole and no line shows a separator at its edge', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const at = '2026-01-15T09:00:00Z';
-  await openRows(page, [row('one', { pending_occurrence_at: at, skipped_occurrences: { count: 12, first_at: at, last_at: at } })]);
-  expect(await listed(page, 'one').locator('.schedule-name .schedule-facts').evaluate((element) => element.textContent)).toBe('waiting to start · skipped 12 runs');
-  // The open row has the longest line: what the pictures say, in words.
-  await listed(page, 'one').locator('.schedule-open').click();
-  const line = listed(page, 'one').locator('.schedule-more .schedule-facts');
-  await expect(line.locator('span')).toHaveCount(4);
-  expect(await line.evaluate((element) => element.textContent)).toMatch(/^Every day at .+ · next .+ · fixture · Any agent$/);
+  await openRows(page, [row('one', { needs_assignee: true, pending_occurrence_at: at, skipped_occurrences: { count: 12, first_at: at, last_at: at } })]);
+  const line = listed(page, 'one').locator('.schedule-name .schedule-facts');
+  await expect(line.locator('span')).toHaveCount(3);
+  expect(await line.evaluate((element) => element.textContent)).toBe('needs a new assignee · waiting to start · skipped 12 runs');
   const shape = await line.evaluate((element) => {
     const clip = element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).clipPath.split(' ').at(-1)!);
     const pieces = [...element.querySelectorAll('bdi')].map((piece) => {
@@ -384,8 +381,6 @@ test('the schedule form chooses a person or an agent and can return to automatic
   const item = listed(page, 'one');
   const face = item.locator('.schedule-glance').getByRole('img').last();
   await expect(face).toHaveAccessibleName('Mia Chen');
-  await item.locator('.schedule-open').click();
-  await expect(item.locator('.schedule-more .schedule-facts')).toContainText('Mia Chen');
   const edit = await openEdit(page, 'one');
   await edit.getByRole('button', { name: 'Assignee: Mia Chen' }).click();
   await page.getByRole('menuitemradio', { name: 'Claude' }).click();
@@ -407,6 +402,38 @@ test('the schedule form chooses a person or an agent and can return to automatic
   expect((await posted).postDataJSON().assignee).toEqual({ kind: 'person', owner: 'mia' });
 });
 
+test.describe('removed schedules', () => {
+  const last = { occurrence_at: '2026-01-15T09:00:00Z', status: 'succeeded', job_id: 'run-1' };
+
+  test('the Removed fold marks its rows as removed, and never as active', async ({ page }) => {
+    await openRows(page, [row('kept'), row('gone', { status: 'removed', needs_assignee: true })], { gone: [last] });
+    await expect(listed(page, 'gone')).toHaveCount(0);
+    await page.getByText('Removed (1)', { exact: true }).click();
+    const gone = listed(page, 'gone');
+    await expect(gone.locator('.schedule-mark')).toHaveAccessibleName('Removed');
+    await expect(gone.locator('h3')).toHaveText('Task of gone');
+    await expect(gone.getByRole('button', { name: /^More for / })).toHaveCount(0);
+    await expect(gone).not.toContainText('needs a new assignee');
+    await expect(listed(page, 'kept').locator('.schedule-mark')).toHaveAccessibleName('Active');
+  });
+
+  test('a schedule removed while its sheet is open is marked as removed at once and folds away when the sheet closes', async ({ page }) => {
+    const state = await openRows(page, [row('one'), row('two')], { one: [last] });
+    await expect(listed(page, 'one').locator('.schedule-mark')).toHaveAccessibleName('Last run done');
+    const sheet = await openEdit(page, 'one');
+    Object.assign(state.store.get('one')!, { status: 'removed', revision: 2 });
+    await sheet.getByRole('button', { name: 'Save schedule', exact: true }).click();
+    await expect(sheet.locator('.schedule-conflict')).toBeVisible();
+    // The row stays behind the sheet, so its picture is read by its label, not by role.
+    await expect(listed(page, 'one').locator('.schedule-mark')).toHaveAttribute('aria-label', 'Removed');
+    await sheet.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await expect(sheet).toHaveCount(0);
+    await expect(listed(page, 'one')).toHaveCount(0);
+    await page.getByText('Removed (1)', { exact: true }).click();
+    await expect(listed(page, 'one').locator('.schedule-mark')).toHaveAccessibleName('Removed');
+  });
+});
+
 test('a missing teammate leaves a warning and Run now links to the ticket', async ({ page }) => {
   const run = { thread_id: 'ticket1', status: 'ticket', occurrence_at: '2026-04-01T09:00:00Z' };
   const runs: Run[] = [];
@@ -416,7 +443,7 @@ test('a missing teammate leaves a warning and Run now links to the ticket', asyn
   });
   const state = await openRows(page, [row('one', { assignee: { kind: 'person', owner: 'gone' }, needs_assignee: true })], { one: runs });
   const item = listed(page, 'one');
-  await expect(item.getByText(/Choose a new teammate/)).toBeVisible();
+  await expect(item.locator('.schedule-line [data-tone="warn"]')).toHaveText('needs a new assignee');
   await item.getByRole('button', { name: /^More for / }).click();
   await page.getByRole('button', { name: 'Run now' }).click();
   await expect(item.getByRole('link', { name: /Open ticket from/ })).toHaveAttribute('href', '#request/ticket1');

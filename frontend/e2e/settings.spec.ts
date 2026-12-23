@@ -33,6 +33,22 @@ async function openOverview(page: Page) {
   await expect(state.nth(1).getByRole('img', { name: '2 active, 1 invite pending' })).toBeVisible();
 }
 
+test('a failed model test is red in the list and on its page', async ({ page }) => {
+  const { url, token }: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
+  const settings = { revision: 1, validation: 1, provider: 'anthropic', model: 'sonnet', status: 'failed', confirmed: false, failure_reason: 'timeout' };
+  await page.route('**/ui/api/v1/harness', route => route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: [{ provider: 'anthropic', model: 'sonnet' }] } }));
+  await page.goto(url + '#settings');
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  const row = page.locator('.settings-list a[href="#settings/ai-model"]');
+  await expect(row.locator('.setting-state')).toHaveText('Model test failed');
+  const colour = (element: Element) => getComputedStyle(element).color;
+  const listed = await row.locator('.setting-state').evaluate(colour);
+  await row.click();
+  await expect(page.locator('.model-state')).toHaveText('Failed');
+  expect(await page.locator('.model-state').evaluate(colour)).toBe(listed);
+});
+
 test('Notebook-only settings lead to code setup without counting notebooks as projects', async ({ page }) => {
   const { url, token }: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
   await mockAISetup(page, { repositories: ['notes'] });

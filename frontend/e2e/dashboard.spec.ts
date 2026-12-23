@@ -335,7 +335,7 @@ test('operator saves an API key that is never shown again, then removes it',{ ta
       const input = route.request().postDataJSON(); posts.push(input);
       if (input.action === 'save') {
         settings = { ...settings, revision: settings.revision + 1, status: 'unvalidated', failure_reason: '' };
-        if (input.api_key) savedKeys = [{ provider: input.provider, saved_at: '2026-12-08T10:00:00Z' }];
+        if (input.api_key) savedKeys = [{ provider: input.provider, saved_at: new Date().toISOString() }];
         if (input.remove_key) savedKeys = [];
       }
       if (input.action === 'validate') settings = { ...settings, validation: settings.validation + 1, status: 'pending' };
@@ -349,7 +349,7 @@ test('operator saves an API key that is never shown again, then removes it',{ ta
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
-  await expect(page.getByText(/If this page shows an API key box, paste your key there and save/)).toBeVisible();
+  await expect(page.getByText("Factory's helper has no login or key for Anthropic. Paste a key in the API key box, then test again.", { exact: true })).toBeVisible();
   const key = page.getByLabel('API key for Anthropic', { exact: true });
   await expect(key).toHaveAttribute('type', 'password');
   await expect(page.getByText("No key. Uses the server’s own sign-in, if any.", { exact: true })).toBeVisible();
@@ -483,10 +483,48 @@ test('operator sees a specific message for a failed Worker check', { tag: '@core
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
-  await expect(page.getByText(/has no login or key for litellm/)).toBeVisible();
-  await expect(page.getByText(/restart Factory's helper with make up/)).toBeVisible();
+  await expect(page.getByText("Factory's helper has no login or key for litellm. Sign in with claude for Claude Code, or add the key to Pi's models.json or auth.json, then restart the helper with make up.", { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Use this model for new work', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Use this model', exact: true })).toBeEnabled();
+});
+
+for (const [reason, words] of [
+  ['authentication_rejected', "Anthropic did not accept the helper's login or key. Replace the key or sign the helper in again, then test again."],
+  ['model_unavailable', 'Anthropic does not offer sonnet. Pick another model, then test again.'],
+  ['provider_unreachable', "Factory's helper could not connect to Anthropic. Check its internet connection and the AI service address, then test again."],
+  ['timeout', 'Anthropic took too long to answer. Wait a few minutes, then test again.'],
+  ['unknown_provider', "Factory's helper does not know an AI service named Anthropic. Choose one from the list or correct the name."],
+  ['something_new', "The test failed for an unknown reason. Check the helper's lines in make logs, then test again."],
+]) {
+  test(`a failed model test says what happened and what to do: ${reason}`, async ({ page }) => {
+    const fixture = await runtime();
+    const settings = { revision: 1, validation: 1, provider: 'anthropic', model: 'sonnet', status: 'failed', confirmed: false, failure_reason: reason };
+    await page.route('**/ui/api/v1/harness', (route) => route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: [{ provider: 'anthropic', model: 'sonnet' }], saved_keys: [{ provider: 'anthropic', saved_at: '2020-12-07T12:00:00Z' }], api_key_providers: ['anthropic'] } }));
+    await page.goto(fixture.url);
+    await page.getByLabel('Access token').fill(fixture.token);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await openAiModelSettings(page);
+    await expect(page.locator('.settings-page p.error')).toHaveText(words);
+    // Nothing was in use, so nothing is said to be paused. A key from another year is dated with it.
+    await expect(page.getByText('is paused too')).toHaveCount(0);
+    await expect(page.getByText(/^Saved .*2020/)).toBeVisible();
+  });
+}
+
+test('a failed test of the model in use says that it is paused too', async ({ page }) => {
+  const fixture = await runtime();
+  let settings = { revision: 1, validation: 1, provider: 'anthropic', model: 'sonnet', status: 'passed', confirmed: true, failure_reason: '' };
+  await page.route('**/ui/api/v1/harness', async (route) => {
+    if (route.request().method() === 'POST') settings = { ...settings, validation: 2, status: 'failed', confirmed: false, failure_reason: 'timeout' };
+    await route.fulfill({ json: route.request().method() === 'POST' ? settings : { settings, worker_online: true, execution_ready: settings.confirmed, worker_models: [{ provider: 'anthropic', model: 'sonnet' }] } });
+  });
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await openAiModelSettings(page);
+  await page.getByRole('button', { name: 'Test again', exact: true }).click();
+  await expect(page.locator('.settings-page p.error')).toHaveText('Anthropic took too long to answer. Wait a few minutes, then test again.');
+  await expect(page.getByText('The model that was in use is paused too.', { exact: true })).toBeVisible();
 });
 
 test('operator can create, edit, pause and remove a schedule', { tag: '@core' }, async ({ page }) => {
@@ -593,8 +631,12 @@ test('operator sees the recovery count and can refresh it without inferring Work
   });
   await refresh.click();
   await expect(count).toHaveText('3');
-  await expect(panel).toContainText('Factory does not run it again');
-  await expect(panel.locator('.helper-status')).toBeVisible();
+  // What recovery means is one press away, beside the count.
+  const meaning = panel.getByText(/Factory does not run it again/);
+  await expect(meaning).toBeHidden();
+  await panel.getByRole('button', { name: 'About recovery' }).click();
+  await expect(meaning).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(recent).toBeVisible();
   await page.unroute(operationsURL);
 
@@ -700,6 +742,11 @@ test('operator can inspect worker session summaries through the read-only dashbo
   await expect(panel.getByRole('cell', { name: 'active' }).first()).toBeVisible();
   await expect(panel.getByRole('cell', { name: '—' }).first()).toBeVisible();
   await expect(panel.getByText('hidden-boot-id')).toHaveCount(0);
+  const caveat = panel.getByText('It does not prove that the helper is running now.');
+  await expect(caveat).toBeHidden();
+  await panel.getByRole('columnheader', { name: /^Last seen/ }).getByRole('button', { name: 'About last seen' }).click();
+  await expect(caveat).toBeVisible();
+  await page.keyboard.press('Escape');
   const rendered = await panel.innerText();
   for (const forbidden of ['boot_id', 'capability', 'offline', 'assignment', 'progress']) expect(rendered).not.toContain(forbidden);
   expect(requests.some((request) => request.method !== 'GET')).toBe(false);
