@@ -30,6 +30,7 @@ const sqliteBusyTimeout = 5 * time.Second
 // jobs remain running and require operator reconciliation; they are never
 // blindly re-queued because external effects may already have happened.
 type SQLiteStore struct {
+	scheduleDirectory
 	stopPolicy
 	db             *sql.DB
 	dbPath         string

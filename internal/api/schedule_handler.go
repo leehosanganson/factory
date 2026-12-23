@@ -18,28 +18,46 @@ import (
 
 type scheduleRunResponse struct {
 	OccurrenceAt time.Time       `json:"occurrence_at"`
-	JobID        string          `json:"job_id"`
+	JobID        string          `json:"job_id,omitempty"`
 	Status       restjobs.Status `json:"status"`
 	CreatedAt    time.Time       `json:"created_at"`
 	UpdatedAt    time.Time       `json:"updated_at"`
-	JobURL       string          `json:"job_url"`
+	JobURL       string          `json:"job_url,omitempty"`
+	ThreadID     string          `json:"thread_id,omitempty"`
+	ThreadURL    string          `json:"thread_url,omitempty"`
+	// Waiting says, to the dashboard only, why a queued run has not started.
+	Waiting string `json:"waiting,omitempty"`
+}
+
+func scheduleRunView(run restjobs.ScheduleRun) scheduleRunResponse {
+	response := scheduleRunResponse{OccurrenceAt: run.OccurrenceAt, Status: run.Status, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt}
+	if run.ThreadID != "" {
+		response.ThreadID, response.ThreadURL = run.ThreadID, "/v1/threads/"+run.ThreadID
+	} else {
+		response.JobID, response.JobURL = run.JobID, "/v1/jobs/"+run.JobID
+	}
+	return response
 }
 
 const dashboardScheduleLimit = 20
 
 type dashboardScheduleResponse struct {
-	ID        string                               `json:"id"`
-	Cron      string                               `json:"cron"`
-	Status    restjobs.ScheduleStatus              `json:"status"`
-	Revision  int64                                `json:"revision"`
-	NextRunAt *time.Time                           `json:"next_run_at,omitempty"`
-	Pending   *time.Time                           `json:"pending_occurrence_at,omitempty"`
-	Skipped   *restjobs.SkippedScheduleOccurrences `json:"skipped_occurrences,omitempty"`
-	CreatedAt time.Time                            `json:"created_at"`
-	UpdatedAt time.Time                            `json:"updated_at"`
+	Assignee      restjobs.ScheduleAssignee            `json:"assignee"`
+	NeedsAssignee bool                                 `json:"needs_assignee,omitempty"`
+	ID            string                               `json:"id"`
+	Cron          string                               `json:"cron"`
+	Status        restjobs.ScheduleStatus              `json:"status"`
+	Revision      int64                                `json:"revision"`
+	NextRunAt     *time.Time                           `json:"next_run_at,omitempty"`
+	Pending       *time.Time                           `json:"pending_occurrence_at,omitempty"`
+	Skipped       *restjobs.SkippedScheduleOccurrences `json:"skipped_occurrences,omitempty"`
+	CreatedAt     time.Time                            `json:"created_at"`
+	UpdatedAt     time.Time                            `json:"updated_at"`
 }
 
 type scheduleResponse struct {
+	Assignee          restjobs.ScheduleAssignee            `json:"assignee"`
+	NeedsAssignee     bool                                 `json:"needs_assignee,omitempty"`
 	ID                string                               `json:"id"`
 	Owner             string                               `json:"owner"`
 	Cron              string                               `json:"cron"`
@@ -54,9 +72,14 @@ type scheduleResponse struct {
 	Skipped           *restjobs.SkippedScheduleOccurrences `json:"skipped_occurrences,omitempty"`
 }
 
-func scheduleView(schedule restjobs.Schedule) scheduleResponse {
+// scheduleNeedsAssignee reports that the schedule's person can no longer be assigned, so its tickets have no assignee.
+func (h *Handler) scheduleNeedsAssignee(schedule restjobs.Schedule) bool {
+	return schedule.Assignee.Kind == "person" && !h.assignableOwner(schedule.Assignee.Owner)
+}
+
+func (h *Handler) scheduleView(schedule restjobs.Schedule) scheduleResponse {
 	return scheduleResponse{
-		ID: schedule.ID, Owner: schedule.Owner, Cron: schedule.Cron, Repository: schedule.Repository,
+		Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(schedule), ID: schedule.ID, Owner: schedule.Owner, Cron: schedule.Cron, Repository: schedule.Repository,
 		Task: schedule.Task, Status: schedule.Status, Revision: schedule.Revision,
 		CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
 		NextRunAt: schedule.NextRunAt(), PendingOccurrence: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
@@ -88,7 +111,7 @@ func (h *Handler) handleDashboardScheduleList(w http.ResponseWriter, r *http.Req
 	response := make([]dashboardScheduleResponse, 0, len(schedules))
 	for _, schedule := range schedules {
 		response = append(response, dashboardScheduleResponse{
-			ID: schedule.ID, Cron: schedule.Cron, Status: schedule.Status, Revision: schedule.Revision,
+			Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(schedule), ID: schedule.ID, Cron: schedule.Cron, Status: schedule.Status, Revision: schedule.Revision,
 			NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
 			CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
 		})
@@ -118,11 +141,15 @@ func (h *Handler) handleDashboardScheduleRuns(w http.ResponseWriter, r *http.Req
 		return
 	}
 	runs := make([]scheduleRunResponse, 0, len(page.Runs))
+	statuses := h.agentStatuses()
 	for _, run := range page.Runs {
-		runs = append(runs, scheduleRunResponse{
-			OccurrenceAt: run.OccurrenceAt, JobID: run.JobID, Status: run.Status,
-			CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt, JobURL: "/v1/jobs/" + run.JobID,
-		})
+		view := scheduleRunView(run)
+		if run.Status == restjobs.StatusQueued {
+			if job, err := h.manager.Get(run.JobID); err == nil && job.Status == restjobs.StatusQueued {
+				view.Waiting = waitingFor(job.Request.Agent, agentLabel(job.Request.Agent, statuses), statuses)
+			}
+		}
+		runs = append(runs, view)
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Runs []scheduleRunResponse `json:"runs"`
@@ -161,7 +188,7 @@ func (h *Handler) handleSchedules(w http.ResponseWriter, r *http.Request, caller
 		}
 		response := make([]scheduleResponse, 0, len(schedules))
 		for _, schedule := range schedules {
-			response = append(response, scheduleView(schedule))
+			response = append(response, h.scheduleView(schedule))
 		}
 		writeJSON(w, http.StatusOK, struct {
 			Schedules []scheduleResponse `json:"schedules"`
@@ -201,10 +228,7 @@ func (h *Handler) handleScheduleRuns(w http.ResponseWriter, r *http.Request, id 
 	}
 	runs := make([]scheduleRunResponse, 0, len(page.Runs))
 	for _, run := range page.Runs {
-		runs = append(runs, scheduleRunResponse{
-			OccurrenceAt: run.OccurrenceAt, JobID: run.JobID, Status: run.Status,
-			CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt, JobURL: "/v1/jobs/" + run.JobID,
-		})
+		runs = append(runs, scheduleRunView(run))
 	}
 	response := struct {
 		Runs       []scheduleRunResponse `json:"runs"`
@@ -236,15 +260,20 @@ func (h *Handler) handleScheduleRun(w http.ResponseWriter, r *http.Request, id s
 	if !ok {
 		return
 	}
+	if !h.AcceptsWork() {
+		// A teammate's ticket needs no agent. Every other answer is the same, so it tells nothing about the schedule.
+		schedule, err := store.GetSchedule(id)
+		if err != nil || schedule.Assignee.Kind != "person" || caller.Role != "operator" && schedule.Owner != caller.ID {
+			writeExecutionNotReady(w)
+			return
+		}
+	}
 	run, err := store.RunScheduleNow(id, caller.ID, caller.Role == "operator")
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, scheduleRunResponse{
-		OccurrenceAt: run.OccurrenceAt, JobID: run.JobID, Status: run.Status,
-		CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt, JobURL: "/v1/jobs/" + run.JobID,
-	})
+	writeJSON(w, http.StatusCreated, scheduleRunView(run))
 }
 
 func (h *Handler) handleScheduleHistory(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
@@ -368,7 +397,7 @@ func (h *Handler) handleSchedule(w http.ResponseWriter, r *http.Request, id stri
 			return
 		}
 		setScheduleETag(w, schedule)
-		writeJSON(w, http.StatusOK, scheduleView(schedule))
+		writeJSON(w, http.StatusOK, h.scheduleView(schedule))
 	case http.MethodPatch:
 		h.mutateSchedule(w, r, id, caller, store)
 	case http.MethodDelete:
@@ -386,11 +415,20 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request, caller 
 		return
 	}
 	var body struct {
-		Cron       string `json:"cron"`
-		Repository string `json:"repository"`
-		Task       string `json:"task"`
+		Cron       string          `json:"cron"`
+		Repository string          `json:"repository"`
+		Task       string          `json:"task"`
+		Assignee   json.RawMessage `json:"assignee"`
 	}
 	if !decodeScheduleJSON(w, r, h.config.MaxRequestBodyBytes, &body) {
+		return
+	}
+	assignee, valid := h.scheduleAssignee(w, body.Assignee)
+	if !valid {
+		return
+	}
+	if (assignee == nil || assignee.Kind != "person") && !h.AcceptsWork() {
+		writeExecutionNotReady(w)
 		return
 	}
 	if err := restjobs.ValidateScheduleCron(body.Cron); err != nil {
@@ -401,7 +439,7 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request, caller 
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	schedule, replayed, err := store.CreateSchedule(caller.ID, keys[0], restjobs.ScheduleInput{Cron: body.Cron, Repository: body.Repository, Task: body.Task})
+	schedule, replayed, err := store.CreateSchedule(caller.ID, keys[0], restjobs.ScheduleInput{Assignee: assignee, Cron: body.Cron, Repository: body.Repository, Task: body.Task})
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -413,7 +451,7 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request, caller 
 	}
 	if dashboard {
 		projected := dashboardScheduleResponse{
-			ID: schedule.ID, Cron: schedule.Cron, Status: schedule.Status, Revision: schedule.Revision,
+			Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(schedule), ID: schedule.ID, Cron: schedule.Cron, Status: schedule.Status, Revision: schedule.Revision,
 			NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(),
 			CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
 		}
@@ -426,7 +464,7 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request, caller 
 	writeJSON(w, status, struct {
 		Schedule scheduleResponse `json:"schedule"`
 		Replayed bool             `json:"replayed"`
-	}{scheduleView(schedule), replayed})
+	}{h.scheduleView(schedule), replayed})
 }
 func (h *Handler) mutateSchedule(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal, store restjobs.ScheduleStore) {
 	revision, ok := scheduleIfMatch(w, r)
@@ -434,19 +472,24 @@ func (h *Handler) mutateSchedule(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	var body struct {
-		Action     string `json:"action"`
-		Cron       string `json:"cron"`
-		Repository string `json:"repository"`
-		Task       string `json:"task"`
+		Action     string          `json:"action"`
+		Cron       string          `json:"cron"`
+		Repository string          `json:"repository"`
+		Task       string          `json:"task"`
+		Assignee   json.RawMessage `json:"assignee"`
 	}
 	if !decodeScheduleJSON(w, r, h.config.MaxRequestBodyBytes, &body) {
+		return
+	}
+	assignee, valid := h.scheduleAssignee(w, body.Assignee)
+	if !valid {
 		return
 	}
 	mutation := restjobs.ScheduleMutation(body.Action)
 	var input *restjobs.ScheduleInput
 	switch mutation {
 	case restjobs.SchedulePause, restjobs.ScheduleResume:
-		if body.Cron != "" || body.Repository != "" || body.Task != "" {
+		if assignee != nil || body.Cron != "" || body.Repository != "" || body.Task != "" {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
 		}
@@ -459,7 +502,7 @@ func (h *Handler) mutateSchedule(w http.ResponseWriter, r *http.Request, id stri
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
 		}
-		input = &restjobs.ScheduleInput{Cron: body.Cron, Repository: body.Repository, Task: body.Task}
+		input = &restjobs.ScheduleInput{Assignee: assignee, Cron: body.Cron, Repository: body.Repository, Task: body.Task}
 	default:
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -470,7 +513,7 @@ func (h *Handler) mutateSchedule(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	setScheduleETag(w, schedule)
-	writeJSON(w, http.StatusOK, scheduleView(schedule))
+	writeJSON(w, http.StatusOK, h.scheduleView(schedule))
 }
 func (h *Handler) removeSchedule(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal, store restjobs.ScheduleStore) {
 	revision, ok := scheduleIfMatch(w, r)
@@ -487,7 +530,7 @@ func (h *Handler) removeSchedule(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	setScheduleETag(w, schedule)
-	writeJSON(w, http.StatusOK, scheduleView(schedule))
+	writeJSON(w, http.StatusOK, h.scheduleView(schedule))
 }
 func scheduleIfMatch(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	values := r.Header.Values("If-Match")
@@ -541,7 +584,7 @@ func decodeScheduleJSON(w http.ResponseWriter, r *http.Request, max int, destina
 		writeError(w, http.StatusBadRequest, "malformed_json", "Request body is invalid.")
 		return false
 	}
-	allowed := map[string]bool{"cron": true, "repository": true, "task": true, "action": true}
+	allowed := map[string]bool{"cron": true, "repository": true, "task": true, "action": true, "assignee": true}
 	for name := range fields {
 		if !allowed[name] {
 			writeError(w, http.StatusBadRequest, "unknown_field", "Request contains an unsupported field.")
@@ -555,4 +598,24 @@ func decodeScheduleJSON(w http.ResponseWriter, r *http.Request, max int, destina
 		return false
 	}
 	return true
+}
+
+func (h *Handler) scheduleAssignee(w http.ResponseWriter, raw json.RawMessage) (*restjobs.ScheduleAssignee, bool) {
+	if raw == nil {
+		return nil, true
+	}
+	var a restjobs.ScheduleAssignee
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&a) != nil || !a.Valid() || a.Kind == "person" && !h.assignableOwner(a.Owner) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Choose an agent or a teammate.")
+		return nil, false
+	}
+	if a.Kind == "agent" {
+		if message := h.agentChoiceError(a.Agent); message != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", message)
+			return nil, false
+		}
+	}
+	return &a, true
 }

@@ -10,7 +10,7 @@ The target Controller/Worker placement and harness boundary are in [Factory Work
 
 A Thread is a user-facing work context, not an operating-system thread. It groups one or more Jobs from a user's request and presents their derived status. It does not create a second queue or change Job lifecycle authority. Users can inspect Thread Jobs and results, append work while the Thread is open, and explicitly complete the Thread.
 
-A recurring schedule creates ordinary standalone Jobs through the same admission, assignment, execution, and outcome path. Scheduled Jobs remain outside Threads. The Controller owns schedules, firing, and operator management through the required browser UI. The current API implements durable five-field UTC cron and revision-guarded mutations; detailed current behavior is in the [REST server guide](../features/rest-server.md) and [server configuration reference](../features/rest-server-config.md). The target MVP does not yet settle recurrence syntax or missed-run policy.
+A recurring schedule for any agent, or for a named one, creates ordinary standalone Jobs through the same admission, assignment, execution, and outcome path. Scheduled Jobs remain outside Threads. A schedule for a teammate creates a [ticket](#tickets) assigned to them each time instead, and no Job. The Controller owns schedules, firing, and operator management through the required browser UI. The current API implements durable five-field UTC cron and revision-guarded mutations; detailed current behavior is in the [REST server guide](../features/rest-server.md) and [server configuration reference](../features/rest-server-config.md). The target MVP does not yet settle recurrence syntax or missed-run policy.
 
 ## Status, completion, and notifications
 
@@ -36,7 +36,7 @@ On a `todo` Thread, setting an agent atomically admits the first Job with the ti
 
 - Threads group work; Jobs remain the units of admission, assignment, execution, cancellation, and outcomes.
 - The Controller assigns Jobs. Users cannot select a Worker or one of its locally configured harnesses in a request.
-- Schedules create standalone Jobs. They do not add work to a Thread implicitly.
+- Schedules create standalone Jobs, or a new ticket for a teammate. They do not add work to an existing Thread.
 - The MVP does not require issue poller or webhook intake, automatic Thread closure, external notification delivery, or multi-harness collaboration within a Job.
 - Factory makes no sandbox or security-isolation guarantee. Operators own repository, harness, credential, and deployment risk; bounds and cancellation do not contain hostile code.
 

@@ -67,7 +67,7 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
     setSheetKey((value) => value + 1);
     setComposing(true);
   }
-  const card = (schedule: Schedule) => <ScheduleCard key={schedule.id} schedule={schedule} repositories={session.repositories} people={people} me={session.principal_id}
+  const card = (schedule: Schedule) => <ScheduleCard key={schedule.id} schedule={schedule} agents={session.agents} repositories={session.repositories} people={people} me={session.principal_id}
     revision={scheduleRevision} csrf={csrf} onInspect={onInspect} onRefresh={refreshSchedules} onError={onError} onEditing={(open) => setEditing(open ? schedule.id : '')}/>;
 
   return <Page id="operations" title="Tasks and schedules" className="schedules-page" messages={messages} tools={<>
@@ -96,7 +96,7 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
     </section>
     <RecoveryCount refresh={refresh} csrf={csrf}/>
     <WorkerSessions csrf={csrf}/>
-    <NewScheduleSheet key={sheetKey} open={composing} start={filled} repositories={session.repositories} csrf={csrf} onClose={() => setComposing(false)}
+    <NewScheduleSheet key={sheetKey} open={composing} start={filled} people={people} agents={session.agents} repositories={session.repositories} csrf={csrf} onClose={() => setComposing(false)}
       onCreated={() => {
         setFilled(null);
         return refreshSchedules();

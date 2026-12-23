@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -13,8 +14,14 @@ import (
 
 const maxSchedulesPerDispatch = 32
 
+var allScheduleKinds = []string{"automatic", "agent", "person"}
+
 func (s *SQLiteStore) DispatchDueScheduleOccurrences(ctx context.Context, now time.Time, limit int) error {
-	if ctx == nil || limit < 1 {
+	return s.DispatchDueScheduleKinds(ctx, now, limit, allScheduleKinds)
+}
+
+func (s *SQLiteStore) DispatchDueScheduleKinds(ctx context.Context, now time.Time, limit int, kinds []string) error {
+	if ctx == nil || limit < 1 || len(kinds) == 0 {
 		return ErrInvalidInput
 	}
 	if err := s.checkAccepting(); err != nil {
@@ -25,14 +32,14 @@ func (s *SQLiteStore) DispatchDueScheduleOccurrences(ctx context.Context, now ti
 	}
 	processed := make(map[string]struct{}, limit)
 	for range limit {
-		id, before, err := s.nextDueScheduleOccurrence(ctx, now, processed)
+		id, before, err := s.nextDueScheduleOccurrence(ctx, now, processed, kinds)
 		if err != nil {
 			return err
 		}
 		if !before {
 			return nil
 		}
-		if err := s.dispatchScheduleOccurrence(ctx, now, id, 1); err != nil {
+		if err := s.dispatchScheduleOccurrence(ctx, now, id, kinds); err != nil {
 			return err
 		}
 		processed[id] = struct{}{}
@@ -41,7 +48,11 @@ func (s *SQLiteStore) DispatchDueScheduleOccurrences(ctx context.Context, now ti
 }
 
 func (s *PostgresStore) DispatchDueScheduleOccurrences(ctx context.Context, now time.Time, limit int) error {
-	if ctx == nil || limit < 1 {
+	return s.DispatchDueScheduleKinds(ctx, now, limit, allScheduleKinds)
+}
+
+func (s *PostgresStore) DispatchDueScheduleKinds(ctx context.Context, now time.Time, limit int, kinds []string) error {
+	if ctx == nil || limit < 1 || len(kinds) == 0 {
 		return ErrInvalidInput
 	}
 	if err := s.checkAccepting(); err != nil {
@@ -52,14 +63,14 @@ func (s *PostgresStore) DispatchDueScheduleOccurrences(ctx context.Context, now 
 	}
 	processed := make(map[string]struct{}, limit)
 	for range limit {
-		id, before, err := s.nextDueScheduleOccurrence(ctx, now, processed)
+		id, before, err := s.nextDueScheduleOccurrence(ctx, now, processed, kinds)
 		if err != nil {
 			return err
 		}
 		if !before {
 			return nil
 		}
-		if err := s.dispatchScheduleOccurrence(ctx, now, id, 1); err != nil {
+		if err := s.dispatchScheduleOccurrence(ctx, now, id, kinds); err != nil {
 			return err
 		}
 		processed[id] = struct{}{}
@@ -67,12 +78,16 @@ func (s *PostgresStore) DispatchDueScheduleOccurrences(ctx context.Context, now 
 	return nil
 }
 
-func (s *SQLiteStore) nextDueScheduleOccurrence(ctx context.Context, now time.Time, processed map[string]struct{}) (string, bool, error) {
+func (s *SQLiteStore) nextDueScheduleOccurrence(ctx context.Context, now time.Time, processed map[string]struct{}, kinds []string) (string, bool, error) {
 	if err := s.checkAccepting(); err != nil {
 		return "", false, err
 	}
 	query := `SELECT id FROM factory_schedules WHERE status='active' AND (pending_occurrence_at IS NOT NULL OR next_occurrence_at<=?)`
 	args := []any{now.UTC().Format(time.RFC3339Nano)}
+	query += ` AND assignee_kind IN (` + strings.TrimRight(strings.Repeat("?,", len(kinds)), ",") + `)`
+	for _, kind := range kinds {
+		args = append(args, kind)
+	}
 	if len(processed) > 0 {
 		query += ` AND id NOT IN (` + strings.TrimRight(strings.Repeat("?,", len(processed)), ",") + `)`
 		for id := range processed {
@@ -89,7 +104,7 @@ func (s *SQLiteStore) nextDueScheduleOccurrence(ctx context.Context, now time.Ti
 	return id, true, nil
 }
 
-func (s *PostgresStore) nextDueScheduleOccurrence(ctx context.Context, now time.Time, processed map[string]struct{}) (string, bool, error) {
+func (s *PostgresStore) nextDueScheduleOccurrence(ctx context.Context, now time.Time, processed map[string]struct{}, kinds []string) (string, bool, error) {
 	if err := s.checkAccepting(); err != nil {
 		return "", false, err
 	}
@@ -98,7 +113,7 @@ func (s *PostgresStore) nextDueScheduleOccurrence(ctx context.Context, now time.
 		ids = append(ids, id)
 	}
 	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM factory_schedules WHERE status='active' AND (pending_occurrence_at IS NOT NULL OR next_occurrence_at<=$1) AND NOT (id = ANY($2::text[])) ORDER BY COALESCE(pending_occurrence_at,next_occurrence_at),id LIMIT 1`, now.UTC(), ids).Scan(&id)
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM factory_schedules WHERE status='active' AND (pending_occurrence_at IS NOT NULL OR next_occurrence_at<=$1) AND NOT (id = ANY($2::text[])) AND assignee_kind = ANY($3::text[]) ORDER BY COALESCE(pending_occurrence_at,next_occurrence_at),id LIMIT 1`, now.UTC(), ids, kinds).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -116,11 +131,11 @@ func (s *SQLiteStore) DispatchScheduleOccurrences(ctx context.Context, now time.
 	}
 	processed := make(map[string]struct{}, limit)
 	for range limit {
-		id, before, err := s.nextDueScheduleOccurrence(ctx, now, processed)
+		id, before, err := s.nextDueScheduleOccurrence(ctx, now, processed, allScheduleKinds)
 		if err != nil || !before {
 			return err
 		}
-		if err := s.dispatchScheduleOccurrence(ctx, now, id, 1); err != nil {
+		if err := s.dispatchScheduleOccurrence(ctx, now, id, allScheduleKinds); err != nil {
 			return err
 		}
 		processed[id] = struct{}{}
@@ -128,8 +143,8 @@ func (s *SQLiteStore) DispatchScheduleOccurrences(ctx context.Context, now time.
 	return nil
 }
 
-func (s *SQLiteStore) dispatchScheduleOccurrence(ctx context.Context, now time.Time, scheduleID string, limit int) error {
-	if ctx == nil || limit != 1 {
+func (s *SQLiteStore) dispatchScheduleOccurrence(ctx context.Context, now time.Time, scheduleID string, kinds []string) error {
+	if ctx == nil {
 		return ErrInvalidInput
 	}
 	if err := s.checkAccepting(); err != nil {
@@ -140,7 +155,7 @@ func (s *SQLiteStore) dispatchScheduleOccurrence(ctx context.Context, now time.T
 		return errors.New("begin SQLite schedule dispatch")
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count FROM factory_schedules WHERE status='active' AND (pending_occurrence_at IS NOT NULL OR next_occurrence_at<=?) AND (?='' OR id=?) ORDER BY COALESCE(pending_occurrence_at,next_occurrence_at),id LIMIT 1`, now.UTC().Format(time.RFC3339Nano), scheduleID, scheduleID)
+	rows, err := tx.QueryContext(ctx, `SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner FROM factory_schedules WHERE status='active' AND (pending_occurrence_at IS NOT NULL OR next_occurrence_at<=?) AND (?='' OR id=?) ORDER BY COALESCE(pending_occurrence_at,next_occurrence_at),id LIMIT 1`, now.UTC().Format(time.RFC3339Nano), scheduleID, scheduleID)
 	if err != nil {
 		return errors.New("read due SQLite schedules")
 	}
@@ -161,7 +176,11 @@ func (s *SQLiteStore) dispatchScheduleOccurrence(ctx context.Context, now time.T
 		return errors.New("close due SQLite schedules")
 	}
 	for _, schedule := range schedules {
-		if err := dispatchSQLiteSchedule(ctx, tx, s.config, schedule, now.UTC()); err != nil {
+		// An edit may have changed the assignee since this schedule was found due.
+		if !slices.Contains(kinds, schedule.Assignee.Kind) {
+			return nil
+		}
+		if err := dispatchSQLiteSchedule(ctx, tx, s.config, s.resolve(schedule), now.UTC()); err != nil {
 			return err
 		}
 	}
@@ -180,11 +199,11 @@ func (s *PostgresStore) DispatchScheduleOccurrences(ctx context.Context, now tim
 	}
 	processed := make(map[string]struct{}, limit)
 	for range limit {
-		id, before, err := s.nextDueScheduleOccurrence(ctx, now, processed)
+		id, before, err := s.nextDueScheduleOccurrence(ctx, now, processed, allScheduleKinds)
 		if err != nil || !before {
 			return err
 		}
-		if err := s.dispatchScheduleOccurrence(ctx, now, id, 1); err != nil {
+		if err := s.dispatchScheduleOccurrence(ctx, now, id, allScheduleKinds); err != nil {
 			return err
 		}
 		processed[id] = struct{}{}
@@ -192,8 +211,8 @@ func (s *PostgresStore) DispatchScheduleOccurrences(ctx context.Context, now tim
 	return nil
 }
 
-func (s *PostgresStore) dispatchScheduleOccurrence(ctx context.Context, now time.Time, scheduleID string, limit int) error {
-	if ctx == nil || limit != 1 {
+func (s *PostgresStore) dispatchScheduleOccurrence(ctx context.Context, now time.Time, scheduleID string, kinds []string) error {
+	if ctx == nil {
 		return ErrInvalidInput
 	}
 	if err := s.checkAccepting(); err != nil {
@@ -207,7 +226,7 @@ func (s *PostgresStore) dispatchScheduleOccurrence(ctx context.Context, now time
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
 		return errors.New("lock PostgreSQL schedule admission")
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count FROM factory_schedules WHERE status='active' AND (pending_occurrence_at IS NOT NULL OR next_occurrence_at<=$1) AND ($2='' OR id=$2) ORDER BY COALESCE(pending_occurrence_at,next_occurrence_at),id LIMIT 1 FOR UPDATE SKIP LOCKED`, now.UTC(), scheduleID)
+	rows, err := tx.QueryContext(ctx, `SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count,assignee_kind,assignee_agent,assignee_owner FROM factory_schedules WHERE status='active' AND (pending_occurrence_at IS NOT NULL OR next_occurrence_at<=$1) AND ($2='' OR id=$2) ORDER BY COALESCE(pending_occurrence_at,next_occurrence_at),id LIMIT 1 FOR UPDATE SKIP LOCKED`, now.UTC(), scheduleID)
 	if err != nil {
 		return errors.New("read due PostgreSQL schedules")
 	}
@@ -228,7 +247,11 @@ func (s *PostgresStore) dispatchScheduleOccurrence(ctx context.Context, now time
 		return errors.New("close due PostgreSQL schedules")
 	}
 	for _, schedule := range schedules {
-		if err := dispatchPostgresSchedule(ctx, tx, s.config, schedule, now.UTC()); err != nil {
+		// An edit may have changed the assignee since this schedule was found due.
+		if !slices.Contains(kinds, schedule.Assignee.Kind) {
+			return nil
+		}
+		if err := dispatchPostgresSchedule(ctx, tx, s.config, s.resolve(schedule), now.UTC()); err != nil {
 			return err
 		}
 	}
@@ -264,6 +287,14 @@ func dispatchSQLiteSchedule(ctx context.Context, tx *sql.Tx, config Config, sche
 	if count == 0 {
 		return nil
 	}
+	if waiting, err := agentRunWaiting(ctx, tx, schedule); err != nil {
+		return err
+	} else if waiting {
+		if schedule.pendingOccurrenceAt == nil {
+			_, err = skipMissedSQLiteOccurrences(ctx, tx, schedule, now.Add(time.Minute))
+		}
+		return err
+	}
 	skipAfter := occurrence
 	if schedule.pendingOccurrenceAt != nil && schedule.skippedRevision == schedule.Revision && schedule.skippedLastAt != nil {
 		skipAfter = *schedule.skippedLastAt
@@ -272,7 +303,7 @@ func dispatchSQLiteSchedule(ctx context.Context, tx *sql.Tx, config Config, sche
 	if err != nil {
 		return err
 	}
-	_, admitErr := admitSQLiteScheduleJob(ctx, tx, config, schedule, occurrence, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence))
+	_, admitErr := admitSQLiteScheduleRun(ctx, tx, config, schedule, occurrence, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence))
 	if admitErr != nil && !errors.Is(admitErr, ErrQueueFull) {
 		return admitErr
 	}
@@ -308,6 +339,21 @@ func dispatchSQLiteSchedule(ctx context.Context, tx *sql.Tx, config Config, sche
 		return ErrScheduleConflict
 	}
 	return nil
+}
+
+// agentRunWaiting reports whether an agent schedule still has a run in the queue. A new occurrence is then skipped, so
+// an agent that is away for days comes back to one run, not to a backlog that fills the queue for everyone.
+// Both drivers accept numbered parameters.
+func agentRunWaiting(ctx context.Context, tx *sql.Tx, schedule Schedule) (bool, error) {
+	if schedule.Assignee.Kind != "agent" {
+		return false, nil
+	}
+	var waiting bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_schedule_runs r JOIN factory_jobs j ON j.id=r.job_id WHERE r.schedule_id=$1 AND r.schedule_revision=$2 AND j.status='queued')`, schedule.ID, schedule.Revision).Scan(&waiting)
+	if err != nil {
+		return false, errors.New("read waiting schedule runs")
+	}
+	return waiting, nil
 }
 
 func skipMissedSQLiteOccurrences(ctx context.Context, tx *sql.Tx, schedule Schedule, now time.Time) (Schedule, error) {
@@ -364,6 +410,14 @@ func dispatchPostgresSchedule(ctx context.Context, tx *sql.Tx, config Config, sc
 	if count == 0 {
 		return nil
 	}
+	if waiting, err := agentRunWaiting(ctx, tx, schedule); err != nil {
+		return err
+	} else if waiting {
+		if schedule.pendingOccurrenceAt == nil {
+			_, err = skipMissedPostgresOccurrences(ctx, tx, schedule, now.Add(time.Minute))
+		}
+		return err
+	}
 	skipAfter := occurrence
 	if schedule.pendingOccurrenceAt != nil && schedule.skippedRevision == schedule.Revision && schedule.skippedLastAt != nil {
 		skipAfter = *schedule.skippedLastAt
@@ -372,7 +426,7 @@ func dispatchPostgresSchedule(ctx context.Context, tx *sql.Tx, config Config, sc
 	if err != nil {
 		return err
 	}
-	_, admitErr := admitPostgresScheduleJob(ctx, tx, config, schedule, occurrence, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence))
+	_, admitErr := admitPostgresScheduleRun(ctx, tx, config, schedule, occurrence, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence))
 	if admitErr != nil && !errors.Is(admitErr, ErrQueueFull) {
 		return admitErr
 	}
@@ -441,7 +495,10 @@ func skipMissedPostgresOccurrences(ctx context.Context, tx *sql.Tx, schedule Sch
 	return schedule, nil
 }
 
-func admitSQLiteScheduleJob(ctx context.Context, tx *sql.Tx, config Config, schedule Schedule, occurrence time.Time, key string) (string, error) {
+func admitSQLiteScheduleRun(ctx context.Context, tx *sql.Tx, config Config, schedule Schedule, occurrence time.Time, key string) (string, error) {
+	if schedule.Assignee.Kind == "person" {
+		return admitScheduleTicket(ctx, tx, schedule, occurrence, false)
+	}
 	request, err := normalizeScheduleRequest(schedule, config.MaxTaskBytes)
 	if err != nil {
 		return "", err
@@ -477,7 +534,10 @@ func admitSQLiteScheduleJob(ctx context.Context, tx *sql.Tx, config Config, sche
 	return id, nil
 }
 
-func admitPostgresScheduleJob(ctx context.Context, tx *sql.Tx, config Config, schedule Schedule, occurrence time.Time, key string) (string, error) {
+func admitPostgresScheduleRun(ctx context.Context, tx *sql.Tx, config Config, schedule Schedule, occurrence time.Time, key string) (string, error) {
+	if schedule.Assignee.Kind == "person" {
+		return admitScheduleTicket(ctx, tx, schedule, occurrence, true)
+	}
 	request, err := normalizeScheduleRequest(schedule, config.MaxTaskBytes)
 	if err != nil {
 		return "", err
@@ -514,7 +574,7 @@ func admitPostgresScheduleJob(ctx context.Context, tx *sql.Tx, config Config, sc
 }
 
 func normalizeScheduleRequest(schedule Schedule, maxTaskBytes int) (Request, error) {
-	_, request, err := normalizeAdmission("schedule:"+schedule.ID, Request{Repository: schedule.Repository, Task: schedule.Task}, maxTaskBytes)
+	_, request, err := normalizeAdmission("schedule:"+schedule.ID, Request{Repository: schedule.Repository, Task: schedule.Task, Agent: schedule.Assignee.Agent}, maxTaskBytes)
 	return request, err
 }
 
@@ -607,4 +667,43 @@ func countScheduleOccurrences(expression string, after, through time.Time) (time
 		last, count = dayLast, count+perDay
 	}
 	return first, last, count, nil
+}
+
+// Tickets and Jobs share the listing sequence. A ticket stays linked even after an agent starts it.
+const scheduleRunsQuery = `SELECT r.occurrence_at,COALESCE(j.id,''),COALESCE(j.status,'ticket'),
+ COALESCE(j.created_at,t.created_at),COALESCE(j.updated_at,t.created_at),COALESCE(j.queue_sequence,t.list_sequence),COALESCE(t.id,'')
+ FROM factory_schedule_runs r LEFT JOIN factory_jobs j ON j.id=r.job_id LEFT JOIN factory_threads t ON t.id=r.thread_id`
+
+func scheduleRunNow(schedule Schedule, id string, now time.Time) ScheduleRun {
+	run := ScheduleRun{OccurrenceAt: now, CreatedAt: now, UpdatedAt: now}
+	if schedule.Assignee.Kind == "person" {
+		run.ThreadID, run.Status = id, "ticket"
+	} else {
+		run.JobID, run.Status = id, StatusQueued
+	}
+	return run
+}
+
+// The occurrence key, ticket, assignment notice and cursor commit together. No public Thread key is consumed.
+func admitScheduleTicket(ctx context.Context, tx *sql.Tx, schedule Schedule, occurrence time.Time, postgres bool) (string, error) {
+	id, err := newJobID()
+	if err != nil {
+		return "", err
+	}
+	ticket := Ticket{Repository: schedule.Repository, Task: schedule.Task, Owner: schedule.Assignee.Owner, Sessions: schedule.ticketSessions}
+	insert := insertSQLiteTicket
+	query := `INSERT INTO factory_schedule_runs(schedule_id,occurrence_at,schedule_revision,thread_id) VALUES(?,?,?,?)`
+	var at any = occurrence.UTC().Format(time.RFC3339Nano)
+	if postgres {
+		insert = insertPostgresTicket
+		query = `INSERT INTO factory_schedule_runs(schedule_id,occurrence_at,schedule_revision,thread_id) VALUES($1,$2,$3,$4)`
+		at = occurrence.UTC()
+	}
+	if err := insert(ctx, tx, id, schedule.Owner, ticket); err != nil {
+		return "", err
+	}
+	if _, err := tx.ExecContext(ctx, query, schedule.ID, at, schedule.Revision, id); err != nil {
+		return "", errors.New("persist schedule ticket provenance")
+	}
+	return id, nil
 }

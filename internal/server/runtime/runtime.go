@@ -276,8 +276,8 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			return fmt.Errorf("initialize REST workflow executor: %w", err)
 		}
 	}
-	var scheduleDispatcher restjobs.ScheduleBatchDispatcher
-	if dispatcher, ok := store.(restjobs.ScheduleBatchDispatcher); ok {
+	var scheduleDispatcher restjobs.ScheduleKindDispatcher
+	if dispatcher, ok := store.(restjobs.ScheduleKindDispatcher); ok {
 		scheduleDispatcher = dispatcher
 	}
 	var ready atomic.Bool
@@ -909,16 +909,22 @@ func dispatchSchedules(ctx context.Context, done chan<- struct{}, dispatcher res
 	}
 }
 
+// gatedScheduleDispatcher holds work for any agent back until one is ready. Work pinned to an agent
+// waits in the queue and says why, and a teammate's ticket needs no agent at all.
 type gatedScheduleDispatcher struct {
-	restjobs.ScheduleBatchDispatcher
+	store restjobs.ScheduleKindDispatcher
 	ready func() bool
 }
 
 func (d gatedScheduleDispatcher) DispatchDueScheduleOccurrences(ctx context.Context, now time.Time, limit int) error {
-	if d.ScheduleBatchDispatcher == nil || !d.ready() {
+	if d.store == nil {
 		return nil
 	}
-	return d.ScheduleBatchDispatcher.DispatchDueScheduleOccurrences(ctx, now, limit)
+	kinds := []string{"person", "agent"}
+	if d.ready() {
+		kinds = append(kinds, "automatic")
+	}
+	return d.store.DispatchDueScheduleKinds(ctx, now, limit, kinds)
 }
 
 const maxScheduleDispatchBatch = 32
