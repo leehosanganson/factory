@@ -262,7 +262,7 @@ func runProjectAccessStore(t *testing.T, open openProjectAccessStore) {
 		}
 	})
 
-	t.Run("a removed project does not start open again", func(t *testing.T) {
+	t.Run("a removed project is closed to its old members", func(t *testing.T) {
 		store, _ := open(t)
 		limited := setAccess(t, store, ProjectAccessChange{Alias: "secret", Limited: true, Members: []string{"alice"}, KnownAliases: []string{"site"}})
 		for range 2 { // Removing twice is harmless.
@@ -273,20 +273,16 @@ func runProjectAccessStore(t *testing.T, open openProjectAccessStore) {
 			}
 		}
 		state := readAccess(t, store)
-		if len(state.Projects) != 1 || !reflect.DeepEqual(state.Projects["secret"], limited) {
-			t.Fatalf("state=%+v, want only %+v", state, limited)
+		if state.AllOpen || len(state.Projects) != 2 || len(state.Projects["secret"].Members) != 0 {
+			t.Fatalf("state=%+v, want the two known projects without members", state)
 		}
-		if state.CanOpen("site", "alice") || state.CanOpen("secret", "carol") {
-			t.Fatal("a reused alias starts open")
+		for _, alias := range []string{"secret", "site", "never seen"} {
+			if state.CanOpen(alias, "alice") {
+				t.Errorf("alice can open a new project that reuses the alias %q", alias)
+			}
 		}
-
-		setAccess(t, store, ProjectAccessChange{Alias: "secret", Revision: limited.Revision})
-		if err := store.RemoveProjectAccess(t.Context(), "secret", "admin"); err != nil {
-			t.Fatal(err)
-		}
-		state = readAccess(t, store)
-		if state.AllOpen || state.CanOpen("secret", "alice") || state.CanOpen("site", "alice") {
-			t.Fatalf("state=%+v, want every project closed after the last open one is removed", state)
+		if _, err := store.SetProjectAccess(t.Context(), ProjectAccessChange{Alias: "secret", Limited: true, Members: []string{"alice"}, Revision: limited.Revision, ChangedBy: "admin"}); !errors.Is(err, ErrProjectAccessConflict) {
+			t.Fatalf("err=%v, want a page from before the removal to conflict", err)
 		}
 	})
 

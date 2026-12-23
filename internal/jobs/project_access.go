@@ -70,8 +70,8 @@ type ProjectAccessStore interface {
 	// SetProjectAccess returns ErrProjectAccessConflict when change.Revision is out of date. Opening a
 	// project before any is limited changes nothing.
 	SetProjectAccess(ctx context.Context, change ProjectAccessChange) (ProjectAccess, error)
-	// RemoveProjectAccess is for a project removed from Factory. A project that later reuses the alias
-	// does not start open: a limited project keeps its access, and an open one loses its row.
+	// RemoveProjectAccess is for a project removed from Factory. It closes the project to all but the
+	// admin, so another project that later reuses the alias is not open to the people of the old one.
 	RemoveProjectAccess(ctx context.Context, alias, actor string) error
 }
 
@@ -353,26 +353,12 @@ func storedProjectAliases(ctx context.Context, tx *sql.Tx, jobAlias string) ([]s
 	return aliases, nil
 }
 
+// removeProjectAccessTx keeps the row, so its revision never starts again and an old page cannot overwrite a newer choice.
 func removeProjectAccessTx(ctx context.Context, tx *sql.Tx, alias, actor string) error {
-	var limited bool
-	var projects int
-	err := tx.QueryRowContext(ctx, `SELECT limited,(SELECT COUNT(*) FROM factory_project_access) FROM factory_project_access WHERE alias=$1`, alias).Scan(&limited, &projects)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_project_members WHERE alias=$1`, alias); err != nil {
 		return errProjectAccessUnavailable
 	}
-	if limited {
-		return nil
-	}
-	if projects == 1 {
-		// An empty table would open every project again, so the last row stays, closed to all but the admin.
-		_, err = tx.ExecContext(ctx, `UPDATE factory_project_access SET limited=$1,revision=revision+1,changed_by=$2,changed_at=$3 WHERE alias=$4`, true, actor, time.Now().UTC().Format(time.RFC3339Nano), alias)
-	} else {
-		_, err = tx.ExecContext(ctx, `DELETE FROM factory_project_access WHERE alias=$1`, alias)
-	}
-	if err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_project_access SET limited=$1,revision=revision+1,changed_by=$2,changed_at=$3 WHERE alias=$4`, true, actor, time.Now().UTC().Format(time.RFC3339Nano), alias); err != nil {
 		return errProjectAccessUnavailable
 	}
 	return nil
