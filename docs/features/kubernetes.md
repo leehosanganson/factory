@@ -84,7 +84,7 @@ kubectl -n factory rollout status deploy/worker --timeout=10m
 
 ## Your own GitOps repository and Secrets
 
-You do not need a checkout, and you can use Secrets that Flux or Argo CD already manages, from External Secrets, SOPS or by hand. Copy the files of [`overlays/example`](../../deploy/kubernetes/overlays/example) into your repository. In `kustomization.yaml`, delete the whole `secretGenerator` part and point `resources` and `components` at Factory's repository. Give every address the same tag or commit:
+You do not need a checkout, and you can use Secrets that Flux or Argo CD already manages, from External Secrets, SOPS or by hand. Copy the files of [`overlays/example`](../../deploy/kubernetes/overlays/example) into your repository. In `kustomization.yaml`, delete the whole `secretGenerator` part and point `resources` and `components` at Factory's repository. Give every address the same tag, or the same full commit:
 
 ```yaml
 resources:

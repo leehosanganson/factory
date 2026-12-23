@@ -41,8 +41,8 @@ services:
       FACTORY_MODEL_KEY_SECRET_FILE: ${FACTORY_MODEL_KEY_SECRET_FILE:-}
       FACTORY_SANDBOX_IMAGE: ${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-sandbox-agent:${FACTORY_VERSION}
       FACTORY_GATEWAY_CONTAINER: ${COMPOSE_PROJECT_NAME}-model-gateway
-      FACTORY_SANDBOX_SUBNET: ${FACTORY_SANDBOX_SUBNET:-10.213.0.16/28}
-      FACTORY_GATEWAY_IP: ${FACTORY_GATEWAY_IP:-10.213.0.18}
+      FACTORY_SANDBOX_SUBNET: ${FACTORY_SANDBOX_NETWORK:-10.213.0}.16/28
+      FACTORY_GATEWAY_IP: ${FACTORY_SANDBOX_NETWORK:-10.213.0}.18
     secrets: [admin-password, database-password, model-key-secret]
     volumes:
       - ${FACTORY_DATA_DIR:-./data}:/data
@@ -126,7 +126,7 @@ services:
     networks:
       default: {}
       sandbox-control:
-        ipv4_address: ${FACTORY_GATEWAY_IP:-10.213.0.18}
+        ipv4_address: ${FACTORY_SANDBOX_NETWORK:-10.213.0}.18
     volumes:
       - ${FACTORY_DATA_DIR:-./data}/gateway:/etc/factory:ro
       - ${FACTORY_DATA_DIR:-./data}/gateway-secret:/run/factory-secrets:ro
@@ -196,4 +196,7 @@ networks:
     internal: true
     ipam:
       config:
-        - subnet: ${FACTORY_SANDBOX_SUBNET:-10.213.0.16/28}
+        - subnet: ${FACTORY_SANDBOX_NETWORK:-10.213.0}.16/28
+          # The worker gets an address from here, so it never takes the
+          # gateway's while both restart.
+          ip_range: ${FACTORY_SANDBOX_NETWORK:-10.213.0}.24/29
