@@ -72,6 +72,7 @@
 .schedule-more { padding: var(--space-2) 0 var(--space-4) calc(16px + var(--schedule-gap)); }
 .schedule-more > p { margin: 0 0 var(--space-2); max-width: 72ch; font-size: .875rem; }
 .schedule-task { white-space: pre-wrap; overflow-wrap: anywhere; }
+.schedule-more > .schedule-who { display: none; }
 .schedule-more h4 { margin: var(--space-3) 0 0; font-size: .875rem; color: var(--muted); }
 /* A run's chip ends where the row's own chip does, beside the menu button. */
 .workbench .schedule-more .schedule-runs { padding-right: calc(var(--icon-size) + var(--space-2)); }
@@ -173,6 +174,7 @@
   .schedule-when { display: flex; gap: var(--space-4); }
   .schedule-project { flex: 1 1 60px; }
   .schedule-line:has(.schedule-open[aria-expanded="true"]) .schedule-project { flex-basis: auto; padding-block: 0; }
+  .schedule-more > .schedule-who { display: block; }
   .schedules-head { display: block; }
   .day-letters { margin: var(--space-2) 0 0 calc(16px + var(--schedule-gap)); }
 }

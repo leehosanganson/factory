@@ -321,11 +321,11 @@ function App() {
   const refreshJobs = useCallback(async () => {
     const generation = ++jobRefreshGeneration.current;
     try {
-      const page = await api<{ jobs?: Job[] }>('/v1/jobs?newest=true&limit=50', {}, session.csrf);
+      const page = await api<{ jobs?: Job[]; has_more?: boolean }>('/v1/jobs?newest=true&limit=50', {}, session.csrf);
       if (generation !== jobRefreshGeneration.current || !mounted.current) return;
-      setJobs({ rows: page.jobs || [] });
+      setJobs({ rows: page.jobs || [], more: page.has_more });
       if (activeSelection.current) await inspect(activeSelection.current);
-    } catch (error) { if (generation === jobRefreshGeneration.current && mounted.current) { const reason = (error as Error).message; setJobs(({ rows }) => ({ rows, error: reason })); } }
+    } catch (error) { if (generation === jobRefreshGeneration.current && mounted.current) { const reason = (error as Error).message; setJobs((last) => ({ ...last, error: reason })); } }
     // inspect is a new function each render; depending on it would rebuild this callback and restart polling every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.csrf, setNotice]);

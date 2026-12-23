@@ -14,9 +14,8 @@ export type History = { events?: { at: string; type: string; stage?: string; sta
 type WorkerSession = { id: string; principal_id: string; status: string; created_at: string; retired_at: string | null; heartbeat_at: string | null };
 type WorkerSessionPage = { sessions?: WorkerSession[]; has_more?: boolean; next_created_at?: string; next_id?: string };
 
-// Recovery is shown while a request needs recovery, or while that cannot be read: how many, then children, the requests
-// to open. Factory's helper is mentioned only when it is in trouble, with or without a request to recover.
-export function Recovery({ refresh, csrf, children }: { refresh: number; csrf: string; children: ReactNode }) {
+// useRecoveryCount reads how many requests need recovery. It is read again when refresh changes or on retry.
+export function useRecoveryCount(refresh: number) {
   const [count, setCount] = useState<number | 'unavailable'>(0);
   const [attempt, setAttempt] = useState(0);
   const [retrying, setRetrying] = useState(false);
@@ -36,13 +35,18 @@ export function Recovery({ refresh, csrf, children }: { refresh: number; csrf: s
     void load().finally(() => { if (!controller.signal.aborted) setRetrying(false); });
     return () => controller.abort();
   }, [refresh, attempt]);
+  return { count, retrying, retry: () => { setRetrying(true); setAttempt((value) => value + 1); } };
+}
 
+// Recovery is shown while a request needs recovery, or while that cannot be read: how many, then children, the requests
+// to open. Factory's helper is mentioned only when it is in trouble, with or without a request to recover.
+export function Recovery({ recovery: { count, retrying, retry }, refresh, csrf, children }: { recovery: ReturnType<typeof useRecoveryCount>; refresh: number; csrf: string; children: ReactNode }) {
   if (count === 0 && !retrying) return <HelperStatus csrf={csrf} refresh={refresh} alone/>;
   return <>
     <section className="panel recovery-panel" aria-labelledby="recovery-count-title">
       <div className="section-heading"><h2 id="recovery-count-title">Requests needing recovery</h2><span className="recovery-count" data-message="note">{count === 'unavailable' ? 'Not loaded' : count}</span>
         {typeof count === 'number' && <Hint id="recovery-help" label="About recovery">A request needs recovery when Factory restarted while its work was running. Factory does not run it again, because it may already have changed something outside Factory. Open each request under Recent requests and check what it did before choosing a recovery action.</Hint>}</div>
-      {(count === 'unavailable' || retrying) && <p className="muted">Factory could not load this count. <button type="button" className="secondary" disabled={retrying} onClick={() => { setRetrying(true); setAttempt((value) => value + 1); }}>Try again</button></p>}
+      {(count === 'unavailable' || retrying) && <p className="muted">Factory could not load this count. <button type="button" className="secondary" disabled={retrying} onClick={retry}>Try again</button></p>}
       <HelperStatus csrf={csrf} refresh={refresh}/>
     </section>
     {count !== 0 && children}

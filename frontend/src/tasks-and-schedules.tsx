@@ -2,7 +2,7 @@ import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { useAnnounce } from './announcer';
 import { IconButton } from './icons';
 import { confirmLayer, Sheet } from './layer';
-import { type History, JobDetail, Recovery, WorkerSessions } from './operations';
+import { type History, JobDetail, Recovery, useRecoveryCount, WorkerSessions } from './operations';
 import { ListError, LoadingRows, Page } from './page';
 import { RecentRequests } from './recent-requests';
 import type { Job, Session } from './request-review';
@@ -12,15 +12,25 @@ import { NewScheduleSheet, type ScheduleStart } from './schedule-sheet';
 import { DayLetters, DayMarks } from './schedule-words';
 import type { Person } from './thread-owner';
 
-// Loaded is a list this page reads: undefined rows were never read, and error is why the last read failed.
-export type Loaded<T> = { rows?: T[]; error?: string };
+// Loaded is a list this page reads: undefined rows were never read, more says that not all of them were read,
+// and error is why the last read failed.
+export type Loaded<T> = { rows?: T[]; more?: boolean; error?: string };
 
 const schedulesFailure = 'Factory could not load your schedules.';
 const jobsFailure = 'Factory could not load recent requests.';
 
-// RecentPanel lists what ran lately, so a request that needs recovery can be opened.
-function RecentPanel({ jobs, onOpen, retry }: { jobs: Loaded<Job>; onOpen: ComponentProps<typeof RecentRequests>['onOpen']; retry: () => void }) {
+// RecentPanel lists what ran lately, so a request that needs recovery can be opened. Folded, it keeps runs that have no
+// ticket within reach while nothing needs recovery.
+function RecentPanel({ jobs, folded, onOpen, retry }: { jobs: Loaded<Job>; folded?: boolean; onOpen: ComponentProps<typeof RecentRequests>['onOpen']; retry: () => void }) {
   useAnnounce(jobs.error && jobsFailure, 'assertive');
+  if (folded && !jobs.error && !jobs.rows?.length) return null;
+  if (folded && jobs.rows?.length) return <section className="panel jobs-panel" aria-labelledby="jobs-title">
+    {jobs.error && <ListError message={jobsFailure} retry={retry}/>}
+    <details className="worker-sessions-disclosure">
+      <summary><h2 id="jobs-title">Recent requests{!jobs.more && ` (${jobs.rows.length})`}</h2></summary>
+      <RecentRequests jobs={jobs.rows} onOpen={onOpen}/>
+    </details>
+  </section>;
   return <section className="panel jobs-panel" aria-labelledby="jobs-title">
     <h2 id="jobs-title">Recent requests</h2>
     {jobs.error && <ListError message={jobsFailure} retry={retry}/>}
@@ -55,6 +65,7 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
   // A new start replaces what the sheet held.
   const [sheetKey, setSheetKey] = useState(0);
   const [refresh, setRefresh] = useState(0);
+  const recovery = useRecoveryCount(refresh);
   const [showRemoved, setShowRemoved] = useState(false);
   const [editing, setEditing] = useState('');
   // The start is used once, so coming back to this page later does not open the sheet again.
@@ -77,6 +88,7 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
     setSheetKey((value) => value + 1);
     setComposing(true);
   }
+  const recent = (folded = false) => <RecentPanel jobs={jobs} folded={folded} onOpen={onInspect} retry={() => void refreshJobs()}/>;
   const card = (schedule: Schedule) => <ScheduleCard key={schedule.id} schedule={schedule} agents={session.agents} repositories={session.repositories} people={people} me={session.principal_id}
     revision={scheduleRevision} csrf={csrf} onInspect={onInspect} onRefresh={refreshSchedules} onError={onError} onEditing={(open) => setEditing(open ? schedule.id : '')}/>;
 
@@ -87,7 +99,7 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
       setRefresh((value) => value + 1);
     }}/>
   </>}>
-    <Recovery refresh={refresh} csrf={csrf}><RecentPanel jobs={jobs} onOpen={onInspect} retry={() => void refreshJobs()}/></Recovery>
+    <Recovery recovery={recovery} refresh={refresh} csrf={csrf}>{recent()}</Recovery>
     <section className="panel schedules-panel" aria-labelledby="schedules-title">
       <div className="schedules-head"><h2 id="schedules-title" tabIndex={-1}>Schedules</h2>{!!schedules.rows?.length && <DayLetters/>}</div>
       {schedules.error ? <ListError message={schedulesFailure} retry={() => void refreshSchedules()}/>
@@ -100,6 +112,7 @@ export function TasksAndSchedules({ session, people, schedules, scheduleRevision
       </details>}
     </section>
     <SavedRequests csrf={csrf} agents={session.agents} onUse={onUse} onRepeat={(template) => void repeat(template)}/>
+    {recovery.count === 0 && recent(true)}
     <WorkerSessions csrf={csrf}/>
     <NewScheduleSheet key={sheetKey} open={composing} start={filled} people={people} agents={session.agents} repositories={session.repositories} csrf={csrf} onClose={() => setComposing(false)}
       onCreated={() => {

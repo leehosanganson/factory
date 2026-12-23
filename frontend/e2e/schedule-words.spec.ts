@@ -116,8 +116,8 @@ test.describe('in New York in winter', () => {
     await rows.nth(0).locator('.schedule-open').click();
     await expect(rows.nth(0).getByRole('heading', { name: 'Recent runs' })).toBeVisible();
     // The open row adds the next run and does not say again what the closed line shows.
-    await expect(rows.nth(0).locator('.schedule-more > p').first()).toHaveText('Next run today');
-    await expect(rows.nth(0).locator('.schedule-more')).not.toContainText(/9:00 AM|fixture|Any agent/);
+    await expect(rows.nth(0).locator('.schedule-more > p:visible').first()).toHaveText('Next run today');
+    expect(await rows.nth(0).locator('.schedule-more').innerText()).not.toMatch(/9:00 AM|fixture|Any agent/);
     await expect(rows.nth(0).locator('code')).toHaveCount(0);
     await rows.nth(3).locator('.schedule-open').click();
     await expect(rows.nth(3).locator('.schedule-more')).toContainText('Set as cron, in UTC: 0 * * * 1-5');

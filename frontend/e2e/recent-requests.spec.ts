@@ -4,7 +4,7 @@ import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// Recent requests on Tasks and schedules is there while a request needs recovery. It shows the 10 newest requests first, and Show more requests adds 10 more
+// Recent requests on Tasks and schedules is open at the top while a request needs recovery, and otherwise a fold at the bottom. It shows the 10 newest requests first, and Show more requests adds 10 more
 // each press, so a long history does not make the page very long. The job listing is mocked with 25 requests, oldest first
 // as the server sends them. Each row has the shape the real list sends the operator: the task's first line as title
 // on the operator's own requests, and who sent it. The list never carries the task itself.
@@ -15,7 +15,7 @@ const jobs = Array.from({ length: total }, (_, index) => {
 });
 const label = (n: number) => `Task number ${n}`;
 
-// The list is on the page only while a request needs recovery.
+// The list is open only while a request needs recovery.
 test.beforeEach(({ page }) => page.route('**/ui/api/v1/operations', (route) => route.fulfill({ json: { recovery_needed: 1, running: 0 } })));
 
 async function runtime(): Promise<Runtime> {
@@ -141,4 +141,65 @@ test('a finished run reads as the board does: only the newest run of a request c
   await expect(panel(page).locator('.job-row .status-chip')).toHaveText(['Working', 'Queued', 'Needs you', 'Stopped', 'Run failed', 'Done', 'Ready to review', 'Needs you', 'Done']);
   await panel(page).getByRole('link', { name: label(2), exact: true }).click();
   await expect(page.locator('#detail .detail-grid > div').filter({ hasText: 'Status' }).locator('.detail-value')).toHaveText('Needs you');
+});
+
+test.describe('with nothing to recover', () => {
+  test.beforeEach(({ page }) => page.route('**/ui/api/v1/operations', (route) => route.fulfill({ json: { recovery_needed: 0, running: 0 } })));
+
+  async function open(page: Page, answer: (route: Route) => Promise<void>) {
+    const fixture = await runtime();
+    await page.route('**/ui/api/v1/jobs?**', (route: Route) => route.request().method() === 'GET' ? answer(route) : route.fallback());
+    await page.goto(fixture.url);
+    await page.getByLabel('Access token').fill(fixture.token);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    const read = page.waitForResponse('**/ui/api/v1/jobs?**');
+    await visitPage(page, 'Tasks and schedules');
+    await read;
+    await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
+  }
+  const heading = (page: Page) => page.getByRole('heading', { name: /^Recent requests/ });
+
+  test('a run with no ticket can be opened from the fold above Helper sessions, and the list moves to the top when a request needs recovery', async ({ page }) => {
+    await page.route(`**/ui/api/v1/jobs/${jobs[1].id}`, (route: Route) => route.fulfill({ json: { ...jobs[1], submitted_by: 'operator', recovery_state: 'not_needed' } }));
+    await page.route(`**/ui/api/v1/jobs/${jobs[1].id}/history**`, (route: Route) => route.fulfill({ json: { job_id: jobs[1].id, events: [], truncated: false } }));
+    await open(page, (route) => route.fulfill({ json: { jobs: jobs.slice(0, 3), has_more: false } }));
+    await expect(heading(page)).toHaveText('Recent requests (3)');
+    await expect(titles(page).first()).toBeHidden();
+    const order = await page.locator('#jobs-title, #schedules-title, #worker-sessions-title').evaluateAll((found) => found.map((element) => element.id));
+    expect(order).toEqual(['schedules-title', 'jobs-title', 'worker-sessions-title']);
+
+    await heading(page).click();
+    await titles(page).filter({ hasText: label(2) }).click();
+    await expect(page.locator('#detail-title')).toHaveText(label(2));
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(titles(page).filter({ hasText: label(2) })).toBeFocused();
+
+    await page.route('**/ui/api/v1/operations', (route) => route.fulfill({ json: { recovery_needed: 1, running: 0 } }));
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Requests needing recovery' })).toBeVisible();
+    await expect(heading(page)).toHaveCount(1);
+    await expect(heading(page)).toHaveText('Recent requests');
+    await expect(titles(page).first()).toBeVisible();
+  });
+
+  test('the fold has no number while older requests were not read', async ({ page }) => {
+    await open(page, (route) => route.fulfill({ json: { jobs, has_more: true } }));
+    await expect(heading(page)).toHaveText('Recent requests');
+    await expect(titles(page).first()).toBeHidden();
+  });
+
+  test('there is no fold without requests', async ({ page }) => {
+    await open(page, (route) => route.fulfill({ json: { jobs: [], has_more: false } }));
+    await expect(heading(page)).toHaveCount(0);
+  });
+
+  test('a list that could not be read says so, with Try again', async ({ page }) => {
+    let fail = true;
+    await open(page, (route) => fail ? route.fulfill({ status: 500, json: { error: { message: 'raw server text' } } }) : route.fulfill({ json: { jobs: jobs.slice(0, 3), has_more: false } }));
+    await expect(panel(page)).toContainText('Factory could not load recent requests.');
+    fail = false;
+    await panel(page).getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect(heading(page)).toHaveText('Recent requests (3)');
+    await expect(panel(page)).not.toContainText('Factory could not load');
+  });
 });

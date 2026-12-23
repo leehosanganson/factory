@@ -375,6 +375,17 @@ async function schedulePeople(page: Page, name = 'Mia Chen') {
   }
 }
 
+test('one column names the assignee in the opened row, where the face has no tooltip', async ({ page }) => {
+  await schedulePeople(page);
+  await openRows(page, [row('one', { assignee: { kind: 'person', owner: 'mia' } })]);
+  const who = listed(page, 'one').locator('.schedule-more').getByText('Mia Chen', { exact: true });
+  await listed(page, 'one').locator('.schedule-open').click();
+  await expect(listed(page, 'one').getByRole('heading', { name: 'Recent runs' })).toBeVisible();
+  await expect(who).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(who).toBeVisible();
+});
+
 test('the schedule form chooses a person or an agent and can return to automatic', async ({ page }) => {
   await schedulePeople(page);
   const state = await openRows(page, [row('one', { assignee: { kind: 'person', owner: 'mia' } })]);

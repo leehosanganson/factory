@@ -29,14 +29,14 @@ function withLinks(text: string) {
 
 // What happened, then what to do. keyBox says whether this page has an API key box for the service.
 const failureMessages: Record<string, (service: string, model: string, keyBox: boolean) => string> = {
-  credentials_unavailable: (service, _model, keyBox) => `Factory's helper has no login or key for ${service}. ${keyBox ? `${service === 'OpenAI' ? 'Create one at platform.openai.com and paste it' : 'Paste a key'} in the API key box, then test again.` : "Sign in with claude for Claude Code, or add the key to Pi's models.json or auth.json, then restart the helper with make up."}`,
-  authentication_rejected: (service) => `${service} did not accept the helper's login or key. Replace the key or sign the helper in again, then test again.`,
-  model_unavailable: (service, model) => `${service} does not offer ${model}. Pick another model, then test again.`,
-  provider_unreachable: (service) => `Factory's helper could not connect to ${service}. Check its internet connection and the AI service address, then test again.`,
-  timeout: (service) => `${service} took too long to answer. Wait a few minutes, then test again.`,
+  credentials_unavailable: (service, _model, keyBox) => `Factory's helper has no login or key for ${service}. ${keyBox ? `${service === 'OpenAI' ? 'Create one at platform.openai.com and paste it' : 'Paste a key'} in the API key box.` : "Sign in with claude for Claude Code, or add the key to Pi's models.json or auth.json, then restart the helper with make up."}`,
+  authentication_rejected: (service) => `${service} did not accept the helper's login or key. Replace the key or sign the helper in again.`,
+  model_unavailable: (service, model) => `${service} does not offer ${model}. Pick another model.`,
+  provider_unreachable: (service) => `Factory's helper could not connect to ${service}. Check its internet connection and the AI service address.`,
+  timeout: (service) => `${service} took too long to answer. Wait a few minutes.`,
   unknown_provider: (service) => `Factory's helper does not know an AI service named ${service}. Choose one from the list or correct the name.`,
 };
-const unknownFailure = "The test failed for an unknown reason. Check the helper's lines in make logs, then test again.";
+const unknownFailure = "The test failed for an unknown reason. Check the helper's lines in make logs.";
 
 // Turns a failed API response into a sentence that says what to do next.
 function explainFailure(status: number, code: string | undefined, message: string | undefined): string {

@@ -349,7 +349,7 @@ test('operator saves an API key that is never shown again, then removes it',{ ta
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
-  await expect(page.getByText("Factory's helper has no login or key for Anthropic. Paste a key in the API key box, then test again.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Factory's helper has no login or key for Anthropic. Paste a key in the API key box.", { exact: true })).toBeVisible();
   const key = page.getByLabel('API key for Anthropic', { exact: true });
   await expect(key).toHaveAttribute('type', 'password');
   await expect(page.getByText("No key. Uses the server’s own sign-in, if any.", { exact: true })).toBeVisible();
@@ -489,12 +489,12 @@ test('operator sees a specific message for a failed Worker check', { tag: '@core
 });
 
 for (const [reason, words] of [
-  ['authentication_rejected', "Anthropic did not accept the helper's login or key. Replace the key or sign the helper in again, then test again."],
-  ['model_unavailable', 'Anthropic does not offer sonnet. Pick another model, then test again.'],
-  ['provider_unreachable', "Factory's helper could not connect to Anthropic. Check its internet connection and the AI service address, then test again."],
-  ['timeout', 'Anthropic took too long to answer. Wait a few minutes, then test again.'],
+  ['authentication_rejected', "Anthropic did not accept the helper's login or key. Replace the key or sign the helper in again."],
+  ['model_unavailable', 'Anthropic does not offer sonnet. Pick another model.'],
+  ['provider_unreachable', "Factory's helper could not connect to Anthropic. Check its internet connection and the AI service address."],
+  ['timeout', 'Anthropic took too long to answer. Wait a few minutes.'],
   ['unknown_provider', "Factory's helper does not know an AI service named Anthropic. Choose one from the list or correct the name."],
-  ['something_new', "The test failed for an unknown reason. Check the helper's lines in make logs, then test again."],
+  ['something_new', "The test failed for an unknown reason. Check the helper's lines in make logs."],
 ]) {
   test(`a failed model test says what happened and what to do: ${reason}`, async ({ page }) => {
     const fixture = await runtime();
@@ -523,7 +523,7 @@ test('a failed test of the model in use says that it is paused too', async ({ pa
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
   await page.getByRole('button', { name: 'Test again', exact: true }).click();
-  await expect(page.locator('.settings-page p.error')).toHaveText('Anthropic took too long to answer. Wait a few minutes, then test again.');
+  await expect(page.locator('.settings-page p.error')).toHaveText('Anthropic took too long to answer. Wait a few minutes.');
   await expect(page.getByText('The model that was in use is paused too.', { exact: true })).toBeVisible();
 });
 
@@ -616,10 +616,10 @@ test('operator sees the recovery count and can refresh it without inferring Work
   const panel = page.getByRole('region', { name: 'Requests needing recovery' });
   const count = panel.locator('[data-message="note"]');
   const recent = page.getByRole('region', { name: 'Recent requests' });
-  // With nothing to recover the page is only about schedules.
+  // With nothing to recover the page starts with schedules, and recent requests are at most a closed fold.
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
   await expect(panel).toHaveCount(0);
-  await expect(recent).toHaveCount(0);
+  await expect(page.locator('.job-link:visible')).toHaveCount(0);
 
   // Each answer stays until it is removed, not { times: 1 }: a background read of the count could use up a one-time
   // answer before the Refresh click, and the click would then get the real count.
@@ -638,6 +638,7 @@ test('operator sees the recovery count and can refresh it without inferring Work
   await expect(meaning).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(recent).toBeVisible();
+  await expect(recent.getByRole('heading')).toHaveText('Recent requests');
   await page.unroute(operationsURL);
 
   await page.route(operationsURL, (route) => route.fulfill({ status: 503, json: { error: { message: 'private diagnostic' } } }));
@@ -648,7 +649,7 @@ test('operator sees the recovery count and can refresh it without inferring Work
 
   await refresh.click();
   await expect(panel).toHaveCount(0);
-  await expect(recent).toHaveCount(0);
+  await expect(page.locator('.job-link:visible')).toHaveCount(0);
   await page.route(operationsURL, (route) => route.fulfill({ json: { running: 9 } }));
   await refresh.click();
   await expect(count).toHaveText('Not loaded');
