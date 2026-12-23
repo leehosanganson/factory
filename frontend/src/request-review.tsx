@@ -33,6 +33,8 @@ export type Session = {
   provider?: PublishingProvider;
   repositories?: string[];
   folder_projects?: string[];
+  // limited_projects are the projects of the list that not everyone may open.
+  limited_projects?: string[];
   agents?: AgentChoice[];
   execution_ready?: boolean;
   password_login?: boolean;
