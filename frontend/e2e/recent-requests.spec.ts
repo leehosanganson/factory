@@ -4,7 +4,7 @@ import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// Recent requests on Tasks and schedules shows the 10 newest requests first, and Show more requests adds 10 more
+// Recent requests on Tasks and schedules is there while a request needs recovery. It shows the 10 newest requests first, and Show more requests adds 10 more
 // each press, so a long history does not make the page very long. The job listing is mocked with 25 requests, oldest first
 // as the server sends them. Each row has the shape the real list sends the operator: the task's first line as title
 // on the operator's own requests, and who sent it. The list never carries the task itself.
@@ -14,6 +14,9 @@ const jobs = Array.from({ length: total }, (_, index) => {
   return { id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`, status: 'succeeded', created_at: at, updated_at: at, title: `Task number ${index + 1}`, submitter_name: 'Operator' };
 });
 const label = (n: number) => `Task number ${n}`;
+
+// The list is on the page only while a request needs recovery.
+test.beforeEach(({ page }) => page.route('**/ui/api/v1/operations', (route) => route.fulfill({ json: { recovery_needed: 1, running: 0 } })));
 
 async function runtime(): Promise<Runtime> {
   const path = dashboardRuntimeFile(test.info());

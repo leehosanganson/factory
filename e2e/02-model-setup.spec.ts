@@ -16,7 +16,7 @@ const keyProvider = { codex: "OpenAI", gemini: "Google" }[harness] ?? "Anthropic
 const workerModel = { pi: "scripted", codex: "gpt-6.2-sol", opencode: "claude-sonnet-5", gemini: "gemini-3.8-flash" }[harness] ?? "sonnet";
 const noKeySaved = harness === "codex"
   ? "OpenAI requires a key. Create one at platform.openai.com."
-  : "No key saved. Factory will try the server’s own sign-in, if it has one.";
+  : "No key. Uses the server’s own sign-in, if any.";
 
 // An earlier test may leave a typed service saved; then the list is unfiltered and labels read "Service — model".
 async function pickWorkerModel(page: Page) {
@@ -44,14 +44,14 @@ test("a model the Worker cannot use fails with a specific reason and is not used
   await page.getByRole("option", { name: "Type a different model…" }).click();
   // The Worker's names are a select, so a typo is only possible through the Other path. The typo swaps the last two
   // letters of a service this harness lists, so the page offers the listed name before anything is saved.
-  const services = page.getByLabel("AI service name", { exact: true });
+  const services = page.getByLabel("AI service", { exact: true });
   const listed = (await services.locator("..").locator("select option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))).filter((value) => value && value !== "other");
   expect(listed.length).toBeGreaterThan(0);
   const service = listed[0];
   const typo = `${service.slice(0, -2)}${service.slice(-1)}${service.slice(-2, -1)}`;
   await services.click();
   await page.getByRole("option", { name: "Other (type a name)" }).click();
-  await page.getByLabel("Other AI service name", { exact: true }).fill(typo);
+  await page.getByLabel("Other AI service", { exact: true }).fill(typo);
   await expect(page.locator("#root").getByText(`does not list an AI service named "${typo}"`, { exact: false })).toBeVisible();
   await expect(page.locator("#root").getByText(/^Did you mean /)).toBeVisible();
   await expect(page.locator(".service-suggestion").getByRole("button", { name: /^Use / })).toBeVisible();
@@ -76,7 +76,7 @@ test("an API key saved in the browser reaches the Worker and can be removed", as
   await page.getByRole("button", { name: "Use this model", exact: true }).click();
   await expect(readiness(page)).toHaveText(/(^|: )Failed$/, { timeout: 30_000 });
   await expect(page.locator("#root").getByText(/did not accept the login or key that Factory's helper uses/)).toBeVisible();
-  await expect(page.locator("#root").getByText(/^A key is saved \(since/)).toBeVisible();
+  await expect(page.locator("#root").getByText(/^Saved \D+ \d+$/)).toBeVisible();
   await expect(page.getByLabel(`API key for ${keyProvider}`)).toHaveValue("");
   await shot(page, "14-api-key-saved");
 

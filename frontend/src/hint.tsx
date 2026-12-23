@@ -1,8 +1,8 @@
-import { IconButton } from './icons';
+import { IconButton, type IconName } from './icons';
 
-export function Hint({ id, label, children }: { id: string; label: string; children: string }) {
+export function Hint({ id, label, icon = 'info', children }: { id: string; label: string; icon?: IconName; children: string }) {
   return <>
-    <IconButton icon="info" label={label} title={label} popoverTarget={id} aria-describedby={id}/>
+    <IconButton icon={icon} label={label} title={label} popoverTarget={id} aria-describedby={id}/>
     <span className="field-hint" id={id} popover="auto">{children}</span>
   </>;
 }

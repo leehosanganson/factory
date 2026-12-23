@@ -4,22 +4,22 @@ import { Face } from './face';
 import { useAnnounce } from './announcer';
 import { type ApiError, api } from './api';
 import { date, shortDate } from './dates';
-import { Icon } from './icons';
+import { Icon, type IconName } from './icons';
 import { confirmLayer, MenuButton } from './layer';
 import { ListError } from './page';
 import { shorten } from './recent-requests';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
 import { EditScheduleSheet, type ScheduleDefinition, type ScheduleAssignee } from './schedule-sheet';
-import { describeCron, type Fact, Facts, nextWords, plainCron } from './schedule-words';
+import { describeCron, type Fact, Facts, nextWords, plainCron, ScheduleWhen } from './schedule-words';
 import { jobStatus, StatusChip, type StatusKey } from './status';
 import type { Person } from './thread-owner';
 
 export type Schedule = { assignee?: ScheduleAssignee; needs_assignee?: boolean; id: string; status: string; cron: string; revision: number; next_run_at?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
 type ScheduleRun = { occurrence_at: string; status: string; waiting?: string } & ({ job_id: string; thread_id?: never } | { thread_id: string; job_id?: never });
 
-// The newest run is worth a chip on the row only when it asks for attention or is still going. The words name the run,
-// so they are never read as the schedule being switched on.
-const lastRunWords: Partial<Record<StatusKey, string>> = { failed: 'Last run failed', needs_you: 'Last run needs you', working: 'Running now' };
+// The mark in front of a row is its newest run. The words name the run, so they are never read as the schedule being
+// switched on.
+const lastRunWords: Partial<Record<StatusKey, string>> = { failed: 'Last run failed', needs_you: 'Last run needs you', working: 'Running now', done: 'Last run done', stopped: 'Last run stopped', queued: 'Run waiting' };
 const definitionFailure = 'Factory could not load this request.';
 const staleFailure = 'This schedule changed, and Factory could not load the newer request.';
 
@@ -193,32 +193,39 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   const whole = !!definition && !other && shorten(definition.task) === definition.task.trim();
   const last = !removed && runs?.length && !runs[0].thread_id ? jobStatus(runs[0]) : null;
   const lastWords = last && lastRunWords[last.key];
+  const mark: { icon: IconName; words: string; tone?: string } = paused ? { icon: 'pause', words: 'Paused' }
+    : last && lastWords ? { icon: last.icon, words: lastWords, tone: last.tone } : { icon: 'clock', words: 'Active' };
   const next = schedule.status === 'active' ? nextWords(schedule.cron, schedule.next_run_at) : '';
   const skipped = schedule.skipped_occurrences;
   const pick = schedule.assignee ?? definition?.assignee;
   // A teammate who left has no name to show; the line under the row asks for another one.
   const assigned = pick?.kind === 'person' ? people.find((person) => person.id === pick.owner)?.name
     : pick?.kind === 'agent' ? agentLabel(agents, pick.agent) : '';
-  const facts = [when, definition && repositoryLabel(definition.repository, folders), next,
-    schedule.pending_occurrence_at && 'waiting to start',
+  const automatic = !!(pick || definition) && (pick?.kind ?? 'automatic') === 'automatic' && !schedule.needs_assignee;
+  const project = definition ? repositoryLabel(definition.repository, folders) : '';
+  // What a picture cannot say, or what needs a person, stays in words beside the name.
+  const notes = [schedule.pending_occurrence_at && 'waiting to start',
     skipped && { words: `skipped ${skipped.count} run${skipped.count === 1 ? '' : 's'}`, tone: 'warn' },
-    // A row has one chip. A paused schedule spends it on Paused, so its last run is said here.
-    paused && last && lastWords && (last.key === 'failed' ? { words: lastWords.toLowerCase(), tone: 'bad' } : lastWords.toLowerCase())].filter((fact): fact is Fact => !!fact);
+    // A paused schedule spends its mark on that, so a last run that needs a look is said here.
+    paused && last && lastWords && (last.key === 'failed' ? { words: lastWords.toLowerCase(), tone: 'bad' } : ['needs_you', 'working'].includes(last.key) && lastWords.toLowerCase())].filter((fact): fact is Fact => !!fact);
   const more = `schedule-more-${schedule.id}`;
   return (
-    <article className="schedule-row" ref={row}>
+    <article className="schedule-row" data-paused={paused || undefined} ref={row}>
       <div className="schedule-line">
-        <div className="schedule-words">
+        <span className="schedule-mark" role="img" aria-label={mark.words} data-tone={mark.tone}><Icon name={mark.icon}/></span>
+        <div className="schedule-name">
           <h3>
             <button type="button" className="schedule-open" data-whole={whole || undefined} aria-expanded={open} aria-controls={open ? more : undefined} onClick={() => setOpen(!open)}><span>{name}</span><Icon name="next"/></button>
           </h3>
-          <Facts facts={facts}/>
-          {assigned && <span className="schedule-assignee"><Face name={assigned} agent={pick?.kind === 'agent'} captioned/><bdi>{assigned}</bdi></span>}
+          {notes.length > 0 && <Facts facts={notes}/>}
           {schedule.needs_assignee && !removed && <p className="schedule-unassigned">Choose a new teammate. Until then, new tickets have no assignee.</p>}
         </div>
+        <div className="schedule-glance">
+          <ScheduleWhen cron={schedule.cron} next={next} label={[when, next].filter(Boolean).join(', ')}/>
+          <span className="schedule-project">{project}</span>
+          {assigned ? <Face name={assigned} agent={pick?.kind === 'agent'}/> : automatic && <Face name="Any agent" agent/>}
+        </div>
         <span className="schedule-id" title={schedule.id} hidden />
-        {paused ? <span className="status-chip status" data-status="paused">Paused</span>
-          : last && lastWords && <span className="status-chip status" data-status={last.key} data-tone={last.tone}>{lastWords}</span>}
         {!removed && <MenuButton label={`More for ${shorten(name)}`} className="page-more" menuClassName="page-more-menu" disabled={busy}>
           <button type="button" onClick={() => void runNow()}>Run now</button>
           <button type="button" onClick={() => void openEdit()}>Edit</button>
@@ -227,9 +234,11 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
         </MenuButton>}
       </div>
       {open && <div className="schedule-more" id={more}>
+        {/* The pictures of the closed line in words, for a phone, which has no tooltips. */}
+        <Facts facts={[when, next, project, assigned || automatic && 'Any agent'].filter((fact): fact is string => !!fact)}/>
         {/* The closed line says how many runs were skipped; these are their dates, right under it. */}
         {skipped && <p className="muted schedule-skipped" title={`${date(skipped.first_at)} to ${date(skipped.last_at)}`}>
-          {skipped.count === 1 ? shortDate(skipped.first_at) : `Between ${shortDate(skipped.first_at)} and ${shortDate(skipped.last_at)}`}
+          {skipped.count === 1 ? `Skipped ${shortDate(skipped.first_at)}` : `Skipped between ${shortDate(skipped.first_at)} and ${shortDate(skipped.last_at)}`}
         </p>}
         {definition && !whole && <p className="schedule-task">{definition.task}</p>}
         {failure && <ListError message={failure} retry={retryDefinition}/>}

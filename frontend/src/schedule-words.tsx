@@ -1,15 +1,20 @@
-import { Select } from './select';
 import { Fragment, useState, type ReactNode } from 'react';
+import { Hint } from './hint';
+import { Icon } from './icons';
 
 // The server stores five-field cron in UTC. These helpers let people choose a plain repeat in
 // their own time and read stored cron back in their own time. Conversions use today's UTC
 // offset, so after a daylight-saving change a stored time moves by an hour in local time.
 
-type Repeat = 'weekdays' | 'daily' | 'weekly' | 'hourly' | 'custom';
-type Plan = { repeat: Repeat; time: string; day: number; cron: string };
+type Repeat = 'days' | 'hourly' | 'custom';
+type Plan = { repeat: Repeat; time: string; days: number[]; cron: string };
 
 const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const simpleCron = /^(\d{1,2}) (\d{1,2}|\*) \* \* (\*|[0-6](?:-[0-6])?)$/;
+// A week is drawn from Monday, so the weekend stands together at its end.
+const week = [1, 2, 3, 4, 5, 6, 0];
+const weekdays = [1, 2, 3, 4, 5];
+const simpleCron = /^(\d{1,2}) (\d{1,2}|\*) \* \* (\*|[0-6](?:-[0-6])?(?:,[0-6](?:-[0-6])?)*)$/;
+const monthlyCron = /^(\d{1,2}) (\d{1,2}) (\d{1,2}) \* \*$/;
 const pad = (value: number) => String(value).padStart(2, '0');
 const dayShift = (local: Date) => Math.round((Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - Date.UTC(local.getFullYear(), local.getMonth(), local.getDate())) / 86400000);
 const clockWords = (date: Date) => date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -23,6 +28,18 @@ function zoneWords() {
 function observesDaylightSaving(now: Date) {
   const year = now.getFullYear();
   return new Date(year, 0, 1).getTimezoneOffset() !== new Date(year, 6, 1).getTimezoneOffset();
+}
+
+// cronDays lists the days of a cron day field in order, such as 1,3-5; null means a range that runs backwards.
+function cronDays(field: string) {
+  if (field === '*') return [0, 1, 2, 3, 4, 5, 6];
+  const days = new Set<number>();
+  for (const part of field.split(',')) {
+    const [first, last = first] = part.split('-').map(Number);
+    if (last < first) return null;
+    for (let day = first; day <= last; day++) days.add(day);
+  }
+  return [...days].sort((a, b) => a - b);
 }
 
 // localView reads a simple UTC cron as local words; null means the cron is not simple.
@@ -41,52 +58,63 @@ function localView(cron: string, now: Date) {
   if (hour > 23) return null;
   const local = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute));
   const shift = -dayShift(local);
-  let days: number[] | null = null;
-  if (match[3] !== '*') {
-    const [first, last = first] = match[3].split('-').map(Number);
-    if (last < first) return null;
-    days = [];
-    for (let day = first; day <= last; day++) days.push((day + shift + 7) % 7);
-  }
-  return { hourly: false as const, local, days };
+  const stored = cronDays(match[3]);
+  if (!stored) return null;
+  // null is every day.
+  return { hourly: false as const, local, days: stored.length === 7 ? null : stored.map((day) => (day + shift + 7) % 7).sort((a, b) => a - b) };
+}
+
+// monthlyView reads one UTC time on one day of every month. Days that some months lack, and times that fall on another
+// date for the reader, have no plain reading, because the reader's own date would then change from month to month.
+function monthlyView(cron: string, now: Date) {
+  const [, minute, hour, day] = (monthlyCron.exec(cron.trim()) ?? []).map(Number);
+  if (!day || day > 28 || hour > 23 || minute > 59) return null;
+  const local = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute));
+  return dayShift(local) ? null : { local, day };
 }
 
 function daysWords(days: number[] | null) {
   if (!days) return 'Every day';
-  const sorted = [...days].sort((a, b) => a - b);
-  if (sorted.join() === '1,2,3,4,5') return 'Every weekday';
-  if (sorted.length === 1) return `Every ${dayNames[sorted[0]]}`;
-  return `Every ${sorted.map((day) => dayNames[day]).join(', ')}`;
+  if (days.join() === weekdays.join()) return 'Every weekday';
+  const names = week.filter((day) => days.includes(day)).map((day) => dayNames[day]);
+  return `Every ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]}`;
 }
 
-// everyWords reads "every N minutes", all the time or limited to weekdays or some hours, and is empty for anything else.
+// everyView reads "every N minutes", all the time or limited to weekdays or some hours, and is null for anything else.
 // The limits are UTC hours and days, so they are named only where they are whole hours and days for the reader too.
-function everyWords(cron: string, now: Date) {
+function everyView(cron: string, now: Date) {
   const match = /^\*(?:\/(\d{1,2}))? (?:\*|(\d{1,2})-(\d{1,2})) \* \* (?:\*|([0-6])-([0-6]))$/.exec(cron.trim());
-  if (!match) return '';
+  if (!match) return null;
   const [step, first, last, firstDay, lastDay] = [match[1] ?? 1, match[2] ?? 0, match[3] ?? 23, match[4] ?? 0, match[5] ?? 6].map(Number);
-  if (step < 1 || step > 30 || 60 % step || last > 23 || first > last || firstDay > lastDay) return '';
-  const every = step === 1 ? 'every minute' : `every ${step} minutes`;
+  if (step < 1 || step > 30 || 60 % step || last > 23 || first > last || firstDay > lastDay) return null;
   const allDay = first === 0 && last === 23;
   const allDays = firstDay === 0 && lastDay === 6;
-  if (allDay && allDays) return `E${every.slice(1)}`;
-  if (now.getTimezoneOffset() % 60) return '';
+  if (allDay && allDays) return { step, days: null };
+  if (now.getTimezoneOffset() % 60) return null;
   const at = (hour: number, minute: number) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute));
   const [from, to] = [at(first, 0), at(last, 60 - step)];
-  const hours = allDay ? '' : ` from ${clockWords(from)} to ${clockWords(to)}`;
-  if (allDays) return `E${every.slice(1)}${hours}`;
+  const hours = allDay ? undefined : [from, to].map(clockWords);
+  if (allDays) return { step, days: null, hours };
   // Hours that go past the reader's midnight belong to two of their days, so the days have no plain name.
-  if (from.getDate() !== to.getDate()) return '';
-  const weekdays = firstDay - dayShift(from) === 1 && lastDay - dayShift(from) === 5;
-  return weekdays ? `Every weekday, ${every}${hours}` : '';
+  if (from.getDate() !== to.getDate()) return null;
+  return firstDay - dayShift(from) === 1 && lastDay - dayShift(from) === 5 ? { step, days: weekdays, hours } : null;
 }
 
-// plainCron says whether the schedule sentence can say this cron; anything else is custom timing there.
+function everyWords(cron: string, now: Date) {
+  const view = everyView(cron, now);
+  if (!view) return '';
+  const every = `${view.step === 1 ? 'every minute' : `every ${view.step} minutes`}${view.hours ? ` from ${view.hours.join(' to ')}` : ''}`;
+  return view.days ? `Every weekday, ${every}` : `E${every.slice(1)}`;
+}
+
+// plainCron says whether the schedule sheet can draw this cron; anything else is custom timing there.
 export const plainCron = (cron: string, now = new Date()) => !!localView(cron, now);
 
 // describeCron says when a stored UTC cron runs, in the reader's own time.
 export function describeCron(cron: string, now = new Date()) {
   const view = localView(cron, now);
+  const monthly = monthlyView(cron, now);
+  if (monthly) return `Every month on day ${monthly.day} at ${clockWords(monthly.local)}`;
   if (!view) return everyWords(cron, now) || 'Custom timing';
   if (view.hourly) return view.minute === 0 ? 'Every hour, on the hour' : `Every hour, at ${view.minute} minutes past`;
   return `${daysWords(view.days)} at ${clockWords(view.local)}`;
@@ -96,10 +124,10 @@ export function describeCron(cron: string, now = new Date()) {
 export function nextRun(cron: string, now = new Date()) {
   if (!localView(cron, now)) return null;
   const [minute, hour, , , days] = cron.trim().split(' ');
-  const [first, last = first] = days === '*' ? [0, 6] : days.split('-').map(Number);
+  const runs = cronDays(days) ?? [];
   for (let ahead = 0; ahead <= 8 * 24; ahead++) {
     const at = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours() + ahead, Number(minute)));
-    if (at > now && (hour === '*' || at.getUTCHours() === Number(hour)) && at.getUTCDay() >= first && at.getUTCDay() <= last) return at;
+    if (at > now && (hour === '*' || at.getUTCHours() === Number(hour)) && runs.includes(at.getUTCDay())) return at;
   }
   return null;
 }
@@ -126,27 +154,23 @@ export function nextWords(cron: string, sent?: string, now = new Date()) {
 
 function planFromCron(cron: string, now: Date): Plan {
   const view = localView(cron, now);
-  const custom = { repeat: 'custom' as const, time: '09:00', day: 1, cron };
+  const custom = { repeat: 'custom' as const, time: '09:00', days: weekdays, cron };
   if (!view) return custom;
   if (view.hourly) return view.minute === 0 ? { ...custom, repeat: 'hourly' } : custom;
-  const time = `${pad(view.local.getHours())}:${pad(view.local.getMinutes())}`;
-  const days = view.days?.slice().sort((a, b) => a - b).join();
-  if (days === undefined) return { ...custom, repeat: 'daily', time };
-  if (days === '1,2,3,4,5') return { ...custom, repeat: 'weekdays', time };
-  if (view.days!.length === 1) return { ...custom, repeat: 'weekly', time, day: view.days![0] };
-  return custom;
+  return { ...custom, repeat: 'days', time: `${pad(view.local.getHours())}:${pad(view.local.getMinutes())}`, days: view.days ?? week };
 }
 
-export function cronFromPlan(plan: Plan, now = new Date()) {
+function cronFromPlan(plan: Plan, now = new Date()) {
   if (plan.repeat === 'custom') return plan.cron.trim();
   const [hour, minute] = (plan.time || '09:00').split(':').map(Number);
   const local = new Date(now.getFullYear(), now.getMonth(), now.getDate(), plan.repeat === 'hourly' ? 0 : hour, plan.repeat === 'hourly' ? 0 : minute);
   if (plan.repeat === 'hourly') return `${local.getUTCMinutes()} * * * *`;
+  const at = `${local.getUTCMinutes()} ${local.getUTCHours()} * *`;
+  if (plan.days.length === 7) return `${at} *`;
   const shift = dayShift(local);
-  const at = `${local.getUTCMinutes()} ${local.getUTCHours()}`;
-  if (plan.repeat === 'daily') return `${at} * * *`;
-  if (plan.repeat === 'weekdays') return `${at} * * ${1 + shift}-${5 + shift}`;
-  return `${at} * * ${(plan.day + shift + 7) % 7}`;
+  const days = plan.days.map((day) => (day + shift + 7) % 7).sort((a, b) => a - b);
+  const [first, last] = [days[0], days[days.length - 1]];
+  return `${at} ${days.length > 1 && last - first === days.length - 1 ? `${first}-${last}` : days.join()}`;
 }
 
 // Fact is one piece of a row's quiet line. A tone colours words that already say what is wrong.
@@ -158,48 +182,75 @@ export function Facts({ facts }: { facts: Fact[] }) {
   return <p className="schedule-facts">{facts.map((fact, index) => <Fragment key={index}>{index > 0 && ' '}<bdi>{index > 0 && <i>· </i>}{typeof fact === 'string' ? <span>{fact}</span> : <span data-tone={fact.tone}>{fact.words}</span>}</bdi></Fragment>)}</p>;
 }
 
-// WhenPart is one choice in the schedule sentence: a small joining word on screen, and the choice's own name for
-// screen readers.
-function WhenPart({ word, label, id, children }: { word: string; label: string; id: string; children: ReactNode }) {
-  return <span className="when-part"><span aria-hidden="true">{word}</span><label className="visually-hidden" htmlFor={id}>{label}</label>{children}</span>;
+// DayMarks draws the days a schedule runs as a week of dots from Monday; null is every day.
+export function DayMarks({ days }: { days: number[] | null }) {
+  return <span className="day-marks">{week.map((day) => <i key={day} data-on={!days || days.includes(day) || undefined}/>)}</span>;
 }
 
-// SchedulePicker reads as a sentence, such as "Repeats every week on Monday at 09:00 in website", and submits the UTC
-// cron as the form field "cron". project is the sentence's last part.
-export function SchedulePicker({ id, initialCron, run, project }: { id: string; initialCron?: string; run: 'First' | 'Next' | 'Paused'; project: ReactNode }) {
-  const [plan, setPlan] = useState<Plan>(() => initialCron ? planFromCron(initialCron, new Date()) : { repeat: 'weekdays', time: '09:00', day: 1, cron: '' });
+// DayLetters names the columns of the dots once, above the rows.
+export function DayLetters() {
+  return <span className="day-letters" aria-hidden="true">{week.map((day) => <i key={day}>{dayNames[day][0]}</i>)}</span>;
+}
+
+// ScheduleWhen is the picture of when a schedule runs: its days as dots, then its time. A day of the month gets a
+// calendar leaf, and timing with no plain reading says so beside its next run. label says the same in words.
+export function ScheduleWhen({ cron, next, label }: { cron: string; next: string; label: string }) {
+  const now = new Date();
+  const view = localView(cron, now);
+  const every = view ? null : everyView(cron, now);
+  const monthly = monthlyView(cron, now);
+  return <span className="schedule-when" role="img" aria-label={label}>
+    {view?.hourly ? <><DayMarks days={null}/><span>Hourly{view.minute > 0 && ` :${pad(view.minute)}`}</span></>
+      : view ? <><DayMarks days={view.days}/><span>{clockWords(view.local)}</span></>
+        : every ? <><DayMarks days={every.days}/><span>Every {every.step} min{every.hours && <><br/>{every.hours.join('–')}</>}</span></>
+          : monthly ? <><span className="month-mark"><b>{monthly.day}</b>Monthly</span><span>{clockWords(monthly.local)}</span></>
+            : <span className="custom-mark"><Icon name="digest"/>{['Custom', next.replace(/^next /, '')].filter(Boolean).join(' · ')}</span>}
+  </span>;
+}
+
+// SchedulePicker draws when a schedule runs, as days to press and a time, and submits the UTC cron as the form field
+// "cron". Hourly and Custom take the place of the days.
+export function SchedulePicker({ id, initialCron, run, children }: { id: string; initialCron?: string; run: 'First' | 'Next' | 'Paused'; children: ReactNode }) {
+  const [plan, setPlan] = useState<Plan>(() => initialCron ? planFromCron(initialCron, new Date()) : { repeat: 'days', time: '09:00', days: weekdays, cron: '' });
   const now = new Date();
   const cron = cronFromPlan(plan);
   const update = (change: Partial<Plan>) => setPlan((current) => ({ ...current, ...change, cron: change.repeat === 'custom' && current.repeat !== 'custom' ? cronFromPlan(current) : change.cron ?? current.cron }));
-  const timed = ['weekdays', 'daily', 'weekly'].includes(plan.repeat);
-  const next = nextRun(cron, now);
+  // The last pressed day stays pressed, so there is always a day to run on.
+  const press = (day: number) => {
+    const days = plan.days.includes(day) ? plan.days.filter((item) => item !== day) : [...plan.days, day];
+    if (days.length) update({ days });
+  };
+  const next = run === 'Paused' ? null : nextRun(cron, now);
+  const day = next && dayWords(next, now).replace(/^./, (first) => first.toUpperCase());
+  // The time is said only where the form does not already show it.
+  const time = next && (plan.repeat !== 'days' || plan.time !== `${pad(next.getHours())}:${pad(next.getMinutes())}`) ? clockWords(next) : '';
+  const said = plan.repeat === 'custom' && everyWords(cron, now);
   return <div className="schedule-picker">
-    <div className="schedule-sentence">
-      <WhenPart word="Repeats" label="How often" id={`${id}-repeat`}>
-        <Select listboxLabel="How often" id={`${id}-repeat`} value={plan.repeat} onChange={(event) => update({ repeat: event.target.value as Repeat })}>
-          <option value="weekdays">every weekday</option>
-          <option value="daily">every day</option>
-          <option value="weekly">every week</option>
-          <option value="hourly">every hour</option>
-          <option value="custom">custom</option>
-        </Select>
-      </WhenPart>
-      {plan.repeat === 'weekly' && <WhenPart word="on" label="Day" id={`${id}-day`}>
-        <Select listboxLabel="Day" id={`${id}-day`} value={plan.day} onChange={(event) => update({ day: Number(event.target.value) })}>{dayNames.map((name, day) => <option key={name} value={day}>{name}</option>)}</Select>
-      </WhenPart>}
-      {timed && <WhenPart word="at" label="Time" id={`${id}-time`}>
+    <div className="schedule-kind" role="radiogroup" aria-label="How often" id={`${id}-repeat`}>
+      {([['days', 'Days'], ['hourly', 'Hourly'], ['custom', 'Custom']] as const).map(([value, label]) => <label key={value}>
+        <input type="radio" name={`${id}-kind`} value={value} checked={plan.repeat === value} onChange={() => update({ repeat: value })}/>{label}
+      </label>)}
+    </div>
+    <div className="schedule-times">
+      {plan.repeat === 'days' && <>
+        <div className="day-picks" role="group" aria-label="Days">
+          {week.map((item) => <button key={item} type="button" aria-label={dayNames[item]} title={dayNames[item]} aria-pressed={plan.days.includes(item)} onClick={() => press(item)}>{dayNames[item][0]}</button>)}
+        </div>
+        <label className="visually-hidden" htmlFor={`${id}-time`}>Time</label>
         <input id={`${id}-time`} type="time" required value={plan.time} onChange={(event) => update({ time: event.target.value })}/>
-      </WhenPart>}
-      {plan.repeat === 'custom' && <WhenPart word="cron (UTC)" label="Cron (UTC)" id={`${id}-cron`}>
+      </>}
+      {plan.repeat === 'custom' && <>
+        <label className="visually-hidden" htmlFor={`${id}-cron`}>Cron (UTC)</label>
         <input id={`${id}-cron`} name="cron" maxLength={128} required autoComplete="off" placeholder="0 9 * * 1-5" aria-describedby={`${id}-cron-help`} value={plan.cron} onChange={(event) => update({ cron: event.target.value })}/>
-      </WhenPart>}
-      {project}
+        <span className="muted" aria-hidden="true">UTC</span>
+        <Hint id={`${id}-cron-help`} label="About cron">In order: minute, hour, day, month, weekday.</Hint>
+      </>}
+      {(next || said || run === 'Paused') && <p className="schedule-preview">
+        <Hint icon="clock" id={`${id}-zone`} label="Time zone">{`In ${zoneWords()}.${plan.repeat === 'days' && observesDaylightSaving(now) ? ' After a daylight-saving change it runs an hour earlier or later.' : ''}`}</Hint>
+        <span>{run === 'Paused' ? 'Paused' : <>{said && `${said}${next ? ', ' : ''}`}{next && <><span className="visually-hidden">{run} run </span><time dateTime={next.toISOString()}>{day}{time && `, ${time}`}</time></>}</>}</span>
+      </p>}
     </div>
     {plan.repeat !== 'custom' && <input type="hidden" name="cron" value={cron}/>}
-    {plan.repeat === 'custom' && <p className="muted" id={`${id}-cron-help`}>In order: minute, hour, day, month, weekday.</p>}
-    {run === 'Paused' ? <p className="muted schedule-preview">Paused, so nothing runs until you resume it.{timed && ` The time is ${zoneWords()}.`}</p> : next && <p className="muted schedule-preview">
-      {plan.repeat === 'custom' && `${describeCron(cron, now)}. `}{run} run {dayWords(next, now)} at {clockWords(next)}, {zoneWords()}.
-      {timed && observesDaylightSaving(now) ? ' After a daylight-saving change it runs an hour earlier or later.' : ''}
-    </p>}
+    {children}
   </div>;
 }

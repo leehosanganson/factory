@@ -5,14 +5,13 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// The helper line under Requests needing recovery reads the operator-only harness snapshot. These mocks pin each state the line can show.
+// The helper line reads the operator-only harness snapshot. It is under Requests needing recovery while a request needs it,
+// and otherwise on the page only when the helper is in trouble. These mocks pin each state the line can show.
 const harnessURL = '**/ui/api/v1/harness';
 const operationsURL = '**/ui/api/v1/operations';
 const panelName = 'Requests needing recovery';
 const shotsDir = process.env.FACTORY_HELPER_SHOTS_DIR;
 
-// With nothing wrong and nothing to recover, one short line is enough.
-const ready = "Factory's helper is ready.";
 const sentences = {
   running: /^Factory's helper, the program that carries out requests, is running\. It checked in \d+ seconds ago\.$/,
   stale: "Factory's helper, the program that carries out requests, has not checked in for 6 minutes. Check that its process is still running.",
@@ -33,8 +32,10 @@ async function openTasks(page: Page, fixture: Runtime) {
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await visitPage(page, 'Tasks and schedules');
-  await expect(page.getByRole('region', { name: panelName })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
 }
+
+const line = (page: Page) => page.locator('main .helper-status');
 
 function snapshot(overrides: Record<string, unknown>) {
   return { settings: { revision: 0, validation: 0, provider: '', model: '', status: '', confirmed: false }, worker_models: [], saved_keys: [], api_key_providers: [], agents: [], execution_ready: false, helper_mode: 'separate', ...overrides };
@@ -61,21 +62,17 @@ async function mockState(page: Page, name: keyof typeof states) {
   await page.route(harnessURL, (route: Route) => route.fulfill({ json: state.harness() }));
 }
 
-for (const name of ['running', 'inProcessReady'] as const) {
-  test(`a helper that is well gets one short line: ${name}`, async ({ page }) => {
+for (const name of ['running', 'inProcessReady', 'neverReported'] as const) {
+  test(`a helper that is not in trouble is not mentioned while nothing needs recovery: ${name}`, async ({ page }) => {
     const fixture = await runtime();
     await mockState(page, name);
+    const read = page.waitForResponse(harnessURL);
     await openTasks(page, fixture);
-    await expect(page.getByRole('region', { name: panelName }).locator('.helper-status')).toHaveText(ready);
+    await read;
+    await expect(page.getByRole('region', { name: panelName })).toHaveCount(0);
+    await expect(line(page)).toHaveCount(0);
   });
 }
-
-test('a helper that never checked in gets one short neutral line while nothing needs recovery', async ({ page }) => {
-  const fixture = await runtime();
-  await mockState(page, 'neverReported');
-  await openTasks(page, fixture);
-  await expect(page.getByRole('region', { name: panelName }).locator('.helper-status')).toHaveText('No helper has checked in yet. That is normal for some helpers.');
-});
 
 test('with requests to recover, a helper that checked in recently is named as running, with its age', async ({ page }) => {
   const fixture = await runtime();
@@ -90,7 +87,7 @@ test('a recent check-in that the settings do not confirm is not called stale', a
   const fixture = await runtime();
   await mockState(page, 'contactNotConfirmed');
   await openTasks(page, fixture);
-  const row = page.getByRole('region', { name: panelName }).locator('.helper-status');
+  const row = line(page);
   await expect(row).toHaveText(sentences.contactNotConfirmed);
   await expect(row).not.toContainText('has not checked in');
   await expect(row.getByRole('link', { name: 'Open AI model settings' })).toHaveAttribute('href', '#harness');
@@ -100,7 +97,7 @@ test('a helper that has not checked in for minutes is named as stale, with a pla
   const fixture = await runtime();
   await mockState(page, 'stale');
   await openTasks(page, fixture);
-  await expect(page.getByRole('region', { name: panelName }).locator('.helper-status')).toHaveText(sentences.stale);
+  await expect(line(page)).toHaveText(sentences.stale);
 });
 
 test('a separate helper that has never checked in is named neutrally, not as a fault', async ({ page }) => {
@@ -121,7 +118,7 @@ test('an in-process helper that is not set up links to AI model settings', async
   const fixture = await runtime();
   await mockState(page, 'inProcessNotReady');
   await openTasks(page, fixture);
-  const row = page.getByRole('region', { name: panelName }).locator('.helper-status');
+  const row = line(page);
   await expect(row).toHaveText(sentences.inProcessNotReady);
   await expect(row.getByRole('link', { name: 'Finish setup in AI model settings' })).toHaveAttribute('href', '#harness');
 });
@@ -131,9 +128,8 @@ test('a helper status that cannot be read says so and does not claim a state', a
   await page.route(operationsURL, (route) => route.fulfill({ json: { recovery_needed: 0, running: 0 } }));
   await page.route(harnessURL, (route: Route) => route.fulfill({ status: 503, json: { error: { message: 'private diagnostic' } } }));
   await openTasks(page, fixture);
-  const panel = page.getByRole('region', { name: panelName });
-  await expect(panel.locator('.helper-status')).toHaveText(sentences.unreadable);
-  await expect(panel).not.toContainText('private diagnostic');
+  await expect(line(page)).toHaveText(sentences.unreadable);
+  await expect(page.locator('main')).not.toContainText('private diagnostic');
 });
 
 // Opt-in screenshots of every helper state at phone and desktop widths in both schemes, plus one with requests needing recovery.
@@ -151,7 +147,7 @@ const shotNames: Record<keyof typeof states, string> = {
 
 for (const scheme of ['light', 'dark'] as const) {
   for (const [width, height] of [[1280, 900], [390, 844]] as const) {
-    for (const name of Object.keys(shotNames) as (keyof typeof states)[]) {
+    for (const name of (Object.keys(shotNames) as (keyof typeof states)[]).filter((state) => !['running', 'inProcessReady', 'neverReported'].includes(state))) {
       test(`helper line ${name} at ${width}px ${scheme}`, async ({ page }) => {
         test.skip(!shotsDir, 'Screenshot capture is opt-in');
         await page.setViewportSize({ width, height });
@@ -159,8 +155,8 @@ for (const scheme of ['light', 'dark'] as const) {
         const fixture = await runtime();
         await mockState(page, name);
         await openTasks(page, fixture);
-        const panel = page.getByRole('region', { name: panelName });
-        await expect(panel.locator('.helper-status')).toBeVisible();
+        const panel = page.locator('main section').filter({ has: line(page) });
+        await expect(line(page)).toBeVisible();
         await mkdir(shotsDir!, { recursive: true });
         await panel.screenshot({ path: join(shotsDir!, `helper-status-${shotNames[name]}-${width}-${scheme}.png`) });
       });

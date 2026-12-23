@@ -17,6 +17,8 @@ const allowed = [
   { icon: '.request-templates-panel > summary > svg:last-child', reason: 'chevron: says the section opens' },
   { icon: '.rows-toggle > svg', reason: 'group heading: its status mark is the legend for the marks on cards, and its chevron says it opens' },
   { icon: '.settings-list a > svg:last-child', reason: 'chevron: says the row opens a section' },
+  { icon: '.settings-list a > svg:first-child', reason: 'row mark: settings rows are found by their mark, down one column' },
+  { icon: '.setting-mark > svg', reason: 'state: says a setting is on, beside its shortest detail' },
   { icon: '[role="option"][aria-selected="true"] > svg:last-child', reason: 'tick: marks the chosen option' },
   { icon: ':is(.ticket-face, .comment-avatar) > svg', reason: 'face: stands for a person or agent beside the name' },
   { icon: '.mention-list [role="option"] > svg:first-child', reason: 'face: tells a person from an agent' },
