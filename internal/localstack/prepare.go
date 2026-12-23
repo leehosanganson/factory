@@ -48,6 +48,10 @@ type PrepareOptions struct {
 	UID, GID         int
 }
 
+// showPassword works for every FACTORY_UID and FACTORY_DATA_DIR, because the
+// prepare service reads the data folder as root. The guide has the same command.
+const showPassword = "docker compose run --rm --no-deps --entrypoint cat prepare /data/setup/admin-password"
+
 const (
 	preparedEnvFile    = "settings.env"
 	databaseFolder     = "postgres"
@@ -58,7 +62,8 @@ const (
 // Prepare makes the files the image-only Compose stack needs, and returns the
 // lines to log. It runs before every start, never replaces a secret or an
 // account, and refuses to go on when a file that cannot be made again is gone.
-// It starts as root and becomes the given user before it writes files.
+// It starts as root to read what only root may read and to own the folders, and
+// becomes the given user before it writes files.
 func Prepare(o PrepareOptions) ([]string, error) {
 	if err := checkPrepare(o); err != nil {
 		return nil, err
@@ -74,7 +79,7 @@ func Prepare(o PrepareOptions) ([]string, error) {
 	}
 	data := func(name string) string { return filepath.Join(o.DataDir, name) }
 
-	// Read what only root may read before giving root up.
+	// Read and check everything before the first change, which also needs root.
 	adminPassword, err := o.AdminPasswordIn.read()
 	if err != nil {
 		return nil, err
@@ -108,15 +113,6 @@ func Prepare(o PrepareOptions) ([]string, error) {
 	}
 	databaseMade := len(entries) > 0
 
-	if err := takeFolders(o); err != nil {
-		return nil, err
-	}
-	if os.Getuid() == 0 && o.UID != 0 {
-		if err := BecomeUser(o.UID, o.GID, nil); err != nil {
-			return nil, err
-		}
-	}
-
 	envFile := data(preparedEnvFile)
 	env, err := readEnvFile(envFile)
 	if err != nil {
@@ -141,6 +137,15 @@ func Prepare(o PrepareOptions) ([]string, error) {
 		return nil, fmt.Errorf("read the secret for saved AI keys: %w", err)
 	} else if modelKeySecret != "" && modelKeySecret != strings.TrimRight(string(stored), "\r\n") {
 		return nil, fmt.Errorf("the saved AI keys use a different secret than the one in %s. Give the first one, or unset it. Nothing was changed", o.ModelKeySecret.Setting)
+	}
+
+	if err := takeFolders(o); err != nil {
+		return nil, err
+	}
+	if os.Getuid() == 0 && o.UID != 0 {
+		if err := BecomeUser(o.UID, o.GID, nil); err != nil {
+			return nil, err
+		}
 	}
 
 	var report Report
@@ -211,7 +216,7 @@ func Prepare(o PrepareOptions) ([]string, error) {
 				return nil, err
 			}
 		}
-		log = append(log, fmt.Sprintf("Sign in as %s. The password is in setup/admin-password in the data folder.", o.AdminUsername))
+		log = append(log, fmt.Sprintf("Sign in as %s. To see the password: %s", o.AdminUsername, showPassword))
 	}
 	return append(log, "Factory's files are ready."), nil
 }
@@ -246,11 +251,41 @@ func checkPrepare(o PrepareOptions) error {
 				prefix = netip.PrefixFrom(ip, ip.BitLen())
 			}
 		}
-		if err != nil || prefix.Bits() == 0 {
+		if err != nil {
 			return fmt.Errorf("FACTORY_PROXY_ADDRESS has %q. Use the address your reverse proxy connects from, such as 192.168.1.5 or 172.20.0.0/16", address)
+		}
+		if tooPublic(prefix) {
+			return fmt.Errorf("FACTORY_PROXY_ADDRESS has %q, which covers so much of the internet that a stranger could pose as your proxy. Use the address your reverse proxy connects from. A public range may be /24 at most, or /64 for IPv6", address)
 		}
 	}
 	return nil
+}
+
+// privateNetworks are for home and office use, so a range in one is never the internet.
+var privateNetworks = []netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("fc00::/7"), netip.MustParsePrefix("fe80::/10"),
+}
+
+// tooPublic reports whether a proxy range reaches further into the internet
+// than one provider's proxies need.
+func tooPublic(prefix netip.Prefix) bool {
+	if address := prefix.Addr(); address.Is4In6() {
+		if prefix.Bits() < 96 {
+			return true
+		}
+		prefix = netip.PrefixFrom(address.Unmap(), prefix.Bits()-96)
+	}
+	for _, private := range privateNetworks {
+		if private.Bits() <= prefix.Bits() && private.Contains(prefix.Addr()) {
+			return false
+		}
+	}
+	if prefix.Addr().Is4() {
+		return prefix.Bits() < 24
+	}
+	return prefix.Bits() < 64
 }
 
 func (s SuppliedSecret) read() (string, error) {
@@ -288,12 +323,7 @@ func takeFolders(o PrepareOptions) error {
 		if owner(dir) == o.UID {
 			continue
 		}
-		if err := filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			return os.Lchown(path, o.UID, o.GID)
-		}); err != nil {
+		if err := giveFolder(dir, func(path string) error { return os.Lchown(path, o.UID, o.GID) }); err != nil {
 			return fmt.Errorf("own %s: %w", name, err)
 		}
 	}
@@ -307,6 +337,20 @@ func takeFolders(o PrepareOptions) error {
 		return os.Lchown(o.ProjectsDir, o.UID, o.GID)
 	}
 	return nil
+}
+
+// giveFolder gives away all that is in dir, and dir itself last: its owner tells
+// the next start whether this one finished.
+func giveFolder(dir string, give func(path string) error) error {
+	if err := filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil || path == dir {
+			return err
+		}
+		return give(path)
+	}); err != nil {
+		return err
+	}
+	return give(dir)
 }
 
 func owner(path string) int {

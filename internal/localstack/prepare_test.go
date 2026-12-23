@@ -1,6 +1,7 @@
 package localstack
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -99,7 +100,7 @@ func TestPrepareMakesEverythingOnceAndPrintsNoSecret(t *testing.T) {
 	if !strings.Contains(first["worker/remote-worker.json"], "http://homelab-model-gateway:8080") || !strings.Contains(first["gateway/gateway.json"], "10.213.0.18:9090") {
 		t.Error("the Worker and the gateway must use the names Compose fixes")
 	}
-	if !strings.Contains(log, "setup/admin-password") {
+	if !strings.Contains(log, showPassword) {
 		t.Errorf("log does not say where the password is: %s", log)
 	}
 	for name, contents := range first {
@@ -274,6 +275,43 @@ func TestPrepareMakesReplaceableSecretsAgain(t *testing.T) {
 	}
 }
 
+func TestGiveFolderGivesTheFolderItselfLast(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := os.MkdirAll(filepath.Join(dir, "a", "b"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	var given []string
+	if err := giveFolder(dir, func(path string) error { given = append(given, path); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{filepath.Join(dir, "a"), filepath.Join(dir, "a", "b"), filepath.Join(dir, "link"), dir}
+	if !slices.Equal(given, want) {
+		t.Errorf("gave %v, want %v", given, want)
+	}
+	stopped := errors.New("stopped")
+	if err := giveFolder(dir, func(path string) error {
+		if path == dir {
+			t.Error("the folder was given away before all that is in it")
+		}
+		return stopped
+	}); !errors.Is(err, stopped) {
+		t.Errorf("giveFolder() = %v", err)
+	}
+}
+
+func TestPrepareGuideShowsThePasswordLikeTheLog(t *testing.T) {
+	guide, err := os.ReadFile("../../docs/features/docker-compose.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(guide), showPassword) {
+		t.Errorf("the guide does not have: %s", showPassword)
+	}
+}
+
 func TestPrepareRefusesSettingsThatCannotWork(t *testing.T) {
 	for name, test := range map[string]struct {
 		change func(*PrepareOptions)
@@ -294,6 +332,11 @@ func TestPrepareRefusesSettingsThatCannotWork(t *testing.T) {
 		"plain password by proxy":  {func(o *PrepareOptions) { o.ProxyAddresses, o.AdminPassword = "192.168.1.5", "a password of mine" }, "FACTORY_ADMIN_PASSWORD_FILE"},
 		"localhost by proxy":       {func(o *PrepareOptions) { o.ProxyAddresses, o.Hostname = "192.168.1.5", "localhost" }, "FACTORY_UI_HOSTNAME"},
 		"proxy trusts everyone":    {func(o *PrepareOptions) { o.ProxyAddresses = "0.0.0.0/0" }, "FACTORY_PROXY_ADDRESS"},
+		"proxy trusts half of all": {func(o *PrepareOptions) { o.ProxyAddresses = "0.0.0.0/1" }, "stranger"},
+		"proxy trusts a provider":  {func(o *PrepareOptions) { o.ProxyAddresses = "104.16.0.0/13" }, "stranger"},
+		"proxy range beyond 10/8":  {func(o *PrepareOptions) { o.ProxyAddresses = "10.0.0.0/7" }, "stranger"},
+		"proxy trusts all of IPv6": {func(o *PrepareOptions) { o.ProxyAddresses = "2000::/3" }, "stranger"},
+		"proxy range in disguise":  {func(o *PrepareOptions) { o.ProxyAddresses = "::ffff:0.0.0.0/96" }, "stranger"},
 		"proxy trusts a keyword":   {func(o *PrepareOptions) { o.ProxyAddresses = "192.168.1.5 private_ranges" }, "private_ranges"},
 		"gateway outside network":  {func(o *PrepareOptions) { o.GatewayIP = "10.213.0.99" }, "FACTORY_NETWORK"},
 		"short secret for AI keys": {func(o *PrepareOptions) { o.ModelKeySecret = secretFile(t, "FACTORY_MODEL_KEY_SECRET_FILE", "short") }, "at least 32"},
@@ -313,6 +356,6 @@ func TestPrepareRefusesSettingsThatCannotWork(t *testing.T) {
 
 func TestPrepareAcceptsProxyAddresses(t *testing.T) {
 	o := prepareOptions(t)
-	o.ProxyAddresses = "192.168.1.5 172.20.0.0/16 fd00::5"
+	o.ProxyAddresses = "192.168.1.5 172.20.0.0/16 10.0.0.0/8 fd00::5 fd00::/8 203.0.113.7 203.0.113.0/24 2001:db8::/64"
 	prepare(t, o)
 }

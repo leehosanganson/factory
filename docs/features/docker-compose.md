@@ -13,25 +13,28 @@ You need two files, a Linux computer with Docker and Compose v2 or later, and a 
 
 ```sh
 docker compose up -d
-cat data/setup/admin-password
+docker compose run --rm --no-deps --entrypoint cat prepare /data/setup/admin-password
 ```
 
 5. Open `https://factory.home.arpa:8443`, or your proxy's address, and sign in as `admin`. Without a proxy, Factory signs its own certificate, so the browser warns you once. To end the warning, copy the certificate out with `docker compose cp ui:/data/caddy/pki/authorities/local/root.crt factory-root-ca.crt` and [trust it](compose-local-control-plane.md#trust-the-certificate).
 6. Paste an AI key in **Settings > AI model**. Invite people in **Settings > Teammates**.
 
-Each agent runs in a container of its own, without your keys, your other projects or your network. To make those containers, Factory's worker holds the Docker socket, so whoever controls the worker controls this computer. Let in only people you trust.
+Each agent runs in a container of its own, without your keys, your other projects or your network. To make those containers, Factory's worker holds the Docker socket, so whoever controls the worker controls this computer. Let in only people you trust. `prepare` and `worker` start as root with that socket, to own the folders and find its group, and then become `FACTORY_UID`.
 
 ## Behind your reverse proxy
 
 Set `FACTORY_PROXY_ADDRESS` to the address your proxy connects from. Factory then serves plain HTTP on port 8443, and your proxy adds HTTPS.
 
-| Your proxy | `FACTORY_PROXY_ADDRESS` | Forward to |
-| --- | --- | --- |
-| On this computer, in a container or not | `10.213.0.33` | Port 8443 of this computer |
-| On another computer | That computer's address | Port 8443 of this computer |
-| In a container that joins this stack's `web` network | `10.213.0.32/28` | `http://ui:8443` |
+| Your proxy | `FACTORY_PROXY_ADDRESS` | `FACTORY_UI_BIND` | Forward to |
+| --- | --- | --- | --- |
+| In a container on this computer | `10.213.0.33` | `172.17.0.1` | `http://172.17.0.1:8443` |
+| On this computer, not in a container | `10.213.0.33` | `127.0.0.1` | `http://127.0.0.1:8443` |
+| On another computer | That computer's address | Leave it out | Port 8443 of this computer |
+| In a container that joins this stack's `web` network | `10.213.0.32/28` | `127.0.0.1` | `http://ui:8443` |
 
-The proxy must keep the `Host` header. Caddy and Traefik do. For nginx, add `proxy_set_header Host $http_host;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Nginx Proxy Manager sends both already. With Caddy, this is all:
+Without `FACTORY_UI_BIND`, everyone on your network can open port 8443 and send a password without encryption. A container cannot reach `127.0.0.1` of this computer. `172.17.0.1` is Docker's own address, which only this computer and its containers reach. If yours differs, `ip address show docker0` shows it.
+
+The proxy must keep the `Host` header. Caddy and Traefik do. For nginx, add `proxy_set_header Host $http_host;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Nginx Proxy Manager sends both already. With Caddy on another computer, this is all:
 
 ```caddyfile
 factory.example.com {
@@ -43,7 +46,7 @@ With a wrong `FACTORY_PROXY_ADDRESS` you can still sign in, but Factory sees eve
 
 ## Your files and secrets
 
-`data` holds everything Factory keeps, readable only by its user and root. `projects` is yours: put a Git repository in it and you can pick it for a request. Set `FACTORY_DATA_DIR` and `FACTORY_PROJECTS_DIR` to keep them elsewhere. Portainer needs full paths there. Both belong to user 1000 unless you set `FACTORY_UID` and `FACTORY_GID`.
+`data` holds everything Factory keeps, readable only by its user and root. `projects` is yours: put a Git repository in it and you can pick it for a request. Set `FACTORY_DATA_DIR` and `FACTORY_PROJECTS_DIR` to keep them elsewhere. Portainer needs full paths there. Both belong to user 1000 unless you set `FACTORY_UID` and `FACTORY_GID`. With 0, all of Factory except the agents runs as root, as it does when root runs `make up`, so choose a normal user.
 
 Factory makes every secret on the first start and never replaces one. To bring your own, write each in a file with one line and set its path before the first start:
 
