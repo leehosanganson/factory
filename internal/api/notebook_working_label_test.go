@@ -8,16 +8,19 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
-// The Working on list labels each hand-off with its own request text: the first non-blank line, trimmed
-// and shortened, so two hand-offs to one notebook can be told apart.
-func TestWorkingListLabelsEachHandOffWithItsRequest(t *testing.T) {
+// The Working on list names each hand-off as the board names its ticket, also after a follow-up.
+func TestWorkingListNamesEachHandOffAsTheBoardDoes(t *testing.T) {
 	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
 	handler := notebookTestHandler(t, &clock)
 	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
 		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "Home plan"},
 	}})
 	manager := handler.manager.(*restjobs.LocalManager)
-	if _, _, err := manager.AdmitThreadAs("label-blank-first", "admin", restjobs.Request{Repository: "plan", Task: "\n  \n  Tidy the shopping list  \nsecond line"}); err != nil {
+	ticket, _, err := manager.AdmitThreadAs("label-blank-first", "admin", restjobs.Request{Repository: "plan", Task: "\n  \n  Tidy the shopping list  \nsecond line"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := manager.AdmitThreadJobAs(ticket.Thread.ID, "label-follow-up", "admin", restjobs.Request{Repository: "plan", Task: "Add milk"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := manager.AdmitThreadAs("label-long", "admin", restjobs.Request{Repository: "plan", Task: strings.Repeat("x", 100)}); err != nil {
@@ -25,26 +28,11 @@ func TestWorkingListLabelsEachHandOffWithItsRequest(t *testing.T) {
 	}
 
 	items := workingHandOffs(t, handler)
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	for _, item := range items {
-		seen[item.Request] = true
+		seen[item.Request]++
 	}
-	if !seen["Tidy the shopping list"] {
-		t.Fatalf("items = %+v, want the first non-blank line as the label", items)
-	}
-	if want := strings.Repeat("x", 80) + "…"; !seen[want] {
-		t.Fatalf("items = %+v, want the long request cut to 80 characters", items)
-	}
-}
-
-func TestWorkingRequestLabelBoundsText(t *testing.T) {
-	if got := workingRequestLabel("   \n  "); got != "" {
-		t.Fatalf("blank label = %q", got)
-	}
-	if got := workingRequestLabel(strings.Repeat("é", 81)); got != strings.Repeat("é", 80)+"…" {
-		t.Fatalf("multibyte label = %q", got)
-	}
-	if got := workingRequestLabel(strings.Repeat("é", 80)); got != strings.Repeat("é", 80) {
-		t.Fatalf("exact-length label = %q", got)
+	if long := strings.Repeat("x", 79) + "…"; seen["Tidy the shopping list"] != 2 || seen[long] != 1 || len(items) != 3 {
+		t.Fatalf("items = %+v, want both runs of the first ticket and the shortened title of the second", items)
 	}
 }
