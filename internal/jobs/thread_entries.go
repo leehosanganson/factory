@@ -315,6 +315,7 @@ type commentStore interface {
 	allowsStopRun(string) bool
 	enqueueTicketJobTx(context.Context, *sql.Tx, string, Request) (string, error)
 	checkAccepting() error
+	notifyCommentTx(context.Context, *sql.Tx, Thread, ThreadEntry, bool) error
 	threadMembersTx(context.Context, *sql.Tx, string, string) (ThreadSnapshot, error)
 	admitMemberTx(context.Context, *sql.Tx, string, string, Request, int) (string, error)
 }
@@ -423,7 +424,7 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 			return ThreadEntry{}, err
 		}
 	}
-	if err := notifyCommentTx(ctx, tx, snapshot.Thread, entry, postgres); err != nil {
+	if err := store.notifyCommentTx(ctx, tx, snapshot.Thread, entry, postgres); err != nil {
 		return ThreadEntry{}, err
 	}
 	return entry, tx.Commit()

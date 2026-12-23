@@ -95,6 +95,15 @@ func (h *Handler) viewerOf(person restserver.Principal) viewer {
 	return viewer{h: h, caller: person, access: h.accessReader()}
 }
 
+// backgroundViewer is a person who makes no request. Everyone in one round of work shares its read of the access.
+func (h *Handler) backgroundViewer(id string, access accessReader) viewer {
+	role := "submitter"
+	if h.isAdmin(id) {
+		role = "operator"
+	}
+	return viewer{h: h, caller: restserver.Principal{ID: id, Role: role}, access: access}
+}
+
 // fresh is the same person with the project access read again. Work that goes on after the check uses it: each
 // event of a stream, and the last check before a merge.
 func (v viewer) fresh() viewer {
@@ -304,6 +313,22 @@ func (v viewer) ProjectThreads(ctx context.Context, before, snapshot uint64, lim
 		return restjobs.ThreadPage{}, err
 	}
 	return store.ListThreadsForRepositories(ctx, v.Projects(), open, before, snapshot, limit)
+}
+
+// errNotificationsUnavailable answers a server whose store has no inbox.
+var errNotificationsUnavailable = errors.New("notifications are unavailable")
+
+// Notices lists the person's inbox without what is about a ticket they may not open now.
+func (v viewer) Notices(ctx context.Context, before int64, limit int) (restjobs.NotificationPage, error) {
+	store, ok := v.h.manager.(restjobs.NotificationStore)
+	if !ok {
+		return restjobs.NotificationPage{}, errNotificationsUnavailable
+	}
+	open, err := v.openProjects()
+	if err != nil {
+		return restjobs.NotificationPage{}, err
+	}
+	return store.ListNotificationsForPrincipal(ctx, v.caller.ID, open, before, limit)
 }
 
 // SeesThreads returns the rule Thread applies, for tickets that are already read. It reads the

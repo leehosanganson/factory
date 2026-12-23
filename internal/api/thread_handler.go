@@ -56,18 +56,17 @@ func (h *Handler) listNotifications(w http.ResponseWriter, r *http.Request, call
 		}
 		before = parsed
 	}
-	store, ok := h.manager.(restjobs.NotificationStore)
-	if !ok {
+	person := h.viewer(r, caller)
+	page, err := person.Notices(r.Context(), before, limit)
+	if errors.Is(err, errNotificationsUnavailable) {
 		writeError(w, http.StatusServiceUnavailable, "notifications_unavailable", "Notifications are unavailable.")
 		return
 	}
-	page, err := store.ListNotificationsForPrincipal(r.Context(), caller.ID, before, limit)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
 	response := notificationPageResponse{Notifications: make([]notificationResponse, 0, len(page.Notifications)), HasMore: page.HasMore, NextCursor: page.NextCursor}
-	person := h.viewer(r, caller)
 	titles := make(map[string]string, len(page.Notifications))
 	for _, notice := range page.Notifications {
 		title, read := titles[notice.ThreadID]

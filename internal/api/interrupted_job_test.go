@@ -296,7 +296,7 @@ func operatorRecoveryCount(t *testing.T, handler *Handler) int {
 
 func doneAlerts(t *testing.T, store restjobs.NotificationStore, threadID string) int {
 	t.Helper()
-	page, err := store.ListNotificationsForPrincipal(context.Background(), "alice", 0, 50)
+	page, err := store.ListNotificationsForPrincipal(context.Background(), "alice", restjobs.OpenProjects{All: true}, 0, 50)
 	if err != nil {
 		t.Fatal(err)
 	}

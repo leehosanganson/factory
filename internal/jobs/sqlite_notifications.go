@@ -10,7 +10,7 @@ import (
 var _ NotificationStore = (*LocalManager)(nil)
 var _ NotificationStore = (*SQLiteStore)(nil)
 
-func (s *SQLiteStore) ListNotificationsForPrincipal(ctx context.Context, principalID string, before int64, limit int) (NotificationPage, error) {
+func (s *SQLiteStore) ListNotificationsForPrincipal(ctx context.Context, principalID string, open OpenProjects, before int64, limit int) (NotificationPage, error) {
 	if ctx == nil {
 		return NotificationPage{}, ErrInvalidInput
 	}
@@ -24,7 +24,11 @@ func (s *SQLiteStore) ListNotificationsForPrincipal(ctx context.Context, princip
 	if err := validateNotificationPage(ctx, before, limit); err != nil {
 		return NotificationPage{}, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,thread_id,status,count,first_id,created_at FROM factory_thread_notifications WHERE owner=? AND (?=0 OR id<?) ORDER BY id DESC LIMIT ?`, principalID, before, before, limit+1)
+	query, args, err := notificationListQuery(sqliteProjectSQL, principalID, open, before, limit)
+	if err != nil {
+		return NotificationPage{}, err
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return NotificationPage{}, errors.New("read SQLite notification inbox")
 	}
@@ -56,7 +60,7 @@ func (s *SQLiteStore) ListNotificationsForPrincipal(ctx context.Context, princip
 	return page, nil
 }
 
-func insertSQLiteThreadNotification(ctx context.Context, tx *sql.Tx, threadID string, status ThreadStatus, now time.Time) error {
+func (s *SQLiteStore) insertThreadNotification(ctx context.Context, tx *sql.Tx, threadID string, status ThreadStatus, now time.Time) error {
 	var submitter, owner string
 	var closed sql.NullString
 	var cycle int64
@@ -68,7 +72,11 @@ func insertSQLiteThreadNotification(ctx context.Context, tx *sql.Tx, threadID st
 	if closed.Valid {
 		return nil
 	}
-	for _, holder := range threadHolders(submitter, owner) {
+	holders, err := s.noticeReaders(ctx, tx, threadID, threadHolders(submitter, owner), false)
+	if err != nil {
+		return errors.New("read who may open the SQLite Thread")
+	}
+	for _, holder := range holders {
 		cycle++
 		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_notifications(thread_id,done_cycle,owner,status,created_at) VALUES(?,?,?,?,?)`, threadID, cycle, holder, string(status), now.UTC().Format(time.RFC3339Nano)); err != nil {
 			return errors.New("persist SQLite Thread notification")
@@ -124,7 +132,7 @@ func (s *SQLiteStore) sqliteThreadDoneTransition(ctx context.Context, tx *sql.Tx
 // reply, which is not a Thread member, notifies its asker instead.
 func (s *SQLiteStore) recordSQLiteDoneTransition(ctx context.Context, tx *sql.Tx, jobID, threadID string, before ThreadStatus, now time.Time) error {
 	if threadID == "" {
-		if err := notifyReplyTx(ctx, tx, jobID, false); err != nil {
+		if err := s.notifyReplyTx(ctx, tx, jobID, false); err != nil {
 			return errors.New("persist SQLite agent reply notification")
 		}
 		return nil
@@ -139,5 +147,5 @@ func (s *SQLiteStore) recordSQLiteDoneTransition(ctx context.Context, tx *sql.Tx
 	if after == before || !threadNotifies(after) {
 		return nil
 	}
-	return insertSQLiteThreadNotification(ctx, tx, threadID, after, now)
+	return s.insertThreadNotification(ctx, tx, threadID, after, now)
 }

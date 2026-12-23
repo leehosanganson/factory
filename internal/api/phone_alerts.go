@@ -445,13 +445,14 @@ func loopbackOrigin(origin string) bool {
 }
 
 // newestNotification is the inbox position a new link starts after, so saving
-// a link never sends alerts for work that finished earlier.
+// a link never sends alerts for work that finished earlier. It counts hidden
+// notices too: it is only a position, and no answer shows it.
 func (h *Handler) newestNotification(ctx context.Context, owner string) (int64, error) {
 	store, ok := h.manager.(restjobs.NotificationStore)
 	if !ok {
 		return 0, errors.New("notifications unavailable")
 	}
-	page, err := store.ListNotificationsForPrincipal(ctx, owner, 0, 1)
+	page, err := store.ListNotificationsForPrincipal(ctx, owner, restjobs.OpenProjects{All: true}, 0, 1)
 	if err != nil {
 		return 0, err
 	}
@@ -602,7 +603,7 @@ func (h *Handler) SendPhoneAlerts(ctx context.Context) error {
 	if !ok {
 		return nil
 	}
-	page, err := store.ListNotificationsForPrincipal(ctx, target.Owner, 0, restjobs.MaxNotificationListLimit)
+	page, err := store.ListNotificationsForPrincipal(ctx, target.Owner, restjobs.OpenProjects{All: true}, 0, restjobs.MaxNotificationListLimit)
 	if err != nil {
 		return err
 	}

@@ -210,6 +210,9 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		}
 		directory.SetScheduleDirectory(restjobs.ScheduleDirectory{Assignable: assignable, Sessions: config.RemoteWorkerAPI != nil})
 	}
+	if store, ok := manager.(interface{ SetProjectAdmin(func(string) bool) }); ok {
+		store.SetProjectAdmin(h.isAdmin)
+	}
 	h.pages = workerPages{h: h}
 	h.live = newLivePages(systemLiveClock{})
 	h.threadEvents = newThreadEvents()

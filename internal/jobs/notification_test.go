@@ -29,20 +29,20 @@ func TestMemoryThreadNotificationsTrackDoneCyclesAndOwnerInbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page, err := manager.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10); err != nil || len(page.Notifications) != 0 {
+	if page, err := manager.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10); err != nil || len(page.Notifications) != 0 {
 		t.Fatalf("queued inbox=(%+v,%v), want empty", page, err)
 	}
 	finishThreadJobs(t, manager, created.Jobs[0].ID)
-	first, err := manager.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	first, err := manager.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(first.Notifications) != 1 || first.Notifications[0].ThreadID != created.Thread.ID || first.Notifications[0].Status != ThreadStatusDone {
 		t.Fatalf("first Done inbox=(%+v,%v)", first, err)
 	}
 	for range 3 {
-		if _, err := manager.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10); err != nil {
+		if _, err := manager.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if foreign, err := manager.ListNotificationsForPrincipal(context.Background(), "bob", 0, 10); err != nil || len(foreign.Notifications) != 0 {
+	if foreign, err := manager.ListNotificationsForPrincipal(context.Background(), "bob", OpenProjects{All: true}, 0, 10); err != nil || len(foreign.Notifications) != 0 {
 		t.Fatalf("foreign inbox=(%+v,%v), want empty", foreign, err)
 	}
 	added, member, _, err := manager.AdmitThreadJobAs(created.Thread.ID, "follow", "alice", Request{Repository: "widget", Task: "follow up"})
@@ -50,7 +50,7 @@ func TestMemoryThreadNotificationsTrackDoneCyclesAndOwnerInbox(t *testing.T) {
 		t.Fatalf("append after Done=(%+v,%v)", added, err)
 	}
 	finishThreadJobs(t, manager, member.ID)
-	second, err := manager.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	second, err := manager.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(second.Notifications) != 2 || second.Notifications[0].ID <= second.Notifications[1].ID {
 		t.Fatalf("second Done cycle=(%+v,%v)", second, err)
 	}
@@ -92,14 +92,14 @@ func TestMemoryQueuedCancellationAndCloseNotifyOnlyWhenAggregateBecomesDone(t *t
 	if _, err := manager.Cancel(thread.Jobs[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	page, err := manager.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	page, err := manager.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Notifications) != 0 {
 		t.Fatalf("partial queued cancellation inbox=(%+v,%v), want empty", page, err)
 	}
 	if _, err := manager.Cancel(member.ID); err != nil {
 		t.Fatal(err)
 	}
-	page, err = manager.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	page, err = manager.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Notifications) != 1 {
 		t.Fatalf("last queued cancellation inbox=(%+v,%v), want one", page, err)
 	}
@@ -112,7 +112,7 @@ func TestMemoryQueuedCancellationAndCloseNotifyOnlyWhenAggregateBecomesDone(t *t
 		t.Fatal(err)
 	}
 	manager.Close()
-	page, err = manager.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	page, err = manager.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Notifications) != 2 {
 		t.Fatalf("manager close inbox=(%+v,%v), want one additional Done", page, err)
 	}
@@ -150,14 +150,14 @@ func TestSQLiteInterruptedDispositionNotifiesOnlyFinalThreadMember(t *testing.T)
 	if err := store.ResolveInterrupted(thread.Jobs[0].ID, InterruptedDispositionFailed); err != nil {
 		t.Fatal(err)
 	}
-	page, err := store.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	page, err := store.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Notifications) != 0 {
 		t.Fatalf("partial recovery inbox=(%+v,%v), want empty", page, err)
 	}
 	if err := store.ResolveInterrupted(second.ID, InterruptedDispositionCanceled); err != nil {
 		t.Fatal(err)
 	}
-	page, err = store.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	page, err = store.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Notifications) != 1 {
 		t.Fatalf("recovery completion inbox=(%+v,%v), want one", page, err)
 	}
@@ -196,7 +196,7 @@ func TestSQLiteAttemptFinishingFinalThreadJobNotifiesOwnerOnce(t *testing.T) {
 	if err != nil || inProgress.Thread.Status != ThreadStatusInProgress {
 		t.Fatalf("Thread after first Job=(%+v,%v), want in_progress", inProgress.Thread, err)
 	}
-	if page, err := store.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10); err != nil || len(page.Notifications) != 0 {
+	if page, err := store.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10); err != nil || len(page.Notifications) != 0 {
 		t.Fatalf("owner inbox before final Job=(%+v,%v), want empty", page, err)
 	}
 
@@ -207,14 +207,14 @@ func TestSQLiteAttemptFinishingFinalThreadJobNotifiesOwnerOnce(t *testing.T) {
 	if err != nil || finished.Thread.Status != ThreadStatusDone {
 		t.Fatalf("Thread after final Job=(%+v,%v), want done", finished.Thread, err)
 	}
-	ownerInbox, err := store.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	ownerInbox, err := store.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(ownerInbox.Notifications) != 1 {
 		t.Fatalf("owner inbox after final Job=(%+v,%v), want exactly one notification", ownerInbox, err)
 	}
 	if notification := ownerInbox.Notifications[0]; notification.ThreadID != created.Thread.ID || notification.Status != ThreadStatusDone {
 		t.Fatalf("owner notification=%+v, want Done for Thread %s", notification, created.Thread.ID)
 	}
-	if foreignInbox, err := store.ListNotificationsForPrincipal(context.Background(), "bob", 0, 10); err != nil || len(foreignInbox.Notifications) != 0 {
+	if foreignInbox, err := store.ListNotificationsForPrincipal(context.Background(), "bob", OpenProjects{All: true}, 0, 10); err != nil || len(foreignInbox.Notifications) != 0 {
 		t.Fatalf("other principal inbox=(%+v,%v), want empty", foreignInbox, err)
 	}
 }
@@ -236,7 +236,7 @@ func TestSQLiteThreadNotificationsAtomicDoneCyclesAndRestart(t *testing.T) {
 	if err := store.Finish(created.Jobs[0].ID, StatusFailed); err != nil {
 		t.Fatal(err)
 	}
-	read, err := store.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	read, err := store.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(read.Notifications) != 1 {
 		t.Fatalf("terminal failure inbox=(%+v,%v)", read, err)
 	}
@@ -248,14 +248,14 @@ func TestSQLiteThreadNotificationsAtomicDoneCyclesAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.CloseStore()
-	read, err = store.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	read, err = store.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(read.Notifications) != 1 {
 		t.Fatalf("restarted inbox=(%+v,%v), want one", read, err)
 	}
 	if err := store.Finish(created.Jobs[0].ID, StatusCanceled); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("repeat finish=%v, want invalid transition", err)
 	}
-	read, err = store.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	read, err = store.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(read.Notifications) != 1 {
 		t.Fatalf("repeated finish inbox=(%+v,%v), want one", read, err)
 	}
@@ -288,11 +288,11 @@ func TestSQLiteThreadNotificationsArePagedAndNeverDropped(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	page, err := store.ListNotificationsForPrincipal(context.Background(), "alice", 0, 1)
+	page, err := store.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 1)
 	if err != nil || len(page.Notifications) != 1 || !page.HasMore || page.NextCursor == 0 {
 		t.Fatalf("first page=(%+v,%v)", page, err)
 	}
-	older, err := store.ListNotificationsForPrincipal(context.Background(), "alice", page.NextCursor, 1)
+	older, err := store.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, page.NextCursor, 1)
 	if err != nil || len(older.Notifications) != 1 || older.Notifications[0].ID >= page.Notifications[0].ID {
 		t.Fatalf("older page=(%+v,%v)", older, err)
 	}
@@ -332,7 +332,7 @@ func TestSQLiteThreadNotificationRollbackAndRetry(t *testing.T) {
 	if err := store.Finish(created.Jobs[0].ID, StatusSucceeded); err != nil {
 		t.Fatalf("retry after rollback: %v", err)
 	}
-	page, err := store.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	page, err := store.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Notifications) != 1 {
 		t.Fatalf("retry inbox=(%+v,%v), want exactly one", page, err)
 	}
@@ -390,7 +390,7 @@ func TestSQLiteConcurrentFinalMemberCompletionsEmitOneNotification(t *testing.T)
 	if err != nil || finished.Thread.Status != ThreadStatusDone {
 		t.Fatalf("Thread after concurrent completion=(%+v,%v), want done", finished.Thread, err)
 	}
-	page, err := first.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
+	page, err := first.ListNotificationsForPrincipal(context.Background(), "alice", OpenProjects{All: true}, 0, 10)
 	if err != nil || len(page.Notifications) != 1 {
 		t.Fatalf("concurrent completion inbox=(%+v,%v), want one", page, err)
 	}

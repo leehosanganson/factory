@@ -85,6 +85,12 @@ func (h *Handler) enabledPerson(id string) (restserver.Principal, bool) {
 	return restserver.Principal{}, false
 }
 
+// isAdmin is for work done while the person makes no request.
+func (h *Handler) isAdmin(id string) bool {
+	person, _ := h.enabledPerson(id)
+	return person.Role == "operator" || id != "" && id == h.config.DashboardOperatorID
+}
+
 type personView struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
