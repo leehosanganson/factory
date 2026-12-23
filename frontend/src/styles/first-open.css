@@ -34,14 +34,13 @@
 .entry-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-4); margin-top: var(--space-6); padding-top: var(--space-2); border-top: 1px solid var(--line); color: var(--muted); }
 .entry-foot a, .entry-foot .link-button { display: inline-flex; align-items: center; min-height: 44px; padding: 0; background: none; border: 0; color: var(--accent); font-weight: 500; text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
 .entry-foot .link-button:hover, .entry-foot a:hover { background: none; color: var(--accent-strong); }
-/* Each command or setting is one line of its own, so it can be read and copied whole; a long one scrolls inside its box. */
+/* Each command or setting has its own box, so it can be read and copied whole; a long one wraps. */
 .entry-steps { display: grid; gap: var(--space-4); margin: var(--space-4) 0 0; padding-left: 20px; }
 .entry-steps li { padding-left: var(--space-1); }
-.command-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); }
-.command-line pre { margin: 0; padding: 9px 10px; overflow-x: auto; scrollbar-width: thin; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); color: var(--ink); font: .875rem/20px var(--font-mono); white-space: pre; }
+.command-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); }
+.command-line pre { margin: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); color: var(--ink); font: .875rem/20px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .command-line button { min-width: 76px; }
 .command-line p { grid-column: 1 / -1; }
-.entry-page.is-wide { max-width: 560px; }
 @media (width < 941px) {
   .entry { padding-top: 12px; }
   .entry-page :is(input, button) { min-height: 44px; }
@@ -79,7 +78,8 @@
 .setup-summary ol > li:last-child { border-bottom: 0; }
 .setup-text > span { color: var(--ink-soft); font-weight: 500; }
 .setup-text > .next, .setup-practice h3 { color: var(--ink); font-weight: 600; }
-.setup-text > :is(h2, h3, p) { margin: 0; font-size: .875rem; }
+.setup-text > :is(h2, h3, p) { margin: 0; }
+.setup-text > :is(h3, p) { font-size: .875rem; }
 .setup-text > p:not(.error) { color: var(--muted); }
 .setup-step-mark { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--line-strong); border-radius: 50%; font-size: .875rem; line-height: 1; }
 .setup-step-mark svg { width: 12px; height: 12px; stroke-width: 3; }
@@ -94,14 +94,14 @@
 .start-choice { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .start-choice-card { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 4px 12px; border: 1px solid var(--control-line); border-radius: var(--radius); background: var(--panel); color: var(--ink); font-weight: 500; text-decoration: none; }
 .start-choice-card:hover { background: var(--hover); border-color: var(--control-hover); }
-.first-request form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-2) var(--space-3); }
+.first-request form { display: grid; gap: var(--space-3); }
 .first-request label { display: block; margin: var(--space-2) 0 var(--space-1); }
 .first-request textarea { display: block; min-height: 60px; margin-bottom: var(--space-1); }
-.first-request button { min-height: 44px; }
+.first-request button { justify-self: start; min-height: 44px; }
 @media (max-width: 640px) {
   .setup-summary ol > li > :is(.setup-primary, .start-choice) { grid-column: 2 / -1; }
   .start-choice-card { flex: 1 1 0; min-width: max-content; }
-  .first-request form { grid-template-columns: minmax(0, 1fr); }
+  .first-request button { justify-self: stretch; }
 }
 
 /* Setup checklist in Settings: a row for each step, its state in the mark and in words for a screen reader. */

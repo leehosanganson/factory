@@ -84,7 +84,7 @@ test('setup sends one request for a double submit, and says so when it is offlin
   expect(posts).toBe(1);
 });
 
-test('each setup command is one line with a copy button, and is selected when the browser refuses the clipboard', async ({ page, context }) => {
+test('each setup command shows whole with a copy button, and is selected when the browser refuses the clipboard', async ({ page, context }) => {
   const { url } = await fixture();
   await page.setViewportSize({ width: 360, height: 780 });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
@@ -94,11 +94,9 @@ test('each setup command is one line with a copy button, and is selected when th
   const line = page.getByRole('group', { name: 'password file line', exact: true });
   await expect(line).toHaveText(setting);
   await expect(page.locator('.command-line')).toHaveCount(4);
-  // One line of 20 px text, wider than its box. The arrow keys scroll it.
-  expect((await line.boundingBox())!.height).toBeLessThan(60);
-  await line.focus();
-  await page.keyboard.press('ArrowRight');
-  await expect.poll(() => line.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  // A long line wraps inside its box, so none of it is cut off.
+  expect((await line.boundingBox())!.height).toBeGreaterThan(60);
+  expect(await line.evaluate((element) => element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight)).toBe(true);
   const button = page.locator('.command-line').filter({ has: line }).getByRole('button');
   await expect(button).toHaveAccessibleName('Copy password file line');
   await button.click();
@@ -265,6 +263,22 @@ test('an invite sends one request for a double submit, and a shown password is h
   await expect(password).toHaveAttribute('type', 'password');
   await expect(password).toHaveValue('a long enough phrase');
   expect(posts).toBe(1);
+});
+
+test('an accepted invite is not sent again while the app opens', async ({ page }) => {
+  await openInvite(page, 'Alex');
+  let posts = 0;
+  await page.route('**/ui/api/v1/invites/accept', (route) => { posts += 1; return route.fulfill({ json: {} }); });
+  // The app answers with nothing to show, so the browser keeps the used form on screen.
+  const opening = page.waitForRequest((request) => request.isNavigationRequest());
+  await page.route('**/ui/', (route) => route.fulfill({ status: 204 }));
+  await page.getByLabel('Password', { exact: true }).fill('a long enough phrase');
+  await submitTwice(page);
+  await opening;
+  await submitTwice(page);
+  await page.waitForTimeout(200);
+  expect(posts).toBe(1);
+  await expect(errors(page)).toHaveCount(0);
 });
 
 test('an expired invite says who can help, also when it expires while the form is open', async ({ page }) => {

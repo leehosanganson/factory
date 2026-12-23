@@ -96,7 +96,7 @@ export function SetupGate({ children }: { children: ReactNode }) {
     <p data-message="error">{state.message}</p>
     <button type="button" onClick={() => { setState({ step: 'checking' }); setAttempt((current) => current + 1); }}>Try again</button>
   </EntryPage>;
-  return <EntryPage titleID="setup-title" title="Set up Factory" headingRef={heading} className={state.token === 'elsewhere' ? 'is-wide' : undefined}>
+  return <EntryPage titleID="setup-title" title="Set up Factory" headingRef={heading}>
     {state.token === 'none' && <p className="entry-lead">You are the first person to open Factory on this computer. Choose a username and password; this account will own Factory. Next, you will choose the AI model that does the work.</p>}
     {state.token === 'ask' && <>
       <p className="entry-lead">Create the account that will own Factory. First, get the private setup token on the computer that runs it:</p>

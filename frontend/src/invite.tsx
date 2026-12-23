@@ -135,9 +135,12 @@ export function InvitePage() {
     setFieldError(null);
     inFlight.current = true;
     setBusy(true);
+    let leaving = false;
     try {
       const { response, value, code } = await post('/ui/api/v1/invites/accept', { token, ...chosen, password });
       if (response.ok) {
+        // The link is used up, so the form stays closed until the app opens.
+        leaving = true;
         // Replacing the address drops the used link from this tab's history.
         window.location.replace('/ui/');
         return;
@@ -151,8 +154,10 @@ export function InvitePage() {
     } catch {
       setError(unreachable);
     } finally {
-      inFlight.current = false;
-      setBusy(false);
+      if (!leaving) {
+        inFlight.current = false;
+        setBusy(false);
+      }
     }
   }
 
