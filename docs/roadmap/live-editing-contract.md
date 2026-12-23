@@ -70,7 +70,7 @@ Every durable event carries an SSE `id` of `{epoch}:{seq}`. Presence, participan
 
 If the `epoch` does not match, or the events after `seq` have left the capped log, the server sends one `resync` event and closes the stream. The client then opens the page again (`GET P`) and reconnects from the new snapshot, keeping any unsent local changes as queued (see the write pipeline).
 
-Each stream lives at most 10 minutes; the server then closes it and the browser reconnects with `Last-Event-ID`, which costs nothing when the log still covers it. A `ping` event is sent every 15 seconds; a client that hears nothing for 45 seconds treats the stream as lost. Live streams have their own concurrency cap, separate from the 16-slot job event pool. A stream the server cannot write to within 2 seconds is closed as too slow and the client resumes. The server asks before each event and at each `ping` whether the browser session behind the stream is still valid; once it has ended, such as after signing out, the stream closes and the client leaves the page at once.
+Each stream lives at most 10 minutes; the server then closes it and the browser reconnects with `Last-Event-ID`, which costs nothing when the log still covers it. A `ping` event is sent every 15 seconds; a client that hears nothing for 45 seconds treats the stream as lost. Live streams have their own concurrency cap, separate from the 16-slot job event pool. A stream the server cannot write to within 2 seconds is closed as too slow and the client resumes. The server asks before each event and at each `ping` whether the browser session behind the stream is still valid. At the first check after it has ended, such as after signing out, the stream closes and the client leaves the page.
 
 ### Steps
 
