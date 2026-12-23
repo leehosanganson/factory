@@ -25,7 +25,11 @@ func SupportsTextOnly(adapter string) bool { return adapter == "pi" || adapter =
 // SupportsLiveNotes reports whether an adapter can resume its session after a stop, so steer notes
 // can interrupt a running turn and continue it. Gemini cannot resume, so its runs take no live notes.
 func SupportsLiveNotes(adapter string) bool {
-	return adapter == "pi" || adapter == "claude" || adapter == "codex" || adapter == "opencode"
+	switch adapter {
+	case "pi", "a2a-pi", "claude", "codex", "opencode":
+		return true
+	}
+	return false
 }
 
 type Task struct {
