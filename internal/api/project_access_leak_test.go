@@ -12,8 +12,10 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -34,9 +36,32 @@ const (
 	unknownID       = "00000000-0000-4000-8000-000000000000"
 )
 
+// leakDatabase is what the API uses of a store, so the same tests read SQLite and PostgreSQL.
+type leakDatabase interface {
+	restjobs.Manager
+	restjobs.ThreadStore
+	restjobs.ThreadChangeStore
+	restjobs.EntryStore
+	restjobs.GoalStore
+	restjobs.RequestTemplateStore
+	restjobs.ScheduleStore
+	restjobs.ScheduleBatchDispatcher
+	restjobs.NotificationStore
+	restjobs.LivePageStore
+	restjobs.ProjectAccessStore
+	restjobs.ProjectCheckPresetStore
+	restjobs.RecoveryClassifier
+	restjobs.RecoveryReader
+	restjobs.WorkerSessionListingStore
+	SetProjectPeople(restjobs.ProjectPeople)
+	SetStopRepositoryAllowed(func(string) bool)
+	SetScheduleDirectory(restjobs.ScheduleDirectory)
+	CloseStore() error
+}
+
 // leakStore counts the reads of the project access and can make them fail.
 type leakStore struct {
-	*restjobs.SQLiteStore
+	leakDatabase
 	reads atomic.Int32
 	fail  atomic.Bool
 }
@@ -46,7 +71,7 @@ func (s *leakStore) ProjectAccess(ctx context.Context) (restjobs.ProjectAccessSt
 	if s.fail.Load() {
 		return restjobs.ProjectAccessState{AllOpen: true}, errors.New("the database is away")
 	}
-	return s.SQLiteStore.ProjectAccess(ctx)
+	return s.leakDatabase.ProjectAccess(ctx)
 }
 
 // leakWorld is a server where alice, bob and dana work, and one project that later opens only to alice.
@@ -93,8 +118,10 @@ func (w *leakWorld) targetsOf(route route) []leakTarget {
 		return w.holdings
 	case accessNotebook:
 		return w.notes
+	case accessTicket, accessJob:
+		return slices.Concat(w.targets, w.notes) // Work in a notebook is a ticket too, of a project of the projects folder.
 	default:
-		return w.targets
+		return []leakTarget{{name: "its name"}}
 	}
 }
 
@@ -104,6 +131,9 @@ type leakCaller struct {
 }
 
 func (c leakCaller) String() string {
+	if c.id == "" {
+		return "nobody signed in"
+	}
 	if c.dashboard {
 		return c.id + " by dashboard"
 	}
@@ -115,14 +145,28 @@ func (c leakCaller) String() string {
 // goal of alice's.
 var outsiders = []leakCaller{{"dana", true}, {"dana", false}, {"bob", true}, {"bob", false}}
 
-func newLeakWorld(t *testing.T) *leakWorld {
+// signedOut sends no token. Without a session the dashboard sends nothing here; internal/web reads that.
+var signedOut = leakCaller{}
+
+// openLeakDatabase opens PostgreSQL inside a test with Postgres in its name, which is how make test-postgres picks its
+// tests, and SQLite inside any other.
+func openLeakDatabase(t *testing.T) leakDatabase {
 	t.Helper()
-	store, err := restjobs.OpenSQLiteStore(filepath.Join(webhookPrivateDir(t), "leak.db"), restjobs.Config{QueueCapacity: 64, MaxConcurrentJobs: 8, MaxRecords: 128, MaxEventsPerJob: 32, MaxTaskBytes: 32 << 10})
+	config := restjobs.Config{QueueCapacity: 64, MaxConcurrentJobs: 8, MaxRecords: 128, MaxEventsPerJob: 32, MaxTaskBytes: 32 << 10}
+	if strings.Contains(t.Name(), "Postgres") {
+		return newPostgresAPIStore(t, 4, config)
+	}
+	store, err := restjobs.OpenSQLiteStore(filepath.Join(webhookPrivateDir(t), "leak.db"), config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.CloseStore() })
-	w := &leakWorld{t: t, store: &leakStore{SQLiteStore: store}, open: map[string]leakTarget{}}
+	return store
+}
+
+func newLeakWorld(t *testing.T) *leakWorld {
+	t.Helper()
+	w := &leakWorld{t: t, store: &leakStore{leakDatabase: openLeakDatabase(t)}, open: map[string]leakTarget{}}
 	w.handler = ownerControlHandler(t, w.store)
 	testChoosableAgents(w.handler, "codex", "claude")
 	w.handler.config.DashboardOperatorID = "admin"
@@ -133,9 +177,13 @@ func newLeakWorld(t *testing.T) *leakWorld {
 	w.handler.config.MaxRequestBodyBytes, w.handler.config.MaxTaskBytes = 4096, 32<<10
 	w.handler.config.RepositoryAliases[limitedProject] = struct{}{}
 	w.handler.threadEvents.gap = 50 * time.Millisecond
-	if w.handler.downloads, err = newJobDownloads(filepath.Join(t.TempDir(), "downloads")); err != nil {
-		t.Fatal(err)
-	}
+	// A signed delivery about an issue of the limited project would start a run there.
+	w.handler.config.GitHubWebhook = GitHubWebhookConfig{Secret: []byte(webhookTestSecret), TriggerLabel: "ready",
+		Sources: map[string]string{"example/" + limitedProject: limitedProject}, Owners: map[string]string{"example/" + limitedProject: "alice"}}
+	w.handler.config.RemoteWorkerAPI = &RemoteWorkerAPIConfig{Secret: []byte(remoteTestSecret), Store: &liveNotesFake{}}
+	var err error
+	w.handler.downloads, err = newJobDownloads(filepath.Join(t.TempDir(), "downloads"))
+	w.check(err)
 	w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", WebResearch: true, NotebookSources: true,
 		Projects: []FolderProject{
 			{Name: limitedNotebook, State: "ready", Versioned: true, Kind: projectsfolder.NotebookKind, Title: leakMarker},
@@ -175,7 +223,14 @@ func (w *leakWorld) askWith(caller leakCaller, method, path, body, key string, r
 	}
 	recorder := httptest.NewRecorder()
 	response := firstWrite{recorder, stop}
+	if path == githubIssueWebhookPath {
+		r.Header.Set("X-GitHub-Delivery", key)
+		r.Header.Set("X-GitHub-Event", "issues")
+		r.Header.Set("X-Hub-Signature-256", "sha256="+strings.Repeat("0", 64)) // Only GitHub can sign it.
+	}
 	switch {
+	case caller == signedOut:
+		w.handler.ServeHTTP(response, r)
 	case !caller.dashboard:
 		r.Header.Set("Authorization", "Bearer "+namedPrincipalToken(caller.id))
 		w.handler.ServeHTTP(response, r)
@@ -251,7 +306,7 @@ func (w *leakWorld) addOpenWork() {
 		}
 		open.goal = w.created(token, "/v1/goals", `{"project":"widget","name":"Open goal","owner":"`+person+`","due_date":"`+leakDay(0)+`"}`)
 		open.template = w.created(token, "/v1/templates", `{"project":"widget","name":"Open request","task":"Paint"}`)
-		open.schedule = w.created(token, "/v1/schedules", `{"repository":"widget","task":"Open schedule","cron":"0 0 1 1 *","assignee":{"kind":"person","owner":"dana"}}`)
+		open.schedule = w.created(token, "/v1/schedules", `{"repository":"widget","task":"Open schedule","cron":"`+leakCron(-1)+`","assignee":{"kind":"person","owner":"dana"}}`)
 		w.must(token, "PUT", "/v1/threads/"+open.thread+"/goal", `{"goal_id":"`+open.goal+`"}`)
 		w.open[person] = open
 	}
@@ -260,6 +315,12 @@ func (w *leakWorld) addOpenWork() {
 // leakDay is a date, for a goal that is due or a dated line, some days from today.
 func leakDay(offset int) string {
 	return time.Now().UTC().AddDate(0, 0, offset).Format(digestDateLayout)
+}
+
+// leakCron is midnight on the day some days from today, every year.
+func leakCron(offset int) string {
+	day := time.Now().UTC().AddDate(0, 0, offset)
+	return fmt.Sprintf("0 0 %d %d *", day.Day(), day.Month())
 }
 
 // addLimitedWork adds the tickets while everyone may still open the project.
@@ -311,12 +372,12 @@ func (w *leakWorld) addLimitedWork() {
 	mine := leakTarget{name: "what bob created"}
 	mine.goal = w.created(token, "/v1/goals", `{"project":"`+limitedProject+`","name":"`+leakMarker+`","description":"`+leakMarker+`","owner":"bob","due_date":"`+leakDay(0)+`"}`)
 	mine.template = w.created(token, "/v1/templates", `{"project":"`+limitedProject+`","name":"`+leakMarker+`","task":"`+leakMarker+`","agent":"codex"}`)
-	mine.schedule = w.created(token, "/v1/schedules", `{"repository":"`+limitedProject+`","task":"`+leakMarker+`","cron":"0 0 1 1 *","assignee":{"kind":"agent","agent":"codex"}}`)
+	mine.schedule = w.created(token, "/v1/schedules", `{"repository":"`+limitedProject+`","task":"`+leakMarker+`","cron":"`+leakCron(2)+`","assignee":{"kind":"agent","agent":"codex"}}`)
 	w.must(token, "POST", "/v1/schedules/"+mine.schedule+"/run", "")
 	owned := leakTarget{name: "what bob owns, uses or gave to a teammate"}
 	owned.goal = w.created(alice, "/v1/goals", `{"project":"`+limitedProject+`","name":"`+leakMarker+`","owner":"bob","due_date":"`+leakDay(-1)+`"}`)
 	owned.template = w.created(alice, "/v1/templates", `{"project":"`+limitedProject+`","name":"`+leakMarker+`","task":"`+leakMarker+`"}`)
-	owned.schedule = w.created(token, "/v1/schedules", `{"repository":"`+limitedProject+`","task":"`+leakMarker+`","cron":"0 0 1 1 *","assignee":{"kind":"person","owner":"alice"}}`)
+	owned.schedule = w.created(token, "/v1/schedules", `{"repository":"`+limitedProject+`","task":"`+leakMarker+`","cron":"`+leakCron(2)+`","assignee":{"kind":"person","owner":"alice"}}`)
 	w.must(token, "POST", "/v1/schedules/"+owned.schedule+"/run", "")
 	w.holdings = append(w.holdings, mine, owned)
 	for i := range w.targets {
@@ -348,7 +409,7 @@ func (w *leakWorld) replyJob(thread, entry string) string {
 func (w *leakWorld) limit(members ...string) {
 	w.t.Helper()
 	for _, alias := range []string{limitedProject, limitedNotebook} {
-		state, err := w.store.SQLiteStore.ProjectAccess(context.Background())
+		state, err := w.store.leakDatabase.ProjectAccess(context.Background())
 		w.check(err)
 		_, err = w.store.SetProjectAccess(context.Background(), restjobs.ProjectAccessChange{
 			Alias: alias, Limited: true, Members: members, Revision: state.Projects[alias].Revision,
@@ -358,31 +419,113 @@ func (w *leakWorld) limit(members ...string) {
 	}
 }
 
+// background lets the server meet what bob left in the limited project once he cannot open it: a queued run that fails
+// with its reason, and schedules that are paused with theirs.
+func (w *leakWorld) background() {
+	w.t.Helper()
+	for {
+		if _, err := w.store.ClaimNextAttempt(); errors.Is(err, restjobs.ErrNoQueuedJobs) {
+			break
+		} else {
+			w.check(err)
+		}
+	}
+	refused, err := w.store.Get(w.targets[len(w.targets)-1].job)
+	w.check(err)
+	if refused.Failure() != restjobs.FailureAccess {
+		w.t.Fatalf("bob's queued run = %+v, want it refused", refused)
+	}
+	due, err := w.store.GetSchedule(w.holdings[0].schedule)
+	w.check(err)
+	w.check(w.store.DispatchDueScheduleOccurrences(w.t.Context(), due.NextOccurrence(), 10))
+	for _, holding := range w.holdings {
+		if schedule, err := w.store.GetSchedule(holding.schedule); err != nil || schedule.PauseReason == "" {
+			w.t.Fatalf("schedule = %+v, %v, want it paused with a reason", schedule, err)
+		}
+	}
+}
+
 // leakCall is one request of a route. The path and body name what the limited project holds: {thread}, {job}, {goal},
 // {template}, {schedule}, {project} and {notebook}, and for a notebook {work}, {client}, {epoch}, {suggestion},
 // {comment} and {reply}. Each is also sent with a name that does not exist. {open},
 // {openTemplate} and {openSchedule} are the caller's own in the open project.
 type leakCall struct{ path, body string }
 
-// leakExamples has the calls of every route for tickets, runs, notebooks, what a project holds and what is the person's own, by method and path. A change to a route adds its calls
-// here, and a new route without any fails TestLimitedProjectsAnswerLikeMissingOnes.
+// leakAnswers are the routes in leakExamples that answer an outsider, with what they answered before the limited project
+// held anything. The first body of a call counts. Every other call of an outsider is refused, and so is every call of
+// someone signed out, unless the route is public.
+var leakAnswers = []string{
+	"GET /healthz", "GET /readyz", "GET /v1/people", "GET /v1/browser-push", "POST /v1/browser-push",
+	"GET /v1/goals", "GET /v1/templates", // For one project. That of a missing project is empty.
+}
+
+// leakReaders are the tests that read a route whose answer is a list, a stream or a name, by method and path.
+// TestLeakReadersReadTheirRoutes checks that they do.
+var leakReaders = map[string]func(*testing.T){
+	"GET /v1/threads":                  TestListsOfLimitedProjects,
+	"GET /v1/threads/events":           TestStreamsStopWhenAccessIsLost,
+	"GET /v1/jobs":                     TestListsOfLimitedProjects,
+	"GET /v1/digest":                   TestDigestOfLimitedProjects,
+	"GET /v1/notifications":            TestInboxOfLimitedProjects,
+	"GET /v1/schedules":                TestHoldingsOfLimitedProjects,
+	"GET /v1/folder/notebooks":         TestListsOfLimitedNotebooks,
+	"POST /v1/folder/notebooks":        TestANewNotebookIsItsMakers,
+	"GET /v1/folder/notebooks/search":  TestSearchOfLimitedNotebooks,
+	"GET /v1/folder/notebooks/working": TestListsOfLimitedNotebooks,
+}
+
+// leakExamples has the calls of every other route, by method and path. A change to a route adds its calls here, and a
+// new route that is in neither list fails TestLimitedProjectsAnswerLikeMissingOnes.
 var leakExamples = map[string][]leakCall{
-	// The lists and the board stream name no ticket. TestListsOfLimitedProjects and TestStreamsStopWhenAccessIsLost read them.
-	"GET /v1/threads":        nil,
-	"GET /v1/threads/events": nil,
-	"GET /v1/jobs":           nil,
-	// The digest names no project. TestDigestOfLimitedProjects reads it.
-	"GET /v1/digest": nil,
-	// These hold what is the person's own. TestInboxOfLimitedProjects and TestPushOfLimitedProjects read them. The list of
-	// people names no project.
-	"GET /v1/notifications": nil,
-	"GET /v1/browser-push":  nil,
-	"POST /v1/browser-push": nil,
-	"GET /v1/people":        nil,
-	// Only an admin's token reaches these, for a path that is always wrong.
-	"GET /v1/goals/{path...}":    nil,
-	"PUT /v1/goals/{path...}":    nil,
-	"DELETE /v1/goals/{path...}": nil,
+	// Anyone.
+	"GET /healthz": {{}},
+	"GET /readyz":  {{}},
+	"POST " + githubIssueWebhookPath: {
+		{body: `{"action":"labeled","label":{"name":"ready"},"issue":{"number":4,"title":"Paint","state":"open","labels":[{"name":"ready"}]},"repository":{"full_name":"example/{project}"}}`},
+	},
+
+	// Every signed-in person.
+	"GET /v1/people":        {{}},
+	"GET /v1/browser-push":  {{}},
+	"POST /v1/browser-push": {{body: `{"action":"unsubscribe","endpoint":"https://push.example/{project}"}`}},
+
+	// Only an admin.
+	"GET /v1/operations":                    {{}, {path: "/v1/operations?project={project}"}},
+	"GET /v1/worker-sessions":               {{}, {path: "/v1/worker-sessions?limit=5"}},
+	"GET /v1/harness":                       {{}},
+	"POST /v1/harness":                      {{body: `{"agent":"codex","enabled":true}`}},
+	"GET /v1/phone-alerts":                  {{}},
+	"POST /v1/phone-alerts":                 {{body: `{"action":"test"}`}},
+	"GET /v1/projects/{alias}/checks":       {{path: "/v1/projects/{project}/checks"}, {path: "/v1/projects/{notebook}/checks"}},
+	"PUT /v1/projects/{alias}/checks":       {{path: "/v1/projects/{project}/checks", body: `{"checks":[]}`}},
+	"GET /v1/github":                        {{}},
+	"DELETE /v1/github":                     {{}},
+	"POST /v1/github/token":                 {{body: `{"token":"none"}`}},
+	"POST /v1/github/projects":              {{body: `{"repository":"example/{project}"}`}},
+	"DELETE /v1/github/projects/{alias...}": {{path: "/v1/github/projects/{project}"}},
+	"GET /v1/git/projects":                  {{}},
+	"POST /v1/git/projects":                 {{body: `{"url":"https://git.example/{project}.git"}`}},
+	"DELETE /v1/git/projects/{alias...}":    {{path: "/v1/git/projects/{project}"}},
+	"GET /v1/intake":                        {{}},
+	"PUT /v1/intake/{alias?}":               {{path: "/v1/intake/{project}", body: `{"enabled":true,"owner":"alice"}`}},
+	"PUT /v1/intake/{alias...}":             {{path: "/v1/intake/{project}/more", body: `{"enabled":true}`}},
+	"GET /v1/folder/projects":               {{}},
+	"POST /v1/folder/projects/{action...}":  {{path: "/v1/folder/projects/create", body: `{"name":"{project}"}`}, {path: "/v1/folder/projects/{project}/remove"}},
+	"GET /v1/folder/actions/{id...}":        {{path: "/v1/folder/actions/{job}"}},
+	"GET /v1/goals/{path...}":               {{path: "/v1/goals/{goal}/more"}},
+	"PUT /v1/goals/{path...}":               {{path: "/v1/goals/{goal}/more", body: `{"name":"Ship"}`}},
+	"DELETE /v1/goals/{path...}":            {{path: "/v1/goals/{goal}/more"}},
+
+	// Only a Worker.
+	"POST /v1/worker/claims":                                {{body: `{"claim_id":"mine","worker_id":"mine","boot_id":"mine","repositories":["{project}"],"sandboxed":true}`}},
+	"POST /v1/worker/harness":                               {{body: `{"worker_id":"mine","boot_id":"mine"}`}},
+	"POST " + folderSyncPath:                                {{body: `{"worker_id":"mine","boot_id":"mine","projects":[{"name":"{notebook}","state":"ready"}]}`}},
+	"POST " + notebookSyncPath:                              {{body: `{"worker_id":"mine","boot_id":"mine"}`}},
+	"POST /v1/worker/attempts/{attempt}/heartbeat":          {{path: "/v1/worker/attempts/{job}/heartbeat"}},
+	"POST /v1/worker/attempts/{attempt}/provider-intent":    {{path: "/v1/worker/attempts/{job}/provider-intent"}},
+	"POST /v1/worker/attempts/{attempt}/download":           {{path: "/v1/worker/attempts/{job}/download"}},
+	"POST /v1/worker/attempts/{attempt}/finish":             {{path: "/v1/worker/attempts/{job}/finish", body: `{"status":"failed"}`}},
+	"POST /v1/worker/attempts/{attempt}/live-notes/{call?}": {{path: "/v1/worker/attempts/{job}/live-notes/read"}},
 
 	"GET /v1/goals": {{path: "/v1/goals?project={project}"}, {path: "/v1/goals?project={notebook}"}},
 	"POST /v1/goals": {
@@ -424,8 +567,6 @@ var leakExamples = map[string][]leakCall{
 	},
 	"DELETE /v1/templates/{id}": {{path: "/v1/templates/{template}"}},
 
-	// The list takes no query. TestHoldingsOfLimitedProjects reads it.
-	"GET /v1/schedules": nil,
 	"POST /v1/schedules": {
 		{body: `{"repository":"{project}","task":"Paint","cron":"0 9 * * 1"}`},
 		{body: `{"repository":" {project} ","task":"Paint","cron":"0 9 * * 1"}`},
@@ -524,12 +665,6 @@ var leakExamples = map[string][]leakCall{
 	"POST /v1/jobs/{id}/reconcile":             {{path: "/v1/jobs/{job}/reconcile"}},
 	"POST /v1/jobs/{id}/disposition/{status?}": {{path: "/v1/jobs/{job}/disposition/failed"}},
 
-	// These name no notebook. TestListsOfLimitedNotebooks and TestSearchOfLimitedNotebooks read them.
-	"GET /v1/folder/notebooks":         nil,
-	"POST /v1/folder/notebooks":        nil,
-	"GET /v1/folder/notebooks/search":  nil,
-	"GET /v1/folder/notebooks/working": nil,
-
 	"GET " + anyNotebook + "/pages":           {{path: secretNotes + "/pages"}},
 	"GET " + anyNotebook + "/download":        {{path: secretNotes + "/download"}},
 	"GET " + anyNotebook + "/download/{docx}": {{path: secretNotes + "/download/" + leakMarker + ".docx"}, {path: secretNotes + "/download/none.docx"}},
@@ -618,27 +753,24 @@ const (
 
 var leakVersion = strings.Repeat("a", 40)
 
-// eachLeakCall runs check for every example. A route for signed-in people without one fails the test, unless only an
-// administrator reaches it.
+// eachLeakCall runs check for every example. A route that has none and is read by no other test fails.
 func eachLeakCall(t *testing.T, check func(route route, method string, call leakCall)) {
 	t.Helper()
-	examples := maps.Clone(leakExamples)
+	examples, readers := maps.Clone(leakExamples), maps.Clone(leakReaders)
 	for _, route := range routes {
-		if !slices.Contains([]routeAccess{accessOwn, accessTicket, accessJob, accessProject, accessNotebook}, route.access) {
-			continue
-		}
 		for _, method := range strings.Split(route.methods, ", ") {
 			name := method + " " + route.path
-			calls, ok := examples[name]
-			if !ok {
-				t.Errorf("%s has no example in leakExamples", name)
+			calls := examples[name]
+			if len(calls) == 0 && readers[name] == nil {
+				t.Errorf("%s has no example in leakExamples and no test in leakReaders", name)
 			}
 			delete(examples, name)
+			delete(readers, name)
 			for _, call := range calls {
 				if call.path == "" {
 					call.path = route.path
 				}
-				if reached, _, _ := findRoute(strings.Split(call.path, "?")[0]); reached.path != route.path {
+				if reached, _, _ := findRoute(leakCallPath(call)); reached.path != route.path {
 					t.Errorf("%s: the example %s reaches %s", name, call.path, reached.path)
 				}
 				check(route, method, call)
@@ -648,6 +780,19 @@ func eachLeakCall(t *testing.T, check func(route route, method string, call leak
 	for name := range examples {
 		t.Errorf("leakExamples has %s, which is no such route", name)
 	}
+	for name := range readers {
+		t.Errorf("leakReaders has %s, which is no such route", name)
+	}
+}
+
+// leakCallPath is the path without its query. A run is named by an ID, which some routes check.
+func leakCallPath(call leakCall) string {
+	return strings.ReplaceAll(strings.Split(call.path, "?")[0], "{job}", unknownID)
+}
+
+// asksAccess is true for a route that names what a project holds, so it answers a teammate only with the project access.
+func asksAccess(route route) bool {
+	return slices.Contains([]routeAccess{accessTicket, accessJob, accessProject, accessNotebook}, route.access)
 }
 
 // both sends a call for a target of the limited project and for a name that does not exist.
@@ -660,27 +805,43 @@ func (w *leakWorld) both(caller leakCaller, method string, call leakCall, target
 func TestLimitedProjectsAnswerLikeMissingOnes(t *testing.T) {
 	w := newLeakWorld(t)
 	w.addOpenWork()
+	w.pushWorld()
+	callers := append([]leakCaller{signedOut}, outsiders...)
+	before := map[string]string{}
+	eachLeakCall(t, func(route route, method string, call leakCall) {
+		for _, caller := range callers {
+			if slices.Contains(leakAnswers, method+" "+route.path) {
+				_, before[caller.String()+method+call.path] = w.both(caller, method, call, leakTarget{})
+			}
+		}
+	})
 	w.addLimitedNotebook()
 	w.addLimitedWork()
 	w.limit("alice")
+	w.background()
 	stored := w.stored()
 	eachLeakCall(t, func(route route, method string, call leakCall) {
-		// A list of a project that does not exist is empty.
-		list := strings.Contains(call.path, "?project=")
 		bodies := []string{call.body}
 		if method != http.MethodGet {
 			bodies = append(bodies, `{}`, `{"unknown":1}`, `[`)
 		}
-		for _, caller := range outsiders {
-			for _, body := range bodies {
+		for _, caller := range callers {
+			for i, body := range bodies {
 				call.body = body
+				answers := i == 0 && slices.Contains(leakAnswers, method+" "+route.path) && route.callers&caller.kinds() != 0
 				for _, target := range w.targetsOf(route) {
 					limited, missing := w.both(caller, method, call, target)
 					if limited != missing {
 						t.Errorf("%s: %s %s %s on %s\n  answers  %s\n  not like %s", caller, method, call.path, body, target.name, limited, missing)
 					}
-					if strings.HasPrefix(limited, "2") != list || strings.Contains(limited, leakMarker) {
+					if strings.HasPrefix(limited, "2") != answers || strings.Contains(limited, leakMarker) {
 						t.Errorf("%s: %s %s %s on %s answers %s", caller, method, call.path, body, target.name, limited)
+					}
+					if was := before[caller.String()+method+call.path]; answers && limited != was {
+						t.Errorf("%s: %s %s answers\n  %s\n  and before there was a limited project\n  %s", caller, method, call.path, limited, was)
+					}
+					if refusal := leakRefusal(route, caller); !answers && !strings.HasPrefix(limited, refusal) {
+						t.Errorf("%s: %s %s answers %s, want %s", caller, method, call.path, limited, refusal)
 					}
 				}
 			}
@@ -688,6 +849,73 @@ func TestLimitedProjectsAnswerLikeMissingOnes(t *testing.T) {
 	})
 	if now := w.stored(); !reflect.DeepEqual(now, stored) {
 		t.Errorf("a refused call changed the limited project\n  from %+v\n  to   %+v", stored, now)
+	}
+}
+
+// kinds are what the caller is to a route's callers.
+func (c leakCaller) kinds() routeCallers {
+	switch {
+	case c.dashboard:
+		return dashboardSubmitter
+	case c == signedOut:
+		return anyone
+	default:
+		return submitterToken | anyone
+	}
+}
+
+// leakRefusal starts the answer to a refused call. An admin's route looks like no route at all, and a Worker's asks for
+// the Worker's secret.
+func leakRefusal(route route, caller leakCaller) string {
+	switch {
+	case caller == signedOut || route.access == accessWorker && !caller.dashboard:
+		return "401 "
+	case route.access == accessWorker || route.access == accessAdmin:
+		return "404 "
+	default:
+		return "4"
+	}
+}
+
+// Each test in leakReaders has an outsider read its route while the project is limited.
+func TestLeakReadersReadTheirRoutes(t *testing.T) {
+	saved := routes
+	t.Cleanup(func() { routes = saved })
+	var read sync.Map
+	routes = slices.Clone(saved)
+	for i, route := range saved {
+		routes[i].handle = func(h *Handler, c routeCall) {
+			if store, ok := h.manager.(*leakStore); ok && c.submitter() {
+				access, err := store.leakDatabase.ProjectAccess(context.Background())
+				if err == nil && !access.CanOpen(c.caller.ID, limitedProject) {
+					read.Store(c.r.Method+" "+route.path, true)
+				}
+			}
+			route.handle(h, c)
+		}
+	}
+	for name, reader := range leakReaders {
+		read.Clear()
+		t.Run(name, func(t *testing.T) {
+			reader(t)
+			if _, ok := read.Load(name); !ok {
+				t.Errorf("the test in leakReaders asks %s for no outsider", name)
+			}
+		})
+	}
+}
+
+// The main leak tests read PostgreSQL too. See openLeakDatabase.
+func TestPostgresLimitedProjects(t *testing.T) {
+	tests := map[string]func(*testing.T){}
+	for _, test := range append(slices.Collect(maps.Values(leakReaders)),
+		TestLimitedProjectsAnswerLikeMissingOnes, TestLeakExamplesReachTheProject, TestUnreadProjectAccessRefuses, TestATicketNeedsTheProjectsOfAllItsRuns,
+		TestMembersAndAdminOpenLimitedProjects, TestMembersAndAdminUseWhatLimitedProjectsHold, TestScheduleRunsOfALimitedProject, TestScheduleChangesInALimitedProject, TestPushOfLimitedProjects,
+	) {
+		tests[runtime.FuncForPC(reflect.ValueOf(test).Pointer()).Name()] = test
+	}
+	for name, test := range tests {
+		t.Run(name[strings.LastIndex(name, ".")+1:], test)
 	}
 }
 
@@ -700,6 +928,9 @@ func TestLeakExamplesReachTheProject(t *testing.T) {
 	w.limit("bob")
 	reached := map[string]bool{}
 	eachLeakCall(t, func(route route, method string, call leakCall) {
+		if !asksAccess(route) {
+			return
+		}
 		name := method + " " + route.path
 		reached[name] = reached[name] || route.callers&(dashboardSubmitter|submitterToken) == 0
 		for _, caller := range []leakCaller{{"bob", true}, {"bob", false}} {
@@ -818,6 +1049,7 @@ func TestListsOfLimitedProjects(t *testing.T) {
 		t.Fatal("bob's list did not grow with his tickets in the project, so this test shows nothing")
 	}
 	w.limit("alice")
+	w.background()
 	for caller, paths := range lists {
 		for _, path := range paths {
 			now := pages(caller, path)
@@ -984,6 +1216,12 @@ func TestStreamsStopWhenAccessIsLost(t *testing.T) {
 			t.Fatal("a member's run events do not show the progress")
 		}
 	}
+	// The board says so too, while bob may still read it.
+	for _, stream := range []*boardStream{former, byToken, member} {
+		if ids := stream.ids(); !slices.Equal(ids, []string{running.thread}) {
+			t.Fatalf("a member's event = %v, want the ticket", ids)
+		}
+	}
 	w.limit("alice")
 	progress("document")
 	for open := true; open; {
@@ -1050,6 +1288,9 @@ func TestUnreadProjectAccessRefuses(t *testing.T) {
 	stored := w.stored()
 	w.store.fail.Store(true)
 	refused := func(route route, method string, call leakCall) {
+		if !asksAccess(route) {
+			return // TestLimitedProjectsAnswerLikeMissingOnes shows that these answer without it.
+		}
 		code := `"thread_unavailable"`
 		if route.access == accessProject || route.access == accessNotebook {
 			code = `"projects_unavailable"`
@@ -1071,7 +1312,7 @@ func TestUnreadProjectAccessRefuses(t *testing.T) {
 		}
 	}
 	eachLeakCall(t, refused)
-	for _, path := range []string{"/v1/notifications", "/v1/threads", "/v1/threads/events", "/v1/jobs", "/v1/digest", "/v1/goals", "/v1/templates", "/v1/schedules",
+	for _, path := range []string{"/v1/threads", "/v1/threads/events", "/v1/jobs", "/v1/digest", "/v1/goals", "/v1/templates", "/v1/schedules",
 		"/v1/folder/notebooks", "/v1/folder/notebooks/search?q=paint", "/v1/folder/notebooks/working"} {
 		route, _, _ := findRoute(strings.Split(path, "?")[0])
 		refused(route, http.MethodGet, leakCall{path: path})
