@@ -624,6 +624,8 @@ test.describe('an old page or an old Undo never puts a main folder over a later 
     ['the empty project got another name', {}, { name: 'Secret plans', revision: 3 }],
     // Here the revision is the one the page expects: only the other main folder tells.
     ['another one was chosen before the move', { main: 'recipes', folders: ['recipes', 'market'], revision: 2 }, {}],
+    // It left and came back as an ordinary folder. Every number fits, but this move took out no main folder.
+    ['it had stopped being the main one before', { main: null, revision: 2 }, {}],
   ] as const) test('Undo of a move, after ' + what, async ({ page }) => {
     const state = await openProjects(page, { projects: lonely(), address: '#project/p1' });
     await expect(cardNames(page)).toHaveText(['Market stall']);

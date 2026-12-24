@@ -44,5 +44,6 @@ export const changeProject = (id: string, change: { name: string; revision: numb
   send<StoredProject>(path(id), 'PUT', csrf, change, { revision_conflict: changed });
 export const deleteProject = (id: string, csrf: string) => send<null>(path(id), 'DELETE', csrf);
 // moveFolder puts a folder into a project, or takes it out with project null. from is where this person sees it now.
+// left_revision is set only when this very move took out a main folder: the revision of the project it left.
 export const moveFolder = (alias: string, project: string | null, from: string | null, csrf: string) =>
-  send<unknown>('/v1/project-folders/' + encodeURIComponent(alias), 'PUT', csrf, { project, from }, moving);
+  send<{ left_revision?: number | null }>('/v1/project-folders/' + encodeURIComponent(alias), 'PUT', csrf, { project, from }, moving);

@@ -2899,11 +2899,12 @@
       },
       "FolderProject": {
         "type": "object",
-        "required": [ "folder", "project" ],
+        "required": [ "folder", "project", "left_revision" ],
         "additionalProperties": false,
         "properties": {
           "folder": { "type": "string" },
-          "project": { "type": "string", "nullable": true }
+          "project": { "type": "string", "nullable": true },
+          "left_revision": { "type": "integer", "format": "int64", "nullable": true, "description": "Set only when this move took the main folder out of a project: the revision of that project right after it. Null in every other case." }
         }
       },
       "PeopleResponse": {

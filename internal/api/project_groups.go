@@ -36,6 +36,8 @@ type projectGroupsResponse struct {
 type folderProjectResponse struct {
 	Folder  string  `json:"folder"`
 	Project *string `json:"project"`
+	// LeftRevision is set when this very move took out a main folder: the revision of the project it left.
+	LeftRevision *int64 `json:"left_revision"`
 }
 
 func (h *Handler) writeProjectGroupError(w http.ResponseWriter, err error) {
@@ -281,7 +283,9 @@ func (h *Handler) setFolderProject(w http.ResponseWriter, r *http.Request, alias
 		return
 	}
 	known := h.knowsFolder(alias)
+	answer := folderProjectResponse{Folder: alias}
 	err := h.viewer(r, caller).changeProjectGroups(r.Context(), func(ctx context.Context, change projectGroupChange) error {
+		answer.LeftRevision = nil
 		seen, err := change.ProjectGroups(ctx)
 		if err != nil {
 			return err
@@ -308,6 +312,8 @@ func (h *Handler) setFolderProject(w http.ResponseWriter, r *http.Request, alias
 			if len(current.Folders) > 1 {
 				return errMainFolderStays
 			}
+			left := current.Revision + 1
+			answer.LeftRevision = &left
 		}
 		// It never becomes the main folder by itself: that could show the project's name to more people.
 		return change.PlaceFolder(ctx, alias, target, false)
@@ -316,7 +322,6 @@ func (h *Handler) setFolderProject(w http.ResponseWriter, r *http.Request, alias
 		h.writeProjectGroupError(w, err)
 		return
 	}
-	answer := folderProjectResponse{Folder: alias}
 	if target != "" {
 		answer.Project = &target
 	}

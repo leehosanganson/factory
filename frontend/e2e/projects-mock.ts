@@ -102,13 +102,15 @@ export async function openProjects(page: Page, setup: Setup = {}) {
     const to = state.projects.find(item => item.id === body.project);
     if (body.project && !to) return refuse(404, 'not_found');
     if ((from?.id ?? null) !== body.from) return refuse(409, 'revision_conflict');
+    let left: number | null = null;
     if (from?.main === alias) {
       if (from.folders.length > 1) return refuse(409, 'main_folder');
       Object.assign(from, { main: null, revision: from.revision + 1 });
+      left = from.revision;
     }
     if (from) from.folders = from.folders.filter(item => item !== alias);
     if (to) to.folders = [...to.folders, alias];
-    await route.fulfill({ json: { folder: alias, project: body.project } });
+    await route.fulfill({ json: { folder: alias, project: body.project, left_revision: left } });
   });
   await page.goto(runtime.url + (setup.address ?? '#everything'));
   const signIn = async () => {

@@ -74,7 +74,7 @@ const askMain = (folder: string) => confirmLayer({
 // is the control that gets the focus.
 async function moveFolders({ directory, csrf }: Edit, folders: Folder[], to: StoredProject | null, label: (names: string) => string, next?: () => HTMLElement | undefined) {
   const { signedIn, here } = follow(directory);
-  const moves = folders.map(folder => ({ ...folder, home: directory.stored.find(project => project.folders.includes(folder.alias)) }));
+  const moves = folders.map(folder => ({ ...folder, leftAt: undefined as number | null | undefined, home: directory.stored.find(project => project.folders.includes(folder.alias)) }));
   // Whether the project is empty, and the name and revision the question is about, are what the server has now.
   const into = to && ((await directory.refresh())?.find(project => project.id === to.id) ?? to);
   const first = into && !into.main && !into.folders.length ? folders[0] : undefined;
@@ -97,7 +97,7 @@ async function moveFolders({ directory, csrf }: Edit, folders: Folder[], to: Sto
     let unmade = false;
     let reason = '';
     for (const move of moves) {
-      try { await moveFolder(move.alias, to?.id ?? null, move.home?.id ?? null, csrf); } catch (error) {
+      try { move.leftAt = (await moveFolder(move.alias, to?.id ?? null, move.home?.id ?? null, csrf)).left_revision; } catch (error) {
         left.push(move.title);
         reason = why(error);
         continue;
@@ -111,9 +111,9 @@ async function moveFolders({ directory, csrf }: Edit, folders: Folder[], to: Sto
       }
     }
     if (!moved.length) throw new Error(`${listed(left)} could not be moved. ${reason}`);
-    // A main folder that leaves raises the revision by one. Had it stopped being the main one before, the project has another.
-    const after = moved.some(move => move.home?.main === move.alias) ? await directory.refresh() : undefined;
-    empty = moved.flatMap(({ alias, home }) => after?.filter(item => home?.main === alias && item.id === home.id && !item.main && item.revision === home.revision + 1) ?? []);
+    // Only the server knows that this move took out the main folder. What this page shows can be old.
+    const after = moved.some(move => move.leftAt) ? await directory.refresh() : undefined;
+    empty = moved.flatMap(({ home, leftAt }) => after?.filter(item => leftAt && item.id === home?.id && item.revision === leftAt) ?? []);
     if (reason || unmade) said.push(...[reason, main].filter(Boolean));
   }, undo: async () => {
     const { here } = follow(directory);

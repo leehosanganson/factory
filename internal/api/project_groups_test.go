@@ -233,6 +233,26 @@ func TestTheMainFolderLeavesLast(t *testing.T) {
 	w.wantSees(aliceHere)
 }
 
+// A page that is old can still show a folder as the main one after it left and came back as an ordinary one. Only the
+// answer to the move says whether that move took out the main folder, so its Undo does not choose it again.
+func TestAMoveSaysWhetherItTookOutTheMainFolder(t *testing.T) {
+	w := newLeakWorld(t)
+	id := w.group(aliceHere, "Plan", "widget")
+	move := func(target, from string) string {
+		return strings.TrimSpace(w.must(aliceHere, "PUT", "/v1/project-folders/widget", moveBody(target, from)).Body.String())
+	}
+	for _, step := range []struct{ name, target, from, want string }{
+		{"the main folder leaves", "", id, `{"folder":"widget","project":null,"left_revision":2}`},
+		{"it stands alone already", "", "", `{"folder":"widget","project":null,"left_revision":null}`},
+		{"it comes back", id, "", `{"folder":"widget","project":"` + id + `","left_revision":null}`},
+		{"it leaves as an ordinary folder", "", id, `{"folder":"widget","project":null,"left_revision":null}`},
+	} {
+		if got := move(step.target, step.from); got != step.want {
+			t.Errorf("%s: %s, want %s", step.name, got, step.want)
+		}
+	}
+}
+
 // Nobody chose the folder that is added next, and it can be open to more people than the main folder that left.
 func TestAnAddedFolderNeverBecomesTheMainOne(t *testing.T) {
 	for name, leave := range map[string]func(w *leakWorld, id string){
