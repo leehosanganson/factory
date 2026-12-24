@@ -367,14 +367,14 @@ func TestProtectedPathsInsideAMountedFolderAreHidden(t *testing.T) {
 		}
 		return path
 	}
-	file := secret(filepath.Join(bin, "worker.json"))
-	inFolder := secret(filepath.Join(bin, "threads", "state.jsonl"))
-	target := secret(filepath.Join(bin, "target"))
+	file := secret(filepath.Join(bin, "worker", "worker.json"))
+	inFolder := secret(filepath.Join(bin, "worker", "threads", "state.jsonl"))
+	target := secret(filepath.Join(bin, "linked", "target"))
 	link := filepath.Join(fx.worker, "link")
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	later := filepath.Join(bin, "later")
+	later := filepath.Join(bin, "worker", "later")
 	paths := []string{file, inFolder, target, later}
 	script := "cat " + strings.Join(paths, " ") + "; true"
 
@@ -425,7 +425,7 @@ func TestProgramFolderNeverShowsTheHomeFolderOrAnotherProject(t *testing.T) {
 	}
 	for name, exe := range map[string]string{"in the home folder": inHome, "a link into the home folder": linked, "a link the agent made to another project": inWorktree} {
 		t.Run(name, func(t *testing.T) {
-			out, err := sb.Command(context.Background(), Job{WorkDir: fx.wt, StateDir: fx.state}, exe).CombinedOutput()
+			out, err := sb.Command(context.Background(), Job{WorkDir: fx.wt, StateDir: fx.state, Executable: exe}, exe).CombinedOutput()
 			if err == nil || strings.Contains(string(out), "SECRET") {
 				t.Fatalf("program ran: %q %v", out, err)
 			}

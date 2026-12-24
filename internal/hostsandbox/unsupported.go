@@ -8,6 +8,6 @@ func open(Config) (*Sandbox, error) {
 	return nil, errors.New("host_sandbox is supported only on Linux so far; turn host_sandbox off on this machine")
 }
 
-func (s *Sandbox) argv(Job) ([]string, error) {
+func (s *Sandbox) argv(Job, string) ([]string, error) {
 	return nil, errors.New("host sandbox is not available on this platform")
 }

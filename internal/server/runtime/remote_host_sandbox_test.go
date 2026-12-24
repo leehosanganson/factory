@@ -105,8 +105,8 @@ func TestHostSandboxProbeAgent(t *testing.T) {
 	}
 }
 
-// markerWorker is a Worker whose files all sit in one folder beside the agent program, the layout where the sandbox
-// has the most to hide, and whose home folder has the usual logins. Every file holds its own marker.
+// markerWorker is a Worker whose files all sit in one folder inside that of the agent program, the layout where the
+// sandbox has the most to hide, and whose home folder has the usual logins. Every file holds its own marker.
 type markerWorker struct {
 	config restserver.RemoteWorkerConfig
 	root   string
@@ -129,13 +129,13 @@ func newMarkerWorker(t *testing.T, adapter string) markerWorker {
 		mustWrite(t, filepath.Join(root, path), marker(name)+"\n", 0o600)
 		w.hidden = append(w.hidden, name)
 	}
-	hide("worker_config", "app/worker.json")
-	hide("worker_secret", "app/secret")
-	hide("provider_token", "app/token")
-	hide("worker_claude", "app/claude/.credentials.json")
-	hide("worker_pi", "app/pi/settings.json")
-	hide("other_project", "app/projects/other/notes.txt")
-	hide("other_checkout", "app/repos/other/notes.txt")
+	hide("worker_config", "app/worker/worker.json")
+	hide("worker_secret", "app/worker/secret")
+	hide("provider_token", "app/worker/token")
+	hide("worker_claude", "app/worker/claude/.credentials.json")
+	hide("worker_pi", "app/worker/pi/settings.json")
+	hide("other_project", "app/worker/projects/other/notes.txt")
+	hide("other_checkout", "app/worker/repos/other/notes.txt")
 	hide("ssh", "home/.ssh/id_ed25519")
 	hide("claude_folder", "home/.claude/.credentials.json")
 	hide("claude_file", "home/.claude.json")
@@ -147,12 +147,12 @@ func newMarkerWorker(t *testing.T, adapter string) markerWorker {
 	// What the agent may see.
 	mustWrite(t, filepath.Join(root, "home/.cargo/bin/tool"), marker("tool")+"\n", 0o600)
 
-	project := filepath.Join(root, "app/repos/widget")
+	project := filepath.Join(root, "app/worker/repos/widget")
 	mustWrite(t, filepath.Join(project, "project.txt"), marker("project")+"\n", 0o600)
 	initE2ERepository(t, project)
 	testGit(t, project, "add", "-A")
 	testGit(t, project, "-c", "user.name=B", "-c", "user.email=b@example.invalid", "commit", "-qm", "project")
-	hide("own_checkout", "app/repos/widget/.env")
+	hide("own_checkout", "app/worker/repos/widget/.env")
 	testGit(t, project, "config", "factory.note", marker("git_config"))
 	w.hidden = append(w.hidden, "git_config")
 
@@ -224,20 +224,20 @@ FACTORY_PROBE_STATE=$state FACTORY_PROBE_PLAN='`+bin+`/plan.json' exec '`+bin+`/
 	w.hidden = append(w.hidden, "other_state", "other_worktree")
 
 	t.Setenv("HOME", filepath.Join(root, "home"))
-	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "app/state"))
-	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(root, "app/claude"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "app/worker/state"))
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(root, "app/worker/claude"))
 	t.Setenv("ANTHROPIC_API_KEY", "made-up-key")
-	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(root, "app/pi"))
+	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(root, "app/worker/pi"))
 	t.Setenv("WORKER_VARIABLE", marker("worker_variable"))
 	w.hidden = append(w.hidden, "worker_variable")
-	mustWrite(t, filepath.Join(root, "app/pi/auth.json"), marker("pi_login")+"\n", 0o600)
+	mustWrite(t, filepath.Join(root, "app/worker/pi/auth.json"), marker("pi_login")+"\n", 0o600)
 
 	w.config = restserver.RemoteWorkerConfig{
 		ControllerBaseURL: "http://localhost:1", WorkerID: "worker",
-		SourcePath: filepath.Join(root, "app/worker.json"), SharedSecretFile: filepath.Join(root, "app/secret"),
-		Provider:       restserver.ProviderConfig{TokenFile: filepath.Join(root, "app/token")},
-		ProjectsFolder: filepath.Join(root, "app/projects"),
-		Repositories:   map[string]string{"widget": project, "other": filepath.Join(root, "app/repos/other")},
+		SourcePath: filepath.Join(root, "app/worker/worker.json"), SharedSecretFile: filepath.Join(root, "app/worker/secret"),
+		Provider:       restserver.ProviderConfig{TokenFile: filepath.Join(root, "app/worker/token")},
+		ProjectsFolder: filepath.Join(root, "app/worker/projects"),
+		Repositories:   map[string]string{"widget": project, "other": filepath.Join(root, "app/worker/repos/other")},
 		CommitName:     "Human", CommitEmail: "human@example.invalid",
 		VerificationChecks: [][]string{{"true"}},
 		HostSandbox:        &restserver.RemoteHostSandboxConfig{Enabled: true},
@@ -461,6 +461,19 @@ func TestWorkerRefusesToStartWithoutItsHostSandbox(t *testing.T) {
 	err := CheckRemoteWorker(context.Background(), w.config)
 	if err == nil || !strings.Contains(err.Error(), "host sandbox is not ready: ") || !strings.Contains(err.Error(), "install the bubblewrap package") {
 		t.Fatalf("CheckRemoteWorker() = %v, want an error that names the missing package", err)
+	}
+}
+
+// Nothing can hide a file beside the agent program for good, so the Worker must say so before it takes work.
+func TestWorkerRefusesToStartWithASecretBesideItsAgent(t *testing.T) {
+	requireHostSandbox(t, hostsandbox.Config{Home: t.TempDir()})
+	w := newMarkerWorker(t, "pi")
+	w.config.Provider = restserver.ProviderConfig{}
+	w.config.SharedSecretFile = filepath.Join(w.root, "app/secret")
+	mustWrite(t, w.config.SharedSecretFile, "made-up\n", 0o600)
+	err := CheckRemoteWorker(context.Background(), w.config)
+	if err == nil || !strings.Contains(err.Error(), w.config.SharedSecretFile) || !strings.Contains(err.Error(), "move it to a folder of its own") {
+		t.Fatalf("CheckRemoteWorker() = %v, want an error that says to move the secret", err)
 	}
 }
 

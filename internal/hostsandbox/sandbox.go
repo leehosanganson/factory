@@ -27,10 +27,14 @@ type Config struct {
 	// folder that contains Home or any Protected path.
 	ReadOnly []string
 	// Protected lists paths the program must not see at all: the Worker's config and secret files, its projects and
-	// repository checkouts, and the results folder that holds every job's worktree and state. They are hidden after the
-	// system and tool folders are mounted. Each job's own folders are mounted after them, so a job folder may sit inside
-	// a protected folder, but a protected path may not sit inside one.
+	// repository checkouts, and the results folder that holds every job's worktree and state. When one lies in a folder
+	// the sandbox shows, the folder that holds it is hidden, and Open refuses a path for which that is not possible.
+	// Each job's own folders are mounted after that, so a job folder may sit inside a protected folder, but a protected
+	// path may not sit inside one.
 	Protected []string
+	// Programs lists the agent programs, so that Open can refuse a protected path beside one before any job runs. One
+	// that is not installed is skipped.
+	Programs []string
 }
 
 // Job describes what one program may use inside the sandbox.
@@ -43,7 +47,8 @@ type Job struct {
 	ReadWrite []string
 	// ReadOnly lists more paths the program may read but not change, mounted at the same path. Missing paths are skipped.
 	ReadOnly []string
-	// Executable is the host path of the program. Its folder is mounted read-only so the program can load.
+	// Executable is the agent program. Its folder is mounted read-only so the program can load. It is empty for a check:
+	// then only the program file itself is mounted.
 	Executable string
 }
 
@@ -76,16 +81,16 @@ func Open(ctx context.Context, cfg Config) (*Sandbox, error) {
 	if err := errors.Join(os.Mkdir(work, 0o700), os.Mkdir(state, 0o700)); err != nil {
 		return nil, errors.New("host sandbox probe could not create a folder")
 	}
-	sh, err := exec.LookPath("sh")
-	if err != nil {
-		return nil, errors.New("host sandbox probe needs sh on PATH")
-	}
-	shPath, err := filepath.Abs(sh)
-	if err != nil {
-		return nil, err
+	for _, program := range append([]string{""}, cfg.Programs...) {
+		if program, err = findProgram(program, work); err != nil {
+			continue
+		}
+		if _, err := sb.argv(Job{WorkDir: work, StateDir: state, Executable: program}, ""); err != nil {
+			return nil, err
+		}
 	}
 	var stderr bytes.Buffer
-	cmd := sb.Command(ctx, Job{WorkDir: work, StateDir: state, Executable: shPath}, shPath, "-c", "exit 0")
+	cmd := sb.Command(ctx, Job{WorkDir: work, StateDir: state}, "sh", "-c", "exit 0")
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("host sandbox cannot start on this machine: %s. Allow unprivileged user namespaces for bubblewrap (on Ubuntu 24.04 this may need an AppArmor profile for bwrap), or turn host_sandbox off", boundedText(stderr.String()))
@@ -93,8 +98,7 @@ func Open(ctx context.Context, cfg Config) (*Sandbox, error) {
 	return sb, nil
 }
 
-// Command returns the command that runs name with args inside the sandbox, for job. An empty job.Executable is name. A
-// bare name is found on the host PATH first; a relative path such as ./test.sh is found inside the sandbox, from
+// Command returns the command that runs name with args inside the sandbox, for job. A bare name is found on the host PATH first; a relative path such as ./test.sh is found inside the sandbox, from
 // job.WorkDir. The caller sets Dir and Env as usual; Dir should be job.WorkDir. An invalid job or a missing sandbox
 // binary makes Start fail, it never runs unconfined.
 //
@@ -115,24 +119,37 @@ func (s *Sandbox) command(ctx context.Context, job Job, name string, args []stri
 	if s == nil {
 		return exec.CommandContext(ctx, name, args...), nil
 	}
+	check := ""
+	var err error
 	if job.Executable == "" {
-		job.Executable = name
+		check, err = findProgram(name, job.WorkDir)
+	} else {
+		job.Executable, err = findProgram(job.Executable, job.WorkDir)
 	}
-	if !filepath.IsAbs(job.Executable) {
-		if strings.ContainsRune(job.Executable, filepath.Separator) {
-			job.Executable = filepath.Join(job.WorkDir, job.Executable)
-		} else if found, err := exec.LookPath(job.Executable); err == nil {
-			job.Executable = found
-		} else {
-			return nil, fmt.Errorf("sandbox cannot find %q: %w", job.Executable, err)
-		}
+	if err != nil {
+		return nil, err
 	}
-	argv, err := s.argv(job)
+	argv, err := s.argv(job, check)
 	if err != nil {
 		return nil, err
 	}
 	argv = append(argv, "--", name)
 	return exec.CommandContext(ctx, s.bwrap, append(argv, args...)...), nil
+}
+
+// findProgram is the absolute path of name, which may be a bare name on PATH or a path relative to workDir.
+func findProgram(name, workDir string) (string, error) {
+	if name == "" || filepath.IsAbs(name) {
+		return name, nil
+	}
+	if strings.ContainsRune(name, filepath.Separator) {
+		return filepath.Join(workDir, name), nil
+	}
+	found, err := exec.LookPath(name)
+	if err != nil {
+		return "", fmt.Errorf("sandbox cannot find %q: %w", name, err)
+	}
+	return filepath.Abs(found)
 }
 
 func validateConfig(cfg Config) error {
@@ -157,8 +174,10 @@ func validateConfig(cfg Config) error {
 			return fmt.Errorf("host_sandbox read_only folder %q contains the home folder", dir)
 		}
 		for _, p := range cfg.Protected {
-			if within(realPath(p), clean) {
-				return fmt.Errorf("host_sandbox read_only folder %q contains protected path %q", dir, p)
+			for _, place := range places(p) {
+				if within(place, clean) {
+					return fmt.Errorf("host_sandbox read_only folder %q contains protected path %q", dir, p)
+				}
 			}
 		}
 	}
@@ -179,12 +198,35 @@ func validateFolder(dir, home string) error {
 	return nil
 }
 
-// realPath is the resolved path when the path exists, and the cleaned path otherwise.
+// realPath is p without links. The part of p that does not exist is kept as written.
 func realPath(p string) string {
+	p = filepath.Clean(p)
 	if real, err := filepath.EvalSymlinks(p); err == nil {
 		return real
 	}
-	return filepath.Clean(p)
+	if p == filepath.Dir(p) {
+		return p
+	}
+	return filepath.Join(realPath(filepath.Dir(p)), filepath.Base(p))
+}
+
+// places are the paths on the host, without links in their folders, where the content of p is or can appear: p itself
+// and, while that is a link, the path it points to.
+func places(p string) []string {
+	var out []string
+	for range 40 {
+		p = filepath.Clean(p)
+		place := filepath.Join(realPath(filepath.Dir(p)), filepath.Base(p))
+		out = append(out, place)
+		target, err := os.Readlink(place)
+		if err != nil {
+			break
+		}
+		if p = target; !filepath.IsAbs(p) {
+			p = filepath.Join(filepath.Dir(place), target)
+		}
+	}
+	return out
 }
 
 // within reports whether p is dir or lies inside it. Both must be clean absolute paths.

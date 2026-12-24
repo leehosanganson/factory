@@ -798,7 +798,11 @@ func openHostSandbox(ctx context.Context, config restserver.RemoteWorkerConfig) 
 	if err != nil {
 		return nil, err
 	}
-	return hostsandbox.Open(ctx, hostsandbox.Config{Home: home, ReadOnly: config.HostSandbox.ReadOnly, Protected: hostProtectedPaths(config, results)})
+	var programs []string
+	for _, profile := range config.HarnessProfiles {
+		programs = append(programs, profile.Executable)
+	}
+	return hostsandbox.Open(ctx, hostsandbox.Config{Home: home, ReadOnly: config.HostSandbox.ReadOnly, Protected: hostProtectedPaths(config, results), Programs: programs})
 }
 
 // hostProtectedPaths are the Worker's own files and folders that a host-sandboxed program must not see: its config, its
