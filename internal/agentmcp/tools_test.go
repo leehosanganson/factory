@@ -1,0 +1,401 @@
+package agentmcp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+)
+
+type apiCall struct {
+	query url.Values
+	body  string
+}
+
+// fakeAPI answers the calls of the tools and writes them down.
+type fakeAPI struct {
+	t       *testing.T
+	answers map[string]func(apiCall) (int, string)
+	calls   []string
+}
+
+func newFakeAPI(t *testing.T) *fakeAPI {
+	api := &fakeAPI{t: t, answers: map[string]func(apiCall) (int, string){}}
+	api.on("GET /v1/people", 200, `{"people":[{"id":"p1","name":"Dana"},{"id":"p2","name":"Sam"},{"id":"p3","name":"sam"}]}`)
+	api.on("GET /v1/project-groups", 200, `{"projects":[{"id":"g1","name":"Shop","picture":"shop","main":"till","folders":["till","web"],"revision":4},{"id":"g2","name":"Home","main":null,"folders":[],"revision":1}]}`)
+	return api
+}
+
+func (f *fakeAPI) on(call string, status int, answer string) {
+	f.answers[call] = func(apiCall) (int, string) { return status, answer }
+}
+
+func (f *fakeAPI) factory() Factory {
+	return Factory{
+		Person: "p1", Address: "https://factory.example/ui",
+		Agents:  []Agent{{Name: "pi", Label: "Pi", Ready: true}},
+		Folders: func() ([]string, error) { return []string{"till", "web", "shed"}, nil },
+		Call: func(_ context.Context, method, path string, query url.Values, body any) (int, []byte) {
+			sent := ""
+			if body != nil {
+				sent = string(encode(body))
+			}
+			f.calls = append(f.calls, strings.TrimSpace(method+" "+path+" "+sent))
+			answer, found := f.answers[method+" "+path]
+			if !found {
+				f.t.Errorf("unexpected call %s %s %s", method, path, sent)
+				return 500, nil
+			}
+			status, text := answer(apiCall{query, sent})
+			return status, []byte(text)
+		},
+	}
+}
+
+func (f *fakeAPI) use(factory Factory, name, arguments string) (string, bool) {
+	f.t.Helper()
+	f.calls = nil
+	return toolsByName[name].call(context.Background(), factory, json.RawMessage(arguments))
+}
+
+func (f *fakeAPI) want(name, arguments, want string) {
+	f.t.Helper()
+	if text, failed := f.use(f.factory(), name, arguments); failed || text != want {
+		f.t.Errorf("%s %s\n got %v %s\nwant %s", name, arguments, failed, text, want)
+	}
+}
+
+func (f *fakeAPI) refused(name, arguments, part string) {
+	f.t.Helper()
+	if text, failed := f.use(f.factory(), name, arguments); !failed || !strings.Contains(text, part) {
+		f.t.Errorf("%s %s = %v %s, want a refusal with %q", name, arguments, failed, text, part)
+	}
+}
+
+func (f *fakeAPI) called(want ...string) {
+	f.t.Helper()
+	if !slices.Equal(f.calls, want) {
+		f.t.Errorf("calls\n got %s\nwant %s", strings.Join(f.calls, "\n     "), strings.Join(want, "\n     "))
+	}
+}
+
+func TestArguments(t *testing.T) {
+	api := newFakeAPI(t)
+	api.refused("create_ticket", `{"folder":"till"}`, `"text" is needed`)
+	api.refused("create_ticket", `{"folder":"till","text":"x","approve":true}`, "approve")
+	api.refused("list_tickets", `{"limit":"ten"}`, `"limit" has the wrong type`)
+	api.refused("list_tickets", `{"limit":101}`, "1 to 100")
+	api.refused("list_tickets", `{"state":"open"}`, "needs_you")
+	api.refused("get_ticket", `{"id":"../people"}`, "is not a ticket id")
+	api.refused("get_ticket", `{"id":".."}`, "is not a ticket id")
+	api.refused("complete_ticket", `{"id":"a/b"}`, "is not a ticket id")
+	api.refused("comment_on_ticket", `{"id":"a?b","text":"x"}`, "is not a ticket id")
+	api.refused("stop_run", `{"id":"a b"}`, "is not a ticket id")
+	api.refused("read_page", `{"notebook":"..","page":"a.md"}`, "is not a notebook")
+	api.refused("read_page", `{"notebook":"notes","page":"pages/../../x.md"}`, "is not a page")
+	api.refused("move_folder", `{"folder":"a/b","project_id":""}`, "is not a folder")
+	api.refused("update_goal", `{"id":"a/b","name":"x"}`, "is not a goal id")
+	api.refused("update_ticket", `{"id":"t1"}`, "Say what to change")
+	api.refused("update_goal", `{"id":"o1"}`, "Say what to change")
+	api.called()
+}
+
+func TestProjects(t *testing.T) {
+	api := newFakeAPI(t)
+	api.want("list_projects", `{}`, `{"projects":[{"id":"g1","name":"Shop","picture":"shop","main_folder":"till","folders":["till","web"],"link":"https://factory.example/ui#project/g1"},{"id":"g2","name":"Home","folders":[],"link":"https://factory.example/ui#project/g2"}],"folders_without_project":["shed"],"agents":[{"name":"pi","label":"Pi","ready":true}]}`)
+
+	// A server without a durable store has folders and agents, but no projects.
+	api.on("GET /v1/project-groups", 503, `{"error":{"code":"durable_store_required","message":"x"}}`)
+	api.want("list_projects", ``, `{"projects":[],"folders_without_project":["till","web","shed"],"agents":[{"name":"pi","label":"Pi","ready":true}]}`)
+
+	api = newFakeAPI(t)
+	api.on("PUT /v1/project-groups/g1", 200, `{"id":"g1","name":"Shop","picture":"bread","main":"till","folders":["till"],"revision":5}`)
+	api.want("update_project", `{"project_id":"g1","picture":"bread"}`, `{"id":"g1","name":"Shop","picture":"bread","main_folder":"till","folders":["till"],"link":"https://factory.example/ui#project/g1"}`)
+	api.called("GET /v1/project-groups", `PUT /v1/project-groups/g1 {"name":"Shop","picture":"bread","revision":4}`)
+	api.refused("update_project", `{"project_id":"g9","name":"x"}`, "no project with the id")
+
+	api.on("PUT /v1/project-folders/web", 200, `{}`)
+	api.want("move_folder", `{"folder":"web","project_id":""}`, `{"folder":"web","project_id":null}`)
+	api.called("GET /v1/project-groups", `PUT /v1/project-folders/web {"from":"g1","project":null}`)
+	api.on("PUT /v1/project-folders/shed", 200, `{}`)
+	api.want("move_folder", `{"folder":"shed","project_id":"g2"}`, `{"folder":"shed","project_id":"g2"}`)
+	api.called("GET /v1/project-groups", `PUT /v1/project-folders/shed {"from":null,"project":"g2"}`)
+}
+
+func ticketJSON(id int, state, folder, owner string) string {
+	return fmt.Sprintf(`{"id":"t%d","title":"T%d","state":%q,"project":%q,"owner":%q,"updated_at":"2026-12-24T10:00:00Z"}`, id, id, state, folder, owner)
+}
+
+func listedIDs(t *testing.T, text string) (ids []string, next string) {
+	t.Helper()
+	var page struct {
+		Tickets []ticketView `json:"tickets"`
+		Next    string       `json:"next_cursor"`
+	}
+	if err := json.Unmarshal([]byte(text), &page); err != nil {
+		t.Fatalf("%s: %v", text, err)
+	}
+	for _, ticket := range page.Tickets {
+		ids = append(ids, ticket.ID)
+	}
+	return ids, page.Next
+}
+
+func TestListTicketsReadsOnUntilItHasEnough(t *testing.T) {
+	first := `{"threads":[` + ticketJSON(1, "todo", "till", "p1") + `,` + ticketJSON(2, "done", "web", "p2") + `,` + ticketJSON(3, "todo", "shed", "p1") + `],"has_more":true,`
+	second := `{"threads":[` + ticketJSON(4, "todo", "web", "p1") + `,` + ticketJSON(5, "todo", "till", "") + `],"has_more":false}`
+	for name, tc := range map[string]struct {
+		admin bool
+		next  string
+		reads func(url.Values) string
+	}{
+		"a person": {false, `"next_cursor":"c2"}`, func(query url.Values) string {
+			if query.Get("scope") != "project" || query.Has("before_sequence") {
+				t.Errorf("query %v", query)
+			}
+			return query.Get("cursor")
+		}},
+		"an admin": {true, `"next_sequence":9,"snapshot_sequence":20}`, func(query url.Values) string {
+			if query.Has("scope") || query.Has("cursor") || query.Has("before_sequence") != query.Has("snapshot_sequence") {
+				t.Errorf("query %v", query)
+			}
+			return query.Get("before_sequence")
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := newFakeAPI(t)
+			api.answers["GET /v1/threads"] = func(call apiCall) (int, string) {
+				if tc.reads(call.query) == "" {
+					return 200, first + tc.next
+				}
+				return 200, second
+			}
+			factory := api.factory()
+			factory.Admin = tc.admin
+			for arguments, want := range map[string]string{
+				`{}`:                                 "t1 t2 t3 t4 t5",
+				`{"state":"todo"}`:                   "t1 t3 t4 t5",
+				`{"folder":"web"}`:                   "t2 t4",
+				`{"project_id":"g1"}`:                "t1 t2 t4 t5",
+				`{"assignee":"me"}`:                  "t1 t3 t4",
+				`{"assignee":"dana","state":"todo"}`: "t1 t3 t4",
+			} {
+				text, failed := api.use(factory, "list_tickets", arguments)
+				if ids, next := listedIDs(t, text); failed || strings.Join(ids, " ") != want || next != "" {
+					t.Errorf("%s: %v %v %q", arguments, failed, ids, next)
+				}
+			}
+			// Going on from a cursor in the middle of a page neither repeats nor skips a ticket.
+			var all []string
+			for cursor, rounds := "", 0; rounds == 0 || cursor != ""; rounds++ {
+				text, failed := api.use(factory, "list_tickets", `{"state":"todo","limit":1,"cursor":"`+cursor+`"}`)
+				if failed || rounds > 5 {
+					t.Fatalf("round %d: %s", rounds, text)
+				}
+				var ids []string
+				ids, cursor = listedIDs(t, text)
+				all = append(all, ids...)
+			}
+			if strings.Join(all, " ") != "t1 t3 t4 t5" {
+				t.Errorf("one at a time: %v", all)
+			}
+		})
+	}
+	newFakeAPI(t).refused("list_tickets", `{"cursor":"??"}`, "cursor")
+}
+
+func TestGetTicket(t *testing.T) {
+	api := newFakeAPI(t)
+	api.on("GET /v1/threads/t1", 200, `{"thread":{"id":"t1","title":"Fix it","state":"review","project":"web","owner":"p2","owner_name":"Sam","updated_at":"x","task":"Fix it\nnow"},
+		"jobs":[{"id":"j1","status":"failed"},{"id":"j2","status":"succeeded","agent_name":"Pi","reply":"Done.","pull_request":{"url":"https://git.example/1"},"changes":[{"path":"a.go","added":2,"deleted":1}]}],"goal":{"id":"o1","name":"Open"}}`)
+	api.answers["GET /v1/threads/t1/entries"] = func(call apiCall) (int, string) {
+		if call.query.Get("after") == "" {
+			return 200, `{"entries":[{"kind":"comment","author_name":"Sam","via":"Claude","body":"Please.","created_at":"1"}],"has_more":true,"next_cursor":"e1"}`
+		}
+		return 200, `{"entries":[{"kind":"agent_reply","author_name":"Pi","body":"Done.","created_at":"2"}],"has_more":false}`
+	}
+	api.want("get_ticket", `{"id":"t1"}`, `{"id":"t1","title":"Fix it","state":"review","folder":"web","assignee":"Sam","assignee_id":"p2","updated_at":"x","link":"https://factory.example/ui#request/t1","text":"Fix it\nnow","goal":{"id":"o1","name":"Open"},"runs":2,"last_run":{"status":"succeeded","agent":"Pi","reply":"Done.","pull_request":"https://git.example/1","changed_files":[{"path":"a.go","added":2,"deleted":1}]},"comments":[{"kind":"comment","by":"Claude, for Sam","text":"Please.","at":"1"},{"kind":"agent_reply","by":"Pi","text":"Done.","at":"2"}]}`)
+
+	// Of a very long discussion the newest part stays.
+	var entries []string
+	for i := range 40 {
+		entries = append(entries, fmt.Sprintf(`{"kind":"comment","author_name":"Sam","body":"%d %s","created_at":"1"}`, i, strings.Repeat("ä", 3000)))
+	}
+	api.on("GET /v1/threads/t1/entries", 200, `{"entries":[`+strings.Join(entries, ",")+`]}`)
+	text, _ := api.use(api.factory(), "get_ticket", `{"id":"t1"}`)
+	if len(text) > 30000 || !strings.Contains(text, `"text":"39 `) || strings.Contains(text, `"text":"0 `) || !strings.Contains(text, `"earlier_comments_left_out":`) {
+		t.Errorf("%d bytes: %.300s", len(text), text)
+	}
+
+	api.on("GET /v1/threads/t2", 404, `{"error":{"code":"not_found","message":"Thread was not found."}}`)
+	api.refused("get_ticket", `{"id":"t2"}`, "Not found.")
+}
+
+func TestCreateTicket(t *testing.T) {
+	api := newFakeAPI(t)
+	api.on("POST /v1/threads", 201, `{"thread":{"id":"t1"},"job":null}`)
+	api.want("create_ticket", `{"folder":"web","text":"Fix it"}`, `{"id":"t1","link":"https://factory.example/ui#request/t1"}`)
+	api.called(`POST /v1/threads {"repository":"web","start":false,"task":"Fix it"}`)
+
+	for _, setting := range []string{"due-date", "labels", "goal", "agent"} {
+		api.on("PUT /v1/threads/t1/"+setting, 200, `{}`)
+	}
+	api.on("PUT /v1/threads/t1/priority", 400, `{"error":{"code":"invalid_request","message":"No such priority."}}`)
+	api.want("create_ticket", `{"folder":"web","text":"Fix it","assignee":"me","start_agent":"pi","priority":"soon","due_date":"2027-01-02","labels":["ui"],"goal_id":"o1"}`,
+		`{"id":"t1","link":"https://factory.example/ui#request/t1","not_saved":["priority: No such priority."]}`)
+	// The agent comes last, so its work starts with everything else in place.
+	api.called(`POST /v1/threads {"owner":"p1","repository":"web","start":false,"task":"Fix it"}`, `PUT /v1/threads/t1/priority {"priority":"soon"}`,
+		`PUT /v1/threads/t1/due-date {"due_date":"2027-01-02"}`, `PUT /v1/threads/t1/labels {"labels":["ui"]}`, `PUT /v1/threads/t1/goal {"goal_id":"o1"}`, `PUT /v1/threads/t1/agent {"agent":"pi"}`)
+
+	// What is wrong from the start leaves no half-made ticket behind.
+	api.refused("create_ticket", `{"folder":"web","text":"x","assignee":"Sam"}`, "More than one person")
+	api.called("GET /v1/people")
+	api.refused("create_ticket", `{"folder":"web","text":"x","assignee":"Kim"}`, "nobody called")
+	api.refused("create_ticket", `{"folder":"web","text":"x","start_agent":"claude"}`, "Choose one of: automatic, pi.")
+	api.called()
+	api.on("POST /v1/threads", 400, `{"error":{"code":"invalid_request","message":"Request is invalid."}}`)
+	api.refused("create_ticket", `{"folder":"shed","text":"x"}`, `list_projects names the folder "shed"`)
+}
+
+func TestUpdateTicket(t *testing.T) {
+	api := newFakeAPI(t)
+	for _, setting := range []string{"owner", "priority", "due-date", "labels", "goal", "agent"} {
+		api.on("PUT /v1/threads/t1/"+setting, 200, `{}`)
+	}
+	api.want("update_ticket", `{"id":"t1","assignee":"","priority":"","due_date":"","labels":[],"goal_id":"","agent":""}`, `{"id":"t1","link":"https://factory.example/ui#request/t1"}`)
+	api.called(`PUT /v1/threads/t1/owner {"owner":""}`, `PUT /v1/threads/t1/priority {"priority":""}`, `PUT /v1/threads/t1/due-date {"due_date":""}`,
+		`PUT /v1/threads/t1/labels {"labels":[]}`, `PUT /v1/threads/t1/goal {"goal_id":null}`, `PUT /v1/threads/t1/agent {"agent":""}`)
+	api.want("update_ticket", `{"id":"t1","assignee":"Dana"}`, `{"id":"t1","link":"https://factory.example/ui#request/t1"}`)
+	api.called("GET /v1/people", `PUT /v1/threads/t1/owner {"owner":"p1"}`)
+
+	api.on("PUT /v1/threads/t1/agent", 409, `{"error":{"code":"agent_not_ready","message":"Pi is not ready."}}`)
+	api.refused("update_ticket", `{"id":"t1","agent":"pi"}`, "Nothing was saved. agent: Pi is not ready.")
+}
+
+func TestTicketActions(t *testing.T) {
+	api := newFakeAPI(t)
+	api.on("POST /v1/threads/t1/comments", 201, `{"entry":{"id":"e1"},"started_job_id":"j1"}`)
+	api.want("comment_on_ticket", `{"id":"t1","text":"Yes"}`, `{"id":"e1","started_work":true}`)
+	api.called(`POST /v1/threads/t1/comments {"body":"Yes"}`)
+
+	api.on("POST /v1/threads/t1/complete", 403, `{"error":{"code":"agent_not_allowed","message":"A person decides."}}`)
+	api.refused("complete_ticket", `{"id":"t1"}`, "A person decides.")
+	api.called("POST /v1/threads/t1/complete")
+
+	api.on("GET /v1/threads/t1", 200, `{"thread":{"id":"t1"},"jobs":[{"id":"j1","status":"succeeded"},{"id":"j2","status":"running"}]}`)
+	api.on("POST /v1/jobs/j2/cancel", 202, `{}`)
+	api.want("stop_run", `{"id":"t1"}`, `{"id":"t1","run":"stopping"}`)
+	api.on("GET /v1/threads/t1", 200, `{"thread":{"id":"t1"},"jobs":[{"id":"j1","status":"succeeded"}]}`)
+	api.refused("stop_run", `{"id":"t1"}`, "No agent is working")
+}
+
+func TestGoals(t *testing.T) {
+	api := newFakeAPI(t)
+	goal := `{"id":"o1","project":"web","name":"Open","description":"","closed":false,"owner":"p1","owner_name":"Dana","due_date":"2027-01-02"`
+	view := `{"id":"o1","name":"Open","folder":"web","owner":"Dana","due_date":"2027-01-02",`
+	api.answers["GET /v1/goals"] = func(call apiCall) (int, string) {
+		if call.query.Get("project") != "web" {
+			t.Errorf("query %v", call.query)
+		}
+		return 200, `{"goals":[` + goal + `,"progress":{"total":2,"done":1}}]}`
+	}
+	api.want("list_goals", `{"folder":"web"}`, `{"goals":[`+view+`"tickets":{"done":1,"total":2},"link":"https://factory.example/ui#goal/o1"}]}`)
+	api.on("GET /v1/goals/o1", 200, `{"goal":`+goal+`},"progress":{"total":1},"requests":[{"state":"todo","id":"t1","title":"T","can_open":true}]}`)
+	api.want("get_goal", `{"id":"o1"}`, `{"goal":`+view+`"tickets":{"total":1},"link":"https://factory.example/ui#goal/o1"},"tickets":[{"id":"t1","title":"T","state":"todo"}]}`)
+
+	api.on("POST /v1/goals", 201, `{"goal":`+goal+`}}`)
+	api.want("create_goal", `{"folder":"web","name":"Open","owner":"me"}`, view+`"link":"https://factory.example/ui#goal/o1"}`)
+	api.called(`POST /v1/goals {"description":"","name":"Open","owner":"p1","project":"web"}`)
+	api.on("PUT /v1/goals/o1", 200, `{"goal":`+goal+`}}`)
+	api.want("update_goal", `{"id":"o1","owner":"","due_date":"","closed":false}`, view+`"link":"https://factory.example/ui#goal/o1"}`)
+	api.called(`PUT /v1/goals/o1 {"closed":false,"due_date":null,"owner":null}`)
+}
+
+func TestWeeklySummary(t *testing.T) {
+	api := newFakeAPI(t)
+	api.answers["GET /v1/digest"] = func(call apiCall) (int, string) {
+		if call.query.Encode() != "tz=Europe%2FLondon&week_start=2026-12-21" {
+			t.Errorf("query %v", call.query)
+		}
+		return 200, `{"week_start":"2026-12-21","week_end":"2026-12-28","counts":{"finished":1},"finished":[{"id":"t1","title":"T","state":"done","project":"web","created_at":"x"}],"next_week_start":"y"}`
+	}
+	text, failed := api.use(api.factory(), "weekly_summary", `{"week_start":"2026-12-21","timezone":"Europe/London"}`)
+	if failed || !strings.Contains(text, `"finished":[{"id":"t1","title":"T","state":"done","project":"web"}]`) {
+		t.Errorf("%v %s", failed, text)
+	}
+}
+
+func TestNotebooks(t *testing.T) {
+	api := newFakeAPI(t)
+	api.on("GET /v1/folder/notebooks", 200, `{"notebooks":[{"name":"notes","title":"Notes","pages":3}]}`)
+	api.want("list_notebooks", `{}`, `{"notebooks":[{"name":"notes","title":"Notes"}]}`)
+	api.on("GET /v1/folder/notebooks/notes/pages", 200, `{"pages":[{"path":"pages/plan.md","title":"Plan","hash":"h","size":3,"updated_at":"x"}]}`)
+	api.want("list_pages", `{"notebook":"notes"}`, `{"pages":[{"page":"plan.md","title":"Plan","updated_at":"x"}]}`)
+	api.on("POST /v1/folder/notebooks", 201, `{"name":"shed-1","title":"Shed","placed":false}`)
+	api.want("create_notebook", `{"title":"Shed","project_id":"g1"}`, `{"link":"https://factory.example/ui#notebook/shed-1","notebook":"shed-1","problem":"The notebook was made but is not in the project. Use move_folder.","title":"Shed"}`)
+	api.on("GET /v1/folder/notebooks/search", 200, `{"results":[{"file":"plan.md","title":"Plan","snippet":"a","notebook":"notes","notebook_title":"Notes"}],"truncated":false}`)
+	api.want("search_notebooks", `{"query":"a"}`, `{"results":[{"notebook":"notes","notebook_title":"Notes","file":"plan.md","title":"Plan","snippet":"a"}]}`)
+}
+
+func page(content, hash string) string {
+	return string(encode(map[string]any{"page": map[string]string{"hash": hash}, "content": content}))
+}
+
+func TestReadPageInParts(t *testing.T) {
+	api := newFakeAPI(t)
+	long := strings.Repeat("ä", maxPageText) + "end"
+	api.on("GET /v1/folder/notebooks/notes/pages/plan.md", 200, page(long, "h1"))
+	text, _ := api.use(api.factory(), "read_page", `{"notebook":"notes","page":"pages/plan.md"}`)
+	if !strings.Contains(text, `"read_on_from":30000`) || strings.Contains(text, "end") {
+		t.Errorf("first part: %.80s", text)
+	}
+	api.want("read_page", `{"notebook":"notes","page":"plan.md","from_character":30000}`, `{"link":"https://factory.example/ui#notebook/notes/plan.md","text":"end"}`)
+	api.refused("read_page", `{"notebook":"notes","page":"plan.md","from_character":30004}`, "30003 characters")
+}
+
+func TestCreatePage(t *testing.T) {
+	api := newFakeAPI(t)
+	const path = "PUT /v1/folder/notebooks/notes/pages/"
+	api.on(path+"shop-plan-2027.md", 409, `{"error":{"code":"page_exists","message":"x"}}`)
+	api.on(path+"shop-plan-2027-2.md", 200, `{}`)
+	api.want("create_page", `{"notebook":"notes","title":"Shop plan: 2027!","text":"# Shop plan: 2027!\n\nBuy it.\n"}`, `{"link":"https://factory.example/ui#notebook/notes/shop-plan-2027-2.md","page":"shop-plan-2027-2.md"}`)
+	if len(api.calls) != 2 || !strings.HasSuffix(api.calls[1], `{"base_hash":"","content":"# Shop plan: 2027!\n\nBuy it.\n"}`) {
+		t.Errorf("calls %v", api.calls)
+	}
+	for title, name := range map[string]string{"계획": "page", ".env": "env", "Ünder": "nder", strings.Repeat("a b", 50): strings.TrimSuffix(strings.Repeat("a-b", 50)[:60], "-")} {
+		if got := pageName(title); got != name {
+			t.Errorf("%q is named %q, want %q", title, got, name)
+		}
+	}
+	api.refused("create_page", `{"notebook":"notes","title":"a\nb"}`, "one line")
+}
+
+func TestEditPage(t *testing.T) {
+	api := newFakeAPI(t)
+	const path = " /v1/folder/notebooks/notes/pages/plan.md"
+	texts := []string{page("Buy nails. Paint.", "h1"), page("Buy nails. Paint it.", "h2")}
+	reads := 0
+	api.answers["GET"+path] = func(apiCall) (int, string) { reads++; return 200, texts[min(reads, 2)-1] }
+	api.answers["PUT"+path] = func(call apiCall) (int, string) {
+		if strings.Contains(call.body, "h1") {
+			return 409, `{"error":{"code":"page_changed","message":"The page changed."}}`
+		}
+		return 200, `{"suggested":1}`
+	}
+	edit := `{"notebook":"notes","page":"plan.md","old_text":"nails","new_text":"screws"}`
+	text, failed := api.use(api.factory(), "edit_page", edit)
+	if failed || !strings.Contains(text, `"suggested_changes":1`) || !strings.Contains(text, "not changed yet") || !strings.HasSuffix(api.calls[3], `{"base_hash":"h2","content":"Buy screws. Paint it."}`) {
+		t.Errorf("%v %s after %v", failed, text, api.calls)
+	}
+	api.refused("edit_page", strings.Replace(edit, "nails", "hammer", 1), "not on the page")
+	api.refused("edit_page", strings.Replace(edit, `"nails"`, `"i"`, 1), "more than once")
+	api.refused("edit_page", strings.Replace(edit, `"screws"`, `"nails"`, 1), "the same")
+	api.refused("edit_page", `{"notebook":"notes","page":"plan.md","old_text":"nails"}`, `"new_text" is needed`)
+
+	api.on("GET"+path, http.StatusServiceUnavailable, `{"error":{"code":"folder_unavailable","message":"No helper is connected."}}`)
+	api.refused("edit_page", edit, "No helper is connected.")
+}

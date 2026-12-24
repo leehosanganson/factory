@@ -50,6 +50,11 @@ type Handler struct {
 	providers []*SignInProvider
 	// flows are the provider round trips under way, by cookie value.
 	flows map[string]*signInFlow
+	// agentKeys are the keys of people's connected agents. It is nil when the store cannot keep them.
+	agentKeys restjobs.AgentKeyStore
+	// agentCalls counts the calls of each connected agent in the current minute, by key id.
+	agentCalls  map[string]int
+	agentMinute time.Time
 }
 
 func New(api *restapi.Handler, operatorID string, passwords ...*restserver.PasswordAccounts) *Handler {
@@ -192,6 +197,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.accounts != nil && !open && (r.URL.Path == inviteCheckPath || r.URL.Path == inviteAcceptPath) {
 		h.serveInviteRedeem(w, r)
+		return
+	}
+	if r.URL.Path == agentsPath || r.URL.Path == agentRemovePath {
+		h.serveAgents(w, r)
+		return
+	}
+	if r.URL.Path == agentMCPPath {
+		h.serveAgentMCP(w, r)
 		return
 	}
 	if !open && (h.accounts != nil && isAccountPath(r.URL.Path) || r.URL.Path == accountNamePath && h.passwordAccounts() != nil) {

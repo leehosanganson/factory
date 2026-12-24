@@ -1,0 +1,41 @@
+package agentmcp
+
+// toolList is every tool, always in this order, so a client can keep the list.
+var toolList = []tool{
+	define("list_projects", "List projects", "The projects with their folders, the folders without a project, and the agents that can be given a ticket.", reads, runListProjects),
+	define("create_project", "Create a project", "Makes a project.", adds, runCreateProject),
+	define("update_project", "Change a project", "Changes a project's name or picture.", changes, runUpdateProject),
+	define("move_folder", "Move a folder", "Puts a folder or notebook in a project, or takes it out of one. A project's main folder is moved by a person.", changes, runMoveFolder),
+
+	define("list_tickets", "List tickets", "The tickets the person can see, newest first. Filter by state, folder, project or person.", reads, runListTickets),
+	define("get_ticket", "Read a ticket", "One ticket with its text, its last run and its comments.", reads, runGetTicket),
+	define("create_ticket", "Create a ticket", "Writes a ticket down. It starts an agent only when start_agent is given.", adds, runCreateTicket),
+	define("update_ticket", "Change a ticket", "Changes who a ticket is for, its agent, priority, due date, labels or goal. Only what is given changes.", changes, runUpdateTicket),
+	define("comment_on_ticket", "Comment on a ticket", "Adds a comment. When the ticket's agent waits for an answer, the comment can start its work again.", adds, runCommentOnTicket),
+	define("complete_ticket", "Complete a ticket", "Marks a ticket as done. A ticket with a result is completed by a person.", ends, runCompleteTicket),
+	define("stop_run", "Stop an agent's work", "Stops the agent that is working on a ticket now.", ends, runStopRun),
+
+	define("list_people", "List people", "The people in Factory.", reads, runListPeople),
+	define("weekly_summary", "Summarise a week", "What finished, waits, runs and is due in a week.", reads, runWeeklySummary),
+
+	define("list_goals", "List goals", "The goals, with how many of their tickets are done.", reads, runListGoals),
+	define("get_goal", "Read a goal", "One goal with its tickets.", reads, runGetGoal),
+	define("create_goal", "Create a goal", "Makes a goal. Add tickets to it with create_ticket or update_ticket.", adds, runCreateGoal),
+	define("update_goal", "Change a goal", "Changes a goal, closes it or opens it again. Only what is given changes.", changes, runUpdateGoal),
+
+	define("list_notebooks", "List notebooks", "The notebooks.", reads, runListNotebooks),
+	define("create_notebook", "Create a notebook", "Makes a notebook.", adds, runCreateNotebook),
+	define("search_notebooks", "Search notebooks", "Finds pages by words, in all notebooks. The file of a result is the page that read_page takes.", reads, runSearchNotebooks),
+	define("list_pages", "List pages", "The pages of a notebook.", reads, runListPages),
+	define("read_page", "Read a page", "The Markdown text of a page.", reads, runReadPage),
+	define("create_page", "Create a page", "Adds a new page to a notebook.", adds, runCreatePage),
+	define("edit_page", "Suggest a change to a page", "Suggests replacing one piece of a page's text. A person keeps or drops the suggestion.", adds, runEditPage),
+}
+
+var toolsByName = func() map[string]tool {
+	byName := make(map[string]tool, len(toolList))
+	for _, tool := range toolList {
+		byName[tool.Name] = tool
+	}
+	return byName
+}()

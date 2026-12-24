@@ -245,6 +245,21 @@ func (s *AccountStore) CredentialCurrent(username, credential string) bool {
 	return index >= 0 && s.accounts[index].Enabled && s.accounts[index].credential() == credential
 }
 
+// Principal is who username is right now, for work done in their name while they are not signed in. It is false for an
+// account that is unknown, removed, or has to choose a new password first.
+func (s *AccountStore) Principal(username string) (Principal, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ensureLoadedLocked() != nil {
+		return Principal{}, false
+	}
+	index := s.indexLocked(username)
+	if index < 0 || !s.accounts[index].Enabled || s.accounts[index].MustChange {
+		return Principal{}, false
+	}
+	return Principal{ID: s.accounts[index].PrincipalID, Role: s.accounts[index].Role}, true
+}
+
 // MustChange reports whether username must choose a new password before it uses Factory.
 func (s *AccountStore) MustChange(username string) bool {
 	s.mu.Lock()

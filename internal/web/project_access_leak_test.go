@@ -41,6 +41,7 @@ type webLeakWorld struct {
 	dana         *browser
 	danaCSRF     string
 	recovery     []string // dana's unused codes
+	agentKey     string   // the key of dana's agent
 	// thread and job are dana's work in the limited project from before it was limited.
 	thread, job string
 }
@@ -66,6 +67,7 @@ func newWebLeakWorld(t *testing.T, limited bool) *webLeakWorld {
 			config.RepositoryAliases[webLeakProject] = struct{}{}
 		}
 	}).(*Handler).api
+	ui.KeepAgentKeys(store)
 	mux := http.NewServeMux()
 	mux.Handle("/", ui)
 	mux.Handle("/ui/setup", NewSetup(directory, "admin", nil))
@@ -138,6 +140,28 @@ func (w *webLeakWorld) session(answer *httptest.ResponseRecorder) *httptest.Resp
 	return answer
 }
 
+// agentCalls has dana's agent use every tool that reads, and one that is told the limited project's name.
+func (w *webLeakWorld) agentCalls() *httptest.ResponseRecorder {
+	w.t.Helper()
+	told := httptest.NewRecorder()
+	for _, call := range [][2]string{
+		{"list_projects", `{}`}, {"list_tickets", `{}`}, {"list_tickets", `{"folder":"` + webLeakProject + `"}`}, {"list_people", `{}`},
+		{"list_goals", `{}`}, {"weekly_summary", `{}`}, {"list_notebooks", `{}`}, {"search_notebooks", `{"query":"` + webLeakMarker + `"}`},
+		{"create_ticket", `{"folder":"` + webLeakProject + `","text":"hello"}`},
+	} {
+		text, failed := useTool(w.t, w.handler, w.agentKey, call[0], call[1])
+		w.t.Logf("%s %s = %v %s", call[0], call[1], failed, text)
+		if strings.Contains(call[1], webLeakMarker) {
+			text = strings.ReplaceAll(text, webLeakMarker, "")
+		}
+		if strings.Contains(call[1], webLeakProject) {
+			text = strings.ReplaceAll(text, webLeakProject, "")
+		}
+		fmt.Fprintf(told, "%s %v %s\n", call[0], failed, text)
+	}
+	return told
+}
+
 func (w *webLeakWorld) localPreview() *httptest.ResponseRecorder {
 	response := httptest.NewRecorder()
 	w.handler.ServeHTTP(response, previewRequest(http.MethodGet, "/ui/preview"))
@@ -172,6 +196,17 @@ var webLeakCalls = []webLeakCall{
 	{method: "POST", path: accountNamePath, body: `{"name":"Dana Lee"}`, outsider: 200, signedOut: 401},
 	{method: "POST", path: changePasswordPath, body: `{"current_password":"` + inviteePassword + `","new_password":"` + teammateNewPassword + `"}`, outsider: 200, signedOut: 401},
 	{method: "GET", path: teammatesPath, outsider: 404, signedOut: 401},
+	{method: "POST", path: agentsPath, body: `{"name":"Claude"}`, outsider: 201, signedOut: 401, ask: func(w *webLeakWorld) *httptest.ResponseRecorder {
+		answer := w.as(agentsPath, map[string]string{"name": "Claude"})
+		var made struct{ Key string }
+		_ = json.Unmarshal(answer.Body.Bytes(), &made)
+		w.agentKey = made.Key
+		return answer
+	}},
+	{method: "GET", path: agentsPath, outsider: 200, signedOut: 401},
+	{method: "POST", path: agentRemovePath, body: `{"id":"x"}`, outsider: 200, signedOut: 401},
+	{method: "POST", path: agentMCPPath, body: listToolsCall, outsider: 401, signedOut: 401},
+	{method: "POST", path: agentMCPPath, body: listToolsCall, outsider: 200, signedOut: 401, ask: (*webLeakWorld).agentCalls},
 	{method: "POST", path: teammatesPath, body: `{"name":"Eve","username":"eve"}`, outsider: 404, signedOut: 401},
 	{method: "POST", path: teammateResetPath, body: `{"username":"alice"}`, outsider: 404, signedOut: 401},
 	{method: "POST", path: teammateRemovePath, body: `{"username":"alice"}`, outsider: 404, signedOut: 401},
