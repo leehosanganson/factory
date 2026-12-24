@@ -253,6 +253,25 @@ func TestAMoveSaysWhetherItTookOutTheMainFolder(t *testing.T) {
 	}
 }
 
+// The number tells of a project, so it is null when the folder leaves one that is hidden from the person who moves it.
+func TestAMoveOutOfAHiddenProjectSaysNothingOfIt(t *testing.T) {
+	w := newLeakWorld(t)
+	w.group(aliceHere, leakMarker, limitedProject, openNotebook)
+	noMain := w.group(aliceHere, leakMarker+"-2")
+	w.must(aliceHere, "PUT", "/v1/project-folders/widget", moveBody(noMain, ""))
+	w.limit("alice")
+	mine := w.group(danaHere, "Mine")
+	w.wantSees(danaHere, "Mine*:")
+	for _, alias := range []string{openNotebook, "widget"} {
+		want := `{"folder":"` + alias + `","project":"` + mine + `","left_revision":null}`
+		if got := strings.TrimSpace(w.must(danaHere, "PUT", "/v1/project-folders/"+alias, moveBody(mine, "")).Body.String()); got != want {
+			t.Errorf("answer = %s, want %s", got, want)
+		}
+	}
+	w.wantSees(danaHere, "Mine*: "+openNotebook+" widget")
+	w.wantSees(aliceHere, leakMarker+"*: "+limitedProject+"(main)", leakMarker+"-2*:")
+}
+
 // Nobody chose the folder that is added next, and it can be open to more people than the main folder that left.
 func TestAnAddedFolderNeverBecomesTheMainOne(t *testing.T) {
 	for name, leave := range map[string]func(w *leakWorld, id string){

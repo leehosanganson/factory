@@ -42,7 +42,7 @@ function useTabReturn(active: string) {
 }
 
 // useStoredProjects reads the projects people made: at sign-in, when the folders of the session change, on opening a
-// project, after a minute away and after a change. A failed read keeps what was read before.
+// project, after a change, and on a project's page also after a minute away. A failed read keeps what was read before.
 function useStoredProjects(session: string, active: string, folders: string, version: number) {
   const [groups, setGroups] = useState<StoredProjects & { session: string; active: string; failed: boolean }>();
   const latest = useRef({ session, active });
