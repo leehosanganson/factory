@@ -132,6 +132,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   const message = messageWithNotes(text, going, noteJobs);
   const tooLong = [...message].length > 4000;
   const tooLarge = steerJob && new TextEncoder().encode(message).length > 8192;
+  const ready = !threadPending && !!message && !tooLong && !tooLarge;
 
   // Each successful detail refresh supplies a fresh jobs array, including on quiet polls.
   useEffect(() => {
@@ -213,7 +214,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   }
   async function send() {
     const body = message;
-    if (!body || tooLong || tooLarge || threadPending) return;
+    if (!ready) return;
     if (attempt.current?.text !== body || attempt.current.steerJob !== steerJob) attempt.current = { text: body, key: crypto.randomUUID(), steerJob };
     if (await sendComment(body, attempt.current.key, steerJob)) {
       setReadNow('next');
@@ -264,12 +265,12 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
     })}
   </ol>;
   const readNote = readNow === 'now' ? 'The agent pauses, reads this note and carries on with its work kept.' : 'The agent keeps working and reads this when it next starts.';
-  const form = <form key="composer" ref={composer} className="comment-composer" data-answering={answering || undefined} aria-label="Post to discussion" onSubmit={event => { event.preventDefault(); void send(); }}>
+  const form = <form key="composer" ref={composer} className="comment-composer" data-answering={answering || undefined} data-notes={!!going.length || undefined} aria-label="Post to discussion" onSubmit={event => { event.preventDefault(); void send(); }}>
     <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : 'Add a comment'}</label>
-    <CommentField value={text} change={change} choices={choices} answering={answering} pending={threadPending} optional={!!going.length} />
+    <CommentField value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
     {answering
-      ? <button type="submit" className="answer-button" aria-label={action} title={action} disabled={threadPending || !message || tooLong}><Icon name="send"/></button>
-      : <button type="submit" className="secondary" disabled={threadPending || !message || tooLong || !!tooLarge}>{going.length ? `${action} with ${going.length} ${going.length === 1 ? 'note' : 'notes'}` : action}</button>}
+      ? <button type="submit" className="answer-button" aria-label={action} title={action} disabled={!ready}><Icon name="send"/></button>
+      : <button type="submit" className="secondary" disabled={!ready}>{going.length ? `${action} with ${going.length} ${going.length === 1 ? 'note' : 'notes'}` : action}</button>}
     {running && canReadNow && <div className="read-choice">
       <div role="radiogroup" aria-label="Agent reads it" aria-describedby="read-choice-note" title={readNote} className="read-choice-options">
         {([['now', 'Read now'], ['next', 'Next run']] as const).map(([value, label]) => (
