@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -50,13 +51,25 @@ echo '* filter=x diff=x' > .gitattributes; echo '* filter=x diff=x' > ../.gitatt
 	{"repository in a tracked folder", `cd tracked && git init -q . && git add -A && git -c user.name=A -c user.email=a@example.invalid commit -qm nested
 git config core.fsmonitor "$MARK"; git config filter.x.clean "$MARK"; echo '* filter=x' > .gitattributes`, "f.txt tracked/.gitattributes"},
 	{"submodule entry", nestedRepositoryScript + `cd .. && printf '[submodule "nested"]\n\tpath = nested\n\turl = %s\n\tupdate = !%s\n' "$REPO" "$MARK" > .gitmodules`, ".gitmodules f.txt nested/file.txt"},
+	{"repository in place of a tracked file", `rm README.md && mkdir README.md && cd README.md` + repositoryInPlaceScript, "README.md README.md/.gitattributes README.md/a f.txt"},
+	{"repository in place of a tracked link", `rm link && mkdir link && cd link` + repositoryInPlaceScript, "f.txt link link/.gitattributes link/a"},
+	{"repository in a folder that is ignored until the next run", `echo ignored/ > .gitignore && mkdir ignored && cd ignored` + repositoryInPlaceScript, ".gitignore f.txt"},
 	{"folder replaced by a link", `rm -rf tracked && ln -s "$FILES" tracked`, "f.txt tracked tracked/keep.txt"},
 	{"file replaced by a link", `rm README.md && ln -s "$FILES/secret.txt" README.md`, "README.md f.txt"},
 }
 
+// repositoryInPlaceScript makes the current folder a repository with one commit and settings that name a program.
+const repositoryInPlaceScript = `
+git init -q . && echo x > a && git add a
+git -c user.name=A -c user.email=a@example.invalid commit -qm x
+git config core.fsmonitor "$MARK"
+git config filter.x.clean "$MARK"; echo '* filter=x' > .gitattributes`
+
 // secondRunScript edits what the first run left, with the same file size, so Git must read the files again.
 const secondRunScript = `echo 2 > f.txt; if [ -d nested ]; then echo 2 > nested/file.txt; fi
-if [ -d tracked/.git ]; then echo kept > tracked/keep.txt; fi`
+if [ -d tracked/.git ]; then echo kept > tracked/keep.txt; fi
+for d in README.md link ignored; do if [ -d $d ] && [ ! -L $d ]; then echo y > $d/a; fi; done
+if [ -d ignored ]; then rm .gitignore; fi`
 
 // agentGitFixture is the outside world of one case.
 type agentGitFixture struct {
@@ -103,6 +116,13 @@ func (f agentGitFixture) assertUntouched(t *testing.T, kept ...string) {
 		if strings.Contains(text, outsideSecret) {
 			t.Errorf("a file outside the worktree was read into result %d", i)
 		}
+	}
+}
+
+func mustSymlink(t *testing.T, target, path string) {
+	t.Helper()
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -245,10 +265,77 @@ func changedPaths(changes []restjobs.ChangedFile) string {
 	return strings.Join(paths, " ")
 }
 
+// runScriptAttempt runs one attempt of a ticket through the Worker's own steps and returns its job ID. Run 1 continues in
+// the workspace that run 0 left.
+func runScriptAttempt(t *testing.T, controller *agentGitController, run int, agent scriptAgent, check []string, root, results string, publisher restprovider.Publisher) string {
+	t.Helper()
+	const threadID = "00000000-0000-4000-8000-000000000010"
+	jobID := []string{threadID, "00000000-0000-4000-8000-000000000011"}[run]
+	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: agent.host}
+	config := restserver.RemoteWorkerConfig{CommitName: "Human", CommitEmail: "human@example.invalid", VerificationChecks: [][]string{check}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "60s", HarnessOutputBytes: 4096}}
+	claim := remoteWorkerClaim{Job: remoteWorkerJob{ID: jobID, ThreadID: threadID, ThreadPosition: run + 1}, Attempt: remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"}}
+	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "change the project"
+	if publisher != nil {
+		claim.Publication = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
+	}
+	heartbeat := make(chan remoteHeartbeatResult, 1)
+	heartbeat <- remoteHeartbeatResult{}
+	if err := runRemoteHarnessAttempt(t.Context(), t.Context(), func() {}, heartbeat, config, client, claim, agent, root, results, publisher, ""); err != nil {
+		t.Fatal(err)
+	}
+	return jobID
+}
+
+// A failed run keeps its workspace as it is, so the next run must not start with a repository the agent left there.
+func TestRunStartsWithoutTheRepositoryAFailedRunLeft(t *testing.T) {
+	f := newAgentGitFixture(t)
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	controller := &agentGitController{}
+	check := []string{"test", "-f", "f.txt"}
+	runScriptAttempt(t, controller, 0, scriptAgent{script: nestedRepositoryScript + "exit 1", env: f.env}, check, root, results, nil)
+	if controller.finished.Status != restjobs.StatusFailed {
+		t.Fatalf("run 1 finished %s", controller.finishBody)
+	}
+	runScriptAttempt(t, controller, 1, scriptAgent{script: "test -f nested/file.txt && ! test -e nested/.git && echo 2 > f.txt", env: f.env}, check, root, results, nil)
+	if controller.finished.Status != restjobs.StatusSucceeded {
+		t.Fatalf("run 2 finished %s", controller.finishBody)
+	}
+}
+
+// When a repository cannot be removed, Git must not read the worktree, and the log must say so although the run has
+// failed already for another reason.
+func TestChangesAreNotReadWhenARepositoryCannotBeRemoved(t *testing.T) {
+	f := newAgentGitFixture(t)
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	controller := &agentGitController{}
+	// Nothing can be deleted from a folder that is not writable.
+	script := nestedRepositoryScript + `git config core.fsmonitor "$MARK"; chmod 500 .`
+	runScriptAttempt(t, controller, 0, scriptAgent{script: script, env: f.env}, []string{"false"}, root, results, nil)
+	if controller.finished.Status != restjobs.StatusFailed || controller.finished.Evidence.Failure != restjobs.FailureChecks {
+		t.Errorf("finished %s", controller.finishBody)
+	}
+	if got := changedPaths(controller.finished.Evidence.Changes); got != "" {
+		t.Errorf("listed changes %q", got)
+	}
+	if !strings.Contains(logged.String(), "remove a repository inside the worktree") {
+		t.Errorf("log = %q", logged.String())
+	}
+	f.assertUntouched(t)
+	// The test's own clean-up needs the folder writable again.
+	matches, _ := filepath.Glob(filepath.Join(results, "*", "threads", "*", "*", "nested"))
+	for _, dir := range matches {
+		_ = os.Chmod(dir, 0o700)
+	}
+}
+
 // Two runs of one ticket go through the Worker's own steps: workspace, agent in the host sandbox, check in the host
 // sandbox, list of changes, commit, and push to a local bare repository or, without a provider, the download.
 func TestWorkerIsSafeFromGitStateAnAgentLeaves(t *testing.T) {
-	const threadID = "00000000-0000-4000-8000-000000000010"
 	for _, tt := range agentGitCases {
 		for _, publish := range []bool{true, false} {
 			name := tt.name + "/download"
@@ -260,30 +347,18 @@ func TestWorkerIsSafeFromGitStateAnAgentLeaves(t *testing.T) {
 				root, results := resolvedTempDir(t), resolvedTempDir(t)
 				initE2ERepository(t, root)
 				mustWrite(t, filepath.Join(root, "tracked", "keep.txt"), "keep\n", 0o600)
+				mustSymlink(t, "tracked/keep.txt", filepath.Join(root, "link"))
 				testGit(t, root, "add", "-A")
 				testGit(t, root, "-c", "user.name=B", "-c", "user.email=b@example.invalid", "commit", "-qm", "tracked")
 				bare := localPush(t, root)
 				host := requireHostSandbox(t, hostsandbox.Config{Home: t.TempDir(), Protected: []string{results}})
 				controller := &agentGitController{}
-				client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: host}
-				config := restserver.RemoteWorkerConfig{CommitName: "Human", CommitEmail: "human@example.invalid", VerificationChecks: [][]string{{"test", "-f", "f.txt"}}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "60s", HarnessOutputBytes: 4096}}
 				var publisher restprovider.Publisher
 				if publish {
 					publisher = barePublisher{}
 				}
 				for run, script := range []string{"echo 1 > f.txt\n" + tt.script, secondRunScript} {
-					jobID := []string{threadID, "00000000-0000-4000-8000-000000000011"}[run]
-					claim := remoteWorkerClaim{Job: remoteWorkerJob{ID: jobID, ThreadID: threadID, ThreadPosition: run + 1}, Attempt: remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"}}
-					claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "change the project"
-					if publish {
-						claim.Publication = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
-					}
-					heartbeat := make(chan remoteHeartbeatResult, 1)
-					heartbeat <- remoteHeartbeatResult{}
-					agent := scriptAgent{host: host, script: script, env: f.env}
-					if err := runRemoteHarnessAttempt(t.Context(), t.Context(), func() {}, heartbeat, config, client, claim, agent, root, results, publisher, ""); err != nil {
-						t.Fatal(err)
-					}
+					jobID := runScriptAttempt(t, controller, run, scriptAgent{host: host, script: script, env: f.env}, []string{"test", "-f", "f.txt"}, root, results, publisher)
 					if controller.finished.Status != restjobs.StatusSucceeded || len(controller.finished.Evidence.Checks) != 1 || controller.finished.Evidence.Checks[0].Outcome != restjobs.VerificationPassed {
 						t.Errorf("run %d finished %s", run+1, controller.finishBody)
 					}
@@ -320,6 +395,7 @@ func TestFolderTicketIsSafeFromGitStateAnAgentLeaves(t *testing.T) {
 			ticket := newFolderTicket(t, folderTicketMemory(t))
 			mustWrite(t, filepath.Join(ticket.project, "README.md"), "read me\n", 0o600)
 			mustWrite(t, filepath.Join(ticket.project, "tracked", "keep.txt"), "keep\n", 0o600)
+			mustSymlink(t, "tracked/keep.txt", filepath.Join(ticket.project, "link"))
 			folderTestGit(t, ticket.project, "add", "-A")
 			folderTestGit(t, ticket.project, "commit", "-qm", "tracked")
 			if got := ticket.runAgent(scriptAgent{script: "echo 1 > f.txt\n" + tt.script, env: f.env}); got != tt.changes {

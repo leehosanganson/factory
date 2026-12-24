@@ -54,6 +54,10 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	} else {
 		ws, err = manager.CreateContext(ctx, id)
 	}
+	if err == nil && resume {
+		// A run that failed, or an older Factory, can have left a repository.
+		err = restworker.RemoveNestedRepositories(ctx, ws.WorktreePath)
+	}
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 	}
@@ -242,13 +246,22 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// ticket offers the changes a run lists for approval, so a run that saved no
 	// branch lists none; the next run that saves one lists them.
 	if harnessSucceeded {
-		if gitErr := restworker.RemoveNestedRepositories(ctx, ws.WorktreePath); gitErr != nil && err == nil {
-			err = gitErr
-			evidence.Failure = restjobs.FailureWorkspace
+		listChanges := !(unpublished && claim.FolderProject != nil)
+		gitErr := restworker.RemoveNestedRepositories(ctx, ws.WorktreePath)
+		if gitErr == nil && listChanges {
+			evidence.Changes, evidence.ChangesTruncated, gitErr = remoteChangedFiles(ctx, ws.WorktreePath)
+			if !errors.Is(gitErr, restworker.ErrRepositoryInChange) {
+				// A change list that cannot be computed never fails the Job.
+				gitErr = nil
+			}
 		}
-	}
-	if harnessSucceeded && !(unpublished && claim.FolderProject != nil) {
-		evidence.Changes, evidence.ChangesTruncated = remoteChangesEvidence(ctx, ws.WorktreePath)
+		if gitErr != nil {
+			log.Printf("job %s: its worktree is not safe to read with Git: %v", job.ID, gitErr)
+			if err == nil {
+				evidence.Failure = restjobs.FailureWorkspace
+			}
+			err = errors.Join(err, gitErr)
+		}
 	}
 	// Without GitHub there is no pull request, so the owner gets the change as
 	// a download instead. A failed upload leaves the Job's outcome unchanged.

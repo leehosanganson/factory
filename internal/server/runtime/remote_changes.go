@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restworker "github.com/leehosanganson/factory/internal/worker"
 )
 
 // remoteChangedFiles lists the paths the attempt changed relative to HEAD.
@@ -56,6 +57,9 @@ func remoteChangedFilesSince(ctx context.Context, worktree, since string) ([]res
 			return nil, false, errors.New("compute changed files")
 		}
 	}
+	if err := refuseRepositoryEntries(ctx, worktree, env, base); err != nil {
+		return nil, false, err
+	}
 	output, err := remoteChangesGit(ctx, worktree, env, "diff", "--cached", "-M", "--no-ext-diff", "--no-textconv", "--numstat", "-z", base).Output()
 	if err != nil {
 		return nil, false, errors.New("compute changed files")
@@ -99,6 +103,15 @@ func remoteChangedFilesSince(ctx context.Context, worktree, since string) ([]res
 		return nil, false, errors.New("computed changed files are invalid")
 	}
 	return changes, truncated, nil
+}
+
+// refuseRepositoryEntries fails when the scratch index of env holds a submodule entry that base does not have.
+func refuseRepositoryEntries(ctx context.Context, worktree string, env []string, base string) error {
+	output, err := remoteChangesGit(ctx, worktree, env, "diff", "--cached", "--raw", "--no-renames", "--no-ext-diff", "-z", base).Output()
+	if err != nil {
+		return errors.New("compute changed files")
+	}
+	return restworker.RefuseRepositoryEntries(string(output))
 }
 
 // remoteDiffLineCounts counts the added and deleted lines in diff hunks.

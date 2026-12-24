@@ -3,6 +3,7 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restworker "github.com/leehosanganson/factory/internal/worker"
 )
 
 func TestRemoteChangedFilesListsEveryChangeKindWithoutTouchingWorktree(t *testing.T) {
@@ -301,5 +303,28 @@ func TestRemoteChangedFilesPreviewsAreBoundedAndHonest(t *testing.T) {
 	}
 	if !restjobs.ValidChangedFiles(changes, false) {
 		t.Fatalf("previews are not valid evidence: %+v", changes)
+	}
+}
+
+// The Worker removes repositories an agent left before it lists changes. Should one be missed, it must not be handed
+// over as a submodule.
+func TestChangesRefuseARepositoryInPlaceOfAFile(t *testing.T) {
+	// Git refuses to add a nested repository with another hash.
+	t.Setenv("GIT_DEFAULT_HASH", "sha1")
+	root := t.TempDir()
+	initE2ERepository(t, root)
+	readme := filepath.Join(root, "README.md")
+	if err := os.Remove(readme); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(readme, "a"), "x\n", 0o600)
+	testGit(t, readme, "init", "-q")
+	testGit(t, readme, "add", "-A")
+	testGit(t, readme, "-c", "user.name=A", "-c", "user.email=a@example.invalid", "commit", "-qm", "x")
+	if _, _, err := remoteChangedFiles(context.Background(), root); !errors.Is(err, restworker.ErrRepositoryInChange) {
+		t.Errorf("change list err = %v", err)
+	}
+	if _, err := remoteDownloadZip(context.Background(), root, "task"); !errors.Is(err, restworker.ErrRepositoryInChange) {
+		t.Errorf("download err = %v", err)
 	}
 }

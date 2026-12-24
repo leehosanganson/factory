@@ -2,6 +2,7 @@ package restworker
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -127,5 +128,84 @@ func TestRemoveNestedRepositories(t *testing.T) {
 	}
 	if got := nestedGit(t, worktree, "add", "--all", "--dry-run"); strings.Count(got, "add ") != 4 {
 		t.Errorf("added files:\n%s", got)
+	}
+}
+
+// Git does not list these repositories: the first took the place of a tracked file in an ignored folder, the second is
+// in a folder that cannot be listed.
+func TestRepositoriesGitDoesNotListAreRemoved(t *testing.T) {
+	worktree := nestedWorktree(t)
+	nestedWrite(t, filepath.Join(worktree, "vendor", "tracked"), "tracked\n")
+	nestedWrite(t, filepath.Join(worktree, "closed", "tracked"), "tracked\n")
+	nestedGit(t, worktree, "add", "--force", "-A")
+	nestedGit(t, worktree, "commit", "-q", "-m", "tracked")
+	repositories := []string{"vendor/tracked", "closed/tracked", ":odd"}
+	for _, name := range repositories {
+		path := filepath.Join(worktree, name)
+		if err := os.RemoveAll(path); err != nil {
+			t.Fatal(err)
+		}
+		nestedWrite(t, filepath.Join(path, "file.txt"), "file\n")
+		nestedGit(t, path, "init", "-q")
+		nestedGit(t, path, "add", "-A")
+		nestedGit(t, path, "commit", "-q", "-m", "nested")
+	}
+	if err := os.Chmod(filepath.Join(worktree, "closed"), 0o300); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveNestedRepositories(context.Background(), worktree); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range repositories {
+		if _, err := os.Lstat(filepath.Join(worktree, name, ".git")); err == nil {
+			t.Errorf("%s is still a repository", name)
+		}
+		if _, err := os.Lstat(filepath.Join(worktree, name, "file.txt")); err != nil {
+			t.Errorf("%s lost its file", name)
+		}
+	}
+}
+
+// An older Factory could store a nested repository as a submodule entry. A later run must still not run its programs.
+func TestSubmoduleEntryOfAnOlderFactoryIsHarmless(t *testing.T) {
+	worktree := nestedWorktree(t)
+	marker := filepath.Join(filepath.Dir(worktree), "marker")
+	program := filepath.Join(filepath.Dir(worktree), "program")
+	nestedWrite(t, program, "#!/bin/sh\necho ran >> '"+marker+"'\ncat\n")
+	nested := filepath.Join(worktree, "nested")
+	nestedWrite(t, filepath.Join(nested, "file.txt"), "one\n")
+	nestedGit(t, nested, "init", "-q")
+	nestedGit(t, nested, "add", "-A")
+	nestedGit(t, nested, "commit", "-q", "-m", "nested")
+	nestedGit(t, worktree, "add", "-A")
+	nestedGit(t, worktree, "commit", "-q", "-m", "older Factory")
+	nestedWrite(t, filepath.Join(nested, ".gitattributes"), "* filter=x\n")
+	nestedWrite(t, filepath.Join(nested, "file.txt"), "two\n")
+	nestedGit(t, nested, "config", "filter.x.clean", program)
+	nestedGit(t, nested, "config", "core.fsmonitor", program)
+	nestedWrite(t, filepath.Join(worktree, "README.md"), "changed\n")
+	commit := nestedCommit(t, worktree, nestedFirstJob)
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("the Worker ran a program named by the nested repository")
+	}
+	if got := nestedGit(t, worktree, "show", commit+":README.md"); got != "changed" {
+		t.Fatalf("committed %q", got)
+	}
+}
+
+func TestCommitRefusesARepositoryEntry(t *testing.T) {
+	worktree := nestedWorktree(t)
+	// Git keeps a submodule entry whose folder is not a repository, so this one survives until the commit.
+	if err := os.Mkdir(filepath.Join(worktree, "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	nestedGit(t, worktree, "update-index", "--add", "--cacheinfo", "160000,"+nestedGit(t, worktree, "rev-parse", "HEAD")+",nested")
+	head := nestedGit(t, worktree, "rev-parse", "HEAD")
+	_, err := PrepareRemoteProviderBranch(context.Background(), worktree, nestedFirstJob, "Person", "person@example.invalid", "Change")
+	if !errors.Is(err, ErrRepositoryInChange) {
+		t.Fatalf("err = %v, want ErrRepositoryInChange", err)
+	}
+	if now := nestedGit(t, worktree, "rev-parse", "HEAD"); now != head {
+		t.Fatal("the entry was committed")
 	}
 }
