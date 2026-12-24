@@ -10,7 +10,7 @@ A project page (`#project/folder/<alias>`) shows the open goals and requests you
 
 After a minute away, the tab checks for updates. If a changed preview fails to load, its old text stays. Retry beside the title, or let the next tab return or page list try again.
 
-When the Worker stops reporting folders, they leave navigation. An open notebook or code folder keeps its name, goals and requests while the Worker is unavailable or the network does not answer. The visible tab checks access every 30 seconds. Any other server answer shows **Not available**. Linked projects close as soon as they leave the session.
+When the Worker stops reporting folders, they leave navigation. An open notebook or code folder keeps its name, goals and requests while the Worker is unavailable or the network does not answer. The visible tab checks access every 30 seconds and when you return to it. If you may no longer open the folder, the page shows **Not available**. Linked projects close as soon as they leave the session.
 
 ## Where notebooks live
 

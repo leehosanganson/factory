@@ -215,6 +215,27 @@ for (const kind of ['notebook', 'code', 'linked']) test('access during Worker ou
   expect(checks).toBe(3);
 });
 
+for (const answer of [{ json: { pages } }, { status: 422, json: { error: { code: 'unsupported' } } }]) {
+  test('page stays when the Worker answers before the session lists the folder: ' + (answer.status ?? 200), async ({ page }) => {
+    await page.clock.install();
+    await open(page, 'notebook');
+    await expect(page.getByText('Order the oven')).toBeVisible();
+    await dropFolder(page, 'folder_unavailable');
+    await expect(page.getByRole('main').getByText('Notebook unavailable.')).toBeVisible();
+    let checks = 0;
+    await page.route('**/notebooks/bakery/pages', route => { checks++; return route.fulfill(answer); });
+    for (const count of [1, 2]) {
+      await page.clock.fastForward(30000);
+      await expect.poll(() => checks).toBe(count);
+      await expect(page.locator('h1')).toHaveText('Bakery');
+    }
+    await expect(page.getByText('Order the oven')).toBeVisible();
+    await page.route('**/notebooks/bakery/pages', route => route.fulfill({ status: 404, json: { error: { code: 'not_found' } } }));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(page.locator('h1')).toHaveText('Not available');
+  });
+}
+
 for (const via of ['button', 'tab', 'list']) test('stale preview retries by ' + via, async ({ page }) => {
   await open(page, 'notebook');
   await expect(page.getByText(/Sign the lease/)).toBeVisible();

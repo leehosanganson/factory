@@ -1,6 +1,7 @@
 .project-nav { border-top: 1px solid var(--line); padding-top: var(--space-3); grid-template-columns: minmax(0, 1fr); }
 .project-nav a span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-tile { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--accent); }
+.project-nav a[aria-current] .project-tile { background: color-mix(in srgb, var(--accent) 26%, var(--panel)); }
 .project-page .project-tile { width: 44px; height: 44px; border-radius: var(--radius-lg); margin-right: var(--space-3); }
 .project-page .project-tile svg, .project-page .project-new svg { width: 22px; height: 22px; }
 .workbench .project-page .page-actions .project-new { background: var(--action); color: var(--on-action); width: 36px; max-width: none; height: 36px; border: 0; }
@@ -9,7 +10,7 @@
 .project-desk aside:empty { display: none; }
 .project-desk aside { min-width: 0; }
 .project-goals:has(+ *) { padding-bottom: var(--space-2); margin-bottom: var(--space-2); border-bottom: 1px solid var(--line); }
-.project-progress { flex: none; }
+.project-progress { flex: none; margin-inline: -2px; }
 .project-row time { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 .project-row time.overdue, .project-mark.warn { color: var(--warn); }
 .project-mark { display: flex; color: var(--muted); }
@@ -60,7 +61,7 @@
   .project-desk aside:only-child { grid-area: 1 / 1; border: none; padding: 0; }
   .project-pages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .project-row a[title] .two-lines { display: block; white-space: nowrap; text-overflow: ellipsis; }
-  .project-card:first-child .project-caption { min-height: 46px; }
+  .project-card:first-child .project-caption { min-height: 46px; margin-bottom: -12px; }
   .project-desk:has(.project-code) aside { padding-top: calc(var(--space-2) + 1px); }
   .project-pages > :first-child, .project-card:nth-child(even):last-of-type { grid-column: 1 / -1; }
 }

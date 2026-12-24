@@ -74,14 +74,16 @@ export function useProjects(names: string[], folders: string[], session: string,
     if (!missing || !current) return;
     const controller = new AbortController();
     const { signal } = controller;
-    // For both kinds of folder, list_pages checks CanOpen before contacting the Worker.
+    // For both kinds of folder, list_pages checks CanOpen before contacting the Worker, so pages, or the Worker's
+    // 'unsupported' for a code folder, prove access. The session brings the project back soon after.
     const check = async () => {
       if (document.hidden) return;
       try {
         await previewLoad('/' + encodeURIComponent(current.main) + '/pages', signal);
+        return;
       } catch (error) {
         if (signal.aborted || !(error instanceof NotebookError)) return;
-        if (['notebook_unavailable', 'folder_unavailable', 'notebook_timeout', 'notebook_busy'].includes(error.code)) return;
+        if (['unsupported', 'notebook_unavailable', 'folder_unavailable', 'notebook_timeout', 'notebook_busy'].includes(error.code)) return;
       } finally {
         if (!signal.aborted) setChecking(false);
       }
@@ -89,7 +91,8 @@ export function useProjects(names: string[], folders: string[], session: string,
     };
     void check();
     const timer = window.setInterval(check, 30000);
-    return () => { window.clearInterval(timer); controller.abort(); };
+    document.addEventListener('visibilitychange', check);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', check); controller.abort(); };
   }, [missing, current, probe]);
   useEffect(() => {
     if (!selected) {
