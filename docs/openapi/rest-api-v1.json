@@ -1220,7 +1220,8 @@
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
           { "name": "week_start", "in": "query", "required": false, "description": "Monday of the requested week as YYYY-MM-DD in the tz zone. Defaults to the current week.", "schema": { "type": "string", "format": "date", "example": "2026-12-07" } },
-          { "name": "tz", "in": "query", "required": false, "description": "IANA time zone name, such as Asia/Tokyo. Defaults to UTC.", "schema": { "type": "string", "example": "Europe/London" } }
+          { "name": "tz", "in": "query", "required": false, "description": "IANA time zone name, such as Asia/Tokyo. Defaults to UTC.", "schema": { "type": "string", "example": "Europe/London" } },
+          { "name": "notebooks", "in": "query", "required": false, "description": "skip answers at once, without the reminders and review_job_id that only a notebook's Worker knows. Leave it out for the full answer, which waits up to 3 seconds for the notebooks.", "schema": { "type": "string", "enum": [ "skip" ] } }
         ],
         "responses": {
           "200": { "description": "The grouped digest for the week.", "content": { "application/json": { "schema": { "type": "object", "required": [ "truncated", "week_start", "week_end", "previous_week_start", "next_week_start", "current_week_start", "timezone", "counts", "finished", "review", "stopped", "needs_attention", "in_progress", "waiting" ], "properties": {
@@ -1253,7 +1254,8 @@
               }
             },
             "reminders": { "type": "array", "description": "Dated lines from notebook pages that fall in the viewed week, or are overdue when it is the current week. For the operator and for submitters signed in to the dashboard; a submitter's API token does not get them. Omitted when there are none.", "items": { "$ref": "#/components/schemas/DigestReminder" } },
-            "reminders_truncated": { "type": "boolean", "description": "Present with the same access as reminders. True when more dated lines exist than the list shows, or when more than 20 notebooks exist and some were not asked." }
+            "reminders_truncated": { "type": "boolean", "description": "Present with the same access as reminders. True when more dated lines exist than the list shows, or when more than 20 notebooks exist and some were not asked." },
+            "notebooks_skipped": { "type": "boolean", "description": "Present and true when notebooks=skip was sent and the caller has notebooks to ask, so the full answer may have more." }
           } } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },

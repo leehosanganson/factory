@@ -134,6 +134,9 @@ func TestSubmitterProxyAllowsOnlyUserWorkAndChecksCSRFAndOrigin(t *testing.T) {
 		{"/ui/api/v1/threads?scope=project&scope=project", http.StatusNotFound},
 		{"/ui/api/v1/notifications", http.StatusOK},
 		{"/ui/api/v1/digest?week_start=2026-12-07&tz=Asia/Tokyo", http.StatusOK},
+		{"/ui/api/v1/digest?week_start=2026-12-07&tz=Asia/Tokyo&notebooks=skip", http.StatusOK},
+		{"/ui/api/v1/digest?notebooks=other", http.StatusBadRequest},
+		{"/ui/api/v1/digest?notebooks=skip&notebooks=skip", http.StatusNotFound},
 		{"/ui/api/v1/digest?limit=5", http.StatusNotFound},
 		{"/ui/api/v1/digest?tz=UTC&tz=UTC", http.StatusNotFound},
 	} {

@@ -1,6 +1,6 @@
 import { useChangeRequest } from './change-request';
 import { Details } from './details';
-import { IconButton, IconLink } from './icons';
+import { Icon, IconButton, IconLink } from './icons';
 import { Fragment, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { requestStatus, statuses, type RequestFields, type StatusKey } from './status';
@@ -37,6 +37,8 @@ export type Digest = {
   due_goals?: { id: string; name: string; due_date: string; overdue: boolean }[];
   reminders?: DigestReminder[];
   reminders_truncated?: boolean;
+  // The answer did not wait for the notebooks, so the dated lines and the review links are still to come.
+  notebooks_skipped?: boolean;
 };
 
 // dayFrom reads a YYYY-MM-DD week day as a local calendar day, so the label matches the viewer's zone.
@@ -48,6 +50,20 @@ function dayFrom(value: string) {
 // reminderDay names a reminder's date as "Fri 18 Dec", whatever the viewer's language.
 function reminderDay(value: string) {
   return dayFrom(value).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+// lastDates holds the days of a week's dated lines when they were last read, so the rows that wait for them again take the same room.
+const lastDates = new Map<string, string[]>();
+
+// forgetDatedLines runs on sign-out, because the next person may open other notebooks.
+export function forgetDatedLines() {
+  lastDates.clear();
+}
+
+// waitingItems are the rows that keep the place of dated lines which are still to come. On a first visit their number is a guess.
+function waitingItems(digest: Digest) {
+  const dates = lastDates.get(digest.week_start) ?? [digest.week_start, digest.week_start];
+  return dates.map((date, index) => ({ key: `waiting-${index}`, date, waiting: true as const }));
 }
 
 function comingItems(digest: Digest) {
@@ -202,13 +218,23 @@ function digestOwnerGroups(digest: Digest) {
     .map(([key, group]) => ({ key, ...group }));
 }
 
-// DigestGroup is one headed list: a group of work, or the work of one owner.
-function DigestGroup({ id, heading, count, children }: { id: string; heading: string; count: number; children: ReactNode }) {
-  return <section className="digest-group" aria-labelledby={id}>
-    <h2 id={id}><span className="two-lines" title={heading}>{heading}</span> <span className="digest-count">{count}</span></h2>
+// DigestGroup is one headed list: a group of work, or the work of one owner. It has no count while rows are missing, and is busy while they are on their way.
+function DigestGroup({ id, heading, count, busy, children }: { id: string; heading: string; count?: number; busy?: boolean; children: ReactNode }) {
+  return <section className="digest-group" aria-labelledby={id} aria-busy={busy || undefined}>
+    <h2 id={id} tabIndex={-1}><span className="two-lines" title={heading}>{heading}</span> {count !== undefined && <span className="digest-count">{count}</span>}</h2>
     {children}
   </section>;
 }
+
+async function readDigest(params: URLSearchParams, signal: AbortSignal) {
+  const response = await fetch(`/ui/api/v1/digest?${params}`, { credentials: 'same-origin', cache: 'no-store', signal });
+  if (!response.ok) throw new Error(String(response.status));
+  const answer = await response.json() as Digest;
+  signal.throwIfAborted();
+  return answer;
+}
+
+const comingUpID = 'digest-coming-up';
 
 export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' }: { timeZone?: string }) {
   const cr = useChangeRequest();
@@ -223,17 +249,20 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   const [copied, setCopied] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [groupByOwner, setGroupByOwner] = useState(false);
+  // linesFailedFor is the answer whose dated lines did not load.
+  const [linesFailedFor, setLinesFailedFor] = useState<Digest | null>(null);
+  const [linesAttempt, setLinesAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams({ tz: timeZone });
+    // The requests of the week come first. The effect below asks for what only the notebooks know.
+    const params = new URLSearchParams({ tz: timeZone, notebooks: 'skip' });
     if (weekStart) params.set('week_start', weekStart);
     setLoading(true);
     setCopied('');
-    fetch(`/ui/api/v1/digest?${params}`, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(String(response.status));
-        setDigest(await response.json() as Digest);
+    readDigest(params, controller.signal)
+      .then((first) => {
+        setDigest(first);
         setError('');
       })
       .catch((failure: unknown) => {
@@ -245,11 +274,38 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
     return () => controller.abort();
   }, [weekStart, timeZone, attempt]);
 
+  // The dated lines and the review links of the shown week follow. Moving to another week drops them, and when they fail the rest stays.
+  useEffect(() => {
+    if (loading || !digest?.notebooks_skipped) return;
+    const controller = new AbortController();
+    readDigest(new URLSearchParams({ tz: timeZone, week_start: digest.week_start }), controller.signal)
+      .then((whole) => {
+        lastDates.set(whole.week_start, (whole.reminders ?? []).map((note) => note.date));
+        // After a retry the heading has the focus, and it goes away when nothing is coming up.
+        if (document.activeElement?.id === comingUpID && !comingItems(whole).length) document.getElementById('digest-title')?.focus({ preventScroll: true });
+        setDigest({ ...whole, notebooks_skipped: false });
+      })
+      .catch(() => { if (!controller.signal.aborted) setLinesFailedFor(digest); });
+    return () => controller.abort();
+  }, [digest, loading, timeZone, linesAttempt]);
+
+  function retryLines() {
+    // The button gives way to the rows that wait, so the focus moves to their heading.
+    document.getElementById(comingUpID)?.focus({ preventScroll: true });
+    setLinesFailedFor(null);
+    setLinesAttempt((value) => value + 1);
+  }
+
   const empty = !!digest && lanes.every(([key]) => !digest.counts[key]);
   const byOwner = groupByOwner && !empty;
+  const missing = !!digest?.notebooks_skipped;
+  const linesFailed = missing && linesFailedFor === digest;
+  const waiting = missing && !linesFailed;
+  // The copied text has the dated lines, so it waits for them.
+  const copyLabel = missing ? 'Copy as text needs the dated notes' : 'Copy as text';
 
   async function copyText() {
-    if (!digest) return;
+    if (!digest || missing) return;
     try {
       await navigator.clipboard.writeText(digestText(digest, cr, byOwner));
       setCopied('Copied. Paste it into chat or email.');
@@ -262,6 +318,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
 
   useAnnounce(loading && !digest && 'Loading this week', 'polite', 1000);
   useAnnounce(error, 'assertive');
+  useAnnounce(linesFailed && 'The dated notes did not load. Load them again under Coming up.', linesAttempt ? 'assertive' : 'polite');
   // After the person moves to another week, the new week's name is read once it loads.
   useAnnounce(moved && digest && !loading ? weekLabel(digest, true) : '');
   const result = (item: DigestItem, laneStatus: StatusKey) => {
@@ -276,9 +333,10 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
       item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">{cr.label(item.pull_request.number)}</a>,
     ]} />;
   };
-  const items = digest ? comingItems(digest) : [];
-  const comingUp = digest && items.length > 0 && <DigestGroup id="digest-coming-up" heading="Coming up" count={items.length}>
-    <ul className="digest-list">{items.map((item) => <li key={item.key} data-reminder>
+  const notes = digest ? comingItems(digest) : [];
+  const items = digest && waiting ? [...waitingItems(digest), ...notes].sort((a, b) => a.date.localeCompare(b.date)) : notes;
+  const comingUp = digest && (linesFailed || items.length > 0) && <DigestGroup id={comingUpID} heading="Coming up" count={missing ? undefined : items.length} busy={waiting}>
+    <ul className="digest-list">{linesFailed && <li data-lines-failed><Icon name="warning"/><IconButton icon="refresh" label="Load the dated notes again" onClick={retryLines}/></li>}{items.map((item) => 'waiting' in item ? <li key={item.key} data-waiting aria-hidden="true"><span className="digest-title"/><span className="digest-meta"/></li> : <li key={item.key} data-reminder>
       <Line title={item.title} meta={[
         item.when, item.source,
         item.overdue && <span className={item.goal ? 'digest-tag goal-overdue' : 'digest-tag'}>Overdue</span>,
@@ -301,10 +359,10 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
       {/* On a phone the title row keeps room for the week: grouping and copying fold behind one menu. */}
       {digest && (phone ? <MenuButton label="More week actions" className="page-more" menuClassName="page-more-menu">
         {!empty && <button type="button" aria-pressed={groupByOwner} onClick={() => setGroupByOwner(!groupByOwner)}>Group by owner</button>}
-        <button type="button" onClick={() => void copyText()}>Copy as text</button>
+        <button type="button" aria-disabled={missing} aria-label={copyLabel} title={missing ? copyLabel : undefined} onClick={() => void copyText()}>Copy as text</button>
       </MenuButton> : <>
         {!empty && <IconButton icon="person" label="Group by owner" title="Group by owner" aria-pressed={groupByOwner} onClick={() => setGroupByOwner(!groupByOwner)}/>}
-        <IconButton icon="copy" label="Copy as text" title="Copy as text" onClick={() => void copyText()}/>
+        <IconButton icon="copy" label={copyLabel} aria-disabled={missing} onClick={() => void copyText()}/>
       </>)}
     </>}
     messages={<>

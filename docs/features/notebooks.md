@@ -225,15 +225,15 @@ Both `factory` and `both` are refused as a Keep is refused: a result already kep
 
 ## Dated notes
 
-A saved page line with a date marker, written `@YYYY-MM-DD` such as `- [ ] Pay deposit @2026-12-18` or `Plumber arrives @2026-12-18`, can show on **This week** for every signed-in teammate. The marker must start the line or follow a character that is not a letter, digit, underscore, or `@`, so an address such as `ana@2026-12-18.example` is not a marker. The date must be a real calendar date in ISO form, so `@2026-02-30` and `@18/12/2026` are ignored.
+A saved page line with a date marker, written `@YYYY-MM-DD` such as `- [ ] Pay deposit @2026-12-18` or `Plumber arrives @2026-12-18`, can show on **This week** for every signed-in teammate who can open the notebook. The marker must start the line or follow a character that is not a letter, digit, underscore, or `@`, so an address such as `ana@2026-12-18.example` is not a marker. The date must be a real calendar date in ISO form, so `@2026-02-30` and `@18/12/2026` are ignored.
 
 A marker can also carry a time: one space and a 24-hour `HH:MM` time from `00:00` to `23:59` right after the date, such as `- [ ] Call the lender @2026-12-18 14:30`. Anything else after the date, such as `25:00`, `9:05`, `9:5` or two spaces before the time, is not a time: the date still counts, and that text stays in the line.
 
 Lines in a fenced code block and checked tasks (`- [x]` or `- [X]`) are ignored. The text shown is the line without its list prefix and marker, including the marker's time, cut to 120 characters.
 
-Each notebook answers with at most 200 dated lines, and the digest asks at most 20 ready notebooks. The digest lists a dated line when its date falls in the viewed week, and on the current week also lists earlier dated lines as overdue. The list holds at most 50 lines, sorted by date and then time, with a day's lines without a time first, and reports when more exist. A line with a time shows it after the day, such as "Fri 18 Dec, 14:30". Operators and submitters see the same lines, because everyone signed in to the dashboard can read every notebook. A submitter's API token cannot read notebooks, so its digest leaves the lines out.
+Each notebook answers with at most 200 dated lines, and the digest asks at most 20 ready notebooks of those the reader can open. The digest lists a dated line when its date falls in the viewed week, and on the current week also lists earlier dated lines as overdue. The list holds at most 50 lines, sorted by date and then time, with a day's lines without a time first, and reports when more exist. A line with a time shows it after the day, such as "Fri 18 Dec, 14:30". A person sees only the lines of notebooks they can open. Today everyone signed in to the dashboard can open every notebook, so operators and submitters see the same lines. A submitter's API token cannot read notebooks, so its digest leaves the lines out.
 
-The digest asks the notebooks one at a time within one 3-second budget. The first notebook that does not answer ends the pass, and the list shows the lines found so far without a notice, so a Worker that is not answering costs one wait rather than one per notebook.
+The digest asks the notebooks all together and waits at most 3 seconds for them. It shows the lines of every notebook that answered in time, without a notice about the others, so one slow notebook does not hold back the rest. People who read the digest at the same time share the calls, and all digests together take at most half of the places in the Worker's queue. The page shows its requests first and the dated lines when they arrive, as described in [weekly digest](rest-web-ui.md#weekly-digest-this-week).
 
 ### Phone reminders
 

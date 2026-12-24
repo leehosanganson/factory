@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"sync"
 	"time"
 	_ "time/tzdata"
 
@@ -97,6 +98,9 @@ type digestResponse struct {
 	// Reminders are the dated notebook lines for the viewed week, and overdue ones on the current week. Everyone who can open notebooks sees them.
 	Reminders          []digestReminder `json:"reminders,omitempty"`
 	RemindersTruncated bool             `json:"reminders_truncated,omitempty"`
+	// NotebooksSkipped is true when the caller asked not to wait for the notebooks and there are some to ask. The dated
+	// lines and the review links are then missing, and the same request without notebooks=skip has them.
+	NotebooksSkipped bool `json:"notebooks_skipped,omitempty"`
 }
 
 const digestDateLayout = "2006-01-02"
@@ -107,9 +111,65 @@ const digestMaxReminderNotebooks = 20
 // digestMaxReminders caps the dated lines one digest shows.
 const digestMaxReminders = 50
 
-// digestRemindersBudget bounds the whole dated-lines pass of one digest load, across every notebook's call.
+// digestNotebooksBudget bounds how long one digest waits for its notebooks, whatever it asks them.
 // A variable so tests can shorten it.
-var digestRemindersBudget = 3 * time.Second
+var digestNotebooksBudget = 3 * time.Second
+
+// digestMaxNotebookCalls bounds the calls all digests have in the Worker's queue together. It is half of
+// maxNotebookOps, so people who read This week leave room for people who write in a notebook.
+const digestMaxNotebookCalls = maxNotebookOps / 2
+
+// digestCalls runs the notebook questions of digests. Digests that ask the same question at the same time share one call.
+type digestCalls struct {
+	mu    sync.Mutex
+	open  map[digestCallKey]*digestCall
+	slots chan struct{}
+}
+
+type digestCallKey struct{ kind, notebook string }
+
+// digestCall is one question. The answer may be read once done is closed.
+type digestCall struct {
+	done chan struct{}
+	data json.RawMessage
+	ok   bool
+}
+
+func newDigestCalls() *digestCalls {
+	return &digestCalls{open: map[digestCallKey]*digestCall{}, slots: make(chan struct{}, digestMaxNotebookCalls)}
+}
+
+// ask waits for the answer to a question, which ask sends unless it is already on its way. The call outlives ctx,
+// because another digest may wait for it, but not digestNotebooksBudget.
+func (c *digestCalls) ask(ctx context.Context, key digestCallKey, send func(context.Context) (json.RawMessage, bool)) (json.RawMessage, bool) {
+	c.mu.Lock()
+	call := c.open[key]
+	if call == nil {
+		call = &digestCall{done: make(chan struct{})}
+		c.open[key] = call
+		callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), digestNotebooksBudget)
+		go func() {
+			defer cancel()
+			select {
+			case c.slots <- struct{}{}:
+				call.data, call.ok = send(callCtx)
+				<-c.slots
+			case <-callCtx.Done():
+			}
+			c.mu.Lock()
+			delete(c.open, key)
+			c.mu.Unlock()
+			close(call.done)
+		}()
+	}
+	c.mu.Unlock()
+	select {
+	case <-call.done:
+		return call.data, call.ok
+	case <-ctx.Done():
+		return nil, false
+	}
+}
 
 // digestReminder is a dated line of a notebook page that falls in the viewed week, or that is overdue on the
 // current week.
@@ -135,33 +195,32 @@ type notebookReminderLine struct {
 	Time      string `json:"time,omitempty"`
 }
 
-// digestRemindersFor asks each ready notebook, in turn, for its dated lines. A line is shown when its date falls in the
-// viewed week, or when it is before that week and the viewed week is the current one. A notebook whose Worker does
-// not answer contributes nothing. truncated reports that notebooks or lines were left out.
-//
-// The notebooks are asked one at a time, all under one digestRemindersBudget. The first call that does not
-// answer, whether it timed out, found no Worker, or ran out of budget, ends the pass without a notice, so a
-// silent Worker costs one wait rather than one per notebook. The digest then shows the lines it has so far.
-func (h *Handler) digestRemindersFor(r *http.Request, person viewer, window digestWindow, currentWeek time.Time) ([]digestReminder, bool) {
+// digestRemindersFor asks the ready notebooks, all together, for their dated lines. A line is shown when its date falls in
+// the viewed week, or when it is before that week and the viewed week is the current one. A notebook that does not
+// answer before ctx ends contributes nothing. truncated reports that notebooks or lines were left out.
+func digestRemindersFor(ctx context.Context, person viewer, window digestWindow, currentWeek time.Time) ([]digestReminder, bool) {
 	notebooks := person.Notebooks()
 	truncated := len(notebooks) > digestMaxReminderNotebooks
 	if truncated {
 		notebooks = notebooks[:digestMaxReminderNotebooks]
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), digestRemindersBudget)
-	defer cancel()
+	answers := make([]json.RawMessage, len(notebooks))
+	var asked sync.WaitGroup
+	for i, notebook := range notebooks {
+		asked.Go(func() { answers[i], _ = person.AskNotebookForDigest(ctx, "reminders", notebook.Name) })
+	}
+	asked.Wait()
 	overdueShown := window.start.Equal(currentWeek)
 	var reminders []digestReminder
-	for _, notebook := range notebooks {
-		data, ok := person.AskNotebook(ctx, "reminders", notebook.Name)
-		if !ok {
-			break
+	for i, notebook := range notebooks {
+		if answers[i] == nil {
+			continue
 		}
 		var answer struct {
 			Reminders []notebookReminderLine `json:"reminders"`
 			Truncated bool                   `json:"truncated"`
 		}
-		if err := json.Unmarshal(data, &answer); err != nil {
+		if err := json.Unmarshal(answers[i], &answer); err != nil {
 			continue
 		}
 		truncated = truncated || answer.Truncated
@@ -343,34 +402,50 @@ func digestNotebookReview(item *digestItem, name string, thread restjobs.ThreadS
 	}
 }
 
-// digestNotebooksFor is the caller's notebook view. It asks each notebook that has a completed or review
-// hand-off in the digest which of its results still wait for review. A notebook whose Worker does not answer has no
-// waiting results in the view, and its hand-offs are labelled without a review link.
-func (h *Handler) digestNotebooksFor(r *http.Request, caller restserver.Principal, summaries []restjobs.ThreadSummary, window digestWindow) *digestNotebooks {
-	if caller.Role != "operator" && !isDashboardSubmitter(r) {
+// digestNotebooksFor is the caller's notebook view: the notebooks they may open, with no waiting results yet. It is nil
+// for a caller who cannot read notebooks, and when no Worker reports the folder.
+func digestNotebooksFor(r *http.Request, person viewer) *digestNotebooks {
+	// A submitter with an API token cannot read notebooks, so only a signed-in one gets their part of the digest.
+	if person.caller.Role != "operator" && !isDashboardSubmitter(r) {
 		return nil
 	}
-	person := h.viewer(r, caller)
 	names := person.NotebookNames()
 	if names == nil {
 		return nil
 	}
-	view := &digestNotebooks{Names: names, Waiting: map[string]map[string]bool{}}
+	return &digestNotebooks{Names: names, Waiting: map[string]map[string]bool{}}
+}
+
+// askWaiting asks each notebook that has a completed or review hand-off of the caller in the digest, all together, which
+// of its results still wait for review. A notebook that does not answer before ctx ends has no waiting results in the
+// view, and its hand-offs are labelled without a review link.
+func (n *digestNotebooks) askWaiting(ctx context.Context, person viewer, summaries []restjobs.ThreadSummary, window digestWindow) {
+	var mu sync.Mutex
+	var asking sync.WaitGroup
 	asked := map[string]bool{}
 	for _, summary := range summaries {
-		if summary.Submitter != caller.ID || asked[summary.Repository] || !view.has(summary.Repository) {
+		name := summary.Repository
+		if summary.Submitter != person.caller.ID || asked[name] || !n.has(name) {
 			continue
 		}
 		state := restjobs.DeriveThreadState(summary)
 		if (state != restjobs.ThreadStateDone && state != restjobs.ThreadStateReview) || !window.includes(summary, state) {
 			continue
 		}
-		asked[summary.Repository] = true
-		if set, ok := notebookWaitingShortIDs(r.Context(), person, summary.Repository); ok {
-			view.Waiting[summary.Repository] = set
-		}
+		asked[name] = true
+		asking.Go(func() {
+			data, ok := person.AskNotebookForDigest(ctx, "working", name)
+			if !ok {
+				return
+			}
+			if set, ok := waitingShortIDs(data); ok {
+				mu.Lock()
+				n.Waiting[name] = set
+				mu.Unlock()
+			}
+		})
 	}
-	return view
+	asking.Wait()
 }
 
 // digestProjectAndPullRequest returns the Thread's repository alias and the latest pull request a succeeded Job published.
@@ -405,14 +480,21 @@ func listAllThreadSummaries(ctx context.Context, person viewer) (all []restjobs.
 }
 
 func (h *Handler) getDigest(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
-	for key := range r.URL.Query() {
-		if key != "week_start" && key != "tz" {
+	query := r.URL.Query()
+	for key := range query {
+		if key != "week_start" && key != "tz" && key != "notebooks" {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
 		}
 	}
+	// notebooks=skip leaves out what only a notebook's Worker can answer, so the rest arrives at once.
+	skip := query.Has("notebooks")
+	if skip && !slices.Equal(query["notebooks"], []string{"skip"}) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
 	now := time.Now()
-	window, err := parseDigestWindow(r.URL.Query(), now)
+	window, err := parseDigestWindow(query, now)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -425,14 +507,26 @@ func (h *Handler) getDigest(w http.ResponseWriter, r *http.Request, caller rests
 		h.writeManagerError(w, err)
 		return
 	}
-	notebooks := h.digestNotebooksFor(r, caller, summaries, window)
+	currentWeek := startOfDigestWeek(now, window.location)
+	notebooks := digestNotebooksFor(r, person)
+	var reminders []digestReminder
+	var remindersTruncated bool
+	if notebooks != nil && !skip {
+		askCtx, stop := context.WithTimeout(r.Context(), digestNotebooksBudget)
+		defer stop()
+		var asking sync.WaitGroup
+		asking.Go(func() { notebooks.askWaiting(askCtx, person, summaries, window) })
+		asking.Go(func() { reminders, remindersTruncated = digestRemindersFor(askCtx, person, window, currentWeek) })
+		asking.Wait()
+	}
 	digest, err := buildDigest(caller, window, summaries, notebooks, h.threadOwner, person.SeesThreads(), person.OwnThread)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
 	digest.Truncated = truncated
-	currentWeek := startOfDigestWeek(now, window.location)
+	digest.Reminders, digest.RemindersTruncated = reminders, remindersTruncated
+	digest.NotebooksSkipped = skip && notebooks != nil && len(notebooks.Names) > 0
 	digest.CurrentWeek = currentWeek.Format(digestDateLayout)
 	if window.start.Equal(currentWeek) && caller.ID != "" {
 		goals, err := person.Goals("")
@@ -447,10 +541,6 @@ func (h *Handler) getDigest(w http.ResponseWriter, r *http.Request, caller rests
 				digest.DueGoals = append(digest.DueGoals, digestGoal{ID: g.ID, Name: g.Name, DueDate: g.DueDate, Overdue: g.DueDate < today.Format(digestDateLayout)})
 			}
 		}
-	}
-	// A submitter with an API token cannot read notebooks, so only a signed-in one gets their dated lines.
-	if caller.Role == "operator" || isDashboardSubmitter(r) {
-		digest.Reminders, digest.RemindersTruncated = h.digestRemindersFor(r, person, window, currentWeek)
 	}
 	writeJSON(w, http.StatusOK, digest)
 }

@@ -126,6 +126,8 @@ type Handler struct {
 	folders  *folderRegistry
 	// notebooks holds the calls the Worker runs against notebook folders.
 	notebooks *notebookRegistry
+	// digestCalls holds the calls weekly digests wait for.
+	digestCalls *digestCalls
 	// pages reads and writes notebook pages; it runs through notebooks unless a test replaces it.
 	pages notebookPages
 	// live holds the live sessions of the pages people have open.
@@ -201,7 +203,7 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		aliases[alias] = struct{}{}
 	}
 	config.RepositoryAliases = aliases
-	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now)}
+	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now), digestCalls: newDigestCalls()}
 	if directory, ok := manager.(interface {
 		SetScheduleDirectory(restjobs.ScheduleDirectory)
 	}); ok {
