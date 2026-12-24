@@ -235,6 +235,7 @@
 /v1/project-folders/
 /v1/project-folders/{project}/extra
 /v1/project-folders/a/b
+/v1/folder/notebooks/{project}/pictures/plan.png/extra
 /v1/goals/
 /v1/goals/{goal}/
 /v1/goals/{goal}/extra
@@ -454,6 +455,7 @@
   submitter: GET 404 not_found; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/folder/notebooks/{project}/results/{job}
+/v1/folder/notebooks/{project}/pictures/plan.md
 /v1/threads/{thread}
 /v1/threads/{thread}/entries
 /v1/jobs/{job}
@@ -557,6 +559,7 @@
   submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/threads/{thread}/jobs
+/v1/folder/notebooks/{project}/pictures
 /v1/folder/notebooks/{project}/pages/plan.md/live/steps
 /v1/folder/notebooks/{project}/pages/plan.md/live/presence
 /v1/folder/notebooks/{project}/pages/plan.md/live/save
@@ -689,6 +692,7 @@
 /v1/folder/notebooks/{project}/pages/plan.md/links
 /v1/folder/notebooks/{project}/pages/plan.md/history
 /v1/folder/notebooks/{project}/pages/plan.md/live
+/v1/folder/notebooks/{project}/pictures/plan.png
 
   admin: GET 503 notebook_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 400
   submitter: GET 503 notebook_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 400

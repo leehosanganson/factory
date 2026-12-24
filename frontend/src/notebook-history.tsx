@@ -290,8 +290,9 @@ export function OldVersion({ csrf, name, file, version }: { csrf: string; name: 
       {shown && previous !== undefined && (
         <article ref={article} tabIndex={-1} className="page-body" aria-label={comparing ? 'Page changes' : newest ? 'Current version text' : 'Old version text'}>
           <PageBoundary>
-            {comparing ? <ChangesText {...comparing} />
-              : <LoadedPageLinks name={name} text={shown.old.content}><Markdown source={shown.old.content} shift={1} skipTitle={shown.page.page.title} /></LoadedPageLinks>}
+            <LoadedPageLinks name={name} text={shown.old.content}>
+              {comparing ? <ChangesText {...comparing} /> : <Markdown source={shown.old.content} shift={1} skipTitle={shown.page.page.title} />}
+            </LoadedPageLinks>
           </PageBoundary>
         </article>
       )}

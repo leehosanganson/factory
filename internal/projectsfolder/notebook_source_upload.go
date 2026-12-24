@@ -117,44 +117,23 @@ func (f *Folder) AddSource(ctx context.Context, name string, chunk SourceChunk) 
 		if err := checkSourceHead(chunk.Data[:min(len(chunk.Data), sourceSniffBytes)], chunk.File); err != nil {
 			return fail(addKindError(err))
 		}
-		if err := makeRoomForUpload(sourcesDir, partial); err != nil {
+		if active, err := otherUploads(sourcesDir, sourceUploadPrefix, partial); err != nil {
 			return Source{}, err
+		} else if active >= MaxSourceUploads {
+			return Source{}, ErrSourceUploadsBusy
 		}
 	}
-	flags := unix.O_RDWR | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_CLOEXEC
-	if first {
-		flags |= unix.O_CREAT
-	}
-	fd, err := unix.Openat(dirFD, partial, flags, 0o600)
-	if errors.Is(err, unix.ENOENT) {
+	file, err := writeUploadPiece(dirFD, partial, chunk.Offset, chunk.Data)
+	if errors.Is(err, fs.ErrNotExist) {
 		if chunk.Done && sourceAlreadyAdded(dirFD, chunk) {
 			return Source{File: chunk.File, Size: end}, nil
 		}
 		return Source{}, ErrSourceUploadLost
 	}
 	if err != nil {
-		return fail(ErrSourceUploadLost)
+		return fail(err)
 	}
-	file := os.NewFile(uintptr(fd), partial)
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return fail(ErrSourceUploadLost)
-	}
-	switch info.Size() {
-	case chunk.Offset:
-		if _, err := file.WriteAt(chunk.Data, chunk.Offset); err != nil {
-			return fail(ErrUnsupportedLayout)
-		}
-	case end:
-		// The piece was written before and its answer was lost; it is accepted once it matches.
-		written := make([]byte, len(chunk.Data))
-		if _, err := file.ReadAt(written, chunk.Offset); err != nil || !bytes.Equal(written, chunk.Data) {
-			return fail(ErrSourceUploadLost)
-		}
-	default:
-		return fail(ErrSourceUploadLost)
-	}
 	if !chunk.Done {
 		return Source{File: chunk.File, Size: end}, nil
 	}
@@ -182,6 +161,47 @@ func (f *Folder) AddSource(ctx context.Context, name string, chunk SourceChunk) 
 	_ = unix.Unlinkat(dirFD, partial, 0)
 	_ = sourcesDir.Sync()
 	return Source{File: chunk.File, Size: end}, nil
+}
+
+// writeUploadPiece writes one piece to the partial file of an upload in an opened folder, without following a link, and
+// returns the open file. The first piece makes the file. It returns fs.ErrNotExist when a later piece finds none.
+func writeUploadPiece(dirFD int, partial string, offset int64, data []byte) (_ *os.File, err error) {
+	flags := unix.O_RDWR | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_CLOEXEC
+	if offset == 0 {
+		flags |= unix.O_CREAT
+	}
+	fd, err := unix.Openat(dirFD, partial, flags, 0o600)
+	if errors.Is(err, unix.ENOENT) {
+		return nil, fs.ErrNotExist
+	}
+	if err != nil {
+		return nil, ErrSourceUploadLost
+	}
+	file := os.NewFile(uintptr(fd), partial)
+	defer func() {
+		if err != nil {
+			_ = file.Close()
+		}
+	}()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, ErrSourceUploadLost
+	}
+	switch info.Size() {
+	case offset:
+		if _, err := file.WriteAt(data, offset); err != nil {
+			return nil, ErrUnsupportedLayout
+		}
+	case offset + int64(len(data)):
+		// The piece was written before and its answer was lost; it is accepted once it matches.
+		written := make([]byte, len(data))
+		if _, err := file.ReadAt(written, offset); err != nil || !bytes.Equal(written, data) {
+			return nil, ErrSourceUploadLost
+		}
+	default:
+		return nil, ErrSourceUploadLost
+	}
+	return file, nil
 }
 
 // addKindError is the refusal for a file being added whose start does not match its kind: a Word file's own
@@ -235,17 +255,16 @@ func (f *Folder) AbortSource(ctx context.Context, name, upload string) error {
 	return nil
 }
 
-// makeRoomForUpload removes partial files no piece reached for a while, and refuses a new upload when
-// MaxSourceUploads others are still being added. own is the new upload's partial file, which a retried
-// first piece may already have made.
-func makeRoomForUpload(sourcesDir *os.File, own string) error {
-	entries, err := sourcesDir.ReadDir(-1)
+// otherUploads removes partial files no piece reached for a while, and counts the others that are still being added.
+// Their names start with prefix. own is the new upload's partial file, which a retried first piece may already have made.
+func otherUploads(dir *os.File, prefix, own string) (int, error) {
+	entries, err := dir.ReadDir(-1)
 	if err != nil {
-		return ErrUnsupportedLayout
+		return 0, ErrUnsupportedLayout
 	}
 	active := 0
 	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), sourceUploadPrefix) || entry.Name() == own {
+		if !strings.HasPrefix(entry.Name(), prefix) || entry.Name() == own {
 			continue
 		}
 		info, err := entry.Info()
@@ -253,13 +272,10 @@ func makeRoomForUpload(sourcesDir *os.File, own string) error {
 			continue
 		}
 		if time.Since(info.ModTime()) > sourceUploadStale {
-			_ = unix.Unlinkat(int(sourcesDir.Fd()), entry.Name(), 0)
+			_ = unix.Unlinkat(int(dir.Fd()), entry.Name(), 0)
 			continue
 		}
 		active++
 	}
-	if active >= MaxSourceUploads {
-		return ErrSourceUploadsBusy
-	}
-	return nil
+	return active, nil
 }

@@ -51,6 +51,9 @@ func readDocx(t *testing.T, document []byte) (map[string]string, []docxParagraph
 	t.Helper()
 	parts := docxParts(t, document)
 	for name, content := range parts {
+		if strings.HasPrefix(name, "word/media/") {
+			continue
+		}
 		decoder := xml.NewDecoder(strings.NewReader(content))
 		for {
 			if _, err := decoder.Token(); err == io.EOF {
@@ -141,7 +144,7 @@ const docxSamplePage = "# Renovation plan\n\n" +
 	"~~struck~~ <div>raw html</div> ![photo](x.png) my_file_name **unclosed\n"
 
 func TestNotebookPageDocxHoldsTheFormattedPage(t *testing.T) {
-	document, err := notebookPageDocx("Renovation plan", docxSamplePage)
+	document, err := notebookPageDocx("Renovation plan", docxSamplePage, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +195,7 @@ func TestNotebookPageDocxHoldsTheFormattedPage(t *testing.T) {
 		"Lee & Sons <Joinery>":                                           "TableText",
 		"\"Best\" Painters":                                              "TableText",
 		"$8,400":                                                         "TableText",
-		"~~struck~~ <div>raw html</div> !photo (x.png) my_file_name **unclosed": "",
+		"~~struck~~ <div>raw html</div> photo my_file_name **unclosed": "",
 	}
 	for text, style := range wantStyles {
 		paragraph, ok := findParagraph(paragraphs, text)
@@ -235,12 +238,12 @@ func TestNotebookPageDocxHoldsTheFormattedPage(t *testing.T) {
 	}
 
 	// No word of the page is left out: every run of letters and numbers in the page is in the document's text. A
-	// list's numbers are Word's own numbering, so they are not page text.
+	// list's numbers are Word's own numbering, so they are not page text. A picture that is not there shows only its words.
 	var all strings.Builder
 	for _, paragraph := range paragraphs {
 		all.WriteString(paragraph.text + "\n")
 	}
-	text := regexp.MustCompile(`(?m)^\s*\d+[.)]\s`).ReplaceAllString(docxSamplePage, "")
+	text := regexp.MustCompile(`(?m)^\s*\d+[.)]\s`).ReplaceAllString(strings.ReplaceAll(docxSamplePage, "(x.png)", ""), "")
 	for _, word := range regexp.MustCompile(`[A-Za-z0-9]+`).FindAllString(text, -1) {
 		if !strings.Contains(all.String(), word) {
 			t.Fatalf("the word %q is missing from the document", word)
@@ -249,7 +252,7 @@ func TestNotebookPageDocxHoldsTheFormattedPage(t *testing.T) {
 }
 
 func TestNotebookPageDocxAddsTheTitleWhenThePageHasNone(t *testing.T) {
-	document, err := notebookPageDocx("Diary", "Just text & more.\n")
+	document, err := notebookPageDocx("Diary", "Just text & more.\n", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +264,7 @@ func TestNotebookPageDocxAddsTheTitleWhenThePageHasNone(t *testing.T) {
 
 // Characters XML can't hold become U+FFFD instead of breaking the file or going missing.
 func TestNotebookPageDocxKeepsCharactersXMLCannotHold(t *testing.T) {
-	document, err := notebookPageDocx("Odd", "a\x01b\x0bc \uFFFE end\n")
+	document, err := notebookPageDocx("Odd", "a\x01b\x0bc \uFFFE end\n", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +331,7 @@ func TestNotebookPageDocxStaysWithinLimitsOnHostilePages(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			started := time.Now()
-			document, err := notebookPageDocx("Hostile", tc.page)
+			document, err := notebookPageDocx("Hostile", tc.page, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -357,7 +360,7 @@ func TestNotebookPageDocxRefusesAPageThatGrowsTooLarge(t *testing.T) {
 	if len(page) > 256<<10 {
 		t.Fatalf("the test page is %d bytes, over the page limit", len(page))
 	}
-	if _, err := notebookPageDocx("Huge", page); !errors.Is(err, errDocxTooLarge) {
+	if _, err := notebookPageDocx("Huge", page, nil); !errors.Is(err, errDocxTooLarge) {
 		t.Fatalf("err = %v, want errDocxTooLarge", err)
 	}
 }

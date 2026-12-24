@@ -51,10 +51,14 @@ export function EditorMenuList({ menu, container }: { menu: EditorMenu; containe
     // The place is read after the editor has scrolled the cursor line into view.
     const measure = () => view.requestMeasure({ key: menu, read: spot, write: (next) => { if (next) setPlace(next); } });
     measure();
+    // A picture that loads while the menu is open moves the line it belongs to.
+    const moved = new ResizeObserver(measure);
+    moved.observe(view.contentDOM);
     const viewport = window.visualViewport;
     window.addEventListener('resize', measure);
     viewport?.addEventListener('resize', measure);
     return () => {
+      moved.disconnect();
       window.removeEventListener('resize', measure);
       viewport?.removeEventListener('resize', measure);
     };

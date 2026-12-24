@@ -7,7 +7,9 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,8 +18,8 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-// A page's Word download turns the saved Markdown into a small .docx built only from text: no images, links to other
-// files, fields or macros. It reads the same subset the page view renders: headings, paragraphs, bullet and numbered
+// A page's Word download turns the saved Markdown into a small .docx built from its text and its pictures: no links to
+// other files, fields or macros. It reads the same subset the page view renders: headings, paragraphs, bullet and numbered
 // lists, task lines, block quotes, fenced code, pipe tables, strong, emphasis, inline code and links. Syntax it does not
 // know stays as plain text, so no text is left out.
 const (
@@ -63,7 +65,9 @@ func (h *Handler) downloadPageDocx(w http.ResponseWriter, r *http.Request, name,
 		writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
 		return
 	}
-	document, err := notebookPageDocx(read.Page.Title, read.Content)
+	document, err := notebookPageDocx(read.Page.Title, read.Content, func(files []string) map[string][]byte {
+		return h.docxPictureData(r.Context(), name, files)
+	})
 	if errors.Is(err, errDocxTooLarge) {
 		writeError(w, http.StatusRequestEntityTooLarge, "page_too_large", errDocxTooLarge.Error())
 		return
@@ -76,6 +80,7 @@ func (h *Handler) downloadPageDocx(w http.ResponseWriter, r *http.Request, name,
 	w.Header().Set("Content-Disposition", docxDisposition(read.Page.Title, file))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	allowSlowReader(w)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(document)
 }
@@ -140,11 +145,27 @@ func percentEncode(value string) string {
 	return out.String()
 }
 
-// notebookPageDocx makes the .docx file for a page with this title and Markdown text.
-func notebookPageDocx(title, markdown string) ([]byte, error) {
-	d := &docxBuilder{}
-	lines := strings.Split(strings.ReplaceAll(markdown, "\r\n", "\n"), "\n")
+// notebookPageDocx makes the .docx file for a page with this title and Markdown text. load reads the pictures the page
+// shows, by file name; one it leaves out shows its words.
+func notebookPageDocx(title, markdown string, load func(files []string) map[string][]byte) ([]byte, error) {
 	title = strings.TrimSpace(title)
+	d := &docxBuilder{}
+	if err := d.page(title, markdown); err != nil {
+		return nil, err
+	}
+	if len(d.missing) > 0 && load != nil {
+		if pictures := docxPictures(d.missing, load(d.missing)); len(pictures) > 0 {
+			d = &docxBuilder{pictures: pictures}
+			if err := d.page(title, markdown); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return d.archive(title)
+}
+
+func (d *docxBuilder) page(title, markdown string) error {
+	lines := strings.Split(strings.ReplaceAll(markdown, "\r\n", "\n"), "\n")
 	if title != "" {
 		d.paragraph(docxParagraph{style: "Title", runs: []docxRun{{text: title}}})
 		// A first level-1 heading that repeats the title is not written twice, as on the page view.
@@ -159,17 +180,19 @@ func notebookPageDocx(title, markdown string) ([]byte, error) {
 		}
 	}
 	if err := d.blocks(lines, 0); err != nil {
-		return nil, err
+		return err
 	}
 	if d.size() > maxDocxXMLBytes {
-		return nil, errDocxTooLarge
+		return errDocxTooLarge
 	}
-	return d.archive(title)
+	return nil
 }
 
 type docxRun struct {
 	text               string
 	bold, italic, code bool
+	// picture is the file of a picture beside the page. text is then its words.
+	picture string
 }
 
 type docxParagraph struct {
@@ -187,6 +210,12 @@ type docxBuilder struct {
 	body      bytes.Buffer
 	numbering bytes.Buffer
 	nextNum   int
+	// pictures are the pictures the file holds, by file name. missing are the others the page shows, once each.
+	pictures map[string]docxPicture
+	missing  []string
+	drawings int
+	// columns is set inside a table.
+	columns int
 }
 
 func (d *docxBuilder) size() int { return d.body.Len() + d.numbering.Len() }
@@ -230,6 +259,15 @@ func (d *docxBuilder) paragraph(p docxParagraph) {
 // run writes text with its formatting. A tab becomes a Word tab, and every other character is escaped for XML; a
 // character XML can't hold becomes U+FFFD, so it is still visible.
 func (d *docxBuilder) run(run docxRun) {
+	if run.picture != "" {
+		if picture, held := d.pictures[run.picture]; held {
+			d.picture(picture, run.text)
+			return
+		}
+		if !slices.Contains(d.missing, run.picture) && len(d.missing) < maxDocxPictures {
+			d.missing = append(d.missing, run.picture)
+		}
+	}
 	if run.text == "" {
 		return
 	}
@@ -594,6 +632,8 @@ func (d *docxBuilder) table(align, header []string, rows []string, indent int) e
 		fmt.Fprintf(b, `<w:gridCol w:w="%d"/>`, width)
 	}
 	b.WriteString("</w:tblGrid>")
+	d.columns = len(align)
+	defer func() { d.columns = 0 }()
 	d.tableRow(align, header, true)
 	for _, row := range rows {
 		if d.size() > maxDocxXMLBytes {
@@ -628,7 +668,8 @@ func (d *docxBuilder) tableRow(align, cells []string, header bool) {
 }
 
 // docxInline reads inline code, links, strong and emphasis, as the page view does. A link is written as its label
-// and then its address in brackets, since the file holds no links. A marker without its closing marker stays text.
+// and then its address in brackets, since the file holds no links.
+// A picture beside the page is a run of its own. A marker without its closing marker stays text.
 func docxInline(text string, style docxRun) []docxRun {
 	var runs []docxRun
 	var plain strings.Builder
@@ -648,6 +689,20 @@ func docxInline(text string, style docxRun) []docxRun {
 			runs = append(runs, run)
 			i = next
 			continue
+		}
+		if text[i] == '!' && i+1 < len(text) {
+			if label, address, next, ok := docxLink(text, i+1); ok {
+				if file, beside := pagePicture(address); beside {
+					flush()
+					run := style
+					run.text, run.picture = label, file
+					runs = append(runs, run)
+					i = next
+				} else {
+					i++ // It is a link without the mark, as on the page view.
+				}
+				continue
+			}
 		}
 		if label, address, next, ok := docxLink(text, i); ok {
 			flush()
@@ -765,11 +820,16 @@ func docxLink(text string, i int) (string, string, int, bool) {
 func (d *docxBuilder) archive(title string) ([]byte, error) {
 	var titleXML bytes.Buffer
 	_ = xml.EscapeText(&titleXML, []byte(title))
+	pictures := slices.SortedFunc(maps.Values(d.pictures), func(a, b docxPicture) int { return a.id - b.id })
+	var pictureRels strings.Builder
+	for _, picture := range pictures {
+		fmt.Fprintf(&pictureRels, `<Relationship Id="picture%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="%s"/>`, picture.id, picture.part)
+	}
 	parts := []struct{ name, content string }{
 		{"[Content_Types].xml", docxContentTypes},
 		{"_rels/.rels", docxPackageRels},
 		{"docProps/core.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n" + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>` + titleXML.String() + `</dc:title><dc:creator>Factory</dc:creator></cp:coreProperties>`},
-		{"word/_rels/document.xml.rels", docxDocumentRels},
+		{"word/_rels/document.xml.rels", docxDocumentRels + pictureRels.String() + "</Relationships>"},
 		{"word/styles.xml", docxStyles},
 		{"word/numbering.xml", docxNumberingStart + d.numbering.String() + "</w:numbering>"},
 		{"word/document.xml", docxDocumentStart + d.body.String() + docxDocumentEnd},
@@ -777,11 +837,12 @@ func (d *docxBuilder) archive(title string) ([]byte, error) {
 	var out bytes.Buffer
 	archive := zip.NewWriter(&out)
 	for _, part := range parts {
-		entry, err := archive.CreateHeader(&zip.FileHeader{Name: part.name, Method: zip.Deflate, Modified: docxModified})
-		if err == nil {
-			_, err = entry.Write([]byte(part.content))
+		if err := writeZipEntry(archive, part.name, zip.Deflate, docxModified, []byte(part.content)); err != nil {
+			return nil, err
 		}
-		if err != nil {
+	}
+	for _, picture := range pictures {
+		if err := writeZipEntry(archive, "word/"+picture.part, zip.Store, docxModified, picture.data); err != nil {
 			return nil, err
 		}
 	}
@@ -792,16 +853,16 @@ func (d *docxBuilder) archive(title string) ([]byte, error) {
 }
 
 const docxContentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`
 
 const docxPackageRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`
 
 const docxDocumentRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>`
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>`
 
 const docxDocumentStart = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>`
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"` + docxPictureNamespaces + `><w:body>`
 
 // The section is A4 with 2.54 cm margins.
 const docxDocumentEnd = `<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`

@@ -19,7 +19,8 @@ const followupDiffName = "previous.diff"
 // PrepareFollowup writes the earlier result's changes into the follow-up job's workspace at dest, as
 // a patch named previous.diff. The earlier result is not in the notebook yet when it is pending, so
 // the follow-up starts from the notebook's current version and gets its changes this way. A patch
-// longer than ReviewMaxBytes is cut at a character boundary, with a line that says so.
+// longer than ReviewMaxBytes is cut at a character boundary, with a line that says so. A patch can't hold
+// a picture, so the pictures the earlier result added or changed are beside it, under their paths.
 // A result that is no longer waiting, because it was discarded or already kept, combined, or chosen,
 // returns ErrResultMissing and writes nothing: there is no pending change to carry over.
 func (f *Folder) PrepareFollowup(ctx context.Context, name, shortID, dest string) error {
@@ -56,6 +57,10 @@ func (f *Folder) PrepareFollowup(ctx context.Context, name, shortID, dest string
 	if len(patch) > ReviewMaxBytes {
 		patch = strings.ToValidUTF8(patch[:ReviewMaxBytes], "") + "\n[The rest of the earlier change is not shown here.]\n"
 	}
+	changes, err := diffEntries(ctx, dir, base, tip)
+	if err != nil {
+		return err
+	}
 	helpers := filepath.Join(dest, FollowupDirName)
 	if err := os.RemoveAll(helpers); err != nil {
 		return ErrUnsupportedLayout
@@ -65,6 +70,30 @@ func (f *Folder) PrepareFollowup(ctx context.Context, name, shortID, dest string
 	}
 	if err := os.WriteFile(filepath.Join(helpers, followupDiffName), []byte(patch), 0o600); err != nil {
 		return ErrUnsupportedLayout
+	}
+	return copyResultPictures(ctx, dir, tip, helpers, changes)
+}
+
+// copyResultPictures writes the pictures a result added or changed under dest. One that Factory could not keep is
+// left out; the person sees why when they look at that result.
+func copyResultPictures(ctx context.Context, dir, tip, dest string, changes []resultChange) error {
+	for _, change := range changes {
+		if change.Status == "D" || !ValidPicturePath(change.Path) {
+			continue
+		}
+		content, err := pageSideContent(ctx, dir, tip, change.Path)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Join(dest, notebookPagesDir), 0o700); err != nil {
+			return ErrUnsupportedLayout
+		}
+		if err := os.WriteFile(filepath.Join(dest, change.Path), []byte(content), 0o600); err != nil {
+			return ErrUnsupportedLayout
+		}
 	}
 	return nil
 }

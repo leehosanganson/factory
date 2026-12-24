@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Markdown } from './markdown';
 import { PageLinks, usePages } from './page-links';
+import { editorPictures } from './editor/pictures';
 import { EditorLinks } from './editor/links';
 import { cellAt, cellForFormat, tableKey } from './editor/tables';
 import { tableGrid } from './editor/table-grid';
@@ -208,6 +209,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const [instructAgent, setInstructAgent] = useState<AgentChoice | null>(null);
   // menu is the list that opens at the cursor for "/" and "[[". Its rows follow the agents and pages as they load.
   const [menu] = useState(() => new EditorMenu());
+  const [pictureError, setPictureError] = useState('');
   const [links] = useState(() => new EditorLinks(name));
   const { list: pageList, pages, load: loadPages } = usePages(name, draft);
   useEffect(() => {
@@ -548,6 +550,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   useAnnounce(notice);
   useAnnounce(preparing && `Preparing the ${preparing}`, 'polite', 1000);
   useAnnounce(downloadError, 'assertive');
+  useAnnounce(pictureError, 'assertive');
   useAnnounce(saveError, 'assertive');
   if (failed) {
     return (
@@ -778,15 +781,16 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       {preparing && <p data-message="note" className="notebook-status">Preparing the {preparing}…</p>}
       {downloadError && <p data-message="error" className="notebook-error">{downloadError}</p>}
       {copyNote && <p data-message={copyNote.ok ? 'note' : 'error'} className={copyNote.ok ? 'notebook-status' : 'notebook-error'}>{copyNote.text}</p>}
+      {pictureError && <p data-message="error" className="notebook-error">{pictureError}</p>}
       {saveError && <p data-message="error" className="notebook-error">{saveError}</p>}
       {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
       <div className="page-editor-panes" data-view={preview && !handing ? 'preview' : 'write'}>
         <div className="page-editor" ref={editorBox} data-instructing={instructShown || undefined} onPointerDownCapture={() => { settle.current.pointer = true; }}>
-          <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type / to insert a heading, list or table, and [[ to link to a page. Control+Enter opens the link at the cursor, and Alt with an arrow key moves its block.</p>
+          <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type / to insert a picture, heading, list or table, and [[ to link to a page. Control+Enter opens the link at the cursor, and Alt with an arrow key moves its block.</p>
           <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus={!matchMedia(phoneLayout).matches}
             key={liveSession ? `live-${editorGeneration}-${raw}-${prefix.length}` : undefined}
             live={liveSession ? () => openLiveEditor(liveSession) : undefined}
-            extensions={[menu.extension, links.extension, grip, tableGrid]}
+            extensions={[menu.extension, links.extension, editorPictures({ name, csrf, error: setPictureError }), grip, tableGrid]}
             value={body} readOnly={saving || handing || offer !== null || (!!liveStatus && !liveStatus.canEdit)}
             onView={(view) => { pageEditor.current = view; }}
             onSelectionChange={readSelection}

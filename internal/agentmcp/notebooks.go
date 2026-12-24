@@ -102,6 +102,9 @@ func runListPages(ctx context.Context, factory Factory, arguments listPages) (an
 			Title     string `json:"title"`
 			UpdatedAt string `json:"updated_at"`
 		} `json:"pages"`
+		Pictures []struct {
+			File string `json:"file"`
+		} `json:"pictures"`
 	}
 	if err := get(ctx, factory, path, nil, &list); err != nil {
 		return nil, err
@@ -115,7 +118,11 @@ func runListPages(ctx context.Context, factory Factory, arguments listPages) (an
 	for _, listed := range list.Pages {
 		pages = append(pages, page{listed.File, listed.Title, listed.UpdatedAt})
 	}
-	return map[string]any{"pages": pages}, nil
+	pictures := []string{}
+	for _, picture := range list.Pictures {
+		pictures = append(pictures, picture.File)
+	}
+	return map[string]any{"pages": pages, "pictures": pictures}, nil
 }
 
 type readPage struct {

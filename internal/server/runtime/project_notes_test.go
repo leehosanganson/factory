@@ -321,7 +321,7 @@ func TestLinksGiveNoOtherFilesAndTouchNone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := folderSnapshot(t, dir); strings.Contains(text, "private") || strings.Contains(text, "linked.md") || !strings.Contains(text, "good.md") || !strings.Contains(text, `Factory could not copy every page of the notebook "Plan".`) {
+	if text := folderSnapshot(t, dir); strings.Contains(text, "private") || strings.Contains(text, "linked.md") || !strings.Contains(text, "good.md") || !strings.Contains(text, `Factory could not copy every page and picture of the notebook "Plan".`) {
 		t.Errorf("copy = %q, want the good page and word of the other", text)
 	}
 	if err := removeProjectNotes(output); err != nil {

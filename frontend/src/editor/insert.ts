@@ -3,6 +3,7 @@ import type { ChangeSpec, Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import type { AgentChoice } from '../agent-field';
 import { pageLink } from '../page-names';
+import { pickPictures } from './pictures';
 import { openMenu, type MenuOption } from './menu';
 
 // What the "/" menu inserts. Each choice replaces the typed "/words" and changes as little text as it can, as one
@@ -85,6 +86,7 @@ export function insertOptions(agents: AgentChoice[], assign: (view: EditorView, 
   };
   return [
     ...kinds.filter(({ id }) => !inCell || id === 'date').map(({ id, label, words, edit }): MenuOption => ({ id, label, words, run: (view, from, to) => apply(view, edit(view.state.doc, from, to)) })),
+    ...inCell ? [] : [{ id: 'picture', label: 'Picture', words: 'image photo', run: pickPictures }],
     {
       id: 'page', label: 'Link to a page', words: 'page',
       run: (view, from, to) => view.dispatch({ changes: { from, to, insert: '[[' }, selection: { anchor: from + 2 }, effects: openMenu.of({ kind: 'page', from }), userEvent: 'input.insert' }),

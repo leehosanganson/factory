@@ -3,7 +3,6 @@ package restapi
 import (
 	"archive/zip"
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -113,7 +112,13 @@ func (n *notebookRegistry) enqueue(kind, notebook string, args json.RawMessage) 
 	if n.reportedAt.IsZero() || now.Sub(n.reportedAt) > notebookWorkerTTL {
 		return nil, errNotebookUnavailable
 	}
-	if len(n.ops) >= maxNotebookOps || n.pendingForLocked(kind, notebook) >= maxNotebookOpsPerNotebook {
+	// Pieces of pictures have their own places, so a page full of pictures never keeps out a page someone saves.
+	pictures := n.pictureReadsLocked()
+	if kind == notebookReadPictureKind {
+		if pictures >= maxPictureReads {
+			return nil, errNotebookBusy
+		}
+	} else if len(n.ops)-pictures >= maxNotebookOps || n.pendingForLocked(kind, notebook) >= maxNotebookOpsPerNotebook {
 		return nil, errNotebookBusy
 	}
 	id, err := randomHex()
@@ -130,7 +135,17 @@ func (n *notebookRegistry) enqueue(kind, notebook string, args json.RawMessage) 
 func (n *notebookRegistry) pendingForLocked(kind, notebook string) int {
 	count := 0
 	for _, op := range n.ops {
-		if op.notebook == notebook && (kind == "search_pages") == (op.kind == "search_pages") {
+		if op.kind != notebookReadPictureKind && op.notebook == notebook && (kind == "search_pages") == (op.kind == "search_pages") {
+			count++
+		}
+	}
+	return count
+}
+
+func (n *notebookRegistry) pictureReadsLocked() int {
+	count := 0
+	for _, op := range n.ops {
+		if op.kind == notebookReadPictureKind {
 			count++
 		}
 	}
@@ -200,6 +215,8 @@ func (n *notebookRegistry) sync(req notebookSyncRequest) notebookSyncResponse {
 	response := notebookSyncResponse{Hot: now.Before(n.hotUntil), Ops: []notebookOpDeliver{}}
 	// Send at most one scan per batch, behind ordinary reads and writes.
 	var search *notebookOp
+	// Pieces of pictures go last. They ask for little and are few.
+	var pictures []*notebookOp
 	delivered := 0
 	for _, op := range n.ops {
 		if op.claimed {
@@ -209,6 +226,10 @@ func (n *notebookRegistry) sync(req notebookSyncRequest) notebookSyncResponse {
 			if search == nil {
 				search = op
 			}
+			continue
+		}
+		if op.kind == notebookReadPictureKind {
+			pictures = append(pictures, op)
 			continue
 		}
 		if len(response.Ops) > 0 && delivered+len(op.args) > notebookDeliverBytes {
@@ -221,6 +242,10 @@ func (n *notebookRegistry) sync(req notebookSyncRequest) notebookSyncResponse {
 	if search != nil && delivered+len(search.args) <= notebookDeliverBytes {
 		search.claimed = true
 		response.Ops = append(response.Ops, notebookOpDeliver{ID: search.id, Kind: search.kind, Args: search.args, QueuedMS: now.Sub(search.createdAt).Milliseconds()})
+	}
+	for _, op := range pictures {
+		op.claimed = true
+		response.Ops = append(response.Ops, notebookOpDeliver{ID: op.id, Kind: op.kind, Notebook: op.notebook, Args: op.args, QueuedMS: now.Sub(op.createdAt).Milliseconds()})
 	}
 	return response
 }
@@ -284,6 +309,11 @@ type notebookRoute struct {
 	docx bool
 	// sources is set for the list of files in the notebook's sources folder.
 	sources bool
+	// pictures is set for the pictures beside the pages: adding one, or reading the one picture names. With result,
+	// picture is one the job left, or one it found when before is set.
+	pictures bool
+	picture  string
+	before   bool
 	// live names a live page route: open, events, steps, presence, save, or a suggestion decision
 	// (keep, drop, keep-all, drop-all), or a comment route. suggestion is the suggestion ID of a single
 	// keep or drop.
@@ -326,6 +356,10 @@ var notebookRoutes = []notebookRouteSpec{
 		return notebookRoute{name: p["name"], file: strings.TrimSuffix(p["docx"], ".docx") + ".md", docx: true}
 	}},
 	{"{name}/sources", []string{http.MethodGet, http.MethodPost}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], sources: true} }},
+	{"{name}/pictures", []string{http.MethodPost}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], pictures: true} }},
+	{"{name}/pictures/{file}", []string{http.MethodGet}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], pictures: true, picture: p["file"]}
+	}},
 	{"{name}/pages/{file}", []string{http.MethodGet, http.MethodPut}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], file: p["file"]} }},
 	{"{name}/pages/{file}/links", []string{http.MethodGet}, func(p map[string]string) notebookRoute {
 		return notebookRoute{name: p["name"], file: p["file"], links: true}
@@ -362,6 +396,12 @@ var notebookRoutes = []notebookRouteSpec{
 		return notebookRoute{name: p["name"], delegations: true, delegation: p["delegation"], cancel: true}
 	}},
 	{"{name}/results/{result}", []string{http.MethodGet}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], result: p["result"]} }},
+	{"{name}/results/{result}/pictures/before/{file}", []string{http.MethodGet}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], result: p["result"], picture: p["file"], before: true}
+	}},
+	{"{name}/results/{result}/pictures/after/{file}", []string{http.MethodGet}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], result: p["result"], picture: p["file"]}
+	}},
 	{"{name}/results/{result}/{action}", []string{http.MethodPost}, func(p map[string]string) notebookRoute {
 		return notebookRoute{name: p["name"], result: p["result"], resultAction: p["action"]}
 	}},
@@ -402,8 +442,8 @@ func findNotebookRoute(path string) (notebookRouteSpec, notebookRoute, bool) {
 }
 
 // PathEncodingAllowed reports whether u's path is written as the API takes it: as plain text, with no part encoded. Only
-// the page in a notebook's address may be, because a page has a name such as Opening hours.md. The dashboard proxy and
-// the API both use it.
+// the page or picture in a notebook's address may be, because it has a name such as Opening hours.md. The dashboard proxy
+// and the API both use it.
 func PathEncodingAllowed(u *url.URL) bool {
 	written, path := u.EscapedPath(), u.Path
 	if written == path {
@@ -411,11 +451,15 @@ func PathEncodingAllowed(u *url.URL) bool {
 	}
 	apiPath := strings.TrimPrefix(path, "/ui/api")
 	route, ok := parseNotebookRoute(apiPath)
-	if !ok || !projectsfolder.ValidPagePath("pages/"+route.file) {
+	if !ok || !projectsfolder.ValidPagePath("pages/"+route.file) && !projectsfolder.ValidPictureName(route.picture) {
 		return false
 	}
-	// A page stands after the notebook's name and one more part, as in /v1/folder/notebooks/{name}/pages/{file}.
+	// A page or picture stands after the notebook's name and one more part, as in /v1/folder/notebooks/{name}/pages/{file}.
+	// A result's picture stands last.
 	page := strings.Count(path[:len(path)-len(apiPath)]+"/v1/folder/notebooks/{name}/pages/", "/")
+	if route.result != "" {
+		page = strings.Count(path, "/")
+	}
 	writtenParts, parts := strings.Split(written, "/"), strings.Split(path, "/")
 	if len(writtenParts) != len(parts) {
 		return false
@@ -520,6 +564,14 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 		h.downloadPageDocx(w, r, route.name, route.file)
 		return
 	}
+	if route.pictures {
+		if route.picture != "" {
+			h.servePicture(w, r, pictureKey{notebook: route.name, file: route.picture})
+			return
+		}
+		h.addPicture(w, r, route.name, caller)
+		return
+	}
 	if route.sources && r.Method == http.MethodPost {
 		h.addSource(w, r, route.name)
 		return
@@ -581,6 +633,10 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 	if err != nil || job.ID != route.result || job.Request.Repository != route.name || job.Status != restjobs.StatusSucceeded ||
 		(caller.Role == "submitter" && job.Submitter != principal) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+		return
+	}
+	if route.picture != "" {
+		h.servePicture(w, r, pictureKey{notebook: route.name, file: route.picture, result: route.result[:8], before: route.before})
 		return
 	}
 	args := map[string]string{"short_id": route.result[:8]}
@@ -707,35 +763,31 @@ type notebookExport struct {
 	} `json:"pages"`
 }
 
-// downloadNotebook sends the notebook's pages as one zip, one entry per page, named as the page list
-// names them. The Worker reads the pages, so only the pages the page list shows are in the zip.
+// downloadNotebook sends the notebook's pages and pictures as one zip, with one entry for each, named as the page list
+// names them. The Worker reads them, so only what the page list shows is in the zip. The pages come in one answer. The
+// pictures follow one after another, so a notebook with many of them can still be downloaded.
 func (h *Handler) downloadNotebook(w http.ResponseWriter, r *http.Request, name string) {
 	data, ok := h.awaitNotebookCall(w, r, "export_pages", name, map[string]string{})
 	if !ok {
 		return
 	}
 	var export notebookExport
-	if err := json.Unmarshal(data, &export); err != nil {
+	valid := json.Unmarshal(data, &export) == nil
+	for _, page := range export.Pages {
+		valid = valid && projectsfolder.ValidPagePath("pages/"+page.File)
+	}
+	if !valid {
 		writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
 		return
 	}
-	var archive bytes.Buffer
-	zipWriter := zip.NewWriter(&archive)
-	for _, page := range export.Pages {
-		if !projectsfolder.ValidPagePath("pages/" + page.File) {
-			writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
-			return
-		}
-		entry, err := zipWriter.Create(page.File)
-		if err == nil {
-			_, err = entry.Write([]byte(page.Content))
-		}
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
-			return
-		}
+	if data, ok = h.awaitNotebookCall(w, r, "list_pages", name, map[string]string{}); !ok {
+		return
 	}
-	if err := zipWriter.Close(); err != nil {
+	// An older Worker lists no pictures.
+	var list struct {
+		Pictures []projectsfolder.Picture `json:"pictures"`
+	}
+	if json.Unmarshal(data, &list) != nil {
 		writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
 		return
 	}
@@ -743,8 +795,26 @@ func (h *Handler) downloadNotebook(w http.ResponseWriter, r *http.Request, name 
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.zip"`, name))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	allowSlowReader(w)
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(archive.Bytes())
+	// From here on a failed write means that the browser left.
+	archive := zip.NewWriter(w)
+	for _, page := range export.Pages {
+		if writeZipEntry(archive, page.File, zip.Deflate, time.Time{}, []byte(page.Content)) != nil {
+			return
+		}
+	}
+	if h.zipPictures(r.Context(), w, archive, name, list.Pictures) == nil {
+		_ = archive.Close()
+	}
+}
+
+func writeZipEntry(archive *zip.Writer, name string, method uint16, modified time.Time, content []byte) error {
+	entry, err := archive.CreateHeader(&zip.FileHeader{Name: name, Method: method, Modified: modified})
+	if err == nil {
+		_, err = entry.Write(content)
+	}
+	return err
 }
 
 // serveHistory answers the history routes of one page: the version list, one old version, and
@@ -1029,6 +1099,11 @@ func (h *Handler) callNotebook(ctx context.Context, kind, notebook string, args 
 				writeError(w, http.StatusBadRequest, "worker_outdated", sourceUploadOutdatedMessage)
 			})
 		}
+		if (kind == notebookAddPictureKind || kind == notebookAbortPictureKind || kind == notebookReadPictureKind) && code == "invalid" && op.result.message == notebookKindUnknownMessage {
+			return nil, refuse("worker_outdated", func(w http.ResponseWriter) {
+				writeError(w, http.StatusBadRequest, "worker_outdated", pictureOutdatedMessage)
+			})
+		}
 		if (kind == "search_pages" || kind == "page_links") && code == "invalid" && op.result.message == notebookKindUnknownMessage {
 			return nil, refuse(code, func(w http.ResponseWriter) {
 				writeError(w, http.StatusConflict, "worker_outdated", pagesOutdatedMessage)
@@ -1144,6 +1219,8 @@ func writeNotebookFailure(w http.ResponseWriter, result notebookOpResult) {
 		writeError(w, http.StatusConflict, "source_exists", message)
 	case "source_too_large":
 		writeError(w, http.StatusRequestEntityTooLarge, "source_too_large", message)
+	case "picture_too_large":
+		writeError(w, http.StatusRequestEntityTooLarge, "picture_too_large", message)
 	case "upload_lost":
 		writeError(w, http.StatusConflict, "upload_lost", message)
 	case "uploads_busy":

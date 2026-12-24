@@ -52,6 +52,18 @@ var (
 	ErrSourceUploadsBusy    = errors.New("Factory is already adding 3 files to this notebook. Wait for one to finish, then try again.")
 )
 
+// Plain-words errors for the pictures of a notebook.
+var (
+	ErrBadPictureName     = errors.New("That picture name cannot be used. Use plain words, without \\ / : * ? \" < > |, and end it in .png, .jpg, .jpeg, .gif or .webp.")
+	ErrPictureKind        = errors.New("This file is not the kind of picture its name says. Factory shows PNG, JPEG, GIF and WebP pictures.")
+	ErrPictureTooLarge    = errors.New("This picture is too large. Pictures can be up to 10 MB.")
+	ErrPictureMissing     = errors.New("This picture is not in the notebook.")
+	ErrPictureUnsupported = errors.New("Factory can't show this picture. It must be a regular file, and not a link or a folder.")
+	ErrPicturesFull       = errors.New("This notebook is full (500 pictures).")
+	ErrPicturesNoRoom     = errors.New("This notebook has no room for more pictures. Everything in it can be up to 200 MB together.")
+	ErrPictureUploadsBusy = errors.New("Factory is already adding 8 pictures to this notebook. Wait for one to finish, then try again.")
+)
+
 // BothTooLongError is ErrKeepBothTooLong for a named page, so the person can see which one is too long.
 type BothTooLongError struct {
 	Page string
@@ -89,4 +101,6 @@ var NotebookErrors = []error{
 	ErrResultHandled, ErrSettledElsewhere, ErrKeepBothTooLong, ErrBadSourceName, ErrSourceMissing,
 	ErrSourceTooLarge, ErrSourceUnsupported, ErrSourceWordLocked, ErrSourceWordUnreadable, ErrSourceWordTooLarge, ErrSourceExists, ErrSourceKindMismatch, ErrSourceUploadTooLarge,
 	ErrSourceUploadLost, ErrSourceUploadsBusy,
+	ErrBadPictureName, ErrPictureKind, ErrPictureTooLarge, ErrPictureMissing, ErrPictureUnsupported,
+	ErrPicturesFull, ErrPicturesNoRoom, ErrPictureUploadsBusy,
 }

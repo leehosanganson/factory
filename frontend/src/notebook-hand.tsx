@@ -8,7 +8,7 @@ import { agentValue, anyAgent, AssigneePicker, assigneeOptions, parseAssignee } 
 import { AgentChip } from './thread-card';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
 import { announce, useAnnounce, useAnnounceChange } from './announcer';
-import { jobCall, messageOf, notebookCall, NotebookError, type JobStatus } from './notebook-api';
+import { jobCall, messageOf, uploadFile, notebookCall, NotebookError, type JobStatus } from './notebook-api';
 
 // Handing notebook work to an agent: the highlight a person selects on a page, the hand-off form with its sources, and
 // the status of a sent hand-off.
@@ -162,8 +162,6 @@ const searchPrivacy = 'Your request text is sent to the search service.';
 const sourcesKinds = `PDF, Word (.docx), text, Markdown or CSV, up to 20 MB each, ${maxSources} per hand-off.`;
 const sourcesFailure = "Factory couldn't list this notebook's source files. You can still send the request without them.";
 
-// A file is added in pieces that fit Factory's notebook channel; the Worker checks each piece again.
-const sourcePieceBytes = 256 * 1024;
 const maxSourceBytes = 20 * 1024 * 1024;
 const sourceKinds = /\.(pdf|docx|txt|md|csv)$/i;
 const sourceKindProblem = "This kind of file can't be added. Use PDF, Word (.docx), text, Markdown or CSV.";
@@ -171,36 +169,6 @@ const sourceSizeProblem = 'This file is larger than 20 MB. Choose a smaller file
 const sourceUnreachable = "Factory couldn't reach this notebook, so the file wasn't added. Try again in a moment.";
 // AddedSource is one file the person chose to add, with how far it got or why it was not added.
 type AddedSource = { file: string; state: 'adding' | 'added' | 'failed'; percent: number; message: string };
-
-// readBase64 reads part of a file as base64, the form a piece of a file is sent in.
-function readBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => { const url = String(reader.result); resolve(url.slice(url.indexOf(',') + 1)); };
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-}
-
-// addSourceFile sends one file to the notebook's sources folder in pieces. When a piece is refused, the
-// Worker is asked to drop the part already written, and the refusal is passed on.
-async function addSourceFile(name: string, csrf: string, file: File, onProgress: (percent: number) => void) {
-  const upload = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
-  const path = `/${encodeURIComponent(name)}/sources`;
-  let offset = 0;
-  try {
-    do {
-      const end = Math.min(offset + sourcePieceBytes, file.size);
-      const data = await readBase64(file.slice(offset, end));
-      await notebookCall(path, 'POST', csrf, { upload, file: file.name, offset, data, done: end === file.size });
-      offset = end;
-      onProgress(file.size ? Math.round((offset * 100) / file.size) : 100);
-    } while (offset < file.size);
-  } catch (caught) {
-    void notebookCall(path, 'POST', csrf, { upload, abort: true }).catch(() => undefined);
-    throw caught;
-  }
-}
 
 function sizeWords(bytes: number): string {
   if (bytes < 1024) return `${bytes} bytes`;
@@ -233,7 +201,7 @@ function SourcePicker({ csrf, name, picked, onPick, disabled, web, onWeb }: { we
       if (!sourceKinds.test(file.name)) { refuse(index, file, sourceKindProblem); continue; }
       if (file.size > maxSourceBytes) { refuse(index, file, sourceSizeProblem); continue; }
       try {
-        await addSourceFile(name, csrf, file, (percent) => update(index, { percent }));
+        await uploadFile(name, 'sources', csrf, file, (percent) => update(index, { percent }));
         update(index, { state: 'added', percent: 100 });
         announce(`${file.name} added`);
         setReload((count) => count + 1);

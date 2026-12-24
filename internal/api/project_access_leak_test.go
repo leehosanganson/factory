@@ -764,6 +764,12 @@ var leakExamples = map[string][]leakCall{
 		{secretNotes + "/sources", `{"upload":"0123456789abcdef0123456789abcdef","file":"a.md","offset":0,"data":"YQ==","done":true}`},
 		{secretNotes + "/sources", `{"upload":"0123456789abcdef0123456789abcdef","abort":true}`},
 	},
+	"POST " + anyNotebook + "/pictures": {
+		{secretNotes + "/pictures", `{"upload":"0123456789abcdef0123456789abcdef","file":"` + leakMarker + `.png","offset":0,"data":"YQ==","done":true}`},
+		{secretNotes + "/pictures", `{"upload":"0123456789abcdef0123456789abcdef","abort":true}`},
+		{secretNotes + "/pictures", `{"upload":"0123456789abcdef0123456789abcdef","file":"a.svg","offset":0,"data":"YQ==","done":true}`},
+	},
+	"GET " + anyNotebook + "/pictures/{file}": {{path: secretNotes + "/pictures/" + leakMarker + ".png"}, {path: secretNotes + "/pictures/none.png"}, {path: secretNotes + "/pictures/none.md"}},
 	"GET " + anyPage: {{path: secretPage}, {path: secretNotes + "/pages/none.md"}, {path: secretNotes + "/pages/none.txt"}},
 	"PUT " + anyPage: {
 		{secretPage, `{"content":"Mine","base_hash":"` + strings.Repeat("a", 64) + `"}`},
@@ -822,6 +828,14 @@ var leakExamples = map[string][]leakCall{
 	"GET " + anyNotebook + "/delegations/{delegation}":         {{path: secretNotes + "/delegations/{work}"}, {path: openNotes + "/delegations/{work}"}},
 	"POST " + anyNotebook + "/delegations/{delegation}/cancel": {{path: secretNotes + "/delegations/{work}/cancel"}, {path: openNotes + "/delegations/{work}/cancel"}},
 	"GET " + anyNotebook + "/results/{result}":                 {{path: secretNotes + "/results/{job}"}, {path: openNotes + "/results/{job}"}},
+	"GET " + anyNotebook + "/results/{result}/pictures/before/{file}": {
+		{path: secretNotes + "/results/{job}/pictures/before/" + leakMarker + ".png"},
+		{path: openNotes + "/results/{job}/pictures/before/" + leakMarker + ".png"},
+	},
+	"GET " + anyNotebook + "/results/{result}/pictures/after/{file}": {
+		{path: secretNotes + "/results/{job}/pictures/after/" + leakMarker + ".png"},
+		{path: openNotes + "/results/{job}/pictures/after/" + leakMarker + ".png"},
+	},
 	"POST " + anyNotebook + "/results/{result}/{action}": {
 		{path: secretNotes + "/results/{job}/keep"},
 		{secretNotes + "/results/{job}/keep", `{"skip_pages_with_problems":true}`},

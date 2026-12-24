@@ -128,6 +128,8 @@ type Handler struct {
 	notebooks *notebookRegistry
 	// digestCalls holds the calls weekly digests wait for.
 	digestCalls *digestCalls
+	// pictures reads the pictures of notebooks and keeps the last ones.
+	pictures *pictureReader
 	// pages reads and writes notebook pages; it runs through notebooks unless a test replaces it.
 	pages notebookPages
 	// live holds the live sessions of the pages people have open.
@@ -219,6 +221,7 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		store.SetProjectPeople(restjobs.ProjectPeople{IsAdmin: h.isAdmin, IsEnabled: enabled})
 	}
 	h.pages = workerPages{h: h}
+	h.pictures = newPictureReader(h.callNotebook)
 	h.live = newLivePages(systemLiveClock{})
 	h.threadEvents = newThreadEvents()
 	if store, ok := manager.(restjobs.LivePageStore); ok {

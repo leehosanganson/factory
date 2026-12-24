@@ -5,6 +5,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { Language, defineLanguageFacet, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { parser as markdownParser, Strikethrough, TaskList } from '@lezer/markdown';
 import { tagHighlighter, tags } from '@lezer/highlight';
+import { notebookName, PictureWidget } from './editor/pictures';
 import { activeLines } from './editor/syntax';
 import { cellAt } from './editor/tables';
 
@@ -113,6 +114,15 @@ function preview(view: EditorView): DecorationSet {
       from, to,
       enter(node) {
         const name = node.name;
+        if (name === 'Image' && !isActive(node.from)) {
+          const notebook = view.state.facet(notebookName)[0];
+          const image = /^!\[([^\]\n]*)\]\((.+)\)$/.exec(doc.sliceString(node.from, node.to));
+          if (notebook && image) {
+            const widget = new PictureWidget(notebook, image[2].replace(/^<(.*)>$/, '$1'), image[1]);
+            ranges.push(Decoration.replace({ widget }).range(node.from, node.to));
+            return false;
+          }
+        }
         if (headingLines[name]) lineClass(node.from, node.from, headingLines[name]);
         else if (name === 'Blockquote') lineClass(node.from, node.to, 'cm-md-quote');
         else if (name === 'FencedCode') {

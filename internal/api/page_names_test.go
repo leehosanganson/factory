@@ -23,7 +23,20 @@ func TestPathEncodingAllowedOnlyForPageNames(t *testing.T) {
 			allowed = append(allowed, pages+url.PathEscape(file)+after, "/ui/api"+pages+url.PathEscape(file)+after)
 		}
 	}
+	const pictures = "/v1/folder/notebooks/house/pictures/"
+	const result = "/v1/folder/notebooks/house/results/job-1/pictures/"
+	for _, file := range []string{"Kitchen plan.png", "Café – Plan (2027).JPG", "100% [draft] #1.webp", "日本語.gif", "v1..v2.jpeg"} {
+		allowed = append(allowed, pictures+url.PathEscape(file), "/ui/api"+pictures+url.PathEscape(file))
+		for _, side := range []string{"before/", "after/"} {
+			allowed = append(allowed, result+side+url.PathEscape(file), "/ui/api"+result+side+url.PathEscape(file))
+		}
+	}
 	refused := []string{
+		result + "after/..%2F..%2Fa.png", result + "%61fter/a.png", result + "after%2Fa.png", result + "after/Opening%20hours.md", result + "Kitchen%20plan.png",
+		"/v1/folder/notebooks/house/results/job%2D1/pictures/after/a.png", "/v1/folder/notebooks/house/results/job-1/p%69ctures/after/a.png",
+		pictures + "a%2Fb.png", pictures + "..%2Fpages%2Fa.png", pictures + "%2E%2E", pictures + "%2Ehidden.png", pictures + "a%5Cb.png", pictures + "a%00.png",
+		pictures + "Opening%20hours.md", pictures + "Kitchen%20plan.svg", pictures + "Cafe%CC%81.png", pictures + "caf%FF.png", pictures + "Kitchen%20plan.png/links",
+		pages + "Kitchen%20plan.png", "/v1/folder/notebooks/house/p%69ctures/a.png", "/v1/folder/notebooks/ho%75se/pictures/a.png", "/v1/folder/notebooks/house/pictures%2Fa.png",
 		"/v1%2Fjobs", "/v1/j%6Fbs", "/v1/jobs/Opening%20hours.md", pages + "a%2Fb.md", pages + "..%2F..%2Fjobs.md", pages + "a%5Cb.md",
 		pages + "%2E%2Emd", pages + "%2E%2E", pages + "a%00.md", pages + "a%0A.md", pages + "-rf%20x.md", pages + "caf%FF.md", pages + "Cafe%CC%81.md",
 		"/v1/folder/notebooks/ho%75se/pages/plan.md", "/v1/folder/notebooks/house/p%61ges/plan.md", "/v1/folder/notebooks/house/pages%2Fplan.md",

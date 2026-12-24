@@ -24,7 +24,7 @@ If your server uses its own certificate, as the local Docker Compose setup does,
 | Projects | List and make projects, change a name or picture, move folders | Delete a project, or choose or move its main folder |
 | Tickets | List, read, write, assign, label, comment, start and stop work, close a ticket that has no result | Approve, merge or complete a result |
 | Goals | List, read, make and change goals | Delete a goal |
-| Notebooks | List, search, read, make a notebook, add a new page | Change an existing page itself: it can only suggest a change, which a person keeps or drops |
+| Notebooks | List, search, read, make a notebook, add a new page, see the names of a notebook's pictures | Change an existing page itself: it can only suggest a change, which a person keeps or drops. Look at a picture or add one |
 | People | See who is there and read a week's summary | Invite people, or change accounts or settings |
 
 - **It sees what you see.** A project that is hidden from you is hidden from it. When you lose access, it does too.
