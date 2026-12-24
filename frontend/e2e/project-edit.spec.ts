@@ -499,7 +499,9 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
 
 test('everything by keyboard', async ({ page }) => {
   const state = await openProjects(page, { projects: [garden()] });
+  await expect(page.locator('h1')).toHaveText('Everything');
   await page.keyboard.press('Control+k');
+  await expect(page.getByRole('listbox', { name: 'Commands and pages' })).toBeVisible();
   await page.keyboard.type('New project');
   await expect(page.getByRole('option', { name: 'New project' })).toBeVisible();
   await page.keyboard.press('Enter');
