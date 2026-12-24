@@ -335,7 +335,7 @@ func (h *Handler) ServeAsDashboardOperator(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	if h.config.DashboardOperatorID == "" || r.URL.EscapedPath() != r.URL.Path || isThreadsPath(r.URL.Path) && r.URL.RawQuery != "" && r.URL.Path != "/v1/threads" && !IsEntriesPath(r.URL.Path) || !routeAllowed(dashboardAdmin, r.URL.Path, r.Method) {
+	if h.config.DashboardOperatorID == "" || !PathEncodingAllowed(r.URL) || isThreadsPath(r.URL.Path) && r.URL.RawQuery != "" && r.URL.Path != "/v1/threads" && !IsEntriesPath(r.URL.Path) || !routeAllowed(dashboardAdmin, r.URL.Path, r.Method) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -346,7 +346,7 @@ func (h *Handler) ServeAsDashboardOperator(w http.ResponseWriter, r *http.Reques
 // ServeAsDashboardSubmitter dispatches the browser's user-work allowlist as a
 // trusted named submitter. The caller must resolve identity before invoking it.
 func (h *Handler) ServeAsDashboardSubmitter(w http.ResponseWriter, r *http.Request, principal restserver.Principal) {
-	if principal.ID == "" || principal.Role != "submitter" || r.URL.EscapedPath() != r.URL.Path || !routeAllowed(dashboardSubmitter, r.URL.Path, r.Method) {
+	if principal.ID == "" || principal.Role != "submitter" || !PathEncodingAllowed(r.URL) || !routeAllowed(dashboardSubmitter, r.URL.Path, r.Method) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -405,7 +405,7 @@ func writeNotFound(w http.ResponseWriter) {
 
 func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticated *restserver.Principal) {
 	path := r.URL.Path
-	encoded := r.URL.EscapedPath() != path
+	encoded := !PathEncodingAllowed(r.URL)
 	route, params, found := findRoute(path)
 	if found && route.access == accessPublic && !encoded {
 		route.handle(h, routeCall{w: w, r: r})

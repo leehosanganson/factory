@@ -401,6 +401,29 @@ func findNotebookRoute(path string) (notebookRouteSpec, notebookRoute, bool) {
 	return notebookRouteSpec{}, notebookRoute{}, false
 }
 
+// PathEncodingAllowed reports whether u's path is written as the API takes it: as plain text, with no part encoded. Only
+// the page in a notebook's address may be, because a page has a name such as Opening hours.md. The dashboard proxy and
+// the API both use it.
+func PathEncodingAllowed(u *url.URL) bool {
+	written, path := u.EscapedPath(), u.Path
+	if written == path {
+		return true
+	}
+	apiPath := strings.TrimPrefix(path, "/ui/api")
+	route, ok := parseNotebookRoute(apiPath)
+	if !ok || !projectsfolder.ValidPagePath("pages/"+route.file) {
+		return false
+	}
+	// A page stands after the notebook's name and one more part, as in /v1/folder/notebooks/{name}/pages/{file}.
+	page := strings.Count(path[:len(path)-len(apiPath)]+"/v1/folder/notebooks/{name}/pages/", "/")
+	writtenParts, parts := strings.Split(written, "/"), strings.Split(path, "/")
+	if len(writtenParts) != len(parts) {
+		return false
+	}
+	writtenParts[page] = parts[page]
+	return slices.Equal(writtenParts, parts)
+}
+
 func parseNotebookRoute(path string) (notebookRoute, bool) {
 	_, route, ok := findNotebookRoute(path)
 	return route, ok
@@ -633,6 +656,12 @@ const workerOutdatedMessage = "Factory's helper for this notebook is an older ve
 
 // pagesOutdatedMessage answers a search, or a list of linking pages, that the Worker is too old to know.
 const pagesOutdatedMessage = "Factory's helper for your notebooks is an older version. Update it to search pages and see links between them."
+
+// earlierPageNameMessage is what a Worker answers that takes only lowercase page names. This server asks a Worker only
+// about names that are fine, so the Worker is an older one.
+const earlierPageNameMessage = "That page name cannot be used. Use lowercase letters, numbers, dashes and dots, ending in .md."
+
+const pageNameOutdatedMessage = "Factory's helper for your notebooks is an older version. Update it to use a page with this name."
 
 // keepSkipsProblems reads the optional body of a Keep. Without a body (including a chunked request
 // with an empty body) the Keep keeps the whole result or is refused. The body
@@ -1003,6 +1032,11 @@ func (h *Handler) callNotebook(ctx context.Context, kind, notebook string, args 
 		if (kind == "search_pages" || kind == "page_links") && code == "invalid" && op.result.message == notebookKindUnknownMessage {
 			return nil, refuse(code, func(w http.ResponseWriter) {
 				writeError(w, http.StatusConflict, "worker_outdated", pagesOutdatedMessage)
+			})
+		}
+		if code == "invalid" && op.result.message == earlierPageNameMessage {
+			return nil, refuse(code, func(w http.ResponseWriter) {
+				writeError(w, http.StatusConflict, "worker_outdated", pageNameOutdatedMessage)
 			})
 		}
 		if kind == notebookKeepSupportedKind && code == "invalid" && op.result.message == notebookKindUnknownMessage {

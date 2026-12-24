@@ -113,7 +113,10 @@ func docxDisposition(title, file string) string {
 	}
 	plainName, fullName := trim(plain.String()), trim(full.String())
 	if plainName == "" {
-		plainName = stem
+		plainName = "page"
+		if !strings.ContainsFunc(stem, func(r rune) bool { return r >= utf8.RuneSelf }) {
+			plainName = stem
+		}
 	}
 	if fullName == "" {
 		fullName = stem

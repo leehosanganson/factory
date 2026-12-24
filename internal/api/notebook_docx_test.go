@@ -367,6 +367,8 @@ func TestDocxDispositionNamesTheFileSafely(t *testing.T) {
 		{"Renovation plan", "plan.md", `attachment; filename="Renovation plan.docx"; filename*=UTF-8''Renovation%20plan.docx`},
 		{"Küche \"new\" / bath", "kitchen.md", `attachment; filename="K-che -new- - bath.docx"; filename*=UTF-8''K%C3%BCche%20-new-%20-%20bath.docx`},
 		{"日記", "diary.md", `attachment; filename="diary.docx"; filename*=UTF-8''%E6%97%A5%E8%A8%98.docx`},
+		{"日本語", "日本語.md", `attachment; filename="page.docx"; filename*=UTF-8''%E6%97%A5%E6%9C%AC%E8%AA%9E.docx`},
+		{"100% [draft] #1", "100% [draft] #1.md", `attachment; filename="100- -draft- -1.docx"; filename*=UTF-8''100%25%20%5Bdraft%5D%20%231.docx`},
 		{"", "notes.md", `attachment; filename="notes.docx"; filename*=UTF-8''notes.docx`},
 		{"..", "notes.md", `attachment; filename="notes.docx"; filename*=UTF-8''notes.docx`},
 	}
@@ -465,7 +467,7 @@ func TestNotebookPageDocxRejectsBadRoutesBeforeAnyCall(t *testing.T) {
 		{http.MethodGet, "/v1/folder/notebooks/house/download/.docx", http.StatusNotFound},
 		{http.MethodGet, "/v1/folder/notebooks/house/download/plan.md", http.StatusNotFound},
 		{http.MethodGet, "/v1/folder/notebooks/house/download/plan.docx/extra", http.StatusNotFound},
-		{http.MethodGet, "/v1/folder/notebooks/house/download/Plan.docx", http.StatusBadRequest},
+		{http.MethodGet, "/v1/folder/notebooks/house/download/-plan.docx", http.StatusBadRequest},
 		{http.MethodGet, "/v1/folder/notebooks/house/download/id_rsa.docx", http.StatusBadRequest},
 		{http.MethodGet, "/v1/folder/notebooks/house/download/plan.docx?x=1", http.StatusBadRequest},
 		{http.MethodPost, "/v1/folder/notebooks/house/download/plan.docx", http.StatusNotFound},
