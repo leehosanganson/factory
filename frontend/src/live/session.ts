@@ -613,9 +613,9 @@ export class LiveSession {
     if (!this.replying || this.goneThread?.id !== this.openThread) this.openThread = null;
   }
 
-  // holdComment says whether the open comment holds words that were typed and not sent.
-  holdComment(typed: boolean) {
-    this.replying = typed;
+  // holdComment says whether the person is writing in the open comment: focus is in its field, or it holds words.
+  holdComment(writing: boolean) {
+    this.replying = writing;
   }
 
   // drafts are the comment being written and the one whose answer was lost.
@@ -720,12 +720,12 @@ export class LiveSession {
     const events = this.commentEvents;
     const answer = await this.sendComment(() => postComment(this.path, this.csrf(), sent.request, sent.key));
     if (typeof answer === 'string') return answer;
-    // Steps since moved the draft's own range, and the event with the server's positions follows.
-    const now = this.commentDraft;
     if (this.lostDraft?.sent?.key === sent.key) this.lostDraft = null;
-    if (now?.sent?.key !== sent.key) return '';
-    if (events === this.commentEvents && !this.comments.has(answer.id)) this.comments.set(answer.id, { ...answer, from: now.from, to: now.to });
-    now.sent = undefined;
+    // A late answer does not close a card the person opened since, where they may be typing.
+    if (this.commentDraft !== draft) return '';
+    // Steps since moved the draft's own range, and the event with the server's positions follows.
+    if (events === this.commentEvents && !this.comments.has(answer.id)) this.comments.set(answer.id, { ...answer, from: draft.from, to: draft.to });
+    draft.sent = undefined;
     added();
     this.closeComment(newComment);
     return '';

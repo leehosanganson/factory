@@ -175,9 +175,9 @@ function CommentCard({ session, people, container, id, text, onText, onSent }: {
   });
   const typed = text.trim() !== '';
   useLayoutEffect(() => {
-    session.holdComment(typed);
+    session.holdComment(typed || writes);
     return () => session.holdComment(false);
-  }, [session, typed]);
+  }, [session, typed, writes]);
   useEffect(() => {
     const away = (event: PointerEvent) => {
       if (!(event.target instanceof Element) || event.target.closest('.live-comment-card, [data-comment], dialog, .confirm-layer')) return;

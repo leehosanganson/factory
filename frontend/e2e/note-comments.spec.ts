@@ -290,13 +290,14 @@ test('a new comment stands beside its words, also far down the page', async ({ p
   await page.setViewportSize({ width: 1440, height: 900 });
   const mock = new LiveMock(text);
   const editor = await openPlan(page, mock);
+  mock.remote([title.length, [0, ...Array.from({ length: 24 }, () => 'One more line.'), ''], body.length]);
+  await expect(editor).toContainText('One more line.');
   await selectPageText(editor, 'oven');
   await page.keyboard.press('Control+Alt+M');
   await expect(field(page)).toBeFocused();
-  await expect.poll(async () => {
-    const [box, words] = [(await card(page).boundingBox())!, (await marked(page).boundingBox())!];
-    return box.y <= words.y + words.height + 40 && box.y + box.height >= words.y - 40;
-  }).toBe(true);
+  const words = (await marked(page).boundingBox())!;
+  expect(words.y).toBeGreaterThan(400);
+  await expect.poll(async () => Math.abs((await card(page).boundingBox())!.y - words.y)).toBeLessThan(40);
 });
 
 test('a comment whose answers were all lost is added once, also after its card was closed', async ({ page }) => {
@@ -316,6 +317,41 @@ test('a comment whose answers were all lost is added once, also after its card w
   await field(page).press('Enter');
   await expect(card(page)).toHaveCount(0);
   expect(mock.comments).toHaveLength(1);
+});
+
+test('a late answer does not close the comment the person opened again', async ({ page }) => {
+  const mock = new LiveMock(text);
+  const editor = await openPlan(page, mock);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  let sent = 0;
+  await page.route('**/live/comments', async (route) => {
+    sent++;
+    await held;
+    await route.fallback();
+  });
+  await selectPageText(editor, 'Monday');
+  await page.keyboard.press('Control+Alt+M');
+  await field(page).fill('Earlier?');
+  await field(page).press('Enter');
+  await expect.poll(() => sent).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(card(page)).toHaveCount(0);
+  await selectPageText(editor, 'Monday');
+  await page.keyboard.press('Control+Alt+M');
+  await field(page).press('End');
+  await page.keyboard.type(' Or Tuesday');
+  answer();
+  await expect(pin(page, 'Ana')).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(field(page)).toBeFocused();
+  await expect(field(page)).toHaveValue('Earlier? Or Tuesday');
+  await page.keyboard.type('?');
+  await expectPageValue(editor, body);
+  await expect(field(page)).toHaveValue('Earlier? Or Tuesday?');
+  await field(page).press('Enter');
+  await expect(card(page)).toHaveCount(0);
+  expect(mock.comments.map((comment) => comment.messages[0].body)).toEqual(['Earlier?', 'Earlier? Or Tuesday?']);
 });
 
 test('starting a comment on other words while one is half written moves it there, with focus in it', async ({ page }) => {
@@ -367,6 +403,28 @@ test('a comment resolved or deleted by someone else keeps the reply being typed'
   }
 });
 
+test('a comment deleted while its empty reply field has focus does not send the next words to the page', async ({ page, browser }) => {
+  const mock = new LiveMock(text);
+  const editor = await openPlan(page, mock);
+  mock.addComment('Monday', 'Too late?');
+  const context = await browser.newContext();
+  try {
+    const other = await context.newPage();
+    await openPlan(other, mock, ben);
+    await pin(page).click();
+    await field(page, 'Reply').click();
+    await pin(other).click();
+    await card(other).getByRole('button', { name: 'Delete' }).click();
+    await other.locator('.confirm-layer').getByRole('button', { name: 'Delete' }).click();
+    await expect(card(page).locator('[data-message="error"]')).toHaveText('This comment was deleted.');
+    await page.keyboard.type('No');
+    await expect(field(page, 'Reply')).toHaveValue('No');
+    expect(await pageValue(editor)).toBe(body);
+  } finally {
+    await context.close();
+  }
+});
+
 test('a comment being written keeps its own words when the page is opened again with other text', async ({ page }) => {
   const mock = new LiveMock(text);
   const editor = await openPlan(page, mock);
@@ -395,9 +453,9 @@ test('words the server has not accepted yet cannot be commented on', async ({ pa
   const editor = await openPlan(page, mock);
   await page.route('**/live/steps', () => {});
   await placePageCursor(editor, 0);
-  await page.keyboard.type('Soon');
-  await page.keyboard.press('Shift+End');
-  await page.keyboard.press('Shift+Home');
+  await page.keyboard.type('Soon ');
+  // Some of these words the server knows, and some it does not.
+  await selectPageText(editor, 'Soon The tiler');
   await page.keyboard.press('Control+Alt+M');
   await expect(page.getByText('Factory is still saving this text. Try again in a moment.').first()).toBeAttached();
   await expect(card(page)).toHaveCount(0);
