@@ -47,20 +47,18 @@ test('nothing changes before Save, and the row then shows who was let in', async
   const writes = await openCode(page, access());
   const box = popover(page, 'website');
   await control(page, 'website').click();
-  await expect(choices(box)).toHaveText(['Everyone', 'KAKim AdminAlways included', 'ARAlice Ray', 'BLBob Lee', 'CMCleo Marsh', 'DODan Osei', 'EHEve Hart']);
-  await expect(ticked(box)).toHaveText(['Everyone', 'KAKim AdminAlways included']);
+  await expect(choices(box)).toHaveText(['Everyone', 'KAKim Admin', 'ARAlice Ray', 'BLBob Lee', 'CMCleo Marsh', 'DODan Osei', 'EHEve Hart']);
+  await expect(ticked(box)).toHaveText(['Everyone', 'KAKim Admin']);
   await box.getByRole('checkbox', { name: 'Bob Lee' }).click();
-  await expect(ticked(box)).toHaveText(['KAKim AdminAlways included', 'BLBob Lee']);
+  await expect(ticked(box)).toHaveText(['KAKim Admin', 'BLBob Lee']);
   // The admin always stays in.
-  const admin = box.getByRole('checkbox', { name: 'Kim Admin' });
-  await expect(admin).toHaveAccessibleName('Kim Admin Always included');
-  await admin.click({ force: true });
-  await expect(ticked(box)).toHaveText(['KAKim AdminAlways included', 'BLBob Lee']);
+  await box.getByRole('checkbox', { name: 'Kim Admin' }).click({ force: true });
+  await expect(ticked(box)).toHaveText(['KAKim Admin', 'BLBob Lee']);
   await box.getByRole('button', { name: 'Cancel' }).click();
   await expect(box).toHaveCount(0);
   await expect(control(page, 'website')).toBeFocused();
   await control(page, 'website').click();
-  await expect(ticked(box)).toHaveText(['Everyone', 'KAKim AdminAlways included']);
+  await expect(ticked(box)).toHaveText(['Everyone', 'KAKim Admin']);
   expect(writes).toEqual([]);
 
   await box.getByRole('checkbox', { name: 'Bob Lee' }).click();
@@ -88,7 +86,7 @@ test('the keyboard opens, chooses and leaves', async ({ page }) => {
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Space');
   await expect(box.getByRole('checkbox', { name: 'Alice Ray' })).toBeFocused();
-  await expect(ticked(box)).toHaveText(['KAKim AdminAlways included', 'ARAlice Ray']);
+  await expect(ticked(box)).toHaveText(['KAKim Admin', 'ARAlice Ray']);
   await page.keyboard.press('Escape');
   await expect(box).toHaveCount(0);
   await expect(control(page, 'website')).toBeFocused();
@@ -104,7 +102,7 @@ test('a change by someone else is shown instead of saving over it', async ({ pag
   await box.getByRole('button', { name: 'Save' }).click();
   await expect(box.getByText('This changed meanwhile.', { exact: true })).toBeVisible();
   await expect(page.locator('[data-announcer]').filter({ hasText: 'This changed meanwhile.' })).toHaveCount(1);
-  await expect(ticked(box)).toHaveText(['KAKim AdminAlways included', 'CMCleo Marsh']);
+  await expect(ticked(box)).toHaveText(['KAKim Admin', 'CMCleo Marsh']);
   await box.getByRole('checkbox', { name: 'Bob Lee' }).click();
   await box.getByRole('button', { name: 'Save' }).click();
   await expect(control(page, 'website')).toHaveAccessibleName('Who can open website: Kim Admin, Bob Lee, Cleo Marsh');
@@ -119,7 +117,7 @@ test('a failed save keeps the choice', async ({ page }) => {
   await box.getByRole('checkbox', { name: 'Bob Lee' }).click();
   await box.getByRole('button', { name: 'Save' }).click();
   await expect(box.getByText('Not saved. Try again.', { exact: true })).toBeVisible();
-  await expect(ticked(box)).toHaveText(['KAKim AdminAlways included', 'BLBob Lee']);
+  await expect(ticked(box)).toHaveText(['KAKim Admin', 'BLBob Lee']);
 });
 
 for (const [reason, words] of [
@@ -138,7 +136,7 @@ for (const [reason, words] of [
   // People can still be taken out of a limited project, but nobody else can be let in.
   await control(page, 'Spring at the cafe').click();
   const limited = popover(page, 'Spring at the cafe');
-  await expect(choices(limited)).toHaveText(['Everyone', 'KAKim AdminAlways included', 'BLBob Lee']);
+  await expect(choices(limited)).toHaveText(['Everyone', 'KAKim Admin', 'BLBob Lee']);
   await limited.getByRole('checkbox', { name: 'Bob Lee' }).click();
   await limited.getByRole('button', { name: 'Save' }).click();
   await expect(control(page, 'Spring at the cafe')).toHaveAccessibleName('Who can open Spring at the cafe: Kim Admin');

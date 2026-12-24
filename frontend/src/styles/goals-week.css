@@ -43,11 +43,11 @@
 .goal-request-state { color: var(--muted); font-variant-numeric: tabular-nums; justify-content: space-between; }
 .goal-list .goal-card { position: relative; }
 .goal-identity a::after { content: ''; position: absolute; inset: 0; }
-.goal-counts > span { position: relative; }
+.goal-counts > span, .goal-facts > * { position: relative; }
 .goal-list .goal-card:hover { background: var(--hover); }
 .goal-requests li:has(a):hover { background: var(--hover); }
-.goal-page .goal-requests a { color: var(--ink); font-weight: 500; }
-.goal-page .goal-requests a:hover { color: var(--accent); }
+.goal-page :is(.goal-requests a, .goal-pulls .goal-link) { color: var(--ink); font-weight: 500; }
+.goal-page :is(.goal-requests a, .goal-pulls .goal-link):hover { color: var(--accent); }
 .goal-total { font-weight: 500; color: var(--ink); }
 
 .goal-page .goal-progress { grid-template-columns: 6.5rem minmax(0, 18rem) auto; justify-content: start; }

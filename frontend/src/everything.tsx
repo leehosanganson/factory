@@ -58,6 +58,12 @@ function openAddress(next: Address, replace = false) {
   else window.location.hash = target;
 }
 
+// Updated is when something last changed, with the full time on hover. A time that cannot be read shows nothing.
+export function Updated({ time }: { time: string }) {
+  const date = Date.parse(time);
+  return Number.isFinite(date) ? <time dateTime={time} title={new Date(date).toLocaleString()}>{shortAge(date)}</time> : null;
+}
+
 // shortAge words a time the way a row shows it: minutes, hours, days, then the day, and for an earlier year the month.
 export function shortAge(time: number, now = Date.now()) {
   const minutes = Math.floor((now - time) / 60000);
@@ -233,16 +239,25 @@ function useRowOrder(view: string, sorted: Row[], hold: boolean): Row[] {
   return keys.flatMap((key) => byKey.get(key) ?? []);
 }
 
+// Match marks the first place in title that holds term. It compares letter by letter, because a letter can be longer in
+// lower case ("İ"), which would move the mark.
+function Match({ title, term }: { title: string; term: string }) {
+  const wanted = term.toLocaleLowerCase();
+  const letters = [...title];
+  const lower = letters.map(letter => letter.toLocaleLowerCase());
+  const start = lower.join('').indexOf(wanted);
+  if (!wanted || start < 0) return title;
+  let from = 0;
+  let at = 0;
+  while (at + lower[from].length <= start) at += lower[from++].length;
+  let to = from;
+  while (at < start + wanted.length) at += lower[to++].length;
+  return <>{letters.slice(0, from).join('')}<mark>{letters.slice(from, to).join('')}</mark>{letters.slice(to).join('')}</>;
+}
+
 // EverythingRow shows one mark: a request's status, or a notebook's or page's kind. A folder that only repeats the
 // row's title is left out, so a notebook does not name itself twice and shows just its project. A limited
 // folder shows its lock beside its name, which for a notebook is the title.
-function Match({ title, term }: { title: string; term: string }) {
-  if (!term) return title;
-  const start = title.toLocaleLowerCase().indexOf(term.toLocaleLowerCase());
-  if (start < 0) return title;
-  const end = start + term.length;
-  return <>{title.slice(0, start)}<mark>{title.slice(start, end)}</mark>{title.slice(end)}</>;
-}
 
 function EverythingRow({ row, gap, term, scoped }: { row: Row; gap: boolean; term: string; scoped: boolean }) {
   const kind = rowWords[row.kind];

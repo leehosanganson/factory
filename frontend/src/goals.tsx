@@ -2,7 +2,7 @@ import { Comma, Details } from './details';
 import { Select } from './select';
 import { Hint } from './hint';
 import { useChangeRequest } from './change-request';
-import { shortAge } from './everything';
+import { Updated } from './everything';
 import { Icon, IconButton, IconLink } from './icons';
 import { ListError, LoadingRows, Page } from './page';
 import { useContext, useEffect, useRef, useState } from 'react';
@@ -346,7 +346,7 @@ export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string;
                 return <li key={request.id}>
                   <span>{request.can_open ?? request.mine ? <a href={'#request/' + encodeURIComponent(request.id)}>{name}</a> : name}<Comma/></span>
                   <span className="goal-request-state">
-                    {request.updated_at && <time dateTime={request.updated_at} title={new Date(request.updated_at).toLocaleString()}>{shortAge(Date.parse(request.updated_at))}</time>}
+                    <Updated time={request.updated_at}/>
                     <StatusChip status={requestStatus(request)} className="status"/>
                   </span>
                 </li>;

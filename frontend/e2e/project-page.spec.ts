@@ -13,7 +13,7 @@ const content = [
 const pages = titles.map((title, i) => ({ title, file: `plan${i}.md`, hash: `hash${i}`, updated_at: new Date(2026, 1, 10 - i).toISOString() }));
 const threads = ['Compare flour prices', 'Order the oven', 'Menu on the website', 'Taste test rye', 'Closed', 'Update prices', 'Fix the menu'].map((title, i) => ({
   id: String(i), title, state: ['working', 'needs_you', 'review', 'todo', 'done', 'done', 'working'][i], status: 'todo', project: i < 5 ? 'bakery' : 'acme/site',
-  owner: i % 2 ? 'Mia' : undefined, assigned_agent: i % 2 ? undefined : 'Claude', updated_at: pages[i].updated_at, created_at: pages[i].updated_at,
+  owner: i % 2 ? 'Mia' : undefined, assigned_agent: i % 2 ? undefined : 'Claude', run_agent: 'Claude', updated_at: pages[i].updated_at, created_at: pages[i].updated_at,
 }));
 
 type Scenario = 'notebook' | 'code' | 'empty' | 'failed' | 'away' | 'gone' | 'many' | 'partial' | 'error' | 'hidden';
@@ -91,6 +91,16 @@ for (const width of [1280, 390]) test.describe(`project at ${width}`, () => {
     expect(calls.paths.every(path => path.startsWith('/bakery/pages'))).toBe(true);
     await page.getByRole('link', { name: 'Opening plan' }).click();
     await expect(page).toHaveURL(/#notebook\/bakery\/plan0.md$/);
+  });
+  test('a request ends with the face of whoever acts next, and its marks tell their names on hover', async ({ page }) => {
+    await open(page, 'notebook');
+    const row = (title: string) => page.locator('.project-requests .project-row').filter({ hasText: title });
+    // An agent asked, so the person has to answer; while it works, the agent is the one to look for.
+    await expect(row('Order the oven').getByRole('img', { name: 'Waiting for Mia' })).toBeVisible();
+    await expect(row('Order the oven').locator('.ticket-face')).toHaveCount(1);
+    await expect(row('Compare flour prices').locator('.turn-face')).toHaveCount(0);
+    await expect(row('Compare flour prices').locator('.agent-face')).toHaveCount(1);
+    for (const part of ['.project-mark', 'time', '.turn-face']) await row('Order the oven').locator(part).hover({ timeout: 5000 });
   });
   test('Back reuses unchanged page text, but checks the list again', async ({ page }) => {
     const calls = await open(page, 'notebook');

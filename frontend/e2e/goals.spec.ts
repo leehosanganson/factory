@@ -54,7 +54,8 @@ test('dated goals come first, only open goals show overdue, and unknown owners s
   await page.keyboard.press('Escape');
   await expect(page.locator('.goal-list a')).toHaveText(['Menu 2', 'Menu 1', 'Menu 0', 'Menu 3']);
   await expect(page.locator('.goal-list').getByText(/Overdue/)).toHaveCount(1);
-  await expect(page.getByRole('img', { name: 'Alice' })).toBeVisible();
+  // The row's link must not cover the face, whose name shows on hover.
+  await page.getByRole('img', { name: 'Alice' }).hover({ timeout: 5000 });
   await expect(page.locator('.goal-card').first().getByRole('img', { name: 'Teammate' })).toBeVisible();
   await expect(page.locator('.goal-card').last()).toContainText('1 Dec 2000');
   await page.getByRole('link', { name: 'Menu 2' }).click();

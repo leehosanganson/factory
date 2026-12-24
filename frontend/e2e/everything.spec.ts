@@ -441,6 +441,19 @@ test('an address with a project not in the list shows that project as the filter
   await expect(page.getByRole('button', { name: 'Project', exact: true })).toBeVisible();
 });
 
+test('the mark stays on the searched letters in any language', async ({ page }) => {
+  const names = ['İstanbul plan', 'İ 😀 plan', 'a.b (plan)* c', '<b>plan</b>'];
+  await signIn(page, { requests: names.map((title, i) => request(`t${i}`, title, 'todo', 'home-reno', hours(i + 1))) as typeof requests, notebooks: [], pages: {} });
+  await openEverything(page, '?q=plan');
+  await expect(page.locator('.every-link')).toHaveText(names);
+  await expect(page.locator('.every-link mark')).toHaveText(['plan', 'plan', 'plan', 'plan']);
+  for (const [term, marked] of [['😀', '😀'], ['(plan)*', '(plan)*'], ['<B>', '<b>'], ['istan', undefined]] as const) {
+    await search(page).fill(term);
+    await expect(page.locator('.every-link')).toHaveCount(marked ? 1 : 0);
+    if (marked) await expect(page.locator('.every-link mark')).toHaveText(marked);
+  }
+});
+
 test('odd and hostile addresses show what they can and never run markup', async ({ page }) => {
   let dialogs = 0;
   page.on('dialog', (dialog) => { dialogs += 1; void dialog.dismiss(); });

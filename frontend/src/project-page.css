@@ -18,7 +18,6 @@
 .project-mark.warn { background: var(--warn-tint); }
 .project-mark.accent { background: var(--accent-tint); }
 .project-requests .project-row:has(.warn) a { font-weight: 600; }
-.project-requests .project-row:has(.warn) .ticket-face { outline: 2px solid var(--warn); outline-offset: 1px; }
 .project-mark svg { stroke-width: 1.9; }
 .project-mark.accent { color: var(--accent); }
 .project-mark.bad { color: var(--bad); }
@@ -28,9 +27,6 @@
 .project-row a, .project-caption a, .project-open { display: flex; align-items: center; flex: 1; min-width: 0; color: var(--ink); text-decoration: none; }
 .project-row { gap: var(--space-2); }
 .project-row a, .project-open { min-height: 36px; }
-.project-requests .project-row { position: relative; }
-.project-requests .project-row:hover { background: var(--hover); }
-.project-requests a::after { content: ''; position: absolute; inset: 0; }
 .project-row a:hover, .project-card:hover a, .project-open { color: var(--accent); }
 .project-requests button.quiet { margin-left: 20px; padding: 0 var(--space-2); text-decoration: none; color: var(--muted); }
 .project-requests button.quiet:hover { background: var(--hover); color: var(--ink); }

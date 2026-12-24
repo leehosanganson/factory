@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { useAnnounce } from './announcer';
 import { api } from './api';
 import { phoneLayout } from './app-shell';
-import { shortAge } from './everything';
+import { Updated } from './everything';
 import { Face } from './face';
 import type { GoalListItem } from './goals';
 import { Icon, IconButton, IconLink, Tooltip } from './icons';
@@ -26,6 +26,7 @@ import { requestsFailure, useRequests } from './resource-loads';
 import { requestStatus } from './status';
 import { type Thread, threadLabel } from './thread-card';
 import { dueDayWords, dueWords } from './thread-due-date';
+import { personTurn, TurnFace } from './turn';
 import './project-page.css';
 
 type Directory = ReturnType<typeof useProjects>;
@@ -52,11 +53,6 @@ function People({ main, csrf, changed }: { main: string; csrf: string; changed: 
   const { access, read } = useProjectAccess(csrf, main);
   const project = access?.projects.find(item => item.project === main);
   return access && project ? <ProjectPeopleButton project={project} access={access} csrf={csrf} read={read} changed={changed}/> : <ProjectLock name={main}/>;
-}
-
-function Updated({ time }: { time: string }) {
-  const date = Date.parse(time);
-  return Number.isFinite(date) ? <time dateTime={time} title={new Date(date).toLocaleString()}>{shortAge(date)}</time> : null;
 }
 
 function GoalRow({ goal }: { goal: GoalListItem }) {
@@ -106,16 +102,18 @@ function ProjectGoals({ folders, version }: { folders: string[]; version: number
   </section>;
 }
 
+// RequestRow ends with one face: the person who must act next, else the agent or the owner.
 function RequestRow({ thread, finished }: { thread: Thread; finished?: boolean }) {
   const status = requestStatus(thread);
   const agent = thread.assigned_agent || thread.run_agent || thread.agent;
   const time = finished ? thread.completed_at || thread.updated_at : thread.updated_at;
   const title = threadLabel(thread);
+  const turn = thread.owner || thread.mine ? personTurn(thread) : undefined;
   return <div className="project-row">
     <span role="img" aria-label={status.word} title={status.word} className={`project-mark ${status.tone}`}><Icon name={status.key === 'needs_you' ? 'warning' : status.icon}/></span>
     <a href={`#request/${encodeURIComponent(thread.id)}`} title={title}><span className="two-lines">{title}</span></a>
     <Updated time={time}/>
-    {agent ? <Face name={agent} agent/> : thread.owner && <Face name={thread.owner_name || thread.owner}/>}
+    {turn ? <TurnFace turn={turn}/> : agent ? <Face name={agent} agent/> : thread.owner && <Face name={thread.owner_name || thread.owner}/>}
   </div>;
 }
 

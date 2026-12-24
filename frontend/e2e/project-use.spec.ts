@@ -240,6 +240,16 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await expect(page.locator('.project-checks-name', { hasText: 'Market stall' })).toBeVisible();
   });
 
+  test('a preview names its page when the notebook has another name', async ({ page }) => {
+    const info = { file: 'plan.md', title: 'Week one', hash: 'w', updated_at: new Date(2026, 1, 3).toISOString() };
+    await openProjects(page, { projects: [bakery(), garden()] });
+    await page.route('**/folder/notebooks/bakery/pages', route => route.fulfill({ json: { pages: [info], truncated: false, skipped: [] } }));
+    await page.evaluate(() => { window.location.hash = 'project/p1'; });
+    await expect(page.locator('.project-newest').first()).toBeVisible();
+    await expect(page.locator('.project-latest')).toHaveText(/^Week one/);
+    await expect(page.locator('.project-latest time')).toHaveAttribute('datetime', info.updated_at);
+  });
+
   test('search from a project spans its notebooks and code but not the next project', async ({ page }) => {
     await openProjects(page, { projects: [bakery(), garden()], address: '#project/p1' });
     await expect(page.locator('.project-newest').first()).toBeVisible();
