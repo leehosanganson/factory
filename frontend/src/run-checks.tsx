@@ -4,6 +4,7 @@ import { Icon, type IconName } from './icons';
 import { isNotebookRepository, notebookChecksSkippedLimitation } from './notebook-api';
 import { chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
 import type { Job } from './request-review';
+import { isRemovedDocument } from './document-result';
 import { isShownWhole } from './whole-documents';
 
 export const agentNotVerdictLimitation = 'Agent-reported completion is not an independent correctness verdict.';
@@ -16,18 +17,20 @@ export const isNotebookJob = (job: Job) =>
 // isUnfinishedJob is true for a failed or stopped Job: its work is partial and was not checked.
 export const isUnfinishedJob = (job: Job) => job.status === 'failed' || job.status === 'canceled';
 
-// Text files that steer software are not documents, whatever their name ends in.
-const steersSoftware = /(^|\/)((requirements|constraints)[^/]*|cmakelists)\.txt$/i;
+// Pages that steer agents or tools are not documents to read: files agents take instructions from, and folders that tools
+// read, such as .github and .claude.
+const steersWork = /(^|\/)(\.|(agents|commands|prompts|skills)\/|(agents|claude|gemini|skill)(\.[^/]*)?\.(md|markdown)$)/i;
 
 // documentsResult is true for a finished result that is documents and nothing else, on work no check ran on.
 export function documentsResult(job: Job) {
   return job.status === 'succeeded' && !!job.verification && !job.verification.checks?.length && !!job.changes?.length && !job.changes_truncated &&
-    job.changes.every(({ path, binary }) => !binary && /\.(md|markdown|txt)$/i.test(path) && !steersSoftware.test(path));
+    job.changes.every(({ path, binary }) => !binary && /\.(md|markdown)$/i.test(path) && !steersWork.test(path));
 }
 
 // onlyDocuments is true when reading such a result is its check, so every document must be on the page from start to end.
+// A removed document is not: the page folds it away, and approving deletes it.
 export function onlyDocuments(job: Job) {
-  return documentsResult(job) && job.changes!.every(({ path, preview, preview_truncated: cut }) => !!preview && (!cut || isShownWhole(job.id, path)));
+  return documentsResult(job) && job.changes!.every((file) => !!file.preview && !isRemovedDocument(file) && (!file.preview_truncated || isShownWhole(job.id, file.path)));
 }
 
 // quiet is a state nobody has to act on: a choice someone made, or work that never got far enough to be checked.

@@ -378,7 +378,7 @@ const approve = (page: Page) => review(page).getByRole('button', { name: 'Approv
 const toast = (page: Page) => page.locator('[data-announcer="polite"]');
 
 test('documents need no other check, and Approve says so first', async ({ page }) => {
-  const mock = await open(page, [added('guide.md', guide), added('terms.TXT', 'Terms.'), changed('plan.markdown', plan)], unchecked);
+  const mock = await open(page, [added('guide.md', guide), added('terms.MD', 'Terms.'), changed('plan.markdown', plan)], unchecked);
   await expect(review(page).locator('.check-mark')).toHaveCount(0);
   await expect(review(page).getByRole('button', { name: 'Check this work', exact: true })).toHaveCount(0);
   await approve(page).click();
@@ -408,8 +408,8 @@ for (const [name, changes, fields, mark] of [
   ['a changed document is cut short', [{ ...changed('guide.md', plan), preview_truncated: true }], unchecked, 'Not checked'],
   ['a new document is cut short and cannot be read', [added('guide.md', start, cut)], unchecked, 'Not checked'],
   ['a document has no preview', [...guideOnly, { path: 'more.md', added: 40, deleted: 0 }], unchecked, 'Not checked'],
-  ['a cut text file is not read whole', [added('terms.txt', start, cut)], { ...unchecked, download: true }, 'Not checked'],
-  ...['requirements.txt', 'api/Requirements-dev.txt', 'constraints.txt', 'lib/constraints-3.12.txt', 'CMakeLists.txt', 'src/cmakelists.TXT'].map((path) => [`${path} changed`, [...guideOnly, added(path, 'numpy')], unchecked, 'Not checked'] as const),
+  ...['terms.txt', 'requirements.txt', 'dev-requirements.txt', 'requirements/base.txt', 'CMakeLists.txt', 'AGENTS.md', 'web/claude.md', 'CLAUDE.local.md', 'GEMINI.md', 'tools/review/SKILL.md', 'skills/review/steps.md', 'prompts/plan.md', '.claude/rules.md', '.github/copilot-instructions.md', 'docs/.agent/notes.md'].map((path) => [`${path} changed`, [...guideOnly, added(path, 'Text.')], unchecked, 'Not checked'] as const),
+  ['a document is removed', [...guideOnly, removed('old.md', '# Old plan')], unchecked, 'Not checked'],
   ['a document is not text', [{ path: 'guide.md', added: 0, deleted: 0, binary: true }], unchecked, 'Not checked'],
   ['a check failed', guideOnly, { verification: { checks: [{ name: 'tests', outcome: 'failed' }] } }, 'Failed'],
   ['a check did not finish', guideOnly, { verification: { checks: [{ name: 'tests', outcome: 'unavailable' }] } }, 'Not finished'],
@@ -439,8 +439,8 @@ test('a new document that was cut short counts as read once the whole of it is o
   await expect(review(page).locator('.check-mark')).toHaveCount(0);
 });
 
-test('text that only sounds like software settings is still a document', async ({ page }) => {
-  await open(page, [added('our-requirements.txt', 'Quiet rooms.'), added('constraints.md', 'No lift.'), added('notes/requirements/week.txt', 'Plans.')], unchecked);
+test('a page that only sounds like instructions for agents is still a document', async ({ page }) => {
+  await open(page, [added('constraints.md', 'No lift.'), added('our-agents.md', 'Travel agents.'), added('skills.md', 'What we can do.')], unchecked);
   await expect(diff(page, 'constraints.md')).toBeVisible();
   await expect(review(page).locator('.check-mark')).toHaveCount(0);
 });
