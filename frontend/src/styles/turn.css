@@ -23,6 +23,9 @@
 /* The board's one press: my own face with the number of requests that wait for me. */
 .workbench .waiting-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: var(--button-height); margin: 0; padding: 0 8px 0 1px; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-soft); font-size: .875rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 .workbench .waiting-toggle:hover { background: var(--hover); }
+/* With nothing waiting it is only an outline. */
+.workbench .waiting-toggle.is-zero[aria-pressed="false"] { color: var(--muted); }
+.waiting-toggle.is-zero[aria-pressed="false"] > .turn-face > .ticket-face { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--control-line); }
 /* On, it is filled like the pressed half of Mine and Everyone and has a tick, and the face takes the opposite colours. */
 .workbench .waiting-toggle[aria-pressed="true"] { background: var(--action); color: var(--on-action); box-shadow: none; }
 .workbench .waiting-toggle[aria-pressed="true"]:hover { background: var(--action-strong); }

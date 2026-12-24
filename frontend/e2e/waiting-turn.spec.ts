@@ -2,7 +2,7 @@ import { expect, reopen, test } from './fixture.js';
 import type { Page, TestInfo } from '@playwright/test';
 import { card, lanes, mockTickets, self, signIn, todoRow, type Row } from './tickets-mock.js';
 import { visitPage } from './navigation.js';
-import { chooseOption } from './controls.js';
+import { chooseOption, chooseProject } from './controls.js';
 
 // Every card, Inbox row and This week row shows the face of the person who must act next, worked out from the request's
 // own row (turn.tsx), and one press on the board keeps only what waits for me. Routes are mocked (tickets-mock.ts).
@@ -80,6 +80,27 @@ test('my face is filled with the status colour and stands clear of the agent let
   }
 });
 
+for (const colorScheme of ['light', 'dark'] as const) test(`a question, a failed run and a ready result each have their own ring colour, in the ${colorScheme} theme`, async ({ page }, testInfo) => {
+  await page.emulateMedia({ colorScheme });
+  await openBoard(page, testInfo);
+  // The first colour of the face's shadow is its ring; the token is read on the same face.
+  const ring = (id: string, token: string) => turn(page, id).locator('.ticket-face').evaluate((face, name) => {
+    const probe = document.createElement('i');
+    probe.style.boxShadow = `inset 0 0 0 1.5px var(--${name})`;
+    face.append(probe);
+    const wanted = getComputedStyle(probe).boxShadow;
+    probe.remove();
+    return { shown: getComputedStyle(face).boxShadow.slice(0, wanted.length), wanted };
+  }, token);
+  const seen = new Set<string>();
+  for (const [id, token] of [['ask', 'warn'], ['failed', 'bad'], ['review-me', 'accent'], ['review-bob', 'accent']]) {
+    const { shown, wanted } = await ring(id, token);
+    expect(shown, id).toBe(wanted);
+    seen.add(shown);
+  }
+  expect(seen.size).toBe(3);
+});
+
 test('my face never covers the word Assign when the page knows no agent', async ({ page }, testInfo) => {
   await openBoard(page, testInfo, [todoRow('bare', 'Fold the leaflets', { status: 'done' })], false);
   const assign = (await card(page, 'bare').locator('.assignee-trigger').boundingBox())!;
@@ -111,6 +132,22 @@ test('one press keeps only what waits for me, and another shows everything again
   await expect(card(page, 'working')).toBeVisible();
 });
 
+test('while only what waits for me shows, a draft and the reason it was not sent stay on the page', async ({ page }, testInfo) => {
+  await openBoard(page, testInfo, rows(), false);
+  await page.route('**/ui/api/v1/threads', (route) => route.request().method() === 'POST' ? route.abort() : route.fallback());
+  await toggle(page).click();
+  await expect(lanes(page)).toHaveText(['Needs you', 'Ready to review']);
+  await page.locator('#new-request').click();
+  await chooseProject(page, 'fixture');
+  await page.getByLabel('Request', { exact: true }).fill('Fold the leaflets');
+  await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await expect(lanes(page)).toHaveText(['Needs you', 'Ready to review', 'Working']);
+  await page.locator('.drafts-tray summary').click();
+  await page.locator('.draft-ticket').getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.draft-ticket [data-message="error"]')).toBeVisible();
+  await expect(card(page, 'working')).toHaveCount(0);
+});
+
 const refresh = (page: Page) => page.getByRole('button', { name: 'Refresh', exact: true });
 
 test('it stays pressed at zero with All clear, and is away on a board where nothing waited', async ({ page }, testInfo) => {
@@ -123,6 +160,13 @@ test('it stays pressed at zero with All clear, and is away on a board where noth
   await refresh(page).click();
   await expect(toggle(page)).toHaveAccessibleName('Waiting for you: 0');
   await expect(page.locator('.all-clear')).toContainText('All clear');
+  // My queued request that no agent can take says so instead of All clear.
+  Object.assign(list[0], { queued: true, waiting: 'Codex is not available right now. This starts when it is back.' });
+  await refresh(page).click();
+  await expect(page.locator('.all-clear')).toHaveText(['1 request is waiting for an agent']);
+  Object.assign(list[0], { queued: false, waiting: undefined });
+  await refresh(page).click();
+  await expect(page.locator('.all-clear')).toContainText(['All clear']);
   await toggle(page).click();
   await expect(page.locator('.all-clear')).toHaveCount(0);
   await expect(card(page, 'free')).toBeVisible();
@@ -130,6 +174,155 @@ test('it stays pressed at zero with All clear, and is away on a board where noth
   await reopen(page);
   await expect(card(page, 'free')).toBeVisible();
   await expect(toggle(page)).toHaveCount(0);
+});
+
+test('its face is filled while something waits, and only an outline at zero', async ({ page }, testInfo) => {
+  const list = [todoRow('ask', 'Choose a cover', { status: 'needs_answer', ...run }), todoRow('free', 'Book the room')];
+  await openBoard(page, testInfo, list, false);
+  const face = () => toggle(page).locator('.ticket-face').evaluate((element) => {
+    const { backgroundColor, color } = getComputedStyle(element);
+    const probe = document.createElement('i');
+    probe.style.color = 'var(--muted)';
+    element.append(probe);
+    const muted = getComputedStyle(probe).color;
+    probe.remove();
+    return { filled: backgroundColor !== 'rgba(0, 0, 0, 0)', muted: color === muted && getComputedStyle(element.closest('button')!).color === muted };
+  });
+  await expect.poll(face).toEqual({ filled: true, muted: false });
+  list[0].status = 'in_progress';
+  await refresh(page).click();
+  await expect(toggle(page)).toHaveAccessibleName('Waiting for you: 0');
+  await expect.poll(face).toEqual({ filled: false, muted: true });
+  // Pressed, it is filled at zero too, so it still reads as on.
+  await toggle(page).click();
+  await expect.poll(async () => (await face()).filled).toBe(true);
+});
+
+const focused = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement).dataset.threadId ?? document.activeElement!.className ?? document.activeElement!.tagName);
+// A refresh pressed from code leaves the focus where it is.
+const quietly = (page: Page) => refresh(page).evaluate((button: HTMLButtonElement) => button.click());
+
+test('when the card with the focus leaves the list, the focus goes to the next card, and to my face after the last', async ({ page }, testInfo) => {
+  const list = rows();
+  await openBoard(page, testInfo, list, false);
+  await toggle(page).click();
+  // In reading order: the failed run, the two questions, then the two results.
+  await expect(page.locator('[data-thread-id]')).toHaveCount(5);
+  const ids = await page.locator('[data-thread-id]').evaluateAll((cards) => cards.map((element) => (element as HTMLElement).dataset.threadId!));
+  const leave = async (id: string) => {
+    const row = list.find((item) => item.id === id)!;
+    row.status = 'in_progress';
+    row.outcome = undefined;
+    await quietly(page);
+    await expect(card(page, id)).toHaveCount(0);
+  };
+  await card(page, ids[1]).locator('.ticket-open').focus();
+  await leave(ids[1]);
+  await expect.poll(() => focused(page)).toBe(ids[2]);
+  // Another control on the card counts too, and the next card is in the next lane.
+  await card(page, ids[2]).locator('.assignee-trigger').focus();
+  await leave(ids[2]);
+  await expect.poll(() => focused(page)).toBe(ids[3]);
+  // Focus that is elsewhere stays there.
+  await page.getByRole('button', { name: 'Mine', exact: true }).focus();
+  await leave(ids[3]);
+  await expect(page.getByRole('button', { name: 'Mine', exact: true })).toBeFocused();
+  // After the last card comes the one before it, and with none left my own face.
+  await card(page, ids[4]).locator('.ticket-open').focus();
+  await leave(ids[4]);
+  await expect.poll(() => focused(page)).toBe(ids[0]);
+  await leave(ids[0]);
+  await expect(toggle(page)).toHaveAccessibleName('Waiting for you: 0');
+  await expect(toggle(page)).toBeFocused();
+});
+
+test('Check this work takes the card away and leaves the focus on the next one, or where I went meanwhile', async ({ page }, testInfo) => {
+  const list = ['one', 'two', 'three'].map((id) => todoRow(id, `Result ${id}`, { status: 'done', check: 'not_checked', ...run }));
+  await openBoard(page, testInfo, list, false);
+  // held is there once the page's request has reached the server, so letting it go cannot come too early.
+  let held: (() => void) | undefined;
+  const release = () => { held!(); held = undefined; };
+  await page.route(/\/threads\/(one|two)$/, (route) => route.fulfill({ json: { thread: list[0], jobs: [{ id: 'job', status: 'succeeded', created_at: list[0].created_at, updated_at: list[0].created_at, specification: { repository: 'fixture', task: 'Result' } }] } }));
+  await page.route('**/ui/api/v1/threads/*/jobs', async (route) => {
+    const id = route.request().url().split('/').at(-2)!;
+    await new Promise<void>((resolve) => { held = resolve; });
+    Object.assign(list.find((row) => row.id === id)!, { status: 'in_progress', check: undefined });
+    await route.fulfill({ status: 202, json: { job: { id: 'next', status: 'queued', created_at: list[0].created_at, updated_at: list[0].created_at }, replayed: false } });
+  });
+  const check = async (id: string) => {
+    await card(page, id).hover();
+    await card(page, id).getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Check this work', exact: true }).click();
+    await expect.poll(() => Boolean(held)).toBe(true);
+  };
+  await toggle(page).click();
+  await check('one');
+  release();
+  await expect(card(page, 'one')).toHaveCount(0);
+  await expect.poll(() => focused(page)).toBe('two');
+  await check('two');
+  await page.getByRole('button', { name: 'Mine', exact: true }).focus();
+  release();
+  await expect(card(page, 'two')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Mine', exact: true })).toBeFocused();
+});
+
+test('a card that another filter drops hands its focus on as well, and to Filter when my face is not there', async ({ page }, testInfo) => {
+  const list = [todoRow('one', 'Order paper'), todoRow('two', 'Order ink')];
+  await openBoard(page, testInfo, list, false);
+  await page.locator('.filter-button').click();
+  await page.getByLabel('Search requests').fill('Order');
+  await page.locator('.filter-button').click();
+  for (const [id, next] of [['one', 'two'], ['two', '']]) {
+    await card(page, id).locator('.ticket-open').focus();
+    list.find((row) => row.id === id)!.title = 'Done with it';
+    await quietly(page);
+    await expect(card(page, id)).toHaveCount(0);
+    if (next) await expect.poll(() => focused(page)).toBe(next);
+  }
+  await expect(page.locator('.filter-button')).toBeFocused();
+});
+
+for (const width of [1280, 390]) test(`while it is on, its count stands in for the Needs you jump, and the focus survives, at ${width}px`, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width, height: 844 });
+  await openBoard(page, testInfo);
+  await page.locator('.filter-button').click();
+  await page.getByLabel('Search requests').fill('Update the menu');
+  await page.locator('.filter-button').click();
+  const jump = page.getByRole('button', { name: '2 requests need you', exact: true });
+  await expect(jump).toBeVisible();
+  // Pressed from code, as in a browser that gives a pressed button no focus: the jump has it and goes away.
+  await jump.focus();
+  await toggle(page).evaluate((button: HTMLButtonElement) => button.click());
+  await expect(jump).toHaveCount(0);
+  await expect(toggle(page)).toBeFocused();
+  await expect(toggle(page)).toHaveText('AR5');
+  await expect(page.locator('.hidden-needs-you')).toContainText('4 wait for you');
+  await expect(page.locator('.board-tools.is-line')).toHaveCount(width === 390 ? 1 : 0);
+  await page.keyboard.press('Enter');
+  await expect(jump).toBeVisible();
+  await expect(toggle(page)).toBeFocused();
+});
+
+test('on a phone with no switch the jump leaves room, so the tools go back beside the title', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openBoard(page, testInfo, [...Array.from({ length: 8 }, (_, index) => todoRow(`todo-${index}`, `Task ${index}`)), ...rows()], false);
+  await page.route('**/ui/session', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), principal_id: self, role: 'operator', execution_ready: true } });
+  });
+  await reopen(page);
+  await expect(page.locator('.answer-jump')).toBeVisible();
+  await expect(page.locator('.board-tools.is-line')).toHaveCount(1);
+  await toggle(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.answer-jump')).toHaveCount(0);
+  await expect(page.locator('.board-tools.is-line')).toHaveCount(0);
+  await expect(toggle(page)).toBeFocused();
+  const row = async (name: string) => { const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!; return box.y + box.height / 2; };
+  const mine = (await toggle(page).boundingBox())!;
+  for (const name of ['Refresh', 'Filter']) expect(Math.abs(await row(name) - (mine.y + mine.height / 2))).toBeLessThanOrEqual(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 for (const width of [1280, 390]) test(`keyboard focus stays on it when the last request is done and when the tools move, at ${width}px`, async ({ page }, testInfo) => {
@@ -181,7 +374,16 @@ test('another filter that hides what waits for me says so, and Show brings it ba
   await expect(page.locator('[data-thread-id]')).toHaveCount(5);
   // Show went away, so the focus is on the filter it cleared.
   await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeFocused();
-  // With one of them left, the note counts the others.
+  // The note counts the others when one of them still shows, also while it stands under Needs you.
+  await search('Choose a cover');
+  await expect(page.locator('[data-thread-id]')).toHaveCount(1);
+  await expect(card(page, 'ask')).toBeVisible();
+  await expect(note).toContainText('4 wait for you · hidden by filter');
+  // With the button off a request still under Needs you is enough, so the note stays away.
+  await toggle(page).click();
+  await expect(card(page, 'ask')).toBeVisible();
+  await expect(note).toHaveCount(0);
+  await toggle(page).click();
   await search('Update the menu');
   await expect(page.locator('[data-thread-id]')).toHaveCount(1);
   await expect(note).toContainText('4 wait for you · hidden by filter');

@@ -208,15 +208,22 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   const inFlight = useRef(false);
   const draggedKey = useRef<string | null>(null);
   const ticketButtons = useRef(new Map<string, HTMLButtonElement>());
-  const detachedFocus = useRef<{ id: string; button: HTMLButtonElement } | null>(null);
+  const waitingButton = useRef<HTMLButtonElement>(null);
+  // detachedFocus is the card that left its place with the focus in it. ids are the cards the focus may go to, best
+  // first: the same card in its new place, the ones after it, then the ones before it.
+  const detachedFocus = useRef<{ ids: string[]; button: HTMLButtonElement } | null>(null);
 
   const registerTicket = useCallback((button: HTMLButtonElement | null) => {
     if (!button) return;
     const id = button.dataset.threadId!;
     ticketButtons.current.set(id, button);
     return () => {
-      // A lane change unmounts the old button. Capture focus before React removes it.
-      if (button.ownerDocument.activeElement === button) detachedFocus.current = { id, button };
+      // A lane change or a filter unmounts the card. Capture focus and the reading order before React removes it.
+      if (button.closest('article')?.contains(document.activeElement)) {
+        const shown = [...document.querySelectorAll<HTMLElement>('.ticket-board [data-thread-id]')];
+        const at = shown.indexOf(button);
+        detachedFocus.current = { button, ids: [button, ...shown.slice(at + 1), ...shown.slice(0, at).reverse()].map((item) => item.dataset.threadId!) };
+      }
       ticketButtons.current.delete(id);
     };
   }, []);
@@ -224,10 +231,11 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   useLayoutEffect(() => {
     const previous = detachedFocus.current;
     detachedFocus.current = null;
-    if (!previous || previous.button.isConnected) return;
-    const doc = previous.button.ownerDocument;
-    if (doc.activeElement === doc.body) ticketButtons.current.get(previous.id)?.focus({ preventScroll: true });
-  }, [threads]);
+    if (!previous || previous.button.isConnected || document.activeElement !== document.body) return;
+    const id = previous.ids.find((item) => ticketButtons.current.has(item));
+    if (id) ticketButtons.current.get(id)!.focus({ preventScroll: id === previous.ids[0] });
+    else (waitingButton.current ?? filterButton.current)?.focus();
+  });
 
   useLayoutEffect(() => {
     if (editing) editField.current?.focus();
@@ -279,8 +287,11 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     setCardErrors((rows) => { const next = { ...rows }; delete next[id]; return next; });
     try {
       await send(id);
-      // The card moves to Working; focusing its open button lets the lane-change handling keep keyboard focus on the card.
-      ticketButtons.current.get(id)?.focus({ preventScroll: true });
+      // The card moves to Working; focusing its open button lets the lane-change handling keep keyboard focus on the
+      // card. Focus that has gone elsewhere meanwhile stays there.
+      const button = ticketButtons.current.get(id);
+      const active = document.activeElement;
+      if (active === document.body || button?.closest('article')?.contains(active)) button?.focus({ preventScroll: true });
     } catch (error) {
       setCardErrors((rows) => ({ ...rows, [id]: (error as Error).message }));
       announce((error as Error).message, 'assertive');
@@ -537,8 +548,9 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   const waiting = open.filter(thread => thread.waiting).length;
   // An empty Todo shows where a fourth lane fits, so its add button is there; elsewhere it would only take room.
   const showTodo = laneRows('todo').length > 0 || quick.open || quick.failed.length > 0 || (canAdd && wide && !selectedID && !waitingOnly);
-  // Only what waits for me leaves lanes empty, and an empty lane then says nothing.
-  const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => (!clear || group.id !== 'attention') && (!waitingOnly || laneRows(group.id).length))];
+  // Only what waits for me leaves lanes empty, and an empty lane then says nothing. Working stays while it holds my
+  // drafts, so one that was not sent keeps its error on the page.
+  const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => (!clear || group.id !== 'attention') && (!waitingOnly || laneRows(group.id).length || (group.id === 'work' && draftsTray)))];
   // The button that clears the filters goes away with them, so the focus moves to Filter, which stays.
   const clearFilters = () => { filterButton.current?.focus({ preventScroll: true }); setOwnerFilter('any'); setDueFilter('any'); setPriorityFilter('any'); setLabelFilter('any'); setQuery(''); };
   const board = <>
@@ -547,8 +559,8 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
       <div className="ticket-stack">{cards(failedRows, 'failed')}</div>
     </section>}
     {clear && !hiddenNeedsYou && waiting > 0 && <p className="all-clear agent-waiting">{waiting} {waiting === 1 ? 'request is' : 'requests are'} waiting for an agent</p>}
-    {(waitingOnly ? !waitingCount : clear && !open.length) && <p className="all-clear">All clear<span className="visually-hidden">: nothing needs you</span></p>}
-    {clear && hiddenNeedsYou > 0 && <p className="all-clear hidden-needs-you">
+    {(waitingOnly ? !waitingCount && !waiting : clear && !open.length) && <p className="all-clear">All clear<span className="visually-hidden">: nothing needs you</span></p>}
+    {(waitingOnly || clear) && hiddenNeedsYou > 0 && <p className="all-clear hidden-needs-you">
       {hiddenNeedsYou} {hiddenWords} · hidden by filter
       <button type="button" className="secondary" onClick={clearFilters}>Show</button>
     </p>}
@@ -571,12 +583,14 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     <button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button>
     <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone</button>
   </div>;
-  // My own face, filled as it is on the cards that wait for me, keeps only those cards. A tick says it is on.
-  const waitingToggle = hasWaited && <button type="button" className="waiting-toggle" aria-pressed={waitingOnly} aria-label={`Waiting for you: ${waitingCount}`} title="Waiting for you" onClick={() => setWaitingOnly(!waitingOnly)}>
+  // My own face, filled as it is on the cards that wait for me, keeps only those cards. A tick says it is on. The press
+  // takes the focus itself, because the Needs you jump beside it goes away and not every browser focuses a pressed button.
+  const waitingToggle = hasWaited && <button type="button" ref={waitingButton} className={waitingCount ? 'waiting-toggle' : 'waiting-toggle is-zero'} aria-pressed={waitingOnly} aria-label={`Waiting for you: ${waitingCount}`} title="Waiting for you" onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setWaitingOnly(!waitingOnly); }}>
     <TurnFace turn={{ mine: true, owner: false, tone: 'accent' }}/>{waitingCount}{waitingOnly && <Icon name="check"/>}
   </button>;
-  // On a phone the short words Needs you and the count show; the whole sentence stays in the button's name.
-  const jump = firstAnswer && firstAnswer !== visibleAnswer && <button type="button" className="answer-jump" onClick={() => onSelect(firstAnswer, 'answer')}>
+  // On a phone the short words Needs you and the count show; the whole sentence stays in the button's name. While only
+  // what waits for me shows, my face already counts it, so the jump is left out.
+  const jump = !waitingOnly && firstAnswer && firstAnswer !== visibleAnswer && <button type="button" className="answer-jump" onClick={() => onSelect(firstAnswer, 'answer')}>
     <span className="jump-short" aria-hidden="true">Needs you </span>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} you</span>
   </button>;
   // What waits for me and the Needs you jump lead the tools at every width. When the tools do not fit beside the title on
