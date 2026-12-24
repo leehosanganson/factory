@@ -811,7 +811,7 @@ func openHostSandbox(ctx context.Context, config restserver.RemoteWorkerConfig) 
 // hostProtectedPaths are the Worker's own files and folders that a host-sandboxed program must not see: its config, its
 // secret files, its Claude and Pi folders, the projects folder, the repository checkouts, and the results folder that holds
 // every job's worktree and Thread state. A job's own folders are mounted again inside the results folder,
-// and Pi's sign-in file inside its folder for a Pi agent.
+// and Pi's sign-in file and list of AI servers inside its folder for a Pi agent.
 func hostProtectedPaths(config restserver.RemoteWorkerConfig, results string) []string {
 	paths := []string{config.SourcePath, config.SharedSecretFile, config.Provider.TokenFile, config.ProjectsFolder, results, os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("PI_CODING_AGENT_DIR")}
 	for _, root := range config.Repositories {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"strconv"
 	"strings"
 )
 
@@ -30,7 +31,7 @@ func RemoveNestedRepositories(ctx context.Context, worktree string) error {
 	defer root.Close()
 	entries, closed, err := nestedGitEntries(ctx, root, ".")
 	if err != nil {
-		return fmt.Errorf("look for repositories inside the worktree: %w", err)
+		return fmt.Errorf("look for repositories inside the worktree: %w", quotePath(err))
 	}
 	if len(entries)+len(closed) == 0 {
 		return nil
@@ -53,10 +54,19 @@ func RemoveNestedRepositories(ctx context.Context, worktree string) error {
 			continue
 		}
 		if err := root.RemoveAll(entry); err != nil {
-			return fmt.Errorf("remove a repository inside the worktree: %w", err)
+			return fmt.Errorf("remove a repository inside the worktree: %w", quotePath(err))
 		}
 	}
 	return nil
+}
+
+// quotePath quotes the name in an error of the file system. An agent chose that name, and a line break in it would
+// write a line of its own into the Worker's log.
+func quotePath(err error) error {
+	if failed := (*fs.PathError)(nil); errors.As(err, &failed) {
+		failed.Path = strconv.Quote(failed.Path)
+	}
+	return err
 }
 
 // chmodFolder is a variable because a test cannot make a folder of another account.

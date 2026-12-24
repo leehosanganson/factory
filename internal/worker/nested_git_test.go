@@ -272,3 +272,18 @@ func TestCommitRefusesAHiddenRepositoryEntry(t *testing.T) {
 		t.Fatalf("err = %v, want ErrRepositoryInChange", err)
 	}
 }
+
+// The error goes into the Worker's log, and the agent chose the name.
+func TestAnErrorQuotesTheNameOfTheFolder(t *testing.T) {
+	worktree := nestedWorktree(t)
+	outer := filepath.Join(worktree, "a\njob 7: published\x1b[2J")
+	nestedWrite(t, filepath.Join(outer, ".git", "config"), "")
+	if err := os.Chmod(outer, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(outer, 0o700)
+	err := RemoveNestedRepositories(context.Background(), worktree)
+	if err == nil || strings.ContainsAny(err.Error(), "\n\x1b") || !strings.Contains(err.Error(), "published") {
+		t.Errorf("err = %q, want one line that names the folder", err)
+	}
+}
