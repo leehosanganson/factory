@@ -165,6 +165,11 @@ func notebookWaitingShortIDs(ctx context.Context, person viewer, name string) (m
 	if !ok {
 		return nil, false
 	}
+	return waitingShortIDs(data)
+}
+
+// waitingShortIDs reads the answer to a "working" call. The bool is false when it cannot be read.
+func waitingShortIDs(data json.RawMessage) (map[string]bool, bool) {
 	var answer struct {
 		ShortIDs []string `json:"short_ids"`
 	}
