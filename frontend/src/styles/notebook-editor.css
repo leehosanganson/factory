@@ -135,7 +135,7 @@
   .writing-page .page-format { justify-self: center; max-width: 100%; }
   .page-format .page-comment { margin-left: var(--space-2); }
 }
-.page-format .page-comment:enabled { color: var(--accent); background: var(--accent-tint); }
+.page-format .page-comment:enabled { color: var(--accent); }
 .page-format button { flex: none; white-space: nowrap; }
 .page-format-hand { order: -1; }
 .page-format-hand-short { display: none; }
@@ -206,8 +206,8 @@
 .live-who-5 { --who: var(--muted); --who-fill: var(--control-line); }
 .live-who-6 { --who: color-mix(in srgb, var(--ink) 75%, var(--panel)); --who-fill: var(--who); --who-ink: var(--panel); }
 .live-who-7 { --who: var(--muted); --who-fill: var(--sunk); }
-.live-face { --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--who, var(--line-strong)) 60%, transparent); display: inline-grid; place-items: center; flex: none; min-width: 32px; height: var(--face-size); border-radius: 50%; background: var(--who-fill, var(--hover)); color: var(--who-ink, var(--ink)); box-shadow: var(--face-ring); font-size: .875rem; font-weight: 500; line-height: 1; }
-.live-face[data-kind="agent"] { --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); }
+.live-face { --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--who, var(--line-strong)) 60%, transparent); display: inline-grid; place-items: center; flex: none; min-width: 32px; height: 32px; border-radius: 50%; background: var(--who-fill, var(--hover)); color: var(--who-ink, var(--ink)); box-shadow: var(--face-ring); font-size: .875rem; font-weight: 500; line-height: 1; }
+.live-face[data-kind="agent"] { --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); min-width: var(--face-size); height: var(--face-size); padding-inline: 2px; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); }
 .live-face-more { --face-ring: inset 0 0 0 1px var(--line); background: var(--hover); color: var(--ink-soft); }
 .workbench .live-roster { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); min-height: var(--icon-size); margin: 0 0 0 var(--space-1); padding: 0 var(--space-1); border: 0; border-radius: var(--radius); background: transparent; box-shadow: none; }
 .workbench .live-roster:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
@@ -362,7 +362,7 @@
 /* Comments: a quiet line under the words, a small face after them, and a card in the margin. */
 .markdown-editor .live-comment-text { border-radius: 2px; text-decoration: underline var(--control-line); text-decoration-thickness: 2px; text-underline-offset: 4px; cursor: pointer; }
 .markdown-editor .live-comment-text.is-active { background: var(--accent-tint); text-decoration-color: var(--accent); }
-.markdown-editor .live-comment-pin { position: relative; display: inline-grid; place-items: center; width: 30px; min-width: 0; height: 28px; min-height: 0; margin: 0 2px 0 4px; border-radius: 50%; background: var(--hover); box-shadow: inset 0 0 0 1px var(--control-line); color: var(--ink-soft); font-size: .875rem; font-weight: 500; line-height: 1; text-indent: 0; vertical-align: middle; cursor: pointer; user-select: none; }
+.markdown-editor .live-comment-pin { position: relative; display: inline-grid; place-items: center; width: 28px; min-width: 0; height: 28px; min-height: 0; margin: 0 2px 0 4px; border-radius: 50%; background: var(--hover); box-shadow: inset 0 0 0 1px var(--control-line); color: var(--ink-soft); font-size: .875rem; font-weight: 500; line-height: 1; text-indent: 0; vertical-align: middle; cursor: pointer; user-select: none; }
 .markdown-editor .live-comment-pin.is-active { background: var(--accent-tint); box-shadow: 0 0 0 2px var(--accent); color: var(--accent); }
 @media (width < 941px) { .markdown-editor .live-comment-pin::before { content: ""; position: absolute; inset: -11px 0 -11px -22px; } }
 /* A blank line is drawn low, and would cut off a face that stands on it. */
