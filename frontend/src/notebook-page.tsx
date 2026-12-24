@@ -769,9 +769,9 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     <section className={`notebook-page page-view writing-page${preview ? ' with-preview' : ''}`} aria-labelledby="notebook-page-title">
       <div className="page-tools">
         <IconLink icon="back" label="Back to pages" href={notebookHref(name)} />
+        <h1 id="notebook-page-title" title={title}>{title}</h1>
         {liveStatus && !liveStatus.canEdit ? <PageTypeMark type={pageType(draft)} />
           : <PageTypeButton type={pageType(draft)} disabled={saving || handing || offer !== null} onPick={changePageType} />}
-        <h1 id="notebook-page-title" title={title}>{title}</h1>
         {liveStatus && <LiveStatusWord status={liveStatus} />}
         {liveSession && livePeople && <LivePeopleStack session={liveSession} people={livePeople} />}
         {liveSession && livePeople && <CommentList session={liveSession} people={livePeople} />}

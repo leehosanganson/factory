@@ -5,7 +5,7 @@
    title takes two lines before it is cut; its tooltip keeps all of it. */
 @media (max-width: 640px) {
   .workbench .writing-page .page-tools { flex-wrap: wrap; row-gap: 0; }
-  .workbench .writing-page .page-tools > :is(.page-type, .row-mark) { margin-right: auto; }
+  .workbench .writing-page .page-tools > .icon-action:first-child { margin-right: auto; }
   .workbench .writing-page .page-tools h1 { order: 1; flex: 1 0 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding: 0 var(--space-1) var(--space-1); font-size: 1.5rem; white-space: normal; overflow-wrap: anywhere; }
   .workbench .writing-page .page-tools > .hand-off { order: 2; }
 }
@@ -58,6 +58,7 @@
 .workbench .new-page button[type="submit"] { flex: none; width: auto; min-height: var(--button-height); padding: 4px 12px; font-size: .875rem; }
 .new-page .icon-action { flex: none; }
 .page-types { max-width: 100%; margin-bottom: var(--space-3); }
+@media (min-width: 641px) { .page-types { width: fit-content; justify-self: start; align-self: start; } }
 @media (width >= 941px) and (pointer: fine) { .new-page { --button-height: 30px; --icon-size: 30px; } }
 .new-page .notebook-error { flex-basis: 100%; margin: 0; }
 .latest-version h2 { margin: 0; font-size: .875rem; }
