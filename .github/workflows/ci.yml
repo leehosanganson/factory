@@ -96,7 +96,12 @@ jobs:
       - name: Check Kubernetes manifests
         run: make kubernetes-check
 
+      - name: Install bubblewrap for host sandbox tests
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap
+
       - name: Test coverage gate
+        env:
+          HOSTSANDBOX_REQUIRE: '1'
         run: make test-coverage
 
       - name: Vet
