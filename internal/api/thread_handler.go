@@ -247,6 +247,9 @@ func (h *Handler) completeThread(w http.ResponseWriter, r *http.Request, threadI
 	if !ok {
 		return
 	}
+	if _, ok := actingAgent(r); ok && !h.agentMayComplete(w, person, threadID) {
+		return
+	}
 	if h.folders != nil && h.folders.approving(threadID) {
 		if caller.Role != "operator" {
 			if _, err := person.OwnThread(threadID); err != nil {

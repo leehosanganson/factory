@@ -22,6 +22,8 @@ type dashboardThreadResponse struct {
 	UpdatedAt time.Time             `json:"updated_at"`
 	Completed *time.Time            `json:"completed_at,omitempty"`
 	Title     string                `json:"title,omitempty"`
+	// Via names the connected agent that filed the ticket for its submitter. Only an opened ticket carries it.
+	Via string `json:"via,omitempty"`
 	// Mine is true for a Thread the caller created or is assigned; see restjobs.HoldsThread.
 	Mine          bool             `json:"mine,omitempty"`
 	Project       string           `json:"project,omitempty"`
@@ -334,7 +336,7 @@ func (h *Handler) threadDelivery(thread restjobs.ThreadSummary) string {
 func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, callerID string) dashboardThreadResponse {
 	thread := snapshot.Thread
 	row := dashboardThreadResponse{
-		ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt,
+		ID: thread.ID, Via: thread.Via, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt,
 		Completed: thread.CompletedAt, Title: restjobs.SnapshotTitle(snapshot), threadCheckFields: threadCheck(snapshot.Jobs, thread.Status),
 		threadOwnerFields:   h.threadOwner(thread.Owner, callerID),
 		threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate},

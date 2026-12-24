@@ -143,6 +143,13 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		return
 	}
 	comment := restjobs.Comment{ThreadID: id, Author: caller.ID, Key: keys[0], Body: input.Body, RequireHolder: requireHolder}
+	if agent, ok := actingAgent(r); ok {
+		if input.SteerJobID != nil || input.Stop != nil {
+			writeAgentRefusal(w, "A connected agent can comment, or stop a run, but not steer one.")
+			return
+		}
+		comment.Via = agent.Name
+	}
 	if input.Stop != nil && (input.SteerJobID == nil || string(input.Stop) == "null" || json.Unmarshal(input.Stop, &comment.Stop) != nil) {
 		writeError(w, 400, "invalid_request", "Specify a Job and a boolean stop value.")
 		return

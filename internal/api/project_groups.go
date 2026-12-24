@@ -23,6 +23,7 @@ const maxProjectGroupsPerPerson = 100
 var (
 	errProjectGroupChanged   = errors.New("the project changed since it was read")
 	errProjectGroupForbidden = errors.New("only the maker of a project or an admin may do this")
+	errMainFolderByAgent     = errors.New("a connected agent may not choose or move a main folder")
 	errProjectGroupLimit     = errors.New("this person made too many projects")
 	errMainFolderStays       = errors.New("the main folder cannot leave while the project has other folders")
 )
@@ -46,6 +47,8 @@ func (h *Handler) writeProjectGroupError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "revision_conflict", "Someone changed this. Check it and try again.")
 	case errors.Is(err, errProjectGroupForbidden):
 		writeError(w, http.StatusForbidden, "forbidden", "Only the person who made this project, or an admin, can do this.")
+	case errors.Is(err, errMainFolderByAgent):
+		writeAgentRefusal(w, "The main folder decides who sees the project, so a person changes it in Factory.")
 	case errors.Is(err, errProjectGroupLimit):
 		writeError(w, http.StatusConflict, "project_limit", "You already have the most projects one person can make. Delete one you no longer need.")
 	case errors.Is(err, errMainFolderStays):
@@ -206,6 +209,7 @@ func (h *Handler) updateProjectGroup(w http.ResponseWriter, r *http.Request, id 
 		writeError(w, http.StatusBadRequest, "invalid_request", "Send the revision of the project you changed.")
 		return
 	}
+	_, byAgent := actingAgent(r) // The main folder decides who sees the project, so a person chooses it.
 	var project projectGroupView
 	err = h.viewer(r, caller).changeProjectGroups(r.Context(), func(ctx context.Context, change projectGroupChange) error {
 		before, err := change.answer(ctx, id)
@@ -218,6 +222,9 @@ func (h *Handler) updateProjectGroup(w http.ResponseWriter, r *http.Request, id 
 		if input.Main != nil && (before.Main == nil || *before.Main != *input.Main) {
 			if !slices.Contains(before.Folders, *input.Main) {
 				return restjobs.ErrNotFound
+			}
+			if byAgent {
+				return errMainFolderByAgent
 			}
 			if !before.CanManage {
 				return errProjectGroupForbidden
@@ -282,6 +289,7 @@ func (h *Handler) setFolderProject(w http.ResponseWriter, r *http.Request, alias
 		writeError(w, http.StatusBadRequest, "invalid_request", "Name the project to move to and the one the folder is in now. Each is an ID or null.")
 		return
 	}
+	_, byAgent := actingAgent(r)
 	known := h.knowsFolder(alias)
 	answer := folderProjectResponse{Folder: alias}
 	err := h.viewer(r, caller).changeProjectGroups(r.Context(), func(ctx context.Context, change projectGroupChange) error {
@@ -306,6 +314,9 @@ func (h *Handler) setFolderProject(w http.ResponseWriter, r *http.Request, alias
 			return nil // Also for a folder whose project they cannot see. It stays there.
 		}
 		if current != nil && current.Main != nil && *current.Main == alias {
+			if byAgent {
+				return errMainFolderByAgent
+			}
 			if !current.CanManage {
 				return errProjectGroupForbidden // Without it, others no longer see the project.
 			}

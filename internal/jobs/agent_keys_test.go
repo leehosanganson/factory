@@ -197,7 +197,7 @@ func TestValidAgentKeyName(t *testing.T) {
 			t.Errorf("%q is refused", name)
 		}
 	}
-	for _, name := range []string{"", " Claude", "Claude ", "a\tb", "a‮b", "a@b", "<b>", "\xff", strings.Repeat("é", 41)} {
+	for _, name := range []string{"", " Claude", "Claude ", "a\tb", "a\u202eb", "a@b", "<b>", "\xff", strings.Repeat("é", 41)} {
 		if ValidAgentKeyName(name) {
 			t.Errorf("%q is accepted", name)
 		}

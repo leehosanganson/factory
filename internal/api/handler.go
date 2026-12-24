@@ -436,7 +436,12 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		writeNotFound(w)
 		return
 	}
-	if !h.AcceptsWork() && r.Method == http.MethodPost && (path == "/v1/jobs" || path == "/v1/threads" || strings.HasSuffix(path, "/jobs")) {
+	_, byAgent := actingAgent(r)
+	if byAgent && !(allowed && route.agentTakes(r.Method)) {
+		writeAgentRefusal(w, "A connected agent cannot do this. A person does it in Factory.")
+		return
+	}
+	if !h.AcceptsWork() && r.Method == http.MethodPost && (path == "/v1/jobs" || path == "/v1/threads" && !byAgent || strings.HasSuffix(path, "/jobs")) {
 		writeExecutionNotReady(w)
 		return
 	}
@@ -823,6 +828,11 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 	if !ok {
 		return
 	}
+	agent, byAgent := actingAgent(r)
+	if ticket == nil && byAgent {
+		writeAgentRefusal(w, "Create the ticket with start false, then give it an agent.")
+		return
+	}
 	if ticket != nil {
 		delete(fields, "start")
 		delete(fields, "owner")
@@ -876,7 +886,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 	}
 	sessions := h.config.RemoteWorkerAPI != nil && (folder || isDashboardSubmitter(r) || h.config.RequireWorkerReadiness)
 	if ticket != nil {
-		h.createTicket(w, r, threadStore, keyValues[0], caller, restjobs.Ticket{Repository: request.Repository, Task: request.Task, Owner: ticket.owner, Sessions: sessions})
+		h.createTicket(w, r, threadStore, keyValues[0], caller, restjobs.Ticket{Repository: request.Repository, Task: request.Task, Owner: ticket.owner, Via: agent.Name, Sessions: sessions})
 		return
 	}
 	admit := threadStore.AdmitThreadAs

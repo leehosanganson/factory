@@ -15,6 +15,8 @@ type Contribution struct {
 	Name   string `json:"name,omitempty"`
 	Agent  string `json:"agent,omitempty"`
 	Label  string `json:"label,omitempty"`
+	// Direct is set when the agent wrote the version itself, for Person, who did not look at it first.
+	Direct bool `json:"direct,omitempty"`
 }
 
 const BeforeNames = "Before names were recorded"
@@ -37,6 +39,7 @@ func EncodeContributors(people []Contribution) string {
 		if !contributorID.MatchString(c.Person) || c.Person == "legacy-shared" ||
 			(c.Name != "" && !ValidHistoryName(c.Name)) ||
 			(c.Agent != "" && !contributorID.MatchString(c.Agent)) ||
+			(c.Direct && c.Label == "") ||
 			(c.Label != "" && (c.Agent == "" || !ValidHistoryName(c.Label))) {
 			return ""
 		}

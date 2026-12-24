@@ -65,7 +65,11 @@ func (h *Handler) pageVersion(v projectsfolder.Version, reader string, hideSubje
 			name = "you"
 		}
 		maker := pageMaker{Name: name}
-		if c.Agent != "" {
+		switch {
+		case c.Direct:
+			name = c.Label + ", for " + name
+			maker.Name = name
+		case c.Agent != "":
 			label := agentLabel(c.Agent, statuses)
 			if label == "" {
 				label = c.Label

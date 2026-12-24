@@ -57,6 +57,8 @@ var rawReadsAllowed = map[string]string{
 	"livedelegations.go":   "work handed off from a live page",
 	"pagestore.go":         "defines the page store",
 
+	"agent_access.go agentPage": "a connected agent's change to a page, after the check in serveNotebook",
+
 	// Each limits the answer to the person in another way.
 	"thread_events.go streamThreadEvents": "SeesThreads filters the changes",
 	"dashboard_thread.go nameMerge":       "a ticket that is already open",
