@@ -32,7 +32,7 @@ export function keepFocus(find: () => HTMLElement | null | undefined, frames = 3
 }
 
 // follow remembers the session and the page an action began on. Its answer can be late: it moves the page and the focus
-// only while here is true, and says nothing once signedIn is false.
+// only while here is true, and says and sends nothing more once signedIn is false.
 export function follow({ signedIn }: Directory) {
   const { hash } = window.location;
   return { signedIn, here: () => signedIn() && window.location.hash === hash };
@@ -106,26 +106,28 @@ export async function moveFolders({ directory, csrf }: Edit, folders: Folder[], 
     let unmade = false;
     let reason = '';
     for (const move of moves) {
+      if (!signedIn()) return;
       try { move.leftAt = (await moveFolder(move.alias, to?.id ?? null, move.home?.id ?? null, csrf)).left_revision; } catch (error) {
         left.push(move.title);
         reason = why(error);
         continue;
       }
       moved.push(move);
-      if (!into || move.alias !== first?.alias) continue;
+      if (!into || move.alias !== first?.alias || !signedIn()) continue;
       done = `${move.title} is the main folder.`;
       try { await makeMain({ directory, csrf }, into, move, 'Someone changed this project first.'); } catch (error) {
         done = `${move.title} is not the main folder. ${why(error)}`;
         unmade = true;
       }
     }
+    if (!signedIn()) return;
     if (!moved.length) throw new Error(`${listed(left)} could not be moved. ${reason}`);
     // Only the server knows that this move took out the main folder. What this page shows can be old.
     const after = moved.some(move => move.leftAt) ? await directory.refresh() : undefined;
     empty = moved.flatMap(({ home, leftAt }) => after?.filter(item => leftAt && item.id === home?.id && item.revision === leftAt) ?? []);
     if (reason || unmade) said.push(...[reason, done].filter(Boolean));
   }, undo: async () => {
-    const { here } = follow(directory);
+    const { signedIn, here } = follow(directory);
     // The last one goes back first, so a main folder leaves when it is the only one left.
     steps ??= moved.slice().reverse().flatMap(({ alias, title, home }) => [
       { title, run: () => moveFolder(alias, home?.id ?? null, to?.id ?? null, csrf) },
@@ -140,6 +142,7 @@ export async function moveFolders({ directory, csrf }: Edit, folders: Folder[], 
         const { title, main } = step;
         let failed: unknown;
         try { await step.run(); } catch (error) { failed = error; }
+        if (!signedIn()) return;
         if (main) {
           // An answer that got lost can have made it the main folder.
           const now = (await directory.refresh())?.find(project => project.id === main.project);
@@ -260,6 +263,7 @@ export function NewProject({ directory, csrf, onClose }: Edit & { onClose: () =>
     const left: string[] = [];
     let reason = '';
     for (const { alias, title } of folders.slice(1)) {
+      if (!signedIn()) return;
       try { await moveFolder(alias, project.id, null, csrf); } catch (failure) {
         if (!signedIn()) return;
         left.push(title);

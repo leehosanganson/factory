@@ -453,7 +453,9 @@ test('the second try is not left for the next person who signs in', async ({ pag
   await expect(toast(page).getByRole('button', { name: 'Add to Bakery' })).toBeFocused();
   await signOut(page);
   await state.signIn();
-  await expect(page.locator('h1')).toBeVisible();
+  await expect(page.locator('h1')).toHaveText('Bakery');
+  // The message slot fills a moment after the page.
+  await page.waitForTimeout(500);
   await expect(toast(page)).toHaveCount(0);
   await expect(page.getByText('Rota is made')).toHaveCount(0);
 });
@@ -473,6 +475,44 @@ test('a notebook answered after sign-out makes no main folder', async ({ page })
   await page.waitForTimeout(500);
   expect(state.sent).toHaveLength(1);
   expect(state.projects[0].main).toBeNull();
+});
+
+test('a second try answered after sign-out makes no main folder', async ({ page }) => {
+  const state = await openProjects(page, { projects: [project('p1', 'Fair')], address: '#project/p1' });
+  state.place = false;
+  await page.getByRole('main').getByRole('button', { name: 'New notebook' }).click();
+  await notebookForm(page).getByLabel('Title').fill('Rota');
+  await page.keyboard.press('Enter');
+  let answer = () => {};
+  await expect(toast(page).getByRole('button', { name: 'Add to Fair' })).toBeVisible();
+  state.hold = new Promise<void>(resolve => { answer = resolve; });
+  await toast(page).getByRole('button', { name: 'Add to Fair' }).click();
+  await expect.poll(() => state.sent.at(-1)?.path).toBe('/project-folders/rota');
+  await signOut(page);
+  answer();
+  await expect.poll(() => state.projects[0].folders).toEqual(['rota']);
+  await page.waitForTimeout(500);
+  expect(state.sent).toHaveLength(2);
+  expect(state.projects[0].main).toBeNull();
+});
+
+test('Undo is not left for the next person who signs in', async ({ page }) => {
+  const state = await openProjects(page, { projects: [bakery()], address: '#project/p1' });
+  state.place = false;
+  await start(page, 'New notebook');
+  await notebookForm(page).getByLabel('Title').fill('Rota');
+  await page.keyboard.press('Enter');
+  await toast(page).getByRole('button', { name: 'Add to Bakery' }).click();
+  await expect(toast(page).getByRole('button', { name: 'Undo' })).toBeVisible();
+  const { length } = state.sent;
+  await signOut(page);
+  await state.signIn();
+  await expect(page.locator('h1')).toHaveText('Bakery');
+  await page.waitForTimeout(500);
+  await expect(toast(page)).toHaveCount(0);
+  await page.keyboard.press('z');
+  await page.waitForTimeout(500);
+  expect(state.sent).toHaveLength(length);
 });
 
 test('a notebook waiting for its next try is not asked for after sign-out', async ({ page }) => {
@@ -575,6 +615,8 @@ test('a late answer moves nobody', async ({ page }) => {
   await expect.poll(() => state.names.includes('prices')).toBe(true);
   await page.evaluate(() => new Promise(done => setTimeout(done, 700)));
   await state.signIn();
-  await expect(page.locator('h1')).toBeVisible();
+  await expect(page.locator('h1')).toHaveText('Bakery');
+  // The message slot fills a moment after the page.
+  await page.waitForTimeout(500);
   await expect(toast(page)).toHaveCount(0);
 });

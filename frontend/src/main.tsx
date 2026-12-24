@@ -637,6 +637,7 @@ function App() {
       } catch {
         attached = false;
       }
+      if (loginGeneration.current !== generation) return;
     }
     // One message says how the send went, including a goal that could not be attached.
     if (attached) { if (!sentShown) notify(`Sent: ${shorten(request.task)}`, 'note', 'workbench'); }
@@ -659,6 +660,7 @@ function App() {
       } catch {
         attached = false;
       }
+      if (loginGeneration.current !== generation) return;
     }
     // Quick add shows the card right under its field, so it only reads the result out.
     if (attached && quiet) announce(`Added: ${shorten(ticket.task)}`);

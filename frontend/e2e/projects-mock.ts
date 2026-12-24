@@ -113,6 +113,9 @@ export async function openProjects(page: Page, setup: Setup = {}) {
     const alias = decodeURIComponent(new URL(route.request().url()).pathname.split('/project-folders/')[1]);
     const body = route.request().postDataJSON() as { project: string | null; from: string | null };
     state.sent.push({ method: 'PUT', path: '/project-folders/' + alias, body });
+    const { hold } = state;
+    state.hold = undefined;
+    await hold;
     const refuse = (status: number, code: string) => route.fulfill({ status, json: { error: { code, message: 'Refused.' } } });
     if (state.refuse) { const { status, code } = state.refuse; state.refuse = undefined; return refuse(status, code); }
     const from = state.projects.find(item => item.folders.includes(alias));

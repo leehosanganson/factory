@@ -6,7 +6,7 @@ import { agentLabel, AgentField, type AgentChoice } from './agent-field';
 import { FolderName, FolderNames, useFolderLabel } from './folder-names';
 import { confirmLayer, MenuButton, Sheet } from './layer';
 import { useAnnounce } from './announcer';
-import { notify } from './actions';
+import { notify, sameSession } from './actions';
 import { ListError, LoadingRows } from './page';
 import { shorten } from './recent-requests';
 import { Face } from './face';
@@ -156,10 +156,12 @@ export function SaveAsTemplate({ csrf, project, task, agent, agents, admin, onCl
     event.preventDefault();
     const trimmed = name.trim();
     if (!trimmed || busy) return;
+    const signedIn = sameSession();
     setBusy(true);
     setError('');
     try {
       await call(csrf, '', 'POST', { project, name: trimmed, task, agent: keptAgent });
+      if (!signedIn()) return;
       announceTemplatesChanged();
       notify(`Saved as “${trimmed}”. Find it on ${admin ? 'Tasks and schedules' : 'Requests'}.`);
       onClose();
@@ -314,13 +316,15 @@ export function SavedRequests({ csrf, agents, onUse, onRepeat }: { csrf: string;
 
   async function remove(template: RequestTemplate) {
     if (!(await confirmLayer({ title: `Delete “${template.name}”?`, body: 'Requests already queued from it are not changed.', action: 'Delete', danger: true }))) return;
+    const signedIn = sameSession();
     try {
       await call(csrf, `/${encodeURIComponent(template.id)}`, 'DELETE');
+      if (!signedIn()) return;
       announceTemplatesChanged();
       notify(`Deleted “${template.name}”.`);
       document.getElementById('saved-title')?.focus();
     } catch (failure) {
-      notify(failureWords(failure), 'error');
+      if (signedIn()) notify(failureWords(failure), 'error');
     }
   }
 
@@ -378,10 +382,12 @@ function EditSavedRequest({ csrf, agents, template, onClose }: { csrf: string; a
       setError(body.name ? 'Enter a request to save it.' : 'Enter a name to save it.');
       return;
     }
+    const signedIn = sameSession();
     setBusy(true);
     setError('');
     try {
       await call(csrf, `/${encodeURIComponent(template.id)}`, 'PUT', body);
+      if (!signedIn()) return;
       announceTemplatesChanged();
       onClose();
       notify(`Saved “${body.name}”.`);
