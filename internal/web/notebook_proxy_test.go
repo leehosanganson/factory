@@ -212,6 +212,16 @@ func testNotebookProxyWrites(t *testing.T, handler http.Handler, token string) {
 	if response := send(http.MethodGet, "/ui/api/v1/folder/notebooks/house/pages/plan.md/live?client_id=c-1", "", "", "https://factory.example"); response.Code != http.StatusNotFound || response.Header().Get("Content-Type") == "application/json" {
 		t.Fatalf("open with a query: status=%d body=%s", response.Code, response.Body.String())
 	}
+	// A page's name comes encoded in the address. Nothing else may.
+	for path, reachesAPI := range map[string]bool{
+		"house/pages/Opening%20hours.md": true, "house/pages/100%25%20%5Bdraft%5D%20%231.md/live": true, "house/pages/%E6%97%A5%E6%9C%AC%E8%AA%9E.md/history": true,
+		"house/pages/a%2Fb.md": false, "house/pages/%2E%2E%2F..%2Fjobs.md": false, "ho%75se/pages/plan.md": false, "house/pages/Opening%20hours.md%2Flive": false,
+	} {
+		response := send(http.MethodGet, "/ui/api/v1/folder/notebooks/"+path, "", "", "https://factory.example")
+		if gotAPI := strings.Contains(response.Body.String(), `"error"`); gotAPI != reachesAPI || (!reachesAPI && response.Code != http.StatusNotFound) {
+			t.Fatalf("%s: status=%d body=%s, want reaching the API %t", path, response.Code, response.Body, reachesAPI)
+		}
+	}
 	// Live writes need CSRF and the same origin; with them they reach the API, which answers in JSON.
 	live := "/ui/api/v1/folder/notebooks/house/pages/plan.md/live"
 	delegations := "/ui/api/v1/folder/notebooks/house/delegations"

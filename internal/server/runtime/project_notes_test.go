@@ -63,6 +63,32 @@ func (f runnerFunc) Run(_ context.Context, task harness.Task) (harness.Reply, er
 	return harness.Reply{Text: "done"}, f(task)
 }
 
+// The name of a page is a file name in the copy and an attribute in the index, so no name may break either.
+func TestARunGetsNotesWithHumanNames(t *testing.T) {
+	root, notebook, site := notebookTestFolder(t)
+	files := []string{"Opening hours.md", "Café – Plan (2027).md", "100% [draft] #1.md", "日本語.md", "Tom & Jerry's.md", "index.md"}
+	for _, file := range files {
+		writeNote(t, root, notebook, file, "words of "+file, 1)
+	}
+	writeNote(t, root, notebook, "bad?name.md", "", 1)
+	runNotesClaim(t, root, resolvedTempDir(t), notesClaim(site, 1, remoteWorkerNotebook{notebook, "House"}), runnerFunc(func(task harness.Task) error {
+		index, err := os.ReadFile(filepath.Join(task.NotesDir, "index.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			page, err := os.ReadFile(filepath.Join(task.NotesDir, notebook, file))
+			if err != nil || !strings.HasPrefix(string(page), "words of "+file) || !strings.Contains(string(index), ` file="`+notebook+"/"+file+`" `) {
+				t.Errorf("%s: %q %v\n%s", file, page, err, index)
+			}
+		}
+		if strings.Contains(string(index), "bad?name") {
+			t.Errorf("a page Factory does not show is in the index:\n%s", index)
+		}
+		return nil
+	}))
+}
+
 // An agent reads the notes and then does what would put a file beside its work into the result: it commits everything
 // itself and renames files. It also leaves the notes read-only. Nothing of them stays, however the run ends.
 func TestARunReadsTheNotesOfItsProjectAndLeavesNone(t *testing.T) {

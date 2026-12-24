@@ -2,7 +2,7 @@ import { isolateHistory } from '@codemirror/commands';
 import type { ChangeSpec, Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import type { AgentChoice } from '../agent-field';
-import { pageLink } from '../page-links';
+import { pageLink } from '../page-names';
 import { openMenu, type MenuOption } from './menu';
 
 // What the "/" menu inserts. Each choice replaces the typed "/words" and changes as little text as it can, as one

@@ -1981,7 +1981,7 @@
           "results": { "type": "array", "maxItems": 20, "items": { "type": "object", "required": ["notebook", "notebook_title", "file", "title", "snippet"], "properties": {
             "notebook": { "type": "string" },
             "notebook_title": { "type": "string" },
-            "file": { "type": "string", "description": "The page's file name, such as plan.md." },
+            "file": { "type": "string", "description": "The page's file name, such as Opening hours.md: up to 120 characters in any script, at most 200 bytes before .md, without / \\ : * ? \" < > | or invisible characters. In a request path it is percent-encoded, as in pages/Opening%20hours.md; no other part of the path may be. A Worker too old for such a name answers 409 worker_outdated." },
             "title": { "type": "string" },
             "snippet": { "type": "string", "description": "Plain text around the first match, without Markdown marks. Empty when the page has only its title." }
           } } },

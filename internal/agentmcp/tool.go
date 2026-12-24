@@ -212,7 +212,8 @@ func refusal(status int, answer []byte) error {
 	return &toolError{status: status, code: body.Error.Code, message: message}
 }
 
-// segment is one part of an API path. Ids and names never need escaping, so anything that does is not one.
+// segment is one part of an API path that is an id or a folder's name. These never need escaping, so anything that does
+// is not one.
 func segment(what, value string) (string, error) {
 	if value == "." || value == ".." || strings.IndexFunc(value, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.')
@@ -235,5 +236,9 @@ func shorten(text string, limit int) string {
 }
 
 func (f Factory) link(parts ...string) string {
-	return f.Address + "#" + strings.Join(parts, "/")
+	escaped := make([]string, len(parts))
+	for i, part := range parts {
+		escaped[i] = url.PathEscape(part)
+	}
+	return f.Address + "#" + strings.Join(escaped, "/")
 }
