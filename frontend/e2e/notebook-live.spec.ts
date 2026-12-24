@@ -432,6 +432,49 @@ test('after Drop in the middle of a long page, Review one goes on to the change 
   await expect(offer(page)).toHaveAccessibleName(/New 52/);
 });
 
+test('a long title never covers the suggestions, and all of it is in its tooltip', async ({ page }) => {
+  const heading = 'Renovation plan for the kitchen, the hall and both of the bathrooms upstairs';
+  const lines = Array.from({ length: 80 }, (_, line) => `Line ${line} here.`).join('\n');
+  const text = `# ${heading}\n\n${lines}`;
+  const mock = new LiveMock(text);
+  mock.suggest(text.indexOf('Line 2 here'), text.indexOf('Line 2 here'), 'New ');
+  await routeNotebook(page, mock);
+  await openNotebookPage(page, true, lines, heading);
+  const name = page.getByRole('heading', { name: heading, level: 1 });
+  await expect(name).toHaveAttribute('title', heading);
+  await page.mouse.wheel(0, 900);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(300);
+  // A click needs the button's middle to be uncovered.
+  const review = suggestionBar(page).getByRole('button', { name: /^Review (one|next)$/ });
+  await expect(review).toBeInViewport({ ratio: 1 });
+  const tools = (await page.locator('.page-tools').boundingBox())!;
+  expect((await suggestionBar(page).boundingBox())!.y).toBeGreaterThanOrEqual(tools.y + tools.height - 1);
+  await review.click({ timeout: 5000 });
+  await expect(offer(page)).toBeVisible();
+});
+
+test('the title, the text and the rows between them start at one line, near the middle of the screen', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.suggest(at('Monday'), at('Monday') + 6, 'Tuesday');
+  mock.delegate('working', 'Reading the page');
+  const editor = await openPlan(page, mock);
+  const left = async (locator: Locator) => (await locator.boundingBox())!.x;
+  const words = await editor.locator('.cm-line').first().evaluate((line) => {
+    const range = document.createRange();
+    range.selectNodeContents(line);
+    return range.getBoundingClientRect().x;
+  });
+  const heading = page.getByRole('heading', { name: 'Renovation plan', level: 1 });
+  for (const start of [await left(heading), await left(page.locator('.live-agents .live-face').first()), await left(suggestionBar(page).locator('.live-suggest-count'))]) {
+    expect(Math.abs(start - words)).toBeLessThanOrEqual(2);
+  }
+  const main = (await page.getByRole('main').boundingBox())!;
+  const text = (await editor.boundingBox())!;
+  expect(text.width).toBeLessThanOrEqual(648);
+  // A comment's card and its gutters fit on the right.
+  expect(main.x + main.width - (text.x + text.width)).toBeGreaterThanOrEqual(240);
+});
+
 test('a refused Keep leaves focus on Keep, so it can be tried again', async ({ page }) => {
   const mock = new LiveMock(planText);
   mock.suggest(at('Monday'), at('Monday') + 6, 'Tuesday');

@@ -85,7 +85,13 @@ export type ShownSuggestion = { suggestion: Suggestion; from: number; to: number
 // moves counts the cursor's moves, so its name shows again for a moment after each one.
 export type ShownCursor = { name: string; colorClass: string; moves: number; anchor: number; head: number };
 
+// ShownComment is a comment on the page's text where the editor shows it: from and to in the editor's text. One still
+// being written has no author, and no pin.
+export type ShownComment = { id: string; from: number; to: number; author: string; active: boolean };
+
 type Activate = (id: string) => void;
+// OpenComment opens a comment. entered is true when the keyboard opened it, so focus moves into it.
+type OpenComment = (id: string, entered: boolean) => void;
 
 // SuggestionChip marks where a suggestion starts with its author's initial, named for screen readers and in a tooltip;
 // an agent's face is square. An outdated suggestion's chip adds an Outdated tag.
@@ -131,6 +137,40 @@ class SuggestionChip extends WidgetType {
       this.activate(this.id);
     });
     return wrap;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+// CommentPin stands after commented text, so the keyboard and screen readers reach the comment too.
+class CommentPin extends WidgetType {
+  constructor(readonly id: string, readonly author: string, readonly active: boolean, readonly open: OpenComment) {
+    super();
+  }
+  eq(other: CommentPin) {
+    return other.id === this.id && other.author === this.author && other.active === this.active;
+  }
+  toDOM() {
+    const pin = document.createElement('span');
+    pin.className = `live-comment-pin${this.active ? ' is-active' : ''}`;
+    pin.dataset.comment = this.id;
+    pin.tabIndex = 0;
+    pin.setAttribute('role', 'button');
+    pin.setAttribute('aria-label', `Comment by ${this.author}`);
+    pin.title = `Comment by ${this.author}`;
+    pin.textContent = faceInitials(this.author);
+    pin.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.open(this.id, true);
+    });
+    pin.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      this.open(this.id, false);
+    });
+    return pin;
   }
   ignoreEvent() {
     return true;
@@ -252,9 +292,15 @@ class RemoteCaret extends WidgetType {
   }
 }
 
-// trackedDecorations draws the suggestions and the other participants' cursors, in the editor's positions.
-export function trackedDecorations(doc: Text, suggestions: ShownSuggestion[], cursors: ShownCursor[], activate: Activate) {
+// trackedDecorations draws the comments, the suggestions and the other participants' cursors, in the editor's positions.
+export function trackedDecorations(doc: Text, comments: ShownComment[], suggestions: ShownSuggestion[], cursors: ShownCursor[], openComment: OpenComment, activate: Activate) {
   const ranges = [];
+  for (const { id, from, to, author, active } of comments) {
+    ranges.push(Decoration.mark({ class: `live-comment-text${active ? ' is-active' : ''}`, attributes: { 'data-comment': id } }).range(from, to));
+    // A comment on whole lines ends at the start of the next one; its pin stays with the last line it is about.
+    const end = to > from + 1 && doc.lineAt(to).from === to ? to - 1 : to;
+    if (author) ranges.push(Decoration.widget({ widget: new CommentPin(id, author, active, openComment), side: 1 }).range(end));
+  }
   for (const entry of suggestions) {
     const { suggestion, outdated, active } = entry;
     const shown = drawn(entry, doc);
@@ -343,12 +389,12 @@ export function fitCaretNames(view: EditorView) {
   });
 }
 
-// SuggestionSpot is where a suggestion's text is, relative to a container's box: the top of its first line, the bottom
+// SuggestionSpot is where a suggestion's or a comment's text is, relative to a container's box: the top of its first line, the bottom
 // of its last line, and its left edge.
 export type SuggestionSpot = { top: number; bottom: number; left: number };
 
-export function suggestionSpot(view: EditorView, id: string, container: HTMLElement): SuggestionSpot | null {
-  const rects = Array.from(view.contentDOM.querySelectorAll(`[data-suggestion="${CSS.escape(id)}"]`), (node) => Array.from(node.getClientRects())).flat()
+export function trackedSpot(view: EditorView, kind: 'suggestion' | 'comment', id: string, container: HTMLElement): SuggestionSpot | null {
+  const rects = Array.from(view.contentDOM.querySelectorAll(`[data-${kind}="${CSS.escape(id)}"]`), (node) => Array.from(node.getClientRects())).flat()
     .filter((rect) => rect.width > 0 || rect.height > 0);
   if (!rects.length) return null;
   const box = container.getBoundingClientRect();

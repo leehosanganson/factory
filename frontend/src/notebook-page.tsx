@@ -29,6 +29,7 @@ import { pageTitle } from './page-names';
 import { LiveGate, LiveStatusWord, useLiveStatus } from './live/live-status';
 import { LiveAgents, LivePeopleStack, SuggestionBar, SuggestionPopover, useLivePeople, useReplies } from './live/live-people';
 import { InstructField, ReplyField } from './live/delegate';
+import { CommentList, focusComment, LiveComments } from './live/comments';
 import { sectionSpan } from './live/sections';
 import type { AgentChoice } from './agent-field';
 import { EditorMenu } from './editor/menu';
@@ -384,7 +385,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     }
     if (key === at) return;
     // Someone else's change moves the selection while the instruction is being typed: the field stays with it.
-    if (document.activeElement?.closest('.live-instruct')) {
+    if (document.activeElement?.closest('.live-instruct, .live-comment-card')) {
       setInstruct(key, dismissed === at ? key : dismissed);
       return;
     }
@@ -405,6 +406,23 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     // The field is drawn and focused before the next key or change arrives; until then typing would replace the selection.
     flushSync(() => setInstruct(key, null));
     document.getElementById('live-instruct')?.focus();
+  }
+
+  // startComment opens the field for a comment on the selected text (Ctrl+Alt+M). It takes the place of the field for
+  // an agent, which stays away until the selection changes.
+  function startComment() {
+    const view = pageEditor.current;
+    if (!view || !liveSession) return;
+    window.clearTimeout(settle.current.timer);
+    const key = selectionKey(view);
+    const refused = liveSession.startComment();
+    if (refused) {
+      notify(refused);
+      return;
+    }
+    setInstruct(key, key);
+    // A new comment that was already open moves to these words and keeps its place on the page, so it is focused here.
+    focusComment();
   }
 
   // assignSection starts the hand-off of the section at the cursor: the instruction field on a live page, and the
@@ -728,17 +746,18 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         <h1 id="notebook-page-title" title={title}>{title}</h1>
         {liveStatus && <LiveStatusWord status={liveStatus} />}
         {liveSession && livePeople && <LivePeopleStack session={liveSession} people={livePeople} />}
+        {liveSession && livePeople && <CommentList session={liveSession} people={livePeople} />}
         {dirty && <IconButton icon="save" label="Save" title="Save" aria-keyshortcuts="Control+S Meta+S" disabled={saving || handing} onClick={() => void save()} />}
         <PageMenu>
-          <button type="button" onClick={() => saveFile(new Blob([liveSession ? draft : loaded.content], { type: 'text/markdown;charset=utf-8' }), file)}>Download Markdown (.md)</button>
-          <button type="button" disabled={preparing !== ''} onClick={() => void download('Word file')}>{preparing === 'Word file' ? 'Preparing the Word file…' : 'Download Word (.docx)'}</button>
-          <button type="button" disabled={preparing !== ''} onClick={() => void download('zip')}>{preparing === 'zip' ? 'Preparing the zip…' : 'Download notebook (.zip)'}</button>
-          <a href={historyHref(name, file)}>History</a>
-          <button type="button" onClick={() => void copyPage()}>Copy formatted text</button>
-          <button type="button" title="To make a PDF, choose Save as PDF as the destination in the print dialog." aria-description="To make a PDF, choose Save as PDF as the destination in the print dialog." onClick={() => window.print()}>Print or save as PDF</button>
           <button type="button" aria-pressed={preview} onClick={() => { setPreview(!preview); setSelection(null); }}>{preview ? 'Write' : 'Preview'}</button>
           <button type="button" aria-pressed={formatting} onClick={() => setFormatting(!formatting)}>Formatting</button>
           {(prefix || raw) && <button type="button" onClick={() => { setRaw(!raw); setSelection(null); }}>{raw ? 'Hide repeated title' : 'Edit Markdown title'}</button>}
+          <a href={historyHref(name, file)}>History</a>
+          <button type="button" onClick={() => void copyPage()}>Copy formatted text</button>
+          <button type="button" title="To make a PDF, choose Save as PDF as the destination in the print dialog." aria-description="To make a PDF, choose Save as PDF as the destination in the print dialog." onClick={() => window.print()}>Print or save as PDF</button>
+          <button type="button" className="page-export" onClick={() => saveFile(new Blob([liveSession ? draft : loaded.content], { type: 'text/markdown;charset=utf-8' }), file)}>Download Markdown (.md)</button>
+          <button type="button" disabled={preparing !== ''} onClick={() => void download('Word file')}>{preparing === 'Word file' ? 'Preparing the Word file…' : 'Download Word (.docx)'}</button>
+          <button type="button" disabled={preparing !== ''} onClick={() => void download('zip')}>{preparing === 'zip' ? 'Preparing the zip…' : 'Download notebook (.zip)'}</button>
           {dirty && <button type="button" disabled={saving || handing} onClick={() => void cancelEditing()}>Discard edits</button>}
         </PageMenu>
         <button type="button" aria-description={agent} title={`Assign to ${agent}`} className={live ? 'page-agent live' : 'page-agent'} ref={toolRef} disabled={saving || handing} aria-expanded={handing} onClick={() => setHanding(true)}>Assign</button>
@@ -786,7 +805,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
       <div className="page-editor-panes" data-view={preview && !handing ? 'preview' : 'write'}>
         <div className="page-editor" ref={editorBox} data-instructing={instructShown || undefined} onPointerDownCapture={() => { settle.current.pointer = true; }}>
-          <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type / to insert a picture, heading, list or table, and [[ to link to a page. Control+Enter opens the link at the cursor, and Alt with an arrow key moves its block.</p>
+          <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it, or Control+Alt+M (Command+Option+M on a Mac) to comment on it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type / to insert a picture, heading, list or table, and [[ to link to a page. Control+Enter opens the link at the cursor, and Alt with an arrow key moves its block.</p>
           <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus={!matchMedia(phoneLayout).matches}
             key={liveSession ? `live-${editorGeneration}-${raw}-${prefix.length}` : undefined}
             live={liveSession ? () => openLiveEditor(liveSession) : undefined}
@@ -808,6 +827,16 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
                   decision.focus();
                   return true;
                 }
+              }
+              if (event.key === 'Tab' && !event.shiftKey && livePeople?.comment && focusComment()) {
+                event.preventDefault();
+                return true;
+              }
+              // AltGr is Control and Alt together on some keyboards, where AltGr+M types a sign.
+              if (liveSession && (event.code === 'KeyM' || event.key.toLowerCase() === 'm') && event.altKey && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.getModifierState('AltGraph')) {
+                event.preventDefault();
+                startComment();
+                return true;
               }
               if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey && !view.state.readOnly) {
                 event.preventDefault();
@@ -849,6 +878,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
             onDismiss={dismissInstruct} onSent={dismissInstruct} container={editorBox} onNotReady={setup.refresh} />}
           <EditorMenuList menu={menu} container={editorBox} />
           {liveSession && livePeople && <SuggestionPopover reviewOne={reviewOne} session={liveSession} people={livePeople} container={editorBox} />}
+          {liveSession && livePeople && <LiveComments session={liveSession} people={livePeople} container={editorBox} />}
           {!handing && !offer && (selection || formatting) && (
             <div className="page-format" role="group" aria-label="Formatting" aria-controls="page-text">
               <IconButton icon="heading" label="Heading" disabled={saving} onClick={() => applyFormat('heading')} />
@@ -860,6 +890,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
               <IconButton icon="checklist" label="Checklist item" disabled={saving} onClick={() => applyFormat('checklist')} />
               <IconButton icon="moveUp" label="Move up" className="page-move-up" disabled={saving} aria-keyshortcuts="Alt+ArrowUp" onClick={() => moveFromToolbar('up')} />
               <IconButton icon="moveDown" label="Move down" className="page-move-down" disabled={saving} aria-keyshortcuts="Alt+ArrowDown" onClick={() => moveFromToolbar('down')} />
+              {liveSession && <IconButton icon="marginNote" label="Comment" className="page-comment" disabled={!selection} aria-keyshortcuts="Control+Alt+M Meta+Alt+M" onMouseDown={(event) => event.preventDefault()} onClick={startComment} />}
               {selection && !liveSession && <button type="button" className="page-format-hand" aria-label="Assign this to an agent" onClick={startHighlightHandOff}><span className="page-format-hand-words">Assign this to an agent</span><span className="page-format-hand-short">Assign</span></button>}
             </div>
           )}
