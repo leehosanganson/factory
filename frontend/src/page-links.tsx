@@ -10,30 +10,6 @@ import { notebookPageHref } from './notebook-links';
 export type PageTitles = { titles: Map<string, string>; complete: boolean };
 export type PageLinkFacts = { name: string; pages: PageTitles | null };
 
-// linkedPage is the file of the notebook page an address names, or null for any other address. The name is checked again
-// once it is decoded, so an encoded slash or colon cannot name anything but a page beside this one. linkedFile in
-// internal/projectsfolder/notebook_search.go reads addresses the same way.
-export function linkedPage(address: string): string | null {
-  // A # starts a place in the page, unless it is part of the page's own name.
-  const before = address.split('#', 1)[0];
-  let name = (/\.md$/i.test(address) && !/\.md$/i.test(before) ? address : before).replace(/^\.\//, '');
-  if (/[/\\?:]/.test(name)) return null;
-  try {
-    name = decodeURIComponent(name);
-  } catch {
-    // A percent sign that is not part of a code stands for itself.
-  }
-  name = name.normalize('NFC');
-  return /^[^./\\?:\p{Cc}][^/\\?:\p{Cc}]*\.md$/iu.test(name) ? name : null;
-}
-
-// pageLink is the Markdown of a link to a page. A label cannot hold square brackets, and an address cannot hold a space
-// or a bracket on its own.
-export function pageLink(page: { file: string; title: string }): string {
-  const label = (page.title || page.file).replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ').trim().slice(0, 200);
-  return `[${label}](${encodeURIComponent(page.file).replace(/\(/g, '%28').replace(/\)/g, '%29')})`;
-}
-
 // isMissing is true when the notebook is known not to have the page. While the list is loading, or is only a part, a
 // link is never called missing.
 export function isMissing(pages: PageTitles | null, file: string): boolean {

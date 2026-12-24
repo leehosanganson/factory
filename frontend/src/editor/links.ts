@@ -2,7 +2,8 @@ import { StateEffect, type EditorState, type Extension, type Range } from '@code
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import { safeHref } from '../markdown';
-import { isMissing, linkedPage, type PageTitles } from '../page-links';
+import { isMissing, type PageTitles } from '../page-links';
+import { linkedPage } from '../page-names';
 import { notebookPageHref } from '../notebook-links';
 import { activeLines } from './syntax';
 

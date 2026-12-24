@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { IconButton } from './icons';
 import { cellClass, continuesItem, fenceClose, fenceLine, headingLine, itemLine, paragraphEnd, quoteLine, ruleLine, tableCells, tableEnd, tableStart, type Align } from './markdown-lines';
-import { linkedPage, PageAnchor } from './page-links';
+import { PageAnchor } from './page-links';
+import { linkedPage } from './page-names';
 import type { ReactNode } from 'react';
 
 // Markdown renders the small subset notebook pages use: headings, paragraphs, bullet and numbered

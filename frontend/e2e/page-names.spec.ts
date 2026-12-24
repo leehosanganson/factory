@@ -1,9 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { Page, Route } from '@playwright/test';
-import { linkedPage, pageLink } from '../src/page-links.js';
-import { isPagePath, pageFileName } from '../src/page-names.js';
-import { pageTitle } from '../src/live/transport.js';
+import { isPagePath, linkedPage, pageFileName, pageLink, pageTitle } from '../src/page-names.js';
 import { expect, test } from './fixture.js';
 import { LiveMock } from './live-mock.js';
 import { expectNoHorizontalScroll } from './notebook-screens.js';

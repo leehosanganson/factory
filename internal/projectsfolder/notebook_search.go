@@ -280,7 +280,7 @@ func linkLine(content, file, title string) string {
 }
 
 // linkedFile is the file a link's address names, from between angle brackets or without them, or empty. linkedPage in
-// frontend/src/page-links.tsx reads addresses the same way.
+// frontend/src/page-names.ts reads addresses the same way.
 func linkedFile(inAngles, bare string) string {
 	address := inAngles
 	if address == "" {
