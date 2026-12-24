@@ -99,7 +99,7 @@ const (
 	maxTaskBytes                  = 256 << 10
 	maxIssueTitleBytes            = 4 << 10
 	maxEventBytes                 = 4_096
-	maxVerificationChecks         = 16
+	MaxVerificationChecks         = 16
 	maxVerificationLimitations    = 4
 	maxVerificationTextBytes      = 128
 
@@ -247,10 +247,28 @@ type VerificationCheck struct {
 	// Description says what an operator-configured command check ran, such as its command line.
 	// Only operators see it; the API removes it from every other view.
 	Description string `json:"description,omitempty"`
+	// Output is the end of what the check printed. Only a person who may read the run's
+	// changed lines sees it; the API removes it from every other view.
+	Output string `json:"output,omitempty"`
+	// OutputTruncated reports that the check printed more than Output holds.
+	OutputTruncated bool `json:"output_truncated,omitempty"`
+	// DurationMS is how long the check ran. A check that did not run has none.
+	DurationMS int64 `json:"duration_ms,omitempty"`
 }
 
 // MaxVerificationDetailBytes bounds one check's plain detail sentence.
 const MaxVerificationDetailBytes = 240
+
+const (
+	// MaxVerificationOutputBytes and MaxVerificationOutputLines bound what is kept of one check's output.
+	MaxVerificationOutputBytes = 4 << 10
+	MaxVerificationOutputLines = 60
+	// MaxPassedOutputBytes and MaxPassedOutputLines bound it for a check that passed.
+	MaxPassedOutputBytes = 1 << 10
+	MaxPassedOutputLines = 15
+	// MaxVerificationDurationMS is far longer than any job may run.
+	MaxVerificationDurationMS = 30 * 24 * 60 * 60 * 1000
+)
 
 // MaxVerificationDescriptionBytes bounds one check's description of what it ran.
 const MaxVerificationDescriptionBytes = 200
@@ -420,13 +438,13 @@ func validateVerificationEvidence(evidence VerificationEvidence) error {
 // generated labels check-01, check-02, and so on from the start, or named IDs (tests, lint,
 // vet, build) that each appear at most once, in any order. Both forms share the check cap.
 func ValidVerificationChecks(checks []VerificationCheck) bool {
-	if len(checks) > maxVerificationChecks {
+	if len(checks) > MaxVerificationChecks {
 		return false
 	}
 	named := len(checks) > 0 && namedVerificationCheck(checks[0].Name)
 	seen := make(map[string]bool, len(checks))
 	for index, check := range checks {
-		if !validVerificationOutcome(check.Outcome) || !validText(check.Detail, 0, MaxVerificationDetailBytes, false) || !validText(check.Description, 0, MaxVerificationDescriptionBytes, false) {
+		if !validVerificationOutcome(check.Outcome) || !validText(check.Detail, 0, MaxVerificationDetailBytes, false) || !validText(check.Description, 0, MaxVerificationDescriptionBytes, false) || !ValidCheckOutput(check.Output, check.OutputTruncated, check.DurationMS) {
 			return false
 		}
 		if named {
@@ -439,6 +457,21 @@ func ValidVerificationChecks(checks []VerificationCheck) bool {
 		}
 	}
 	return true
+}
+
+// ValidCheckOutput reports whether one check's kept output and duration are safe to store and show.
+func ValidCheckOutput(output string, truncated bool, durationMS int64) bool {
+	return validText(output, 0, MaxVerificationOutputBytes, true) && strings.Count(output, "\n") < MaxVerificationOutputLines &&
+		(output != "" || !truncated) && durationMS >= 0 && durationMS <= MaxVerificationDurationMS
+}
+
+// ChecksWithoutOutput copies checks without what they printed, for a view that does not show the changed lines.
+func ChecksWithoutOutput(checks []VerificationCheck) []VerificationCheck {
+	checks = slices.Clone(checks)
+	for index := range checks {
+		checks[index].Output, checks[index].OutputTruncated = "", false
+	}
+	return checks
 }
 
 // ValidVerificationLimitations reports whether every limitation is from the closed set and fits its byte bound.
@@ -569,8 +602,9 @@ func (s Snapshot) MarshalJSON() ([]byte, error) {
 		evidence.Failure = ""
 		evidence.Run = nil
 		evidence.AwaitingAnswer = nil
-		// Check descriptions are operator-only; the dashboard projects them from stored evidence itself.
-		evidence.Checks = slices.Clone(evidence.Checks)
+		// Check descriptions are operator-only, and check output belongs with the changed lines;
+		// the dashboard projects both from stored evidence itself.
+		evidence.Checks = ChecksWithoutOutput(evidence.Checks)
 		for index := range evidence.Checks {
 			evidence.Checks[index].Description = ""
 		}

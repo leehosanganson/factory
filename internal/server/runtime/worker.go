@@ -101,6 +101,8 @@ func runWorker(ctx context.Context, config restserver.Config, bootIDReader io.Re
 		}
 		workflowConfig.ParallelImplementation = &workflow.ParallelImplementationConfig{Enabled: true, MaxConcurrency: maxConcurrency}
 	}
+	token := providerToken(config.Provider)
+	redact := func(text string) string { return redactSecret(text, token) }
 	executor, err := restworker.NewFactoryExecutorContext(ctx, restworker.FactoryExecutorConfig{
 		Server: config, Workflow: workflowConfig, Workspaces: workspaces, Provider: publisher,
 		RecordProviderAttempt:        store.RecordProviderAttemptForAttempt,
@@ -108,7 +110,8 @@ func runWorker(ctx context.Context, config restserver.Config, bootIDReader io.Re
 		RecordVerificationEvidence:   store.RecordVerificationEvidenceForAttempt,
 		RecordProgress:               store.RecordProgressForAttempt,
 		ChangedFiles:                 remoteChangesEvidence,
-		ProjectChecks:                projectChecks(config.AutoChecksEnabled(), savedProjectChecks(store), filepath.Join(resultsBase, "check-cache")),
+		RedactCheckOutput:            redact,
+		ProjectChecks:                projectChecks(config.AutoChecksEnabled(), savedProjectChecks(store), filepath.Join(resultsBase, "check-cache"), redact),
 	})
 	if err != nil {
 		return fmt.Errorf("initialize REST workflow executor: %w", err)

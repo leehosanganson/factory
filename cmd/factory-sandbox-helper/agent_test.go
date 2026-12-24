@@ -445,20 +445,24 @@ func TestAgentModeRunsChecksInsideTheSandbox(t *testing.T) {
 	t.Run("configured", func(t *testing.T) {
 		spec := agentJob("claude", "anthropic")
 		spec.Checks = []sandbox.CheckSpec{
-			{Name: "readme changed", Argv: []string{"sh", "-c", "grep -q changed README.md && echo built > build.txt"}, TimeoutSeconds: 30},
+			{Name: "readme changed", Argv: []string{"sh", "-c", "grep -q changed README.md && echo built > build.txt && printf '\\033[32mbuilt\\033[0m\\n'"}, TimeoutSeconds: 30},
 			{Name: "no such tool", Argv: []string{"factory-no-such-tool"}, TimeoutSeconds: 30},
 			{Name: "after the failure", Argv: []string{"true"}, TimeoutSeconds: 30},
 		}
 		got := runAgent(t, spec, baseProject, nil)
 		want := []sandbox.CheckResult{
-			{Name: "readme changed", Outcome: sandbox.CheckPassed},
+			{Name: "readme changed", Outcome: sandbox.CheckPassed, CheckOutput: sandbox.CheckOutput{Output: "built"}},
 			{Name: "no such tool", Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckMissingTool},
 			{Name: "after the failure", Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckNotRun},
 		}
 		if len(got.result.Checks) != len(want) {
 			t.Fatalf("checks = %+v", got.result.Checks)
 		}
+		if got.result.Checks[0].DurationMS < 1 || got.result.Checks[2].DurationMS != 0 {
+			t.Fatalf("checks = %+v, want a time only for one that ran", got.result.Checks)
+		}
 		for i := range want {
+			got.result.Checks[i].DurationMS = 0
 			if got.result.Checks[i] != want[i] {
 				t.Fatalf("check %d = %+v, want %+v", i, got.result.Checks[i], want[i])
 			}
@@ -470,12 +474,15 @@ func TestAgentModeRunsChecksInsideTheSandbox(t *testing.T) {
 	t.Run("advisory", func(t *testing.T) {
 		spec := agentJob("claude", "anthropic")
 		spec.Checks = []sandbox.CheckSpec{
-			{Name: "fails", Argv: []string{"sh", "-c", "echo out > coverage.txt; exit 1"}, Advisory: true, TimeoutSeconds: 30},
-			{Name: "slow", Argv: []string{"sleep", "30"}, Advisory: true, TimeoutSeconds: 1},
+			{Name: "fails", Argv: []string{"sh", "-c", "echo out > coverage.txt; echo no coverage >&2; exit 1"}, Advisory: true, TimeoutSeconds: 30},
+			{Name: "slow", Argv: []string{"sh", "-c", "echo waiting; sleep 30"}, Advisory: true, TimeoutSeconds: 1},
 		}
 		got := runAgent(t, spec, baseProject, nil)
 		if got.result.Checks[0].Outcome != sandbox.CheckFailed || got.result.Checks[1].Reason != sandbox.CheckTimeout {
 			t.Fatalf("checks = %+v", got.result.Checks)
+		}
+		if got.result.Checks[0].Output != "no coverage" || got.result.Checks[1].Output != "waiting" || got.result.Checks[1].DurationMS < 1000 {
+			t.Fatalf("checks = %+v, want what each printed before it ended", got.result.Checks)
 		}
 		if hasFile(got.bundle, "patch/files/coverage.txt") {
 			t.Fatal("an advisory check's output was returned")
@@ -918,6 +925,16 @@ func TestLoginModeFailsChangesAndWithholdsStateThatCarryTheLogin(t *testing.T) {
 	got = runAgent(t, spec, baseProject, nil)
 	if got.result.Status.Outcome != sandbox.OutcomeSucceeded || got.result.Status.StateWithheld != 1 || hasFile(got.bundle, "state/claude-config/settings.json") {
 		t.Fatalf("status = %+v, want success with the state file holding the login withheld", got.result.Status)
+	}
+}
+
+func TestCheckOutputCarriesNoLogin(t *testing.T) {
+	loginEnv(t, "CLAUDE_CODE_OAUTH_TOKEN")
+	spec := loginJob("claude", "anthropic", "CLAUDE_CODE_OAUTH_TOKEN")
+	spec.Checks = []sandbox.CheckSpec{{Name: "prints it", Argv: []string{"sh", "-c", "echo found " + operatorLogin}, TimeoutSeconds: 30}}
+	got := runAgent(t, spec, baseProject, nil)
+	if check := got.result.Checks[0]; check.Outcome != sandbox.CheckPassed || check.Output != "found [operator login]" {
+		t.Fatalf("check = %+v, want the login hidden", check)
 	}
 }
 

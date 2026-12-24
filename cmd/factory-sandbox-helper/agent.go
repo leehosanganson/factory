@@ -19,12 +19,14 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/leehosanganson/factory/internal/checkoutput"
 	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/harness/claude"
 	"github.com/leehosanganson/factory/internal/harness/codex"
 	"github.com/leehosanganson/factory/internal/harness/gemini"
 	"github.com/leehosanganson/factory/internal/harness/opencode"
 	"github.com/leehosanganson/factory/internal/harness/pi"
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/sandbox"
 )
 
@@ -205,7 +207,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	// their effects are not returned, so they run after the changes are read.
 	advisory := len(r.spec.Checks) > 0 && r.spec.Checks[0].Advisory
 	if !advisory && ctx.Err() == nil {
-		results = runChecks(ctx, r.project, r.home, r.spec.Checks, checkLog)
+		results = runChecks(ctx, r.project, r.home, r.spec.Checks, checkLog, r.secrets.redact)
 		if err := stopStrays(); err != nil {
 			return err
 		}
@@ -220,7 +222,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		return err
 	}
 	if advisory && ctx.Err() == nil {
-		results = runChecks(ctx, r.project, r.home, r.spec.Checks, checkLog)
+		results = runChecks(ctx, r.project, r.home, r.spec.Checks, checkLog, r.secrets.redact)
 		if err := stopStrays(); err != nil {
 			return err
 		}
@@ -228,6 +230,13 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	stopped := ctx.Err() != nil
 	if len(r.spec.Checks) > 0 && !stopped {
 		if err := out.json(sandbox.EvidenceChecks, results); err != nil {
+			return err
+		}
+		outputs := make([]sandbox.CheckOutput, len(results))
+		for i, result := range results {
+			outputs[i] = result.CheckOutput
+		}
+		if err := out.json(sandbox.EvidenceCheckOutput, outputs); err != nil {
 			return err
 		}
 		out.text("logs/checks.txt", checkLog.String())
@@ -574,7 +583,7 @@ func capSkipped(skipped []sandbox.Skipped) ([]sandbox.Skipped, bool) {
 
 // runChecks runs the plan in the project. The checks get no model gateway
 // access: their environment has only PATH, HOME, and TMPDIR.
-func runChecks(ctx context.Context, project, home string, checks []sandbox.CheckSpec, log io.Writer) []sandbox.CheckResult {
+func runChecks(ctx context.Context, project, home string, checks []sandbox.CheckSpec, log io.Writer, redact func(string) string) []sandbox.CheckResult {
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + os.Getenv("TMPDIR"), "PWD=" + project}
 	results := make([]sandbox.CheckResult, len(checks))
 	stopped := false
@@ -584,8 +593,12 @@ func runChecks(ctx context.Context, project, home string, checks []sandbox.Check
 			continue
 		}
 		fmt.Fprintf(log, "== %s\n", check.Name)
-		results[i] = runCheck(ctx, project, env, check, log)
+		var printed checkoutput.Recorder
+		results[i] = runCheck(ctx, project, env, check, io.MultiWriter(log, &printed), &printed)
 		results[i].Name = check.Name
+		kept := restjobs.VerificationCheck{Outcome: string(results[i].Outcome)}
+		printed.Record(&kept, redact)
+		results[i].CheckOutput = sandbox.CheckOutput{Output: kept.Output, OutputTruncated: kept.OutputTruncated, DurationMS: kept.DurationMS}
 		if results[i].Outcome != sandbox.CheckPassed && !check.Advisory {
 			stopped = true
 		}
@@ -593,7 +606,7 @@ func runChecks(ctx context.Context, project, home string, checks []sandbox.Check
 	return results
 }
 
-func runCheck(ctx context.Context, project string, env []string, check sandbox.CheckSpec, log io.Writer) sandbox.CheckResult {
+func runCheck(ctx context.Context, project string, env []string, check sandbox.CheckSpec, log io.Writer, printed *checkoutput.Recorder) sandbox.CheckResult {
 	program := check.Argv[0]
 	if strings.Contains(program, "/") {
 		if !filepath.IsAbs(program) {
@@ -614,6 +627,7 @@ func runCheck(ctx context.Context, project string, env []string, check sandbox.C
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
+	printed.Start()
 	err := cmd.Run()
 	var exit *exec.ExitError
 	switch {

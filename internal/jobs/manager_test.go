@@ -513,7 +513,7 @@ func TestVerificationEvidenceRejectionDoesNotEvictTerminalJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	evidence := VerificationEvidence{
-		Checks: make([]VerificationCheck, maxVerificationChecks),
+		Checks: make([]VerificationCheck, MaxVerificationChecks),
 		Limitations: []string{
 			LimitationAgentNotVerdict, LimitationAgentNotVerdict,
 			LimitationAgentNotVerdict, LimitationAgentNotVerdict,
@@ -1701,7 +1701,7 @@ func TestVerificationEvidenceCheckAndLimitationContract(t *testing.T) {
 		{"mixed generated and named checks", []VerificationCheck{{Name: "check-01", Outcome: VerificationPassed}, {Name: "tests", Outcome: VerificationPassed}}, false},
 		{"named check before generated label", []VerificationCheck{{Name: "tests", Outcome: VerificationPassed}, {Name: "check-01", Outcome: VerificationPassed}}, false},
 		{"generated label out of sequence", []VerificationCheck{{Name: "check-01", Outcome: VerificationPassed}, {Name: "check-03", Outcome: VerificationPassed}}, false},
-		{"over-cap generated list", generated(maxVerificationChecks + 1), false},
+		{"over-cap generated list", generated(MaxVerificationChecks + 1), false},
 		{"unsupported outcome on named check", []VerificationCheck{{Name: "lint", Outcome: "skipped"}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

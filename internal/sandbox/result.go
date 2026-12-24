@@ -22,6 +22,10 @@ const (
 	EvidenceStatus = "evidence/status.json"
 	EvidenceReply  = "evidence/reply.txt"
 	EvidenceChecks = "evidence/checks.json"
+	// EvidenceCheckOutput is what each check printed, in the order of
+	// EvidenceChecks. It is a file of its own because a Worker refuses unknown
+	// fields in a file it knows, but not a file it does not know.
+	EvidenceCheckOutput = "evidence/check-output.json"
 )
 
 const (
@@ -29,6 +33,8 @@ const (
 	maxStatusBytes  = 1 << 20
 	maxChecksBytes  = 64 << 10
 	maxSkippedPaths = 1000
+	// JSON can use six bytes per output byte.
+	maxCheckOutputBytes = maxChecks * (6*restjobs.MaxVerificationOutputBytes + 256)
 )
 
 // Outcome is how the agent's run ended. A failed run is still a complete
@@ -117,9 +123,18 @@ var checkReasons = map[CheckReason]bool{CheckMissingTool: true, CheckCannotRun: 
 
 // CheckResult is one entry of EvidenceChecks, in plan order.
 type CheckResult struct {
-	Name    string       `json:"name"`
-	Outcome CheckOutcome `json:"outcome"`
-	Reason  CheckReason  `json:"reason,omitempty"`
+	Name        string       `json:"name"`
+	Outcome     CheckOutcome `json:"outcome"`
+	Reason      CheckReason  `json:"reason,omitempty"`
+	CheckOutput `json:"-"`
+}
+
+// CheckOutput is one entry of EvidenceCheckOutput: the end of what the check
+// printed, and how long it ran.
+type CheckOutput struct {
+	Output          string `json:"output,omitempty"`
+	OutputTruncated bool   `json:"output_truncated,omitempty"`
+	DurationMS      int64  `json:"duration_ms,omitempty"`
 }
 
 // Result is the validated evidence of a result bundle.
@@ -158,6 +173,22 @@ func ReadResult(bundle Bundle) (Result, error) {
 	if found {
 		if err := decodeStrict(data, &result.Checks); err != nil || !validCheckResults(result.Checks) {
 			return Result{}, fmt.Errorf("%w: invalid result checks", ErrMalformed)
+		}
+	}
+	data, found, err = readBundleFile(bundle, EvidenceCheckOutput, maxCheckOutputBytes)
+	if err != nil {
+		return Result{}, err
+	}
+	if found {
+		var outputs []CheckOutput
+		if err := decodeStrict(data, &outputs); err != nil || len(outputs) != len(result.Checks) {
+			return Result{}, fmt.Errorf("%w: invalid check output", ErrMalformed)
+		}
+		for i, output := range outputs {
+			if !restjobs.ValidCheckOutput(output.Output, output.OutputTruncated, output.DurationMS) {
+				return Result{}, fmt.Errorf("%w: invalid check output", ErrMalformed)
+			}
+			result.Checks[i].CheckOutput = output
 		}
 	}
 	return result, nil

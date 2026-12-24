@@ -674,6 +674,14 @@ func TestRemoteWorkerCompletesControllerClaimWithLocalHarnessAndChecks(t *testin
 					"limitations": []any{restjobs.LimitationAgentNotVerdict},
 				},
 			}
+			evidence, _ := payload["evidence"].(map[string]any)
+			if checks, _ := evidence["checks"].([]any); len(checks) == 1 {
+				check, _ := checks[0].(map[string]any)
+				if took, _ := check["duration_ms"].(float64); took < 1 {
+					t.Errorf("finished check %v has no time", check)
+				}
+				delete(check, "duration_ms")
+			}
 			if !reflect.DeepEqual(payload, want) {
 				t.Errorf("finish payload=%#v, want exact successful outcome and attempt identity %#v", payload, want)
 			}

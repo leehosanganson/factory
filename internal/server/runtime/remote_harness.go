@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leehosanganson/factory/internal/checkoutput"
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
@@ -197,6 +198,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		reply.Truncated = reply.Text != "" && reply.Truncated
 	}
 	evidence := remoteCheckEvidence(config.VerificationChecks)
+	redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
 	switch {
 	case err != nil:
 		if sandboxFailed {
@@ -207,12 +209,14 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationStoppedWorkNotKept)
 		}
 	case sandboxed && commandChecks(plan):
+		plan.redact = redact
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
 	case sandboxed:
 		plan = sandboxHostCheckPlan(plan, attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook), ws.WorktreePath)
 		evidence, err = runRemoteCheckPlan(ctx, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
 	default:
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
+		plan.redact = redact
 		evidence, err = runRemoteCheckPlan(ctx, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
 	}
 	if live.workLost() {
@@ -374,7 +378,11 @@ func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (
 	evidence := plan.evidence()
 	var err error
 	for i, result := range results {
-		evidence.Checks[i].Outcome = string(result.Outcome)
+		check := &evidence.Checks[i]
+		check.Outcome, check.DurationMS = string(result.Outcome), result.DurationMS
+		// The helper has cleaned and cut the output. Clean it again: it comes from the sandbox.
+		check.Output, check.OutputTruncated = checkoutput.Clean(result.Output, result.Outcome == sandbox.CheckPassed, plan.redact)
+		check.OutputTruncated = check.Output != "" && (check.OutputTruncated || result.OutputTruncated)
 		if result.Reason == sandbox.CheckMissingTool {
 			evidence.Checks[i].Detail = sandboxMissingToolDetail
 		}
@@ -387,8 +395,18 @@ func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (
 
 // Clean the same final message for successful and failed runs, before it can enter a PR or evidence.
 func cleanTaskReply(reply harness.Reply, limit int, client *remoteWorkerClient, claim remoteWorkerClaim) harness.Reply {
-	text := strings.TrimSpace(workflow.TerminalSafeText(strings.ToValidUTF8(reply.Text, "")))
-	secrets := []string{client.secret, claim.Attempt.OwnerToken}
+	text := redactAttemptSecrets(strings.TrimSpace(workflow.TerminalSafeText(strings.ToValidUTF8(reply.Text, ""))), client, claim)
+	if len(text) > limit {
+		text = text[:limit]
+		text = strings.ToValidUTF8(text, "")
+		reply.Truncated = true
+	}
+	return harness.Reply{Text: text, Truncated: reply.Truncated && text != ""}
+}
+
+// redactAttemptSecrets hides every secret this Worker holds for claim.
+func redactAttemptSecrets(text string, client *remoteWorkerClient, claim remoteWorkerClaim) string {
+	secrets := []string{client.secret, client.providerToken, claim.Attempt.OwnerToken}
 	if claim.Harness != nil {
 		secrets = append(secrets, claim.Harness.APIKey)
 	}
@@ -398,12 +416,7 @@ func cleanTaskReply(reply harness.Reply, limit int, client *remoteWorkerClient, 
 	for _, secret := range secrets {
 		text = redactSecret(text, secret)
 	}
-	if len(text) > limit {
-		text = text[:limit]
-		text = strings.ToValidUTF8(text, "")
-		reply.Truncated = true
-	}
-	return harness.Reply{Text: text, Truncated: reply.Truncated && text != ""}
+	return text
 }
 
 // minSecretPrefix is long enough to skip ordinary words that share a token's public prefix, such as github_pat_.

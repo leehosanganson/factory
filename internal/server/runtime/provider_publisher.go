@@ -42,6 +42,19 @@ func newProviderPublisher(config restserver.ProviderConfig) (restprovider.Publis
 	}
 }
 
+// providerToken is the token newProviderPublisher uses, so that what a check
+// prints can be cleared of it. It is "" when no provider is configured.
+func providerToken(config restserver.ProviderConfig) string {
+	if config.Backend == "" {
+		return ""
+	}
+	token, err := restserver.LoadProviderToken(config.TokenFile)
+	if err != nil {
+		return ""
+	}
+	return token.Value()
+}
+
 // providerUnavailable is the startup error when the provider check fails.
 func providerUnavailable(backend string) error {
 	if backend == restserver.ProviderBackendGitLab {

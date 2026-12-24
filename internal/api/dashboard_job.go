@@ -78,6 +78,8 @@ func (h *Handler) writeDashboardJob(w http.ResponseWriter, ctx context.Context, 
 		evidence := *job.Verification
 		evidence.Reply, evidence.ReplyTruncated = "", false
 		evidence.Changes, evidence.ChangesTruncated = nil, false
+		// What a check printed goes with the changed lines.
+		evidence.Checks = restjobs.ChecksWithoutOutput(evidence.Checks)
 		// Only the owner sees where the job ran and which service it used.
 		evidence.Run = nil
 		// The question the agent asked is shown only to the Thread owner's projection.

@@ -173,7 +173,7 @@ func TestAllInOneServerRunsDetectedProjectTestsInJobWorktree(t *testing.T) {
 		t.Fatalf("job = %+v, want succeeded with evidence", run.job)
 	}
 	want := []restjobs.VerificationCheck{{Name: restjobs.VerificationCheckTests, Outcome: restjobs.VerificationPassed}}
-	if fmt.Sprint(run.job.Verification.Checks) != fmt.Sprint(want) {
+	if fmt.Sprint(untimed(run.job.Verification.Checks)) != fmt.Sprint(want) {
 		t.Fatalf("checks = %+v, want detected project tests passed", run.job.Verification.Checks)
 	}
 	if run.makeRan != run.worktree || run.makeRan == run.repoRoot {
@@ -193,7 +193,7 @@ func TestAllInOneServerMarksFailingProjectTestsFailedWithoutFailingTheJob(t *tes
 		t.Fatalf("job = %+v, want succeeded: detected checks are advisory", run.job)
 	}
 	want := []restjobs.VerificationCheck{{Name: restjobs.VerificationCheckTests, Outcome: restjobs.VerificationFailed}}
-	if fmt.Sprint(run.job.Verification.Checks) != fmt.Sprint(want) {
+	if fmt.Sprint(untimed(run.job.Verification.Checks)) != fmt.Sprint(want) {
 		t.Fatalf("checks = %+v, want project tests failed", run.job.Verification.Checks)
 	}
 }
@@ -213,7 +213,7 @@ func TestAllInOneServerOperatorChecksWinOverProjectTests(t *testing.T) {
 		config.VerificationChecks = [][]string{{"touch", "{marker}"}}
 	})
 	want := []restjobs.VerificationCheck{{Name: "check-01", Outcome: restjobs.VerificationPassed}}
-	if run.job.Status != restjobs.StatusSucceeded || run.job.Verification == nil || fmt.Sprint(run.job.Verification.Checks) != fmt.Sprint(want) {
+	if run.job.Status != restjobs.StatusSucceeded || run.job.Verification == nil || fmt.Sprint(untimed(run.job.Verification.Checks)) != fmt.Sprint(want) {
 		t.Fatalf("job = %+v, want only the operator check", run.job)
 	}
 	if !run.configRan || run.makeRan != "" {
@@ -291,7 +291,7 @@ func TestRemoteWorkerExecutableProfileFollowsProjectChecks(t *testing.T) {
 			if err := runRemoteWorkerAttempt(context.Background(), config, client, claim); err != nil {
 				t.Fatal(err)
 			}
-			if finished.Status != restjobs.StatusSucceeded || fmt.Sprint(finished.Evidence.Checks) != fmt.Sprint(tt.wantChecks) {
+			if finished.Status != restjobs.StatusSucceeded || fmt.Sprint(untimed(finished.Evidence.Checks)) != fmt.Sprint(tt.wantChecks) {
 				t.Fatalf("finish = %+v, want checks %+v", finished, tt.wantChecks)
 			}
 			ran, _ := os.ReadFile(filepath.Join(out, "make-ran"))
