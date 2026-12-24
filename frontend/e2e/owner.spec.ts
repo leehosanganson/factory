@@ -114,10 +114,10 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       const unfiltered = await headerHeight();
       const filter = page.getByLabel('Owner', { exact: true });
       await chooseOption(filter, 'me');
-      // The note sits in the message slot, so the header keeps its height with the filter active; on a phone it grows
-      // only by the line of tools that moves under the title while a filter is on.
+      // The note sits in the message slot, so the header keeps its height with the filter active. On a phone the
+      // tools already have their own line, because a request waits for me.
       await expect(page.locator('.page-head').getByText('Filters only the requests loaded so far.')).toHaveCount(0);
-      expect(Math.abs((await headerHeight()) - unfiltered - (name === 'phone' ? 52 : 0))).toBeLessThanOrEqual(1);
+      expect(Math.abs((await headerHeight()) - unfiltered)).toBeLessThanOrEqual(1);
       await expect(page.locator('[data-thread-id]')).toHaveCount(1);
       await expect(card(page, selfRow.id)).toBeVisible();
       await expect(page.getByText('Filters only the requests loaded so far.')).toBeVisible();

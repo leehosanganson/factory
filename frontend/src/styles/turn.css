@@ -10,8 +10,8 @@
 .turn-face > .ticket-face, .ticket-progress[data-turn] > .ticket-owner > .ticket-face, .ticket-progress[data-turn] > .assignee-picker > .assignee-trigger > .ticket-face { box-shadow: inset 0 0 0 1.5px var(--turn); }
 .turn-face[data-mine] > .ticket-face, .ticket-progress[data-mine] > .ticket-owner > .ticket-face, .ticket-progress[data-mine] > .assignee-picker > .assignee-trigger > .ticket-face { background: var(--turn); color: var(--on-accent); }
 /* The person stands just over the edge of the agent's tile, with a gap in the page's colour between them. */
-.ticket-progress > .assignee-picker + .turn-face { margin-left: -12px; }
-@media (width < 941px) { .ticket-progress > .assignee-picker + .turn-face { margin-left: -8px; } }
+.ticket-progress > .assignee-picker:not(.is-empty) + .turn-face { margin-left: -12px; }
+@media (width < 941px) { .ticket-progress > .assignee-picker:not(.is-empty) + .turn-face { margin-left: -8px; } }
 .ticket-progress > .ticket-agent + .turn-face { margin-left: -9px; }
 .notice-faces > .agent-face + .turn-face { margin-left: -1px; }
 :is(.assignee-picker, .ticket-agent, .agent-face) + .turn-face > .ticket-face { box-shadow: inset 0 0 0 1.5px var(--turn), 0 0 0 2px var(--turn-gap, var(--panel)); }
@@ -20,7 +20,11 @@
 .workbench .waiting-toggle { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 0 8px 0 0; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-soft); font-size: .875rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 .workbench .waiting-toggle:hover { background: var(--hover); }
 .workbench .waiting-toggle[aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-@media (width < 941px) { .workbench .waiting-toggle { min-width: 44px; min-height: 44px; padding: 0 12px 0 8px; box-shadow: inset 0 0 0 1px var(--control-line); } }
+@media (width < 941px) {
+  .workbench .waiting-toggle { min-width: 44px; min-height: 44px; padding: 0 12px 0 8px; box-shadow: inset 0 0 0 1px var(--control-line); }
+  /* When the tools take a line under the title, what waits stays beside it: your face, then the Needs you jump. */
+  .board-waits { grid-area: 1 / 3; justify-self: end; display: flex; align-items: center; gap: var(--space-1); margin-left: var(--space-2); }
+}
 
 /* This week: the face stands at the end of the row, as in the Inbox. */
 .workbench .digest-list li:has(> .turn-face) { position: relative; padding-right: 48px; }

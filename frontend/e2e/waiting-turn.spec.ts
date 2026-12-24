@@ -75,6 +75,12 @@ test('my face is filled with the status colour and stands clear of the agent let
   }
 });
 
+test('my face never covers the word Assign when the page knows no agent', async ({ page }, testInfo) => {
+  await openBoard(page, testInfo, [todoRow('bare', 'Fold the leaflets', { status: 'done' })], false);
+  const assign = (await card(page, 'bare').locator('.assignee-trigger').boundingBox())!;
+  expect((await turn(page, 'bare').boundingBox())!.x).toBeGreaterThanOrEqual(assign.x + assign.width);
+});
+
 test('one press keeps only what waits for me, and another shows everything again', async ({ page }, testInfo) => {
   await openBoard(page, testInfo);
   await expect(page.getByRole('button', { name: 'Everyone', exact: true })).toHaveText('Everyone');
@@ -107,14 +113,20 @@ test('it stays pressed at zero with All clear, and is away when nothing waits', 
   await expect(card(page, 'ask')).toBeVisible();
 });
 
-test('on a phone it is a 44px target on the line under the title and the page does not scroll sideways', async ({ page }, testInfo) => {
+test('on a phone it is a 44px target beside the title, the other tools make a line under it, and the page does not scroll sideways', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page, testInfo);
   const box = (await toggle(page).boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(44);
   expect(box.width).toBeGreaterThanOrEqual(44);
+  const title = (await page.getByRole('heading', { level: 1, name: 'Requests' }).boundingBox())!;
+  expect(box.x).toBeGreaterThan(title.x + title.width);
   await expect(page.locator('.board-tools.is-line')).toContainText('Everyone');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect((await page.locator('.board-tools').boundingBox())!.y).toBeGreaterThanOrEqual((await toggle(page).boundingBox())!.y + 44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
 });
 
 test('only the working agent on the card pulses, not the agents in its open Assignee list', async ({ page }, testInfo) => {

@@ -574,14 +574,14 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     <span className="jump-short" aria-hidden="true">Needs you </span>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} you</span>
   </button>;
   // When the tools do not fit beside the title on a phone (the Needs you jump, what waits for me beside the switch, an active filter, or a very narrow
-  // screen), the jump stays beside the title and the rest make one left-aligned line under it. The page source
+  // screen), the face and the jump stay beside the title and the rest make one left-aligned line under it. The page source
   // follows that reading order, so the tab order matches. The slots keep their places, so nothing remounts.
   const line = phone && (Boolean(jump) || Boolean(filterWords) || Boolean(onScope && waitingToggle) || tiny);
   const tools = <>
-    {line && jump}
+    {line && (waitingToggle || jump) && <span className="board-waits">{waitingToggle}{jump}</span>}
     <div className={line ? 'board-tools is-line' : 'board-tools'}>
       {scopeSwitch}
-      {waitingToggle}
+      {!line && waitingToggle}
       {!line && jump}
       <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
       <span className={filterWords ? 'filter-on' : 'filter-off'}>
