@@ -66,6 +66,7 @@ func (f runnerFunc) Run(_ context.Context, task harness.Task) (harness.Reply, er
 // The name of a page is a file name in the copy and an attribute in the index, so no name may break either.
 func TestARunGetsNotesWithHumanNames(t *testing.T) {
 	root, notebook, site := notebookTestFolder(t)
+	writeNote(t, root, notebook, "paint.md", "---\ntype: decision\n---\n# Paint\n", 1)
 	files := []string{"Opening hours.md", "Café – Plan (2027).md", "100% [draft] #1.md", "日本語.md", "Tom & Jerry's.md", "index.md"}
 	for _, file := range files {
 		writeNote(t, root, notebook, file, "words of "+file, 1)
@@ -75,6 +76,9 @@ func TestARunGetsNotesWithHumanNames(t *testing.T) {
 		index, err := os.ReadFile(filepath.Join(task.NotesDir, "index.md"))
 		if err != nil {
 			t.Fatal(err)
+		}
+		if !strings.Contains(string(index), `<page type="decision" title="Paint" `) {
+			t.Errorf("the index does not name the type of a decision:\n%s", index)
 		}
 		for _, file := range files {
 			page, err := os.ReadFile(filepath.Join(task.NotesDir, notebook, file))

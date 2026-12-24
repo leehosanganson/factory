@@ -29,6 +29,9 @@ func TestPageHead(t *testing.T) {
 			t.Errorf("a new %s: %q", kind, content)
 		}
 	}
+	if head := PageHeadAs("---\r\nowner: Ana\r\nType: note \r\n---\r\n", "research"); head != "---\r\nowner: Ana\r\ntype: research \r\n---\r\n" {
+		t.Errorf("a head with another type %q", head)
+	}
 	if title := pageTitle("pages/a.md", "---\n# remark\ntype: decision\n---\n# Title\n"); title != "Title" {
 		t.Errorf("title %q", title)
 	}

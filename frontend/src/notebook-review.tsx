@@ -212,9 +212,10 @@ function pageFile(path: string): string {
 // hasHistory is false for a picture: only pages have a History to open.
 const hasHistory = (file: string) => !isPicturePath(`pages/${file}`);
 
-// readRegion splits what a page's head says, such as its type, from the text under it. The dashes around a head are left out.
-function readRegion(source: string): [facts: string, text: string] {
-  const [head, text] = splitHead(source.trimEnd());
+// readRegion splits what a page's head says, such as its type, from the text under it. The dashes around a head are left
+// out. Only a change that starts at the page's first line can hold its head.
+function readRegion(source: string, start: number): [facts: string, text: string] {
+  const [head, text] = start > 1 ? ['', source.trimEnd()] : splitHead(source.trimEnd());
   return [head && head.split('\n').slice(1).filter((line) => line.trim() && line.trim() !== '---').join('\n\n') + '\n\n', text.replace(/^\n+/, '')];
 }
 
@@ -225,7 +226,7 @@ function readRegion(source: string): [facts: string, text: string] {
 function ReviewRegionBlocks({ region, title, folder }: { region: ReviewRegion; title?: string; folder: string }) {
   const added = region.before === '';
   const removed = region.after === '';
-  const [facts, text] = readRegion(region.after);
+  const [facts, text] = readRegion(region.after, region.after_start);
   const [first, ...rest] = text.split('\n');
   const after = facts + (title && rest.join('').trim() && first.trim() === `# ${title}` ? rest.join('\n') : text);
   return (
@@ -233,7 +234,7 @@ function ReviewRegionBlocks({ region, title, folder }: { region: ReviewRegion; t
       {!added && (
         <div className="review-block">
           <span className="visually-hidden">Before</span>
-          <div className="review-text"><PictureFolder value={`${folder}/before`}><Markdown source={readRegion(region.before).join('')} shift={3} /></PictureFolder></div>
+          <div className="review-text"><PictureFolder value={`${folder}/before`}><Markdown source={readRegion(region.before, region.before_start).join('')} shift={3} /></PictureFolder></div>
         </div>
       )}
       {!removed && (

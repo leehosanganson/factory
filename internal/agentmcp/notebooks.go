@@ -188,8 +188,8 @@ func runCreatePage(ctx context.Context, factory Factory, arguments createPage) (
 		return nil, refuse("The type is %s.", strings.Join(projectsfolder.PageTypes, ", "))
 	}
 	head, body := projectsfolder.SplitPageHead(strings.TrimSpace(arguments.Text) + "\n")
-	if head == "" || arguments.Type != "" {
-		head = projectsfolder.PageHead(arguments.Type)
+	if arguments.Type != "" {
+		head = projectsfolder.PageHeadAs(head, arguments.Type)
 	}
 	content := head + "# " + title + "\n"
 	if text := strings.TrimSpace(body); text != "" && text != "# "+title {

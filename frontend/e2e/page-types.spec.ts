@@ -39,11 +39,15 @@ test('a new type changes only the type', () => {
   const more = '---\r\nowner: Ana\r\ntype: "Decision"\r\ntags:\r\n  - type: colour\r\n---\r\n# Paint\r\n';
   expect(apply(more, 'research')).toBe(more.replace('"Decision"', 'research'));
   expect(apply(more, 'note')).toBe(more.replace('"Decision"', 'note'));
-  expect(apply('---\nowner: Ana\n---\n' + text, 'decision')).toBe('---\ntype: decision\nowner: Ana\n---\n' + text);
-  // Two dividers around a sentence are text of the page, so the type gets a head of its own.
-  const divided = '---\nWe chose blue.\n---\n';
-  expect(apply(divided, 'decision')).toBe('---\ntype: decision\n---\n' + divided);
-  for (const type of ['note', 'decision', 'research'] as const) for (const page of [text, more, divided, '', '---\nowner: Ana\n---\n']) expect(pageType(apply(page, type))).toBe(type);
+  // Lines between two dividers that name no type are text of the page, so the type gets a head of its own.
+  const divided = ['---\nWe chose blue.\n---\n', '---\nTODO: buy paint\n---\n', '---\ntype: recipe\n---\n'];
+  for (const page of divided) expect(apply(page, 'decision')).toBe('---\ntype: decision\n---\n' + page);
+  // Text that would be read as a head once the head above it is gone stays text.
+  const under = '---\ntype: research\n---\n' + text;
+  expect(apply('---\ntype: decision\n---\n' + under, 'note')).toBe('---\ntype: note\n---\n' + under);
+  const strange = '---\nowner: Ana\rtype: x\ntype: note\n---\n';
+  expect(apply(strange, 'decision')).toBe('---\nowner: Ana\rtype: x\ntype: decision\n---\n');
+  for (const type of ['note', 'decision', 'research'] as const) for (const page of [text, more, ...divided, '', under, strange]) expect(pageType(apply(page, type))).toBe(type);
 });
 
 // openShop opens a notebook with these pages. With a live mock, its page plan.md opens live.
@@ -155,6 +159,13 @@ test('two people see the type of a live page change, and typing goes on in the t
   await placePageCursor(editor(page), 9);
   await page.keyboard.type(' now');
   await expect.poll(() => mock.text).toBe('---\ntype: decision\n---\n# Plan\n\nBuy tiles now\n');
+  // The type is not part of what is typed, so undo still takes the typing back.
+  await choose(page, 'Decision', 'Research');
+  await editor(page).focus();
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => mock.text).toBe('---\ntype: research\n---\n# Plan\n\nBuy tiles\n');
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(() => mock.text).toBe('---\ntype: research\n---\n# Plan\n\nBuy tiles now\n');
   // Ben makes it a note: the head goes, and the person's cursor stays where it was.
   mock.remote([[23], mock.text.length - 23]);
   await expect(page.getByRole('button', { name: 'Type: Note', exact: true })).toBeVisible();
@@ -167,6 +178,41 @@ test('two people see the type of a live page change, and typing goes on in the t
   await expectPageValue(editor(page), 'Buy tiles now please\n');
   await choose(page, 'Research', 'Note');
   await expect.poll(() => mock.text).toBe('---\ntype: note\nowner: Ben\n---\n# Plan\n\nBuy tiles now please\n');
+});
+
+test('text between two dividers stays in sight', async ({ page }) => {
+  const text = '---\nWarning: draft\n---\nBuy tiles\n';
+  const mock = new LiveMock(text);
+  await openShop(page, { 'plan.md': [text, day(7)] }, mock);
+  await rows(page).getByRole('link', { name: 'Plan', exact: true }).click();
+  await expectPageValue(editor(page), text);
+  await choose(page, 'Note', 'Decision');
+  await expect.poll(() => mock.text).toBe('---\ntype: decision\n---\n' + text);
+  await expectPageValue(editor(page), text);
+});
+
+test('a comment and a suggestion stay on their words while the type changes', async ({ page }) => {
+  const mock = new LiveMock('Buy blue tiles\n');
+  mock.addComment('blue', 'Which blue?');
+  mock.suggest(9, 14, 'paint');
+  await openShop(page, { 'plan.md': ['Buy blue tiles\n', day(7)] }, mock);
+  await rows(page).getByRole('link', { name: 'Plan', exact: true }).click();
+  const comment = page.locator('.live-comment-text');
+  const old = page.locator('.cm-content .live-suggest-deleted');
+  await expect(comment).toHaveText('blue');
+  await expect(old).toHaveText('tiles');
+  await choose(page, 'Note', 'Decision');
+  await expect.poll(() => mock.text).toBe('---\ntype: decision\n---\nBuy blue tiles\n');
+  await expect(comment).toHaveText('blue');
+  await expect(old).toHaveText('tiles');
+  await placePageCursor(editor(page), 0);
+  await page.keyboard.type('Now ');
+  await expect.poll(() => mock.text).toBe('---\ntype: decision\n---\nNow Buy blue tiles\n');
+  await expect(comment).toHaveText('blue');
+  mock.remote([[23], mock.text.length - 23]);
+  await expect(page.getByRole('button', { name: 'Type: Note', exact: true })).toBeVisible();
+  await expect(comment).toHaveText('blue');
+  await expect(old).toHaveText('tiles');
 });
 
 test('a type chosen while offline is kept with the other waiting changes', async ({ page }) => {
