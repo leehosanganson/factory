@@ -369,6 +369,18 @@ func (s *Session) forgetUnstreamed(clientID string) {
 	}
 }
 
+// Rename gives a client the name its person has now. Everyone hears of a new one as the same client joining again.
+func (s *Session) Rename(clientID, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.client(clientID)
+	if c == nil || c.participant.User.Name == name {
+		return
+	}
+	c.participant.User.Name = name
+	s.broadcast(Event{Type: EventParticipantJoin, Epoch: s.epoch, Data: ParticipantJoinEvent{Participant: copyParticipant(c.participant)}}, "")
+}
+
 // Leave forgets a client, tells everyone, and closes its subscriptions.
 func (s *Session) Leave(clientID string) {
 	s.mu.Lock()
