@@ -56,8 +56,8 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(context.getByText('OpenAI', { exact: true })).toBeVisible();
     await expect(context).not.toContainText(/Done by|sandbox|gpt/i);
     const mark = page.locator('.check-mark');
-    await expect(mark).toHaveText('Passed');
-    for (const name of ['Project tests passed', 'Go code check passed', 'Project build passed']) await expect(mark.getByRole('img', { name, exact: true })).toBeVisible();
+    await expect(mark).toHaveText('3 passed');
+    await expect(mark).toHaveAccessibleName('3 passed: Project tests passed, Go code check passed, Project build passed');
     await expect(page.locator('.safe-outcome')).toHaveCount(0);
     await page.locator('.request-details > summary').click();
     await expect(page.locator('.request-details').getByText('OpenAI · gpt-5.6-sol', { exact: true })).toBeVisible();
@@ -110,7 +110,7 @@ test('a failed check prevents a pass claim for a process run', async ({ page }, 
   });
   // A run without a sandbox is said in words, not only as a mark.
   await expect(page.locator('.request-context').getByText('Ran without a sandbox', { exact: true })).toBeVisible();
-  await expect(page.locator('.check-mark')).toHaveText('Failed');
+  await expect(page.locator('.check-mark')).toHaveText('1 failed');
   await expect(page.locator('.safe-outcome .check-results > li')).toHaveText(['Go code check failed.']);
 });
 

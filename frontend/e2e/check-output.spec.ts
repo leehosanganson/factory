@@ -63,6 +63,8 @@ for (const width of [1280, 390]) {
     const block = output(page, 'Project tests');
     await expect(block).toBeVisible();
     await expect(block).toHaveText(/^…/);
+    // The box holds whole lines and starts on one, so no line is cut in half.
+    expect(await block.evaluate((element) => [element.clientHeight % 20, element.scrollTop % 20])).toEqual([0, 0]);
     await expect(review(page).locator('.check-time')).toHaveText('1h 4m');
     const box = await block.evaluate((element) => ({ below: element.scrollHeight - element.clientHeight - element.scrollTop, above: element.scrollTop, beside: element.scrollWidth - element.clientWidth }));
     expect(box.below).toBeLessThanOrEqual(1);
@@ -85,12 +87,56 @@ test('output behind the fold also starts at its end', async ({ page }) => {
   expect(await block.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
 });
 
+test('a check whose last lines were blank says that its output was cut', async ({ page }) => {
+  await openReview(page, { jobs: [checked({ name: 'tests', outcome: 'failed', output_truncated: true, duration_ms: 2_000 })] });
+  await expect(row(page, 'Project tests failed. 2s')).toHaveAttribute('aria-expanded', 'true');
+  await expect(output(page, 'Project tests')).toHaveText('… The last lines were blank.');
+});
+
+test('every chevron of the checks is the same size and stands at the right edge', async ({ page }) => {
+  await openReview(page, { jobs: [checked(...Array.from({ length: 7 }, (_, index) => ({ ...passed, name: `check-0${index + 1}` })))] });
+  await review(page).locator('.check-mark').click();
+  const chevrons = review(page).locator('.check-results button > svg:last-child, .more-checks > summary > svg');
+  await expect(chevrons).toHaveCount(6);
+  const boxes = await Promise.all((await chevrons.all()).map(async (chevron) => (await chevron.boundingBox())!));
+  for (const box of boxes) {
+    expect(box.width).toBe(16);
+    expect(box.x).toBeCloseTo(boxes[0].x, 0);
+  }
+  await expect(review(page).getByText('2 more checks', { exact: true })).toBeVisible();
+});
+
+test('on a phone Approve and Check this work share a row, and the branch stands below them', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const pull_request = { url: 'https://github.com/example/site/pull/16', number: 16, can_merge: true, review: { state: 'waiting', base: 'release/2026-12-long-running-branch' } };
+  const mock = await openReview(page, { jobs: [result({ pull_request, verification: { checks: [failed] } })] });
+  const box = async (locator: ReturnType<typeof review>) => (await locator.boundingBox())!;
+  const approve = review(page).getByRole('button', { name: 'Approve', exact: true });
+  const ask = review(page).getByRole('button', { name: 'Check this work', exact: true });
+  const link = review(page).locator('.decision-actions .pr-link');
+  const [first, second, below] = [await box(approve), await box(ask), await box(link)];
+  expect([second.y, second.width, second.height]).toEqual([first.y, first.width, first.height]);
+  expect(first.width + second.width).toBeGreaterThan(340);
+  expect(below.y).toBeGreaterThanOrEqual(first.y + first.height);
+  // Without the second button Approve is as wide as the page, unless the branch fits beside it.
+  mock.jobs = [result({ pull_request, verification: { checks: [passed] } })];
+  await page.reload();
+  await expect(ask).toHaveCount(0);
+  expect((await box(approve)).width).toBeGreaterThan(340);
+  expect((await box(link)).y).toBeGreaterThanOrEqual((await box(approve)).y + (await box(approve)).height);
+  expect(await sideways(page)).toBe(0);
+  // Who does the work stands with the status, above the decision.
+  const assignee = review(page).locator('.request-context').getByRole('button', { name: /^Assignee:/ });
+  expect((await box(assignee)).y).toBeLessThan((await box(approve)).y);
+});
+
 test('Approve names the branch the pull request goes into', async ({ page }) => {
   const pull = (base?: string) => ({ url: 'https://github.com/example/site/pull/16', number: 16, can_merge: true, review: { state: 'approved', base } });
   const mock = await openReview(page, { jobs: [result({ pull_request: pull('main'), verification: { checks: [] } })] });
   const link = review(page).locator('.decision-actions .pr-link');
   await expect(link).toHaveText('#16main');
-  await expect(link.locator('svg')).toHaveCount(3);
+  // An arrow and the pull request's icon, then an arrow and the branch's.
+  await expect(link.locator('svg')).toHaveCount(4);
   await expect(link).toHaveAccessibleName('Open pull request #16, into main');
   const approve = review(page).getByRole('button', { name: 'Approve', exact: true });
   await expect(approve).toHaveAttribute('title', 'Merges pull request 16 into main');

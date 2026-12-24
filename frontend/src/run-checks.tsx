@@ -57,9 +57,8 @@ export function checkState(job: Job): CheckState | undefined {
 
 // The mark already says these.
 const saidByMark = [agentNotVerdictLimitation, noProjectChecksLimitation, noWebPagesLimitation, chosenNoChecksLimitation, notebookChecksSkippedLimitation, 'No operator-configured verification checks were run.'];
-const shownMarks = 6;
 
-// useRunChecks gives a run's checks as two parts: the mark, which stands beside the decision, and what goes below it.
+// useRunChecks gives a run's checks as two parts: the mark, which stands beside the decision and counts the results, and what goes below it.
 // Below, a check that did not pass is always in words. The mark opens the rest, because a phone has no tooltips.
 // While Approve asks about the same checks, only their results stay, so the page says the warning once.
 // words puts the run's limitations in plain words; without it, as for a teammate, only the results are shown.
@@ -75,15 +74,11 @@ export function useRunChecks(job?: Job, { words, asking = false }: { words?: Rec
   const review = job.pull_request?.review?.state;
   const readFirst = words && open && job.status === 'succeeded' && review !== 'approved' && review !== 'merged' && limitations.includes(agentNotVerdictLimitation);
   const said = words ? limitations.filter((limitation) => !saidByMark.includes(limitation)) : [];
+  const counted = state && `${problems.length ? problems.filter((check) => state.tone !== 'failed' || check.outcome === 'failed').length : checks.length} ${state.word.toLowerCase()}`;
   const mark = !state || asking && state.tone !== 'passed' && state.tone !== 'quiet' || job.failure_reason && !checks.length ? null : checks.length ? (
-    <button type="button" className="check-mark" data-check={state.tone} aria-expanded={open} aria-controls={open ? panel : undefined} onClick={() => setOpenFor(open ? undefined : job.id)}>
-      {checks.slice(0, shownMarks).map((check) => (
-        <span key={check.name} className="check-dot" data-outcome={check.outcome} role="img" aria-label={checkResult(check)} title={checkResult(check)}>
-          <Icon name={check.outcome === 'passed' ? 'checkCircle' : check.outcome === 'failed' ? 'failed' : 'warning'} />
-        </span>
-      ))}
-      {checks.length > shownMarks && <span>+{checks.length - shownMarks}</span>}
-      <span>{state.word}</span>
+    <button type="button" className="check-mark" data-check={state.tone} aria-expanded={open} aria-controls={open ? panel : undefined} aria-label={`${counted}: ${checks.map(checkResult).join(', ')}`} onClick={() => setOpenFor(open ? undefined : job.id)}>
+      <Icon name={state.icon} />
+      <span>{counted}</span>
       <Icon name="chevronDown" />
     </button>
   ) : (

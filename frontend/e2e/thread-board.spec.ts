@@ -479,7 +479,7 @@ test('finished project checks name the checks in plain words and say when none w
   await page.getByText('Earlier attempts', { exact: true }).click();
   const jobs = page.locator('.thread-job');
   const outcome = jobs.nth(1).locator('.safe-outcome');
-  await expect(jobs.nth(1).getByRole('img', { name: 'Project tests passed', exact: true })).toBeVisible();
+  await expect(jobs.nth(1).locator('.check-mark')).toHaveAccessibleName(/^1 failed: .*Project tests passed$/);
   await expect(outcome.getByText('Project lint check failed.', { exact: true })).toBeVisible();
   await expect(outcome.getByText('Go code check did not finish.', { exact: true })).toBeVisible();
   await expect(outcome.getByText('Project build was canceled.', { exact: true })).toBeVisible();

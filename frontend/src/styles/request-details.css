@@ -17,18 +17,14 @@
 .check-mark[data-check="quiet"] { color: var(--muted); }
 .workbench button.check-mark { width: auto; margin-inline: calc(-1 * var(--space-2)) calc(-1 * var(--space-1)); padding: 0 var(--space-2); border: 0; background: transparent; }
 .workbench button.check-mark:hover { background: var(--hover); }
-.check-mark > svg:last-child:not(:first-child) { width: 12px; height: 12px; color: var(--muted); transition: transform .15s; }
+.check-mark > svg:last-child:not(:first-child) { color: var(--muted); transition: transform .15s; }
 .check-mark[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
-.check-dot { display: inline-flex; color: var(--warn); }
-.check-dot + .check-dot { margin-left: -2px; }
-.check-dot[data-outcome="passed"] { color: var(--ok); }
-.check-dot[data-outcome="failed"] { color: var(--bad); }
 /* Where a result is or goes: small marks in a row. */
 .result-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
 .workbench .result-place { display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: var(--button-height); padding: 0; background: none; color: var(--ink-soft); font-size: .875rem; font-weight: 500; text-decoration: none; }
 .workbench a.result-place { margin-inline: calc(-1 * var(--space-1)); padding-inline: var(--space-1); border-radius: var(--radius); }
 .workbench a.result-place:hover { background: var(--hover); color: var(--ink); }
-.result-place > svg:first-child:not(:last-of-type) { color: var(--muted); }
+.result-place > svg:has(+ svg) { color: var(--muted); }
 .result-place-name { min-width: 0; overflow-wrap: anywhere; }
 .folder-result { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; font-size: .875rem; }
 .folder-result[data-state="applied"] .result-place > svg:first-child { color: var(--ok); }
@@ -44,18 +40,23 @@
 .check-results > [data-outcome="failed"] { color: var(--bad); }
 .check-results > [data-outcome="passed"] { color: inherit; }
 .check-results > [data-outcome="passed"] > .check-row > svg:first-child { color: var(--ok); }
-.workbench .check-row { display: flex; align-items: center; gap: var(--space-2); width: auto; min-height: max(36px, var(--button-height)); padding: 4px var(--space-2); border: 0; background: none; color: inherit; font-size: .875rem; font-weight: 400; line-height: 1.5; text-align: left; }
-.workbench button.check-row:hover { background: var(--hover); }
+.workbench :is(.check-row, .more-checks > summary) { display: flex; align-items: center; gap: var(--space-2); width: auto; min-height: max(36px, var(--button-height)); padding: 4px var(--space-2); border: 0; background: none; color: inherit; font-size: .875rem; font-weight: 400; line-height: 1.5; text-align: left; }
+.workbench :is(button.check-row, .more-checks > summary):hover { background: var(--hover); }
 .check-row > svg { flex: none; }
 .check-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .check-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
-.check-row > svg:last-child:not(:first-child) { width: 12px; height: 12px; color: var(--muted); transition: transform .15s; }
-.check-row[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+.check-row > svg:last-child:not(:first-child), .more-checks > summary > svg { flex: none; color: var(--muted); transition: transform .15s; }
+:is(.check-row[aria-expanded="true"], .more-checks[open] > summary) > svg:last-child { transform: rotate(180deg); }
 /* A row with nothing to open keeps the chevron's place, so the times line up. */
-.workbench div.check-row { padding-right: calc(12px + 2 * var(--space-2)); }
+.workbench div.check-row { padding-right: calc(16px + 2 * var(--space-2)); }
+.more-checks { margin: 0 calc(-1 * var(--space-2)); }
+.more-checks > .check-results { margin: 0; }
+.more-checks > summary > span { flex: 1; min-width: 0; }
 .check-results .check-detail { margin: 0 0 var(--space-1); padding: 0 var(--space-2) 0 44px; line-height: 1.5; color: var(--ink-soft); }
 .check-results code { font-size: .8125rem; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-.check-output { max-height: 260px; overflow-y: auto; margin: 0 var(--space-2) var(--space-2); padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); color: var(--ink); font: .875rem/20px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.check-output { margin: 0 var(--space-2) var(--space-2); padding-block: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); }
+/* Twelve whole lines, so the box never cuts one in half where it starts. */
+.check-output > pre { max-height: 240px; overflow-y: auto; margin: 0; padding: 0 12px; color: var(--ink); font: .875rem/20px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .approve-question { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--control-line); border-radius: var(--radius); font-size: .875rem; }
 .approve-question p { margin: 0; overflow-wrap: anywhere; }
 .approve-question p + p { margin-top: 4px; }

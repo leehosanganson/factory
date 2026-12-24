@@ -133,7 +133,7 @@ function StepLine({ step }: { step: { stage: string; state: string } }) {
 function AskForCheck({ review, secondary }: { review: OwnerProps; secondary?: boolean }) {
   return (
     <button
-      className={secondary ? 'secondary' : undefined}
+      className={secondary ? 'ask-check secondary' : undefined}
       type="button"
       disabled={review.threadPending}
       onClick={() => void review.sendFollowup({ repository: review.threadRepository, task: checkRequestTask })}
@@ -387,8 +387,8 @@ function ResultLinks({ job, secondary = false, teammate = false, lands = false }
     <>
       {pull && (secondary ? (
         <a className="pr-link result-place" href={pull.url} target="_blank" rel="noreferrer noopener" aria-label={name} title={name}>
-          {lands && <Icon name="arrow" />}<Icon name="merge" />{cr.prefix}{pull.number}
-          {base && <><Icon name="arrow" /><span className="result-place-name">{base}</span></>}
+          {lands && <Icon name="arrow" />}<Icon name="pullRequest" />{cr.prefix}{pull.number}
+          {base && <><Icon name="arrow" /><Icon name="merge" /><span className="result-place-name">{base}</span></>}
         </a>
       ) : <a className="pr-link" href={pull.url} target="_blank" rel="noreferrer noopener">{name}</a>)}
       {job.download && (secondary || job.pull_request || job.folder_result ? (
@@ -715,13 +715,13 @@ export function RequestReview(props: ReviewProps) {
       <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign} runAgent={agent}/>
     </span>
   ) : assignee && <AgentChip name={assignee}/>;
-  // On a phone Approve comes right after who did the work, and before the fields a person can change.
+  // On a phone Approve comes right after who does the work, and before the other fields a person can change.
   const context = (
     <div className="request-context">
       <StatusChip as="p" status={status} className="status"/>
-      {!approvalFirst && assignment}
-      {agent && (working || ran?.agent) && (!showingAgent || approvalFirst) && (
-        <span className="agent-byline" data-live={working || undefined}><AgentChip name={agent} avatarOnly={!!showingAgent}/></span>
+      {assignment}
+      {agent && (working || ran?.agent) && !showingAgent && (
+        <span className="agent-byline" data-live={working || undefined}><AgentChip name={agent}/></span>
       )}
       {ran?.run?.service_label && <span className="muted">{ran.run.service_label}</span>}
       <RunPlace run={ran?.run}/>
@@ -730,7 +730,6 @@ export function RequestReview(props: ReviewProps) {
   const metadata = (
     <>
       <div className="ticket-fields">
-        {approvalFirst && assignment}
         <TicketMarks thread={thread} assign={assign} canEdit={threadMetaEditable}/>
       </div>
       {(threadGoal || thread.due_date) && <div className="thread-meta-line">

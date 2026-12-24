@@ -59,9 +59,11 @@ function CheckOutput({ id, label, check }: { id: string; label: string; check: C
   const box = useRef<HTMLPreElement>(null);
   useLayoutEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, []);
   return (
-    <pre ref={box} id={id} className="check-output" role="region" aria-label={label} tabIndex={0}>
-      {check.output_truncated && '…\n'}{check.output}
-    </pre>
+    <div className="check-output">
+      <pre ref={box} id={id} role="region" aria-label={label} tabIndex={0}>
+        {check.output_truncated && '…\n'}{check.output || 'The last lines were blank.'}
+      </pre>
+    </div>
   );
 }
 
@@ -70,6 +72,8 @@ function CheckOutput({ id, label, check }: { id: string; label: string; check: C
 function CheckRow({ check, command }: { check: CheckEvidence; command?: string }) {
   const [open, setOpen] = useState(check.outcome !== 'passed');
   const id = useId();
+  // The end that was kept can be blank. Then the row still opens, to say that something was left out.
+  const printed = !!check.output || !!check.output_truncated;
   const plain = check.outcome === 'passed' || check.outcome === 'failed';
   const word = ` ${checkWords[check.outcome] ?? check.outcome}`;
   const row = (
@@ -81,7 +85,7 @@ function CheckRow({ check, command }: { check: CheckEvidence; command?: string }
   );
   return (
     <li data-outcome={check.outcome}>
-      {check.output ? (
+      {printed ? (
         <button type="button" className="check-row" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
           {row}
           <Icon name="chevronDown" />
@@ -89,7 +93,7 @@ function CheckRow({ check, command }: { check: CheckEvidence; command?: string }
       ) : <div className="check-row">{row}</div>}
       {command && <p className="check-detail"><code>{command}</code></p>}
       {check.detail && <p className="check-detail">{check.detail}</p>}
-      {check.output && open && <CheckOutput id={id} label={`${checkLabel(check.name)} output`} check={check} />}
+      {printed && open && <CheckOutput id={id} label={`${checkLabel(check.name)} output`} check={check} />}
     </li>
   );
 }
@@ -112,8 +116,8 @@ export function CheckList({ checks, commands = false }: { checks: CheckEvidence[
       {!!rest.length && (
         <details className="more-checks" onToggle={(event) => setMore(event.currentTarget.open)}>
           <summary>
-            {rest.length} more {rest.length === 1 ? 'check' : 'checks'}
-            {problems ? `, ${problems} did not pass` : ''}
+            <span>{rest.length} more {rest.length === 1 ? 'check' : 'checks'}{problems ? `, ${problems} did not pass` : ''}</span>
+            <Icon name="chevronDown" />
           </summary>
           {more && list(rest)}
         </details>
