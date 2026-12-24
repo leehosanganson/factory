@@ -1,5 +1,6 @@
 import { useChangeRequest } from './change-request';
 import { Details } from './details';
+import { FolderName, useFolderLabel } from './folder-names';
 import { Icon, IconButton, IconLink } from './icons';
 import { Fragment, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -149,7 +150,7 @@ function ownerSuffix(item: DigestItem) {
 
 // digestText is the plain-text summary for "Copy as text", with titles and pull request links, for chat or email.
 // It has the groups and order the page shows, by state or by owner.
-export function digestText(digest: Digest, cr: ReturnType<typeof useChangeRequest>, byOwner: boolean) {
+export function digestText(digest: Digest, cr: ReturnType<typeof useChangeRequest>, byOwner: boolean, folderLabel: ReturnType<typeof useFolderLabel>) {
   const phrase = weekPhrase(digest);
   const lines = [`Factory: what got done, ${weekLabel(digest)}`, countSentence(digest.counts), ''];
   if (digest.truncated) lines.push(truncatedNote, '');
@@ -168,8 +169,8 @@ export function digestText(digest: Digest, cr: ReturnType<typeof useChangeReques
     const parts = [threadLabel(item)];
     const status = itemStatus(item, laneStatus);
     if (byOwner || status.saysMore) parts.push(status.word);
-    if (item.notebook) parts.push(`notebook ${item.notebook}`);
-    else if (item.project) parts.push(`project ${item.project}`);
+    if (item.notebook) parts.push(`notebook ${folderLabel(item.notebook).text}`);
+    else if (item.project) parts.push(`project ${folderLabel(item.project).text}`);
     if (item.review_job_id && laneStatus !== 'review') parts.push('waiting for your review');
     if (item.finished_at) parts.push(`finished ${finishedWords(item.finished_at)}`);
     if (item.pull_request) parts.push(`${cr.label(item.pull_request.number)} ${item.pull_request.url}`);
@@ -238,6 +239,7 @@ const comingUpID = 'digest-coming-up';
 
 export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' }: { timeZone?: string }) {
   const cr = useChangeRequest();
+  const folderLabel = useFolderLabel();
   const phone = useNarrowScreen(phoneLayout);
   // weekStart is null for the current week; otherwise the YYYY-MM-DD the viewer picked with the week controls.
   const [weekStart, setWeekStartState] = useState<string | null>(null);
@@ -307,7 +309,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   async function copyText() {
     if (!digest || missing) return;
     try {
-      await navigator.clipboard.writeText(digestText(digest, cr, byOwner));
+      await navigator.clipboard.writeText(digestText(digest, cr, byOwner, folderLabel));
       setCopied('Copied. Paste it into chat or email.');
       announce('Copied');
     } catch {
@@ -326,8 +328,8 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
     return <Line title={threadLabel(item)} href={item.can_open ? `#request/${encodeURIComponent(item.id)}` : undefined} meta={[
       (byOwner || saysMore) && <span className="digest-status" data-tone={tone}>{word}</span>,
       !byOwner && item.owner && <span className="two-lines" title={item.owner_name || item.owner}>{item.owner_name || item.owner}</span>,
-      item.notebook && `Notebook ${item.notebook}`,
-      !item.notebook && item.project && `Project ${item.project}`,
+      item.notebook && `Notebook ${folderLabel(item.notebook).text}`,
+      !item.notebook && item.project && <FolderName label={folderLabel(item.project)}/>,
       item.review_job_id && item.notebook && <a href={notebookResultHref(item.notebook, item.review_job_id)}>Review changes</a>,
       item.finished_at && <span className="digest-date">{!byOwner && 'Finished '}{finishedWords(item.finished_at)}</span>,
       item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">{cr.label(item.pull_request.number)}</a>,
