@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { practiceProject } from './first-request';
-import { readNotebooksOnce, type NotebookSummary } from './notebook-api';
-import type { PreviewCache } from './project-preview';
+import { NotebookError, readNotebooksOnce, type NotebookSummary } from './notebook-api';
+import { previewLoad, type PreviewCache } from './project-preview';
 
 type Project = { main: string; folders: string[]; name: string; href: string; notebook: boolean };
 const byName = (a: Project, b: Project) => a.name.localeCompare(b.name, undefined, { numeric: true });
@@ -30,8 +30,7 @@ function useTabReturn(active: string) {
   return version;
 }
 
-// Only session aliases become destinations. A stale Worker report can also remove an open
-// notebook; keep that page alone until its access-checked page list answers.
+// Only session aliases become destinations. Keep just the open folder during a Worker outage.
 export function useProjects(names: string[], folders: string[], session: string, active: string) {
   const version = useTabReturn(active);
   const [cache, setCache] = useState<PreviewCache>(() => new Map());
@@ -68,25 +67,52 @@ export function useProjects(names: string[], folders: string[], session: string,
   const selected = projects.find(item => item.href === active);
   const current = selected ?? (last?.session === session && last.project.href === active ? last.project : undefined);
   const missing = !selected && !!current;
+  const folder = current && folders.includes(current.main);
+  const [checking, setChecking] = useState(false);
+  const [probe, setProbe] = useState(0);
+  useEffect(() => {
+    if (!missing || !current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    // For both kinds of folder, list_pages checks CanOpen before contacting the Worker.
+    const check = async () => {
+      if (document.hidden) return;
+      try {
+        await previewLoad('/' + encodeURIComponent(current.main) + '/pages', signal);
+      } catch (error) {
+        if (signal.aborted || !(error instanceof NotebookError)) return;
+        if (['notebook_unavailable', 'folder_unavailable', 'notebook_timeout', 'notebook_busy'].includes(error.code)) return;
+      } finally {
+        if (!signal.aborted) setChecking(false);
+      }
+      if (!signal.aborted) setLast(undefined);
+    };
+    void check();
+    const timer = window.setInterval(check, 30000);
+    return () => { window.clearInterval(timer); controller.abort(); };
+  }, [missing, current, probe]);
   useEffect(() => {
     if (!selected) {
       if (!missing) setLast(undefined);
       return;
     }
-    setLast(selected.notebook ? { session, project: selected } : undefined);
+    setChecking(false);
+    setLast(folder ? { session, project: selected } : undefined);
     setRecent(prev => [active, ...prev.filter(item => item !== active)].slice(0, 6));
-  }, [active, selected, session, missing]);
+  }, [active, selected, session, missing, folder]);
   const order = [active, ...recent];
   const rank = (href: string) => order.includes(href) ? order.indexOf(href) : order.length;
   const ranked = [...projects].sort((a, b) => rank(a.href) - rank(b.href) || byName(a, b));
   const visible = ranked.slice(0, 6).sort(byName);
   const links = [...visible, ...ranked.slice(6)].map((item): [string, string, boolean] => [item.href, item.name, item.notebook]);
-  const folder = current && folders.includes(current.main);
   function retry() {
     setResult(old => old && { ...old, pending: true });
     setAttempt(value => value + 1);
   }
-  const unavailable = useCallback(() => setLast(undefined), []);
-  return { session, links, current, missing, unavailable, cache, retry, version,
+  function retryAccess() {
+    setChecking(true);
+    setProbe(value => value + 1);
+  }
+  return { session, links, current, missing, checking, retryAccess, cache, retry, version,
     pending: result?.pending, loading: folder && list === undefined, failed: folder && list === null };
 }

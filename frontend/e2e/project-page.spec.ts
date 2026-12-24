@@ -5,7 +5,7 @@ import { expectNoHorizontalScroll } from './notebook-screens.js';
 
 const titles = ['Opening plan', 'Suppliers', 'Recipes', 'Names', 'Menu', 'Orders', 'Old notes'];
 const content = [
-  '- [x] Sign the lease\n- [ ] Oven delivered and tested\n- [ ] Menu printed\n\nDoors open at 7:30. Mia is on the till, Ruth is on the ovens, and the first fifty people get a free bun.\n\n[Price list](https://example.org)',
+  '- [x] Sign the lease\n- [ ] Oven delivered and tested\n- [ ] Menu printed\n\nDoors open at 7:30. Mia is on the till, Ruth is on the ovens, and the first fifty people get a free bun.\n\n[Price list](https://example.org)\n\nRye loaf £4 · Cinnamon bun £2\n\nCoffee and a bun £4',
   '| Mill | 25 kg | Days |\n| --- | ---: | ---: |\n| Hill Farm | £19 | 2 |\n| Stone & Co | £23 | 1 |\n| Bakers Direct | £17 | 4 |\n| Old Weir | £21 | 2 |',
   '500 g flour, 250 ml milk, 80 g butter, 7 g yeast.\n\nProve for an hour, roll thin, and be generous with the filling.',
   'The Early Loaf\n\nCrumb\n\nSeven Thirty', 'Rye loaf\n\nCinnamon buns', 'Three dozen rolls', 'Last year',
@@ -13,7 +13,7 @@ const content = [
 const pages = titles.map((title, i) => ({ title, file: `plan${i}.md`, hash: `hash${i}`, updated_at: new Date(2026, 1, 10 - i).toISOString() }));
 const threads = ['Compare flour prices', 'Order the oven', 'Menu on the website', 'Taste test rye', 'Closed', 'Update prices', 'Fix the menu'].map((title, i) => ({
   id: String(i), title, state: ['working', 'needs_you', 'review', 'todo', 'done', 'done', 'working'][i], status: 'todo', project: i < 5 ? 'bakery' : 'acme/site',
-  owner: i % 2 ? 'Mia' : undefined, assigned_agent: i % 2 ? undefined : 'Ruth', updated_at: pages[i].updated_at, created_at: pages[i].updated_at,
+  owner: i % 2 ? 'Mia' : undefined, assigned_agent: i % 2 ? undefined : 'Claude', updated_at: pages[i].updated_at, created_at: pages[i].updated_at,
 }));
 
 type Scenario = 'notebook' | 'code' | 'empty' | 'failed' | 'away' | 'gone' | 'many' | 'partial' | 'error' | 'hidden';
@@ -156,7 +156,7 @@ async function returnAfter(page: Page, seconds: number) {
   }, seconds);
 }
 
-async function dropFolder(page: Page, code: 'not_found' | 'notebook_unavailable') {
+async function dropFolder(page: Page, code: 'not_found' | 'notebook_unavailable' | 'folder_unavailable') {
   await page.route('**/ui/session', async route => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), repositories: ['acme/site'], folder_projects: [] } });
@@ -180,6 +180,86 @@ for (const code of ['not_found', 'notebook_unavailable'] as const) test('open no
     await expect(page.getByText('Order the oven')).toBeVisible();
     await expect(page.getByRole('link', { name: /Open the shop/ })).toBeVisible();
   }
+});
+
+for (const kind of ['notebook', 'code', 'linked']) test('access during Worker outage: ' + kind, async ({ page }) => {
+  await page.clock.install();
+  await open(page, 'notebook', async () => {
+    if (kind !== 'notebook') await page.route('**/folder/notebooks', route => route.fulfill({ json: { notebooks: [] } }));
+  }, kind === 'notebook' ? 'Bakery' : 'bakery');
+  if (kind === 'linked') {
+    await page.locator('.project-nav').getByText('acme/site').click();
+    await expect(page.getByText('Fix the menu')).toBeVisible();
+    await page.unroute('**/ui/session');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.locator('h1')).toHaveText('Not available');
+    return;
+  }
+  await expect(page.getByText('Order the oven')).toBeVisible();
+  const probe = page.waitForResponse(response => response.url().endsWith('/bakery/pages') && response.status() === 503);
+  await dropFolder(page, 'folder_unavailable');
+  await probe;
+  let checks = 0;
+  await page.route('**/notebooks/bakery/pages', route => {
+    checks++;
+    if (checks === 1) return route.abort();
+    if (checks === 2) return;
+    return route.fulfill({ status: 404, json: { error: { code: 'not_found' } } });
+  });
+  for (const count of [1, 2]) {
+    await page.clock.fastForward(30000);
+    await expect.poll(() => checks).toBe(count);
+    await page.clock.fastForward(15001);
+    await expect(page.getByText('Order the oven')).toBeVisible();
+    await expect(page.getByText('Open the shop')).toBeVisible();
+  }
+  await page.clock.fastForward(15000);
+  await expect(page.locator('h1')).toHaveText('Not available');
+  await expect(page.getByRole('main')).not.toContainText(/bakery|Order the oven|Open the shop/i);
+  await page.clock.fastForward(60000);
+  expect(checks).toBe(3);
+});
+
+for (const via of ['button', 'tab', 'list']) test('stale preview retries by ' + via, async ({ page }) => {
+  await open(page, 'notebook');
+  await expect(page.getByText(/Sign the lease/)).toBeVisible();
+  const changed = { ...pages[0], hash: 'changed' };
+  await page.route('**/notebooks/bakery/pages', route => route.fulfill({ json: { pages: [changed] } }));
+  let broken = true;
+  await page.route('**/pages/plan0.md', route => broken ? route.abort() : route.fulfill({ json: { page: changed, content: 'Doors open tomorrow' } }));
+  await returnAfter(page, 61);
+  const retry = page.locator('.project-caption').getByRole('button', { name: 'Retry preview of Opening plan' });
+  await expect(retry).toBeVisible();
+  await expect(page.getByText(/Sign the lease/)).toBeVisible();
+  broken = false;
+  if (via === 'button') await retry.click();
+  else await returnAfter(page, via === 'tab' ? 1 : 61);
+  await expect(page.getByText('Doors open tomorrow')).toBeVisible();
+  await expect(retry).toHaveCount(0);
+});
+
+test('project plus keeps draft text and chooses the project', async ({ page }) => {
+  await open(page, 'code');
+  await page.locator('#new-request').click();
+  const task = page.getByLabel('Request', { exact: true });
+  await task.fill('Keep my words');
+  await page.keyboard.press('Escape');
+  await page.locator('.project-nav').getByText('Bakery').click();
+  await page.locator('.project-page').getByRole('button', { name: 'New request' }).click();
+  await expect(task).toHaveValue('Keep my words');
+  await expect(page.locator('#draft-repository-value')).toContainText('bakery');
+});
+
+test('preview skips remote images and keyboard focus', async ({ page }) => {
+  const remote: string[] = [];
+  await open(page, 'notebook', async () => {
+    await page.route('https://example.org/**', route => { remote.push(route.request().url()); return route.abort(); });
+    await page.route('**/pages/plan0.md', route => route.fulfill({ json: { page: pages[0], content: '![Bread](https://example.org/bread.jpg)\n\n[Shop](https://example.org)' } }));
+  });
+  await expect(page.locator('.project-excerpt').getByText('Shop')).toBeVisible();
+  await page.getByRole('link', { name: 'Opening plan' }).press('Tab');
+  await expect(page.getByRole('link', { name: 'Suppliers' })).toBeFocused();
+  expect(remote).toEqual([]);
 });
 
 test('return refreshes in place after a minute away, keeps scroll, focus and unchanged previews', async ({ page }) => {

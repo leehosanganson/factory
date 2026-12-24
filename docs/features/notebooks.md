@@ -8,7 +8,9 @@ Open a project from the sidebar, **More** on a phone, or Ctrl+K (Command+K on Ma
 
 A project page (`#project/folder/<alias>`) shows the open goals and requests you can see. A notebook shows previews of its six most recently changed pages. Select a preview to open the page or **Open notebook** to see the rest. A code project shows up to five finished requests instead, with a few changed lines from the latest one if you can see them. Select **+** to start a request for this project.
 
-After a minute away from the tab, the page checks for updates. If the Worker stops reporting folders, those projects leave navigation. An already open notebook project keeps its name, goals and requests when the page list confirms you still have access but the Worker cannot answer. Retry the notebook when the Worker returns. If access is refused, the page shows **Not available**.
+After a minute away, the tab checks for updates. If a changed preview fails to load, its old text stays. Retry beside the title, or let the next tab return or page list try again.
+
+When the Worker stops reporting folders, they leave navigation. An open notebook or code folder keeps its name, goals and requests while the Worker is unavailable or the network does not answer. The visible tab checks access every 30 seconds. Any other server answer shows **Not available**. Linked projects close as soon as they leave the session.
 
 ## Where notebooks live
 

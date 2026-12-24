@@ -35,11 +35,21 @@ export function usePreview(folder: string, page: PageInfo, cache: PreviewCache) 
   const path = `/${encodeURIComponent(folder)}/pages/${encodeURIComponent(page.file)}`;
   const key = JSON.stringify([path, page.hash || page.updated_at]);
   const [preview, setPreview] = useState(() => ({ key, text: cache.get(key) }));
-  const [failure, setFailure] = useState('');
+  const [failure, setFailure] = useState<PageInfo>();
   const [pending, setPending] = useState(false);
-  const failed = failure === key;
+  const failed = failure === page;
   const text = cache.get(key) ?? preview.text;
   const loaded = cache.has(key) || (preview.key === key && text !== undefined);
+  useEffect(() => {
+    if (!failed || text === undefined) return;
+    const resume = () => { if (!document.hidden) setPending(true); };
+    window.addEventListener('focus', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      window.removeEventListener('focus', resume);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [failed, text]);
   useEffect(() => {
     if (!target.current || loaded || (failed && !pending)) return;
     let call: AbortController | undefined;
@@ -60,15 +70,15 @@ export function usePreview(folder: string, page: PageInfo, cache: PreviewCache) 
           const actual = JSON.stringify([path, value.page.hash || value.page.updated_at]);
           cache.set(actual, excerpt);
           setPreview({ key, text: excerpt });
-          setFailure('');
+          setFailure(undefined);
           setPending(false);
         }).catch(() => {
-          if (!signal.aborted) { setFailure(key); setPending(false); }
+          if (!signal.aborted) { setFailure(page); setPending(false); }
         });
       }
     });
     observer.observe(target.current);
     return () => { observer.disconnect(); call?.abort(); };
-  }, [path, key, cache, loaded, failed, pending]);
-  return { target, text, failed: failed && text === undefined, pending, retry: () => setPending(true) };
+  }, [path, key, page, cache, loaded, failed, pending]);
+  return { target, text, failed, pending, retry: () => setPending(true) };
 }

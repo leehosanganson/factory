@@ -149,25 +149,32 @@ function PageCard({ folder, page, cache }: { folder: string; page: PageInfo; cac
   const title = page.title || page.file;
   const href = pageHref(folder, page.file);
   const again = useRetryFocus(failed ? `Could not preview ${title}. Try again.` : '', pending, retry, `.project-caption a[href="${CSS.escape(href)}"]`);
+  const refresh = <IconButton icon="refresh" label={`Retry preview of ${title}`} aria-disabled={pending} onClick={again}/>;
   return <div ref={target} className="project-card">
-    <div className="project-caption"><Icon name="page"/><a href={href}>{title}</a></div>
+    <div className="project-caption"><a href={href}>{title}</a>{failed && text !== undefined && refresh}</div>
     <div className="project-paper">
-      {failed ? <div className="project-retry" data-message="error"><Icon name="warning"/><IconButton icon="refresh" label={`Retry preview of ${title}`} aria-disabled={pending} onClick={again}/></div>
+      {failed && text === undefined ? <div className="project-retry" data-message="error"><Icon name="page"/>{refresh}</div>
         : text === undefined ? <LoadingRows/> : <Excerpt text={text} title={title}/>}
     </div>
   </div>;
 }
 
 function NotebookCards({ folder, directory }: { folder: string; directory: Directory }) {
-  const { version, missing, cache, unavailable } = directory;
+  const { version, missing, cache } = directory;
   const [pages, setPages] = useState<PageInfo[]>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [pending, setPending] = useState(false);
+  const [reading, setPending] = useState(false);
+  const pending = missing ? directory.checking : reading;
   useEffect(() => {
+    if (missing) {
+      setPages(undefined);
+      setError('Notebook unavailable.');
+      setPending(false);
+      return;
+    }
     const controller = new AbortController();
     const { signal } = controller;
-    if (missing) setPages(undefined);
     previewLoad<PageList>(`/${encodeURIComponent(folder)}/pages`, signal).then(value => {
       if (signal.aborted) return;
       if (!Array.isArray(value.pages)) throw new Error('Unreadable page list');
@@ -175,15 +182,12 @@ function NotebookCards({ folder, directory }: { folder: string; directory: Direc
       setError('');
     }).catch(reason => {
       if (signal.aborted) return;
-      // The pages route checks CanOpen before asking the Worker. Only a Worker refusal
-      // confirms access when the alias has disappeared from the session.
       const code = reason instanceof NotebookError ? reason.code : '';
-      if (missing && !['notebook_unavailable', 'folder_unavailable', 'notebook_timeout', 'notebook_busy'].includes(code)) unavailable();
-      else setError(code === 'not_found' ? 'Not available' : 'Notebook unavailable.');
+      setError(code === 'not_found' ? 'Not available' : 'Notebook unavailable.');
     }).finally(() => { if (!signal.aborted) setPending(false); });
     return () => controller.abort();
-  }, [folder, attempt, version, missing, unavailable]);
-  const retry = useRetryFocus(!pages ? error : '', pending, () => { setPending(true); setAttempt(value => value + 1); }, '.project-caption a, .project-open');
+  }, [folder, attempt, version, missing]);
+  const retry = useRetryFocus(!pages ? error : '', pending, missing ? directory.retryAccess : () => { setPending(true); setAttempt(value => value + 1); }, '.project-caption a, .project-open');
   useAnnounce(!pages && !error && 'Loading pages', 'polite', 1000);
   const link = <a className="project-open" href={notebookHref(folder)}>Open notebook</a>;
   return <div className="project-pages">

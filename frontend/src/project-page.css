@@ -44,10 +44,9 @@
 .project-card:is(:hover, :focus-within) .project-paper { border-color: var(--accent); }
 .project-retry, .project-empty { justify-content: center; color: var(--muted); }
 .project-retry { height: 100%; }
-.project-retry button { position: relative; z-index: 1; }
+.project-retry button, .project-caption button { position: relative; z-index: 1; }
 .project-empty { min-height: 0; flex-wrap: wrap; }
 .project-empty > svg, .project-retry > svg { width: 22px; height: 22px; }
-.project-retry > svg { color: var(--warn); }
 .project-retry button, .project-empty button { background: var(--sunk); border: 1px solid var(--line); color: var(--accent); }
 .project-empty .project-open { flex: none; }
 .project-open { grid-column: 1 / -1; justify-self: start; position: relative; }

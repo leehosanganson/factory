@@ -142,6 +142,19 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     },
   },
   {
+    name: 'code project with diff',
+    open: async (page, fixture) => {
+      const thread = { id: 'finished', title: 'Update prices', project: 'fixture', state: 'done', updated_at: '2026-12-09T10:00:00Z' };
+      await page.route('**/ui/api/v1/threads?**', route => route.fulfill({ json: { threads: [thread] } }));
+      await page.route('**/ui/api/v1/threads/finished', route => route.fulfill({ json: { jobs: [{ status: 'succeeded', specification: { repository: 'fixture' },
+        changes: [{ path: 'menu.html', preview: '@@ -0,0 +1 @@\n+New menu' }] }] } }));
+      await signIn(page, fixture, fixture.token);
+      await expect(page.locator('h1')).toHaveText('Requests');
+      await page.evaluate(() => { location.hash = '#project/folder/fixture'; });
+      await expect(page.getByText(/New menu/)).toBeVisible();
+    },
+  },
+  {
     name: 'project page',
     open: async (page, fixture) => {
       await mockNotebooks(page);
