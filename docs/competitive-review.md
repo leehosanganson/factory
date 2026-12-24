@@ -52,11 +52,11 @@ From run 6, the owner set a higher bar: Factory should be a clear choice to swit
 
 From run 7, the owner widened the field: Factory is also compared with project tools that have AI, [Linear](https://linear.app) and [Asana](https://asana.com), because a team may plan work there instead. Reviewers score all four competitors on the same 12 criteria and weights. A criterion with no shipped feature scores 1 or 2 with the word "absent", and is never skipped. Reviewers also note what each product gives a small team without paying. Each reviewer answers "Is Factory better than X?" for all four, and "Would you tell a current user of X to switch to Factory?" for all four. Results are recorded by class, "AI coding apps" (Orca, T3 Code) and "project tools with AI" (Linear, Asana), so a run can pass one class and fail the other. A sixth viewpoint, a team lead who runs weekly planning for four to ten people, is added and reported on its own row; the original five stay so runs remain comparable. Verdicts from run 7 onward are not directly comparable with runs 1 to 6, but Orca and T3 Code scores are.
 
-Keep the criteria and weights fixed between runs. Do not change them to reach a verdict. Only the owner changes the panel or criteria, as on 2026-12-19 and 2026-12-21 (see Council from run 22).
+Keep the criteria and weights fixed between runs. Do not change them to reach a verdict. Only the owner changes the panel or criteria, as on 2026-12-19 and 2026-12-21. On 2026-12-24 the owner asked for an update to the new vision: see [Council from run 27](#council-from-run-27), a draft whose details the owner has not confirmed yet.
 
 ## Council from run 22
 
-On 2026-12-19 the owner restated the product as "an opinionated Obsidian with a heavy accent of Linear, plus multi-player with agents as teammates" for note taking, project management and building together, and made live editing and delegating to agents the real focus of development (see the [product brief](roadmap/product-brief.md)). From run 22 the council uses the panel, rivals and criteria below. Runs 1 to 21 used the earlier panel and the 12 criteria above, so their scores are not comparable with run 22 onward.
+On 2026-12-19 the owner restated the product as "an opinionated Obsidian with a heavy accent of Linear, plus multi-player with agents as teammates" for note taking, project management and building together, and made live editing and delegating to agents the real focus of development (see the [product brief](roadmap/product-brief.md)). Runs 22 to 26 used the panel, rivals and criteria in this section. Runs 1 to 21 used the earlier panel and the 12 criteria above, so their scores are not comparable with run 22 onward.
 
 On 2026-12-21 the owner named two audiences, hobbyists who host the whole stack themselves and average users, with starting as easy as Discord. The owner approved two new seats (1 and 7, which were a startup team lead and a security-minded IT lead) and a higher weight for getting started (3, was 2). Later that day the owner put the self-hosted version first, with no managed service in the first release. The panel, criteria and weights stay the same; until a managed service exists, this review reads the average user as someone invited to a self-hosted Factory.
 
@@ -93,6 +93,62 @@ Obsidian (core app and official Sync and Publish), Linear (including its agent f
 | 9 | Your own servers and any agent: self-hosting, sandboxed agents, choice of models | 1 |
 
 The weighted score is the sum of score × weight divided by 21. The verdict and switching questions are the same as from run 6, asked about each rival the reviewer scored: Factory's weighted score is at least 1.0 higher than each rival's, the reviewer says yes to "Would you tell a current user of this rival to switch to Factory?", and no reviewer names a blocker. Each reviewer also answers the two product-brief questions: what Factory does that the others do not, in one sentence, and whether they reached the hero moment and how long it took.
+
+## Council from run 27
+
+On 2026-12-24 the owner restated the vision: Factory is the home of all your projects, where notes are the team's memory, agents are teammates and everything is live (see the [product brief](roadmap/product-brief.md)). The owner then asked to "update council with the new product vision". The agents drafted the panel, criteria and weights below from that direction. The owner has not confirmed these details yet, so any run before that says it used the draft. Runs 22 to 26 used the section above, so their scores are not comparable with run 27 onward.
+
+The question changes too. It was "is Factory better than this rival, feature by feature?", which rewards matching the rivals. It is now "would you move your projects here, and which of your tools could you close?"
+
+### Panel
+
+Seat all seven. Each reviewer works alone, uses the real app, and says which tools they use today.
+
+1. **Solo founder with several projects.** Keeps notes in one app, tasks in another and code on GitHub, and runs agents in a third place. Wants one place that shows every project and what needs them today. Rejects one more tool to keep up to date, and explaining the same thing to every agent.
+2. **Obsidian power user.** Writes Markdown every day and owns their files. Would move only if writing, linking and finding notes is as good as at home. Rejects a slow editor, a locked file format, and notes that agents cannot use.
+3. **Product manager in a small team.** Plans in Linear or Notion while the code is elsewhere. Wants people and agents to work from the same notes and tickets, and to see who does what without asking. Rejects context that is lost between tools.
+4. **Developer with a web app and a desktop app.** Gives coding work to agents and reviews the lines on the code host. Has used Orca or T3 Code. Wants to know what changed, whether the checks passed, and one link to open the app or the pull request. Rejects results without checks, and agents that cannot be steered or sent back.
+5. **Two people with one plan.** A couple planning a home renovation with an agent that researches quotes. One hosts nothing and joins by a link from the other. Not developers. Wants to see each other and the agent at work. Rejects setup steps, technical words and anything that loses what they typed.
+6. **Design and accessibility lead.** Wants a calm, visual product with its own character: fast, keyboard-first, readable on a phone, in both themes. Rejects walls of text, clutter, unclear status, and screens that feel borrowed from another product.
+7. **Self-hosting hobbyist.** Already runs containers at home with Docker Compose or Kubernetes, and expects to deploy ready images with a file they can paste. Does not build from source. Wants one clear install, simple updates and backups, their own AI keys, sandboxed agents, and an invite link that works for friends. Rejects long configuration, hidden cloud needs, and any claim the product does not show.
+
+### What Factory is compared with
+
+- **The reviewer's tools of today, used together,** such as Obsidian with Linear and GitHub. This is the main comparison, because Factory wants to replace the spread, not one app.
+- **Single rivals:** Notion (with its agents), Linear (with its agent features), Obsidian (core app, Sync and Publish), and for seat 4 Orca or T3 Code. Each reviewer scores at least two, and always Notion or Linear.
+
+Reviewers count shipped behaviour only, for Factory and for the others.
+
+### Criteria
+
+| # | Criterion | Weight |
+| --- | --- | --- |
+| 1 | One home: a project shows all that belongs to it, such as notes, tickets, schedules, files and links to code; several projects stay clear side by side; anything is quick to find | 3 |
+| 2 | Team memory: agents use the project's notes without being told, and say which ones they used; the next person or agent starts with the same context | 3 |
+| 3 | Agents as teammates: tag, mention or assign them; they answer in the open on the note or ticket; steer them and send work back | 3 |
+| 4 | Live: people see each other and the agents at work on notes and tickets; nothing typed is lost; no side channel is needed to keep up | 3 |
+| 5 | Notes: a fast Markdown editor, pictures, links, order in many notes, history, plain files you own; good enough to leave Obsidian | 2 |
+| 6 | Moving work along: tickets, owners, due dates, goals, schedules, what is waiting on whom | 2 |
+| 7 | Results: in a few words what changed, whether the checks passed, links to open the app, download it or see the pull request; a person approves | 2 |
+| 8 | Craft: visual with few words, its own character, keyboard-first, fast, accessible, both themes, phone | 2 |
+| 9 | Getting started: from install or invite to a first shared, approved result | 3 |
+| 10 | Your own servers and any agent: self-hosting, sandboxed agents, choice of models | 1 |
+
+The weighted score is the sum of score × weight divided by 24. Getting started keeps the weight of 3 that the owner approved on 2026-12-21. The tools of today are scored as one set.
+
+### Choices that are not gaps
+
+The owner decided that Factory has no chat window, no channels, no code review line by line and no Obsidian import. Reviewers do not lower a criterion only because one of these is absent. If one would stop them from moving, they say so in their answer to question 1 below, and the run records how many said so for the owner.
+
+### Questions and verdict
+
+1. Would you move your projects to Factory? If not, what stops you?
+2. Which of your tools could you close, and which must stay open?
+3. What does Factory do that your tools do not, in one sentence?
+4. Did you reach the hero moment, "I assigned it, I watched it work, I approved it", and how long did it take?
+5. Does any screen feel like a copy of another product, or not belong here? Name it.
+
+The council agrees when every reviewer says yes to question 1, Factory scores at least 1.0 higher than the reviewer's tools of today and than each single rival they scored, and no reviewer names a blocker. Record questions 2 and 5 for every run, because they show whether Factory is becoming one home or a mixture again.
 
 ## Results
 
