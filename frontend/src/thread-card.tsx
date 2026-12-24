@@ -157,6 +157,8 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
   // The assignee's face carries the turn when it is that person's; otherwise their face follows the agent's.
   const turn = personTurn(thread);
   const ownerTurn = turn?.owner && !thread.assigned_agent && !runAgent ? turn : undefined;
+  const turnNote = ownerTurn && `waiting for ${ownerTurn.mine ? 'you' : 'them'}`;
+  const ownerWords = turnNote ? `${ownerLabel}, ${turnNote}` : ownerLabel;
   // The Failed and Needs you lanes already name the status, so the card says why in one short line; the request page has it all.
   const reason = cardReason(thread);
   // A quoted question names itself to screen readers, because its words alone may not say it waits for an answer.
@@ -226,9 +228,9 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}
         {check && <span className="ticket-check" data-check={check.tone} role="img" aria-label={check.words} title={check.words}><Icon name={check.icon}/></span>}
         {!canAssign && runAgent && <AgentChip name={runAgent}/>}
-        {canAssign ? <ThreadAssigneePicker id={`assignee-${thread.id}`} compact thread={thread} assign={assign} runAgent={runAgent}/>
+        {canAssign ? <ThreadAssigneePicker id={`assignee-${thread.id}`} compact thread={thread} assign={assign} runAgent={runAgent} turnNote={turnNote}/>
           : thread.assigned_agent ? <AgentChip name={assignedAgentLabel(assign?.agents, thread) ?? thread.assigned_agent} avatarOnly note={reviewerNote(thread)}/>
-            : owner && <span className="ticket-owner" role="img" title={ownerLabel} aria-label={ownerLabel}><Face name={owner} captioned/></span>}
+            : owner && <span className="ticket-owner" role="img" title={ownerWords} aria-label={ownerWords}><Face name={owner} captioned/></span>}
         {turn && !ownerTurn && <TurnFace turn={turn}/>}
         {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Changes saved on your Factory server' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}
       </span>

@@ -93,14 +93,14 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await mockOwners(page);
       await signIn(page);
       // On your own cards the owner is the Assignee picker's face; an unassigned card shows an empty face.
-      await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toContainText('BL');
-      await expect(card(page, selfRow.id).getByRole('button', { name: 'Assignee: Alice Ray', exact: true })).toContainText('AR');
+      await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee, waiting for them', exact: true })).toContainText('BL');
+      await expect(card(page, selfRow.id).getByRole('button', { name: 'Assignee: Alice Ray, waiting for you', exact: true })).toContainText('AR');
       await expect(card(page, noneRow.id).getByRole('button', { name: 'Assignee: No one', exact: true })).toBeVisible();
       await expect(card(page, noneRow.id).locator('.ticket-owner')).toHaveCount(0);
       await page.getByRole('button', { name: 'Everyone', exact: true }).click();
       const teammate = card(page, teammateRow.id);
       await expect(teammate).toHaveAccessibleName("Teammate's request");
-      await expect(teammate.getByRole('img', { name: 'Carol Chen', exact: true })).toBeVisible();
+      await expect(teammate.getByRole('img', { name: 'Carol Chen, waiting for them', exact: true })).toBeVisible();
       await expect(teammate.getByText(/Submitted by|Submitter/)).toHaveCount(0);
       if (name === 'desktop') await shoot(page, 'board-owner-labels-desktop.png');
       if (name === 'phone') await shoot(page, 'board-owner-labels-phone.png');
@@ -153,7 +153,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await pickAssignee(page, pagePicker(page), 'Bob Lee');
       await expect(toast(page)).toContainText('Assigned to Bob Lee.');
       await expect(pagePicker(page)).toHaveAccessibleName('Assignee: Bob Lee');
-      await expect(card(page, noneRow.id).getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toBeVisible();
+      await expect(card(page, noneRow.id).getByRole('button', { name: 'Assignee: Bob Lee, waiting for them', exact: true })).toBeVisible();
       expect(saves).toEqual([{ owner: 'bob', csrf: expect.any(String) }]);
       expect(saves[0].csrf).not.toBe('');
 
@@ -173,7 +173,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await pickAssignee(page, pagePicker(page), 'Carol Chen');
       await expect(toast(page)).toContainText('The assignee was not saved. Try again.');
       await expect(pagePicker(page)).toHaveAccessibleName('Assignee: Bob Lee');
-      await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toBeVisible();
+      await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee, waiting for them', exact: true })).toBeVisible();
     });
 
     test('a teammate sees the owner label only, with no picker', async ({ page }) => {
@@ -298,8 +298,8 @@ for (const [theme, scheme] of [['light', 'light'], ['dark', 'dark']] as const) {
       await mockOwners(page);
       await signIn(page);
       await page.getByRole('button', { name: 'Everyone', exact: true }).click();
-      await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toBeVisible();
-      await expect(card(page, teammateRow.id).getByRole('img', { name: 'Carol Chen', exact: true })).toBeVisible();
+      await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee, waiting for them', exact: true })).toBeVisible();
+      await expect(card(page, teammateRow.id).getByRole('img', { name: 'Carol Chen, waiting for them', exact: true })).toBeVisible();
       await shoot(page, `board-owner-labels-${theme}.png`);
     });
   });

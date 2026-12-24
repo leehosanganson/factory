@@ -41,7 +41,7 @@ const turn = (page: Page, id: string) => card(page, id).locator('.turn-face');
 const toggle = (page: Page) => page.getByRole('button', { name: /^Waiting for you: / });
 
 test('each card shows the face of whoever must act next, and none while nobody must', async ({ page }, testInfo) => {
-  await openBoard(page, testInfo);
+  await openBoard(page, testInfo, [...rows(), todoRow('todo-mine', 'Water the plants', me), todoRow('todo-theirs', 'Sweep the hall', { mine: false, ...bob })]);
   // A request I hold waits for me, with my own name's letters even when it names no owner.
   for (const id of ['ask', 'ask-bob', 'review-sent', 'review-me', 'failed']) {
     await expect(turn(page, id)).toHaveAccessibleName('Waiting for you');
@@ -62,6 +62,14 @@ test('each card shows the face of whoever must act next, and none while nobody m
   await expect(turn(page, 'todo-bob')).toHaveCount(0);
   await expect(card(page, 'todo-bob').locator('.ticket-progress')).toHaveAttribute('data-turn', 'muted');
   await expect(card(page, 'todo-bob').locator('.assignee-trigger .ticket-face')).toHaveCSS('box-shadow', /inset/);
+  // The ring says it in colour only, so the name and the tooltip say it in words.
+  const named = async (id: string, words: string) => {
+    await expect(card(page, id).locator('.assignee-trigger, .ticket-owner')).toHaveAccessibleName(words);
+    await expect(card(page, id).locator('.assignee-trigger, .ticket-owner')).toHaveAttribute('title', words);
+  };
+  await named('todo-bob', 'Assignee: Bob Lee, waiting for them');
+  await named('todo-mine', 'Assignee: Alice Ray, waiting for you');
+  await named('todo-theirs', 'Bob Lee, waiting for them');
 });
 
 test('my face is filled with the status colour and stands clear of the agent letters', async ({ page }, testInfo) => {
@@ -144,7 +152,7 @@ test('while only what waits for me shows, a draft and the reason it was not sent
   await expect(lanes(page)).toHaveText(['Needs you', 'Ready to review', 'Working']);
   await page.locator('.drafts-tray summary').click();
   await page.locator('.draft-ticket').getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.locator('.draft-ticket [data-message="error"]')).toBeVisible();
+  await expect(page.locator('.draft-ticket [data-message="error"]')).toHaveText('Could not reach Factory.');
   await expect(card(page, 'working')).toHaveCount(0);
 });
 
@@ -174,6 +182,37 @@ test('it stays pressed at zero with All clear, and is away on a board where noth
   await reopen(page);
   await expect(card(page, 'free')).toBeVisible();
   await expect(toggle(page)).toHaveCount(0);
+});
+
+test('the lane and the hidden note say you only when all they count waits for you', async ({ page }, testInfo) => {
+  const list = [
+    todoRow('ask', 'Choose a cover', { status: 'needs_answer', ...run }),
+    todoRow('theirs', 'Pick a date', { status: 'needs_answer', mine: false, ...run, ...bob }),
+    todoRow('unknown', 'Name the garden', { status: 'needs_answer', mine: false, ...run }),
+  ];
+  await openBoard(page, testInfo, list);
+  const attention = page.locator('.ticket-lane[data-lane="attention"] h2');
+  await expect(attention).toHaveText('Needs attention');
+  await toggle(page).click();
+  await expect(attention).toHaveText('Needs you');
+  await toggle(page).click();
+  await expect(attention).toHaveText('Needs attention');
+  // A search that leaves only mine, then only theirs, then nothing.
+  await page.locator('.filter-button').click();
+  const search = page.getByLabel('Search requests');
+  await search.fill('Choose a cover');
+  await expect(attention).toHaveText('Needs you');
+  await search.fill('Name the garden');
+  await expect(attention).toHaveText('Needs attention');
+  await search.fill('nothing like this');
+  await expect(attention).toHaveCount(0);
+  await expect(page.locator('.hidden-needs-you')).toContainText('3 need attention · hidden by filter');
+  // Once mine is answered, 0 beside my face and the lane agree: what is left waits for others.
+  list[0].status = 'in_progress';
+  await search.fill('');
+  await refresh(page).click();
+  await expect(toggle(page)).toHaveAccessibleName('Waiting for you: 0');
+  await expect(attention).toHaveText('Needs attention');
 });
 
 test('its face is filled while something waits, and only an outline at zero', async ({ page }, testInfo) => {
@@ -481,11 +520,12 @@ test('This week shows who acts next as the board does, and nobody when it knows 
   const item = (id: string, title: string, status: string, fields = {}) => ({ id, title, status, created_at: '2026-12-08T09:00:00Z', ...fields });
   await page.route('**/ui/api/v1/digest**', (route) => route.fulfill({ json: {
     truncated: false, week_start: '2026-12-07', week_end: '2026-12-14', previous_week_start: '2026-11-30', next_week_start: '2026-12-14', current_week_start: '2026-12-07', timezone: 'UTC',
-    counts: { finished: 0, needs_attention: 3, in_progress: 1, waiting: 0, review: 4 }, finished: [], waiting: [],
+    counts: { finished: 0, needs_attention: 4, in_progress: 1, waiting: 0, review: 4 }, finished: [], waiting: [],
     needs_attention: [
       item('q', 'Pick a date', 'needs_answer', { needs_answer: true, mine: true, ...bob }),
       item('qb', 'Choose the paper', 'needs_answer', { needs_answer: true, ...bob }),
       item('s', 'Choose a cover', 'needs_answer', { needs_answer: true, mine: true }),
+      item('f', 'Print the posters', 'done', { outcome: 'failed', ...bob }),
     ],
     in_progress: [item('w', 'Publish field notes', 'in_progress', bob)],
     review: [item('b', 'Revise the index', 'done', bob), item('a', 'Check invite list', 'done', { mine: true, ...me }), item('o', 'Tidy the archive', 'done', { mine: true, ...bob }), item('n', 'Update the menu', 'done')],
@@ -494,7 +534,7 @@ test('This week shows who acts next as the board does, and nobody when it knows 
   await visitPage(page, 'This week');
   const row = (title: string) => page.locator('.digest-list li', { hasText: title });
   // The count says what the heading says, because some of these wait for a teammate, and a row says whose answer.
-  await expect(page.locator('.digest-counts [data-lane="needs_attention"]')).toHaveText('3 need attention');
+  await expect(page.locator('.digest-counts [data-lane="needs_attention"]')).toHaveText('4 need attention');
   await expect(row('Pick a date').locator('.digest-status')).toHaveText('Needs your answer');
   await expect(row('Choose the paper').locator('.digest-status')).toHaveText('Waiting for an answer');
   await expect(row('Choose a cover').locator('.digest-status')).toHaveText('Needs your answer');
@@ -503,6 +543,8 @@ test('This week shows who acts next as the board does, and nobody when it knows 
   await expect(row('Choose the paper').locator('.turn-face')).toHaveAccessibleName('Waiting for Bob Lee');
   await expect(row('Choose a cover').locator('.turn-face')).toHaveAccessibleName('Waiting for you');
   await expect(row('Tidy the archive').locator('.turn-face')).toHaveAccessibleName('Waiting for Bob Lee');
+  // Unlike the board, this page lists a teammate's failed run as open, so its owner's face stays.
+  await expect(row('Print the posters').locator('.turn-face')).toHaveAccessibleName('Waiting for Bob Lee');
   await expect(row('Revise the index').locator('.turn-face')).toHaveAccessibleName('Waiting for Bob Lee');
   await expect(row('Check invite list').locator('.turn-face')).toHaveAccessibleName('Waiting for you');
   await expect(row('Update the menu').locator('.turn-face')).toHaveCount(0);

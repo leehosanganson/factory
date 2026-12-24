@@ -49,6 +49,11 @@ const matchesLabelFilter = (thread: Thread, filter: string) => filter === 'any'
 
 const waitsForMe = (thread: Thread) => !!personTurn(thread)?.mine;
 
+// waitsForOthers is true only when the row says so: another person owns it, or a teammate sent it.
+const waitsForOthers = (thread: Thread) => { const turn = personTurn(thread); return !!turn && !turn.mine && (turn.owner || thread.mine === false); };
+// The lane and the note about hidden requests say "you" only when everything they count waits for you.
+const needsWord = (rows: Thread[]) => rows.some(waitsForOthers) ? 'Needs attention' : statuses.needs_you.word;
+
 // A teammate never sees the owner's question, so skip those rows in the jump count.
 const ownQuestion = (thread: Thread) => thread.mine !== false && answerPending(thread);
 const attentionRank = (thread: Thread) => ownQuestion(thread) ? 0 : 1;
@@ -271,9 +276,10 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
       await onQueue(draft.request, draft.requestKey, draft.goalID);
       setDrafts((rows) => rows.filter((row) => row.key !== key));
     } catch (error) {
+      const message = error instanceof TypeError ? 'Could not reach Factory.' : (error as Error).message;
       setTrayOpen(true);
-      setDrafts((rows) => rows.map((row) => row.key === key ? { ...row, error: (error as Error).message } : row));
-      announce(`${(error as Error).message} You can retry with Send.`, 'assertive');
+      setDrafts((rows) => rows.map((row) => row.key === key ? { ...row, error: message } : row));
+      announce(`Not sent. ${message}`, 'assertive');
     } finally {
       inFlight.current = false;
       setPending(null);
@@ -344,7 +350,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
         </form> : <p className="draft-task">{draft.request.task}</p>}
         <span className="ticket-meta">Project: {folderLabel(draft.request.repository).text}</span>
         {draft.request.agent && <span className="ticket-meta">Assign to: {agentLabel(agents, draft.request.agent)}</span>}
-        {draft.error && <p className="draft-error" data-message="error">{draft.error} You can retry with Send.</p>}
+        {draft.error && <p className="draft-error" data-message="error">{draft.error}</p>}
         {editing !== draft.key && <div className="ticket-actions">
           <button type="button" aria-disabled={pending !== null || !!reason} disabled={!!reason} aria-describedby={reason ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft)}>{pending === draft.key ? 'Sending…' : 'Send'}</button>
           {reason && <p className="muted disabled-reason" id={`queue-blocked-${draft.key}`}>{reason}</p>}
@@ -494,7 +500,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     const rows = laneRows(group.id);
     const work = group.id === 'work';
     return <section className="ticket-lane" data-lane={group.id} data-drop={drag?.from === 'todo' && drag.over === 'work' && work ? 'assign' : undefined} key={group.id} aria-labelledby={`lane-${group.id}`}>
-      {heading(group, rows.length)}
+      {heading(group.id === 'attention' ? { ...group, word: needsWord(rows) } : group, rows.length)}
       {group.id === 'todo' && quick.open && repositories && <QuickAdd repositories={repositories} repository={[quick.repository, rows.find((row) => row.project)?.project, repositories[0]].find((name) => name && repositories.includes(name))!}
         onRepository={(repository) => setQuickTickets({ repository })} text={quick.text} onText={(text) => setQuickTickets({ text })} onAdd={(ticket) => void sendQuickTicket(ticket, onQuickAdd)}
         onClose={() => { setQuickTickets({ open: false }); quickButton.current?.focus(); }}/>}
@@ -540,8 +546,9 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   // While only what waits for me shows, that is the work a filter can hide, whatever its lane.
   const waitingCount = threads.filter(waitsForMe).length;
   if (waitingCount > 0 && !hasWaited) setHasWaited(true);
-  const hiddenNeedsYou = waitingOnly ? waitingCount - visible.length : threads.filter(thread => threadLane(thread) === 'attention').length - needsYou;
-  const hiddenWords = waitingOnly ? hiddenNeedsYou === 1 ? 'waits for you' : 'wait for you' : hiddenNeedsYou === 1 ? 'needs you' : 'need you';
+  const hidden = threads.filter(thread => (waitingOnly ? waitsForMe(thread) : threadLane(thread) === 'attention') && !visible.includes(thread));
+  const hiddenNeedsYou = hidden.length;
+  const hiddenWords = `${waitingOnly ? hiddenNeedsYou === 1 ? 'waits for' : 'wait for' : hiddenNeedsYou === 1 ? 'needs' : 'need'} ${hidden.some(waitsForOthers) ? 'attention' : 'you'}`;
   const clear = !needsYou;
   // The lanes already count what is open, so this line only says what they do not: a wait for an agent, or that nothing is open.
   const open = threads.filter(thread => thread.mine !== false && !thread.completed_at);
