@@ -77,6 +77,8 @@ func loginPaths() []string {
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
 	args := []string{"-p", "--no-extensions", "--no-skills", "--no-mcp", "--no-prompt-templates"}
 	if task.TextOnly {
+		// A reply keeps nothing, so it has no state folder: in the sandbox its throwaway work folder serves.
+		task.StateDir = task.WorkDir
 		args = append(args, "--no-tools", "--no-session", "--no-context-files")
 	} else {
 		args = append(args, "--session-dir", task.StateDir, "--no-approve")

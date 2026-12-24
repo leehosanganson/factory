@@ -52,7 +52,7 @@ func runThreadReply(ctx context.Context, runner harness.Runner, claim remoteWork
 		return harness.Reply{}, err
 	}
 	defer os.RemoveAll(dir)
-	task := harness.Task{TextOnly: true, WorkDir: dir, StateDir: dir, Prompt: claim.Job.Request.Task, ReplyLimit: min(limit, restjobs.MaxTaskReplyBytes)}
+	task := harness.Task{TextOnly: true, WorkDir: dir, Prompt: claim.Job.Request.Task, ReplyLimit: min(limit, restjobs.MaxTaskReplyBytes)}
 	var reply harness.Reply
 	if agent, ok := runner.(sandboxAgent); ok {
 		reply, _, err = agent.runAttempt(ctx, claim.Job.ID, claim.Attempt.Generation, task, nil, dir)

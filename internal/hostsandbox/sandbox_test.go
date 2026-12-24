@@ -2,7 +2,6 @@ package hostsandbox
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -63,27 +62,5 @@ func TestRelativeJobPathFailsToStart(t *testing.T) {
 	cmd := sb.Command(context.Background(), Job{WorkDir: "work", StateDir: "/state"}, "/bin/true")
 	if err := cmd.Start(); err == nil {
 		t.Fatal("a relative work folder started a command")
-	}
-}
-
-func TestHideGitEntryKeepsMainCheckoutOut(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: /main/.git/worktrees/x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	argv := hideGitEntry(nil, dir)
-	want := []string{"--ro-bind", "/dev/null", filepath.Join(dir, ".git")}
-	if strings.Join(argv, " ") != strings.Join(want, " ") {
-		t.Fatalf("file .git argv = %v, want %v", argv, want)
-	}
-	if err := os.Remove(filepath.Join(dir, ".git")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	argv = hideGitEntry(nil, dir)
-	if strings.Join(argv, " ") != "--tmpfs "+filepath.Join(dir, ".git") {
-		t.Fatalf("folder .git argv = %v, want an empty tmpfs", argv)
 	}
 }

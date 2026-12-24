@@ -93,7 +93,10 @@ func sandboxedSessionExists(configDir, id string) bool {
 // one Claude session, named by an ID stored in the Thread's state directory.
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
 	args := []string{"-p", "--output-format", "text"}
-	if !task.TextOnly {
+	if task.TextOnly {
+		// A reply keeps nothing, so it has no state folder: in the sandbox its throwaway work folder serves.
+		task.StateDir = task.WorkDir
+	} else {
 		args = append(args, "--permission-mode", "bypassPermissions")
 	}
 	args = append(args, isolation...)
