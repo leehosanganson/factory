@@ -97,7 +97,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(card(page, selfRow.id).getByRole('button', { name: 'Assignee: Alice Ray', exact: true })).toContainText('AR');
       await expect(card(page, noneRow.id).getByRole('button', { name: 'Assignee: No one', exact: true })).toBeVisible();
       await expect(card(page, noneRow.id).locator('.ticket-owner')).toHaveCount(0);
-      await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+      await page.getByRole('button', { name: 'Everyone', exact: true }).click();
       const teammate = card(page, teammateRow.id);
       await expect(teammate).toHaveAccessibleName("Teammate's request");
       await expect(teammate.getByRole('img', { name: 'Carol Chen', exact: true })).toBeVisible();
@@ -179,7 +179,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('a teammate sees the owner label only, with no picker', async ({ page }) => {
       await mockOwners(page);
       await signIn(page);
-      await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+      await page.getByRole('button', { name: 'Everyone', exact: true }).click();
       await card(page, teammateRow.id).locator('.thread-select').click();
       await ownerRow(page).locator('summary').click();
       await expect(ownerRow(page)).toContainText('Owner: Carol Chen');
@@ -190,7 +190,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('a teammate request owned by the signed-in person shows the picker, and a new owner saves', async ({ page }) => {
       const saves = await mockOwners(page, { project: [...mineRows, teammateRow, teammateOwnedByMeRow] });
       await signIn(page);
-      await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+      await page.getByRole('button', { name: 'Everyone', exact: true }).click();
       await card(page, teammateOwnedByMeRow.id).locator('.thread-select').click();
       await expect(pagePicker(page)).toHaveAccessibleName('Assignee: Alice Ray');
       await pickAssignee(page, pagePicker(page), 'Bob Lee');
@@ -201,7 +201,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('a teammate request not owned by the signed-in person shows the label only', async ({ page }) => {
       await mockOwners(page, { project: [...mineRows, teammateRow, teammateOwnedByMeRow] });
       await signIn(page);
-      await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+      await page.getByRole('button', { name: 'Everyone', exact: true }).click();
       await card(page, teammateRow.id).locator('.thread-select').click();
       await ownerRow(page).locator('summary').click();
       await expect(ownerRow(page)).toContainText('Carol Chen');
@@ -297,7 +297,7 @@ for (const [theme, scheme] of [['light', 'light'], ['dark', 'dark']] as const) {
     test(`the whole project board shows owner lines in the ${theme} theme`, async ({ page }) => {
       await mockOwners(page);
       await signIn(page);
-      await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+      await page.getByRole('button', { name: 'Everyone', exact: true }).click();
       await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toBeVisible();
       await expect(card(page, teammateRow.id).getByRole('img', { name: 'Carol Chen', exact: true })).toBeVisible();
       await shoot(page, `board-owner-labels-${theme}.png`);

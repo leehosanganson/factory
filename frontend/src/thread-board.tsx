@@ -523,7 +523,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   // All clear is about every loaded request, not just the ones the filter shows: a filter never hides that
   // something needs the person. When it does hide such requests, the Needs you slot says so and offers to show them.
   const needsYou = laneRows('attention').length;
-  const hiddenNeedsYou = threads.filter(thread => threadLane(thread) === 'attention').length - needsYou;
+  const hiddenNeedsYou = threads.filter(thread => threadLane(thread) === 'attention' && (!waitingOnly || waitsForMe(thread))).length - needsYou;
   const clear = !needsYou;
   const waitingCount = threads.filter(waitsForMe).length;
   // The lanes already count what is open, so this line only says what they do not: a wait for an agent, or that nothing is open.
