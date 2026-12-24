@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -217,6 +218,46 @@ func TestDigestExposesOwnerOnlyFieldsOnlyToOwner(t *testing.T) {
 	}
 	if owner.Finished[0].Title != "Alice work" || owner.Finished[0].PullRequest == nil || owner.Counts.Waiting != 1 {
 		t.Errorf("owner view = %+v", owner)
+	}
+}
+
+// A request is the caller's when they sent it or it is assigned to them. For anyone else the field is left out, so a
+// request without an owner does not say who sent it.
+func TestDigestMarksOnlyTheCallersOwnRequests(t *testing.T) {
+	window := digestTestWindow(t)
+	inWeek := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	summaries := []restjobs.ThreadSummary{
+		{ID: "sent-by-alice", Status: restjobs.ThreadStatusNeedsAnswer, Submitter: "alice", Owner: "bob", Title: "Which cover?", CreatedAt: inWeek, UpdatedAt: inWeek},
+		{ID: "sent-by-carol", Status: restjobs.ThreadStatusInProgress, Submitter: "carol", Title: "Tidy", CreatedAt: inWeek, UpdatedAt: inWeek},
+	}
+	for caller, want := range map[string]string{"alice": "sent-by-alice", "bob": "sent-by-alice", "carol": "sent-by-carol", "admin": "", "": ""} {
+		digest, err := buildDigest(restserver.Principal{ID: caller, Role: "operator"}, window, summaries, nil, (&Handler{}).threadOwner, digestAllOpen, digestSnapshotFor(nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mine []string
+		for _, item := range slices.Concat(digest.NeedsAttention, digest.InProgress) {
+			data, err := json.Marshal(item)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]any
+			if err := json.Unmarshal(data, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if value, shown := fields["mine"]; shown {
+				if value != true {
+					t.Errorf("%q: %s has mine = %v, want it left out", caller, item.ID, value)
+				}
+				mine = append(mine, item.ID)
+			}
+			if _, shown := fields["submitter"]; shown {
+				t.Errorf("%q: %s names its submitter", caller, item.ID)
+			}
+		}
+		if got := strings.Join(mine, ","); got != want {
+			t.Errorf("%q: mine = %q, want %q", caller, got, want)
+		}
 	}
 }
 

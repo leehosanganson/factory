@@ -546,7 +546,7 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
 test('submitted cards follow recorded Thread status without treating Finished as approval', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   const now = new Date().toISOString();
-  const thread = (id: string, status: string) => ({ id, status, created_at: now, updated_at: now });
+  const thread = (id: string, status: string) => ({ id, status, mine: true, created_at: now, updated_at: now });
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: {
     threads: [
       { ...thread('failed', 'done'), outcome: 'failed', failure_reason: 'Sandbox or AI service unavailable' },
