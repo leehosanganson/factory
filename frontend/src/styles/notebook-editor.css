@@ -1,5 +1,18 @@
 /* Notebook writing surface, menus and inline review */
 .writing-page { grid-template-columns: minmax(0, 1fr); align-content: start; }
+/* Keep the writing column near the centre, leaving room for a 240px comment and its gutters. */
+@media screen and (width >= 941px) {
+  .writing-page:not(.with-preview) {
+    --writing-width: 640px;
+    max-width: var(--writing-width);
+    margin-inline-start: clamp(0px, 100% - var(--writing-width) - 248px, (100% - var(--writing-width)) / 2);
+  }
+  .writing-page:not(.with-preview) .page-editor-panes { margin-inline-start: 44px; }
+  .page-editor-panes[data-view="preview"] .page-preview { border-left: 1px solid var(--line); padding-left: var(--space-4); }
+}
+@media screen and (width < 941px) {
+  .writing-page .page-preview { padding-inline: var(--space-2); }
+}
 .writing-page .page-tools { position: sticky; top: 0; z-index: 5; flex-wrap: nowrap; gap: var(--space-1); padding: var(--space-1); border-bottom: 1px solid var(--line); background: var(--paper); }
 
 .workbench .page-tools h1 { flex: 1; min-width: 0; margin: 0; font-size: 28px; font-weight: 600; line-height: 1.2; }
@@ -21,9 +34,11 @@
 .markdown-editor .cm-table-divider { height: 0; overflow: hidden; }
 .markdown-editor .cm-table-row { display: flex; padding: 0; }
 /* A cell's text starts with one space of Markdown. The indent keeps wrapped lines under its first word. */
-.cm-table-cell { flex: 1 0 132px; min-width: 0; padding: var(--space-1) var(--space-2) var(--space-1) calc(var(--space-2) + .28em); text-indent: -.28em; border: 1px solid var(--control-line); border-width: 0 1px 1px 0; }
+.cm-table-cell { flex: 1 0 132px; min-width: 0; font-variant-numeric: tabular-nums; padding: var(--space-1) var(--space-2) var(--space-1) calc(var(--space-2) + .28em); text-indent: -.28em; border: 1px solid var(--line); border-width: 0 1px 1px 0; }
 .cm-table-cell:not(.cm-table-cell ~ .cm-table-cell) { border-left-width: 1px; }
-.cm-table-head .cm-table-cell { background: var(--sunk); border-top-width: 1px; font-weight: 600; }
+.cm-table-head .cm-table-cell { background: var(--sunk); border-top-width: 1px; font-weight: 500; }
+.cm-table-head .cm-table-cell:not(.cm-table-cell ~ .cm-table-cell) { border-top-left-radius: var(--radius); }
+.cm-table-head .cm-table-cell:last-of-type { border-top-right-radius: var(--radius); }
 .cm-focused .cm-table-active { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cm-table-tools button:last-child { margin-left: var(--space-2); }
 .cm-table-tools button.icon-action:last-child:hover { color: var(--bad); background: var(--bad-tint); }
@@ -41,7 +56,7 @@
 .markdown-editor .cm-widgetBuffer { display: inline; width: 0; height: 1em; vertical-align: baseline; }
 .markdown-editor .cm-iso { unicode-bidi: isolate; }
 .markdown-editor .cm-announced { position: fixed; top: -10000px; }
-.markdown-editor .cm-md-strong { font-weight: 500; }
+.markdown-editor .cm-md-strong { font-weight: 600; }
 .markdown-editor .cm-md-em { font-style: italic; }
 .markdown-editor .cm-md-strike { text-decoration: line-through; }
 .markdown-editor .cm-md-link { color: var(--accent); text-decoration: underline; text-underline-offset: .2em; }
@@ -69,10 +84,12 @@
 .markdown-editor .cm-md-mono { font-family: var(--font-mono); font-size: 14px; }
 .markdown-editor .cm-md-h1, .markdown-editor .cm-md-h2, .markdown-editor .cm-md-h3, .markdown-editor .cm-md-h4, .markdown-editor .cm-md-h5, .markdown-editor .cm-md-h6 { font-weight: 600; line-height: 1.4; padding-top: var(--space-2); padding-bottom: 2px; }
 .markdown-editor .cm-md-h1 { font-size: 28px; padding-top: var(--space-4); }
-.markdown-editor .cm-md-h2 { font-size: 21px; padding-top: var(--space-3); }
-.markdown-editor .cm-md-h3 { font-size: 17px; }
-.markdown-editor .cm-md-quote { border-left: 2px solid var(--control-line); color: var(--ink-soft); }
-.markdown-editor .cm-md-fence { background: var(--sunk); font-family: var(--font-mono); font-size: 14px; line-height: 1.6; }
+.markdown-editor .cm-md-h2 { font-size: 21px; letter-spacing: -.02em; padding-top: var(--space-3); }
+.markdown-editor .cm-md-h3 { font-size: 17px; letter-spacing: -.01em; }
+.markdown-editor .cm-md-quote { margin-inline: var(--space-2); padding-left: var(--space-3); border-left: 2px solid var(--control-line); color: var(--ink-soft); }
+.markdown-editor .cm-md-fence { margin-inline: var(--space-2); padding-inline: var(--space-3); background: var(--sunk); font-family: var(--font-mono); font-size: 14px; line-height: 1.6; }
+.markdown-editor .cm-md-fence:not(.cm-md-fence + *) { border-radius: var(--radius) var(--radius) 0 0; }
+.markdown-editor .cm-md-fence:not(:has(+ .cm-md-fence)) { border-bottom-left-radius: var(--radius); border-bottom-right-radius: var(--radius); }
 /* One gap between blocks: a blank line, and a fence line whose marks are hidden, shrink instead of taking a full line. */
 .markdown-editor .cm-md-gap { height: .75em; overflow: hidden; }
 /* A divider is a thin line off the cursor line. */
@@ -89,7 +106,7 @@
 .markdown-editor .cm-md-li-4 { --list-level: 72px; }
 .markdown-editor .cm-md-li-5 { --list-level: 96px; }
 .markdown-editor .cm-md-li-6 { --list-level: 120px; }
-.markdown-editor .cm-md-bullet { display: inline-block; width: 28px; text-indent: 0; color: var(--muted); }
+.markdown-editor .cm-md-bullet { display: inline-block; width: 28px; text-align: center; text-indent: 0; color: var(--muted); }
 /* On the cursor line the raw marks take the bullet's place, so the words do not move. */
 .markdown-editor .cm-md-list-prefix { display: inline-block; min-width: 28px; text-indent: 0; white-space: pre; }
 .markdown-editor input.cm-md-task-box { appearance: none; position: relative; display: inline-block; box-sizing: border-box; width: 24px; height: 24px; min-width: 0; max-width: 24px; min-height: 0; margin: 0 4px 0 0; padding: 0; vertical-align: -6px; text-indent: 0; border: 1.5px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); cursor: pointer; }
@@ -113,7 +130,12 @@
 .markdown-editor .cm-editor.cm-focused > .cm-scroller > .cm-cursorLayer .cm-cursor { display: block; }
 .markdown-editor .cm-selectionBackground { background: var(--hover); }
 .markdown-editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: var(--focus-soft); }
-.writing-page .page-format { position: sticky; bottom: calc(var(--space-2) + env(safe-area-inset-bottom)); display: flex; flex-wrap: nowrap; gap: var(--space-1); padding: var(--space-1); background: var(--panel); border-radius: var(--radius-lg); box-shadow: var(--shadow); z-index: 3; }
+.writing-page .page-format { position: sticky; bottom: calc(var(--space-2) + env(safe-area-inset-bottom)); display: flex; flex-wrap: nowrap; gap: var(--space-1); padding: var(--space-1); background: var(--panel); border-radius: var(--radius-lg); border: 1px solid var(--line); box-shadow: var(--shadow); z-index: 3; }
+@media (width > 640px) {
+  .writing-page .page-format { justify-self: center; max-width: 100%; }
+  .page-format .page-comment { margin-left: var(--space-2); }
+}
+.page-format .page-comment:enabled { color: var(--accent); background: var(--accent-tint); }
 .page-format button { flex: none; white-space: nowrap; }
 .page-format-hand { order: -1; }
 .page-format-hand-short { display: none; }
@@ -179,7 +201,7 @@
 .live-who-5 { --who: var(--muted); --who-fill: var(--control-line); }
 .live-who-6 { --who: color-mix(in srgb, var(--ink) 75%, var(--panel)); --who-fill: var(--who); --who-ink: var(--panel); }
 .live-who-7 { --who: var(--muted); --who-fill: var(--sunk); }
-.live-face { --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--who, var(--line-strong)) 60%, transparent); display: inline-grid; place-items: center; flex: none; width: var(--face-size); height: var(--face-size); border-radius: 50%; background: var(--who-fill, var(--hover)); color: var(--who-ink, var(--ink)); box-shadow: var(--face-ring); font-size: var(--face-text); font-weight: 500; line-height: 1; }
+.live-face { --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--who, var(--line-strong)) 60%, transparent); display: inline-grid; place-items: center; flex: none; min-width: 30px; height: var(--face-size); border-radius: 50%; background: var(--who-fill, var(--hover)); color: var(--who-ink, var(--ink)); box-shadow: var(--face-ring); font-size: .875rem; font-weight: 500; line-height: 1; }
 .live-face[data-kind="agent"] { --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); }
 .live-face-more { --face-ring: inset 0 0 0 1px var(--line); background: var(--hover); color: var(--ink-soft); }
 .workbench .live-roster { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); min-height: var(--icon-size); margin: 0 0 0 var(--space-1); padding: 0 var(--space-1); border: 0; border-radius: var(--radius); background: transparent; box-shadow: none; }
@@ -293,7 +315,7 @@
 .markdown-editor .live-suggest-deleted.is-outdated { text-decoration-style: dashed; }
 .markdown-editor .live-suggest-insert.is-active { --insert-tint: var(--accent-tint-strong); }
 .markdown-editor .live-suggest-deleted.is-active { background: var(--accent-tint-strong); }
-.markdown-editor .live-suggest-chip { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--hover); color: var(--ink-soft); font-size: .875rem; font-weight: 500; line-height: 1; }
+.markdown-editor .live-suggest-chip { display: inline-grid; place-items: center; width: 30px; height: 28px; border-radius: 50%; background: var(--hover); color: var(--ink-soft); font-size: .875rem; font-weight: 500; line-height: 1; }
 .markdown-editor .live-suggest-chip[data-kind="agent"] { border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
 /* The chip sits in a line of text, so a phone grows its tap area to the left, away from the words, and not its size. */
 .markdown-editor .live-suggest-chip { position: relative; min-width: 0; min-height: 0; }
@@ -323,6 +345,10 @@
   .live-agents .live-agent-icon, .live-suggest-bar .live-agent-icon { width: 44px; min-height: 44px; }
 }
 @media (max-width: 640px) {
+  .workbench .writing-page .page-tools { column-gap: 0; row-gap: var(--space-1); }
+  .workbench .live-roster { min-width: 44px; justify-content: center; }
+  .live-roster > svg { display: none; }
+  .writing-page .page-agent { padding-inline: var(--space-1); }
   .workbench .live-roster > .live-people-wide { display: none; }
   .workbench .live-roster > .live-people-narrow { display: inline-grid; }
   /* Saved shows as its word alone, because a tick by itself does not say what it is about. */
@@ -331,7 +357,7 @@
 /* Comments: a quiet line under the words, a small face after them, and a card in the margin. */
 .markdown-editor .live-comment-text { border-radius: 2px; text-decoration: underline var(--control-line); text-decoration-thickness: 2px; text-underline-offset: 4px; cursor: pointer; }
 .markdown-editor .live-comment-text.is-active { background: var(--accent-tint); text-decoration-color: var(--accent); }
-.markdown-editor .live-comment-pin { position: relative; display: inline-grid; place-items: center; width: 24px; min-width: 0; height: 24px; min-height: 0; margin: 0 2px 0 4px; border-radius: 50%; background: var(--hover); box-shadow: inset 0 0 0 1px var(--control-line); color: var(--ink-soft); font-size: .875rem; font-weight: 500; line-height: 1; text-indent: 0; vertical-align: text-bottom; cursor: pointer; user-select: none; }
+.markdown-editor .live-comment-pin { position: relative; display: inline-grid; place-items: center; width: 30px; min-width: 0; height: 28px; min-height: 0; margin: 0 2px 0 4px; border-radius: 50%; background: var(--hover); box-shadow: inset 0 0 0 1px var(--control-line); color: var(--ink-soft); font-size: .875rem; font-weight: 500; line-height: 1; text-indent: 0; vertical-align: middle; cursor: pointer; user-select: none; }
 .markdown-editor .live-comment-pin.is-active { background: var(--accent-tint); box-shadow: 0 0 0 2px var(--accent); color: var(--accent); }
 @media (width < 941px) { .markdown-editor .live-comment-pin::before { content: ""; position: absolute; inset: -11px 0 -11px -22px; } }
 /* A blank line is drawn low, and would cut off a face that stands on it. */
@@ -358,6 +384,9 @@
 .workbench .live-comment-count { color: var(--ink-soft); font-size: .875rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 .live-comment-count svg { width: 18px; height: 18px; }
 .live-comment-list { box-sizing: border-box; width: 280px; max-width: 100%; }
+.live-comment-list .live-roster-who { gap: var(--space-1); }
+.live-comment-list .live-comment-quote { padding-left: var(--space-2); border-left: 2px solid var(--control-line); }
+.history-row, .working-list { --face-text: .875rem; }
 .live-comment-list .live-comment-quote, .live-comment-first { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (width < 941px) {
   .live-comment-card .icon-action, .live-comment-card .live-instruct-send { width: 44px; height: 44px; }
