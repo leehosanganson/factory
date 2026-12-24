@@ -22,12 +22,12 @@ const testWorkerKey = "fake-worker-secret-for-an-installation-only"
 
 type workerFixture struct {
 	workerService
-	dir, source, bin, projects         string
-	server                             *httptest.Server
-	output                             bytes.Buffer
-	commands                           []string
-	running, container, refused, stale bool
-	fail                               string
+	dir, source, bin, projects                  string
+	server                                      *httptest.Server
+	output                                      bytes.Buffer
+	commands                                    []string
+	running, container, refused, lingers, stale bool
+	fail                                        string
 }
 
 func workerFixtureWrite(t *testing.T, path, content string) {
@@ -116,6 +116,9 @@ func (f *workerFixture) fakeCommand(name string, args ...string) (string, error)
 			return "container-id", nil
 		}
 	case "loginctl":
+		if args[0] == "show-user" && f.lingers {
+			return "yes\n", nil
+		}
 		if f.refused {
 			return "", errors.New("refused")
 		}
@@ -129,7 +132,7 @@ func (f *workerFixture) fakeCommand(name string, args ...string) (string, error)
 		if slices.Contains(args, "show") && f.running {
 			stamp := time.Now().Unix()
 			if f.stale {
-				stamp -= 100
+				stamp -= 1000
 			}
 			return fmt.Sprintf("ActiveState=active\nStatusText=Connected %d\n", stamp), nil
 		}
@@ -188,6 +191,8 @@ func TestWorkerServiceLifecycle(t *testing.T) {
 		t.Fatal("stale report accepted")
 	}
 	f.stale = false
+	f.lingers = true
+	f.output.Reset()
 	f.program += "-new"
 	f.agent(t, "codex")
 	workerFixtureWrite(t, f.source, testWorkerKey+"2")
@@ -200,6 +205,9 @@ func TestWorkerServiceLifecycle(t *testing.T) {
 	}
 	if !strings.Contains(f.output.String(), "everything this account can") {
 		t.Fatal("missing warning")
+	}
+	if strings.Contains(f.output.String(), "enable-linger") {
+		t.Fatal("asked for lingering that is already on")
 	}
 	if strings.Contains(workerFixtureRead(t, f.unit)+workerFixtureRead(t, f.config)+strings.Join(f.commands, " ")+f.output.String(), testWorkerKey) {
 		t.Fatal("secret escaped")

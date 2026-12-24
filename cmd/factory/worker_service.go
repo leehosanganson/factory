@@ -26,6 +26,8 @@ const (
 	workerLog          = "journalctl --user -u " + workerUnit
 	workerHeader       = "# Managed by factory worker install\n"
 	workerProbeTimeout = 5 * time.Second
+	// The Worker checks its agents between two reports, each for up to 30 seconds.
+	workerReportAge = 3 * time.Minute
 )
 
 type workerService struct {
@@ -125,11 +127,21 @@ func (w workerService) run(args []string) error {
 	if err := w.install(cfg, secret, unit != nil); err != nil {
 		return err
 	}
-	if _, err := w.command("loginctl", "--no-ask-password", "enable-linger", strconv.Itoa(w.uid)); err != nil {
+	if !w.lingers() {
 		fmt.Fprintf(w.out, "To start after a restart without signing in, ask an administrator to run: loginctl enable-linger %d\n", w.uid)
 	}
 	fmt.Fprintf(w.out, "Connected. Agents: %s\nProjects: %s\nLog: %s\n", strings.Join(slices.Sorted(maps.Keys(cfg.HarnessProfiles)), ", "), cfg.ProjectsFolder, workerLog)
 	return nil
+}
+
+// lingers reports whether the service also runs while its user is signed out, and turns that on when it may.
+func (w workerService) lingers() bool {
+	uid := strconv.Itoa(w.uid)
+	if on, err := w.command("loginctl", "show-user", uid, "--property=Linger", "--value"); err == nil && strings.TrimSpace(on) == "yes" {
+		return true
+	}
+	_, err := w.command("loginctl", "--no-ask-password", "enable-linger", uid)
+	return err == nil
 }
 
 func (w workerService) systemctl(args ...string) (string, error) {
@@ -190,7 +202,7 @@ func (w workerService) connection() (bool, bool) {
 		}
 	}
 	age := time.Since(time.Unix(at, 0))
-	return running, running && age >= 0 && age < 30*time.Second
+	return running, running && age >= 0 && age < workerReportAge
 }
 
 func (w workerService) status(asJSON bool) error {
