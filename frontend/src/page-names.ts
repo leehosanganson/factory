@@ -74,6 +74,19 @@ export function linkedPage(address: string): string | null {
   return /^[^./\\?:\p{Cc}][^/\\?:\p{Cc}]*\.md$/iu.test(name) ? name : null;
 }
 
+// Only a sibling file can be a picture, even after decoding the Markdown address.
+export function linkedPicture(address: string): string | null {
+  let file = address.replace(/^\.\//, '');
+  try {
+    file = decodeURIComponent(file);
+  } catch {
+    // As with a page link, a bare percent sign stands for itself.
+  }
+  file = file.normalize('NFC');
+  const stem = /^(.*)\.(?:png|jpe?g|webp|gif)$/i.exec(file)?.[1];
+  return stem && validName(stem) ? file : null;
+}
+
 // pageLink is the Markdown of a link to a page. A label cannot hold square brackets, and an address cannot hold a space
 // or a bracket on its own.
 export function pageLink(page: { file: string; title: string }): string {

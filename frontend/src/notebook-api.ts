@@ -6,7 +6,7 @@ import type { Maker } from './version-makers';
 
 export type NotebookSummary = { name: string; title: string };
 export type PageInfo = { file: string; title: string; hash: string; size: number; updated_at: string };
-export type PageList = { pages: PageInfo[]; truncated: boolean; skipped: { file: string; problem: string }[] };
+export type PageList = { pages: PageInfo[]; pictures?: { file: string; size: number }[]; truncated: boolean; skipped: { file: string; problem: string }[] };
 export type PageRead = { page: PageInfo; content: string };
 // makers is missing when no names were recorded, and who still says so.
 export type Version = { id: string; time: string; who: string; makers?: Maker[]; description: string };
@@ -91,6 +91,37 @@ export async function notebookCall<T>(path: string, method = 'GET', csrf = '', b
     }
     const pages = Array.isArray(value.error?.pages) ? value.error.pages.filter((page: unknown): page is string => typeof page === 'string') : [];
     throw new NotebookError(value.error?.code ?? '', value.error?.message || "Factory couldn't finish this. Try again.", pages);
+  }
+}
+
+// readBase64 reads part of a file as base64, the form a piece of a file is sent in.
+function readBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => { const url = String(reader.result); resolve(url.slice(url.indexOf(',') + 1)); };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+// A notebook upload fits the channel in 256 KiB pieces. Drop the unfinished file on failure.
+export async function uploadFile(name: string, folder: 'sources' | 'pictures', csrf: string, file: File, onProgress: (percent: number) => void, signal?: AbortSignal) {
+  const upload = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const path = `/${encodeURIComponent(name)}/${folder}`;
+  let offset = 0;
+  let answer: { file: string; size: number };
+  try {
+    do {
+      const end = Math.min(offset + 256 * 1024, file.size);
+      const data = await readBase64(file.slice(offset, end));
+      answer = await notebookCall(path, 'POST', csrf, { upload, file: file.name, offset, data, done: end === file.size }, undefined, signal);
+      offset = end;
+      onProgress(file.size ? Math.round((offset * 100) / file.size) : 100);
+    } while (offset < file.size);
+    return answer;
+  } catch (caught) {
+    void notebookCall(path, 'POST', csrf, { upload, abort: true }).catch(() => undefined);
+    throw caught;
   }
 }
 

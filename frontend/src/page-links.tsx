@@ -38,7 +38,7 @@ export function usePages(name: string, text: string) {
   return { list, pages, load };
 }
 
-const PageLinkContext = createContext<PageLinkFacts | null>(null);
+export const PageLinkContext = createContext<PageLinkFacts | null>(null);
 
 // PageLinks makes the page links in rendered Markdown under it work, as links between this notebook's pages.
 export function PageLinks({ name, pages, children }: PageLinkFacts & { children: ReactNode }) {

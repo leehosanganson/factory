@@ -26,7 +26,7 @@ export function SameBlock({ text, shift }: { text: string; shift: number }) {
 // Marks draws added and removed text as tracked changes. The space around a mark stays plain.
 function Marks({ pieces }: { pieces: Piece[] }) {
   return <>{pieces.map(({ kind, text }, i) => {
-    if (kind === 'same') return text;
+    if (kind === 'same') return text.includes('![') ? renderInline(text, String(i)) : text;
     const Tag = kind === 'added' ? 'ins' : 'del';
     const words = text.trim() || text;
     const at = text.indexOf(words);
@@ -34,7 +34,7 @@ function Marks({ pieces }: { pieces: Piece[] }) {
     const apart = kind === 'added' && !!before && !/\s$/.test(before) && !/^\s/.test(text);
     return <Fragment key={i}>
       {text.slice(0, at)}
-      <Tag className={apart ? 'apart' : undefined}><span className="sr-only">{kind === 'added' ? 'Added: ' : 'Removed: '}</span>{words}</Tag>
+      <Tag className={apart ? 'apart' : undefined}><span className="sr-only">{kind === 'added' ? 'Added: ' : 'Removed: '}</span>{words.includes('![') ? renderInline(words, String(i)) : words}</Tag>
       {text.slice(at + words.length)}
     </Fragment>;
   })}</>;
