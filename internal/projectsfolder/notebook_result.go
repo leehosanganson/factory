@@ -850,6 +850,12 @@ func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string, 
 	if err != nil {
 		return err
 	}
+	if len(since) == 0 {
+		since, err = restoreTwins(dir, changes)
+		if err != nil {
+			return err
+		}
+	}
 	if len(since) > 0 {
 		return &ChangedSinceKeepError{Pages: since}
 	}
@@ -878,14 +884,41 @@ func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string, 
 // rollback can be checked. It is nil in normal use.
 var restoreWriteFault func(path string) error
 
+// restoreTwins finds the pages made since the Keep whose names differ only in case or accents from a page the
+// restore would bring back. A Mac or Windows disk holds the two as one file, so the restore would replace them.
+func restoreTwins(dir string, changes []resultChange) ([]string, error) {
+	added := map[string]bool{}
+	for _, change := range changes {
+		added[change.Path] = change.Status == "A"
+	}
+	var twins []string
+	for _, change := range changes {
+		if change.Status != "D" {
+			continue
+		}
+		_, twin, err := pageOnDisk(dir, change.Path)
+		if err != nil {
+			return nil, err
+		}
+		if page := notebookPagesDir + "/" + twin; twin != "" && !added[page] {
+			twins = append(twins, page)
+		}
+	}
+	return twins, nil
+}
+
 // writeBeforeContent puts each changed page back to its content in the commit before the Keep.
-// A page the Keep added is removed.
+// The pages the Keep added are removed first: one of them can be the same file as a page that comes back.
 func writeBeforeContent(ctx context.Context, dir, before string, changes []resultChange) error {
 	for _, change := range changes {
 		if change.Status == "A" {
 			if err := os.Remove(filepath.Join(dir, change.Path)); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return ErrUnsupportedLayout
 			}
+		}
+	}
+	for _, change := range changes {
+		if change.Status == "A" {
 			continue
 		}
 		content, err := pageSideContent(ctx, dir, before, change.Path)

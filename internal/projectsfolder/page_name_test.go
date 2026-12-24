@@ -385,10 +385,75 @@ func TestResultsWithHumanNames(t *testing.T) {
 	assertCleanTree(t, dir)
 }
 
+// skipOneFileForTwoCases skips a test that needs two names that differ only in case, on a disk that has no such names.
+func skipOneFileForTwoCases(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a"), "")
+	if _, err := os.Lstat(filepath.Join(dir, "A")); err == nil {
+		t.Skip("this disk holds the two names as one file")
+	}
+}
+
+// Going back to the version before a result does not bring a page back beside a new page with the same name in
+// other capitals, because a Mac holds the two as one file.
+func TestRestoreRefusesATakenName(t *testing.T) {
+	ctx := context.Background()
+	folder, name, dir := resultFixture(t)
+	publishTestResult(t, dir, testShortID, func() {
+		if err := os.Remove(filepath.Join(dir, "pages", "extra.md")); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err := folder.KeepResult(ctx, name, testShortID, "Work"); err != nil {
+		t.Fatal(err)
+	}
+	page, err := folder.SavePage(ctx, name, "pages/Extra.md", "Mine\n", "", ActorYou, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var changed *ChangedSinceKeepError
+	if err := folder.RestoreBeforeResult(ctx, name, testShortID); !errors.As(err, &changed) || !slices.Equal(changed.Pages, []string{"pages/Extra.md"}) {
+		t.Fatalf("restore = %v, want a refusal that names Extra.md", err)
+	}
+	if now, content, err := folder.ReadPage(ctx, name, "pages/Extra.md"); err != nil || content != "Mine\n" || now.Hash != page.Hash {
+		t.Fatalf("the new page = %q %v", content, err)
+	}
+	if _, _, err := folder.ReadPage(ctx, name, "pages/extra.md"); !errors.Is(err, ErrPageNotFound) {
+		t.Fatalf("the old page = %v, want ErrPageNotFound", err)
+	}
+	assertCleanTree(t, dir)
+}
+
+// Going back also undoes a result that only changed the capitals of a page's name.
+func TestRestoreAChangeOfCapitals(t *testing.T) {
+	ctx := context.Background()
+	folder, name, dir := resultFixture(t)
+	skipOneFileForTwoCases(t)
+	publishTestResult(t, dir, testShortID, func() {
+		if err := os.Rename(filepath.Join(dir, "pages", "extra.md"), filepath.Join(dir, "pages", "Extra.md")); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err := folder.KeepResult(ctx, name, testShortID, "Work"); err != nil {
+		t.Fatal(err)
+	}
+	if err := folder.RestoreBeforeResult(ctx, name, testShortID); err != nil {
+		t.Fatal(err)
+	}
+	if _, content, err := folder.ReadPage(ctx, name, "pages/extra.md"); err != nil || content != "# Extra\n" {
+		t.Fatalf("the page = %q %v", content, err)
+	}
+	if _, _, err := folder.ReadPage(ctx, name, "pages/Extra.md"); !errors.Is(err, ErrPageNotFound) {
+		t.Fatalf("the renamed page = %v, want ErrPageNotFound", err)
+	}
+}
+
 // A page an agent adds under a name that another page has on a Mac is left out, and the other pages can be kept.
 func TestResultPagesWithATakenName(t *testing.T) {
 	ctx := context.Background()
 	folder, name, dir := resultFixture(t)
+	skipOneFileForTwoCases(t)
 	if _, err := folder.SavePage(ctx, name, "pages/Opening hours.md", "Mine\n", "", ActorYou, ""); err != nil {
 		t.Fatal(err)
 	}
