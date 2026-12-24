@@ -23,6 +23,8 @@ const (
 	problemPageNotText  = "This page is not plain text, which Factory can't show or keep. Discard these changes, then assign the work again and say the page must be plain text."
 	problemPageTooLarge = "This page is larger than 256 KB, which Factory can't keep. Discard these changes, then assign the work again and say the page must be shorter."
 	problemPageUnread   = "Factory couldn't read this page's changes. Discard these changes, then assign the work again."
+	problemPageTwin     = "Another page already has this name, or one that differs only in capital letters or accents. Discard these changes, then assign the work again and ask for another name."
+	problemPageNewName  = "Some computers can't hold a file with this page's name. Discard these changes, then assign the work again and ask for another name."
 	keepSubjectPrefix   = "Kept Factory's changes"
 )
 
@@ -178,10 +180,14 @@ func pageSideContent(ctx context.Context, dir, rev, pagePath string) (string, er
 }
 
 // changeProblem reads both sides of one changed file. It returns the file's problem, which is
-// empty when Factory can show and keep it, along with the page's content on each side.
-func changeProblem(ctx context.Context, dir string, change resultChange, base, tip string) (before, after, problem string, err error) {
+// empty when Factory can show and keep it, along with the page's content on each side. names holds
+// the problems with the names of added pages, from resultNameProblems.
+func changeProblem(ctx context.Context, dir string, change resultChange, base, tip string, names map[string]string) (before, after, problem string, err error) {
 	if !ValidPagePath(change.Path) {
 		return "", "", problemOutsidePages, nil
+	}
+	if problem := names[change.Path]; problem != "" {
+		return "", "", problem, nil
 	}
 	if change.Status != "A" {
 		before, err = pageSideContent(ctx, dir, base, change.Path)
@@ -196,6 +202,25 @@ func changeProblem(ctx context.Context, dir string, change resultChange, base, t
 		}
 	}
 	return before, after, "", nil
+}
+
+// resultNameProblems is addedPageProblems for a result with this tip. head is the notebook's
+// version the result would be kept in, or empty when it is already kept.
+func resultNameProblems(ctx context.Context, dir string, changes []resultChange, tip, head string) (map[string]string, error) {
+	if !slices.ContainsFunc(changes, func(change resultChange) bool { return change.Status == "A" }) {
+		return nil, nil
+	}
+	inResult, err := notebookPageSet(ctx, dir, tip)
+	if err != nil {
+		return nil, err
+	}
+	var present map[string]bool
+	if head != "" {
+		if present, err = notebookPageSet(ctx, dir, head); err != nil {
+			return nil, err
+		}
+	}
+	return addedPageProblems(changes, inResult, present), nil
 }
 
 // pageProblemText maps a page read failure to the plain problem shown for the file, with the
@@ -294,10 +319,18 @@ func reviewChanges(ctx context.Context, dir, base, tip string, kept bool) (Revie
 		review.Truncated = true
 		reasons = append(reasons, fmt.Sprintf("This result changes more than %d files, so only the first %d are listed.", MaxNotebookPages, MaxNotebookPages))
 	}
+	head := "HEAD"
+	if kept {
+		head = ""
+	}
+	names, err := resultNameProblems(ctx, dir, changes, tip, head)
+	if err != nil {
+		return ReviewResult{}, err
+	}
 	used := 0
 	textCapped := false
 	for _, change := range changes {
-		before, after, problem, err := changeProblem(ctx, dir, change, base, tip)
+		before, after, problem, err := changeProblem(ctx, dir, change, base, tip, names)
 		if err != nil {
 			return ReviewResult{}, err
 		}
@@ -503,7 +536,7 @@ func (f *Folder) keepResult(ctx context.Context, name, shortID, request, superse
 	if len(changes) > MaxNotebookPages {
 		return ErrResultUnsupported
 	}
-	keep, left, err := splitByProblems(ctx, dir, changes, base, tip, skipProblems)
+	keep, left, err := splitByProblems(ctx, dir, changes, base, tip, head, skipProblems)
 	if err != nil {
 		return err
 	}
@@ -550,9 +583,13 @@ func keepMessage(request string, replaced []string) string {
 // leaves out. Without skipProblems, any problem refuses the result as ErrResultUnsupported. With
 // skipProblems, every file with a problem is left out, including a file outside pages/. A result
 // with no page that can be kept is refused too, because a Keep would save nothing.
-func splitByProblems(ctx context.Context, dir string, changes []resultChange, base, tip string, skipProblems bool) (keep, left []resultChange, err error) {
+func splitByProblems(ctx context.Context, dir string, changes []resultChange, base, tip, head string, skipProblems bool) (keep, left []resultChange, err error) {
+	names, err := resultNameProblems(ctx, dir, changes, tip, head)
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, change := range changes {
-		_, _, problem, err := changeProblem(ctx, dir, change, base, tip)
+		_, _, problem, err := changeProblem(ctx, dir, change, base, tip, names)
 		if err != nil {
 			return nil, nil, err
 		}

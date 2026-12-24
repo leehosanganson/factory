@@ -3,12 +3,15 @@ package projectsfolder
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 const (
@@ -151,8 +154,10 @@ func pageMatch(page Page) PageMatch {
 
 var (
 	// titleLine is the start of a page up to the end of a title on its first line of text.
-	titleLine    = regexp.MustCompile(`^(\s*)# [^\n]*`)
-	markdownLink = regexp.MustCompile(`!?\[([^\]\n]*)\]\(([^)\n]*)\)|\[\[([^\]\n]+)\]\]`)
+	titleLine = regexp.MustCompile(`^(\s*)# [^\n]*`)
+	// markdownLink is [words](<address>), [words](address) or [[name]]. An address and a name may hold one level of
+	// brackets of their own kind, as in budget-(2027).md.
+	markdownLink = regexp.MustCompile(`!?\[([^\]\n]*)\]\((?:<([^<>\n]*)>|((?:[^()\n]|\([^()\n]*\))*))\)|\[\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\]`)
 	// ruleLine is a divider, or the row of dashes under a table's header.
 	ruleLine   = regexp.MustCompile(`(?m)^[ \t|:]*-[ \t|:-]*$`)
 	fenceLine  = regexp.MustCompile("(?m)^[ \t]*(?:```|~~~)[^`\n]*$")
@@ -165,7 +170,7 @@ var (
 // pageSnippet is a short piece of Markdown as plain text, around the first of the words it holds. It counts in
 // characters, so it never cuts one in half.
 func pageSnippet(content string, words []string) string {
-	plain := markdownLink.ReplaceAllString(content, "$1$3")
+	plain := markdownLink.ReplaceAllString(content, "$1$4")
 	plain = fenceLine.ReplaceAllString(ruleLine.ReplaceAllString(plain, ""), "")
 	plain = underscores.ReplaceAllString(blockMarks.ReplaceAllString(plain, ""), "$1$2")
 	plain = inlineMarks.Replace(plain)
@@ -217,7 +222,7 @@ func (f *Folder) PageLinks(ctx context.Context, name, target string) ([]PageMatc
 		}
 		if line := linkLine(contents[page.Path], file, title); line != "" {
 			match := pageMatch(page)
-			match.Snippet = pageSnippet(line, []string{strings.ToLower(title), strings.TrimSuffix(file, ".md")})
+			match.Snippet = pageSnippet(line, []string{strings.ToLower(title), strings.ToLower(strings.TrimSuffix(file, ".md"))})
 			links = append(links, match)
 		}
 	}
@@ -266,7 +271,7 @@ func linkLine(content, file, title string) string {
 			continue
 		}
 		for _, parts := range markdownLink.FindAllStringSubmatch(codeSpan.ReplaceAllString(line, ""), -1) {
-			if !strings.HasPrefix(parts[0], "!") && linksTo(parts[2], parts[3], file, title) {
+			if !strings.HasPrefix(parts[0], "!") && (linkedFile(parts[2], parts[3]) == file || namesPage(parts[4], file, title)) {
 				return line
 			}
 		}
@@ -274,15 +279,32 @@ func linkLine(content, file, title string) string {
 	return ""
 }
 
-// linksTo reports whether a link's address, or the name in [[name]], is the page file with this title.
-func linksTo(address, name, file, title string) bool {
-	address, _, _ = strings.Cut(strings.TrimSpace(address), " ")
-	address, _, _ = strings.Cut(address, "#")
-	if strings.TrimPrefix(address, "./") == file {
-		return true
+// linkedFile is the file a link's address names, from between angle brackets or without them, or empty. linkedPage in
+// frontend/src/page-links.tsx reads addresses the same way.
+func linkedFile(inAngles, bare string) string {
+	address := inAngles
+	if address == "" {
+		address, _, _ = strings.Cut(strings.TrimSpace(bare), " ")
 	}
+	// A # starts a place in the page, unless it is part of the page's own name.
+	if file, _, _ := strings.Cut(address, "#"); strings.HasSuffix(file, pageExtension) || !strings.HasSuffix(address, pageExtension) {
+		address = file
+	}
+	address = strings.TrimPrefix(address, "./")
+	// A percent sign that is not part of a code stands for itself.
+	if decoded, err := url.PathUnescape(address); err == nil && utf8.ValidString(decoded) {
+		address = decoded
+	}
+	return norm.NFC.String(address)
+}
+
+// namesPage reports whether the name in [[name]] is the page with this file and title.
+func namesPage(name, file, title string) bool {
 	name, _, _ = strings.Cut(name, "|")
-	name, _, _ = strings.Cut(name, "#")
-	name = strings.TrimSpace(name)
-	return name != "" && (strings.EqualFold(name, title) || strings.EqualFold(name, strings.TrimSuffix(file, ".md")))
+	is := func(name string) bool {
+		name = norm.NFC.String(strings.TrimSpace(name))
+		return name != "" && (strings.EqualFold(name, title) || strings.EqualFold(name, strings.TrimSuffix(file, pageExtension)))
+	}
+	place, _, _ := strings.Cut(name, "#")
+	return is(name) || is(place)
 }

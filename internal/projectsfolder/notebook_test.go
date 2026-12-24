@@ -244,7 +244,7 @@ func TestSavePageRefusesStaleHashAndExistingCreate(t *testing.T) {
 }
 
 func TestPagePathRefusals(t *testing.T) {
-	bad := []string{"pages/../x.md", "../x.md", "notes.md", "pages/sub/x.md", "pages/.hidden.md", "pages/id_rsa.md", "pages/x.env.md", "pages/x.pem.md", "pages/x.npmrc.md", "pages/X.md", "pages/x.txt", "/abs/pages/x.md", "pages/" + strings.Repeat("a", 81) + ".md"}
+	bad := []string{"pages/../x.md", "../x.md", "notes.md", "pages/sub/x.md", "pages/.hidden.md", "pages/id_rsa.md", "pages/x.env.md", "pages/x.pem.md", "pages/x.npmrc.md", "pages/x.txt", "/abs/pages/x.md", "pages/" + strings.Repeat("a", 121) + ".md"}
 	for _, p := range bad {
 		if ValidPagePath(p) {
 			t.Fatalf("ValidPagePath(%q) = true", p)

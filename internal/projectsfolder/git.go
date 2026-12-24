@@ -123,6 +123,8 @@ func gitRunRaw(ctx context.Context, dir string, args ...string) (string, error) 
 		"-c", "protocol.file.allow=always",
 		"-c", "advice.detachedHead=false",
 		"-c", "core.attributesFile=/dev/null",
+		// A page may have any letters in its name, and Git's own output must name it with them.
+		"-c", "core.quotePath=false",
 	}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
 	cmd.Dir = dir
@@ -157,6 +159,8 @@ func gitEnvironment() []string {
 		"GIT_ALLOW_PROTOCOL=file",
 		"GIT_OPTIONAL_LOCKS=0",
 		"GIT_ATTR_NOSYSTEM=1",
+		// A page name may hold [, ], ! and (, which would otherwise be a pattern that matches other files.
+		"GIT_LITERAL_PATHSPECS=1",
 	}
 	for _, name := range []string{"PATH", "LANG"} {
 		if value := os.Getenv(name); value != "" {

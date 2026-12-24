@@ -45,7 +45,7 @@ func TestListSkipsInvalidEntriesAndSaveStillWorks(t *testing.T) {
 	ctx := context.Background()
 	name := newNotebookForTest(t, folder, "Mixed", "blank")
 	dir := notebookDirFor(root, name)
-	writeFile(t, filepath.Join(dir, "pages", "Upper.md"), "# Upper\n")
+	writeFile(t, filepath.Join(dir, "pages", "Upper?.md"), "# Upper\n")
 	writeFile(t, filepath.Join(dir, "pages", ".DS_Store"), "junk")
 	writeFile(t, filepath.Join(dir, "pages", "binary.md"), "text\x00binary")
 	writeFile(t, filepath.Join(dir, "pages", "big.md"), strings.Repeat("a", MaxPageBytes+1))
@@ -65,7 +65,7 @@ func TestListSkipsInvalidEntriesAndSaveStillWorks(t *testing.T) {
 		problems[skipped.File] = skipped.Problem
 	}
 	want := map[string]string{
-		"Upper.md":  problemPageName,
+		"Upper?.md": problemPageName,
 		".DS_Store": problemPageName,
 		"binary.md": problemText,
 		"big.md":    problemLarge,
@@ -81,10 +81,10 @@ func TestListSkipsInvalidEntriesAndSaveStillWorks(t *testing.T) {
 	if _, err := folder.SavePage(ctx, name, welcome.Path, "# Still works\n", welcome.Hash, ActorYou, ""); err != nil {
 		t.Fatalf("save with invalid entries present: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "pages", "Upper.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "pages", "Upper?.md")); err != nil {
 		t.Fatalf("skipped file was removed: %v", err)
 	}
-	if got := testGit(t, dir, "ls-files", "pages"); strings.Contains(got, "Upper.md") {
+	if got := testGit(t, dir, "ls-files", "pages"); strings.Contains(got, "Upper?.md") {
 		t.Fatalf("skipped file was committed: %q", got)
 	}
 }
