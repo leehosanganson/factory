@@ -1,20 +1,12 @@
 import { Select } from './select';
 import { createContext, useContext, type ChangeEvent } from 'react';
-
-// Folder projects still use a different result destination.
-export const FolderProjectsContext = createContext<string[]>([]);
-
-// repositoryLabel shows the empty practice project in plain words; its alias stays "local".
-export function repositoryLabel(name: string, folders: string[] = []): string {
-  if (name === 'local' && !folders.includes(name)) return 'Practice project (empty)';
-  return name;
-}
+import { useFolderLabel } from './folder-names';
 
 export const ProjectUser = createContext<string | undefined>(undefined);
 
 export function useProjectOptions(repositories: string[]) {
   const user = useContext(ProjectUser);
-  const folders = useContext(FolderProjectsContext);
+  const label = useFolderLabel();
   const key = user && 'factory.projects.recent.' + user;
   let recent: string[] = [];
   try { if (key) recent = localStorage.getItem(key)?.split(',') ?? []; } catch { /* Storage is optional. */ }
@@ -24,8 +16,10 @@ export function useProjectOptions(repositories: string[]) {
     } catch { /* Keep the server order. */ }
   }
   const rank = (name: string) => recent.includes(name) ? recent.indexOf(name) : recent.length;
-  const names = [...repositories].sort((a, b) => rank(a) - rank(b));
-  const options = names.map(name => <option key={name} value={name}>{repositoryLabel(name, folders)}</option>);
+  // The folders of one project stand together, after the recent ones and before those that stand alone.
+  const labels = repositories.map(label);
+  labels.sort((a, b) => rank(a.alias) - rank(b.alias) || Number(!a.project) - Number(!b.project) || (a.project && b.project ? a.text.localeCompare(b.text, undefined, { numeric: true }) : 0));
+  const options = labels.map(({ alias, text }) => <option key={alias} value={alias}>{text}</option>);
   return { options, remember };
 }
 

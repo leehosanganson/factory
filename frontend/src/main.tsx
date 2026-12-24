@@ -59,7 +59,7 @@ import { SignInPage, passwordAdvice, passwordRefused, tokenRefused } from './sig
 import { clearUnsentText, loadCompose } from './draft-storage';
 import type { EntryPage } from './discussion';
 import { ProjectSourceContext, useProjectSource } from './project-source';
-import { FolderProjectsContext } from './repository-field';
+import { FolderNames, FolderProjectsContext } from './folder-names';
 import { LimitedProjectsContext } from './project-lock';
 import { type ApiError, passwordChangeRequiredEvent, api, idempotency } from './api';
 import { limitationWords } from './limitation-words';
@@ -1080,6 +1080,7 @@ function App() {
     <ChangeRequestContext.Provider value={cr}>
     <ProjectUser.Provider value={session.principal_id}>
     <FolderProjectsContext.Provider value={folderNames}>
+    <FolderNames.Provider value={directory.nameOf}>
     <LimitedProjectsContext.Provider value={session.limited_projects ?? noFolders}>
     <ProjectSourceContext.Provider value={session.role === 'operator' ? projectSource : null}>
       <div className="workbench">
@@ -1111,6 +1112,7 @@ function App() {
       </div>
     </ProjectSourceContext.Provider>
     </LimitedProjectsContext.Provider>
+    </FolderNames.Provider>
     </FolderProjectsContext.Provider>
     </ProjectUser.Provider>
     </ChangeRequestContext.Provider>
@@ -1126,7 +1128,7 @@ function App() {
     open={(id) => void selectThread(id)}/>;
   const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
   if (current === 'project') return frame(<ProjectPage key={hash + directory.session} directory={directory} onNewRequest={project => { startNextRequestFrom({ project }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={refreshReadiness} />);
-  if (current === 'everything') return frame(<EverythingPage key={session.principal_id ?? ''} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
+  if (current === 'everything') return frame(<EverythingPage key={session.principal_id ?? ''} directory={directory} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
   if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={notificationLink}>{inbox}</Page>);
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'account') return frame(<Page id="account" title="Account">

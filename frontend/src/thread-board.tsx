@@ -1,9 +1,10 @@
 import { Select } from './select';
 import { ThreadCard, threadLabel, threadLane, type BoardLane, type Priority, type SelectCard, type Thread } from './thread-card';
 import { flushSync } from 'react-dom';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { FolderProjectsContext, RepositoryField, repositoryLabel } from './repository-field';
+import { useFolderLabel } from './folder-names';
+import { RepositoryField } from './repository-field';
 import { agentLabel, AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
 import { loadDrafts, loadFolded, loadTrayOpen, saveDrafts, saveFolded, saveTrayOpen, type StoredDraft } from './draft-storage';
 import { assignmentBlock, RequestComposer, type TicketRequest } from './request-composer';
@@ -131,7 +132,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   // assign lets a card's Assignee picker save a pick; without it cards show the assignee only.
   assign?: ThreadAssign;
 }) {
-  const folders = useContext(FolderProjectsContext);
+  const folderLabel = useFolderLabel();
   // Changes still being saved show at once. While a card is dragged the board holds still: what others change waits
   // until the drop.
   const withFields = useTicketFields();
@@ -322,7 +323,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
           {draft.error && <p className="muted">A previous request may already have started work. Changing this specification creates a new request; it does not cancel earlier work.</p>}
           <button type="submit">Save changes</button><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel edit</button>
         </form> : <p className="draft-task">{draft.request.task}</p>}
-        <span className="ticket-meta">Project: {repositoryLabel(draft.request.repository, folders)}</span>
+        <span className="ticket-meta">Project: {folderLabel(draft.request.repository).text}</span>
         {draft.request.agent && <span className="ticket-meta">Assign to: {agentLabel(agents, draft.request.agent)}</span>}
         {draft.error && <p className="draft-error" data-message="error">{draft.error} You can retry with Send.</p>}
         {editing !== draft.key && <div className="ticket-actions">

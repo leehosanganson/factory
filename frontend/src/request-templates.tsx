@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { Icon, IconButton } from './icons';
 import type { FormEvent, RefObject } from 'react';
 import { agentLabel, AgentField, type AgentChoice } from './agent-field';
-import { FolderProjectsContext, repositoryLabel } from './repository-field';
+import { FolderName, FolderNames, useFolderLabel } from './folder-names';
 import { confirmLayer, MenuButton, Sheet } from './layer';
 import { useAnnounce } from './announcer';
 import { notify } from './actions';
@@ -143,7 +143,7 @@ export function StartFromTemplate({ id }: { id: string }) {
 
 // SaveAsTemplate turns a finished request's first task into a saved request for its project. The ticket's More menu opens it.
 export function SaveAsTemplate({ csrf, project, task, agent, agents, admin, onClose }: { csrf: string; project: string; task: string; agent: string; agents?: AgentChoice[]; admin: boolean; onClose: () => void }) {
-  const folders = useContext(FolderProjectsContext);
+  const folderLabel = useFolderLabel();
   const field = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -173,7 +173,7 @@ export function SaveAsTemplate({ csrf, project, task, agent, agents, admin, onCl
   return <form className="save-template template-form" aria-label="Save for reuse" onSubmit={(event) => void submit(event)}>
     <label htmlFor="save-template-name">Name for this saved request</label>
     <input ref={field} id="save-template-name" maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} aria-describedby="save-template-help"/>
-    <p className="muted" id="save-template-help">Everyone on {repositoryLabel(project, folders)} can use it.</p>
+    <p className="muted" id="save-template-help">Everyone on {folderLabel(project).text} can use it.</p>
     {error && <p className="error" data-message="error">{error}</p>}
     <div className="actions">
       <button type="submit" disabled={busy || !name.trim()} aria-describedby={!busy && !name.trim() ? 'save-template-reason' : undefined}>{busy ? 'Saving…' : 'Save'}</button>
@@ -196,6 +196,7 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const folderName = useContext(FolderNames);
   const projects = [...new Set([...(repositories ?? []), ...(templates ?? []).map((template) => template.project)])];
 
   function startEditing(template: RequestTemplate, mode: Editing['mode']) {
@@ -259,7 +260,7 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
       const rows = (templates ?? []).filter((template) => template.project === project);
       if (rows.length === 0) return null;
       return <section key={project} className="template-group" aria-labelledby={`templates-${project}`}>
-        <h3 id={`templates-${project}`}>{project}</h3>
+        <h3 id={`templates-${project}`}><FolderName label={folderName(project)}/></h3>
         <ul className="template-list">
           {rows.map((template) => <li key={template.id} className="template-row" data-template-id={template.id}>
             <div className="template-heading"><strong className="template-name">{template.name}</strong><span className="muted">Assign to: {agentLabel(agents, template.agent)}</span></div>
@@ -336,7 +337,7 @@ export function SavedRequests({ csrf, agents, onUse, onRepeat }: { csrf: string;
 }
 
 function SavedRequest({ template, agents, onUse, onRepeat, onEdit, onDelete }: { template: RequestTemplate; agents?: AgentChoice[] } & Record<'onUse' | 'onRepeat' | 'onEdit' | 'onDelete', (template: RequestTemplate) => void>) {
-  const folders = useContext(FolderProjectsContext);
+  const folderLabel = useFolderLabel();
   const [open, setOpen] = useState(false);
   const more = `saved-more-${template.id}`;
   return <article className="schedule-row" data-template-id={template.id}>
@@ -346,7 +347,7 @@ function SavedRequest({ template, agents, onUse, onRepeat, onEdit, onDelete }: {
         <h3><button type="button" className="schedule-open" aria-expanded={open} aria-controls={open ? more : undefined} data-whole onClick={() => setOpen(!open)}><span>{template.name}</span><Icon name="next"/></button></h3>
       </div>
       <div className="schedule-glance">
-        <span className="schedule-project">{repositoryLabel(template.project, folders)}</span>
+        <span className="schedule-project"><FolderName label={folderLabel(template.project)}/></span>
         {template.agent && <Face name={agentLabel(agents, template.agent)} agent/>}
       </div>
       <button type="button" className="secondary" aria-label={`Use ${template.name}`} onClick={() => onUse(template)}>Use</button>

@@ -46,3 +46,4 @@
   .every-kinds button { flex: 1 1 0; }
   .every-project-field { flex: 1 1 100%; }
 }
+.every-project-field .assignee-option:has(.project-picture) + :not(:has(.project-picture)) { margin-top: 4px; border-top: 1px solid var(--line); }

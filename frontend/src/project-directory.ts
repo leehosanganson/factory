@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { practiceProject } from './first-request';
 import { NotebookError, readNotebooksOnce, type NotebookSummary } from './notebook-api';
+import { nameFolders } from './folder-names';
 import { projectHref, type StoredProject, type StoredProjects } from './project-groups';
 import type { Mark } from './project-pictures';
 import { previewLoad, type PreviewCache } from './project-preview';
@@ -11,6 +12,7 @@ export type Folder = { alias: string; title: string; notebook: boolean; there: b
 // A project is one a person made (stored), or a folder that stands alone and is its own main folder.
 export type Project = { main: string; folders: string[]; name: string; href: string; mark: Mark; stored?: StoredProject };
 export type ProjectLink = Pick<Project, 'href' | 'name' | 'mark'>;
+const noProjects: StoredProject[] = [];
 const folderAddress = '#project/folder/';
 export const byTitle = (a: Folder, b: Folder) => a.title.localeCompare(b.title, undefined, { numeric: true });
 const byName = (a: Project, b: Project) => a.name.localeCompare(b.name, undefined, { numeric: true });
@@ -112,6 +114,7 @@ export function useProjects(names: string[], folders: string[], session: string,
       return { main, folders: [main], name: notebook?.title || main, href: folderAddress + encodeURIComponent(main), mark: { notebook: !!notebook } };
     })];
   }, [list, names, stored]);
+  const nameOf = useMemo(() => nameFolders(stored ?? [], names, alias => folderOf(alias).title), [stored, names, folderOf]);
   const home = active.startsWith(folderAddress) ? stored?.find(project => project.folders.some(alias => folderAddress + encodeURIComponent(alias) === active)) : undefined;
   useEffect(() => { if (home) window.location.replace(projectHref(home.id)); }, [home]);
   const selected = projects.find(item => item.href === active);
@@ -170,7 +173,7 @@ export function useProjects(names: string[], folders: string[], session: string,
   const unread = !!active && !current && !active.startsWith(folderAddress) && !!groups?.failed;
   const waiting = !!active && !current && (!groups || !!home || (!active.startsWith(folderAddress) && groups.active !== active));
   const needsList = folder || current?.stored?.folders.some(alias => folders.includes(alias));
-  return { session, signedIn, links, current, waiting, unread, editable: !!groups?.editable, stored: stored ?? [], stale: !!groups?.failed && !!current?.stored, refresh: read,
+  return { session, signedIn, links, current, waiting, unread, editable: !!groups?.editable, stored: stored ?? noProjects, read: groups && (groups.failed ? 'failed' as const : 'done' as const), nameOf, stale: !!groups?.failed && !!current?.stored, refresh: read,
     folderOf, aliases: names.filter(alias => alias !== practiceProject), missing, checking, retryAccess, cache, retry, version,
     pending: result?.pending, loading: needsList && list === undefined, failed: needsList && list === null };
 }

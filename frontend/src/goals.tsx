@@ -4,11 +4,12 @@ import { Hint } from './hint';
 import { useChangeRequest } from './change-request';
 import { IconButton, IconLink } from './icons';
 import { ListError, LoadingRows, Page } from './page';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { confirmLayer, MenuButton, useLayer } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { phoneLayout } from './app-shell';
 import type { FormEvent, ReactNode } from 'react';
+import { FolderName, FolderNames } from './folder-names';
 import { RepositoryField } from './repository-field';
 import { requestStatus, statuses, StatusChip, type RequestFields, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
@@ -103,8 +104,14 @@ function GoalFields({ people, owner, name, day, pending, setOwner, setDay, actio
   </>;
 }
 
+function GoalFolder({ alias }: { alias: string }) {
+  const label = useContext(FolderNames)(alias);
+  return label.project ? <FolderName label={label}/> : <span className="two-lines" title={alias}>{alias}</span>;
+}
+
 // GoalsPage lists the Goals the person can read, optionally for one project.
 export function GoalsPage({ csrf, repositories, people, creator }: GoalPeople & { csrf: string; repositories?: string[] }) {
+  const folderName = useContext(FolderNames);
   const [project, setProject] = useState('');
   const [goals, setGoals] = useState<GoalListItem[]>();
   const [failed, setFailed] = useState(false);
@@ -142,7 +149,7 @@ export function GoalsPage({ csrf, repositories, people, creator }: GoalPeople & 
           <label htmlFor="goal-filter">Project</label>
           <Select projects listboxLabel="Project" id="goal-filter" value={project} onChange={(event) => setProject(event.target.value)}>
             <option value="">All projects</option>
-            {repositories?.map((name) => <option key={name} value={name}>{name}</option>)}
+            {repositories?.map((name) => <option key={name} value={name}>{folderName(name).text}</option>)}
           </Select>
           <label className="goal-toggle"><input type="checkbox" checked={showClosed} onChange={(event) => setShowClosed(event.target.checked)}/> Show closed goals</label>
         </div>
@@ -163,7 +170,7 @@ export function GoalsPage({ csrf, repositories, people, creator }: GoalPeople & 
               <li key={goal.id} className="goal-card">
                 <div className="goal-identity">
                   <a className="goal-link" href={`#goal/${encodeURIComponent(goal.id)}`} title={goal.name}><span className="two-lines">{goal.name}</span></a>
-                  <Details className="muted" items={[<span className="two-lines" title={goal.project}>{goal.project}</span>, goal.closed && 'Closed']}/>
+                  <Details className="muted" items={[<GoalFolder alias={goal.project}/>, goal.closed && 'Closed']}/>
                 </div>
                 <div className="goal-status"><GoalFacts goal={goal}/><GoalProgress progress={goal.progress}/></div>
               </li>
@@ -233,6 +240,7 @@ function GoalAssignment({ goal, people, pending, update }: {
 // GoalPage shows one Goal with its progress, requests and pull requests.
 export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string; id: string }) {
   const cr = useChangeRequest();
+  const folderName = useContext(FolderNames);
   const [detail, setDetail] = useState<GoalDetail>();
   const [failed, setFailed] = useState(false);
   const [pending, setPending] = useState(false);
@@ -290,7 +298,7 @@ export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string;
   return (
     <Page id="goal" className="goal-page" title={detail ? <span title={detail.goal.name}>{detail.goal.name}</span> : 'Goal'}
       back={<IconLink className="goal-back" icon="back" label="All goals" href="#goals" />}
-      subtitle={detail && <span className="goal-meta"><span className="muted">{detail.goal.project}</span> <span className={`goal-state ${state.toLowerCase()}`}>{state}</span></span>}
+      subtitle={detail && <span className="goal-meta"><span className="muted"><FolderName label={folderName(detail.goal.project)}/></span> <span className={`goal-state ${state.toLowerCase()}`}>{state}</span></span>}
       tools={detail?.goal.can_edit && <>
         <IconButton ref={editButton} icon={editing ? 'close' : 'edit'} label={editing ? 'Close editor' : 'Edit goal'} aria-expanded={editing} onClick={() => setEditing((value) => !value)} />
         {/* On a phone the title row keeps room for the goal's name: closing and deleting fold behind one menu. */}
@@ -325,7 +333,7 @@ export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string;
           {detail.progress.total > 0 && <GoalProgress progress={detail.progress}/>}
           {detail.requests.length === 0 ? <div className="empty">
             <p>No requests yet.</p>
-            {!detail.goal.closed && <p className="muted">Choose this goal when you create or edit a request in {detail.goal.project}.</p>}
+            {!detail.goal.closed && <p className="muted">Choose this goal when you create or edit a request in {folderName(detail.goal.project).text}.</p>}
           </div> : <section aria-labelledby="goal-requests-title">
             <h2 id="goal-requests-title">Requests</h2>
             <ul className="goal-requests">
