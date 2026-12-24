@@ -3,6 +3,7 @@ package restjobs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -484,6 +485,12 @@ func TestSQLiteScheduleDispatchFirstAllowsMutationWithCurrentUserRevision(t *tes
 	}
 }
 
+// cronHoursAway is a daily time about twelve hours from now. A test that edits a schedule and then dispatches the old
+// occurrence needs it: a fixed time would be due as well when the test runs just before it.
+func cronHoursAway() string {
+	return fmt.Sprintf("0 %d * * *", (time.Now().UTC().Hour()+12)%24)
+}
+
 func TestSQLiteScheduleMutationFirstExcludesOldOccurrence(t *testing.T) {
 	store, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "schedule-revision-race.db"), Config{QueueCapacity: 2, MaxConcurrentJobs: 1, MaxRecords: 8, MaxEventsPerJob: 8, MaxTaskBytes: 128})
 	if err != nil {
@@ -495,7 +502,7 @@ func TestSQLiteScheduleMutationFirstExcludesOldOccurrence(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldOccurrence := schedule.NextOccurrence()
-	edited, err := store.MutateSchedule(schedule.ID, "alice", schedule.Revision, ScheduleEdit, &ScheduleInput{Cron: "0 9 * * *", Repository: "widget", Task: "new task"})
+	edited, err := store.MutateSchedule(schedule.ID, "alice", schedule.Revision, ScheduleEdit, &ScheduleInput{Cron: cronHoursAway(), Repository: "widget", Task: "new task"})
 	if err != nil {
 		t.Fatal(err)
 	}

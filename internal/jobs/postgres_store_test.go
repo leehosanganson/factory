@@ -1663,7 +1663,7 @@ func TestPostgresScheduleMutationAndDispatchSerializeWithCurrentRevision(t *test
 	results := make(chan outcome, 2)
 	go func() {
 		<-start
-		_, err := store.MutateSchedule(schedule.ID, "alice", schedule.Revision, ScheduleEdit, &ScheduleInput{Cron: "0 9 * * *", Repository: "widget", Task: "new task"})
+		_, err := store.MutateSchedule(schedule.ID, "alice", schedule.Revision, ScheduleEdit, &ScheduleInput{Cron: cronHoursAway(), Repository: "widget", Task: "new task"})
 		results <- outcome{mutation: true, err: err}
 	}()
 	go func() {
