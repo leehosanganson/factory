@@ -2,6 +2,12 @@
 
 A notebook is a project in the projects folder that holds written pages, such as a house renovation plan or a diary. A Worker with `projects_folder` set can create notebooks, list their pages, read a page, save a page, and list, read, and restore a page's history. The signed-in dashboard has a **Notebooks** screen for creating notebooks, reading and editing pages, viewing a page's history and its old versions, and handing a request to an agent, described below.
 
+## Project pages
+
+Open a project from the sidebar, **More** on a phone, or Ctrl+K (Command+K on Mac). With two or more projects, the sidebar shows up to six: the open project, recent ones, then the rest in alphabetical order. Search in the command menu to reach any project, including a single one.
+
+A project page (`#project/folder/<alias>`) shows the open goals and requests you can see. A notebook shows previews of its six most recently changed pages. Select a preview to open the page or **Open notebook** to see the rest. A code project shows its newest visible request instead. Requests and goals still load when the Worker cannot show previews.
+
 ## Where notebooks live
 
 A notebook is a first-level folder under the projects folder. Its directory name is a slug made from the title: lowercase letters, numbers, and dashes, with a numeric suffix such as `-2` when the slug is taken. Once a project is limited, a new notebook gets a short random suffix instead, so its name says nothing about notebooks the person cannot open, and only its maker and the admin can open it. A Worker too old for this answers `409 worker_outdated`. The title is kept in the notebook's metadata file, so it can be shown without reading the pages. A title has 1 to 80 characters and no control characters.

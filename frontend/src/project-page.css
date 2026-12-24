@@ -1,0 +1,55 @@
+.project-nav { border-top: 1px solid var(--line); padding-top: var(--space-3); grid-template-columns: minmax(0, 1fr); }
+.project-nav a span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-page .page-title { max-width: calc(100cqi - 56px); }
+.project-letter { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius-lg); background: var(--panel); border: 1px solid var(--line); font-weight: 600; margin-right: var(--space-3); }
+.project-desk, .project-pages { display: grid; align-items: start; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.project-desk aside:empty { display: none; }
+.project-desk aside { min-width: 0; }
+.project-goals { display: grid; gap: var(--space-2); padding-bottom: var(--space-3); margin-bottom: var(--space-2); border-bottom: 1px solid var(--line); }
+.project-goals .goal-progress { margin-bottom: var(--space-1); }
+.project-goals .ticket-due { color: var(--muted); }
+.project-goals .ticket-due.is-overdue, .project-mark.warn { color: var(--warn); }
+.project-mark { display: flex; color: var(--muted); }
+.project-mark.accent { color: var(--accent); }
+.project-mark.bad { color: var(--bad); }
+.project-mark.ok { color: var(--ok); }
+.project-row { --face-text: 14px; --face-size: 30px; }
+.project-row, .project-caption, .project-retry { display: flex; align-items: center; gap: var(--space-3); }
+.project-row a, .project-caption a, .project-open { display: flex; align-items: center; flex: 1; min-width: 0; min-height: 44px; color: var(--ink); text-decoration: none; }
+.project-row a:hover, .project-card:hover a, .project-open { color: var(--accent); }
+.project-caption, .project-open, .project-goals a { font-weight: 500; }
+.project-card { position: relative; margin-top: 8px; isolation: isolate; }
+.project-paper, .project-card::before, .project-card::after { background: var(--panel); border-radius: var(--radius); border: 1px solid var(--line); }
+.project-card::before, .project-card::after { content: ''; position: absolute; inset: -4px 8px auto; height: 12px; z-index: -1; }
+.project-card::before { inset: -8px 16px auto; z-index: -2; }
+.project-paper { padding: var(--space-4); height: 212px; overflow: hidden; }
+.project-paper .markdown a { color: inherit; text-decoration: none; }
+.project-paper .markdown :is(td, th) { padding-block: var(--space-1); }
+.project-paper .markdown { gap: var(--space-2); font-size: .9375rem; line-height: 1.5; }
+.project-paper .markdown > :first-child { margin-top: 0; }
+.project-paper .markdown-table-cue { display: none; }
+.project-caption svg, .project-goals svg { color: var(--muted); flex: none; }
+.project-caption a::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
+.project-card:is(:hover, :focus-within) .project-paper { border-color: var(--accent); }
+.project-retry, .project-empty, .project-code { display: flex; align-items: center; justify-content: center; gap: var(--space-3); color: var(--muted); }
+.project-retry { height: 100%; }
+.project-retry button { position: relative; z-index: 1; }
+.project-empty, .project-code { flex-direction: column; height: auto; min-height: 212px; }
+.project-empty > svg, .project-retry > svg { width: 32px; height: 32px; }
+.project-retry > svg { color: var(--warn); }
+.project-retry button, .project-empty button { background: var(--sunk); border: 1px solid var(--line); color: var(--accent); }
+.project-code { align-items: stretch; min-height: 0; margin-top: 8px; }
+.project-code h2 { display: flex; gap: var(--space-3); align-items: center; color: var(--ink); margin: 0; }
+.project-code h2 svg { flex: none; }
+.project-code .project-row { border-top: 1px solid var(--line); padding-top: var(--space-2); }
+.project-empty .project-open { flex: none; }
+.project-open { grid-column: 1 / -1; justify-self: start; }
+@media (width >= 941px) {
+  .project-desk { grid-template-columns: minmax(0, 1fr) minmax(16rem, 26%); gap: var(--space-6); }
+  .project-desk aside { grid-area: 1 / 2; padding-left: var(--space-4); border-left: 1px solid var(--line); margin-top: 8px; }
+  .project-pages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .project-pages > :first-child { grid-column: 1 / -1; }
+}
+@media (width < 941px) {
+  .project-page button { min-height: 44px; min-width: 44px; }
+}

@@ -18,7 +18,6 @@ export function notebookLoad<T>(path: string, page: AbortSignal): Promise<T> {
   page.addEventListener('abort', stop, { once: true });
   const timer = window.setTimeout(stop, loadTimeoutMs);
   return notebookCall<T>(path, 'GET', '', undefined, undefined, call.signal)
-    .catch(() => { throw new Error('not read'); })
     .finally(() => { window.clearTimeout(timer); page.removeEventListener('abort', stop); });
 }
 
