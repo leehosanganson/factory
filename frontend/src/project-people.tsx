@@ -114,7 +114,7 @@ function PeopleChoice({ project, access, csrf, read, close, changed }: {
     }
   }
 
-  const help = !offered && <a className="project-people-reason" href={guide} target="_blank" rel="noopener noreferrer"><Icon name="lock"/>{reasons[reason ?? 'no_worker']}</a>;
+  const help = !offered && <a className="project-people-reason" href={guide} target="_blank" rel="noopener noreferrer">{reasons[reason ?? 'no_worker']}</a>;
   const failure = error && <p className="project-people-error">{error}</p>;
   if (!offered && !project.limited) return <>{failure}{help}</>;
   return <>
@@ -127,7 +127,7 @@ function PeopleChoice({ project, access, csrf, read, close, changed }: {
       {people.map(person => {
         const ticked = person.admin || shown.limited && shown.members.includes(person.id);
         return <button key={person.id} type="button" role="checkbox" aria-checked={!!ticked} aria-disabled={person.admin || undefined} className="assignee-option" onClick={() => toggle(person)}>
-          <Face name={person.name} captioned/><span className="assignee-option-name">{person.name}</span>{ticked && <Icon name="check"/>}
+          <Face name={person.name} captioned/><span className="assignee-option-name">{person.name}</span>{person.admin && <span className="muted">Always included</span>}{ticked && <Icon name="check"/>}
         </button>;
       })}
     </div>

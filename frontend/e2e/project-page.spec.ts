@@ -67,6 +67,8 @@ for (const width of [1280, 390]) test.describe(`project at ${width}`, () => {
   test('newest six pages, goals and open requests from this project only', async ({ page }) => {
     const calls = await open(page, 'notebook');
     await expect(page.locator('.project-caption a')).toHaveText(titles.slice(0, 6));
+    await expect(page.locator('.project-caption time').first()).toHaveAttribute('datetime', pages[0].updated_at);
+    await expect(page.getByRole('link', { name: 'Search this project' })).toHaveAttribute('href', '#everything?project=bakery');
     await expect(page.getByText('Sign the lease', { exact: false })).toBeVisible();
     await expect(page.locator('[inert]').getByText('Price list')).toBeVisible();
     const goals = page.getByRole('region', { name: 'Open goals' });
@@ -74,6 +76,8 @@ for (const width of [1280, 390]) test.describe(`project at ${width}`, () => {
     await expect(goals.locator('time')).toHaveText('10 Mar');
     const requests = page.getByRole('region', { name: 'Open requests' });
     await expect(requests.getByRole('button', { name: 'Show all' })).toHaveCount(0);
+    await expect(requests.getByRole('heading')).toHaveText('Requests 4');
+    await expect(requests.locator('time').first()).toHaveAttribute('datetime', threads[1].updated_at);
     await expect(requests.getByRole('link')).toHaveText([1, 2, 0, 3].map(i => threads[i].title));
     await expectNoHorizontalScroll(page);
     const cards = page.locator('.project-card');

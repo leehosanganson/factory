@@ -240,6 +240,16 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await expect(page.locator('.project-checks-name', { hasText: 'Market stall' })).toBeVisible();
   });
 
+  test('search from a project spans its notebooks and code but not the next project', async ({ page }) => {
+    await openProjects(page, { projects: [bakery(), garden()], address: '#project/p1' });
+    await expect(page.locator('.project-latest time').first()).toBeVisible();
+    await page.getByRole('link', { name: 'Search this project' }).click();
+    await expect(page).toHaveURL(/#everything\?group=p1$/);
+    await expect(row(page, 'Compare flour prices')).toBeVisible();
+    await expect(row(page, 'Menu on the website')).toBeVisible();
+    await expect(row(page, 'Paint the stall')).toHaveCount(0);
+  });
+
   test('someone without a project sees the lists as they were', async ({ page }) => {
     await openProjects(page, { projects: [] });
     await expect(row(page, 'Order the oven').locator('.every-project')).toHaveText('Opening plan');
