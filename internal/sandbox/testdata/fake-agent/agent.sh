@@ -8,7 +8,8 @@
 # request through the gateway, and replies with the answer. With an operator
 # login, it has no gateway address: it calls the provider's own host with the
 # login through the gateway's tunnel, using tunnel.js beside it. It then changes,
-# adds and deletes a project file, adds a link the sandbox must not return,
+# adds and deletes a project file, copies the index of the project's notes if it
+# was sent any, adds a link the sandbox must not return,
 # appends a turn to its own session state, and speaks just enough of the
 # agent's output protocol for Factory's runner. A prompt containing "wait"
 # makes it wait to be stopped instead, and "edit, then wait" makes it change a
@@ -72,6 +73,7 @@ reply="$name replied: $answer"
 
 printf 'changed\n' > README.md
 printf 'new\n' > new.txt
+[ ! -e /work/job/notes/index.md ] || cp /work/job/notes/index.md copied.txt
 rm -f old.txt
 ln -sf /etc/passwd passwd-link
 

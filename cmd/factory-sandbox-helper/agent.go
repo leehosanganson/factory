@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,7 +44,8 @@ const (
 // out the run:
 //
 //	project/  the project, always at this path so a resumed session finds it
-//	job/      job.json and the agent's state, moved out of the project
+//	job/      job.json, the agent's state and the project's notes, moved out of
+//	          the project
 //	git/      the baseline Git repository, kept outside the project tree
 //	home/     HOME for the agent and the checks; tmp/ is TMPDIR and /tmp
 //
@@ -171,6 +173,10 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	}
 	agentLog := &harness.BoundedCapture{Max: maxAgentLogBytes}
 	task := harness.Task{WorkDir: r.project, StateDir: r.state, Prompt: r.spec.Prompt, ReplyLimit: r.spec.ReplyLimit, TextOnly: r.spec.TextOnly, Resume: r.spec.Resume, Log: agentLog}
+	notes := filepath.Join(filepath.Dir(r.state), path.Base(sandbox.JobNotesDir))
+	if _, err := os.Stat(notes); err == nil {
+		task.NotesDir = notes
+	}
 	// A runner names a new session before its agent starts, so a job stopped by
 	// now must not reach it: the next job would resume a session that never was.
 	reply, runErr := harness.Reply{}, ctx.Err()
@@ -184,6 +190,10 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	}
 	if err := stopStrays(); err != nil {
 		return err
+	}
+	// The notes are for the agent and not for the checks.
+	if task.NotesDir != "" {
+		removeNotes(notes)
 	}
 	if task.TextOnly {
 		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonAgentFailed}
@@ -266,6 +276,24 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 type agentChoice struct {
 	runner   harness.Runner
 	validate func(context.Context) error
+}
+
+// removeNotes removes the notes. The agent, which has ended, may have locked, moved or replaced the folders. That must
+// not cost the finished work, and a link in the place of the job folder must not lead the removal into the project.
+func removeNotes(dir string) {
+	if parent, err := os.Lstat(filepath.Dir(dir)); err != nil || !parent.IsDir() {
+		return
+	}
+	_ = os.Chmod(filepath.Dir(dir), 0o700)
+	_ = filepath.WalkDir(dir, func(name string, entry fs.DirEntry, err error) error {
+		if entry != nil && entry.IsDir() {
+			_ = os.Chmod(name, 0o700)
+		}
+		return nil
+	})
+	if os.RemoveAll(dir) != nil {
+		fmt.Fprintln(os.Stderr, "factory-sandbox-helper: the project's notes could not be removed")
+	}
 }
 
 // agent builds the job's runner, pointed at the model gateway. The runners

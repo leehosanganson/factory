@@ -100,8 +100,8 @@ type Runner struct {
 }
 
 // job is the host sandbox's view of one run: its worktree, its Thread state, and the agent program.
-func (r Runner) job(workDir, stateDir string) hostsandbox.Job {
-	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, Executable: r.Executable}
+func (r Runner) job(workDir, stateDir string, readOnly ...string) hostsandbox.Job {
+	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, ReadOnly: readOnly, Executable: r.Executable}
 }
 
 // Run sends the task on stdin and returns the agent's last reply. Each Thread
@@ -127,6 +127,10 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 		return harness.Reply{}, err
 	}
 	args := []string{"--model", r.Model, "--approval-mode", "yolo", "--output-format", "json"}
+	if task.NotesDir != "" {
+		// Gemini's file tools refuse every path outside its working folder but these.
+		args = append(args, "--include-directories", task.NotesDir)
+	}
 	if task.Resume {
 		args = append(args, "--resume", session)
 	} else {
@@ -137,7 +141,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	args = append(args, "-p", "")
 	output := &harness.BoundedCapture{Max: maxOutputBytes}
 	diagnostics := &harness.BoundedCapture{Max: maxDiagnosticBytes}
-	cmd := r.Sandbox.Command(ctx, r.job(task.WorkDir, task.StateDir), r.Executable, args...)
+	cmd := r.Sandbox.Command(ctx, r.job(task.WorkDir, task.StateDir, task.NotesDir), r.Executable, args...)
 	cmd.Dir = task.WorkDir
 	cmd.Stdin = strings.NewReader(task.Prompt)
 	cmd.Env = append(baseEnv, "HOME="+home, "GEMINI_CLI_HOME="+home)

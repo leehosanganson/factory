@@ -119,6 +119,21 @@ func TestThreadKeepsOneGeminiSessionAcrossJobs(t *testing.T) {
 	}
 }
 
+// Gemini reads outside its working folder only what it is given by name.
+func TestGeminiMayReadTheNotesFolder(t *testing.T) {
+	exe, log := fakeGemini(t, replyJSON("ok")+"exit 0\n")
+	given := task(t.TempDir(), t.TempDir(), "do it", false)
+	for _, notes := range []string{"", "/state/project-notes"} {
+		given.NotesDir = notes
+		if _, err := runner(exe).Run(context.Background(), given); err != nil {
+			t.Fatal(err)
+		}
+		if args := argLines(t, log); argAfter(args, "--include-directories") != notes || args[len(args)-2] != "-p" {
+			t.Errorf("notes folder %q: args = %q", notes, args)
+		}
+	}
+}
+
 func TestEachThreadGetsItsOwnSession(t *testing.T) {
 	exe, log := fakeGemini(t, replyJSON("ok")+"exit 0\n")
 	ids := map[string]bool{}
