@@ -6,6 +6,8 @@ export const unreachable = 'Could not reach Factory. Check your connection, then
 export const tooManyTries = 'Too many tries. Wait a few minutes, then try again.';
 export const usernameRules = 'Use letters, numbers, dashes or underscores for the username, starting with a letter or number, up to 64 characters.';
 export const usernamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+// The server takes a password or a link only from an https:// page, so elsewhere no form is shown to type one into.
+export const insecure = window.location.protocol === 'http:';
 const minimumBytes = 16;
 const maximumBytes = 1024;
 
@@ -19,10 +21,26 @@ export function passwordProblem(password: string, kind = 'password') {
   return bytes > maximumBytes ? `Use a ${kind} of at most 1024 bytes.` : '';
 }
 
+// InsecureAddress stands in for every form before the app. The link keeps the whole address, so an invite still works.
+export function InsecureAddress() {
+  const { port, href, host } = window.location;
+  return <main className="entry">
+    <section className="entry-page" aria-labelledby="insecure-title">
+      <a className="brand" href="/ui">Factory</a>
+      <div className="entry-card">
+        <span className="entry-mark"><Icon name="lock"/></span>
+        <h1 id="insecure-title">This address is not secure</h1>
+        {port ? <p>Factory’s address starts with https://</p> : <a className="setup-primary" href={href.replace(/^http:/, 'https:')}>Open https://{host}</a>}
+      </div>
+    </section>
+  </main>;
+}
+
 // EntryPage is the one frame for every screen before the app: the logo, one card with the step, and quieter ways
 // below it. mark is a small picture of the step; without one, the logo and the fields say what the card is, so its
 // title is only read out.
 export function EntryPage({ titleID, title, headingRef, className, mark, titleHidden = !mark, foot, children }: { titleID: string; title: ReactNode; headingRef?: Ref<HTMLHeadingElement>; className?: string; mark?: IconName | ReactNode; titleHidden?: boolean; foot?: ReactNode; children: ReactNode }) {
+  if (insecure) return <InsecureAddress/>;
   return <main className="entry">
     <section className={`entry-page${className ? ` ${className}` : ''}`} aria-labelledby={titleID}>
       <a className="brand" href="/ui">Factory</a>

@@ -6,6 +6,9 @@ import { ProviderButtons } from './sign-in-providers';
 
 export const passwordRefused = 'Username or password was not accepted.';
 export const tokenRefused = 'That access token was not accepted.';
+export const signInFailed = 'Factory could not sign you in. Try again.';
+// The server compares the page's address with the Host header it got, which some proxies replace.
+export const addressChanged = 'The proxy in front of Factory changes its address. It must keep the Host header.';
 // The same words whatever was wrong, so they never say whether an account exists.
 export const passwordAdvice = 'Check both, then try again. If you forgot your password, ask the person who runs this Factory to reset it.';
 
