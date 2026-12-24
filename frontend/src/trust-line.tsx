@@ -6,12 +6,14 @@ export type RunDetails = {
   run?: { service_label: string; isolation: 'sandbox' | 'process'; model?: string };
 };
 
-// RunPlace says where a run worked. A sandbox is the expected answer and is a mark; a run without one is always said in words.
+// runPlaces says where a run worked. Beside the status it is a mark with this name; Details has the words.
+export const runPlaces = { sandbox: 'Sandboxed on your server', process: 'Ran without a sandbox' };
+
 export function RunPlace({ run }: { run?: RunDetails['run'] }) {
-  if (run?.isolation === 'sandbox')
-    return <span className="run-place" role="img" aria-label="Sandboxed on your server" title="Sandboxed on your server"><Icon name="shield"/></span>;
-  if (run?.isolation === 'process') return <span className="run-place unboxed">Ran without a sandbox</span>;
-  return null;
+  const words = run && runPlaces[run.isolation];
+  if (!words) return null;
+  const boxed = run.isolation === 'sandbox';
+  return <span className={'run-place' + (boxed ? '' : ' unboxed')} role="img" aria-label={words} title={words}><Icon name={boxed ? 'shield' : 'shieldOff'}/></span>;
 }
 
 // TrustLine shows who did a run and where: the agent's face, the service that got the text, then the mark for the place.

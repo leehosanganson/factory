@@ -131,7 +131,7 @@ test('a finished request leads with download, checks and changes, then discussio
   await expect(asked.locator('summary')).toHaveText('Instructions');
   await expect(asked.locator('.specification-text')).toBeHidden();
   const details = result.locator('.request-details');
-  await expect(decision.locator('.check-mark')).toHaveText('1 passed');
+  await expect(decision.locator('.check-mark')).toHaveText('Project check 1');
   const order = [download, result.locator('.changed-files'), result.locator('.ticket-discussion'), details];
   for (const item of order) await expect(item).toBeVisible();
   // Each part starts at or below the end of the one before it. The agent's result reply is the discussion's first entry.

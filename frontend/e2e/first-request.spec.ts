@@ -10,8 +10,6 @@ import { checkScreen, cropScreen } from './notebook-screens.js';
 
 // Once the AI model is ready and the operator has no requests, Factory offers one ready-made request to the practice
 // project local. The session's projects, readiness, notebooks, goals and requests are mocked; no model is called.
-const stepsText = ['Assign work to an agent.', 'It runs on your own servers.', 'Nothing changes until you approve it.'];
-const promise = stepsText.join(' ');
 const offerName = 'Try Factory with a practice request';
 const offerText = 'It runs in an empty practice project and changes nothing of yours.';
 const securityText = 'Never include passwords or API keys.';
@@ -160,23 +158,19 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
-test('the empty Requests board explains the work before a new request, and sign-in does not', async ({ page }) => {
+test('the empty Requests board shows the way a request goes before a new request', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const { url, token } = await fixture();
   await mockAISetup(page, { ready: true, repositories: ['fixture'] });
   await mockRequests(page);
   await page.goto(url);
-  // Someone who signs in already has an account, so the promise waits for the board.
   await expect(page.getByLabel('Access token')).toBeVisible();
-  await expect(page.getByText(promise, { exact: true })).toHaveCount(0);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   const board = page.getByRole('region', { name: 'Your requests' });
-  // The empty board states the promise once, in place of the cards, and not again in the header.
-  await expect(page.getByText(promise, { exact: true })).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
   const empty = board.locator('.empty-requests');
-  await expect(empty.getByText(promise, { exact: true })).toBeVisible();
+  await expect(empty.getByRole('listitem')).toHaveCount(4);
   await expect(empty.getByRole('button')).toHaveCount(1);
   await expect(empty).toBeInViewport({ ratio: 1 });
   const start = empty.getByRole('button', { name: 'New request' });
@@ -191,8 +185,7 @@ test('with a ready model and no requests, the Requests page offers the ready-mad
   const posted = await mockRequests(page);
   await signIn(page, token);
   await expect(offer(page)).toBeVisible();
-  await expect(page.locator('.promise-steps')).toHaveCount(0);
-  await expect(page.getByText(promise, { exact: true })).toHaveCount(0);
+  await expect(page.locator('.empty-requests')).toHaveCount(0);
   await expect(page.locator('.setup-summary .done')).toHaveText('AI model');
   // The step above says the model is ready, so the offer does not. The last step stays, with its buttons drawn as secondary.
   await expect(offer(page).getByText('Your AI model is ready')).toHaveCount(0);

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { CheckList, checkResult, problemsFirst } from './check-results';
+import { CheckList, checkLabel, checkResult, problemsFirst } from './check-results';
 import { Icon, type IconName } from './icons';
 import { isNotebookRepository, notebookChecksSkippedLimitation } from './notebook-api';
 import { chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
@@ -58,7 +58,7 @@ export function checkState(job: Job): CheckState | undefined {
 // The mark already says these.
 const saidByMark = [agentNotVerdictLimitation, noProjectChecksLimitation, noWebPagesLimitation, chosenNoChecksLimitation, notebookChecksSkippedLimitation, 'No operator-configured verification checks were run.'];
 
-// useRunChecks gives a run's checks as two parts: the mark, which stands beside the decision and counts the results, and what goes below it.
+// useRunChecks gives a run's checks as two parts: the mark, which stands beside the decision and counts the results, or names the only check when it passed, and what goes below it.
 // Below, a check that did not pass is always in words. The mark opens the rest, because a phone has no tooltips.
 // While Approve asks about the same checks, only their results stay, so the page says the warning once.
 // words puts the run's limitations in plain words; without it, as for a teammate, only the results are shown.
@@ -78,7 +78,7 @@ export function useRunChecks(job?: Job, { words, asking = false }: { words?: Rec
   const mark = !state || asking && state.tone !== 'passed' && state.tone !== 'quiet' || job.failure_reason && !checks.length ? null : checks.length ? (
     <button type="button" className="check-mark" data-check={state.tone} aria-expanded={open} aria-controls={open ? panel : undefined} aria-label={`${counted}: ${checks.map(checkResult).join(', ')}`} onClick={() => setOpenFor(open ? undefined : job.id)}>
       <Icon name={state.icon} />
-      <span>{counted}</span>
+      <span>{checks.length === 1 && state.tone === 'passed' ? checkLabel(checks[0].name) : counted}</span>
       <Icon name="chevronDown" />
     </button>
   ) : (

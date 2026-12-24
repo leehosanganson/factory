@@ -68,7 +68,7 @@ for (const now of [true, false]) {
     await page.route(`**/ui/api/v1/threads/${requestID}/entries**`, (route) => route.fulfill({ json: { entries: [], has_more: false, next_cursor: '', steerable_job_id: 'run-1', steerable_now: true } }));
     await page.route(`**/ui/api/v1/threads/${requestID}/comments`, (route) => { bodies.push(route.request().postDataJSON()); return route.fulfill({ json: { entry: {} } }); });
     await page.reload();
-    if (now) await page.getByText('Read now', { exact: true }).click();
+    if (now) await page.getByText('Interrupt', { exact: true }).click();
     await expect(page.getByRole('button', { name: now ? 'Send now' : 'Comment', exact: true })).toBeVisible();
     await box(page).fill('Use blue.');
     await page.keyboard.press('Enter');

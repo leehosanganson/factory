@@ -114,7 +114,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   const latest = threadJobs.at(-1);
   const submitter = !threadReadOnly && thread.mine !== false && requestStatus(thread).key !== 'done';
   const running = submitter && threadJobs.some(job => job.id === steerable && job.status === 'running') ? steerable : undefined;
-  // Only "Now" sends a steer note. "Next run" is an ordinary comment, which the next run reads too.
+  // Only "Interrupt" sends a steer note. "Later" is an ordinary comment, which the next run reads.
   const canReadNow = !!running && steerableNow;
   const steerJob = canReadNow && readNow === 'now' ? running : undefined;
   const canStart = submitter && !steerJob && !!latest && !threadJobs.some(job => ['running', 'queued'].includes(job.status));
@@ -198,10 +198,10 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
     };
   }, []);
 
-  // If the run ends or can no longer read notes while "Now" is chosen, the text stays and the choice falls back to "Next run".
+  // If the run ends or can no longer read notes while "Interrupt" is chosen, the text stays and the choice falls back to "Later".
   useEffect(() => {
     if (readNow === 'now' && !canReadNow) {
-      const words = running ? "The agent can't read it now. It will go to the next run." : 'The run ended. This will go to the next run.';
+      const words = running ? "The agent can't read it now. It will read it later." : 'The run ended. This will go to the next run.';
       setReadNow('next');
       setFallback(words);
       announce(words);
@@ -272,8 +272,8 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
       ? <button type="submit" className="answer-button" aria-label={action} title={action} disabled={!ready}><Icon name="send"/></button>
       : <button type="submit" className="secondary" disabled={!ready}>{going.length ? `${action} with ${going.length} ${going.length === 1 ? 'note' : 'notes'}` : action}</button>}
     {running && canReadNow && <div className="read-choice">
-      <div role="radiogroup" aria-label="Agent reads it" aria-describedby="read-choice-note" title={readNote} className="read-choice-options">
-        {([['now', 'Read now'], ['next', 'Next run']] as const).map(([value, label]) => (
+      <div role="radiogroup" aria-label="When the agent reads it" aria-describedby="read-choice-note" title={readNote} className="read-choice-options">
+        {([['now', 'Interrupt'], ['next', 'Later']] as const).map(([value, label]) => (
           <label key={value}>
             <input type="radio" name="read-choice" value={value} checked={readNow === value} disabled={threadPending}
               onChange={() => { setReadNow(value); setFallback(''); }} />
@@ -283,7 +283,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
       </div>
       <span id="read-choice-note" className="visually-hidden">{readNote}</span>
     </div>}
-    {running && !canReadNow && !fallback && <p className="muted read-choice-note">Read on the next run</p>}
+    {running && !canReadNow && !fallback && <p className="muted read-choice-note">The agent reads this later</p>}
     {fallback && readNow === 'next' && <p className="muted read-choice-note">{fallback}</p>}
     {!threadReadOnly && <NotesToSend threadID={thread.id} notes={notes} jobs={noteJobs} going={!!going.length} closed={requestStatus(thread).key === 'done'} length={[...message].length} />}
     {(tooLong && !going.length) || tooLarge ? <p className="error">{tooLong && !going.length ? 'Use 4,000 characters or fewer.' : 'This note is too long. Shorten it.'}</p> : kept && text && <p className="draft-kept" role="note">Draft kept</p>}
