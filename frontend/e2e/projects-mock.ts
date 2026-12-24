@@ -3,7 +3,7 @@ import { expect, test, type Page, type Route } from './fixture.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // A small stand-in for the server's projects: the same addresses, rules and refusals, so a test can say who is asking.
-export type MockProject = { id: string; name: string; picture: string; main: string | null; folders: string[]; can_manage: boolean; revision: number };
+type MockProject = { id: string; name: string; picture: string; main: string | null; folders: string[]; can_manage: boolean; revision: number };
 export const project = (id: string, name: string, folders: string[] = [], more: Partial<MockProject> = {}): MockProject =>
   ({ id, name, picture: '', main: folders[0] ?? null, folders, can_manage: true, revision: 1, ...more });
 
@@ -24,14 +24,16 @@ const threads = [
 ].map((row, index) => ({ ...row, status: 'todo', created_at: at(9 - index), updated_at: at(9 - index) }));
 const preview = '@@ -1,4 +1,5 @@\n <h1>Menu</h1>\n-<li>Buns</li>\n+<li>Cinnamon buns</li>\n+<li>Rye loaf</li>\n </ul>';
 
-export type Setup = { projects?: MockProject[]; editable?: boolean; role?: 'operator' | 'submitter'; names?: string[]; limited?: string[]; address?: string };
+export type Setup = { projects?: MockProject[]; editable?: boolean; role?: 'operator' | 'submitter'; names?: string[]; limited?: string[]; address?: string; old?: boolean };
 
 // openProjects signs in on a dashboard with these projects. state can be changed later, as another person would;
-// refuse, when set, answers the next change with that refusal; sent keeps every change that was asked for.
+// refuse, when set, answers the next change with that refusal; hold, when set, makes the next change wait for it; sent
+// keeps every change that was asked for. old is a server from before there were projects.
 export async function openProjects(page: Page, setup: Setup = {}) {
   const state = {
     projects: setup.projects ?? [], editable: setup.editable ?? true, names: setup.names ?? [...Object.keys(titles), site],
     refuse: undefined as { status: number; code: string; message?: string } | undefined, unread: false,
+    hold: undefined as Promise<void> | undefined,
     sent: [] as { method: string; path: string; body: Record<string, unknown> }[],
   };
   const runtime: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
@@ -62,9 +64,13 @@ export async function openProjects(page: Page, setup: Setup = {}) {
     const request = route.request();
     const id = decodeURIComponent(new URL(request.url()).pathname.split('/project-groups/')[1] ?? '');
     const refuse = (status: number, code: string, message = 'Refused.') => route.fulfill({ status, json: { error: { code, message } } });
+    if (setup.old) return refuse(404, 'not_found');
     if (request.method() === 'GET') return state.unread ? refuse(503, 'projects_unavailable') : route.fulfill({ json: { editable: state.editable, projects: state.projects } });
     const body = request.postDataJSON() ?? {};
     state.sent.push({ method: request.method(), path: '/project-groups/' + id, body });
+    const { hold } = state;
+    state.hold = undefined;
+    await hold;
     if (state.refuse) { const { status, code, message } = state.refuse; state.refuse = undefined; return refuse(status, code, message); }
     if (request.method() === 'POST') {
       const made = project('made' + state.projects.length, body.name, body.folder ? [body.folder] : [], { picture: body.picture ?? '' });
@@ -79,8 +85,11 @@ export async function openProjects(page: Page, setup: Setup = {}) {
     }
     if (body.revision !== found.revision) return refuse(409, 'revision_conflict');
     const picture = body.picture ?? found.picture;
+    if (body.main && body.main !== found.main) {
+      if (!found.folders.includes(body.main)) return refuse(404, 'not_found');
+      Object.assign(found, { main: body.main, revision: found.revision + 1, folders: [body.main, ...found.folders.filter(item => item !== body.main)] });
+    }
     if (body.name !== found.name || picture !== found.picture) Object.assign(found, { name: body.name, picture, revision: found.revision + 1 });
-    if (body.main) Object.assign(found, { main: body.main, folders: [body.main, ...found.folders.filter(item => item !== body.main)] });
     return route.fulfill({ json: found });
   });
   await page.route('**/ui/api/v1/project-folders/**', async route => {
@@ -95,7 +104,7 @@ export async function openProjects(page: Page, setup: Setup = {}) {
     if ((from?.id ?? null) !== body.from) return refuse(409, 'revision_conflict');
     if (from?.main === alias) {
       if (from.folders.length > 1) return refuse(409, 'main_folder');
-      from.main = null;
+      Object.assign(from, { main: null, revision: from.revision + 1 });
     }
     if (from) from.folders = from.folders.filter(item => item !== alias);
     if (to) to.folders = [...to.folders, alias];

@@ -212,7 +212,7 @@ export function AppShell({ pages, projects, activeProject, unread, current, them
           </a>
         ))}
       </nav>
-      {projects.length > (onNewProject ? 0 : 1) && <nav aria-label="Projects" className="project-nav">
+      {(onNewProject || projects.length > 1) && <nav aria-label="Projects" className="project-nav">
         {projects.slice(0, 6).map(({ href, name, mark }) => <a key={href} href={href} title={name}
           aria-current={activeProject === href ? 'page' : undefined} onClick={close}><ProjectMark mark={mark}/><span>{name}</span></a>)}
         {onNewProject && <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => { close(); onNewProject(); }}>New project</button>}

@@ -12,6 +12,7 @@ export type Folder = { alias: string; title: string; notebook: boolean; there: b
 export type Project = { main: string; folders: string[]; name: string; href: string; mark: Mark; stored?: StoredProject };
 export type ProjectLink = Pick<Project, 'href' | 'name' | 'mark'>;
 const folderAddress = '#project/folder/';
+export const byTitle = (a: Folder, b: Folder) => a.title.localeCompare(b.title, undefined, { numeric: true });
 const byName = (a: Project, b: Project) => a.name.localeCompare(b.name, undefined, { numeric: true });
 
 function useTabReturn(active: string) {
@@ -60,7 +61,9 @@ function useStoredProjects(session: string, active: string, folders: string, ver
     latest.current = { session, active };
     void read();
   }, [session, active, folders, version, read]);
-  return { groups: groups?.session === session ? groups : undefined, read };
+  // signedIn is asked when a late answer comes: is it still the session it was asked in?
+  const signedIn = () => latest.current.session === session;
+  return { groups: groups?.session === session ? groups : undefined, read, signedIn };
 }
 
 // Only session aliases and the projects of the server's answer become destinations. Keep just the open folder during a Worker outage.
@@ -91,7 +94,7 @@ export function useProjects(names: string[], folders: string[], session: string,
     return () => { live = false; window.clearTimeout(timer); controller.abort(); };
   }, [session, hasFolders, folderKey, attempt, version]);
   const list = result?.session === session ? result.list : undefined;
-  const { groups, read } = useStoredProjects(session, active, JSON.stringify(names), version);
+  const { groups, read, signedIn } = useStoredProjects(session, active, JSON.stringify(names), version);
   const stored = groups?.projects;
   const folderOf = useCallback((alias: string): Folder => {
     const notebook = list?.find(item => item.name === alias);
@@ -167,7 +170,7 @@ export function useProjects(names: string[], folders: string[], session: string,
   const unread = !!active && !current && !active.startsWith(folderAddress) && !!groups?.failed;
   const waiting = !!active && !current && (!groups || !!home || (!active.startsWith(folderAddress) && groups.active !== active));
   const needsList = folder || current?.stored?.folders.some(alias => folders.includes(alias));
-  return { session, links, current, waiting, unread, editable: !!groups?.editable, stored: stored ?? [], stale: !!groups?.failed && !!current?.stored, refresh: read,
+  return { session, signedIn, links, current, waiting, unread, editable: !!groups?.editable, stored: stored ?? [], stale: !!groups?.failed && !!current?.stored, refresh: read,
     folderOf, aliases: names.filter(alias => alias !== practiceProject), missing, checking, retryAccess, cache, retry, version,
     pending: result?.pending, loading: needsList && list === undefined, failed: needsList && list === null };
 }

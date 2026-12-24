@@ -1,10 +1,11 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
-import { PartlySaved, notify, runAction } from './actions';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { PartlySaved, endToast, notify, runAction } from './actions';
 import { useAnnounce } from './announcer';
 import { CardPopover } from './card-popover';
 import { Icon, IconButton, Tooltip } from './icons';
 import { confirmLayer, MenuButton, Sheet } from './layer';
-import type { Folder, useProjects } from './project-directory';
+import { byTitle, type Folder, type useProjects } from './project-directory';
+import type { ApiError } from './api';
 import { changeProject, createProject, deleteProject, moveFolder, projectHref, type StoredProject } from './project-groups';
 import { PictureChoice, ProjectMark, type Mark } from './project-pictures';
 import './project-edit.css';
@@ -17,7 +18,7 @@ const listed = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).joi
 
 // keepFocus waits for the control that has the focus to leave the page, then moves the focus to what find returns. It
 // stops when the person moves on to another control.
-export function keepFocus(find: () => HTMLElement | null | undefined, frames = 30, held?: Element) {
+function keepFocus(find: () => HTMLElement | null | undefined, frames = 30, held?: Element) {
   requestAnimationFrame(() => {
     const active = document.activeElement;
     if (active && active !== document.body) {
@@ -29,6 +30,24 @@ export function keepFocus(find: () => HTMLElement | null | undefined, frames = 3
     else if (frames > 0) keepFocus(find, frames - 1, held);
   });
 }
+
+// follow remembers the session and the page an action began on. Its answer can be late: it moves the page and the focus
+// only while here is true, and says nothing once signedIn is false.
+function follow({ signedIn }: Directory) {
+  const { hash } = window.location;
+  return { signedIn, here: () => signedIn() && window.location.hash === hash };
+}
+
+// useOpen says whether a form is still open when its answer comes.
+function useOpen() {
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
+  return open;
+}
+
 const heading = () => document.getElementById('project-title');
 const onScreen = (element: Element) => { const { top, bottom } = element.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; };
 
@@ -43,54 +62,95 @@ function showResult(next?: () => HTMLElement | undefined) {
 
 // MainMark stands on the folder whose readers are the project's readers.
 export function MainMark() {
-  return <span className="project-main" role="img" aria-label="Main folder" title="Main folder: who can open it can see the project"><Icon name="pin"/></span>;
+  return <span className="project-main" role="img" aria-label="Main folder" title="Main folder"><Icon name="pin"/></span>;
 }
 
 const askMain = (folder: string) => confirmLayer({
   title: `Make ${folder} the main folder?`, body: `Everyone who can open ${folder} will see this project’s name.`, action: 'Make main',
 });
 
-// moveFolders puts folders into a project, or takes them out with to null. The first folder of an empty project becomes
-// its main one in the same step, after the question.
-async function moveFolders({ directory, csrf }: Edit, folders: Folder[], to: StoredProject | null, label: string) {
-  const first = to && !to.main && !to.folders.length ? folders[0] : undefined;
-  if (first && !await askMain(first.title)) return;
-  const moves = folders.map(folder => {
-    const home = directory.stored.find(project => project.folders.includes(folder.alias));
-    return { ...folder, from: home?.id ?? null, main: home?.main === folder.alias };
-  });
-  await runAction({ label, run: async () => {
-    const moved: string[] = [];
-    for (const { alias, title, from } of moves) {
-      try { await moveFolder(alias, to?.id ?? null, from, csrf); } catch (error) {
-        throw new Error((moved.length ? `Only ${listed(moved)} moved. ` : '') + why(error), { cause: error });
+// moveFolders puts folders into a project, or takes them out with to null. What each folder leaves is what this person saw.
+// The first folder of an empty project becomes its main one right after it is in, and only when the question said so. next
+// is the control that gets the focus.
+async function moveFolders({ directory, csrf }: Edit, folders: Folder[], to: StoredProject | null, label: (names: string) => string, next?: () => HTMLElement | undefined) {
+  const { signedIn, here } = follow(directory);
+  const moves = folders.map(folder => ({ ...folder, home: directory.stored.find(project => project.folders.includes(folder.alias)) }));
+  // Whether the project is empty, and the name and revision the question is about, are what the server has now.
+  const into = to && ((await directory.refresh())?.find(project => project.id === to.id) ?? to);
+  const first = into && !into.main && !into.folders.length ? folders[0] : undefined;
+  if (first && !await askMain(first.title) || !signedIn()) return;
+  const moved: typeof moves = [];
+  const left: string[] = [];
+  const said: string[] = [];
+  // steps are what an undo still has to do, so a second one after a failure goes on where the first stopped.
+  let steps: { title: string; run: () => Promise<unknown>; main?: { project: string; alias: string } }[] | undefined;
+  const back: string[] = [];
+  const lost: string[] = [];
+  // empty are the old projects that lost their main folder by this move and by nothing else.
+  let empty: StoredProject[] = [];
+  endToast();
+  await runAction({ wanted: signedIn, partly: () => said.length > 0, label: () => {
+    const done = label(listed(moved.map(move => move.title)));
+    return said.length ? [`${done}${left.length ? `, but not ${listed(left)}` : ''}.`, ...said].join(' ') : done;
+  }, run: async () => {
+    let main = '';
+    let unmade = false;
+    let reason = '';
+    for (const move of moves) {
+      try { await moveFolder(move.alias, to?.id ?? null, move.home?.id ?? null, csrf); } catch (error) {
+        left.push(move.title);
+        reason = why(error);
+        continue;
       }
-      moved.push(title);
+      moved.push(move);
+      if (!into || move.alias !== first?.alias) continue;
+      main = `${move.title} is the main folder.`;
+      try { await changeProject(into.id, { name: into.name, revision: into.revision, main: move.alias }, csrf, 'Someone changed this project first.'); } catch (error) {
+        main = `${move.title} is not the main folder. ${why(error)}`;
+        unmade = true;
+      }
     }
-    if (!to || !first) return;
-    try { await changeProject(to.id, { name: to.name, revision: to.revision, main: first.alias }, csrf); } catch (error) {
-      throw new Error(`${first.title} is in the project, but it is not the main folder. ${why(error)}`, { cause: error });
-    }
+    if (!moved.length) throw new Error(`${listed(left)} could not be moved. ${reason}`);
+    // A main folder that leaves raises the revision by one. Had it stopped being the main one before, the project has another.
+    const after = moved.some(move => move.home?.main === move.alias) ? await directory.refresh() : undefined;
+    empty = moved.flatMap(({ alias, home }) => after?.filter(item => home?.main === alias && item.id === home.id && !item.main && item.revision === home.revision + 1) ?? []);
+    if (reason || unmade) said.push(...[reason, main].filter(Boolean));
   }, undo: async () => {
+    const { here } = follow(directory);
     // The last one goes back first, so a main folder leaves when it is the only one left.
-    const back: string[] = [];
+    steps ??= moved.slice().reverse().flatMap(({ alias, title, home }) => [
+      { title, run: () => moveFolder(alias, home?.id ?? null, to?.id ?? null, csrf) },
+      // The revision is the one right after the move, so any later change refuses this and stays.
+      ...(home?.main === alias ? [{ title, main: { project: home.id, alias }, run: async () => {
+        const old = empty.find(item => item.id === home.id);
+        if (old) await changeProject(old.id, { name: old.name, revision: old.revision, main: alias }, csrf);
+      } }] : []),
+    ]);
     try {
-      for (const { alias, title, from, main } of moves.slice().reverse()) {
-        await moveFolder(alias, from, to?.id ?? null, csrf);
-        back.push(title);
-        const home = main && (await directory.refresh())?.find(project => project.id === from);
-        if (main && !home) throw new Error('It is not the main folder.');
-        if (home) await changeProject(home.id, { name: home.name, revision: home.revision, main: alias }, csrf);
+      for (let step = steps[0]; step; step = steps[0]) {
+        const { title, main } = step;
+        let failed: unknown;
+        try { await step.run(); } catch (error) { failed = error; }
+        if (main) {
+          // An answer that got lost can have made it the main folder.
+          const now = (await directory.refresh())?.find(project => project.id === main.project);
+          if (now?.main !== main.alias) {
+            const status = ((failed as Error | undefined)?.cause as ApiError | undefined)?.status;
+            if (failed && (!status || status >= 500)) throw new PartlySaved(`${title} is back, but it is not the main folder. ${why(failed)}`);
+            lost.push(title);
+          }
+        } else if (failed) throw back.length ? new PartlySaved(`Only ${listed(back)} went back. ${why(failed)}`) : failed;
+        else back.push(title);
+        steps.shift();
       }
-    } catch (error) {
-      if (!back.length) throw error;
-      throw new PartlySaved(`Only ${listed(back)} went back. ${why(error)}`);
     } finally {
       await directory.refresh();
-      keepFocus(heading);
+      if (here()) keepFocus(heading);
     }
+    if (lost.length) throw new PartlySaved(lost.length > 1 ? `${listed(lost)} are back, but they are not the main folders.` : `${lost[0]} is back, but it is not the main folder.`, true);
   } });
   await directory.refresh();
+  if (here()) showResult(next);
 }
 
 type Choice = { id: string; name: string; mark: Mark; note?: string; on?: boolean; main?: boolean };
@@ -118,8 +178,8 @@ function Choices({ label, choices, multiple, autoFocus, onPick }: { label: strin
       {shown.map((choice, at) => <div key={choice.id} id={`${id}-${at}`} role="option" aria-selected={!!choice.on} className="assignee-option" data-active={at === index}
         ref={element => { if (at === index && active) element?.scrollIntoView({ block: 'nearest' }); }}
         onPointerDown={event => { if (event.pointerType === 'mouse') event.preventDefault(); }} onClick={() => onPick(choice.id)}>
-        <ProjectMark mark={choice.mark}/><span className="assignee-option-name">{choice.name}</span>
-        {choice.note && <span className="muted">{choice.note}</span>}{choice.main && <MainMark/>}{choice.on && <Icon name="check"/>}
+        <ProjectMark mark={choice.mark}/><span className="project-choice-name"><span className="assignee-option-name">{choice.name}</span>{choice.main && <MainMark/>}</span>
+        {choice.note && <span className="muted">{choice.note}</span>}{choice.on && <Icon name="check"/>}
       </div>)}
     </div> : <p className="muted">{words ? 'No matches' : 'No other folders'}</p>}
   </div>;
@@ -127,11 +187,10 @@ function Choices({ label, choices, multiple, autoFocus, onPick }: { label: strin
 
 const folderChoice = (folder: Folder, chosen: string[], home?: StoredProject): Choice =>
   ({ id: folder.alias, name: folder.title, mark: { notebook: folder.notebook }, note: home?.name, on: chosen.includes(folder.alias) });
-const byTitle = (a: Folder, b: Folder) => a.title.localeCompare(b.title, undefined, { numeric: true });
 const toggle = (chosen: string[], alias: string) => chosen.includes(alias) ? chosen.filter(item => item !== alias) : [...chosen, alias];
 
 // PictureButton shows the picture of a project and opens the choice of all of them.
-export function PictureButton({ picture, name, onPick }: { picture: string; name: string; onPick: (picture: string) => void }) {
+function PictureButton({ picture, name, onPick }: { picture: string; name: string; onPick: (picture: string) => void }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   return <>
@@ -151,45 +210,64 @@ export function NewProject({ directory, csrf, onClose }: Edit & { onClose: () =>
   const [chosen, setChosen] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+  const open = useOpen();
   const field = useRef<HTMLInputElement>(null);
   useAnnounce(error, 'assertive');
   const housed = directory.stored.flatMap(project => project.folders);
   const free = directory.aliases.filter(alias => !housed.includes(alias)).map(directory.folderOf).sort(byTitle);
-  // A folder that left the list since it was ticked is not sent.
-  const folders = chosen.filter(alias => free.some(folder => folder.alias === alias));
+  // A folder that left the list since it was ticked is not sent. When it was the main one, no other takes its place: the
+  // person chooses again.
+  const folders = free.some(folder => folder.alias === chosen[0]) ? chosen.flatMap(alias => free.find(folder => folder.alias === alias) ?? []) : [];
   async function create(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (sending.current) return;
     setError('');
     if (!name.trim()) {
       setError('Give the project a name.');
       field.current?.focus();
       return;
     }
+    if (chosen.length && !folders.length) {
+      setChosen([]);
+      setError('Choose the folders again.');
+      return;
+    }
+    const { signedIn } = follow(directory);
+    sending.current = true;
     setBusy(true);
+    endToast();
     let project: StoredProject;
     try {
-      project = await createProject({ name: name.trim(), picture, folder: folders[0] }, csrf);
+      project = await createProject({ name: name.trim(), picture }, folders[0], csrf);
     } catch (failure) {
-      setError(why(failure));
+      if (open.current) setError(why(failure));
+      else if (signedIn()) notify(`${name.trim()} was not made. ${why(failure)}`, 'error');
+      sending.current = false;
       setBusy(false);
       void directory.refresh();
       return;
     }
     const left: string[] = [];
     let reason = '';
-    for (const alias of folders.slice(1)) {
+    for (const { alias, title } of folders.slice(1)) {
       try { await moveFolder(alias, project.id, null, csrf); } catch (failure) {
-        left.push(directory.folderOf(alias).title);
+        if (!signedIn()) return;
+        left.push(title);
         reason = why(failure);
       }
     }
     await directory.refresh();
-    onClose();
+    if (!signedIn()) return;
     const href = projectHref(project.id);
-    window.location.hash = href;
-    if (left.length) notify(`The project is made, but ${listed(left)} could not be put in. ${reason}`, 'error', href);
-    window.setTimeout(() => {
+    const stayed = open.current;
+    if (stayed) {
+      onClose();
+      window.location.hash = href;
+    }
+    if (left.length) notify(`${project.name} is made, but ${listed(left)} could not be put in. ${reason}`, 'error', stayed ? href : undefined);
+    else if (!stayed) notify(`${project.name} is made`);
+    if (stayed) window.setTimeout(() => {
       (document.activeElement as HTMLElement | null)?.blur();
       keepFocus(() => heading()?.textContent === project.name ? heading() : null);
     });
@@ -202,8 +280,8 @@ export function NewProject({ directory, csrf, onClose }: Edit & { onClose: () =>
         <input ref={field} type="text" aria-label="Name" placeholder="Name" value={name} maxLength={nameLimit} required aria-invalid={!!error && !name.trim()} aria-describedby={error ? 'new-project-error' : undefined}
           onChange={event => { setName(event.target.value); setError(''); }}/>
       </div>
-      {free.length > 0 && <Choices label="Add folders" multiple onPick={alias => setChosen(old => toggle(old, alias))}
-        choices={free.map(folder => ({ ...folderChoice(folder, folders), main: folders[0] === folder.alias }))}/>}
+      {free.length > 0 && <Choices label="Add folders" multiple onPick={alias => { setError(''); setChosen(toggle(folders.map(folder => folder.alias), alias)); }}
+        choices={free.map(folder => ({ ...folderChoice(folder, folders.map(item => item.alias)), main: folders[0]?.alias === folder.alias }))}/>}
       {error && <p id="new-project-error" data-message="error">{error}</p>}
       <div className="confirm-layer-actions">
         <button type="button" className="secondary" onClick={onClose}>Cancel</button>
@@ -227,13 +305,13 @@ export function AddFolders({ project, directory, csrf, words }: Editing & { word
   const show = () => { setChosen([]); setOpen(!open); };
   const popup = { ref: button, 'aria-haspopup': 'dialog', 'aria-expanded': open, onClick: show } as const;
   return <>
-    {words ? <button type="button" className="secondary" {...popup}>Add folders</button>
+    {words ? <button type="button" className="project-first" {...popup}>Add folders</button>
       : <IconButton icon="plus" label="Add folders" className="project-new" {...popup}/>}
     {open && <CardPopover label="Add folders" anchor={() => button.current} returnFocus={() => button.current} onClose={() => setOpen(false)}>
       <Choices label="Find a folder" multiple autoFocus onPick={alias => setChosen(old => toggle(old, alias))} choices={others.map(folder => folderChoice(folder, chosen, home(folder.alias)))}/>
       {others.length > 0 && <div className="project-choices-foot"><button type="button" disabled={!folders.length} onClick={() => {
         setOpen(false);
-        void moveFolders({ directory, csrf }, folders, project, `Added ${listed(folders.map(folder => folder.title))}`).then(() => showResult());
+        void moveFolders({ directory, csrf }, folders, project, names => `Added ${names}`);
       }}>Add</button></div>}
     </CardPopover>}
   </>;
@@ -249,23 +327,25 @@ export function FolderMenu({ folder, project, directory, csrf }: Editing & { fol
   if (main && !project.can_manage) return null;
   async function move(to: StoredProject | null) {
     const at = project.folders.indexOf(folder.alias);
-    await moveFolders({ directory, csrf }, [folder], to, to ? `Moved ${folder.title} to ${to.name}` : `Took out ${folder.title}`);
-    showResult(() => {
+    await moveFolders({ directory, csrf }, [folder], to, name => to ? `Moved ${name} to ${to.name}` : `Took out ${name}`, () => {
       const menus = document.querySelectorAll<HTMLElement>('.folder-menu button');
       return menus[Math.min(at, menus.length - 1)];
     });
   }
   async function makeMain() {
     if (!await askMain(folder.title)) return;
+    const { signedIn, here } = follow(directory);
     const before = project.main;
-    await runAction({ label: `${folder.title} is the main folder`, run: () => changeProject(project.id, { name: project.name, revision: project.revision, main: folder.alias }, csrf),
-      undo: before ? async () => {
-        const now = (await directory.refresh())?.find(item => item.id === project.id) ?? project;
-        await changeProject(now.id, { name: now.name, revision: now.revision, main: before }, csrf).finally(directory.refresh);
-        keepFocus(heading);
+    endToast();
+    await runAction({ label: `${folder.title} is the main folder`, wanted: signedIn, run: () => changeProject(project.id, { name: project.name, revision: project.revision, main: folder.alias }, csrf),
+      // It sends what this change returned. After any later one the server refuses it: that one stays.
+      undo: before ? async ({ id, name, revision }) => {
+        const { here } = follow(directory);
+        await changeProject(id, { name, revision, main: before }, csrf, 'The project has changed since.').finally(directory.refresh);
+        if (here()) keepFocus(heading);
       } : undefined });
     await directory.refresh();
-    showResult();
+    if (here()) showResult();
   }
   return <span ref={box} className="folder-menu">
     <MenuButton label={`Options for ${folder.title}`} className="page-more" menuClassName="page-more-menu">
@@ -284,12 +364,17 @@ export function FolderMenu({ folder, project, directory, csrf }: Editing & { fol
 export function ProjectMenu({ project, directory, csrf, rename }: Editing & { rename: () => void }) {
   async function remove() {
     if (!await confirmLayer({ title: `Delete ${project.name}?`, body: 'Its folders stay.', action: 'Delete project', danger: true })) return;
-    const result = await runAction({ label: `Deleted ${project.name}`, run: async () => {
-      await deleteProject(project.id, csrf);
+    const { signedIn, here } = follow(directory);
+    let left = false;
+    endToast();
+    await runAction({ label: `Deleted ${project.name}`, wanted: signedIn, run: async () => {
+      try { await deleteProject(project.id, csrf); } catch (error) { throw new Error(`${project.name} was not deleted. ${why(error)}`, { cause: error }); }
+      if (!here()) return;
       window.location.hash = '#everything';
+      left = true;
     } });
     await directory.refresh();
-    if (result.ok) keepFocus(() => document.getElementById('everything-title'));
+    if (left) keepFocus(() => document.getElementById('everything-title'));
   }
   return <MenuButton label="Project options" className="page-more" menuClassName="page-more-menu">
     <button type="button" onClick={rename}>Rename</button>
@@ -300,15 +385,16 @@ export function ProjectMenu({ project, directory, csrf, rename }: Editing & { re
 // ProjectPicture changes the picture in place.
 export function ProjectPicture({ project, directory, csrf }: Editing) {
   return <PictureButton picture={project.picture} name={project.name} onPick={picture => {
-    void runAction({ label: 'Picture changed', quiet: true, run: () => changeProject(project.id, { name: project.name, revision: project.revision, picture }, csrf) }).then(directory.refresh);
+    endToast();
+    void runAction({ label: 'Picture changed', quiet: true, wanted: directory.signedIn, run: () => changeProject(project.id, { name: project.name, revision: project.revision, picture }, csrf) }).then(directory.refresh);
   }}/>;
 }
 
 // ProjectName is the title of a project's page. A press turns it into a field: Enter or leaving it saves, Escape does
-// not. A refusal keeps the field and its words; the next try starts from the project as it is now.
+// not. A refusal keeps the field and its words. Then only Enter tries again, from the project as it is now; leaving the
+// field shows the present name.
 export function ProjectName({ project, directory, csrf, editing, setEditing, setProblem }: Editing & { editing: boolean; setEditing: (editing: boolean) => void; setProblem: (problem: string) => void }) {
-  const button = useRef<HTMLButtonElement>(null);
-  if (!editing) return <button ref={button} type="button" className="project-name" title="Rename" onClick={() => setEditing(true)}>{project.name}</button>;
+  if (!editing) return <button type="button" className="project-name" title="Rename" onClick={() => setEditing(true)}>{project.name}</button>;
   return <NameField {...{ project, directory, csrf, setProblem }} done={() => { setProblem(''); setEditing(false); keepFocus(() => document.querySelector<HTMLElement>('.project-name')); }}/>;
 }
 
@@ -317,18 +403,38 @@ function NameField({ project, directory, csrf, setProblem, done }: Editing & { s
   const [failed, setFailed] = useState(false);
   const revision = useRef(project.revision);
   const busy = useRef(false);
-  async function save(left: boolean) {
-    if (busy.current) return;
-    if (name.trim() === project.name || (left && !name.trim())) return done();
-    busy.current = true;
-    const result = name.trim() ? await runAction({ label: `Renamed to ${name.trim()}`, quiet: true, inlineFailure: true,
-      run: () => changeProject(project.id, { name: name.trim(), revision: revision.current }, csrf) }) : { ok: false as const, error: new Error('Give the project a name.') };
-    const now = (await directory.refresh())?.find(item => item.id === project.id);
-    busy.current = false;
-    if (result.ok) return done();
-    revision.current = now?.revision ?? revision.current;
+  const refused = useRef(false);
+  const fresh = useRef<Promise<void>>(undefined); // The read after a refusal. The next try waits for it.
+  const open = useOpen();
+  function refuse(problem: string) {
     setFailed(true);
-    setProblem(why(result.error));
+    setProblem(problem);
+  }
+  async function save(left: boolean) {
+    const next = name.trim();
+    if (busy.current) return;
+    if (next === project.name || (left && (!next || refused.current))) return done();
+    endToast();
+    if (!next) return refuse('Give the project a name.');
+    busy.current = true;
+    await fresh.current;
+    const { signedIn } = follow(directory);
+    const result = await runAction({ label: `Renamed to ${next}`, quiet: true, inlineFailure: true, wanted: signedIn,
+      run: () => changeProject(project.id, { name: next, revision: revision.current }, csrf) });
+    const read = directory.refresh();
+    if (result.ok) {
+      await read;
+      if (open.current) done();
+      return;
+    }
+    if (!open.current) {
+      if (signedIn()) notify(`${project.name} was not renamed to ${next}. ${why(result.error)}`, 'error');
+      return;
+    }
+    busy.current = false;
+    refused.current = true;
+    fresh.current = read.then(projects => { revision.current = projects?.find(item => item.id === project.id)?.revision ?? revision.current; });
+    refuse(why(result.error));
   }
   return <input className="project-name" type="text" aria-label="Project name" value={name} maxLength={nameLimit} autoComplete="off" aria-invalid={failed} aria-describedby={failed ? 'project-problem' : undefined}
     ref={element => { if (element && !element.dataset.ready) { element.dataset.ready = 'true'; element.focus(); element.select(); } }}
@@ -337,6 +443,6 @@ function NameField({ project, directory, csrf, setProblem, done }: Editing & { s
     onKeyDown={event => {
       if (event.nativeEvent.isComposing) return;
       if (event.key === 'Enter') { event.preventDefault(); void save(false); }
-      if (event.key === 'Escape') { event.preventDefault(); busy.current = true; done(); }
+      if (event.key === 'Escape') { event.preventDefault(); open.current = false; busy.current = true; done(); }
     }}/>;
 }

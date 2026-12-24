@@ -19,10 +19,11 @@ const pictures: Record<string, string> = {
   chart: 'M3.5 3.5v17h17 M8 16.5v-4 M12.5 16.5v-9 M17 16.5v-6.5',
   rocket: 'M12 2.5c4 3 5.5 8 4.5 13.5h-9C6.5 10.5 8 5.5 12 2.5z M14 9.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M7.3 12.5L4 16v4l4-2.5 M16.7 12.5L20 16v4l-4-2.5 M12 19v2.5',
   globe: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M3 12h18 M12 3Q4 12 12 21 M12 3q8 9 0 18',
+  plane: 'M10.3 9V5a1.7 2.5 0 0 1 3.4 0v4l7.8 5v2.3l-7.8-2.3v4.2l2.5 1.8v1.5L12 20.5l-4.2 1V20l2.5-1.8V14l-7.8 2.3V14z',
 };
 
 // projectPictures is the choice: first none, which is the letter tile, then every picture.
-export const projectPictures = ['', ...Object.keys(pictures)];
+const projectPictures = ['', ...Object.keys(pictures)];
 
 // Mark is what stands for a project beside its name: a picture or its first letter for one a person made, a book or
 // code for a folder that stands alone.
@@ -34,6 +35,15 @@ export function ProjectMark({ mark }: { mark: Mark }) {
   return <span className="project-tile project-picture" aria-hidden="true">{path
     ? <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={path}/></svg>
     : Array.from(mark.name.trim())[0]?.toUpperCase()}</span>;
+}
+
+// EmptyProject is a notebook in front of a code folder, for a project that holds neither yet.
+export function EmptyProject() {
+  return <svg className="project-drawing" aria-hidden="true" width="132" height="92" viewBox="0 0 132 92" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M52 27a5 5 0 0 1 5-5h16l7 8h38a5 5 0 0 1 5 5v39a5 5 0 0 1-5 5H57a5 5 0 0 1-5-5z M52 39h71 M93 50l-7 8 7 8 M108 50l7 8-7 8"/>
+    <g transform="rotate(-7 38 46)"><path className="project-drawing-front" d="M18 13h38a5 5 0 0 1 5 5v56a5 5 0 0 1-5 5H18a4 4 0 0 1-4-4V17a4 4 0 0 1 4-4z"/>
+      <path d="M24 13v66 M10 25h8 M10 40h8 M10 55h8 M10 70h8 M33 28h18 M33 38h18 M33 48h10"/></g>
+  </svg>;
 }
 
 // PictureChoice is every picture on one small sheet. Arrow keys move over the rows, Enter and Space choose.

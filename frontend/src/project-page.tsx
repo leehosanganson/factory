@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useAnnounce } from './announcer';
 import { api } from './api';
 import { phoneLayout } from './app-shell';
@@ -12,12 +12,12 @@ import { NotebookError, type PageInfo, type PageList } from './notebook-api';
 import { notebookHref, pageHref } from './notebook-links';
 import { ListError, LoadingRows, Page } from './page';
 import { useNarrowScreen } from './phone-fold';
-import type { Folder, useProjects } from './project-directory';
+import { byTitle, type Folder, type useProjects } from './project-directory';
 import type { StoredProject } from './project-groups';
 import { AddFolders, FolderMenu, MainMark, ProjectMenu, ProjectName, ProjectPicture } from './project-edit';
 import { ProjectLock } from './project-lock';
 import { ProjectPeopleButton, useProjectAccess } from './project-people';
-import { ProjectMark } from './project-pictures';
+import { EmptyProject, ProjectMark } from './project-pictures';
 import { previewLoad, usePreview, type PreviewCache } from './project-preview';
 import { DiffPreview, type ChangedFile, type Job } from './request-review';
 import { requestsFailure, useRequests } from './resource-loads';
@@ -275,8 +275,8 @@ function FolderCaption({ folder, project, directory, csrf }: { folder: Folder; p
 // FolderCards shows a project somebody made: one folder as its own page does, several as one card each, the main one first.
 function FolderCards({ project, requests, directory, csrf }: { project: StoredProject; requests: ReturnType<typeof useRequests>; directory: Directory; csrf: string }) {
   const folders = project.folders.map(directory.folderOf).sort((a, b) =>
-    Number(b.alias === project.main) - Number(a.alias === project.main) || a.title.localeCompare(b.title, undefined, { numeric: true }));
-  if (!folders.length) return <div className="project-paper project-empty">{directory.editable && <AddFolders {...{ project, directory, csrf }} words/>}</div>;
+    Number(b.alias === project.main) - Number(a.alias === project.main) || byTitle(a, b));
+  if (!folders.length) return <div className="project-paper project-empty"><EmptyProject/>{directory.editable && <AddFolders {...{ project, directory, csrf }} words/>}</div>;
   const caption = (folder: Folder) => <FolderCaption {...{ folder, project, directory, csrf }}/>;
   const rows = (folder: Folder) => requests.threads.filter(thread => thread.project === folder.alias);
   const quiet = (folder: Folder) => <div className="project-paper"><div className="project-retry"><Icon name={folder.there ? 'code' : 'folder'}/>{!folder.there && <span>Not available</span>}</div></div>;
@@ -296,16 +296,28 @@ function FolderCards({ project, requests, directory, csrf }: { project: StoredPr
 
 const projectsFailure = 'Projects could not be loaded.';
 
+// useReadAgain is the error of a list of projects that could not be read, on a page without one and above one read before.
+function useReadAgain(directory: Directory) {
+  const [pending, setPending] = useState(false);
+  const failed = directory.unread || directory.stale;
+  const retry = useRetryFocus(failed ? projectsFailure : '', pending, () => {
+    setPending(true);
+    void directory.refresh().finally(() => setPending(false));
+  }, '#project-title');
+  return failed && <ListError message={projectsFailure} pending={pending} retry={retry}/>;
+}
+
 type Props = { directory: Directory; role: string; csrf: string; changed: () => void; onNewRequest: (main: string) => void };
 export function ProjectPage(props: Props) {
   const { directory } = props;
   const project = directory.current;
   const heading = <span className="sr-only">Project</span>;
+  const unread = useReadAgain(directory);
   useAnnounce(!project && !directory.waiting && !directory.unread && 'Not available', 'assertive');
   if (directory.waiting) return <Page id="project" title={heading}><LoadingRows/></Page>;
-  if (directory.unread) return <Page id="project" title={heading}><ListError message={projectsFailure} retry={() => void directory.refresh()}/></Page>;
+  if (directory.unread) return <Page id="project" title={heading}>{unread}</Page>;
   if (!project) return <Page id="project" title="Not available"><a href="#everything">Everything</a></Page>;
-  return <ProjectContents {...props} project={project}/>;
+  return <ProjectContents {...props} project={project} unread={unread}/>;
 }
 
 function rank(thread: Thread) {
@@ -315,7 +327,7 @@ function rank(thread: Thread) {
 
 const phoneRequests = 4;
 
-function ProjectContents({ directory, role, csrf, changed, project, onNewRequest }: Props & { project: NonNullable<Directory['current']> }) {
+function ProjectContents({ directory, role, csrf, changed, project, unread, onNewRequest }: Props & { project: NonNullable<Directory['current']>; unread: ReactNode }) {
   const { main, name, folders, mark, stored } = project;
   const editable = !!stored && directory.editable;
   const [renaming, setRenaming] = useState(false);
@@ -342,10 +354,7 @@ function ProjectContents({ directory, role, csrf, changed, project, onNewRequest
         {folders.length > 0 && <AddFolders {...{ project: stored, directory, csrf }}/>}
       </>}
     count={!main ? undefined : role === 'operator' ? <People main={main} csrf={csrf} changed={changed}/> : <ProjectLock name={main}/>}
-    messages={<>
-      {problem && <p id="project-problem" data-message="error">{problem}</p>}
-      {directory.stale && <ListError message={projectsFailure} retry={() => void directory.refresh()}/>}
-    </>}>
+    problem={problem} messages={unread}>
     <div className="project-desk">
       <aside aria-label="Project activity">
         <ProjectGoals folders={folders} version={directory.version}/>
