@@ -5,7 +5,7 @@ import { MenuButton, Sheet } from './layer';
 import { messageOf, notebookCall, NotebookError } from './notebook-api';
 import { notebookHref } from './notebook-links';
 import { notebookTemplates } from './notebooks';
-import { askMain, FolderChoices, follow, keepFocus, makeMain, useOpen, type Editing } from './project-edit';
+import { FolderChoices, follow, keepFocus, makeMain, moveFolders, useOpen, type Editing } from './project-edit';
 import { ProjectMark } from './project-pictures';
 import { Select } from './select';
 
@@ -37,22 +37,25 @@ export function NewNotebookButton(adding: Adding) {
   </>;
 }
 
-// NewNotebook makes a notebook in a project and opens it. In an empty project it asks first whether the notebook becomes
-// the main folder, as for the first folder put in. One that is made but could not be put in stays, and is said to.
+// NewNotebook makes a notebook in a project and opens it. In an empty project the form itself says who will see the
+// project, so the notebook becomes the main folder only as ticked there. One that is made but could not be put in stays,
+// and is said to, with a second try.
 function NewNotebook({ project, directory, csrf, changed, onClose }: Adding & { onClose: () => void }) {
   const [text, setText] = useState('');
   const [template, setTemplate] = useState('blank');
   const [error, setError] = useState('');
+  const [shown, setShown] = useState(true);
   const [busy, setBusy] = useState(false);
+  const empty = !project.main && !project.folders.length;
   const sending = useRef(false);
   const open = useOpen();
   const field = useRef<HTMLInputElement>(null);
   useAnnounce(error, 'assertive');
   async function create(title: string, signedIn: () => boolean) {
-    // Whether the project is empty, and the revision the question is about, are what the server has now.
+    // The project can have been filled meanwhile, and closing the form before anything was sent takes it back.
     const into = (await directory.refresh())?.find(item => item.id === project.id) ?? project;
-    const first = !into.main && !into.folders.length;
-    if (first && !await askMain(title) || !signedIn()) return;
+    const first = empty && shown && !into.main && !into.folders.length;
+    if (!open.current || !signedIn()) return;
     endToast();
     let made: { name: string; placed: boolean };
     try {
@@ -78,9 +81,16 @@ function NewNotebook({ project, directory, csrf, changed, onClose }: Adding & { 
     // One that is not in the project leaves the person here, where the folders are put in.
     const href = stayed && made.placed ? notebookHref(made.name) : undefined;
     if (href) window.location.hash = href;
-    if (problem) notify(problem, 'error', href);
+    if (problem) notify(problem, 'error', href, made.placed ? undefined : { text: `Add to ${into.name}`, run: () => {
+      if (signedIn()) void moveFolders({ directory, csrf }, [{ alias: made.name, title, notebook: true, there: true }], into, names => `Added ${names}`);
+    } });
     else if (!stayed) notify(`${title} is made`);
     if (href) keepFocus(() => { const heading = document.getElementById('notebook-title'); return heading?.textContent ? heading : null; });
+    // The second try is what comes next, and with the focus on it the message stays.
+    else if (stayed) window.setTimeout(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      keepFocus(() => document.querySelector<HTMLElement>('[data-toast] button'));
+    });
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -109,6 +119,7 @@ function NewNotebook({ project, directory, csrf, changed, onClose }: Adding & { 
       <Select listboxLabel="Start from" id="new-notebook-template" value={template} onChange={event => setTemplate(event.target.value)}>
         {notebookTemplates.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
       </Select>
+      {empty && <label className="project-shown"><input type="checkbox" checked={shown} onChange={event => setShown(event.target.checked)}/> <span>Show {project.name} to everyone who can open this notebook</span></label>}
       {error && <p id="new-notebook-error" data-message="error">{error}</p>}
       <div className="confirm-layer-actions">
         <button type="button" className="secondary" onClick={onClose}>Cancel</button>

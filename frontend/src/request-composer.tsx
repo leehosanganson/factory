@@ -74,6 +74,8 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
     if (label(repository).project) remember(repository);
     setTask('');
     saveCompose('');
+    // The person may have left this page while the answer came, so no effect clears these.
+    saveComposeFor('', '');
     setProject('');
     setGoal('');
     setAssignee(startingAgent(agents));

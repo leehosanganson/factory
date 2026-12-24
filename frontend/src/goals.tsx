@@ -106,7 +106,7 @@ function GoalFields({ people, owner, name, day, pending, setOwner, setDay, actio
 
 function GoalFolder({ alias }: { alias: string }) {
   const label = useContext(FolderNames)(alias);
-  return label.project ? <FolderName label={label}/> : <span className="two-lines" title={alias}>{alias}</span>;
+  return label.project ? <FolderName label={label}/> : <span className="two-lines" title={label.text}>{label.text}</span>;
 }
 
 // GoalsPage lists the Goals the person can read, optionally for one project.

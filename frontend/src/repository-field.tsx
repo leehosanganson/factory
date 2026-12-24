@@ -23,9 +23,11 @@ export function useProjectOptions(repositories: string[]) {
   const { recent: used, remember } = useRecentFolders();
   const recent = used.slice(0, 5);
   const rank = (name: string) => recent.includes(name) ? recent.indexOf(name) : recent.length;
-  // The folders of one project stand together, after the recent ones and before those that stand alone.
+  // The folders of one project stand together, after the recent ones and before those that stand alone. While there are
+  // no projects the order is the server's.
   const labels = repositories.map(label);
-  labels.sort((a, b) => rank(a.alias) - rank(b.alias) || Number(!a.project) - Number(!b.project) || (a.project && b.project ? a.text.localeCompare(b.text, undefined, { numeric: true }) : 0));
+  const sorted = labels.some(({ project }) => project);
+  labels.sort((a, b) => rank(a.alias) - rank(b.alias) || Number(!a.project) - Number(!b.project) || (sorted ? a.text.localeCompare(b.text, undefined, { numeric: true }) : 0));
   const options = labels.map(({ alias, text }) => <option key={alias} value={alias}>{text}</option>);
   return { options, remember };
 }

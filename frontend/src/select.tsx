@@ -47,10 +47,10 @@ export function Select({ listboxLabel: label, searchable, projects, triggerLabel
     const { mark, label } = lookOf(option) ?? {};
     return <>{mark && <ProjectMark mark={mark}/>}<span className="assignee-option-name" id={valueID}>{label?.project ? <FolderName label={label}/> : option.children}</span></>;
   };
-  // A folder in a project is also found by its own name and its alias.
+  // A folder is also found by its own name and its alias.
   const wordsOf = (option: ComponentPropsWithRef<'option'>) => {
     const label = lookOf(option)?.label;
-    return [Children.toArray(option.children).join(''), ...(label?.project ? [label.folder, label.alias] : [])].map(word => word.toLowerCase());
+    return [Children.toArray(option.children).join(''), ...(label ? [label.folder, label.alias] : [])].map(word => word.toLowerCase());
   };
   const choices = enabled.filter(option => !canSearch || wordsOf(option).some(word => word.includes(query.trim().toLowerCase())));
   const noMatch = open && !choices.length;

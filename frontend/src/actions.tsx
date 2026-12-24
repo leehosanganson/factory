@@ -20,7 +20,9 @@ type UndoButton = { text: string };
 type UndoRecord = { label: string; undo: () => Promise<unknown>; button?: UndoButton; target?: string; scope?: string; at: number; done: boolean; wanted?: () => boolean };
 // fleeting marks a toast about one request that ends when the person opens another request or the composer. page is the
 // page it belongs to (pageOf).
-type Toast = { id: number; text: string; tone: 'note' | 'error'; page: string; record?: UndoRecord; scope?: string; fleeting?: boolean };
+type Toast = { id: number; text: string; tone: 'note' | 'error'; page: string; record?: UndoRecord; scope?: string; fleeting?: boolean; next?: NextStep };
+// NextStep is the one thing to do about a result that is not all there, in the words of its button.
+type NextStep = { text: string; run: () => void };
 
 let toast: Toast | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -90,9 +92,9 @@ function startTimer() {
   toastTimer = setTimeout(endToast, toastLeft);
 }
 
-function showToast(text: string, tone: Toast['tone'], record?: UndoRecord, scope?: string, fleeting = false, page = pageOf(window.location.hash)) {
+function showToast(text: string, tone: Toast['tone'], record?: UndoRecord, scope?: string, fleeting = false, page = pageOf(window.location.hash), next?: NextStep) {
   if (toast?.record && toast.record !== record) placeChip(toast.record);
-  toast = { id: nextID++, text, tone, page, record, scope, fleeting };
+  toast = { id: nextID++, text, tone, page, record, scope, fleeting, next };
   toastLeft = toastTime;
   toastPaused = false;
   startTimer();
@@ -205,9 +207,9 @@ export async function runAction<T>({ label, run, undo, undoButton, target, scope
 
 // notify shows the result of a change that is reported without running it here, such as a schedule paused on
 // its own card. It follows the same rules as runAction's toast. page is where the toast belongs, for an action that
-// goes on to open another page itself.
-export function notify(text: string, tone: Toast['tone'] = 'note', page?: string) {
-  showToast(text, tone, undefined, undefined, false, page);
+// goes on to open another page itself. next is offered as a button beside the words.
+export function notify(text: string, tone: Toast['tone'] = 'note', page?: string, next?: NextStep) {
+  showToast(text, tone, undefined, undefined, false, page, next);
   announce(text, tone === 'error' ? 'assertive' : 'polite');
 }
 
@@ -290,6 +292,7 @@ export function ToastSlot({ rank, scope }: { rank: number; scope?: string }) {
       onBlur={(event) => pauseToast(held(event.currentTarget, event.relatedTarget as Element | null))}>
       <p data-message={shown.tone} data-outcome tabIndex={-1}>{sentence(shown.text)}</p>
       {record && <button type="button" className="secondary toast-undo" aria-keyshortcuts="z" title={`${record.button?.text ?? 'Undo'} (Z)`} onClick={() => void undoRecord(record)}>{record.button?.text ?? 'Undo'}<span aria-hidden="true"><Kbd action="Undo last action" /></span></button>}
+      {shown.next && <button type="button" className="secondary toast-undo" onClick={() => { endToast(); shown.next!.run(); }}>{shown.next.text}</button>}
     </div>
   );
 }

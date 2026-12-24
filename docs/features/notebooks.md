@@ -20,9 +20,9 @@ The project's page (`#project/<id>`) shows the main folder first, then the other
 
 Anyone who sees a project can rename it and move folders they can open. Only its maker and the admin choose the main folder, take it out or delete the project. Deleting a project leaves its folders as they are. A server that cannot keep projects, such as one with memory storage, shows each folder on a page of its own and no controls for this, and its sidebar lists projects once there are two.
 
-**New request** on a project's page starts in the folder you last used in that project, else the main one, else the first, and the folder can be changed. If you have an unsent draft for another project, it stays as it is and **Move to** offers the change. **New notebook** makes a notebook in the project. In an empty project Factory first asks whether it becomes the main folder, as for the first folder you add. If the notebook is made but cannot be put in the project, Factory says so and it stands on its own.
+**New request** on a project's page starts in the folder you last used in that project, else the main one, else the first, and the folder can be changed. If you have an unsent draft for another project, it stays as it is and **Move to** offers the change. **New notebook** makes a notebook in the project. In an empty project the form has a tick for showing the project to everyone who can open the notebook, which makes the notebook the main folder. If the notebook is made but cannot be put in the project, Factory says so and offers to try again.
 
-Where you pick a folder, one in a project reads **Project / Folder**, and typing the project's name finds it. Two folders with one title also show their folder names. [Everything](rest-web-ui.md#notebooks) shows a whole project or one folder. A folder in a project you cannot see looks like one in no project.
+Where you pick a folder, one in a project reads **Project / Folder**, typing the project's name finds it, and one that stands alone reads its title. Two folders with one title also show their folder names. [Everything](rest-web-ui.md#notebooks) shows a whole project or one folder. A folder in a project you cannot see looks like one in no project.
 
 ## Where notebooks live
 

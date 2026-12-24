@@ -65,7 +65,7 @@ export function MainMark() {
   return <span className="project-main" role="img" aria-label="Main folder" title="Main folder"><Icon name="pin"/></span>;
 }
 
-export const askMain = (folder: string) => confirmLayer({
+const askMain = (folder: string) => confirmLayer({
   title: `Make ${folder} the main folder?`, body: `Everyone who can open ${folder} will see this project’s name.`, action: 'Make main',
 });
 
@@ -81,13 +81,13 @@ export async function makeMain({ directory, csrf }: Edit, project: StoredProject
 // moveFolders puts folders into a project, or takes them out with to null. What each folder leaves is what this person saw.
 // The first folder of an empty project becomes its main one right after it is in, and only when the question said so. next
 // is the control that gets the focus.
-async function moveFolders({ directory, csrf }: Edit, folders: Folder[], to: StoredProject | null, label: (names: string) => string, next?: () => HTMLElement | undefined) {
+export async function moveFolders({ directory, csrf }: Edit, folders: Folder[], to: StoredProject | null, label: (names: string) => string, next?: () => HTMLElement | undefined) {
   const { signedIn, here } = follow(directory);
   const moves = folders.map(folder => ({ ...folder, leftAt: undefined as number | null | undefined, home: directory.stored.find(project => project.folders.includes(folder.alias)) }));
   // Whether the project is empty, and the name and revision the question is about, are what the server has now.
   const into = to && ((await directory.refresh())?.find(project => project.id === to.id) ?? to);
   const first = into && !into.main && !into.folders.length ? folders[0] : undefined;
-  if (first && !await askMain(first.title) || !signedIn()) return;
+  if (!signedIn() || first && !await askMain(first.title) || !signedIn()) return;
   const moved: typeof moves = [];
   const left: string[] = [];
   const said: string[] = [];
