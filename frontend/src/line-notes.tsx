@@ -208,6 +208,7 @@ export function useNoteRows(path: string, lines: DiffLine[], scope?: NoteScope, 
         label={noted ? `Edit the note on ${name(line)}` : `Add a note to ${name(line)}`}
         className="line-note-add"
         data-line-index={index}
+        data-noted={noted || undefined}
         tabIndex={index === active ? 0 : -1}
         onFocus={() => setCurrent(index)}
         onClick={() => open(index)}
@@ -230,7 +231,7 @@ export function useNoteRows(path: string, lines: DiffLine[], scope?: NoteScope, 
 
 type NotesToSendProps = { threadID: string; notes: LineNote[]; jobs: Job[]; going: boolean; closed: boolean; length: number };
 
-// NotesToSend says beside Send back what goes along, and keeps the notes whose result a newer run replaced.
+// NotesToSend says beside Send back what does not go along, and keeps the notes whose result a newer run replaced.
 export function NotesToSend({ threadID, notes, jobs, going, closed, length }: NotesToSendProps) {
   const stored = useStoredNotes(threadID);
   const [editing, setEditing] = useState<Line>();
@@ -259,9 +260,9 @@ export function NotesToSend({ threadID, notes, jobs, going, closed, length }: No
         <p className="error notes-going">
           The message is {length.toLocaleString('en')} characters with {one ? 'your note' : 'your notes'}. The most is 4,000, so shorten it by {(length - 4000).toLocaleString('en')} to send it.
         </p>
-      ) : !!notes.length && (
+      ) : !!notes.length && !going && (
         <p className="muted notes-going">
-          {countNotes(notes.length)} {going ? `${one ? 'goes' : 'go'} with it.` : `${one ? 'is' : 'are'} not sent.${closed ? '' : ` You can send ${one ? 'it' : 'them'} when you can send the result back.`}`}
+          {countNotes(notes.length)} {one ? 'is' : 'are'} not sent.{!closed && ` You can send ${one ? 'it' : 'them'} when you can send the result back.`}
         </p>
       )}
     </>

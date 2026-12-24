@@ -79,11 +79,12 @@ function blockName(line: Parameters<NotePlaces['name']>[0]) {
 }
 
 // notePlaces gives every line to the block that draws it. A line no block draws, such as an empty one, goes with the block before it.
+// When there is no block at all, the first line stands for the page.
 function notePlaces(lines: DiffLine[], parts: Parts): NotePlaces {
   const blocks = 'page' in parts ? blockStarts(parts.page).map((stop) => ({ stop, lines: [stop] })) : parts.changes.flatMap((part) => ('gap' in part || part.stop === undefined ? [] : [{ stop: part.stop, lines: part.lines }]));
   const owner: number[] = [];
   for (const { stop, lines: own } of blocks) for (const index of own) owner[index] = stop;
-  let last = blocks[0]?.stop;
+  let last = blocks[0]?.stop ?? 0;
   for (const index of lines.keys()) last = owner[index] ??= last;
   return { stops: blocks.map(({ stop }) => stop), owner, name: blockName };
 }
@@ -111,6 +112,7 @@ export function DocumentPreview({ file, lines, parts, cut, notes }: { file: Chan
             : <Fragment key={index}>{part.stop === undefined ? <PageChange change={part.change} shift={headingShift} /> : block(part.stop, <PageChange change={part.change} shift={headingShift} />)}</Fragment>)}
         </div>
       )}
+      {!places.stops.length && under(0)}
       {cut && <div className="diff-marker">The rest of this file's change is not shown here.</div>}
     </div>
   );

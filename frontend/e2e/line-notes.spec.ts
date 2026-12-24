@@ -84,7 +84,8 @@ test('Send back sends the typed text and every note as one message', async ({ pa
   await addNote(page, '“Use make run to start.”', 'Say which folder.', 'README.md');
   const send = page.locator(composer).locator('button[type="submit"]');
   await expect(send).toHaveText('Send back with 2 notes');
-  await expect(page.locator(composer)).toContainText('2 notes on lines go with it.');
+  // The button says it, so nothing else does.
+  await expect(page.locator(composer).locator('p')).toHaveCount(0);
   await page.getByPlaceholder('Add a comment').fill('Close, but see my notes.');
 
   mock.refuseComment = true;
@@ -261,7 +262,15 @@ test.describe('on a phone', () => {
 
   test('a tap on a line opens the note box', async ({ page }) => {
     await openReview(page);
-    await diff(page).locator('.diff-line', { hasText: 'again' }).tap();
+    const row = diff(page).locator('.diff-line', { hasText: 'again' });
+    // A faint plus on the first line shows that a line takes a note, and leaves the line's number readable.
+    const marks = diff(page).locator('.line-note-add');
+    await expect(marks.first()).toHaveCSS('opacity', '1');
+    await expect(marks.nth(1)).toHaveCSS('opacity', '0');
+    const number = (await diff(page).locator('.diff-number').first().boundingBox())!;
+    expect((await marks.first().boundingBox())!.x).toBeGreaterThan(number.x + number.width);
+    await row.tap();
+    await expect(row).toHaveCSS('background-color', 'rgb(239, 240, 255)');
     const box = page.getByLabel('Note on line 12', { exact: true });
     await expect(box).toBeFocused();
     await box.fill('Once is enough.');

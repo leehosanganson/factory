@@ -3,11 +3,17 @@
 .line-note-add > svg { width: 14px; height: 14px; }
 .workbench .document-block > .line-note-add { left: 6px; top: 1px; }
 :is(.diff-line, .document-block):hover > .line-note-add, .workbench :is(.diff-line, .document-block) > .line-note-add:focus-visible { opacity: 1; }
-/* On touch a tap on the line opens the box, so the small control only appears for a keyboard. */
+/* The tint of a pressed line or block takes the place of the browser's own flash. */
+:is(.diff-line, .document-block):has(> .line-note-add) { -webkit-tap-highlight-color: transparent; }
+/* On touch a tap on the line opens the box, so the control is only a mark: a faint plus on the first line, then on the one last tapped. */
 @media (hover: none) {
   :is(.diff-line, .document-block):has(> .line-note-add) { cursor: pointer; }
   .workbench :is(.diff-line, .document-block) > .line-note-add { pointer-events: none; }
-  .workbench :is(.diff-line, .document-block) > .line-note-add:not(:focus-visible) { opacity: 0; }
+  .workbench :is(.diff-line, .document-block) > .line-note-add:not(:focus-visible) { background: transparent; color: var(--muted); opacity: 0; }
+  .workbench :is(.diff-line, .document-block) > .line-note-add[tabindex="0"]:not([data-noted]) { opacity: 1; }
+  .workbench .diff-line > .line-note-add { left: auto; right: 4px; }
+  .diff-line:has(> .line-note-add[tabindex="0"]:not([data-noted])) { padding-right: 30px; }
+  .workbench :is(.diff-line, .document-block):has(> .line-note-add):is(:active, :has(+ .line-note-box)) { background: var(--accent-tint); }
 }
 /* A note is a draft that belongs to the line above it: a tint in the reading font, not another line of the file. */
 .line-note, .line-note-box { padding: 8px 10px 8px 12px; border-block: 1px solid var(--line); background: var(--accent-tint); color: var(--ink); font-family: var(--font-ui); font-size: .875rem; }
@@ -27,6 +33,6 @@
 .comment-composer .notes-going { font-size: .875rem; }
 @media (max-width: 640px) {
   /* "Send back with 2 notes" is too wide to share a row with the text. */
-  .comment-composer:has(.notes-going) > :is(:has(> textarea), textarea, button[type="submit"]) { grid-column: 1 / -1; }
+  .comment-composer:is([data-notes], :has(.notes-going)) > :is(:has(> textarea), textarea, button[type="submit"]) { grid-column: 1 / -1; }
   .workbench .line-note-box textarea { font-size: 16px; }
 }

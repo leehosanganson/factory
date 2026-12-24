@@ -200,6 +200,28 @@ test('a note on a block goes with its line number, and notes show in both views'
   ].join('\n')]);
 });
 
+test('a note stays in sight when the change has no block to put it under', async ({ page }) => {
+  await open(page, [changed('blank.md', '@@ -4,2 +4,3 @@\n \n+\n \n')]);
+  await showLines(page, 'blank.md');
+  await addNote(page, 'line 5', 'Why this space?', 'blank.md');
+  await showDocument(page, 'blank.md');
+  const drawn = diff(page, 'blank.md');
+  await expect(drawn).toContainText('Only spacing or line breaks changed.');
+  await expect(drawn.locator('.line-note')).toContainText('Why this space?');
+  await drawn.getByRole('button', { name: 'Remove the note on line 5', exact: true }).click();
+  await expect(drawn.locator('.line-note')).toHaveCount(0);
+});
+
+test('the settings at the top of a document are shown', async ({ page }) => {
+  await open(page, [added('new.md', '---\ntitle: Moving\nowner: Mira\n---\n\n# Guide'), changed('old.md', '@@ -1,6 +1,6 @@\n ---\n title: Moving\n-owner: Mira\n+owner: Jo\n ---\n \n # Guide\n')]);
+  for (const path of ['new.md', 'old.md']) {
+    await expect(diff(page, path).getByText('title: Moving').first()).toBeVisible();
+    await expect(diff(page, path).getByRole('heading', { name: 'Guide', exact: true })).toBeVisible();
+  }
+  await expect(diff(page, 'new.md')).toContainText('owner: Mira');
+  await expect(diff(page, 'old.md').locator('ins')).toContainText('Jo');
+});
+
 test('the page is one Tab stop, and the arrow keys move between its blocks', async ({ page }) => {
   await open(page, [added('guide.md', '# Guide\n\nPack.\n\n- Kitchen\n- Hall')]);
   const drawn = diff(page, 'guide.md');
@@ -263,6 +285,62 @@ test.describe('on a phone', () => {
     await drawn.locator('p', { hasText: 'Pack the' }).tap();
     await expect(page.getByLabel('Note on “Pack the kitchen first.”', { exact: true })).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+
+  test('a faint plus shows where a note can go, on the first block and then on the one last tapped', async ({ page }) => {
+    await open(page, [added('guide.md', guide)]);
+    const drawn = diff(page, 'guide.md');
+    const plus = (name: string) => drawn.getByRole('button', { name: `Add a note to “${name}”`, exact: true });
+    await expect(plus('Moving guide')).toHaveCSS('opacity', '1');
+    await expect(plus('Moving guide')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(plus('Rooms')).toHaveCSS('opacity', '0');
+    // It stands before the words, not on them.
+    const mark = (await plus('Moving guide').boundingBox())!, words = (await drawn.getByRole('heading').first().boundingBox())!;
+    expect(mark.x + mark.width).toBeLessThanOrEqual(words.x);
+    await drawn.getByRole('heading', { name: 'Rooms', exact: true }).tap();
+    await page.getByRole('button', { name: 'Done', exact: true }).tap();
+    await expect(plus('Rooms')).toHaveCSS('opacity', '1');
+    await expect(plus('Moving guide')).toHaveCSS('opacity', '0');
+  });
+
+  for (const [scheme, tint] of [['light', 'rgb(239, 240, 255)'], ['dark', 'rgb(32, 33, 58)']] as const) {
+    test(`a pressed block has our own tint in ${scheme}, not the flash of the browser`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await open(page, [added('guide.md', guide)]);
+      const block = diff(page, 'guide.md').locator('.document-block', { hasText: 'Pack the' });
+      await expect(block).toHaveCSS('-webkit-tap-highlight-color', 'rgba(0, 0, 0, 0)');
+      await expect(block).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await block.scrollIntoViewIfNeeded();
+      const box = (await block.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await expect(block).toHaveCSS('background-color', tint);
+      await page.mouse.up();
+      // It stays while the note is written, and ends with it.
+      await expect(page.getByLabel('Note on “Pack the kitchen first.”', { exact: true })).toBeFocused();
+      await expect(block).toHaveCSS('background-color', tint);
+      await page.getByRole('button', { name: 'Done', exact: true }).tap();
+      await expect(block).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    });
+  }
+
+  test('the switch, the icons of a note and the fold arrow are easy to tap', async ({ page }) => {
+    await open(page, [added('guide.md', guide)]);
+    const drawn = diff(page, 'guide.md');
+    await addNote(page, '“Rooms”', 'Which rooms?', 'guide.md');
+    for (const button of [...await view(page, 'guide.md').getByRole('button').all(), ...await drawn.locator('.line-note').getByRole('button').all()]) {
+      const size = (await button.boundingBox())!;
+      expect(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(44);
+    }
+    await expect(drawn.locator('.line-note').getByRole('button')).toHaveCount(2);
+    // The whole row folds the file, so the arrow at its start does too, over 44 by 44.
+    const row = review(page).locator('.changed-files summary');
+    const { height } = (await row.boundingBox())!;
+    expect(height).toBeGreaterThanOrEqual(44);
+    await row.tap({ position: { x: 2, y: 2 } });
+    await expect(drawn).toBeHidden();
+    await row.tap({ position: { x: 42, y: 42 } });
+    await expect(drawn).toBeVisible();
   });
 });
 
