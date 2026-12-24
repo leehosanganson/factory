@@ -184,7 +184,7 @@ func TestWorkerServiceLifecycle(t *testing.T) {
 			t.Errorf("missing %q in unit", want)
 		}
 	}
-	if !strings.Contains(f.output.String(), "AI model settings") || !strings.Contains(f.output.String(), "loginctl enable-linger 1000") || !strings.Contains(f.output.String(), "skipped") || !strings.Contains(f.output.String(), workerLog) {
+	if !strings.Contains(f.output.String(), "loginctl enable-linger 1000") || !strings.Contains(f.output.String(), "skipped") || !strings.Contains(f.output.String(), workerLog) {
 		t.Fatal("missing guidance")
 	}
 	f.output.Reset()
@@ -397,5 +397,29 @@ func TestComposeRunsInTheStackFolderAndSaysWhatWentWrong(t *testing.T) {
 	}
 	if _, err := composeCommand(dir, "ps"); err == nil || !strings.Contains(err.Error(), "no such file") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestWorkerInstallSaysWhichAgentsNeedAKey(t *testing.T) {
+	const claude, codex = "Claude Code cannot see your own sign-in", "Codex never uses your own sign-in"
+	for _, test := range []struct {
+		agents        []string
+		arguments     []string
+		claude, codex bool
+	}{
+		{},
+		{agents: []string{"claude", "codex"}, claude: true, codex: true},
+		{agents: []string{"claude", "codex"}, arguments: []string{"--no-sandbox"}, codex: true},
+	} {
+		f := newWorkerFixture(t)
+		for _, name := range test.agents {
+			f.agent(t, name)
+		}
+		if err := f.start(test.arguments...); err != nil {
+			t.Fatal(err)
+		}
+		if said := f.output.String(); strings.Contains(said, claude) != test.claude || strings.Contains(said, codex) != test.codex {
+			t.Errorf("%v %v said %q", test.agents, test.arguments, said)
+		}
 	}
 }
