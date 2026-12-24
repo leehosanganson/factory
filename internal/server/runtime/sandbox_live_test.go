@@ -181,6 +181,17 @@ func TestSandboxInterruptKeepsWorkAndResumesWithTheNote(t *testing.T) {
 	}
 }
 
+// Notes that cannot be read do not cost the run.
+func TestSandboxGoesOnWithoutNotesItCannotRead(t *testing.T) {
+	s := newLiveSandbox(t, newLiveFake(), func(_ *liveSandbox, _ context.Context, _ int, resultDir string) error {
+		return succeeded("done").write(t, resultDir)
+	})
+	s.task.NotesDir = filepath.Join(t.TempDir(), "gone")
+	if reply, err := s.run(); err != nil || reply != "done" {
+		t.Fatalf("reply=%q err=%v, want done", reply, err)
+	}
+}
+
 // refuseStart is a backend whose second container does not start, as when Docker refuses it.
 type refuseStart struct {
 	sandboxBackend

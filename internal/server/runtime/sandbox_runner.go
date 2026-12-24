@@ -519,8 +519,8 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	if turn.NotesDir != "" {
 		notes, err := sandbox.TreeFiles(turn.NotesDir)
 		if err != nil {
-			// The error can name a notebook, and this one is logged.
-			return harness.Reply{}, errors.New("the project's notes could not be read")
+			// The error can name a notebook, and notes are not worth the run.
+			log.Printf("job %s: its project's notes could not be read, so the agent works without them", t.jobID)
 		}
 		for _, file := range notes {
 			snapshot.Files = append(snapshot.Files, sandbox.SourceFile{Name: sandbox.JobNotesDir + "/" + file.Name, Path: file.Path})

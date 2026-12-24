@@ -68,14 +68,20 @@ func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remot
 }
 
 // removeProjectNotes removes the notes of this run and of any run whose Worker was killed. An agent without a sandbox
-// can change this folder too, so no link is followed out of it and one bad entry does not keep the others.
+// can change this folder too: a link in its place or in it is not followed, a locked one is opened again for the next
+// run, and one bad entry does not keep the others.
 func removeProjectNotes(outputDir string) error {
+	if info, err := os.Lstat(outputDir); err != nil || !info.IsDir() {
+		return errors.Join(err, errors.New("the output folder is not a folder"))
+	}
+	if err := os.Chmod(outputDir, 0o700); err != nil {
+		return err
+	}
 	root, err := os.OpenRoot(outputDir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	_ = root.Chmod(".", 0o700)
 	copies, err := fs.Glob(root.FS(), projectNotesPrefix+"*")
 	if err != nil {
 		return err

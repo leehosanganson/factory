@@ -309,6 +309,82 @@ func TestLinksGiveNoOtherFilesAndTouchNone(t *testing.T) {
 	}
 }
 
+// An agent without a sandbox can lock Factory's folder of the ticket. The ticket's next run opens it again.
+func TestALockedOutputFolderKeepsTheNotesComing(t *testing.T) {
+	root, notebook, site := notebookTestFolder(t)
+	results := resolvedTempDir(t)
+	writeNote(t, root, notebook, "costs.md", "# Costs", 1)
+	for position := 1; position <= 2; position++ {
+		claim := notesClaim(site, position, remoteWorkerNotebook{notebook, "Renovation plan"})
+		finished := runNotesClaim(t, root, results, claim, runnerFunc(func(task harness.Task) error {
+			if _, err := os.Stat(filepath.Join(task.NotesDir, "index.md")); task.NotesDir == "" || err != nil {
+				t.Errorf("run %d has no notes: %v", position, err)
+			}
+			return os.Chmod(filepath.Join(filepath.Dir(task.WorkDir), "output"), 0)
+		}))
+		if finished.Status != restjobs.StatusSucceeded {
+			t.Errorf("run %d = %+v", position, finished)
+		}
+	}
+}
+
+// Notes that cannot be prepared do not cost the run: the agent works without them.
+func TestARunGoesOnWithoutNotesItCannotGet(t *testing.T) {
+	root, notebook, site := notebookTestFolder(t)
+	results := resolvedTempDir(t)
+	writeNote(t, root, notebook, "costs.md", "# Costs", 1)
+	claim := notesClaim(site, 1, remoteWorkerNotebook{notebook, "Renovation plan"})
+	prepared, err := prepareFolderProject(t.Context(), root, site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	controller := &folderTestController{}
+	server := httptest.NewServer(controller)
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "folder-worker", bootID: "folder-boot", folderProjects: true}
+	heartbeat := make(chan remoteHeartbeatResult, 1)
+	heartbeat <- remoteHeartbeatResult{}
+	// The folder with the notebooks went away, for example a network disk, after the ticket's own files were ready.
+	config := restserver.RemoteWorkerConfig{ProjectsFolder: root + "-gone", CommitName: folderCommitName, CommitEmail: folderCommitEmail, Limits: restserver.RemoteWorkerLimits{JobTimeout: "10s", HarnessOutputBytes: 1024}}
+	ran := false
+	agent := runnerFunc(func(task harness.Task) error {
+		ran = true
+		if task.NotesDir != "" || strings.Contains(task.Prompt, projectNotesPrefix) {
+			t.Errorf("the agent was told of notes in %q: %q", task.NotesDir, task.Prompt)
+		}
+		return nil
+	})
+	if err := runRemoteHarnessAttempt(t.Context(), t.Context(), func() {}, heartbeat, config, client, claim, agent, prepared, results, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !ran || controller.finished.Status != restjobs.StatusSucceeded {
+		t.Errorf("ran = %t, finished = %+v, want a run without notes", ran, controller.finished)
+	}
+}
+
+// A link in the place of the output folder is not followed: what it leads to keeps its mode and its files.
+func TestALinkInPlaceOfTheOutputFolderIsNotFollowed(t *testing.T) {
+	outside := resolvedTempDir(t)
+	mustWrite(t, filepath.Join(outside, projectNotesPrefix+"1", "mine.md"), "mine", 0o600)
+	if err := os.Chmod(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(resolvedTempDir(t), "output")
+	if err := os.Symlink(outside, output); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeProjectNotes(output); err == nil {
+		t.Error("a link was accepted as the output folder")
+	}
+	info, err := os.Stat(outside)
+	if err != nil || info.Mode().Perm() != 0o755 {
+		t.Errorf("the folder behind the link was changed: %v, %v", info, err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, projectNotesPrefix+"1", "mine.md")); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestAWorkerRefusesProjectNotesItDidNotAskForOrCannotName(t *testing.T) {
 	for _, tt := range []struct {
 		folders bool
