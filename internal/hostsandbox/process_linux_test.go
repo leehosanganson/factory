@@ -85,9 +85,10 @@ func TestSandboxLeavesNoTraceOfItsSetup(t *testing.T) {
 	defer syscall.Close(inherited)
 	fx.cfg.Protected = append(fx.cfg.Protected, "/srv/name-of-another-project")
 	fx.cfg.ReadOnly = []string{fx.other}
-	out, err := runSh(t, openSandbox(t, fx.cfg), fx.job(), fx.sh, "ls /proc/$$/fd > files; echo $(cat files); cat /proc/[0-9]*/cmdline | tr '\\0' ' '")
+	// No redirection here: some shells keep a file of their own open for it.
+	out, err := runSh(t, openSandbox(t, fx.cfg), fx.job(), fx.sh, "ls -m /proc/$$/fd; cat /proc/[0-9]*/cmdline | tr '\\0' ' '")
 	files, commands, _ := strings.Cut(out, "\n")
-	if err != nil || files != "0 1 2" {
+	if err != nil || files != "0, 1, 2" {
 		t.Errorf("open files %q, %v", files, err)
 	}
 	if !strings.Contains(commands, "bwrap") || strings.Contains(commands, fx.other) || strings.Contains(commands, "name-of-another-project") {
