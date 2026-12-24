@@ -224,11 +224,13 @@ export type MarkdownEditorProps = {
 // says whether that one had focus; otherwise autoFocus decides.
 export type EditorStart = { text: string; extensions: Extension; selection?: { anchor: number; head: number }; focus?: boolean };
 
-// keepHeading puts words typed in front of a heading's marks after them, so the line stays a heading.
+// keepHeading puts words typed in front of a heading's marks after them, so the line stays a heading. The syntax tree
+// tells a heading from a # line in a code block, which takes what is typed where it is typed.
 const keepHeading = EditorView.inputHandler.of((view, from, to, text) => {
   const line = view.state.doc.lineAt(from);
   const marks = /^#{1,6}[ \t]+/.exec(line.text);
   if (view.state.readOnly || view.composing || from !== to || from !== line.from || !marks || !/^[\p{L}\p{N}]/u.test(text)) return false;
+  if (!headingLines[syntaxTree(view.state).resolveInner(from, 1).parent?.name ?? '']) return false;
   const at = from + marks[0].length;
   view.dispatch({ changes: { from: at, insert: text }, selection: { anchor: at + text.length }, userEvent: 'input.type', scrollIntoView: true });
   return true;
