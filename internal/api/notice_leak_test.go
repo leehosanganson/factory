@@ -46,6 +46,7 @@ func TestInboxOfLimitedProjects(t *testing.T) {
 	admin := w.must(leakCaller{"admin", false}, "GET", "/v1/notifications", "").Body.String()
 
 	w.limit("alice")
+	w.background()
 	w.same(w.read(outsiders, paths), before)
 	if got := w.must(leakCaller{"admin", false}, "GET", "/v1/notifications", "").Body.String(); got != admin {
 		t.Errorf("the admin's inbox changed:\n%s\n%s", got, admin)

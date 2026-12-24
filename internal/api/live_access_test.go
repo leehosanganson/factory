@@ -26,7 +26,7 @@ type accessHarness struct {
 
 func newAccessHarness(t *testing.T) *accessHarness {
 	t.Helper()
-	store := &leakStore{SQLiteStore: sqliteLiveStore(t, filepath.Join(webhookPrivateDir(t), "access.db"))}
+	store := &leakStore{leakDatabase: sqliteLiveStore(t, filepath.Join(webhookPrivateDir(t), "access.db"))}
 	pages := &recordingPages{fakePages: &fakePages{pages: map[string]string{"plan/pages/welcome.md": "abc"}}}
 	x := &accessHarness{liveHarness: newStoredLiveHarness(t, store, pages, &fakeResults{}).liveHarness, store: store}
 	x.clock = &manualLiveClock{now: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)}
@@ -47,7 +47,7 @@ func newAccessHarness(t *testing.T) *accessHarness {
 
 func (x *accessHarness) limit(members ...string) {
 	x.t.Helper()
-	state, err := x.store.SQLiteStore.ProjectAccess(context.Background())
+	state, err := x.store.leakDatabase.ProjectAccess(context.Background())
 	if err != nil {
 		x.t.Fatal(err)
 	}

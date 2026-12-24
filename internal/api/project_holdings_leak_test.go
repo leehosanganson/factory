@@ -73,6 +73,7 @@ func TestHoldingsOfLimitedProjects(t *testing.T) {
 		}
 	}
 	w.limit("alice")
+	w.background()
 	w.same(w.read(outsiders, paths), before)
 }
 
@@ -127,7 +128,7 @@ func TestDigestOfLimitedProjects(t *testing.T) {
 	})
 	w.check(err)
 	for _, notebook := range notebooks {
-		state, err := w.store.SQLiteStore.ProjectAccess(t.Context())
+		state, err := w.store.leakDatabase.ProjectAccess(t.Context())
 		w.check(err)
 		_, err = w.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{
 			Alias: notebook.Name, Limited: true, Members: []string{"alice"}, Revision: state.Projects[notebook.Name].Revision, KnownAliases: []string{notebook.Name}, ChangedBy: "admin",
