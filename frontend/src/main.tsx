@@ -43,6 +43,7 @@ import { type RequestTemplate, RequestTemplatesPanel, startNextRequestFrom, take
 import { GoalPage, GoalsPage, goalIDFromHash, type GoalRef } from './goals';
 import { WeeklyDigest } from './weekly-digest';
 import { NotebookScreen, NotebooksPage } from './notebooks';
+import { EverythingPage } from './everything';
 import { confirmLeave, hasUnsavedText } from './notebook-page';
 import { readNotebooksOnce, refreshNotebookRepositories } from './notebook-api';
 import { ProjectUser } from './repository-field';
@@ -1032,10 +1033,10 @@ function App() {
     if (thread) void inspectThread(thread.id);
   }
   const pages: ShellPage[] = session.role === 'submitter'
-    ? [['workbench', 'Requests', 'threads-title'], ['inbox', 'Inbox', 'inbox-title'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week']]
+    ? [['everything', 'Everything', 'everything'], ['workbench', 'Requests', 'threads-title'], ['inbox', 'Inbox', 'inbox-title'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week']]
     : notebookFirst
-    ? [['notebooks', 'Notebooks'], ['inbox', 'Inbox', 'inbox-title'], ['digest', 'This week'], ['workbench', 'Requests'], ['goals', 'Goals'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']]
-    : [['workbench', 'Requests'], ['inbox', 'Inbox', 'inbox-title'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']];
+    ? [['everything', 'Everything', 'everything'], ['notebooks', 'Notebooks'], ['inbox', 'Inbox', 'inbox-title'], ['digest', 'This week'], ['workbench', 'Requests'], ['goals', 'Goals'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']]
+    : [['everything', 'Everything', 'everything'], ['workbench', 'Requests'], ['inbox', 'Inbox', 'inbox-title'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']];
   // Every signed-in page shares one frame so navigation and styling stay consistent.
   const cr = changeRequest(session.provider);
   const folderNames = session.folder_projects ?? noFolders;
@@ -1088,6 +1089,7 @@ function App() {
     unread={unreadSince(visit?.seen ?? lastSeen)} threads={threads} agentOf={agentOf} error={inboxError} retry={() => void refreshInbox()}
     open={(id) => void selectThread(id)}/>;
   const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
+  if (current === 'everything') return frame(<EverythingPage role={session.role ?? ''} hash={hash} />);
   if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={notificationLink}>{inbox}</Page>);
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'account') return frame(<Page id="account" title="Account">
