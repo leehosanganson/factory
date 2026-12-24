@@ -13,7 +13,7 @@ type Agent = { id: string; name: string; created_at: string; last_used_at?: stri
 type Mock = { agents: Agent[]; creates: unknown[]; removes: unknown[]; refuseCreate?: { status: number; code: string; message: string }; failRemove?: boolean; failList?: boolean };
 
 const base = '/ui/api/v1/account/agents';
-const key = 'fak_' + 'k3Yq9'.repeat(8);
+const key = 'factory_' + 'k3Yq9'.repeat(8);
 const section = (page: Page) => page.getByRole('region', { name: 'Your own agents', exact: true });
 const mine = (page: Page) => section(page).getByRole('list', { name: 'Your own agents', exact: true }).getByRole('listitem');
 const sizes = [{ width: 1280, height: 900 }, { width: 390, height: 844 }];

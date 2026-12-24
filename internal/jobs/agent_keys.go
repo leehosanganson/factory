@@ -34,7 +34,9 @@ type AgentKey struct {
 	Kind        string
 	PrincipalID string
 	Username    string
-	CreatedAt   time.Time
+	// Credential is the password of an account in a password file as it was then, as a fingerprint. Empty otherwise.
+	Credential string
+	CreatedAt  time.Time
 	// LastUsedAt is zero until the key is used.
 	LastUsedAt time.Time
 }
@@ -61,23 +63,30 @@ var (
 )
 
 // ValidAgentKeyName reports whether name may stand beside a person's name on tickets, comments and
-// in a notebook's history: one short printable line without the marks that history lines use.
+// in a notebook's history: one short line that shows something, without the marks that history lines use and without
+// a comma, which stands before the person's name.
 func ValidAgentKeyName(name string) bool {
 	return name != "" && utf8.ValidString(name) && utf8.RuneCountInString(name) <= maxAgentKeyNameRunes &&
-		strings.TrimSpace(name) == name && !strings.ContainsAny(name, "@<>") &&
-		strings.IndexFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
+		strings.TrimSpace(name) == name && !strings.ContainsAny(name, "@<>,") &&
+		strings.IndexFunc(name, func(r rune) bool { return !unicode.IsPrint(r) || showsNothing(r) }) < 0 &&
+		strings.IndexFunc(name, func(r rune) bool { return !unicode.IsMark(r) }) >= 0
+}
+
+// showsNothing reports the letters and symbols that take part in a name but look empty.
+func showsNothing(r rune) bool {
+	return r == '\u2800' || unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r)
 }
 
 func (k AgentKey) valid() bool {
 	return k.ID != "" && k.KeyHash != "" && k.Kind != "" && k.PrincipalID != "" && ValidAgentKeyName(k.Name) && !k.CreatedAt.IsZero()
 }
 
-const agentKeyColumns = `id,name,key_hash,kind,principal_id,username,created_at_ms,last_used_at_ms`
+const agentKeyColumns = `id,name,key_hash,kind,principal_id,username,credential,created_at_ms,last_used_at_ms`
 
 func scanAgentKey(row interface{ Scan(...any) error }) (AgentKey, error) {
 	var key AgentKey
 	var created, used int64
-	if err := row.Scan(&key.ID, &key.Name, &key.KeyHash, &key.Kind, &key.PrincipalID, &key.Username, &created, &used); err != nil {
+	if err := row.Scan(&key.ID, &key.Name, &key.KeyHash, &key.Kind, &key.PrincipalID, &key.Username, &key.Credential, &created, &used); err != nil {
 		return AgentKey{}, err
 	}
 	key.CreatedAt = time.UnixMilli(created).UTC()
@@ -105,8 +114,8 @@ func createAgentKey(ctx context.Context, db *sql.DB, key AgentKey, postgres bool
 			return errAgentKeysUnavailable
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_agent_keys(`+agentKeyColumns+`) VALUES($1,$2,$3,$4,$5,$6,$7,0)`,
-		key.ID, key.Name, key.KeyHash, key.Kind, key.PrincipalID, key.Username, key.CreatedAt.UnixMilli()); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_agent_keys(`+agentKeyColumns+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,0)`,
+		key.ID, key.Name, key.KeyHash, key.Kind, key.PrincipalID, key.Username, key.Credential, key.CreatedAt.UnixMilli()); err != nil {
 		return errAgentKeysUnavailable
 	}
 	var count int

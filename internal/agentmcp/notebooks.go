@@ -44,7 +44,7 @@ func runListNotebooks(ctx context.Context, factory Factory, _ nothing) (any, err
 
 type createNotebook struct {
 	Title   string `json:"title" desc:"The notebook's title, at most 80 characters."`
-	Project string `json:"project_id,omitempty" desc:"The project it goes in, by its id from list_projects. For a new project, make the notebook first and give it to create_project as the main folder."`
+	Project string `json:"project_id,omitempty" desc:"The project it goes in, by its id from list_projects."`
 }
 
 func runCreateNotebook(ctx context.Context, factory Factory, arguments createNotebook) (any, error) {

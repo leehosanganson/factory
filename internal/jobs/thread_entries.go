@@ -58,6 +58,7 @@ type Comment struct {
 	// liveAnnounced is set by the store when the running attempt can take live notes.
 	liveAnnounced bool
 	RecordOnly    bool // Approval receipts never instruct the agent.
+	NoStart       bool // The comment is only written down. The next run reads it.
 	RequireHolder bool // No independent project or operator access.
 	Directory     MentionDirectory
 	Reply         *ReplyPolicy
@@ -157,6 +158,9 @@ func (c Comment) followupRequest(s ThreadSnapshot, maxBytes int) (*Request, stri
 		if !job.Status.Terminal() {
 			return nil, "next_run", nil
 		}
+	}
+	if c.NoStart {
+		return nil, "none", nil
 	}
 	if !c.CanStart {
 		return nil, "", ErrCannotStart

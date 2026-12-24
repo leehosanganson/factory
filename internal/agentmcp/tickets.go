@@ -487,8 +487,9 @@ func (f Factory) checkAgent(name string) error {
 }
 
 type commentOnTicket struct {
-	ID   string `json:"id" desc:"The ticket's id."`
-	Text string `json:"text" desc:"The comment, in Markdown, at most 4000 characters. The agent that works on the ticket reads it."`
+	ID    string `json:"id" desc:"The ticket's id."`
+	Text  string `json:"text" desc:"The comment, in Markdown, at most 4000 characters. The agent that works on the ticket reads it the next time it starts."`
+	Start bool   `json:"start_work,omitempty" desc:"Also start the ticket's agent now, with this comment as what to do next. It answers a question the agent asked, or sends a result back for changes. Only the person who sent the ticket or whom it is for can do this, and only while no agent works on it."`
 }
 
 func runCommentOnTicket(ctx context.Context, factory Factory, arguments commentOnTicket) (any, error) {
@@ -502,7 +503,7 @@ func runCommentOnTicket(ctx context.Context, factory Factory, arguments commentO
 		} `json:"entry"`
 		StartedJobID string `json:"started_job_id"`
 	}
-	if err := send(ctx, factory, http.MethodPost, "/v1/threads/"+id+"/comments", map[string]any{"body": arguments.Text}, &saved); err != nil {
+	if err := send(ctx, factory, http.MethodPost, "/v1/threads/"+id+"/comments", map[string]any{"body": arguments.Text, "start": arguments.Start}, &saved); err != nil {
 		return nil, err
 	}
 	return struct {

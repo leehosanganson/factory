@@ -29,7 +29,8 @@ If your server uses its own certificate, as the local Docker Compose setup does,
 
 - **It sees what you see.** A project that is hidden from you is hidden from it. When you lose access, it does too.
 - **Its work is signed with both names**, such as "Claude, for Dana Lee", on tickets, comments and pages.
-- It can make at most 120 calls a minute.
+- **A comment starts no work by itself.** The agent has to say that it wants the work to start.
+- Each agent can make at most 120 calls a minute.
 
 An agent reads text that other people wrote, and such text can try to mislead it. Let your agent ask you before it changes something if you do not trust everyone who can write in your projects.
 
@@ -37,7 +38,7 @@ An agent reads text that other people wrote, and such text can try to mislead it
 
 Select the bin beside the agent on the same page. Its key stops working at once, and what it wrote stays. The page also says when each agent was last used.
 
-A key also ends when the admin resets your sign-in or removes your account. Changing your own password does not end it.
+A key also ends when the admin resets your password or your two-step sign-in, or removes your account. Changing your own password does not end it. On a server that reads its accounts from a password file, a new password in that file does.
 
 ## Limits
 

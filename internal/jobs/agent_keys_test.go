@@ -22,7 +22,7 @@ func agentKeySQLite(t *testing.T) *SQLiteStore {
 }
 
 func testAgentKey(id, person string, at time.Time) AgentKey {
-	return AgentKey{ID: id, Name: "Claude", KeyHash: "hash-" + id, Kind: "password", PrincipalID: person, Username: person + "-name", CreatedAt: at}
+	return AgentKey{ID: id, Name: "Claude", KeyHash: "hash-" + id, Kind: "password", PrincipalID: person, Username: person + "-name", Credential: "password-of-" + person, CreatedAt: at}
 }
 
 func checkAgentKeys(t *testing.T, store AgentKeyStore) {
@@ -192,12 +192,12 @@ func TestViaSQLite(t *testing.T)   { checkVia(t, agentKeySQLite(t)) }
 func TestPostgresVia(t *testing.T) { checkVia(t, postgresTicketStore(t)) }
 
 func TestValidAgentKeyName(t *testing.T) {
-	for _, name := range []string{"Claude", "Claude on the Mac mini", "Zoë's helper", strings.Repeat("é", 40)} {
+	for _, name := range []string{"Claude", "Claude on the Mac mini", "Zoë's helper", "Robot ⚙\ufe0f", strings.Repeat("é", 40)} {
 		if !ValidAgentKeyName(name) {
 			t.Errorf("%q is refused", name)
 		}
 	}
-	for _, name := range []string{"", " Claude", "Claude ", "a\tb", "a\u202eb", "a@b", "<b>", "\xff", strings.Repeat("é", 41)} {
+	for _, name := range []string{"", " Claude", "Claude ", "a\tb", "a\u202eb", "a@b", "<b>", "Bob Lee, for Alice", "\u3164", "\u2800", "a\u115fb", "\ufe0f", "\xff", strings.Repeat("é", 41)} {
 		if ValidAgentKeyName(name) {
 			t.Errorf("%q is accepted", name)
 		}

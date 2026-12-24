@@ -130,7 +130,7 @@ func (h *Handler) connectAgent(w http.ResponseWriter, r *http.Request, current s
 	}
 	name := strings.TrimSpace(input.Name)
 	if !restjobs.ValidAgentKeyName(name) {
-		writeAccountError(w, http.StatusBadRequest, "invalid_name", "Use a name of 1 to 40 characters, without @, < or >.")
+		writeAccountError(w, http.StatusBadRequest, "invalid_name", "Use a name of 1 to 40 characters, without a comma, @, < or >.")
 		return
 	}
 	id, idErr := randomValue()
@@ -144,13 +144,24 @@ func (h *Handler) connectAgent(w http.ResponseWriter, r *http.Request, current s
 		ID: id, Name: name, KeyHash: sessionHash(text), Kind: string(current.kind),
 		PrincipalID: current.principal.ID, Username: current.username, CreatedAt: h.now().UTC(),
 	}
+	if current.kind == signInPassword {
+		key.Credential = current.credential
+	}
 	err := h.agentKeys.CreateAgentKey(r.Context(), key)
 	if errors.Is(err, restjobs.ErrAgentKeysFull) {
-		writeAccountError(w, http.StatusConflict, "too_many_agents", "You have 10 connected agents. Remove one first.")
+		writeAccountError(w, http.StatusConflict, "too_many_agents", "You have 10 connected agents. Disconnect one first.")
 		return
 	}
 	if err != nil {
 		writeAgentsUnavailable(w)
+		return
+	}
+	// A reset removes the keys after it changed the account. One that this key slipped past shows here.
+	if _, err := h.getSession(r); err != nil {
+		if err := h.agentKeys.RemoveAgentKey(r.Context(), key.PrincipalID, key.ID); err != nil && !errors.Is(err, restjobs.ErrNotFound) {
+			h.logf("the agent key of an ended sign-in was not deleted: %v", err)
+		}
+		writeAccountError(w, http.StatusUnauthorized, "unauthorized", "Sign in to continue.")
 		return
 	}
 	h.logf("agent connected: account %s", h.accountDigest(current.username))
@@ -188,7 +199,7 @@ func (h *Handler) serveAgentMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		// Without WWW-Authenticate, which would send the agent looking for a sign-in page that Factory does not have.
-		writeAccountError(w, http.StatusUnauthorized, "unauthorized", "This key does not work. Connect the agent again in Factory's settings.")
+		writeAccountError(w, http.StatusUnauthorized, "unauthorized", "This key does not work. Connect the agent again in Factory, under Your account.")
 		return
 	}
 	if !h.countAgentCall(key.ID) {
@@ -230,7 +241,10 @@ func (h *Handler) agentCaller(r *http.Request) (restjobs.AgentKey, restserver.Pr
 			principal, found = h.accounts.Principal(key.Username)
 		}
 	case signInPassword:
-		principal, found = h.passwordAccounts().Principal(key.Username)
+		// A new password in the file is the only reset that this way of signing in has.
+		if accounts := h.passwordAccounts(); accounts.CredentialCurrent(key.Username, key.Credential) {
+			principal, found = accounts.Principal(key.Username)
+		}
 	case signInOff:
 		principal, found = restserver.Principal{ID: h.operatorID, Role: "operator"}, h.front.opensWithoutSignIn(r)
 	}

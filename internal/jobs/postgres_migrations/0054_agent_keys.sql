@@ -6,6 +6,7 @@ CREATE TABLE factory_agent_keys(
     kind TEXT NOT NULL,
     principal_id TEXT NOT NULL,
     username TEXT NOT NULL,
+    credential TEXT NOT NULL,
     created_at_ms BIGINT NOT NULL,
     last_used_at_ms BIGINT NOT NULL DEFAULT 0
 );

@@ -131,6 +131,11 @@ func (h *Handler) createProjectGroup(w http.ResponseWriter, r *http.Request, cal
 		writeProjectPicture(w)
 		return
 	}
+	// The main folder decides who sees the project, which a person chooses.
+	if _, ok := actingAgent(r); ok && input.Folder != nil {
+		writeAgentRefusal(w, "A person chooses a project's main folder in Factory. Make the project without one.")
+		return
+	}
 	known := input.Folder != nil && h.knowsFolder(*input.Folder)
 	var project projectGroupView
 	err = h.viewer(r, caller).changeProjectGroups(r.Context(), func(ctx context.Context, change projectGroupChange) error {

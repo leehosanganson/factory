@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -152,6 +153,48 @@ func TestAgentStartsWorkOnlyThroughATicket(t *testing.T) {
 	assertError(t, w.asAgent(aliceHere, "POST", "/v1/threads", `{"repository":"widget","task":"Go","start":true}`), http.StatusForbidden, "agent_not_allowed")
 }
 
+// A remark on a finished result must not send the ticket back to work unless the agent says so.
+func TestAgentCommentStartsWorkOnlyWhenItSaysSo(t *testing.T) {
+	w := newLeakWorld(t)
+	thread, _ := w.run("alice", "widget", "Paint the fence")
+	path := "/v1/threads/" + thread + "/comments"
+	comment := func(body string) (started bool) {
+		t.Helper()
+		answer := w.asAgent(aliceHere, "POST", path, body)
+		if answer.Code != http.StatusOK {
+			t.Fatalf("comment %d %s", answer.Code, answer.Body)
+		}
+		return strings.Contains(answer.Body.String(), `"started_job_id"`)
+	}
+	w.finish(restjobs.StatusSucceeded, "fence")
+	for _, body := range []string{`{"body":"Looks good, thanks"}`, `{"body":"Thanks @codex"}`, `{"body":"Fine","start":false}`} {
+		if comment(body) {
+			t.Errorf("%s started work", body)
+		}
+	}
+	snapshot, err := w.store.GetThread(thread)
+	w.check(err)
+	replies, err := w.store.ThreadReplies(context.Background(), thread)
+	w.check(err)
+	if len(snapshot.Jobs) != 1 || len(replies) != 0 {
+		t.Errorf("%d runs and %d replies, want the first run only", len(snapshot.Jobs), len(replies))
+	}
+	if !comment(`{"body":"Use blue","start":true}`) {
+		t.Error("the agent asked for work and none started")
+	}
+	w.finish(restjobs.StatusFailed, "fence")
+	if comment(`{"body":"Never mind"}`) {
+		t.Error("a remark on failed work started it again")
+	}
+	// A person can ask for the same, and starts work when they do not.
+	if answer := w.must(aliceHere, "POST", path, `{"body":"Later","start":false}`); strings.Contains(answer.Body.String(), "started_job_id") {
+		t.Errorf("a person's note started work: %s", answer.Body)
+	}
+	if answer := w.must(aliceHere, "POST", path, `{"body":"Again"}`); !strings.Contains(answer.Body.String(), "started_job_id") {
+		t.Errorf("a person's comment started nothing: %s", answer.Body)
+	}
+}
+
 func TestAgentCannotAcceptAResultOrSteer(t *testing.T) {
 	w := newLeakWorld(t)
 	thread, job := w.run("alice", "widget", "Paint the fence")
@@ -178,6 +221,8 @@ func TestAgentCannotAcceptAResultOrSteer(t *testing.T) {
 func TestAgentCannotChangeWhoSeesAProject(t *testing.T) {
 	w := newLeakWorld(t)
 	w.addNotebooks()
+	assertError(t, w.asAgent(aliceHere, "POST", groupsPath, `{"name":"Plan","folder":"widget"}`), http.StatusForbidden, "agent_not_allowed")
+	w.wantSees(aliceHere)
 	id := w.group(aliceHere, "Plan", "widget", openNotebook)
 	assertError(t, w.asAgent(aliceHere, "PUT", groupsPath+"/"+id, `{"name":"Plan","main":"`+openNotebook+`","revision":1}`), http.StatusForbidden, "agent_not_allowed")
 	assertError(t, w.asAgent(aliceHere, "PUT", "/v1/project-folders/widget", moveBody("", id)), http.StatusForbidden, "agent_not_allowed")

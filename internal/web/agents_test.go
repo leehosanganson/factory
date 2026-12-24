@@ -148,9 +148,17 @@ func testConnectedAgent(t *testing.T, database sessionDatabase) {
 		t.Fatalf("the store keeps only the hash of a key: %q, %v", stored, err)
 	}
 
-	text, failed := useTool(t, c, ownerKey, "create_project", `{"name":"Shop","picture":"shop","main_folder":"widget"}`)
-	if failed || !strings.Contains(text, `"main_folder":"widget"`) {
+	text, failed := useTool(t, c, ownerKey, "create_project", `{"name":"Shop","picture":"shop"}`)
+	if failed || !strings.Contains(text, `"folders":[]`) {
 		t.Fatalf("create_project: %s", text)
+	}
+	project := projectID(t, c, ownerKey)
+	if text, failed = useTool(t, c, ownerKey, "move_folder", `{"folder":"widget","project_id":"`+project+`"}`); failed {
+		t.Fatalf("move_folder: %s", text)
+	}
+	// Its person decides who sees the project.
+	if w := owner.send(t, c, http.MethodPut, "/ui/api/v1/project-groups/"+project, `{"name":"Shop","picture":"shop","main":"widget","revision":1}`); w.Code != http.StatusOK {
+		t.Fatalf("main folder: %d %s", w.Code, w.Body)
 	}
 	text, failed = useTool(t, c, ownerKey, "create_ticket", `{"folder":"widget","text":"Fix the door","assignee":"Dana Lee","priority":"high","labels":["shop"]}`)
 	var ticket struct {
@@ -250,6 +258,13 @@ func testAgentKeyFollowsItsAccount(t *testing.T, database sessionDatabase) {
 		t.Errorf("keys after a reset: %v %v", left, err)
 	}
 
+	if w := owner.send(t, c, http.MethodPost, teammateTwoStepResetPath, `{"username":"sam"}`); w.Code != http.StatusOK {
+		t.Fatalf("two-step reset: %d %s", w.Code, w.Body)
+	}
+	wantKeyWorks(t, c, samKey, false, "after a two-step reset")
+	sam = mustSignIn(t, c, "sam", teammateNewPassword)
+	_, samKey = c.connect(t, sam, "Claude")
+
 	id := principalOf(t, c, "sam")
 	if w := owner.send(t, c, http.MethodPost, "/ui/api/v1/teammates/remove", `{"username":"sam"}`); w.Code != http.StatusOK {
 		t.Fatalf("remove: %d %s", w.Code, w.Body)
@@ -276,6 +291,64 @@ type brokenAgentKeys struct{ restjobs.AgentKeyStore }
 func (brokenAgentKeys) RemoveAgentKeys(context.Context, string) error { return errors.New("down") }
 func (brokenAgentKeys) AgentKey(context.Context, string) (restjobs.AgentKey, error) {
 	return restjobs.AgentKey{}, errors.New("down")
+}
+
+// The admin resets a password of a password file by changing the file.
+func TestSQLiteAgentKeyEndsWithAChangedPasswordFile(t *testing.T) {
+	onDurableStores(t, "SQLite", func(t *testing.T, database sessionDatabase) {
+		passwords := alicePasswordFile(t, "the first password")
+		c := &controller{database: database, build: func() *Handler {
+			h := testWebHandler(t).(*Handler)
+			h.passwords = passwords
+			return h
+		}}
+		c.startAgents()
+		_, key := c.connect(t, mustSignIn(t, c, "alice", "the first password"), "Claude")
+		for _, step := range []struct {
+			password string
+			works    bool
+		}{{"the first password", true}, {"the second password", false}} {
+			if err := c.store.CloseStore(); err != nil {
+				t.Fatal(err)
+			}
+			if !step.works {
+				passwords = alicePasswordFile(t, step.password)
+			}
+			c.startAgents()
+			wantKeyWorks(t, c, key, step.works, "with "+step.password)
+		}
+	})
+}
+
+// lateAgentKeys resets the person's password just before their new key is stored.
+type lateAgentKeys struct {
+	restjobs.AgentKeyStore
+	reset func()
+}
+
+func (l lateAgentKeys) CreateAgentKey(ctx context.Context, key restjobs.AgentKey) error {
+	l.reset()
+	return l.AgentKeyStore.CreateAgentKey(ctx, key)
+}
+
+func TestSQLiteAgentConnectedDuringAResetIsRemoved(t *testing.T) {
+	onDurableStores(t, "SQLite", func(t *testing.T, database sessionDatabase) {
+		c := agentController(t, database)
+		owner := mustSignIn(t, c, "owner", teammateOperatorPassword)
+		dana := c.teammate(t, owner, "dana")
+		id, keys := principalOf(t, c, "dana"), c.agentKeys
+		c.agentKeys = lateAgentKeys{keys, func() {
+			if w := owner.send(t, c, http.MethodPost, "/ui/api/v1/teammates/reset", `{"username":"dana"}`); w.Code != http.StatusOK {
+				t.Errorf("reset: %d %s", w.Code, w.Body)
+			}
+		}}
+		if w := dana.send(t, c, http.MethodPost, agentsPath, `{"name":"Claude"}`); w.Code != http.StatusUnauthorized || strings.Contains(w.Body.String(), agentKeyPrefix) {
+			t.Errorf("connect: %d %s", w.Code, w.Body)
+		}
+		if left, err := keys.AgentKeys(context.Background(), id); err != nil || len(left) != 0 {
+			t.Errorf("keys after the reset: %v %v", left, err)
+		}
+	})
 }
 
 func TestSQLiteAgentKeyOpensNothingElse(t *testing.T) {

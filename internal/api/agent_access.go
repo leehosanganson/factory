@@ -52,20 +52,24 @@ func writeAgentRefusal(w http.ResponseWriter, message string) {
 }
 
 // agentMayComplete reports whether a connected agent may close the ticket. Closing one with a result accepts it, which
-// a person does. A refusal is written here.
-func (h *Handler) agentMayComplete(w http.ResponseWriter, person viewer, threadID string) bool {
+// a person does. It returns the last run it looked at, so that a run started meanwhile stops the closing. A refusal is
+// written here.
+func (h *Handler) agentMayComplete(w http.ResponseWriter, person viewer, threadID string) (latest string, ok bool) {
 	snapshot, err := person.OwnThread(threadID)
 	if err != nil {
 		h.writeManagerError(w, err)
-		return false
+		return "", false
 	}
 	if slices.ContainsFunc(snapshot.Jobs, func(job restjobs.Snapshot) bool {
 		return !job.Status.Terminal() || job.Status == restjobs.StatusSucceeded
 	}) {
 		writeAgentRefusal(w, "This ticket has work on it. A person decides about its result in Factory.")
-		return false
+		return "", false
 	}
-	return true
+	if len(snapshot.Jobs) > 0 {
+		latest = snapshot.Jobs[len(snapshot.Jobs)-1].ID
+	}
+	return latest, true
 }
 
 type proposedPageResponse struct {
@@ -78,7 +82,8 @@ type proposedPageResponse struct {
 func (h *Handler) agentPage(w http.ResponseWriter, r *http.Request, name, pagePath, content, baseHash string, caller restserver.Principal, agent ActingAgent) {
 	author := livepage.User{ID: "connected-" + agent.ID, Name: agent.Name, Kind: livepage.KindAgent}
 	if person := h.PersonName(caller.ID); person != caller.ID {
-		author.Name += ", for " + person
+		// A page's history keeps no name with these marks.
+		author.Name += ", for " + strings.Join(strings.Fields(strings.NewReplacer("@", " ", "<", " ", ">", " ").Replace(person)), " ")
 	}
 	if baseHash == "" {
 		credit := h.contribution(caller.ID, "")

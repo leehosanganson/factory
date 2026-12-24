@@ -2524,6 +2524,7 @@
         "properties": {
           "steer_job_id": { "type": "string", "format": "uuid", "description": "Target a Job on this ticket. Without stop=true it must be running. Limits the cleaned body to 8192 UTF-8 bytes." },
           "stop": { "type": "boolean", "default": false, "description": "Requires steer_job_id. Save the instruction and request a stop together." },
+          "start": { "type": "boolean", "default": true, "description": "With false the comment never starts work or a reply. The next run still reads it. Not allowed with steer_job_id." },
           "body": {
             "type": "string",
             "minLength": 1,

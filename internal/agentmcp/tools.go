@@ -3,7 +3,7 @@ package agentmcp
 // toolList is every tool, always in this order, so a client can keep the list.
 var toolList = []tool{
 	define("list_projects", "List projects", "The projects with their folders, the folders without a project, and the agents that can be given a ticket.", reads, runListProjects),
-	define("create_project", "Create a project", "Makes a project.", adds, runCreateProject),
+	define("create_project", "Create a project", "Makes a project. Only the person you act for and the admin see it until a person chooses its main folder in Factory.", adds, runCreateProject),
 	define("update_project", "Change a project", "Changes a project's name or picture.", changes, runUpdateProject),
 	define("move_folder", "Move a folder", "Puts a folder or notebook in a project, or takes it out of one. A project's main folder is moved by a person.", changes, runMoveFolder),
 
@@ -11,7 +11,7 @@ var toolList = []tool{
 	define("get_ticket", "Read a ticket", "One ticket with its text, its last run and its comments.", reads, runGetTicket),
 	define("create_ticket", "Create a ticket", "Writes a ticket down. It starts an agent only when start_agent is given.", adds, runCreateTicket),
 	define("update_ticket", "Change a ticket", "Changes who a ticket is for, its agent, priority, due date, labels or goal. Only what is given changes.", changes, runUpdateTicket),
-	define("comment_on_ticket", "Comment on a ticket", "Adds a comment. When the ticket's agent waits for an answer, the comment can start its work again.", adds, runCommentOnTicket),
+	define("comment_on_ticket", "Comment on a ticket", "Adds a comment. It starts an agent only when start_work is true.", adds, runCommentOnTicket),
 	define("complete_ticket", "Complete a ticket", "Marks a ticket as done. A ticket with a result is completed by a person.", ends, runCompleteTicket),
 	define("stop_run", "Stop an agent's work", "Stops the agent that is working on a ticket now.", ends, runStopRun),
 

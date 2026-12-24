@@ -280,7 +280,9 @@ func TestTicketActions(t *testing.T) {
 	api := newFakeAPI(t)
 	api.on("POST /v1/threads/t1/comments", 201, `{"entry":{"id":"e1"},"started_job_id":"j1"}`)
 	api.want("comment_on_ticket", `{"id":"t1","text":"Yes"}`, `{"id":"e1","started_work":true}`)
-	api.called(`POST /v1/threads/t1/comments {"body":"Yes"}`)
+	api.called(`POST /v1/threads/t1/comments {"body":"Yes","start":false}`)
+	api.want("comment_on_ticket", `{"id":"t1","text":"Use blue","start_work":true}`, `{"id":"e1","started_work":true}`)
+	api.called(`POST /v1/threads/t1/comments {"body":"Use blue","start":true}`)
 
 	api.on("POST /v1/threads/t1/complete", 403, `{"error":{"code":"agent_not_allowed","message":"A person decides."}}`)
 	api.refused("complete_ticket", `{"id":"t1"}`, "A person decides.")
