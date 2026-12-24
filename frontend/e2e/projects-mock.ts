@@ -111,9 +111,12 @@ export async function openProjects(page: Page, setup: Setup = {}) {
     await route.fulfill({ json: { folder: alias, project: body.project } });
   });
   await page.goto(runtime.url + (setup.address ?? '#everything'));
-  await page.getByLabel('Access token').fill(setup.role === 'submitter' ? runtime.submitterToken : runtime.token);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  const signIn = async () => {
+    await page.getByLabel('Access token').fill(setup.role === 'submitter' ? runtime.submitterToken : runtime.token);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+  };
+  await signIn();
   await page.mouse.move(0, 0);
   await expect(page.locator('h1')).toBeAttached();
-  return state;
+  return Object.assign(state, { signIn });
 }

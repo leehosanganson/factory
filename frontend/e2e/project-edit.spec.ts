@@ -742,6 +742,19 @@ test.describe('an answer that comes late', () => {
     await expect(page.getByLabel('Access token')).toBeVisible();
   };
 
+  // The sign-in screen has no place for a toast: a wrong one would wait for the next person who signs in.
+  const nothingSaid = async (page: Page, state: Awaited<ReturnType<typeof openProjects>>, answer: () => void) => {
+    const url = page.url();
+    await page.getByLabel('Access token').fill('mine');
+    answer();
+    await page.evaluate(() => new Promise(done => setTimeout(done, 700)));
+    expect(page.url()).toBe(url);
+    await expect(page.getByLabel('Access token')).toBeFocused();
+    await state.signIn();
+    await expect(page.locator('h1')).toHaveText(/Everything|Bakery/);
+    await expect(toast(page)).toHaveCount(0);
+  };
+
   test('a double press makes one project', async ({ page }) => {
     const state = await openProjects(page);
     const { form, answer } = await create(page, state);
@@ -787,14 +800,7 @@ test.describe('an answer that comes late', () => {
     if (refused) state.refuse = { status: 503, code: 'projects_unavailable' };
     await page.keyboard.press('Escape');
     await signOut(page);
-    const { hash } = new URL(page.url());
-    await page.getByLabel('Access token').fill('mine');
-    answer();
-    await page.evaluate(() => new Promise(done => setTimeout(done, 700)));
-    await expect(toast(page)).toHaveCount(0);
-    await expect(page.getByText('Fair')).toHaveCount(0);
-    expect(new URL(page.url()).hash).toBe(hash);
-    await expect(page.getByLabel('Access token')).toBeFocused();
+    await nothingSaid(page, state, answer);
   });
 
   const remove = async (page: Page, state: Awaited<ReturnType<typeof openProjects>>) => {
@@ -840,12 +846,9 @@ test.describe('an answer that comes late', () => {
     await page.evaluate(() => { location.hash = '#project/p1'; });
     state.sent.length = 0;
     answer = await remove(page, state);
+    state.refuse = { status: 503, code: 'projects_unavailable' };
     await signOut(page);
-    const url = page.url();
-    answer();
-    await page.evaluate(() => new Promise(done => setTimeout(done, 700)));
-    await expect(toast(page)).toHaveCount(0);
-    expect(page.url()).toBe(url);
+    await nothingSaid(page, state, answer);
   });
 
   const rename = async (page: Page, state: Awaited<ReturnType<typeof openProjects>>) => {
@@ -878,10 +881,7 @@ test.describe('an answer that comes late', () => {
     const answer = await rename(page, state);
     state.refuse = { status: 409, code: 'revision_conflict' };
     await signOut(page);
-    answer();
-    await page.evaluate(() => new Promise(done => setTimeout(done, 700)));
-    await expect(toast(page)).toHaveCount(0);
-    await expect(page.getByText('Corner shop')).toHaveCount(0);
+    await nothingSaid(page, state, answer);
   });
 });
 
