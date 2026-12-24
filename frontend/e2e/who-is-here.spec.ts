@@ -131,7 +131,7 @@ for (const [screen, viewport] of [['desktop', wide], ['phone', phone]] as const)
         return { text: node.textContent, size: parseFloat(getComputedStyle(node).fontSize), room: node.getBoundingClientRect().width - range.getBoundingClientRect().width };
       }));
       for (const face of found) {
-        expect(face.size, `size of ${face.text}`).toBeGreaterThanOrEqual(12);
+        expect(face.size, `size of ${face.text}`).toBeGreaterThanOrEqual(14);
         expect(face.room, `room around ${face.text}`).toBeGreaterThanOrEqual(4);
       }
     };
@@ -146,6 +146,11 @@ for (const [screen, viewport] of [['desktop', wide], ['phone', phone]] as const)
     const corner = (face: Locator) => face.evaluate((node) => parseFloat(getComputedStyle(node).borderTopLeftRadius) + (getComputedStyle(node).borderTopLeftRadius.endsWith('%') ? 100 : 0));
     expect(await corner(working.locator('.live-face'))).toBeLessThanOrEqual(8);
     expect(await corner(page.locator('.live-roster .live-face').first())).toBeGreaterThan(8);
+    // Faces are round and agents square, never stretched.
+    for (const face of [page.locator('.live-roster .live-face').first(), working.locator('.live-face')]) {
+      const box = (await face.boundingBox())!;
+      expect(Math.abs(box.width - box.height)).toBeLessThanOrEqual(1);
+    }
   });
 
   test('a card and its assignee list have faces that can be read', async ({ page }, info) => {

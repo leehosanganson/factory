@@ -79,7 +79,7 @@ test('Markdown marks hide off the cursor line and show on it, and the text never
   await expect(line(page, 'Kitchen')).toHaveClass(/cm-md-h2/);
   await expect(line(page, 'cabinets')).toHaveText('The cabinets need paint and oil.');
   expect(await line(page, 'cabinets').locator('.cm-md-code').getByText('oil', { exact: true }).evaluate((node) => getComputedStyle(node).fontFamily)).toMatch(/mono/i);
-  expect(await line(page, 'cabinets').getByText('cabinets', { exact: true }).evaluate((node) => getComputedStyle(node).fontWeight)).toBe('500');
+  expect(await line(page, 'cabinets').getByText('cabinets', { exact: true }).evaluate((node) => getComputedStyle(node).fontWeight)).toBe('600');
   await expect(line(page, 'landlord')).toHaveText('Ask the landlord first.');
   await expect(line(page, 'measure')).toHaveClass(/cm-md-fence/);
   const sizes = await page.evaluate(() => ['.cm-md-h2', '.cm-line:not([class*="cm-md-"])'].map((selector) => parseFloat(getComputedStyle(document.querySelector(`#page-text ${selector}`)!).fontSize)));

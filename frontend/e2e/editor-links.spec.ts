@@ -22,6 +22,7 @@ test('[[ lists the other pages, and a pick writes a link that opens the page', a
   await placePageCursor(editor, 'Costs are in '.length);
   await page.keyboard.type('[[');
   await expect(menu(page).getByRole('option')).toHaveText(['Budget', 'Paint colours']);
+  await expect(menu(page).getByTitle('Paint colours')).toBeVisible();
   await page.keyboard.type('pai');
   await expect(menu(page).getByRole('option')).toHaveText(['Paint colours']);
   await page.keyboard.press('Enter');
