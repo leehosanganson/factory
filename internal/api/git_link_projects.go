@@ -17,7 +17,7 @@ import (
 const (
 	maxGitLinkProjects    = 20
 	maxGitLinkFileBytes   = 64 << 10
-	gitLinkUnavailableMsg = "Projects from a link need Factory's Docker Compose setup and a separate Worker."
+	gitLinkUnavailableMsg = "Projects from a link need Factory's Docker Compose setup."
 	gitLinkRequestBytes   = 4096
 )
 

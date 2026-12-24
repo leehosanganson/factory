@@ -107,5 +107,5 @@ func (h *Handler) agentReturning() bool {
 }
 
 func writeExecutionNotReady(w http.ResponseWriter) {
-	writeError(w, http.StatusServiceUnavailable, "execution_not_ready", "Configure and validate Worker credentials before submitting work.")
+	writeError(w, http.StatusServiceUnavailable, "execution_not_ready", "No agent is ready yet. Finish AI model setup, then send this again.")
 }

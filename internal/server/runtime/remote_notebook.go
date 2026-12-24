@@ -568,7 +568,7 @@ func notebookMessage(err error) (string, string) {
 	case errors.Is(err, projectsfolder.ErrUnsafeGitConfig):
 		return "unsupported", "This notebook has settings that could run other programs, so Factory will not open it."
 	case errors.Is(err, projectsfolder.ErrRootInvalid):
-		return "failed", "Factory cannot reach its notebooks now. Ask an admin to check the Worker."
+		return "failed", "Factory cannot reach its notebooks now. Ask an admin to check that Factory's helper is running."
 	}
 	return "failed", "Factory couldn't finish this. Try again."
 }
