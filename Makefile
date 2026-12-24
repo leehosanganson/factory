@@ -313,6 +313,8 @@ compose-check:
 	  { $(COMPOSE) --env-file /dev/null -f docker-compose.yaml -f docker-compose.sandbox.yaml config --format json; \
 	    deploy FACTORY_PROXY_ADDRESS=; deploy FACTORY_PROXY_ADDRESS=192.168.1.5; } | jq -es '$(CHECK_DEPLOY_COMPOSE)' >/dev/null \
 	    || { echo 'deploy/compose/compose.yaml no longer agrees with docker-compose.yaml, or publishes or shares too much; see CHECK_DEPLOY_COMPOSE' >&2; exit 1; }
+	@FACTORY_UI_HOSTNAME=factory.example.com FACTORY_WORKER_PORT=19090 $(COMPOSE) --env-file deploy/compose/.env.example -f deploy/compose/compose.yaml -f deploy/compose/compose.host-worker.yaml config --format json \
+		| jq -e '.services | .worker.scale == 0 and .gateway.scale == 0 and (.controller.ports | length == 1 and .[0].host_ip == "127.0.0.1" and .[0].published == "19090" and .[0].target == 8080)' >/dev/null || { echo 'Host Worker mode must stop the Worker and gateway and publish the Controller only on loopback' >&2; exit 1; }
 	@# Sandbox mode, from dry runs in a scratch copy: make up turns it on without an .env, keeps an .env from
 	@# before that default native with a notice, and otherwise follows SANDBOX, then FACTORY_SANDBOX; down,
 	@# logs and watch follow .env, and e2e only SANDBOX. A "!" pattern must not appear.
