@@ -3,6 +3,7 @@ import { useLayer } from './layer';
 import { checkResult } from './check-results';
 import { chosenNoChecksLimitation } from './project-checks';
 import type { Job } from './request-review';
+import { onlyDocuments } from './run-checks';
 
 const changesSomething = (job: Job) => !!(job.pull_request || job.folder_result || job.changes?.length || job.download);
 
@@ -14,7 +15,7 @@ export function approvalDoubts(job: Job | undefined, notes: number): string[] {
     const problems = checks.filter((check) => check.outcome !== 'passed');
     // An admin who does not hold the request is not sent its checks.
     if (!job.verification) doubts.push('Factory cannot show you whether this work was checked.');
-    else if (!checks.length && !job.verification.limitations?.includes(chosenNoChecksLimitation)) doubts.push('No tests or checks ran on this work.');
+    else if (!checks.length && !job.verification.limitations?.includes(chosenNoChecksLimitation) && !onlyDocuments(job)) doubts.push('No tests or checks ran on this work.');
     if (problems.length) doubts.push(`Not every check passed: ${problems.map(checkResult).join(', ')}.`);
   }
   if (notes) doubts.push(notes === 1 ? 'Your note on a line was not sent. Approving leaves it unsent.' : `Your ${notes} notes on lines were not sent. Approving leaves them unsent.`);
