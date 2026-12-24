@@ -29,6 +29,15 @@ test('Tab and Shift+Tab go from cell to cell over the row of dashes', async ({ p
   await expectPageValue(editor, body.replace('Item', 'Items').replace('Price', 'Prices(EUR)').replace('Tiles', 'Tiles!'));
 });
 
+test('both top corners of a table are round', async ({ page }) => {
+  const { editor } = await openEditor(page, `Shopping\n\n${table}`);
+  const cells = editor.locator('.cm-table-head .cm-table-cell');
+  await expect(cells).toHaveCount(2);
+  await expect(cells.first()).toHaveCSS('border-top-left-radius', '6px');
+  await expect(cells.first()).toHaveCSS('border-top-right-radius', '0px');
+  await expect(cells.last()).toHaveCSS('border-top-right-radius', '6px');
+});
+
 test('Tab in the last cell and Shift+Tab in the first leave the text', async ({ page }) => {
   const { editor } = await openEditor(page, table);
   await put(editor, table, '25');

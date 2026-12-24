@@ -286,6 +286,25 @@ test('an open comment stays open while someone else types', async ({ page }) => 
   await expect(card(page)).toHaveCount(0);
 });
 
+test('on a phone, people, comments and offline status leave Assign on the same row', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mock = new LiveMock(text);
+  mock.join('c-ben', ben);
+  mock.join('c-jay', { ...ben, id: 'u-jay', name: 'Jay Park' });
+  mock.addComment('oven', 'Gas?', { ...ben, name: 'Ben Hill' });
+  await openPlan(page, mock);
+  const face = pin(page, 'Ben Hill');
+  await expect(face).toBeVisible();
+  await expect(count(page).locator('svg')).toBeVisible();
+  expect((await face.boundingBox())!.width).toBeGreaterThanOrEqual(28);
+  mock.offline = true;
+  await expect(page.locator('.live-status-short')).toHaveText('Offline');
+  const back = await page.getByRole('link', { name: 'Back to pages' }).boundingBox();
+  const assign = await page.getByRole('button', { name: 'Assign', exact: true }).boundingBox();
+  expect(assign!.y).toBeCloseTo(back!.y, 0);
+  await expectNoHorizontalScroll(page);
+});
+
 test('a new comment stands beside its words, also far down the page', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const mock = new LiveMock(text);

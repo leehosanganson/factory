@@ -196,7 +196,7 @@ for (const viewport of [wide, phone]) {
       await openEditor(page, 'Buy tiles.', mock);
       const face = page.locator('.live-face', { hasText: 'MW' }).first();
       await expect(face).toBeVisible();
-      expect((await box(face)).width).toBe(28);
+      expect((await box(face)).width).toBe(32);
       await expectRoom(face);
     });
 

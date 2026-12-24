@@ -37,7 +37,7 @@
   .sidebar { position: fixed; inset: 0 auto 0 0; width: var(--sidebar-width); z-index: 10; }
   .sidebar nav a, .sidebar-footer a, .sidebar-footer .quiet, .sidebar .install-app-menu summary { min-height: 32px; }
   .sidebar .new-request { min-height: var(--button-height); }
-  .selection-action { left: var(--sidebar-width); }
+  .workbench .selection-action { left: var(--sidebar-width); }
 }
 .workbench:has(.phone-bar) { --phone-bar-height: calc(53px + env(safe-area-inset-bottom)); }
 .phone-bar {

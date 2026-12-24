@@ -749,15 +749,15 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         {liveSession && livePeople && <CommentList session={liveSession} people={livePeople} />}
         {dirty && <IconButton icon="save" label="Save" title="Save" aria-keyshortcuts="Control+S Meta+S" disabled={saving || handing} onClick={() => void save()} />}
         <PageMenu>
-          <button type="button" onClick={() => saveFile(new Blob([liveSession ? draft : loaded.content], { type: 'text/markdown;charset=utf-8' }), file)}>Download Markdown (.md)</button>
-          <button type="button" disabled={preparing !== ''} onClick={() => void download('Word file')}>{preparing === 'Word file' ? 'Preparing the Word file…' : 'Download Word (.docx)'}</button>
-          <button type="button" disabled={preparing !== ''} onClick={() => void download('zip')}>{preparing === 'zip' ? 'Preparing the zip…' : 'Download notebook (.zip)'}</button>
-          <a href={historyHref(name, file)}>History</a>
-          <button type="button" onClick={() => void copyPage()}>Copy formatted text</button>
-          <button type="button" title="To make a PDF, choose Save as PDF as the destination in the print dialog." aria-description="To make a PDF, choose Save as PDF as the destination in the print dialog." onClick={() => window.print()}>Print or save as PDF</button>
           <button type="button" aria-pressed={preview} onClick={() => { setPreview(!preview); setSelection(null); }}>{preview ? 'Write' : 'Preview'}</button>
           <button type="button" aria-pressed={formatting} onClick={() => setFormatting(!formatting)}>Formatting</button>
           {(prefix || raw) && <button type="button" onClick={() => { setRaw(!raw); setSelection(null); }}>{raw ? 'Hide repeated title' : 'Edit Markdown title'}</button>}
+          <a href={historyHref(name, file)}>History</a>
+          <button type="button" onClick={() => void copyPage()}>Copy formatted text</button>
+          <button type="button" title="To make a PDF, choose Save as PDF as the destination in the print dialog." aria-description="To make a PDF, choose Save as PDF as the destination in the print dialog." onClick={() => window.print()}>Print or save as PDF</button>
+          <button type="button" className="page-export" onClick={() => saveFile(new Blob([liveSession ? draft : loaded.content], { type: 'text/markdown;charset=utf-8' }), file)}>Download Markdown (.md)</button>
+          <button type="button" disabled={preparing !== ''} onClick={() => void download('Word file')}>{preparing === 'Word file' ? 'Preparing the Word file…' : 'Download Word (.docx)'}</button>
+          <button type="button" disabled={preparing !== ''} onClick={() => void download('zip')}>{preparing === 'zip' ? 'Preparing the zip…' : 'Download notebook (.zip)'}</button>
           {dirty && <button type="button" disabled={saving || handing} onClick={() => void cancelEditing()}>Discard edits</button>}
         </PageMenu>
         <button type="button" aria-description={agent} title={`Assign to ${agent}`} className={live ? 'page-agent live' : 'page-agent'} ref={toolRef} disabled={saving || handing} aria-expanded={handing} onClick={() => setHanding(true)}>Assign</button>
