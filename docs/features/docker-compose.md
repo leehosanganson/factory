@@ -117,6 +117,8 @@ A backup holds every password and key and is not encrypted, so keep it private. 
 | `Pool overlaps with other one on this address space` | Another network, or a second Factory, uses 10.213.0. Set `FACTORY_NETWORK` in `.env` |
 | `Put that file back from your backup` | A secret that cannot be made again is gone. Nothing was changed |
 | Jobs fail after `docker system prune -a` | Run `docker compose up -d` to get the agents' image back |
+| "This address is not secure" | You opened Factory at an `http://` address. Open your proxy's `https://` address |
+| "The proxy in front of Factory changes its address" | The proxy does not keep the `Host` header |
 | `421` or "Open Factory at its own address" | The name differs from `FACTORY_UI_HOSTNAME`, or the proxy changes the `Host` header |
 
 This was tested with Docker Engine 29 and Compose 5.8 on Linux. Docker Desktop, rootless Docker, Podman and SELinux were not.

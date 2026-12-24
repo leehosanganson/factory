@@ -233,7 +233,8 @@ If your Ingress controller uses the node's own network, the UI may refuse it. Ad
 ## If something is wrong
 
 - `kubectl -n factory get pods` shows what is not running, and `kubectl -n factory logs deploy/controller` says why.
-- **Sign-in never works, or the page says to open Factory at its own address:** the Ingress changed the `Host` header, or `FACTORY_UI_HOSTNAME` is not the address you typed.
+- **The page says "This address is not secure":** it was opened at an `http://` address. Open the Ingress's `https://` address.
+- **Sign-in says the proxy changes Factory's address, or the page says to open Factory at its own address:** the Ingress changed the `Host` header, or `FACTORY_UI_HOSTNAME` is not the address you typed.
 - **One person's wrong passwords lock everyone out:** `FACTORY_INGRESS_ADDRESSES` does not include the Ingress controller, or the cluster hides visitors' addresses before the Ingress sees them. For the second, set `externalTrafficPolicy: Local` on the Ingress controller's Service.
 
 ## Limits
