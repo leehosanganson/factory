@@ -57,13 +57,8 @@
 .workbench .page-more-menu > :is(button, a):is(:hover, :focus-visible) { background: var(--hover); }
 .workbench .page-more-menu > .danger-text { color: var(--bad); }
 /* Filter is an icon alone until a filter is on. The active filter then shows its words alone when the header has room
-   for them (360px, or 440px beside the Needs you jump), and its icon alone otherwise; its name stays in the button's
-   accessible name. */
+   for them (360px), and its icon alone otherwise; its name stays in the button's accessible name. */
 .filter-on .filter-button > svg { display: none; }
-@container page-head (width < 440px) {
-  .page-actions:has(.board-tools > .answer-jump) .filter-on .filter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .page-actions:has(.board-tools > .answer-jump) .filter-on .filter-button > svg { display: block; }
-}
 @container page-head (width < 360px) {
   .filter-on .filter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .filter-on .filter-button > svg { display: block; }

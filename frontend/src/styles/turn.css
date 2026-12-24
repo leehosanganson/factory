@@ -14,16 +14,26 @@
 @media (width < 941px) { .ticket-progress > .assignee-picker:not(.is-empty) + .turn-face { margin-left: -8px; } }
 .ticket-progress > .ticket-agent + .turn-face { margin-left: -9px; }
 .notice-faces > .agent-face + .turn-face { margin-left: -1px; }
+/* The Inbox keeps both faces in columns: a person without an agent stands in the person's place, and the ring of a
+   working agent starts on the tile's edge, so the tile is as wide as those above and below it. */
+.notice-faces > .turn-face:first-child { margin-left: calc(var(--face-size) - 1px); }
+.notice-row > .notice-faces[data-live] > .agent-face { outline-offset: -1px; }
 :is(.assignee-picker, .ticket-agent, .agent-face) + .turn-face > .ticket-face { box-shadow: inset 0 0 0 1.5px var(--turn), 0 0 0 2px var(--turn-gap, var(--panel)); }
 
 /* The board's one press: my own face with the number of requests that wait for me. */
-.workbench .waiting-toggle { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 0 8px 0 0; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-soft); font-size: .875rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.workbench .waiting-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: var(--button-height); margin: 0; padding: 0 8px 0 1px; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-soft); font-size: .875rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 .workbench .waiting-toggle:hover { background: var(--hover); }
-.workbench .waiting-toggle[aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+/* On, it is filled like the pressed half of Mine and Everyone and has a tick, and the face takes the opposite colours. */
+.workbench .waiting-toggle[aria-pressed="true"] { background: var(--action); color: var(--on-action); box-shadow: none; }
+.workbench .waiting-toggle[aria-pressed="true"]:hover { background: var(--action-strong); }
+.waiting-toggle[aria-pressed="true"] > .turn-face[data-mine] > .ticket-face { background: var(--on-action); color: var(--action); box-shadow: none; }
+/* What waits for you leads the tools: your face, then the Needs you jump. */
+.board-waits { display: contents; }
+.board-waits > * { flex: none; }
 @media (width < 941px) {
-  .workbench .waiting-toggle { min-width: 44px; min-height: 44px; padding: 0 12px 0 8px; box-shadow: inset 0 0 0 1px var(--control-line); }
-  /* When the tools take a line under the title, what waits stays beside it: your face, then the Needs you jump. */
-  .board-waits { grid-area: 1 / 3; justify-self: end; display: flex; align-items: center; gap: var(--space-1); margin-left: var(--space-2); }
+  .workbench .waiting-toggle { min-width: 44px; padding: 0 12px 0 8px; box-shadow: inset 0 0 0 1px var(--control-line); }
+  /* When the tools take a line under the title, what waits stays beside it. */
+  .board-waits:has(+ .is-line) { grid-area: 1 / 3; justify-self: end; display: flex; align-items: center; gap: var(--space-1); margin-left: var(--space-2); }
 }
 
 /* This week: the face stands at the end of the row, as in the Inbox. */

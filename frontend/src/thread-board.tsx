@@ -177,6 +177,9 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   const [query, setQuery] = useState('');
   // waitingOnly keeps only the requests whose next step is mine.
   const [waitingOnly, setWaitingOnly] = useState(false);
+  // hasWaited keeps that button on the page after the last such request is done, so it never goes away under a finger or
+  // the keyboard focus.
+  const [hasWaited, setHasWaited] = useState(false);
   const [ownerFilter, setOwnerFilter] = useState('any');
   // sortOrder 'newest' is the board's own order: by place, which starts newest first. An older server only has newest first.
   const [sortOrder, setSortOrder] = useState<'newest' | 'due' | 'priority'>('newest');
@@ -523,9 +526,12 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   // All clear is about every loaded request, not just the ones the filter shows: a filter never hides that
   // something needs the person. When it does hide such requests, the Needs you slot says so and offers to show them.
   const needsYou = laneRows('attention').length;
-  const hiddenNeedsYou = threads.filter(thread => threadLane(thread) === 'attention' && (!waitingOnly || waitsForMe(thread))).length - needsYou;
-  const clear = !needsYou;
+  // While only what waits for me shows, that is the work a filter can hide, whatever its lane.
   const waitingCount = threads.filter(waitsForMe).length;
+  if (waitingCount > 0 && !hasWaited) setHasWaited(true);
+  const hiddenNeedsYou = waitingOnly ? waitingCount - visible.length : threads.filter(thread => threadLane(thread) === 'attention').length - needsYou;
+  const hiddenWords = waitingOnly ? hiddenNeedsYou === 1 ? 'waits for you' : 'wait for you' : hiddenNeedsYou === 1 ? 'needs you' : 'need you';
+  const clear = !needsYou;
   // The lanes already count what is open, so this line only says what they do not: a wait for an agent, or that nothing is open.
   const open = threads.filter(thread => thread.mine !== false && !thread.completed_at);
   const waiting = open.filter(thread => thread.waiting).length;
@@ -533,7 +539,8 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   const showTodo = laneRows('todo').length > 0 || quick.open || quick.failed.length > 0 || (canAdd && wide && !selectedID && !waitingOnly);
   // Only what waits for me leaves lanes empty, and an empty lane then says nothing.
   const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => (!clear || group.id !== 'attention') && (!waitingOnly || laneRows(group.id).length))];
-  const clearFilters = () => { setWaitingOnly(false); setOwnerFilter('any'); setDueFilter('any'); setPriorityFilter('any'); setLabelFilter('any'); setQuery(''); };
+  // The button that clears the filters goes away with them, so the focus moves to Filter, which stays.
+  const clearFilters = () => { filterButton.current?.focus({ preventScroll: true }); setOwnerFilter('any'); setDueFilter('any'); setPriorityFilter('any'); setLabelFilter('any'); setQuery(''); };
   const board = <>
     {failedRows.length > 0 && <section className="ticket-lane ticket-failed" data-lane="failed" aria-labelledby="lane-failed">
       {heading(failedGroup, failedRows.length)}
@@ -542,7 +549,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     {clear && !hiddenNeedsYou && waiting > 0 && <p className="all-clear agent-waiting">{waiting} {waiting === 1 ? 'request is' : 'requests are'} waiting for an agent</p>}
     {(waitingOnly ? !waitingCount : clear && !open.length) && <p className="all-clear">All clear<span className="visually-hidden">: nothing needs you</span></p>}
     {clear && hiddenNeedsYou > 0 && <p className="all-clear hidden-needs-you">
-      {hiddenNeedsYou} {hiddenNeedsYou === 1 ? 'needs' : 'need'} you · hidden by filter
+      {hiddenNeedsYou} {hiddenWords} · hidden by filter
       <button type="button" className="secondary" onClick={clearFilters}>Show</button>
     </p>}
     <div className="ticket-lanes" data-count={shownLanes.length}>{shownLanes.map(lane)}</div>
@@ -560,29 +567,27 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   ].filter(Boolean);
   const filterWords = activeFilters.join(' · ');
   const filterToggle = { ref: filterButton, 'aria-expanded': filtersOpen, 'aria-controls': 'board-filters', onClick: () => setFiltersOpen(!filtersOpen) };
-  // The Mine and Everyone switch leads the title row's tools at every width.
   const scopeSwitch = onScope && <div className="board-scope" role="group" aria-label="Which requests to show">
     <button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button>
     <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone</button>
   </div>;
-  // My own face, filled as it is on the cards that wait for me, keeps only those cards. It stays after the last one is done.
-  const waitingToggle = (waitingCount > 0 || waitingOnly) && <button type="button" className="waiting-toggle" aria-pressed={waitingOnly} aria-label={`Waiting for you: ${waitingCount}`} title="Waiting for you" onClick={() => setWaitingOnly(!waitingOnly)}>
-    <TurnFace turn={{ mine: true, owner: false, tone: 'accent' }}/>{waitingCount}
+  // My own face, filled as it is on the cards that wait for me, keeps only those cards. A tick says it is on.
+  const waitingToggle = hasWaited && <button type="button" className="waiting-toggle" aria-pressed={waitingOnly} aria-label={`Waiting for you: ${waitingCount}`} title="Waiting for you" onClick={() => setWaitingOnly(!waitingOnly)}>
+    <TurnFace turn={{ mine: true, owner: false, tone: 'accent' }}/>{waitingCount}{waitingOnly && <Icon name="check"/>}
   </button>;
   // On a phone the short words Needs you and the count show; the whole sentence stays in the button's name.
   const jump = firstAnswer && firstAnswer !== visibleAnswer && <button type="button" className="answer-jump" onClick={() => onSelect(firstAnswer, 'answer')}>
     <span className="jump-short" aria-hidden="true">Needs you </span>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} you</span>
   </button>;
-  // When the tools do not fit beside the title on a phone (the Needs you jump, what waits for me beside the switch, an active filter, or a very narrow
-  // screen), the face and the jump stay beside the title and the rest make one left-aligned line under it. The page source
-  // follows that reading order, so the tab order matches. The slots keep their places, so nothing remounts.
+  // What waits for me and the Needs you jump lead the tools at every width. When the tools do not fit beside the title on
+  // a phone (the jump, what waits for me beside the switch, an active filter, or a very narrow screen), those two stay
+  // beside the title and the rest make one left-aligned line under it. The page source follows that reading order, so the
+  // tab order matches, and each tool keeps its one place in it, so nothing remounts and loses the focus.
   const line = phone && (Boolean(jump) || Boolean(filterWords) || Boolean(onScope && waitingToggle) || tiny);
   const tools = <>
-    {line && (waitingToggle || jump) && <span className="board-waits">{waitingToggle}{jump}</span>}
+    {(waitingToggle || jump) && <span className="board-waits">{waitingToggle}{jump}</span>}
     <div className={line ? 'board-tools is-line' : 'board-tools'}>
       {scopeSwitch}
-      {!line && waitingToggle}
-      {!line && jump}
       <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
       <span className={filterWords ? 'filter-on' : 'filter-off'}>
         <button type="button" className="secondary filter-button" aria-label={filterWords ? `Filter: ${filterWords}` : 'Filter'} title={filterWords ? `Filter: ${filterWords}` : undefined} {...filterToggle}>

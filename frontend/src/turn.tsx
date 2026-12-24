@@ -14,10 +14,12 @@ export type Turn = { mine: boolean; owner: boolean; name?: string; tone: string 
 
 // personTurn works out from a request's own row which person must act next, and gives nothing while an agent works, when
 // the request is over, or when a Todo ticket belongs to nobody. A question waits for everyone who holds the request, so a
-// holder sees themselves; other results wait for the owner, or for the sender when there is no owner.
+// holder sees themselves; other results wait for the owner, or for the sender when there is no owner. The board files a
+// teammate's failed run under Done (threadLane), where nobody has to act, so it waits for nobody here either.
 export function personTurn(thread: RequestFields & Pick<Thread, 'mine' | 'owner' | 'owner_name' | 'owner_mine'>): Turn | undefined {
   const { key, tone } = requestStatus(thread);
   if (key !== 'needs_you' && key !== 'review' && key !== 'failed' && !(key === 'todo' && thread.owner)) return undefined;
+  if (key === 'failed' && thread.mine === false) return undefined;
   const mine = thread.mine === true || !!thread.owner_mine;
   const owner = !!thread.owner && (!!thread.owner_mine || !(key === 'needs_you' && mine));
   return owner ? { mine: !!thread.owner_mine, owner, name: thread.owner_name || thread.owner, tone } : { mine, owner, tone };

@@ -18,7 +18,8 @@ import { phoneLayout } from './app-shell';
 // A hand-off to a notebook has notebook set instead of project, and review_job_id when its changes wait for the operator's review.
 // can_open says the reader may open the request; an older server leaves it out, and the title stays text.
 // Owner fields are the request's owner label, shown to the same viewers the board shows it to; an unassigned request has none.
-export type DigestItem = RequestFields & { id: string; created_at: string; finished_at?: string; title?: string; can_open?: boolean; project?: string; needs_answer?: boolean; pull_request?: { url: string; number: number }; notebook?: string; review_job_id?: string; owner?: string; owner_name?: string; owner_mine?: boolean };
+// mine is true for a request the reader sent or is assigned, and left out otherwise.
+export type DigestItem = RequestFields & { id: string; mine?: boolean; created_at: string; finished_at?: string; title?: string; can_open?: boolean; project?: string; needs_answer?: boolean; pull_request?: { url: string; number: number }; notebook?: string; review_job_id?: string; owner?: string; owner_name?: string; owner_mine?: boolean };
 // DigestReminder is a dated line from a notebook page. Overdue is true when its date is before the viewed week, which is the current week.
 export type DigestReminder = { notebook: string; notebook_title: string; page: string; page_title: string; line: number; text: string; date: string; time?: string; overdue?: boolean };
 export type Digest = {
@@ -326,8 +327,8 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   useAnnounce(moved && digest && !loading ? weekLabel(digest, true) : '');
   const result = (item: DigestItem, laneStatus: StatusKey) => {
     const { word, tone, saysMore } = itemStatus(item, laneStatus);
-    // The digest names only the owner, so a request without one has no face.
-    const turn = item.owner ? personTurn(item) : undefined;
+    // The digest does not say who sent a teammate's request, so one without an owner has no face.
+    const turn = item.owner || item.mine ? personTurn(item) : undefined;
     return <><Line title={threadLabel(item)} href={item.can_open ? `#request/${encodeURIComponent(item.id)}` : undefined} meta={[
       (byOwner || saysMore) && <span className="digest-status" data-tone={tone}>{word}</span>,
       !byOwner && item.owner && <span className="two-lines" title={item.owner_name || item.owner}>{item.owner_name || item.owner}</span>,
