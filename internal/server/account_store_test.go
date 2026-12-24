@@ -225,6 +225,34 @@ func TestResetIssuesNewStartingPasswordAndRequiresChange(t *testing.T) {
 	}
 }
 
+func TestPrincipalIsOnlyAnAccountInUse(t *testing.T) {
+	store, _ := newAccountStore(t, nil)
+	want := func(when string, found bool) {
+		t.Helper()
+		if got, ok := store.Principal("dana"); ok != found || found && (got.ID != "tm-dana" || got.Role != "submitter") {
+			t.Errorf("%s: %v %v, want an account in use: %v", when, got, ok, found)
+		}
+	}
+	want("unknown", false)
+	_, password, err := store.AddTeammate("Dana", "dana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want("with a starting password", false)
+	if err := changePassword(store, "dana", password, "a-brand-new-password"); err != nil {
+		t.Fatal(err)
+	}
+	want("in use", true)
+	if _, _, err := store.ResetTeammate("dana"); err != nil {
+		t.Fatal(err)
+	}
+	want("after a reset", false)
+	if _, _, err := store.RemoveTeammate("dana"); err != nil {
+		t.Fatal(err)
+	}
+	want("removed", false)
+}
+
 func TestSetTeammateNameChangesOnlyAnEnabledTeammate(t *testing.T) {
 	store, path := newAccountStore(t, nil)
 	if _, _, err := store.AddTeammate("Dana", "dana"); err != nil {

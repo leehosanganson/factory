@@ -16,7 +16,7 @@ type Shown = { name: string; agent?: boolean; approved?: boolean };
 function MakerNames({ names }: { names: Shown[] }) {
   return names.map(({ name, agent = false, approved }, i) => <Fragment key={i}>
     {approved && <span className="maker-approved"><Icon name="check"/></span>}
-    <span className="maker"><MakerFace name={name} agent={agent}/><span className="maker-name">{name === 'you' ? 'You' : name}</span></span>
+    <span className="maker"><MakerFace name={agent ? name.split(', for ')[0] : name} agent={agent}/><span className="maker-name">{name === 'you' ? 'You' : name}</span></span>
   </Fragment>);
 }
 
@@ -25,6 +25,7 @@ function MakerNames({ names }: { names: Shown[] }) {
 // and who approved it always show. Screen readers hear the full sentences instead.
 export function Makers({ who, makers = [], most = Infinity }: { who: string; makers?: Maker[]; most?: number }) {
   const { people, groups } = makerGroups(makers.length ? makers : [{ name: who }]);
+  const direct = new Set(makers.filter((maker) => maker.direct).map(({ name }) => name));
   const agents = groups.flatMap(({ agents, by }): Shown[] => [
     ...agents.map((name) => ({ name, agent: true })),
     ...by.map((name, i) => ({ name, approved: i === 0 })),
@@ -35,7 +36,7 @@ export function Makers({ who, makers = [], most = Infinity }: { who: string; mak
   return <span className="makers">
     <span className="sr-only">{makerWords(who, makers).join(' ')}</span>
     <span className="maker-row" aria-hidden="true">
-      <MakerNames names={named.map((name) => ({ name }))}/>
+      <MakerNames names={named.map((name) => ({ name, agent: direct.has(name) }))}/>
       {named.length < people.length && <span className="maker-more">+{people.length - named.length}</span>}
       <MakerNames names={agents}/>
     </span>

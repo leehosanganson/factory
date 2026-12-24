@@ -318,6 +318,15 @@ func (a *PasswordAccounts) CredentialCurrent(username, credential string) bool {
 	return credential != "" && a.Credential(username) == credential
 }
 
+// Principal is who username is, or false for an unknown account.
+func (a *PasswordAccounts) Principal(username string) (Principal, bool) {
+	if a == nil {
+		return Principal{}, false
+	}
+	principal, found := a.principals[a.accounts[username].PrincipalID]
+	return principal, found && principal.ID != ""
+}
+
 func (a *PasswordAccounts) Authenticate(username, password string) (Principal, bool) {
 	if a == nil || len(username) > 64 || len(password) > 1024 || password == "" {
 		return Principal{}, false

@@ -541,7 +541,7 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 		writePageAnswer(w, data, err)
 		return
 	}
-	h.savePage(w, r, route.name, pagePath, principal)
+	h.savePage(w, r, route.name, pagePath, caller)
 }
 
 // serveNotebookResult answers the review of an agent result in a notebook, and its Keep,
@@ -894,7 +894,7 @@ func (h *Handler) keepForMaker(ctx context.Context, name string, maker viewer) e
 	return err
 }
 
-func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePath, principal string) {
+func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePath string, caller restserver.Principal) {
 	var input struct {
 		Content  string `json:"content"`
 		BaseHash string `json:"base_hash"`
@@ -910,11 +910,15 @@ func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePat
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	if live := h.live.lookup(name, pagePath); live != nil {
-		h.saveLivePage(w, r, live, input.Content, input.BaseHash, principal)
+	if agent, ok := actingAgent(r); ok {
+		h.agentPage(w, r, name, pagePath, input.Content, input.BaseHash, caller, agent)
 		return
 	}
-	data, err := h.pages.Save(r.Context(), name, pagePath, input.Content, input.BaseHash, h.pageCredits(principal, ""))
+	if live := h.live.lookup(name, pagePath); live != nil {
+		h.saveLivePage(w, r, live, input.Content, input.BaseHash, caller.ID)
+		return
+	}
+	data, err := h.pages.Save(r.Context(), name, pagePath, input.Content, input.BaseHash, h.pageCredits(caller.ID, ""))
 	writePageAnswer(w, data, err)
 }
 

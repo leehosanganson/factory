@@ -20,6 +20,8 @@ type Entry = {
   live_state?: 'waiting' | 'live' | 'uncertain';
   author: string;
   author_name?: string;
+  // via is the connected agent that wrote this for the author.
+  via?: string;
   author_kind: 'agent' | 'person';
   body: string;
   mentions?: Mention[];
@@ -35,6 +37,11 @@ export type DiscussionProps = {
   readEntries: (id: string, cursor: string, signal: AbortSignal) => Promise<EntryPage>;
   sendComment: (text: string, key: string, steerJob?: string, stop?: boolean) => Promise<boolean>;
 };
+
+// ViaByline names a connected agent and the person it acted for.
+export function ViaByline({ agent, person }: { agent: string; person?: string }) {
+  return <><Face className="comment-avatar agent" name={agent} agent captioned/>{agent}{person && `, for ${person}`}</>;
+}
 
 type Props = DiscussionProps & { thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
 
@@ -235,6 +242,8 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
     </div>
     <p className="discussion-text">{asked ? mentionText(asked.body, asked.mentions) : latest!.awaiting_answer!.question}</p>
   </div>;
+  // The first run of a ticket a connected agent filed starts with the agent's words, whoever started the run.
+  const filed = (entry: Entry) => !!thread.via && entry.kind === 'request' && entry.job_id === threadJobs[0]?.id;
   const list = <ol key="list" className="ticket-discussion" aria-label="Discussion">
     {rows.filter(entry => entry !== asked).map(entry => {
       const person = entry.author_name || entry.author;
@@ -249,7 +258,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
       const body = entry.kind === 'request' ? requestWords(entry.body, thread.title ?? '') : entry.body;
       return <li key={entry.id} className={entry.kind === 'request' && !body ? 'is-bare' : undefined} data-kind={entry.kind}>
         <div className="discussion-byline">
-          {reply ? <><Face className="comment-avatar agent" name={person} agent captioned/>{person}</> : entry.author_kind === 'person' ? <><Face className="comment-avatar" name={person} captioned/>{person}</> :
+          {reply ? <><Face className="comment-avatar agent" name={person} agent captioned/>{person}</> : entry.via ? <ViaByline agent={entry.via} person={person}/> : filed(entry) ? <ViaByline agent={thread.via!} person={thread.via_for}/> : entry.author_kind === 'person' ? <><Face className="comment-avatar" name={person} captioned/>{person}</> :
             <AgentChip name={job?.agent || entry.author_name || 'Any agent'} />}
           {entry.kind === 'result' && job?.status === 'failed' && <span className="muted">Reply from a failed run</span>}{time}
           {mark && <span className={'delivery-mark' + steer} role="img" aria-label={delivery} title={delivery}><Icon name={mark}/></span>}

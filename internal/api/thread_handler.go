@@ -247,6 +247,12 @@ func (h *Handler) completeThread(w http.ResponseWriter, r *http.Request, threadI
 	if !ok {
 		return
 	}
+	latest := ""
+	if _, agent := actingAgent(r); agent {
+		if latest, ok = h.agentMayComplete(w, person, threadID); !ok {
+			return
+		}
+	}
 	if h.folders != nil && h.folders.approving(threadID) {
 		if caller.Role != "operator" {
 			if _, err := person.OwnThread(threadID); err != nil {
@@ -257,11 +263,14 @@ func (h *Handler) completeThread(w http.ResponseWriter, r *http.Request, threadI
 		writeError(w, http.StatusConflict, "merge_in_progress", "Wait for the project change to finish before closing this request.")
 		return
 	}
-	snapshot, err := threadStore.CompleteThreadAs(threadID, caller.ID, caller.Role == "operator")
+	snapshot, err := threadStore.CompleteLatestThreadAs(threadID, caller.ID, caller.Role == "operator", latest)
 	if err != nil {
-		if errors.Is(err, restjobs.ErrThreadClosed) {
+		switch {
+		case errors.Is(err, restjobs.ErrThreadClosed):
 			writeError(w, http.StatusConflict, "thread_closed", "Thread is already completed.")
-		} else {
+		case latest != "" && errors.Is(err, restjobs.ErrNotFound):
+			writeError(w, http.StatusConflict, "thread_changed", "This ticket changed meanwhile. Read it again.")
+		default:
 			h.writeManagerError(w, err)
 		}
 		return

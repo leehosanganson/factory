@@ -138,11 +138,27 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		Body       string          `json:"body"`
 		SteerJobID json.RawMessage `json:"steer_job_id"`
 		Stop       json.RawMessage `json:"stop"`
+		Start      *bool           `json:"start"`
 	}
-	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"body", "steer_job_id", "stop"}, &input) {
+	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"body", "steer_job_id", "stop", "start"}, &input) {
 		return
 	}
 	comment := restjobs.Comment{ThreadID: id, Author: caller.ID, Key: keys[0], Body: input.Body, RequireHolder: requireHolder}
+	if agent, ok := actingAgent(r); ok {
+		if input.SteerJobID != nil || input.Stop != nil {
+			writeAgentRefusal(w, "A connected agent can comment, or stop a run, but not steer one.")
+			return
+		}
+		comment.Via = agent.Name
+		comment.NoStart = true // unless it says so
+	}
+	if input.Start != nil {
+		if input.SteerJobID != nil {
+			writeError(w, 400, "invalid_request", "A note to a running Job cannot say start.")
+			return
+		}
+		comment.NoStart = !*input.Start
+	}
 	if input.Stop != nil && (input.SteerJobID == nil || string(input.Stop) == "null" || json.Unmarshal(input.Stop, &comment.Stop) != nil) {
 		writeError(w, 400, "invalid_request", "Specify a Job and a boolean stop value.")
 		return
@@ -178,7 +194,7 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 	accepts := h.AcceptsWork()
 	ready := (comment.SteerJobID == "" || comment.Stop) && accepts && h.repositoryAllowed(repository)
 	if strings.Contains(input.Body, "@") {
-		if ready && !comment.Stop {
+		if ready && !comment.Stop && !comment.NoStart {
 			comment.Reply = &restjobs.ReplyPolicy{Repository: repository}
 		}
 		comment.Directory = h.mentionDirectory(r, snapshot, comment.Reply)

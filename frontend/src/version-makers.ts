@@ -1,5 +1,6 @@
-// A maker is a person who wrote in a version, or an agent with the person who approved its changes.
-export type Maker = { name: string; agent?: string };
+// A maker is a person who wrote in a version, or an agent with the person who approved its changes. A direct maker is an
+// agent a person connected, which wrote for them; its name says both, such as "Claude, for Dana Lee".
+export type Maker = { name: string; agent?: string; direct?: boolean };
 
 // What the server says when a version has no names, and when it no longer knows a person's or an agent's name.
 export const noNames = 'Before names were recorded';

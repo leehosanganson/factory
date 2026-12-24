@@ -26,6 +26,8 @@ func (h *Handler) pageCredits(id, agent string) string {
 type pageMaker struct {
 	Name  string `json:"name"`
 	Agent string `json:"agent,omitempty"`
+	// Direct is true for a connected agent that wrote for a person itself; Name then names both.
+	Direct bool `json:"direct,omitempty"`
 }
 
 type pageVersion struct {
@@ -65,7 +67,11 @@ func (h *Handler) pageVersion(v projectsfolder.Version, reader string, hideSubje
 			name = "you"
 		}
 		maker := pageMaker{Name: name}
-		if c.Agent != "" {
+		switch {
+		case c.Direct:
+			name = c.Label + ", for " + name
+			maker.Name, maker.Direct = name, true
+		case c.Agent != "":
 			label := agentLabel(c.Agent, statuses)
 			if label == "" {
 				label = c.Label

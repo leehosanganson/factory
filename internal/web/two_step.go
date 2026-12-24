@@ -346,12 +346,18 @@ func (h *Handler) resetTeammateTwoStep(w http.ResponseWriter, r *http.Request, c
 	if !decodeAccountBody(w, r, &input) {
 		return
 	}
+	// As for a password reset: whoever could sign in may have connected an agent.
+	if err := h.removeAgentKeys(r.Context(), input.Username); err != nil {
+		writeAccountError(w, http.StatusServiceUnavailable, "agents_unavailable", "Factory cannot disconnect this person's agents right now, so nothing was reset. Try again.")
+		return
+	}
 	teammate, err := h.accounts.ResetTeammateTwoStep(input.Username)
 	if err != nil {
 		writeAccountFailure(w, err)
 		return
 	}
 	h.endSessions(r, input.Username)
+	h.tidyAgentKeys(r.Context(), input.Username)
 	h.logf("two-step sign-in reset by the admin: account %s, by %s", h.accountDigest(input.Username), h.accountDigest(current.username))
 	writeJSON(w, http.StatusOK, map[string]any{"teammate": viewTeammate(teammate)})
 }

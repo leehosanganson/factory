@@ -1,5 +1,6 @@
 import type { AgentChoice } from './agent-field';
 import { useAnnounce } from './announcer';
+import { ConnectedAgents } from './connected-agents';
 import { Face } from './face';
 import { IconLink } from './icons';
 import { ListError, Page } from './page';
@@ -16,9 +17,9 @@ function agentFacts({ service_label, model, isolation }: AgentChoice) {
   ];
 }
 
-// AgentsPage shows everyone what runs each agent. The admin changes it in Settings.
+// AgentsPage shows everyone what runs each agent, which the admin changes in Settings, and the agents they connected themselves.
 // failed means the last read of the session did not work, so whether an agent is ready is no longer known.
-export function AgentsPage({ agents = [], operator, failed, retry }: { agents?: AgentChoice[]; operator: boolean; failed: boolean; retry: () => void }) {
+export function AgentsPage({ agents = [], operator, csrf, failed, retry }: { agents?: AgentChoice[]; operator: boolean; csrf: string; failed: boolean; retry: () => void }) {
   const message = failed ? 'Factory could not load agents. Check your connection.' : '';
   useAnnounce(message, 'assertive');
   return <Page id="agents" title="Agents" className="settings-page" back={operator && <IconLink className="settings-back" icon="back" label="Back to Settings" href="#settings" />}>
@@ -32,5 +33,6 @@ export function AgentsPage({ agents = [], operator, failed, retry }: { agents?: 
         <ul className="agent-facts" aria-label={`What runs ${agent.label}`}>{agentFacts(agent).map(fact => <li key={fact}>{fact}</li>)}</ul>
       </li>)}
     </ul> : <p className="empty">Factory does not know of any agents yet.</p>}
+    <ConnectedAgents csrf={csrf}/>
   </Page>;
 }

@@ -71,6 +71,15 @@ type leakStore struct {
 	late func()
 	// failGroups makes only the projects unreadable.
 	failGroups atomic.Bool
+	// beforeClose runs after a request looked at a ticket and before it closes it.
+	beforeClose func()
+}
+
+func (s *leakStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error) {
+	if s.beforeClose != nil {
+		s.beforeClose()
+	}
+	return s.leakDatabase.CompleteLatestThreadAs(id, principalID, operator, jobID)
 }
 
 func (s *leakStore) EventStreamState(ctx context.Context, id string) (restjobs.Snapshot, restjobs.History, error) {

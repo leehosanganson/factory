@@ -15,7 +15,7 @@ import { ThreadGoalControl, type GoalRef } from './goals';
 import { NotebookReview } from './notebook-review';
 import { isNotebookRepository } from './notebook-api';
 import { useFolderLabel } from './folder-names';
-import { Discussion, type DiscussionProps } from './discussion';
+import { Discussion, ViaByline, type DiscussionProps } from './discussion';
 import { threadAgentLabel, type AgentChoice } from './agent-field';
 import { StopRequest } from './stop-request';
 import { FolderResultLine, type FolderResult } from './folder-result';
@@ -756,6 +756,7 @@ export function RequestReview(props: ReviewProps) {
       {threadReadOnly && approvalFirst && metadata}
       {threadReadOnly && !thread.owner_mine && status.key === 'review' && latest?.status === 'succeeded' && !isNotebookJob(latest) && <p className="muted">The person who sent it, the owner or an admin can approve.</p>}
       {threadReadOnly && thread.failure && thread.failure_reason && <p className="outcome-sentence">{thread.failure_reason}</p>}
+      {threadReadOnly && thread.via && <p className="discussion-byline"><ViaByline agent={thread.via} person={thread.via_for}/></p>}
       {threadReadOnly ? <TeammateJobs jobs={threadJobs} status={status} decidedAbove={thread.owner_mine ? approval?.id : undefined} /> : todo ? <TodoTicket review={props}/> : (
         <article className="thread-job current-attempt" data-status={latest?.status}>
           <Decision review={review} job={latest} />
@@ -832,6 +833,7 @@ function TodoTicket({ review }: { review: ReviewProps }) {
   return (
     <article className="thread-job current-attempt todo-ticket">
       <section className="decision-block" aria-label="Request">
+        {thread.via && <p className="discussion-byline"><ViaByline agent={thread.via} person={thread.via_for}/></p>}
         {text ? <p className="specification-text ticket-task">{text}</p> : !thread.task && <p className="muted">No description.</p>}
         {requestStatus(thread).key === 'todo' && <div className="decision-actions">
           <button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>

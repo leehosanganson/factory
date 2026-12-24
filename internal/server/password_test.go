@@ -38,6 +38,14 @@ func TestPasswordAccounts(t *testing.T) {
 			t.Errorf("Authenticate(%q)=(%v,%v)", tc.user, got, ok)
 		}
 	}
+	if got, ok := auth.Principal("alice"); !ok || got.ID != "owner" || got.Role != "submitter" {
+		t.Errorf("Principal(alice)=(%v,%v)", got, ok)
+	}
+	for _, unknown := range []string{"", "owner", "missing"} {
+		if got, ok := auth.Principal(unknown); ok {
+			t.Errorf("Principal(%q)=(%v,%v)", unknown, got, ok)
+		}
+	}
 	for _, invalid := range []string{
 		`{"version":1,"version":1,"accounts":[]}`,
 		string(bytes.Replace(data, []byte(`"version":1`), []byte(`"Version":1`), 1)),

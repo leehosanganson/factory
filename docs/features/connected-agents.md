@@ -1,0 +1,53 @@
+# Connect an agent to Factory
+
+An AI agent on your own computer, such as Claude Code, can work in Factory for you: write tickets, keep projects and goals in order, and read and add notebook pages. You keep using the agent where you already use it. Factory gives it a key, and it speaks the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), a common way to give an agent tools.
+
+This is about agents that help you *manage* Factory. The agents that do the work of a ticket run on the server and need nothing from this page.
+
+## Connect Claude Code
+
+1. In Factory, open **Your account**, then **Agents**.
+2. Under **Your own agents**, keep the name **Claude** or type another, and select **Connect**.
+3. Copy the command and run it in a terminal on the computer where Claude Code runs. Add `--scope user` after `mcp add` to use it in all your folders.
+4. Ask Claude something, such as "What is waiting for me in Factory?". The page then says that it is connected.
+
+The key is shown only once. If you lose it, disconnect the agent and connect it again.
+
+For another agent that supports MCP over HTTP, open **Not Claude Code?** and copy the address and the `Authorization` header.
+
+If your server uses its own certificate, as the local Docker Compose setup does, the agent's computer must [trust that certificate](compose-local-control-plane.md#trust-the-certificate) first. Claude Code may also need the environment variable `NODE_EXTRA_CA_CERTS` set to the path of `factory-root-ca.crt`.
+
+## What it can do
+
+| Area | It can | It cannot |
+| --- | --- | --- |
+| Projects | List and make projects, change a name or picture, move folders | Delete a project, or choose or move its main folder |
+| Tickets | List, read, write, assign, label, comment, start and stop work, close a ticket that has no result | Approve, merge or complete a result |
+| Goals | List, read, make and change goals | Delete a goal |
+| Notebooks | List, search, read, make a notebook, add a new page | Change an existing page itself: it can only suggest a change, which a person keeps or drops |
+| People | See who is there and read a week's summary | Invite people, or change accounts or settings |
+
+- **It sees what you see.** A project that is hidden from you is hidden from it. When you lose access, it does too.
+- **Its work is signed with both names**, such as "Claude, for Dana Lee", on tickets, comments and pages.
+- **A comment starts no work by itself.** The agent has to say that it wants the work to start.
+- Each agent can make at most 120 calls a minute.
+
+An agent reads text that other people wrote, and such text can try to mislead it. Let your agent ask you before it changes something if you do not trust everyone who can write in your projects.
+
+## Disconnect it
+
+Select the bin beside the agent on the same page. Its key stops working at once, and what it wrote stays. The page also says when each agent was last used.
+
+A key also ends when the admin resets your password or your two-step sign-in, or removes your account. Changing your own password does not end it. On a server that reads its accounts from a password file, a new password in that file does.
+
+## Limits
+
+- Each person can connect 10 agents.
+- The server needs SQLite or PostgreSQL. The part of the page is missing on a server that keeps its data in memory, and for a sign-in with a shared access token.
+- Factory stores only a fingerprint (SHA-256) of the key, never the key itself.
+- A key opens only `/ui/api/mcp`. It cannot open the browser pages or the REST API.
+- Waiting suggestions show on the notebook page. They do not make an Inbox item yet.
+
+## Technical details
+
+The endpoint is `POST /ui/api/mcp` on the address you use for Factory, over the Streamable HTTP transport, without sessions or a server stream. It speaks protocol versions `2026-07-28`, `2025-11-25` and `2025-06-18`. A missing or ended key gets `401`; too many calls get `429` with `Retry-After`. The keys are in the table `factory_agent_keys`, added by migration `0053_agent_keys.sql` (SQLite) and `0054_agent_keys.sql` (PostgreSQL).
