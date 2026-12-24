@@ -41,6 +41,7 @@ The Worker API exposes only these operations:
 | Method and route | Purpose | Successful response |
 | --- | --- | --- |
 | `POST /v1/worker/claims` | Claim one queued job, or retry a prior claim request | `200` with the assigned job and fenced attempt, or `204` when no job/capacity is available |
+| `POST /v1/worker/probe` | Check that the Controller is ready and accepts the secret, without claiming a job | `204` |
 | `POST /v1/worker/attempts/{id}/heartbeat` | Renew the active attempt and check cancellation | `200` with `cancellation_requested` |
 | `POST /v1/worker/attempts/{id}/provider-intent` | Persist a commit identity against the Controller-saved publication policy before a possible provider write | `200` with `{"status":"recorded"}` |
 | `POST /v1/worker/attempts/{id}/finish` | Record the terminal result and bounded evidence | `200` with `{"status":"finished"}` |
@@ -154,6 +155,21 @@ Every Git call disables hooks, ignores system and global config, and runs with `
 A queued folder action that the Worker has not claimed within two minutes expires on the Controller's clock and is never run. The Worker also drops any delivered action older than two minutes and reports it as expired, so a stale request never changes the folder.
 
 The agent runs inside the Worker, which has the whole projects folder mounted. Without a sandbox (the Docker `sandbox` or the [host sandbox](#host-sandbox)), a job can read or edit other projects, including ignored files such as `.env`. Factory's secret rule only means Factory never commits or publishes secret-looking files; it is not an isolation boundary between projects or from the agent. A project is limited to 200 MB and 5000 files. A project whose HEAD tracks secret-looking files is reported as "Secrets to remove" and is not offered for requests until those files are removed. The Controller rebuilds the result line from the stored job, so it survives a Controller restart. Whether the last action was applied or undone is not stored: after a restart the change is offered for Apply again, which succeeds without a new commit when the change is already there, and the Worker refuses an Undo that does not apply.
+
+### Linux user service
+
+For a [Compose server on this machine](docker-compose.md#run-agents-on-this-linux-computer), run `factory worker install [--compose-dir <folder>]`. Build the program with `make build` for now. It checks which agents are on PATH, not whether you are signed in. It runs Claude Code, Codex, OpenCode and Pi in the host sandbox by default. Gemini CLI is skipped there. Only `--no-sandbox` includes Gemini and lets agents read and change everything your account can. The installer never copies an agent login.
+
+Run install again after moving Factory, adding agents, changing the Worker secret or moving the program folders on your PATH, because the service keeps the PATH you installed with. That restarts the Worker, so wait until no job is running. It keeps the Compose Worker ID, asks Docker Compose for the port and folders, and saves its config in `~/.config/factory/host-worker/worker.json` and its secret in `~/.local/state/factory/host-worker`, or in your XDG folders. You can edit the config, for example to add `read_only` folders or a longer `job_timeout`, and then run install again. Install keeps your changes, except the server address, the folders of the Compose server and the path of each agent. It adds every supported agent it finds on PATH, also one you took out. `--no-sandbox` also drops `host_sandbox`. `factory worker status [--json]` succeeds only when the service is active, the Controller recently accepted its agent report and still accepts its secret. Read the log with `journalctl --user -u factory-host-worker.service`. `factory worker uninstall` leaves projects, logins and lingering alone.
+
+#### Keys for the service
+
+The service does not see keys from your shell. The simple way is to save a key in **Settings > AI model**. To use a token from this computer instead, such as the one `claude setup-token` makes, put it in a file that only you can read, for example `~/.config/factory/agent.env` with the line `CLAUDE_CODE_OAUTH_TOKEN=...` or `CODEX_API_KEY=...`. Then run `systemctl --user edit factory-host-worker.service`, add these lines, and restart the service. Installing again keeps them.
+
+```ini
+[Service]
+EnvironmentFile=%h/.config/factory/agent.env
+```
 
 ### Host sandbox
 

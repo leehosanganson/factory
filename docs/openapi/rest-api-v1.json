@@ -1051,6 +1051,19 @@
         }
       }
     },
+    "/v1/worker/probe": {
+      "post": {
+        "operationId": "probeWorker",
+        "summary": "Check Worker authentication and Controller readiness without claiming work",
+        "security": [ { "remoteWorkerBearer": [] } ],
+        "responses": {
+          "204": { "description": "The Controller accepted the Worker credential." },
+          "405": { "description": "Only POST is supported." },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "503": { "$ref": "#/components/responses/NotReady" }
+        }
+      }
+    },
     "/v1/worker/claims": {
       "post": {
         "operationId": "claimWorkerJob",
