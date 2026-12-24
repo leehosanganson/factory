@@ -131,7 +131,7 @@ for (const [screen, viewport] of [['desktop', wide], ['phone', phone]] as const)
         return { text: node.textContent, size: parseFloat(getComputedStyle(node).fontSize), room: node.getBoundingClientRect().width - range.getBoundingClientRect().width };
       }));
       for (const face of found) {
-        expect(face.size, `size of ${face.text}`).toBeGreaterThanOrEqual(12);
+        expect(face.size, `size of ${face.text}`).toBeGreaterThanOrEqual(14);
         expect(face.room, `room around ${face.text}`).toBeGreaterThanOrEqual(4);
       }
     };

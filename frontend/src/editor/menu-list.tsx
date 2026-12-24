@@ -85,7 +85,7 @@ export function EditorMenuList({ menu, container }: { menu: EditorMenu; containe
           <li key={option.id} id={`page-menu-${index}`} role="option" aria-selected={index === shown.active}
             // A mouse that rests while the list moves under it does not choose.
             onPointerMove={(event) => { if (event.pointerType === 'mouse' && (event.movementX || event.movementY)) menu.point(index); }} onClick={() => menu.pick(option)}>
-            <span>{option.label}</span>{option.note && <span className="muted">{option.note}</span>}
+            <span title={shown.kind === 'page' ? option.label : undefined}>{option.label}</span>{option.note && <span className="muted">{option.note}</span>}
           </li>
         ))}
       </ul>

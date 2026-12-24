@@ -152,6 +152,13 @@
 .page-tools .download-options, .review-actions .download-options { right: 0; left: auto; transform: none; max-height: 65dvh; overflow-y: auto; }
 .download-options :is(a, button) { display: flex; align-items: center; color: var(--ink); padding: var(--space-2) var(--space-3); min-height: 44px; text-decoration: none; font-size: .875rem; font-weight: 500; }
 .download-options a:hover { background: var(--hover); }
+.page-tools .download-options > a, .page-tools .download-options > .page-export { border-top: 1px solid var(--line); border-top-left-radius: 0; border-top-right-radius: 0; }
+.page-tools .download-options [aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); }
+@media (width >= 941px) {
+  .page-tools .download-options :is(a, button) { min-height: var(--row-height); padding-block: var(--space-1); }
+  .notebook-page .page-list :is(li, .page-link), .notebook-page .notebook-list .notebook-link { min-height: var(--row-height); }
+  .notebook-page .notebook-list .notebook-cover { width: 24px; height: 28px; }
+}
 /* Assign is quiet beside the page: its word alone, with a tint while it is pointed at or its panel is open. */
 .writing-page .page-agent { flex: none; min-height: 44px; padding: 0 var(--space-2); border: 0; background: transparent; box-shadow: none; color: var(--ink-soft); font-weight: 500; }
 .writing-page .page-agent:enabled:is(:hover, :focus-visible, [aria-expanded="true"]) { background: var(--accent-tint); color: var(--accent); }
@@ -247,7 +254,7 @@
 .editor-menu li { scroll-snap-align: start; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 32px; padding: 0 var(--space-2); border-radius: var(--radius); cursor: pointer; }
 .editor-menu li > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .editor-menu li > .muted { flex: none; }
-.editor-menu li[aria-selected="true"] { background: var(--accent-tint); color: var(--ink); }
+.editor-menu li[aria-selected="true"] { background: var(--accent-tint); color: var(--accent); font-weight: 500; }
 @media (width < 941px) {
   .editor-menu li { min-height: 44px; }
 }
@@ -347,7 +354,7 @@
 @media (max-width: 640px) {
   .workbench .writing-page .page-tools { column-gap: 0; row-gap: var(--space-1); }
   .workbench .live-roster { min-width: 44px; justify-content: center; }
-  .live-roster > svg { display: none; }
+  .live-roster:not(.live-comment-count) > svg { display: none; }
   .writing-page .page-agent { padding-inline: var(--space-1); }
   .workbench .live-roster > .live-people-wide { display: none; }
   .workbench .live-roster > .live-people-narrow { display: inline-grid; }
