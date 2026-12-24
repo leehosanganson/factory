@@ -208,3 +208,15 @@ test('a draft dropped on the Working heading is sent once, also when only what w
   await expect(page.locator('.drafts-tray')).toHaveCount(0);
   expect(state.created).toHaveLength(1);
 });
+
+for (const older of [true, false]) {
+  test(`a search that finds nothing ${older ? 'says that older requests were not searched' : 'says only that when every request is loaded'}`, async ({ page }) => {
+    await mockTickets(page, rows());
+    await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: rows(), has_more: older } }));
+    await signIn(page, test.info());
+    await expect(card(page, 'ask')).toBeVisible();
+    await page.locator('.page-actions .filter-button').click();
+    await page.locator('.board-search input').fill('nothing like this');
+    await expect(page.locator('.workbench p[data-message="note"]').filter({ hasText: 'No matching requests' })).toContainText(older ? 'No matching requests in the loaded history' : /^No matching requests(?! in)/);
+  });
+}
