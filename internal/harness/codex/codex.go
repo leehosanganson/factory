@@ -65,14 +65,14 @@ type Runner struct {
 // remoteFeatures are the Codex features DisableRemoteFeatures turns off.
 var remoteFeatures = []string{"--disable", "plugins", "--disable", "remote_plugin", "--disable", "api_key_model_discovery"}
 
-// Run sends the task on stdin and returns the agent's last message. Each Thread
-// keeps one Codex session, whose ID is stored in the Thread's state directory
-// together with a private CODEX_HOME that holds the session's history.
 // job is the host sandbox's view of one run: its worktree, its Thread state, and the agent program.
 func (r Runner) job(workDir, stateDir string) hostsandbox.Job {
 	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, Executable: r.Executable}
 }
 
+// Run sends the task on stdin and returns the agent's last message. Each Thread
+// keeps one Codex session, whose ID is stored in the Thread's state directory
+// together with a private CODEX_HOME that holds the session's history.
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
 	if task.TextOnly {
 		return harness.Reply{}, harness.ErrTextOnlyUnsupported

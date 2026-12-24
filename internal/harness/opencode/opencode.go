@@ -68,14 +68,14 @@ type Runner struct {
 	Sandbox *hostsandbox.Sandbox
 }
 
-// Run sends the task on stdin and returns the agent's last text. Each
-// Thread keeps one OpenCode session, whose ID is stored in the Thread's state
-// directory together with a private HOME that holds the session's history.
 // job is the host sandbox's view of one run: its worktree, its Thread state, and the agent program.
 func (r Runner) job(workDir, stateDir string) hostsandbox.Job {
 	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, Executable: r.Executable}
 }
 
+// Run sends the task on stdin and returns the agent's last text. Each
+// Thread keeps one OpenCode session, whose ID is stored in the Thread's state
+// directory together with a private HOME that holds the session's history.
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
 	if task.TextOnly {
 		return harness.Reply{}, harness.ErrTextOnlyUnsupported
