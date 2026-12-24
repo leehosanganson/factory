@@ -10,14 +10,21 @@
 }
 button.page-picture, button.page-picture:hover { background: transparent; cursor: zoom-in; min-width: var(--button-height); place-items: center; }
 button.page-picture[data-loading="true"] { width: 100%; height: min(34vh, 320px); background: var(--sunk); }
-.page-picture img, .upload-picture img { display: block; max-width: 100%; max-height: min(55vh, 520px); object-fit: contain; border-radius: var(--radius); }
+.page-picture img, .upload-picture img { display: block; max-width: 100%; max-height: min(80vh, 720px); object-fit: contain; border-radius: var(--radius); }
 .missing-picture { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
 .upload-picture { position: relative; display: grid; width: fit-content; min-width: var(--button-height); min-height: var(--button-height); place-items: center; }
-.upload-picture progress { position: absolute; width: 100%; height: 4px; bottom: 0; left: 0; appearance: none; background: var(--line); color: var(--accent); }
-.upload-picture progress::-webkit-progress-bar { background: var(--line); }
+.upload-picture img, .failed-picture img { opacity: .45; }
+.upload-picture progress { position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: min(60%, 200px); height: 8px; appearance: none; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--panel); color: var(--accent); }
+.upload-picture progress::-webkit-progress-bar { background: var(--panel); }
 .upload-picture progress::-webkit-progress-value { background: var(--accent); }
-.upload-picture progress:indeterminate::-webkit-progress-bar { background: var(--accent-tint); border-left: 5px solid var(--accent); }
+.upload-picture progress::-moz-progress-bar { background: var(--accent); }
+.upload-picture progress:indeterminate::-webkit-progress-bar { background: linear-gradient(90deg, var(--accent) 12%, var(--panel) 0); }
+.upload-picture progress:indeterminate::-moz-progress-bar { width: 12%; }
+.failed-picture { display: grid; width: fit-content; max-width: 100%; margin-block: var(--space-1); border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; background: var(--panel); }
+.failed-picture img { display: block; max-width: 100%; max-height: min(40vh, 320px); object-fit: contain; }
+.failed-reason { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2); color: var(--bad); font-size: .875rem; line-height: 1.4; }
+.failed-reason > span { flex: 1; min-width: 0; margin-right: var(--space-2); overflow-wrap: anywhere; }
 .picture-view { max-width: 98vw; max-height: 98dvh; padding: 0; border: 0; border-radius: var(--radius); background: var(--panel); }
-.picture-view::backdrop { background: color-mix(in srgb, var(--paper) 90%, transparent); }
+.picture-view::backdrop { background: color-mix(in srgb, var(--paper) 96%, transparent); }
 .picture-view img { display: block; max-width: 96vw; max-height: 92dvh; object-fit: contain; min-width: 64px; min-height: 64px; }
 .picture-view .icon-action { position: fixed; top: max(var(--space-3), env(safe-area-inset-top)); right: var(--space-3); background: var(--panel); box-shadow: var(--shadow); }

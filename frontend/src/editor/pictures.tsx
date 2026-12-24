@@ -6,7 +6,7 @@ import { announce } from '../announcer';
 import { safeHref } from '../markdown';
 import { linkedPicture, pageLink } from '../page-names';
 import { NotebookError, uploadFile } from '../notebook-api';
-import { Picture } from '../picture';
+import { FailedPicture, Picture } from '../picture';
 import { photo } from './photo';
 import { cellAt } from './tables';
 
@@ -63,7 +63,23 @@ class UploadWidget extends WidgetType {
   }
 }
 
-type Batch = { from: number; to: number; original: string; widget?: UploadWidget };
+// A picture that could not be added stays at its place in the page, with the reason, until it is tried again or removed.
+class FailedWidget extends WidgetType {
+  private root?: Root;
+  constructor(readonly src: string, readonly title: string, readonly reason: string, readonly retry: (() => void) | undefined, readonly remove: () => void) { super(); }
+  toDOM() {
+    const host = document.createElement('span');
+    this.root = createRoot(host);
+    this.root.render(<FailedPicture src={this.src} title={this.title} reason={this.reason} onRetry={this.retry} onRemove={this.remove} />);
+    return host;
+  }
+  destroy() {
+    const root = this.root;
+    queueMicrotask(() => root?.unmount());
+  }
+}
+
+type Batch = { from: number; to: number; original: string; widget?: UploadWidget | FailedWidget };
 type Options = { name: string; csrf: string; error: (message: string) => void };
 const options = Facet.define<Options>();
 
@@ -97,7 +113,7 @@ class Uploads {
     return Decoration.set([...this.pending].flatMap(({ from, widget }) => widget ? [Decoration.widget({ widget, side: -1 }).range(from)] : []), true);
   }
   start(from: number, to = from) {
-    const batch = { from, to, original: this.view.state.sliceDoc(from, to) };
+    const batch: Batch = { from, to, original: this.view.state.sliceDoc(from, to) };
     this.pending.add(batch);
     return batch;
   }
@@ -120,6 +136,23 @@ class Uploads {
     };
     input.click();
   }
+  private fail(at: Batch, file: File, pasted: boolean, reason: string, src: string, title: string) {
+    const { view } = this;
+    const failed = this.start(at.from, at.to);
+    const leave = () => {
+      this.pending.delete(failed);
+      view.dispatch({});
+      view.focus();
+    };
+    // A file that is no picture fails again, so only one that was sent can be tried again.
+    const retry = src ? () => {
+      const { from, to, original } = failed;
+      leave();
+      void this.add(this.start(from, view.state.sliceDoc(from, to) === original ? to : from), [file], pasted);
+    } : undefined;
+    failed.widget = new FailedWidget(src, title, reason, retry, leave);
+    announce(reason, 'assertive');
+  }
   async add(batch: Batch, files: File[], pasted: boolean) {
     const { view } = this;
     const { name, csrf, error } = view.state.facet(options)[0];
@@ -131,8 +164,10 @@ class Uploads {
         error('Add pictures outside the table.');
         break;
       }
+      let sent = { title: file.name, preview: '' };
       try {
         const { ready, title, preview } = await photo(file, pasted);
+        sent = { title, preview };
         if (signal.aborted) return;
         const progress = (percent: number) => {
           if (signal.aborted) return;
@@ -156,8 +191,10 @@ class Uploads {
         announce('Added ' + title);
       } catch (caught) {
         if (signal.aborted) return;
-        if (caught instanceof NotebookError && caught.code === 'worker_outdated') error('Pictures need a server update.');
-        else error(caught instanceof Error && !(caught instanceof TypeError) ? caught.message : 'Upload failed. Try again.');
+        const reason = caught instanceof NotebookError && caught.code === 'worker_outdated' ? 'Pictures need a server update.'
+          : caught instanceof Error && !(caught instanceof TypeError) ? caught.message : 'Upload failed.';
+        batch.widget = undefined;
+        this.fail(batch, file, pasted, reason, sent.preview, sent.title);
       }
     }
     this.pending.delete(batch);

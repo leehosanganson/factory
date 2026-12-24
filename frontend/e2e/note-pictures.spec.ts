@@ -134,22 +134,64 @@ test('copy keeps Markdown, paste ignores external HTML and Delete removes only t
   expect(urls).toEqual([]);
 });
 
-test('failed upload and unsupported bytes leave text alone', async ({ page }) => {
-  const { editor } = await openEditor(page, 'Plan');
-  let count = 0;
+test('a failed picture says why at its place and can be tried again or removed', async ({ page }) => {
+  const { editor } = await openEditor(page, 'Plan\n');
+  let full = true, count = 0;
   await page.route(path, route => {
     count++;
-    return route.fulfill({ status: 409, json: { error: { code: 'notebook_full', message: 'Notebook is full.' } } });
+    return full ? route.fulfill({ status: 409, json: { error: { code: 'notebook_full', message: 'Notebook is full.' } } })
+      : route.fulfill({ json: { file: 'Picture.gif', size: 34 } });
   });
+  await placePageCursor(editor);
   await send(editor, 'paste');
-  await expect(page.getByText('Notebook is full.')).toBeVisible();
+  const failed = editor.getByRole('group', { name: 'Picture' });
+  await expect(failed).toContainText('Notebook is full.');
   await expect(editor.getByRole('progressbar')).toHaveCount(0);
-  await expectPageValue(editor, 'Plan');
   await expect.poll(() => count).toBe(2); // rejected piece and abort
+  await page.keyboard.type('After');
+  await expectPageValue(editor, 'Plan\nAfter');
+  full = false;
+  await failed.getByRole('button', { name: 'Try again' }).click();
+  await expectPageValue(editor, 'Plan\n![Picture](Picture.gif)\nAfter');
+  await expect(failed).toHaveCount(0);
+  count = 0;
   await send(editor, 'paste', Buffer.from('<svg/>').toString('base64'));
-  await expect(page.getByText('Choose a PNG, JPEG, WebP or GIF.')).toBeVisible();
-  await expectPageValue(editor, 'Plan');
-  expect(count).toBe(2);
+  const wrong = editor.getByRole('group', { name: 'Oak.gif' });
+  await expect(wrong).toContainText('Choose a PNG, JPEG, WebP or GIF.');
+  await expect(wrong.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await wrong.getByRole('button', { name: 'Remove' }).click();
+  await expect(wrong).toHaveCount(0);
+  await expect(editor).toBeFocused();
+  await expectPageValue(editor, 'Plan\n![Picture](Picture.gif)\nAfter');
+  expect(count).toBe(0);
+});
+
+test('the insert menu follows its line when a picture above it loads', async ({ page }) => {
+  const { editor } = await openEditor(page, mark + '\n\n');
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const tall = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 480;
+    return canvas.toDataURL().split(',')[1];
+  });
+  await page.route(path + '/*', async route => {
+    await wait;
+    await route.fulfill({ body: Buffer.from(tall, 'base64'), contentType: 'image/png' });
+  });
+  await page.reload();
+  await placePageCursor(editor);
+  await page.keyboard.type('/pic');
+  const menu = page.getByRole('listbox', { name: 'Insert' });
+  const line = editor.locator('.cm-line', { hasText: '/pic' });
+  await expect(menu).toBeVisible();
+  const before = (await line.boundingBox())!.y;
+  release();
+  await expect.poll(async () => Math.abs((await line.boundingBox())!.y - before)).toBeGreaterThan(40);
+  await expect.poll(async () => {
+    const [at, box] = [(await line.boundingBox())!, (await menu.boundingBox())!];
+    return Math.min(Math.abs(box.y - at.y - at.height), Math.abs(at.y - box.y - box.height));
+  }).toBeLessThan(16);
 });
 
 test('leaving before a reply aborts the upload without writing a link', async ({ page }) => {

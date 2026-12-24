@@ -29,3 +29,13 @@ function PagePicture({ src, alt }: { src: string; alt: string }) {
     </Sheet>, document.body)}
   </>;
 }
+
+export function FailedPicture({ src, title, reason, onRetry, onRemove }: { src: string; title: string; reason: string; onRetry?: () => void; onRemove: () => void }) {
+  return <span className="failed-picture" role="group" aria-label={title}>
+    {src && <img src={src} alt="" />}
+    <span className="failed-reason"><Icon name="warning" /><span>{reason}</span>
+      {onRetry && <IconButton icon="refresh" label="Try again" onClick={onRetry} />}
+      <IconButton icon="close" label="Remove" onClick={onRemove} />
+    </span>
+  </span>;
+}
