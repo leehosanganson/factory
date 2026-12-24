@@ -175,9 +175,12 @@ test('the notebook overview explains storage and the hand-off form names what go
   await expect(page.getByRole('heading', { name: 'House renovation plan', exact: true, level: 1 })).toBeVisible();
   // The mark says it in its tooltip and accessible name, and leads to the service; the page itself has no paragraph.
   await expect(privacyMark(page)).toBeVisible();
-  await expect(privacyMark(page)).toHaveAttribute('title', privacyWords);
+  const hint = privacyMark(page).getByRole('tooltip', { includeHidden: true });
+  await expect(hint).toBeHidden();
+  await privacyMark(page).hover();
+  await expect(hint).toHaveText(privacyWords);
+  await expect(hint).toBeInViewport({ ratio: 1 });
   await expect(privacyMark(page)).toHaveAttribute('href', '#agents');
-  await expect(page.getByText(privacyWords)).toHaveCount(0);
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Assign' }).click();
