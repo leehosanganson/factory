@@ -104,9 +104,9 @@ To run agents directly on a NixOS machine, but each confined to its own job, tur
 services.factory-worker.instances.main.settings.host_sandbox.enabled = true;
 ```
 
-The agent cannot read the Worker's secret, other jobs or other projects, but it can reach your network. If it needs a folder outside the Nix store, add it to `host_sandbox.read_only`. Do not keep `shared_secret_file` directly in `/etc`, which agents see.
+The agent cannot read the Worker's secret, other jobs or other projects, but it can reach your network. If it needs a folder outside the Nix store, add it to `host_sandbox.read_only`. Do not keep `shared_secret_file` or `environmentFiles` in `/etc`, which agents see.
 
-The unit then runs without `ProtectKernelTunables` and `ProtectKernelLogs`, and with `ProtectHostname=private`: with the usual values, the kernel refuses the sandbox its own `/proc`. The Worker has no capabilities, so it still cannot change kernel settings, read the kernel log or rename the machine. With `configFile`, the module cannot see the setting, so set these three in `systemd.services.factory-worker-<name>.serviceConfig` with `lib.mkForce`, and add `pkgs.bubblewrap` to `extraPackages`.
+The unit then runs without `ProtectKernelTunables` and `ProtectKernelLogs`, and with `ProtectHostname=private`: with the usual values, the kernel refuses the sandbox its own `/proc`. The Worker has no capabilities, so it still cannot change kernel settings or rename the machine, and `SystemCallFilter=~syslog:EPERM` still keeps it from the kernel log. With `configFile`, the module cannot see the setting, so set these four in `systemd.services.factory-worker-<name>.serviceConfig` with `lib.mkForce`, and add `pkgs.bubblewrap` to `extraPackages`.
 
 ## Mac mini with nix-darwin
 
@@ -197,7 +197,7 @@ The unit or daemon restarts with the new binary. A job running at that moment is
 
 ## Limits
 
-- The NixOS VM tests use a fake agent, and do not run the Docker sandbox.
+- The NixOS VM tests use a fake agent or a fake model, and do not run the Docker sandbox.
 - The nix-darwin module is evaluated in CI on Linux, not run on a Mac.
 - Intel Macs (`x86_64-darwin`) have no package output, because nixpkgs 26.11 dropped that platform. On an Intel Mac with a nixpkgs 26.05 darwin pin, set `services.factory-worker.package` to `pkgs.callPackage "${inputs.factory}/nix/package.nix" { buildGoModule = pkgs.buildGoModule.override { go = pkgs.go_1_26; }; }`, which needs Go 1.26.12 or later in that pin. This has not been tried.
 - `settings` checks key names and simple types; the Worker still validates values (URLs, paths, durations, adapters) when it starts, and a bad value stops the unit with an error in the log.

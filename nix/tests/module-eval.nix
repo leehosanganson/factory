@@ -234,6 +234,8 @@ let
       lib.all allows [
         "192.168.1.20"
         "100.64.0.0/10"
+        "0.0.0.0/0"
+        "255.255.255.255/32"
         "fd00::1"
         "fc00::/7"
       ]
@@ -242,6 +244,9 @@ let
         "worker.home.arpa"
         "10.0.0.0/8 0.0.0.0/0"
         "10.0.0.0/8\n}"
+        "300.1.1.1"
+        "10.0.0.0/33"
+        "fc00::/129"
         ""
       ];
     "Claude replaces Pi without building it" =
@@ -253,17 +258,20 @@ let
           "widget"
         ];
     "nixos assertions pass" = failedAssertions nixos == [ ];
-    "the host sandbox changes only three settings and adds bubblewrap" =
+    "the host sandbox changes only what bubblewrap needs and adds it" =
       let
         before = (serverWith "factory.home.arpa" { }).systemd.services.factory-worker-local;
         after = (serverWith "factory.home.arpa" hostSandbox).systemd.services.factory-worker-local;
-        changed = lib.filterAttrs (name: value: value != before.serviceConfig.${name}) after.serviceConfig;
+        changed = lib.filterAttrs (
+          name: value: value != before.serviceConfig.${name} or null
+        ) after.serviceConfig;
         hasBubblewrap = unit: lib.any (package: lib.getName package == "bubblewrap") unit.path;
       in
       removeAttrs changed [ "ExecStart" ] == {
         ProtectKernelTunables = false;
         ProtectKernelLogs = false;
         ProtectHostname = "private";
+        SystemCallFilter = "~syslog:EPERM";
       }
       && hasBubblewrap after
       && !hasBubblewrap before;

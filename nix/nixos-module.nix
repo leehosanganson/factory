@@ -44,8 +44,9 @@ let
 
   unitName = name: "factory-worker-${name}";
 
-  # With the usual values of these three, systemd mounts over parts of /proc, and the kernel then refuses bubblewrap
+  # With the usual values of the first three, systemd mounts over parts of /proc, and the kernel then refuses bubblewrap
   # a /proc of its own. The Worker is not root and has no capabilities, so it still cannot change what they guard.
+  # ProtectKernelLogs also blocked the system call that reads the kernel log, so that stays blocked by name.
   hardeningFor =
     instance:
     import ./hardening.nix
@@ -53,6 +54,7 @@ let
       ProtectKernelTunables = false;
       ProtectKernelLogs = false;
       ProtectHostname = "private";
+      SystemCallFilter = "~syslog:EPERM";
     };
 
   serviceFor = name: instance: {

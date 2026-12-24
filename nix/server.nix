@@ -92,6 +92,7 @@ let
     (if nativeNft then "nftables.service" else "factory-proxy-filter.service")
   ]
   ++ lib.optional localDB "postgresql-setup.service";
+  octet = "(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])";
   upstream = ''
     127.0.0.1:997 {
           transport http {
@@ -140,7 +141,7 @@ in
       enable = lib.mkEnableOption "Workers on other machines, through the HTTPS address of the dashboard";
       allowedAddresses = mkOption {
         type = types.listOf (
-          types.strMatching "([0-9]{1,3}[.]){3}[0-9]{1,3}(/[0-9]{1,2})?|[0-9a-fA-F:]*:[0-9a-fA-F:.]*(/[0-9]{1,3})?"
+          types.strMatching "(${octet}[.]){3}${octet}(/(3[0-2]|[12]?[0-9]))?|[0-9a-fA-F:]*:[0-9a-fA-F:.]*(/(12[0-8]|1[01][0-9]|[1-9]?[0-9]))?"
         );
         default = [
           "10.0.0.0/8"
