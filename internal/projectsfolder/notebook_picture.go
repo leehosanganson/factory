@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -49,6 +50,8 @@ var pictureEnding = regexp.MustCompile(`(?i)\.(?:png|jpe?g|gif|webp)$`)
 type Picture struct {
 	File string `json:"file"`
 	Size int64  `json:"size"`
+	// UpdatedAt is set in a list of pages, and is not sent to the browser.
+	UpdatedAt time.Time `json:"-"`
 }
 
 // ValidPictureName reports whether file is a name a picture in a notebook may have: the rule for pages, with the ending
@@ -165,8 +168,12 @@ func checkPicture(pagesDir *os.File, file string) (Picture, error) {
 	if err != nil {
 		return Picture{}, err
 	}
-	_ = opened.Close()
-	return Picture{File: file, Size: size}, nil
+	defer opened.Close()
+	info, err := opened.Stat()
+	if err != nil {
+		return Picture{}, ErrPictureUnsupported
+	}
+	return Picture{File: file, Size: size, UpdatedAt: info.ModTime()}, nil
 }
 
 // pictureAt reports whether the notebook holds a picture Factory can show at this path.
@@ -257,26 +264,7 @@ func (f *Folder) ReadPicture(ctx context.Context, name, file string, offset int6
 	if offset < 0 || limit < 0 || limit > MaxPictureReadBytes {
 		return PicturePiece{}, ErrBadInput
 	}
-	if !ValidPictureName(file) {
-		return PicturePiece{}, ErrBadPictureName
-	}
-	unlock := f.lockProject(name)
-	defer unlock()
-	dir, _, err := f.openNotebookLocked(ctx, name)
-	if err != nil {
-		return PicturePiece{}, err
-	}
-	pagesDir, err := openPagesDir(dir)
-	if err != nil {
-		return PicturePiece{}, err
-	}
-	defer pagesDir.Close()
-	if exact, _, err := pageOnDisk(dir, notebookPagesDir+"/"+file); err != nil {
-		return PicturePiece{}, err
-	} else if !exact {
-		return PicturePiece{}, ErrPictureMissing
-	}
-	data, err := readPicture(pagesDir, file)
+	data, err := f.PictureFile(ctx, name, file)
 	if err != nil {
 		return PicturePiece{}, err
 	}
@@ -284,6 +272,30 @@ func (f *Folder) ReadPicture(ctx context.Context, name, file string, offset int6
 	from := min(offset, int64(len(data)))
 	to := min(from+int64(limit), int64(len(data)))
 	return PicturePiece{Size: int64(len(data)), Hash: hex.EncodeToString(sum[:]), Data: data[from:to]}, nil
+}
+
+// PictureFile returns the whole of a picture.
+func (f *Folder) PictureFile(ctx context.Context, name, file string) ([]byte, error) {
+	if !ValidPictureName(file) {
+		return nil, ErrBadPictureName
+	}
+	unlock := f.lockProject(name)
+	defer unlock()
+	dir, _, err := f.openNotebookLocked(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	pagesDir, err := openPagesDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer pagesDir.Close()
+	if exact, _, err := pageOnDisk(dir, notebookPagesDir+"/"+file); err != nil {
+		return nil, err
+	} else if !exact {
+		return nil, ErrPictureMissing
+	}
+	return readPicture(pagesDir, file)
 }
 
 // PictureChunk is one piece of a picture the person adds. Upload names the picture being added; Offset is where the
@@ -486,7 +498,7 @@ func pictureAlreadyAdded(pagesDir *os.File, chunk PictureChunk) (Picture, bool) 
 		return Picture{}, false
 	}
 	picture, err := checkPicture(pagesDir, string(name))
-	return picture, err == nil && picture.Size == chunk.Offset+int64(len(chunk.Data))
+	return Picture{File: picture.File, Size: picture.Size}, err == nil && picture.Size == chunk.Offset+int64(len(chunk.Data))
 }
 
 // AbortPicture removes the hidden file of a picture whose adding stopped. One that is already gone is not an error.

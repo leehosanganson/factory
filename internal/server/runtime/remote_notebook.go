@@ -244,7 +244,48 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		for _, page := range list.Pages {
 			dtos = append(dtos, notebookPageFor(page))
 		}
-		return json.Marshal(map[string]any{"pages": dtos, "truncated": list.Truncated, "skipped": list.Skipped})
+		return json.Marshal(map[string]any{"pages": dtos, "pictures": list.Pictures, "truncated": list.Truncated, "skipped": list.Skipped})
+	case "add_picture":
+		var args struct {
+			Upload string `json:"upload"`
+			File   string `json:"file"`
+			Offset int64  `json:"offset"`
+			Data   []byte `json:"data"`
+			Done   bool   `json:"done"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		picture, err := folder.AddPicture(ctx, call.Notebook, projectsfolder.PictureChunk{Upload: args.Upload, File: args.File, Offset: args.Offset, Data: args.Data, Done: args.Done}, names.Credits)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(picture)
+	case "abort_picture":
+		var args struct {
+			Upload string `json:"upload"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		if err := folder.AbortPicture(ctx, call.Notebook, args.Upload); err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]bool{"aborted": true})
+	case "read_picture":
+		var args struct {
+			File   string `json:"file"`
+			Offset int64  `json:"offset"`
+			Limit  int    `json:"limit"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		piece, err := folder.ReadPicture(ctx, call.Notebook, args.File, args.Offset, args.Limit)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"size": piece.Size, "hash": piece.Hash, "data": piece.Data})
 	case "list_sources":
 		list, err := folder.ListSources(ctx, call.Notebook)
 		if err != nil {
@@ -507,6 +548,22 @@ func notebookMessage(err error) (string, string) {
 		return "not_found", projectsfolder.ErrPageNotFound.Error()
 	case errors.Is(err, projectsfolder.ErrVersionNotFound):
 		return "not_found", projectsfolder.ErrVersionNotFound.Error()
+	case errors.Is(err, projectsfolder.ErrBadPictureName):
+		return "invalid", projectsfolder.ErrBadPictureName.Error()
+	case errors.Is(err, projectsfolder.ErrPictureKind):
+		return "invalid", projectsfolder.ErrPictureKind.Error()
+	case errors.Is(err, projectsfolder.ErrPictureTooLarge):
+		return "picture_too_large", projectsfolder.ErrPictureTooLarge.Error()
+	case errors.Is(err, projectsfolder.ErrPictureMissing):
+		return "not_found", projectsfolder.ErrPictureMissing.Error()
+	case errors.Is(err, projectsfolder.ErrPictureUnsupported):
+		return "unsupported", projectsfolder.ErrPictureUnsupported.Error()
+	case errors.Is(err, projectsfolder.ErrPicturesFull):
+		return "notebook_full", projectsfolder.ErrPicturesFull.Error()
+	case errors.Is(err, projectsfolder.ErrPicturesNoRoom):
+		return "notebook_full", projectsfolder.ErrPicturesNoRoom.Error()
+	case errors.Is(err, projectsfolder.ErrPictureUploadsBusy):
+		return "uploads_busy", projectsfolder.ErrPictureUploadsBusy.Error()
 	case errors.Is(err, projectsfolder.ErrPageTooLarge):
 		return "page_too_large", projectsfolder.ErrPageTooLarge.Error()
 	case errors.Is(err, projectsfolder.ErrPageUnsupported):

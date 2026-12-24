@@ -52,6 +52,10 @@ func mustAddPicture(t *testing.T, folder *Folder, name, upload, file string, con
 	return picture
 }
 
+func samePictures(listed []Picture, want ...Picture) bool {
+	return slices.EqualFunc(listed, want, func(a, b Picture) bool { return a.File == b.File && a.Size == b.Size && !a.UpdatedAt.IsZero() })
+}
+
 func listedPictures(t *testing.T, folder *Folder, name string) []string {
 	t.Helper()
 	list, err := folder.ListPages(context.Background(), name)
@@ -76,7 +80,7 @@ func TestAPictureIsAddedInPiecesListedAndRead(t *testing.T) {
 		t.Fatalf("the commit of the picture = %q", got)
 	}
 	list, err := folder.ListPages(context.Background(), name)
-	if err != nil || !slices.Equal(list.Pictures, []Picture{picture}) || len(list.Skipped) != 0 || len(list.Pages) != 1 {
+	if err != nil || !samePictures(list.Pictures, picture) || len(list.Skipped) != 0 || len(list.Pages) != 1 {
 		t.Fatalf("list = %+v err = %v", list, err)
 	}
 	sum := sha256.Sum256(content)
@@ -349,7 +353,7 @@ func TestPicturesPutInTheFolderByHand(t *testing.T) {
 	writeFile(t, filepath.Join(pages, "my.env.png"), string(pngOf(100, "")))
 	writeFile(t, filepath.Join(pages, "drawing.svg"), "<svg/>")
 	list, err := folder.ListPages(ctx, name)
-	if err != nil || !slices.Equal(list.Pictures, []Picture{{File: "Good.JPG", Size: 8}}) || len(list.Skipped) != 4 {
+	if err != nil || !samePictures(list.Pictures, Picture{File: "Good.JPG", Size: 8}) || len(list.Skipped) != 4 {
 		t.Fatalf("list = %+v err = %v", list, err)
 	}
 	for _, skipped := range list.Skipped {
