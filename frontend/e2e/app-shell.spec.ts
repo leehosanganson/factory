@@ -10,6 +10,39 @@ async function signIn(page: Page, role: 'operator' | 'submitter') {
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
 }
 
+for (const count of [1, 6, 30]) {
+  test(`a sidebar of ${count} projects shows at most six, in name order, including current and recent`, async ({ page }) => {
+    const names = Array.from({ length: count }, (_, i) => 'Site ' + String(i + 1).padStart(2, '0'));
+    await signIn(page, 'operator');
+    await page.route('**/ui/session', async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), repositories: ['local', ...names.slice().reverse()] } });
+    });
+    await reopen(page);
+    await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible();
+    const nav = page.getByRole('navigation', { name: 'Projects' });
+    if (count === 1) await expect(nav).toHaveCount(0);
+    else await expect(nav.getByRole('link')).toHaveText(names.slice(0, 6));
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search commands and pages' }).fill(names[count - 1]);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('h1')).toHaveText(names[count - 1]);
+    if (count > 1) {
+      await expect(nav.getByRole('link').last()).toHaveAttribute('aria-current', 'page');
+      await nav.getByRole('link', { name: names[1] }).click();
+      await expect(page.locator('h1')).toHaveText(names[1]);
+      await expect(nav.getByRole('link')).toHaveText([...names.slice(0, 5), names[count - 1]]);
+      if (count === 30) {
+        for (const name of names.slice(2, 7)) {
+          await page.evaluate(value => { location.hash = '#project/folder/' + encodeURIComponent(value); }, name);
+          await expect(page.locator('h1')).toHaveText(name);
+        }
+        await expect(nav.getByRole('link')).toHaveText(names.slice(1, 7));
+      }
+    }
+  });
+}
+
 for (const role of ['operator', 'submitter'] as const) {
   test(`${role} sees only their pages in the desktop sidebar`, async ({ page }) => {
     await signIn(page, role);

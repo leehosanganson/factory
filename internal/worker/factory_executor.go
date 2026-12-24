@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -471,6 +472,11 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" && e.providerName() == restjobs.ProviderGitHub {
 			change.SourceRepository, change.IssueNumber = source.SourceRepository, source.IssueNumber
 		}
+		if err := RemoveNestedRepositories(jobCtx, workspace.WorktreePath); err != nil {
+			log.Printf("job %s: its worktree is not safe to read with Git: %v", job.ID, err)
+			result.Err = errExecutionFailed
+			return result
+		}
 		if e.changedFiles != nil {
 			change.Files, change.FilesTruncated = e.changedFiles(jobCtx, workspace.WorktreePath)
 		}
@@ -580,6 +586,9 @@ func prepareProviderBranchWithIdentity(ctx context.Context, worktree, jobID, nam
 	} else if strings.TrimSpace(string(reported)) != worktree {
 		return "", errors.New("provider worktree is invalid")
 	}
+	if err := RemoveNestedRepositories(ctx, worktree); err != nil {
+		return "", err
+	}
 	if err := providerGitCommand(ctx, worktree, "switch", "--detach", "HEAD").Run(); err != nil {
 		return "", errors.New("provider worktree could not be detached safely")
 	}
@@ -601,6 +610,9 @@ func prepareProviderBranchWithIdentity(ctx context.Context, worktree, jobID, nam
 	}
 	if err := providerGitCommand(ctx, worktree, "diff", "--cached", "--quiet").Run(); err == nil {
 		return "", ErrNoProviderChanges
+	}
+	if err := refuseStagedRepositories(ctx, worktree); err != nil {
+		return "", err
 	}
 	commit := providerGitCommand(ctx, worktree, "-c", "core.hooksPath=/dev/null", "-c", "user.name="+name, "-c", "user.email="+email, "commit", "--no-gpg-sign", "--cleanup=verbatim", "-m", message)
 	if err := commit.Run(); err != nil {

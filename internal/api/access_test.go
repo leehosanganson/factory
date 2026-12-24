@@ -85,6 +85,8 @@ func TestAPersonWhoMayOpenNoProjectReadsNothing(t *testing.T) {
 		found["Notebooks"] = len(person.NotebookNames()) > 0
 		answer := json.RawMessage(`{"results": [{"file":"a.md","title":"A","snippet":"","notebook":"plan","notebook_title":"Plan"}], "truncated":false}`)
 		found["OpenPages"] = string(person.OpenPages(answer)) == string(answer)
+		groups := person.projectGroups(restjobs.ProjectAccessState{AllOpen: true}, []restjobs.ProjectGroup{{ID: "one", CreatedBy: "alice"}, {ID: "two", Main: "widget"}})
+		found["projectGroups"] = len(groups) > 0
 		found["Projects"] = len(person.Projects()) > 0
 		found["CanStartIn"] = person.CanStartIn("widget")
 		found["ReadsProject"] = person.ReadsProject("widget")

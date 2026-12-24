@@ -13,6 +13,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -27,6 +28,7 @@ import (
 
 	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/harness"
+	"github.com/leehosanganson/factory/internal/hostsandbox"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
@@ -83,6 +85,18 @@ type remoteWorkerClient struct {
 	folderPublished []folderPublished
 	// sandbox runs every agent when the Worker's sandbox is on.
 	sandbox *sandboxExecutor
+	// host runs every agent and check in the host sandbox when it is on.
+	host *hostsandbox.Sandbox
+}
+
+// useHostSandbox makes every agent run and check in the host sandbox.
+func (c *remoteWorkerClient) useHostSandbox(host *hostsandbox.Sandbox) {
+	c.harnessMu.Lock()
+	defer c.harnessMu.Unlock()
+	c.host = host
+	for _, run := range c.harnessRuns {
+		run.native.host = host
+	}
 }
 
 // useSandbox makes every agent run and check its model in the sandbox.
@@ -728,6 +742,17 @@ func runRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig, 
 		}
 		warnSandboxSettings(config)
 	}
+	var host *hostsandbox.Sandbox
+	if config.HostSandbox != nil && config.HostSandbox.Enabled {
+		// Fail closed: if the confinement cannot start here, no agent or check runs.
+		var err error
+		if host, err = openHostSandbox(ctx, config); err != nil {
+			return fmt.Errorf("host sandbox is not ready: %w", err)
+		}
+		if host.AbstractSocketsOpen() {
+			log.Print("host sandbox: this Linux kernel cannot close abstract Unix sockets, so agents can reach the programs that listen on one; Linux 6.12 or later with Landlock closes them")
+		}
+	}
 	if natives := configuredNativeHarnesses(config); len(natives) > 0 {
 		if !sandboxed {
 			for _, name := range sortedNativeNames(natives) {
@@ -768,6 +793,9 @@ func runRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	if executor != nil {
 		client.useSandbox(executor)
 	}
+	if host != nil {
+		client.useHostSandbox(host)
+	}
 	client.configureProjects(config)
 	publisher, err := newProviderPublisher(config.Provider)
 	if err != nil {
@@ -778,6 +806,35 @@ func runRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig, 
 		return nil
 	}
 	return runRemoteWorkerLoop(ctx, config, client)
+}
+
+// openHostSandbox opens the operator's host sandbox with everything of this Worker hidden.
+func openHostSandbox(ctx context.Context, config restserver.RemoteWorkerConfig) (*hostsandbox.Sandbox, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	results, err := serverResultsBase()
+	if err != nil {
+		return nil, err
+	}
+	var programs []string
+	for _, profile := range config.HarnessProfiles {
+		programs = append(programs, profile.Executable)
+	}
+	return hostsandbox.Open(ctx, hostsandbox.Config{Home: home, ReadOnly: config.HostSandbox.ReadOnly, Protected: hostProtectedPaths(config, results), Programs: programs})
+}
+
+// hostProtectedPaths are the Worker's own files and folders that a host-sandboxed program must not see: its config, its
+// secret files, its Claude and Pi folders, the projects folder, the repository checkouts, and the results folder that holds
+// every job's worktree and Thread state. A job's own folders are mounted again inside the results folder,
+// and Pi's sign-in file and list of AI servers inside its folder for a Pi agent.
+func hostProtectedPaths(config restserver.RemoteWorkerConfig, results string) []string {
+	paths := []string{config.SourcePath, config.SharedSecretFile, config.Provider.TokenFile, config.ProjectsFolder, results, os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("PI_CODING_AGENT_DIR")}
+	for _, root := range config.Repositories {
+		paths = append(paths, root)
+	}
+	return slices.DeleteFunc(paths, func(path string) bool { return path == "" })
 }
 
 func runRemoteWorkerLoop(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient) error {
@@ -988,7 +1045,7 @@ func (c *remoteWorkerClient) claimRunner(profile restserver.RemoteHarnessConfig,
 	if claim.Harness != nil {
 		settings, apiKey = claim.Harness.HarnessSettings, claim.Harness.APIKey
 	}
-	native := nativeHarness{adapter: profile.Adapter, executable: profile.Executable, sandbox: c.sandbox}
+	native := nativeHarness{adapter: profile.Adapter, executable: profile.Executable, sandbox: c.sandbox, host: c.host}
 	return native.runner(settings, keyForNative(native, settings.Provider, apiKey))
 }
 
@@ -1013,7 +1070,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	gitProject := claim.GitProject
 	folder := claim.FolderProject != nil
 	profileName, profile, err := selectClaimedHarness(config, claim, project != nil || gitProject != nil || folder)
-	if err != nil || (project != nil || gitProject != nil || folder || client.sandbox != nil) && !isNativeAdapter(profile.Adapter) {
+	if err != nil || (project != nil || gitProject != nil || folder || client.sandbox != nil || client.host != nil) && !isNativeAdapter(profile.Adapter) {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureStart)
 	}
 	publisher := client.publisher

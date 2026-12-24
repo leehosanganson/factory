@@ -49,6 +49,7 @@ Whether an agent can reach another project depends on where agents run:
 |---|---|
 | Docker sandbox (the default here and for a new `make up` stack) | No. The agent gets a copy of its own project's files, its task and what earlier runs of the same ticket left. Its only network is the one to the AI service. |
 | Directly in the Worker, such as `--sandbox off`, a native Worker or the NixOS example without a sandbox | Yes. It can read every project on that Worker, including `.env` files. |
+| Directly on a Linux machine with the [host sandbox](rest-worker.md#host-sandbox) | Not through files. It can still use the whole network, so Factory does not count this Worker as using the sandbox, and no project can be limited while it is connected. |
 | Kubernetes | Yes. It can also read the agent logins, the AI key and the Worker's secret. |
 
 Factory gives the runs of a limited project only to Workers that say they use the sandbox. It believes the Worker and cannot check, so run Workers only on machines you trust.
@@ -61,6 +62,16 @@ A limit does not keep a project private from:
 - anyone who already read, copied or downloaded something while they could open it
 
 People outside may still notice that some project on the server is limited, but not which one or what it holds.
+
+## Projects with several folders
+
+A project can hold several folders: notebooks and code projects. There is no screen for this yet, only an API the dashboard serves to signed-in people. API tokens get `404`.
+
+- `GET /ui/api/v1/project-groups` lists the projects you see. `POST` makes one, from a `name` and, if you like, its first `folder`.
+- `PUT /ui/api/v1/project-groups/{id}` renames a project or chooses its main folder. `DELETE` removes the project and keeps its folders.
+- `PUT /ui/api/v1/project-folders/{alias}` moves a folder into a project or out of one.
+
+People who can open the main folder see the project, and in it only the folders they can open. A project without a main folder is seen by its maker and the admin. Anyone who sees a project can rename it, and can move folders they can open. Only the maker and the admin choose the main folder, take it out or delete the project. The folder you make a project with is its main folder; a folder you add later is not, until you choose it. The main folder cannot leave while the person who moves it sees others in the project. After it leaves, only the maker and the admin see the project. If you move a folder that is in a project you cannot see, it leaves that project, and nothing tells you so. A server without a database keeps no projects. The [API description](../openapi/rest-api-v1.json) has the details.
 
 ## Upgrade
 

@@ -55,6 +55,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	} else {
 		ws, err = manager.CreateContext(ctx, id)
 	}
+	if err == nil && resume {
+		// A run that failed, or an older Factory, can have left a repository.
+		if err = restworker.RemoveNestedRepositories(ctx, ws.WorktreePath); err != nil {
+			log.Printf("job %s: its worktree is not safe to read with Git: %v", job.ID, err)
+		}
+	}
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 	}
@@ -127,7 +133,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	stateDir := ws.StatePath
 	if stateAgent != "" {
 		stateDir = filepath.Join(ws.StatePath, "agents", stateAgent)
-		if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		if err := makeAgentStateDir(ws.StatePath, stateAgent); err != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 		}
 	}
@@ -199,6 +205,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	evidence := remoteCheckEvidence(config.VerificationChecks)
 	redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
+	cacheRoot := filepath.Join(resultsBase, "check-cache")
+	if client.host != nil {
+		// A confined check can write its caches, so each project has its own.
+		cacheRoot = filepath.Join(cacheRoot, aliasDirectory(job.Request.Repository))
+	}
 	switch {
 	case err != nil:
 		if len(sandboxChecks) > 0 {
@@ -218,11 +229,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
 	case sandboxed:
 		plan = sandboxHostCheckPlan(plan, attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook), ws.WorktreePath)
-		evidence, err = runRemoteCheckPlan(ctx, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
+		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	default:
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
 		plan.redact = redact
-		evidence, err = runRemoteCheckPlan(ctx, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
+		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	}
 	if live.workLost() {
 		evidence.Limitations = append(evidence.Limitations, restjobs.LimitationNotePausedWorkNotKept)
@@ -245,8 +256,23 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// what they created and the evidence matches the commit. A projects-folder
 	// ticket offers the changes a run lists for approval, so a run that saved no
 	// branch lists none; the next run that saves one lists them.
-	if harnessSucceeded && !(unpublished && claim.FolderProject != nil) {
-		evidence.Changes, evidence.ChangesTruncated = remoteChangesEvidence(ctx, ws.WorktreePath)
+	if harnessSucceeded {
+		listChanges := !(unpublished && claim.FolderProject != nil)
+		gitErr := restworker.RemoveNestedRepositories(ctx, ws.WorktreePath)
+		if gitErr == nil && listChanges {
+			evidence.Changes, evidence.ChangesTruncated, gitErr = remoteChangedFiles(ctx, ws.WorktreePath)
+			if !errors.Is(gitErr, restworker.ErrRepositoryInChange) {
+				// A change list that cannot be computed never fails the Job.
+				gitErr = nil
+			}
+		}
+		if gitErr != nil {
+			log.Printf("job %s: its worktree is not safe to read with Git: %v", job.ID, gitErr)
+			if err == nil {
+				evidence.Failure = restjobs.FailureWorkspace
+			}
+			err = errors.Join(err, gitErr)
+		}
 	}
 	// Without GitHub there is no pull request, so the owner gets the change as
 	// a download instead. A failed upload leaves the Job's outcome unchanged.
@@ -335,6 +361,25 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		evidence.AwaitingAnswer = awaitingAnswer
 	}
 	return finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, publication)
+}
+
+// makeAgentStateDir creates an agent's own folder in a Thread's state. An earlier run may have had the whole state
+// folder and left a link at the same name, so a path that leads out of the state folder is refused.
+func makeAgentStateDir(statePath, agent string) error {
+	root, err := os.OpenRoot(statePath)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	dir := filepath.Join("agents", agent)
+	if err := root.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	opened, err := root.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	return opened.Close()
 }
 
 func attemptCheckPlan(config restserver.RemoteWorkerConfig, worktree, preset string, notebook bool) remoteCheckPlan {

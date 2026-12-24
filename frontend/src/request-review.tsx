@@ -210,7 +210,7 @@ function FileSummary({ file }: { file: ChangedFile }) {
 
 // DiffPreview shows the recorded diff lines with their numbers. A gap between two parts is a dashed line, and the + and −
 // signs stay so the meaning does not depend on colour alone.
-function DiffPreview({ file, lines, cut, notes }: { file: ChangedFile; lines: DiffLine[]; cut?: boolean; notes?: NoteScope }) {
+export function DiffPreview({ file, lines, cut, notes }: { file: ChangedFile; lines: DiffLine[]; cut?: boolean; notes?: NoteScope }) {
   const hint = useId();
   const { rows, onKeyDown, tap, control, under } = useNoteRows(file.path, lines, notes);
   const digits = String(Math.max(0, ...lines.map(({ line }) => line ?? 0))).length;
