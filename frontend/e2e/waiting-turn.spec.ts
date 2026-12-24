@@ -291,6 +291,11 @@ test('This week shows who acts next as the board does, and nobody when it knows 
   await openBoard(page, testInfo, [], false);
   await visitPage(page, 'This week');
   const row = (title: string) => page.locator('.digest-list li', { hasText: title });
+  // The count says what the heading says, because some of these wait for a teammate, and a row says whose answer.
+  await expect(page.locator('.digest-counts [data-lane="needs_attention"]')).toHaveText('3 need attention');
+  await expect(row('Pick a date').locator('.digest-status')).toHaveText('Needs your answer');
+  await expect(row('Choose the paper').locator('.digest-status')).toHaveText('Waiting for an answer');
+  await expect(row('Choose a cover').locator('.digest-status')).toHaveText('Needs your answer');
   // I sent the question's request and Bob owns it: either of us may answer, so it waits for me, as on the board.
   await expect(row('Pick a date').locator('.turn-face')).toHaveAccessibleName('Waiting for you');
   await expect(row('Choose the paper').locator('.turn-face')).toHaveAccessibleName('Waiting for Bob Lee');

@@ -106,7 +106,7 @@ type Lane = keyof Digest['counts'];
 // lanes is the one order of the groups, the counts and the copied text: what needs the reader first, finished work last.
 // Each has its count words, its heading and the status its heading already says.
 const lanes: [key: Lane, label: string, heading: string, status: StatusKey][] = [
-  ['needs_attention', 'need you', 'Needs attention', 'needs_you'],
+  ['needs_attention', 'need attention', 'Needs attention', 'needs_you'],
   ['review', statuses.review.word.toLowerCase(), statuses.review.word, 'review'],
   ['in_progress', 'in progress', 'In progress', 'working'],
   ['waiting', 'waiting to start', 'Waiting to start', 'queued'],
@@ -115,10 +115,11 @@ const lanes: [key: Lane, label: string, heading: string, status: StatusKey][] = 
 ];
 
 // itemStatus is the word for a request's state, the tone it has on every other screen, and whether the word says more than the heading of its own group.
-// An older server sends no state, so the group says what the row alone cannot.
-function itemStatus(item: DigestItem, laneStatus: StatusKey) {
+// An older server sends no state, so the group says what the row alone cannot. mine is true when a question waits for the
+// reader; the copied text leaves it out, because other people read it.
+function itemStatus(item: DigestItem, laneStatus: StatusKey, mine = false) {
   const status = requestStatus(item).key;
-  if (item.needs_answer) return { word: 'Needs your answer', tone: statuses.needs_you.tone, saysMore: true };
+  if (item.needs_answer) return { word: mine ? 'Needs your answer' : 'Waiting for an answer', tone: statuses.needs_you.tone, saysMore: true };
   if (item.stopping) return { word: 'Stopping', tone: statuses.stopped.tone, saysMore: true };
   const key = item.state || status === 'failed' ? status : laneStatus;
   return { word: statuses[key].word, tone: statuses[key].tone, saysMore: key !== laneStatus };
@@ -135,7 +136,7 @@ function countedLanes(counts: Digest['counts']) {
 }
 
 function laneCount(key: string, label: string, count: number) {
-  return `${count} ${key === 'needs_attention' && count === 1 ? 'needs you' : label}`;
+  return `${count} ${key === 'needs_attention' && count === 1 ? 'needs attention' : label}`;
 }
 
 export function countSentence(counts: Digest['counts']) {
@@ -326,9 +327,9 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   // After the person moves to another week, the new week's name is read once it loads.
   useAnnounce(moved && digest && !loading ? weekLabel(digest, true) : '');
   const result = (item: DigestItem, laneStatus: StatusKey) => {
-    const { word, tone, saysMore } = itemStatus(item, laneStatus);
     // The digest does not say who sent a teammate's request, so one without an owner has no face.
     const turn = item.owner || item.mine ? personTurn(item) : undefined;
+    const { word, tone, saysMore } = itemStatus(item, laneStatus, turn?.mine);
     return <><Line title={threadLabel(item)} href={item.can_open ? `#request/${encodeURIComponent(item.id)}` : undefined} meta={[
       (byOwner || saysMore) && <span className="digest-status" data-tone={tone}>{word}</span>,
       !byOwner && item.owner && <span className="two-lines" title={item.owner_name || item.owner}>{item.owner_name || item.owner}</span>,
