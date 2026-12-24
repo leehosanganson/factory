@@ -38,8 +38,10 @@ type Job struct {
 	WorkDir string
 	// StateDir is the Thread's own state folder. It is writable; no other state is mounted.
 	StateDir string
-	// ReadWrite lists more paths the program may write, such as the agent's own login. Missing paths are skipped.
+	// ReadWrite lists more paths the program may write. Missing paths are skipped. Prefer ReadOnly for logins.
 	ReadWrite []string
+	// ReadOnly lists more paths the program may read but not change, mounted at the same path. Missing paths are skipped.
+	ReadOnly []string
 	// Executable is the host path of the program. Its folder is mounted read-only so the program can load.
 	Executable string
 }

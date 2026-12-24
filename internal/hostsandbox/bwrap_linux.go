@@ -111,6 +111,9 @@ func (s *Sandbox) argv(job Job) ([]string, error) {
 			argv = append(argv, "--bind", p, p)
 		}
 	}
+	for _, p := range job.ReadOnly {
+		argv = appendReadOnly(argv, p)
+	}
 	return append(argv, "--chdir", job.WorkDir), nil
 }
 

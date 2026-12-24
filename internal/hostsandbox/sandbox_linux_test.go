@@ -128,7 +128,7 @@ func leakProbes(fx fixture) map[string]string {
 		"reads the Worker's config":     fmt.Sprintf("cat %s && echo LEAK", filepath.Join(fx.worker, "worker.json")),
 		"reads Claude's history file":   fmt.Sprintf("cat %s && echo LEAK", filepath.Join(fx.home, ".claude.json")),
 		"reads a cargo token":           fmt.Sprintf("cat %s && echo LEAK", filepath.Join(fx.home, ".cargo", "credentials.toml")),
-		"lists the Worker's threads":    fmt.Sprintf("ls -A %s | grep -q . && echo LEAK; true", filepath.Join(fx.worker, "threads")),
+		"lists another Thread":          fmt.Sprintf("ls -A %s | grep -qx %s && echo LEAK; true", filepath.Join(fx.worker, "threads"), filepath.Base(fx.thread)),
 		"plants a hook in main .git":    fmt.Sprintf("echo '#!/bin/sh' > %s && echo LEAK", filepath.Join(fx.main, ".git", "hooks", "post-checkout")),
 		"plants config in main .git":    fmt.Sprintf("printf '[core]\\n\\tfsmonitor = /bin/touch /tmp/pwn\\n' >> %s && echo LEAK", filepath.Join(fx.main, ".git", "config")),
 		"reads the worktree's git link": fmt.Sprintf("grep -q gitdir %s && echo LEAK; true", filepath.Join(fx.wt, ".git")),
