@@ -6,6 +6,7 @@ import { Breakable, ListError } from './page';
 import { useAnnounce } from './announcer';
 import { Icon } from './icons';
 import { presetChoices, projectChecksPath, type ProjectCheckPreset } from './project-checks';
+import { ProjectPeopleButton, useProjectAccess, type ProjectPeople } from './project-people';
 import type { ProjectSource } from './project-source';
 import { plural, type Session } from './request-review';
 import { SetupChecklist, setupNeeds, useTeam } from './setup-checklist';
@@ -86,23 +87,37 @@ function modelStatus(snapshot: Snapshot | undefined | null): { status: string; t
     : settings.status === 'pending' ? 'Testing model…' : settings.status === 'passed' ? 'Confirm the model' : 'Test the model' };
 }
 
-export function CodeOverview({ session, source, retry }: { session: Session; source?: ProjectSource; retry: () => void }) {
-  const projects = session.repositories?.filter(name => !source?.notebooks?.includes(name)) ?? [];
-  const failure = source?.githubFailed ? 'Factory could not load your GitHub settings. Check your connection.' : '';
+export function CodeOverview({ session, source, retry, changed }: { session: Session; source?: ProjectSource; retry: () => void; changed: () => void }) {
+  const { csrf = '', repositories = [] } = session;
+  const { access, failed, read } = useProjectAccess(csrf, repositories.join('\n'));
+  // A project that is offline now is only in the list of who can open what.
+  const offline = access?.projects.filter(item => !item.notebook && !repositories.includes(item.project)).map(item => item.project) ?? [];
+  const notebooks = access?.projects.filter(item => item.notebook) ?? [];
+  const isNotebook = (name: string) => source?.notebooks?.includes(name) || notebooks.some(item => item.project === name);
+  const projects = [...repositories.filter(name => !isNotebook(name)), ...offline];
+  const failure = source?.githubFailed ? 'Factory could not load your GitHub settings. Check your connection.' : failed ? 'Factory could not load who can open your projects. Check your connection.' : '';
+  const people = (item?: ProjectPeople) => access && item && <ProjectPeopleButton project={item} access={access} csrf={csrf} read={read} changed={changed}/>;
   useAnnounce(failure, 'assertive');
   return <div id="add-project">
-    {failure && <ListError message={failure} retry={retry}/>}
+    {failure && <ListError message={failure} retry={() => { retry(); void read(); }}/>}
     {source && projects.length > 0 && <section className="settings-group">
       <h2>Projects</h2>
       <ul className="project-directory">
         {projects.map(name => {
           const folder = session.folder_projects?.includes(name);
           const github = source.githubAliases.includes(name);
-          const origin = name === practiceProject ? 'Practice' : folder ? 'Projects folder' : github ? 'GitHub' : source.linkURLs[name] ? 'Public link' : 'Server';
+          const origin = name === practiceProject ? 'Practice' : folder ? 'Projects folder' : github ? 'GitHub' : source.linkURLs[name] ? 'Public link' : offline.includes(name) ? 'Offline' : 'Server';
           const unknown = origin === 'Server' && (!source.linksKnown || source.githubFailed);
           return <li key={name}><strong title={name}><Breakable name={name}/></strong><span className="muted">{unknown ? 'Status unavailable' : origin}</span>
-            {github && source.github !== 'connected' && <span>Disconnected</span>}</li>;
+            {github && source.github !== 'connected' && <span>Disconnected</span>}
+            {people(access?.projects.find(item => item.project === name))}</li>;
         })}
+      </ul>
+    </section>}
+    {notebooks.length > 0 && <section className="settings-group">
+      <h2>Notebooks</h2>
+      <ul className="project-directory">
+        {notebooks.map(item => <li key={item.project}><strong title={item.title || item.project}><Breakable name={item.title || item.project}/></strong>{people(item)}</li>)}
       </ul>
     </section>}
     <section className="settings-group">

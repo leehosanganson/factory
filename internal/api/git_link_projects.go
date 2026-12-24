@@ -116,8 +116,9 @@ func (g *gitLinks) list() []GitLinkProject {
 }
 
 // add records a normalized link. taken holds aliases that another project or
-// the local project already uses, and the new alias avoids all of them.
-func (g *gitLinks) add(link string, taken map[string]struct{}, now time.Time) (GitLinkProject, error) {
+// the local project already uses, and the new alias avoids all of them. closeName runs
+// before the project is there, and an error from it adds nothing.
+func (g *gitLinks) add(link string, taken map[string]struct{}, now time.Time, closeName func(alias string) error) (GitLinkProject, error) {
 	normalized, ok := restprovider.NormalizeGitLinkURL(link)
 	if !ok {
 		return GitLinkProject{}, githubFailure{status: http.StatusBadRequest, code: "invalid_request", message: "Paste a public https link to a repository, such as https://gitlab.com/group/project."}
@@ -134,6 +135,9 @@ func (g *gitLinks) add(link string, taken map[string]struct{}, now time.Time) (G
 		return GitLinkProject{}, githubFailure{status: http.StatusConflict, code: "project_limit", message: fmt.Sprintf("Factory can add up to %d links.", maxGitLinkProjects)}
 	}
 	project := GitLinkProject{Alias: g.uniqueAliasLocked(name, taken), URL: normalized, AddedAt: now}
+	if err := closeName(project.Alias); err != nil {
+		return GitLinkProject{}, err
+	}
 	g.projects = append(g.projects, project)
 	if err := g.saveLocked(); err != nil {
 		g.projects = g.projects[:len(g.projects)-1]
@@ -214,19 +218,25 @@ func (h *Handler) gitLinkOffered() bool {
 // takenProjectAliases lists every alias a new GitHub or link project must avoid.
 func (h *Handler) takenProjectAliases() map[string]struct{} {
 	taken := map[string]struct{}{"local": {}}
-	for alias := range h.config.RepositoryAliases {
+	for _, alias := range h.connectedAliases() {
 		taken[alias] = struct{}{}
+	}
+	return taken
+}
+
+// connectedAliases lists the configured repositories and every GitHub and link project, also while GitHub is disconnected.
+func (h *Handler) connectedAliases() []string {
+	var aliases []string
+	for alias := range h.config.RepositoryAliases {
+		aliases = append(aliases, alias)
 	}
 	if h.github != nil {
 		_, _, _, projects := h.github.snapshot()
 		for _, project := range projects {
-			taken[project.Alias] = struct{}{}
+			aliases = append(aliases, project.Alias)
 		}
 	}
-	for _, alias := range h.gitLinks.aliases() {
-		taken[alias] = struct{}{}
-	}
-	return taken
+	return append(aliases, h.gitLinks.aliases()...)
 }
 
 func (h *Handler) serveGitLinks(w http.ResponseWriter, r *http.Request) {
@@ -248,7 +258,7 @@ func (h *Handler) serveGitLinks(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 			return
 		}
-		h.removeGitLinkProject(w, alias)
+		h.removeGitLinkProject(w, r, alias)
 	case strings.HasPrefix(path, "/v1/git/projects/"):
 		methodNotAllowed(w, http.MethodDelete)
 	default:
@@ -287,7 +297,7 @@ func (h *Handler) addGitLinkProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.projectAddMu.Lock()
-	project, err := h.gitLinks.add(input.URL, h.takenProjectAliases(), h.now().UTC())
+	project, err := h.gitLinks.add(input.URL, h.takenProjectAliases(), h.now().UTC(), h.closeNewProjectName(r.Context()))
 	h.projectAddMu.Unlock()
 	if err != nil {
 		writeGitLinkFailure(w, err)
@@ -296,10 +306,18 @@ func (h *Handler) addGitLinkProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, project)
 }
 
-func (h *Handler) removeGitLinkProject(w http.ResponseWriter, alias string) {
+func (h *Handler) removeGitLinkProject(w http.ResponseWriter, r *http.Request, alias string) {
 	if !h.gitLinkOffered() {
 		writeError(w, http.StatusServiceUnavailable, "git_links_unavailable", gitLinkUnavailableMsg)
 		return
+	}
+	h.projectAddMu.Lock()
+	defer h.projectAddMu.Unlock()
+	if _, ok := h.gitLinks.project(alias); ok {
+		if err := h.closeProjectName(r.Context(), alias); err != nil {
+			h.writeManagerError(w, errProjectsUnavailable)
+			return
+		}
 	}
 	removed, err := h.gitLinks.remove(alias)
 	if err != nil {

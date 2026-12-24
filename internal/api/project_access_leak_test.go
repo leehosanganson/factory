@@ -497,6 +497,8 @@ var leakExamples = map[string][]leakCall{
 	"POST /v1/harness":                      {{body: `{"agent":"codex","enabled":true}`}},
 	"GET /v1/phone-alerts":                  {{}},
 	"POST /v1/phone-alerts":                 {{body: `{"action":"test"}`}},
+	"GET /v1/projects/access":               {{}},
+	"PUT /v1/projects/{alias}/access":       {{path: "/v1/projects/{project}/access", body: `{"limited":false,"members":[],"revision":1}`}, {path: "/v1/projects/{notebook}/access", body: `{"limited":true,"members":["dana"],"revision":1}`}},
 	"GET /v1/projects/{alias}/checks":       {{path: "/v1/projects/{project}/checks"}, {path: "/v1/projects/{notebook}/checks"}},
 	"PUT /v1/projects/{alias}/checks":       {{path: "/v1/projects/{project}/checks", body: `{"checks":[]}`}},
 	"GET /v1/github":                        {{}},
@@ -1292,6 +1294,9 @@ func TestUnreadProjectAccessRefuses(t *testing.T) {
 		if !asksAccess(route) {
 			// These answer without it. One that starts to ask needs a call of its own below, as the inbox has.
 			for _, caller := range append([]leakCaller{{"admin", true}, {"admin", false}, signedOut}, outsiders...) {
+				if caller == (leakCaller{"admin", true}) && strings.HasPrefix(route.path, "/v1/projects/") && strings.HasSuffix(route.path, "/access") {
+					continue // It is what they ask for. project_people_test.go reads the refusal.
+				}
 				w.store.reads.Store(0)
 				for _, target := range w.targetsOf(route) {
 					w.both(caller, method, call, target)
@@ -1350,7 +1355,7 @@ func TestProjectAccessIsReadOncePerRequest(t *testing.T) {
 	w.addLimitedWork()
 	w.limit("alice", "bob")
 	// Without the sandbox, a queued run also asks why it waits, from the read that live pages share.
-	w.handler.recordSandboxedLocked("worker", true)
+	w.handler.recordSandboxedLocked("worker", true, false)
 	thread, notes := "/v1/threads/"+w.targets[1].thread, "/v1/folder/notebooks/"+limitedNotebook
 	calls := []struct{ method, path, body string }{
 		{"GET", "/v1/notifications", ""}, {"GET", "/v1/threads", ""}, {"GET", thread, ""}, {"GET", thread + "/entries", ""},

@@ -32,12 +32,13 @@ func (h *Handler) CanExecute() bool { return h.executionReady() }
 func (h *Handler) ProviderBackend() string { return h.config.ProviderBackend }
 
 // ProjectNames lists what the page can offer the person: all the operator-approved repository aliases and connected
-// projects they may open, in name order, and which of those come from the projects folder, so the project picker can
-// label them. It returns an error, not fewer names, when the project access cannot be read.
-func (h *Handler) ProjectNames(person restserver.Principal) (all, folder []string, err error) {
+// projects they may open, in name order, which of those come from the projects folder, so the project picker can
+// label them, and which only some people can open. It returns an error, not fewer names, when the project access cannot
+// be read.
+func (h *Handler) ProjectNames(person restserver.Principal) (all, folder, limited []string, err error) {
 	viewer := h.viewerOf(person)
 	if _, err := viewer.openProjects(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	folder = []string{}
 	names := make([]string, 0, len(h.config.RepositoryAliases))
@@ -57,7 +58,16 @@ func (h *Handler) ProjectNames(person restserver.Principal) (all, folder []strin
 	}
 	names = append(names, folder...)
 	sort.Strings(names)
-	return viewer.openNames(names), viewer.openNames(folder), nil
+	all, limited = viewer.openNames(names), []string{}
+	// An administrator opens every project, also when the access cannot be read.
+	if access, err := viewer.access(); err == nil {
+		for _, name := range all {
+			if access.Limited(name) {
+				limited = append(limited, name)
+			}
+		}
+	}
+	return all, viewer.openNames(folder), limited, nil
 }
 
 func (h *Handler) executionReady() bool {

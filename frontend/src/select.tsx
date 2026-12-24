@@ -1,16 +1,18 @@
-import { Children, isValidElement, useEffect, useImperativeHandle, useRef, useState, type ComponentPropsWithRef, type KeyboardEvent } from 'react';
+import { Children, isValidElement, useContext, useEffect, useImperativeHandle, useRef, useState, type ComponentPropsWithRef, type KeyboardEvent } from 'react';
 import { useAnnounce } from './announcer';
 import { phoneLayout } from './app-shell';
 import { Icon } from './icons';
 import { Sheet, useLayer, useOutsidePointer } from './layer';
 import { useNarrowScreen } from './phone-fold';
+import { LimitedProjectsContext, ProjectLock } from './project-lock';
 
 const noMatchText = 'No projects found.';
 
-type Props = ComponentPropsWithRef<'select'> & { listboxLabel: string; searchable?: boolean };
+// projects is set when the choices are projects, so a limited one shows its lock.
+type Props = ComponentPropsWithRef<'select'> & { listboxLabel: string; searchable?: boolean; projects?: boolean };
 
 // Keep a native field for form data, validation, resets and change listeners.
-export function Select({ listboxLabel: label, searchable, id, ref, onChange, ...props }: Props) {
+export function Select({ listboxLabel: label, searchable, projects, id, ref, onChange, ...props }: Props) {
   const phone = useNarrowScreen(phoneLayout);
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -32,6 +34,8 @@ export function Select({ listboxLabel: label, searchable, id, ref, onChange, ...
   const selected = options.find(option => option.value === (props.value ?? choice)) ?? options[0];
   const enabled = options.filter(option => !option.disabled);
   const canSearch = searchable && enabled.length > 7;
+  const limited = useContext(LimitedProjectsContext);
+  const locked = projects && !!selected && limited.includes(String(selected.value));
   const [query, setQuery] = useState('');
   const choices = enabled.filter(option => !canSearch || String(option.children).toLowerCase().includes(query.trim().toLowerCase()));
   const noMatch = open && !choices.length;
@@ -99,7 +103,7 @@ export function Select({ listboxLabel: label, searchable, id, ref, onChange, ...
     <div id={`${id}-list`} role="listbox" aria-label={label} onKeyDown={move}>
     {choices.map((option, index) => <div role="option" key={String(option.value)} className="assignee-option" tabIndex={-1}
       aria-selected={option === selected} onFocus={event => event.currentTarget.scrollIntoView({ block: 'nearest' })} onClick={() => pick(index)}>
-      <span className="assignee-option-name">{option.children}</span>{option === selected && <Icon name="check" />}
+      <span className="assignee-option-name">{option.children}</span>{projects && <ProjectLock name={String(option.value)}/>}{option === selected && <Icon name="check" />}
     </div>)}
     </div>
   </div>;
@@ -107,10 +111,10 @@ export function Select({ listboxLabel: label, searchable, id, ref, onChange, ...
     <select {...props} ref={field} hidden onChange={event => { if (props.value === undefined) setChoice(event.target.value); onChange?.(event); }} onInvalid={event => { event.preventDefault(); trigger.current?.focus(); show(); }} />
     <button type="button" className="secondary select-trigger" ref={trigger} id={id} disabled={props.disabled || !enabled.length}
       aria-haspopup={phone ? 'dialog' : 'listbox'} aria-expanded={open} aria-controls={open ? `${id}-list` : undefined}
-      aria-describedby={[`${id}-value`, props['aria-describedby']].filter(Boolean).join(' ')} onMouseDown={event => { if (open) event.preventDefault(); }} onClick={open ? close : show} onKeyDown={event => {
+      aria-describedby={[`${id}-value`, locked && `${id}-lock`, props['aria-describedby']].filter(Boolean).join(' ')} onMouseDown={event => { if (open) event.preventDefault(); }} onClick={open ? close : show} onKeyDown={event => {
         if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); show(); }
       }}>
-      <span className="assignee-option-name" id={`${id}-value`}>{selected?.children}</span><Icon name="chevronDown" />
+      <span className="assignee-option-name" id={`${id}-value`}>{selected?.children}</span>{locked && <ProjectLock id={`${id}-lock`} name={String(selected.value)}/>}<Icon name="chevronDown" />
     </button>
     {open && !phone && rows}
     {open && phone && <Sheet open className="assignee-sheet" label={label} onClose={close} initialFocus={active} returnFocus={restore}>

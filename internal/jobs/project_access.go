@@ -488,7 +488,11 @@ func storedProjectAliases(ctx context.Context, tx *sql.Tx, jobAlias string) ([]s
 		UNION SELECT `+jobAlias+` FROM factory_jobs
 		UNION SELECT project FROM factory_goals
 		UNION SELECT project FROM factory_request_templates
-		UNION SELECT repository FROM factory_schedules) stored WHERE alias<>''`)
+		UNION SELECT repository FROM factory_schedules
+		UNION SELECT notebook FROM factory_live_pages
+		UNION SELECT notebook FROM factory_live_delegations
+		UNION SELECT notebook FROM factory_live_page_comments
+		UNION SELECT alias FROM factory_project_check_presets) stored WHERE alias<>''`)
 	if err != nil {
 		return nil, errProjectAccessUnavailable
 	}

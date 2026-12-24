@@ -105,11 +105,11 @@ func (h *Handler) mustChangePassword(current session) bool {
 func (h *Handler) sessionReply(current session) (map[string]any, error) {
 	reply := map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": true, "must_change_password": true}
 	if !h.mustChangePassword(current) {
-		projects, folder, err := h.api.ProjectNames(current.principal)
+		projects, folder, limited, err := h.api.ProjectNames(current.principal)
 		if err != nil {
 			return nil, errSessionsUnavailable
 		}
-		reply = map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordLoginEnabled(), "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.AcceptsWork(), "repositories": projects, "folder_projects": folder, "agents": h.api.AgentChoices()}
+		reply = map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordLoginEnabled(), "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.AcceptsWork(), "repositories": projects, "folder_projects": folder, "limited_projects": limited, "agents": h.api.AgentChoices()}
 		reply["principal_id"] = current.principal.ID
 		if name := h.ownName(current); name != "" {
 			reply["account_name"] = name
@@ -145,12 +145,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		projects, folder, err := h.api.ProjectNames(current.principal)
+		projects, folder, limited, err := h.api.ProjectNames(current.principal)
 		if err != nil {
 			http.Error(w, errSessionsUnavailable.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "sign_in_off": true, "principal_id": current.principal.ID, "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.AcceptsWork(), "repositories": projects, "folder_projects": folder, "agents": h.api.AgentChoices()})
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "sign_in_off": true, "principal_id": current.principal.ID, "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.AcceptsWork(), "repositories": projects, "folder_projects": folder, "limited_projects": limited, "agents": h.api.AgentChoices()})
 		return
 	}
 	if h.accounts != nil && !open {

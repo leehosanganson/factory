@@ -17,6 +17,7 @@ async function openOverview(page: Page) {
     invites: { invites: [{ id: 'pending', name: 'Sam Ortiz', expires_at: new Date(Date.now() + 86400000).toISOString() }] },
     intake: { sources: [{ ...projects[0], label: 'factory', enabled: true, last_error: '' }] },
     'projects/website/checks': { preset: 'automatic' },
+    'projects/access': { projects: [{ project: 'website', limited: false, members: [], revision: 0 }], people: [], limiting: { offered: false, reason: 'no_sandbox' } },
   };
   for (const [path, json] of Object.entries(data)) await page.route(`**/ui/api/v1/${path}`, route => route.fulfill({ json }));
   await page.goto(url);

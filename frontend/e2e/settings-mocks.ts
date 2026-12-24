@@ -58,6 +58,7 @@ export async function mockSettings(page: Page, state: SettingsState) {
     'phone-alerts': none ? { available: true, configured: false } : { available: true, configured: true, service: 'slack', host: 'hooks.slack.com', saved_at: '2026-12-15T10:00:00Z' },
     'browser-push': { available: false },
     'projects/*/checks': { preset: 'automatic' },
+    'projects/access': { projects: (none ? ['local'] : names).map(project => ({ project, limited: false, members: [], revision: 0 })), people: [{ id: 'admin', name: 'Kim Admin', admin: true }], limiting: { offered: true } },
   };
   for (const [path, json] of Object.entries(reads)) {
     await page.route(`**/ui/api/v1/${path}`, route => control.fail ? route.fulfill({ status: 500, json: {} }) : route.fulfill({ json }));
@@ -68,6 +69,30 @@ export async function mockSettings(page: Page, state: SettingsState) {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   return control;
+}
+
+export type ProjectAccess = {
+  projects: { project: string; notebook?: boolean; title?: string; limited: boolean; members: string[]; revision: number }[];
+  people: { id: string; name: string; admin?: boolean; off?: boolean }[];
+  limiting: { offered: boolean; reason?: string };
+};
+type AccessWrite = { limited: boolean; members: string[]; revision: number };
+
+// mockProjectAccess answers who can open each project from state, saves changes to it as the server does, and returns
+// the changes that were sent.
+export async function mockProjectAccess(page: Page, state: ProjectAccess) {
+  const writes: (AccessWrite & { project: string })[] = [];
+  await page.route('**/ui/api/v1/projects/access', route => route.fulfill({ json: state }));
+  await page.route('**/ui/api/v1/projects/*/access', route => {
+    const name = decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-2)!);
+    const change = route.request().postDataJSON() as AccessWrite;
+    writes.push({ project: name, ...change });
+    const project = state.projects.find(item => item.project === name)!;
+    if (change.revision !== project.revision) return route.fulfill({ status: 409, json: { error: { code: 'revision_conflict', message: 'Someone changed who can open this project. Check the new choice.' } } });
+    Object.assign(project, change, { revision: project.revision + 1 });
+    return route.fulfill({ json: project });
+  });
+  return writes;
 }
 
 // openSettingsPage opens one page by its address, passing through the Inbox so the page always reads its data again.

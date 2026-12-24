@@ -140,7 +140,7 @@ export function GoalsPage({ csrf, repositories, people, creator }: GoalPeople & 
         {(project || showClosed) && <span id="goal-filters-on" className="visually-hidden">Filters on</span>}
         <div id="goal-filters" className="goal-filters" popover="auto" ref={filters} onToggle={(event) => setFiltersOpen(event.newState === 'open')}>
           <label htmlFor="goal-filter">Project</label>
-          <Select listboxLabel="Project" id="goal-filter" value={project} onChange={(event) => setProject(event.target.value)}>
+          <Select projects listboxLabel="Project" id="goal-filter" value={project} onChange={(event) => setProject(event.target.value)}>
             <option value="">All projects</option>
             {repositories?.map((name) => <option key={name} value={name}>{name}</option>)}
           </Select>

@@ -88,7 +88,7 @@ func TestAPersonWhoMayOpenNoProjectReadsNothing(t *testing.T) {
 		found["Projects"] = len(person.Projects()) > 0
 		found["CanStartIn"] = person.CanStartIn("widget")
 		found["ReadsProject"] = person.ReadsProject("widget")
-		names, folder, _ := handler.ProjectNames(person.caller)
+		names, folder, _, _ := handler.ProjectNames(person.caller)
 		found["ProjectNames"] = len(names) > 0
 		found["ProjectNames of the folder"] = len(folder) > 0
 		return found

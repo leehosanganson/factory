@@ -84,6 +84,16 @@ type folderRegistry struct {
 	notebookSources bool
 	// Keep each Worker's offer until its next report or expiry, even if another Worker syncs.
 	workers map[string]workerFolderReport
+	// lastKnown is the last report of each Worker since this server started, by Worker ID, so a Worker that is offline
+	// now is still counted.
+	lastKnown map[string]folderReport
+	// configured is set when the launcher names a projects folder, so a Worker with one is expected.
+	configured bool
+}
+
+type folderReport struct {
+	projects  []FolderProject
+	truncated bool
 }
 
 type workerFolderReport struct {
@@ -149,11 +159,39 @@ const maxFolderResults = 200
 
 func newFolderRegistry(now func() time.Time) *folderRegistry {
 	display := validProjectsDisplay(os.Getenv("FACTORY_PROJECTS_DISPLAY"))
-	if display == "" {
+	configured := display != ""
+	if !configured {
 		// Without a launcher-shortened path, show only the folder's name in the container.
 		display = "projects"
 	}
-	return &folderRegistry{now: now, workers: map[string]workerFolderReport{}, results: map[string]*FolderResult{}, display: display}
+	return &folderRegistry{now: now, workers: map[string]workerFolderReport{}, lastKnown: map[string]folderReport{}, results: map[string]*FolderResult{}, display: display, configured: configured}
+}
+
+// known lists every folder and notebook a Worker has told about, also one that is offline now. complete is false when
+// some may be missing: a Worker of holders has not reported yet, or left some out.
+func (f *folderRegistry) known(holders []string) (projects []FolderProject, complete bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	complete = len(f.lastKnown) > 0 || !f.configured
+	for _, worker := range holders {
+		_, reported := f.lastKnown[worker]
+		complete = complete && reported
+	}
+	seen := map[string]bool{}
+	add := func(reported []FolderProject) {
+		for _, project := range reported {
+			if projectsfolder.ValidName(project.Name) && !seen[project.Name] {
+				seen[project.Name] = true
+				projects = append(projects, project)
+			}
+		}
+	}
+	add(f.projects)
+	for _, last := range f.lastKnown {
+		complete = complete && !last.truncated
+		add(last.projects)
+	}
+	return projects, complete
 }
 
 // takesSources reports whether the Worker behind the latest folder report can give a hand-off its sources.
@@ -315,6 +353,7 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 		}
 	}
 	f.workers[req.WorkerID] = report
+	f.lastKnown[req.WorkerID] = folderReport{projects: req.Projects, truncated: req.Truncated}
 	for _, published := range req.Published {
 		short := published.JobID[:8]
 		f.recordResultLocked(short, FolderResult{Project: published.Project, Branch: "factory/" + short})
@@ -638,7 +677,7 @@ func (h *Handler) serveFolder(w http.ResponseWriter, r *http.Request, caller res
 			writeError(w, http.StatusBadRequest, "invalid_request", "Use lowercase letters, numbers and dashes for the project name.")
 			return
 		}
-		h.queueFolderAction(w, "new", input.Name, "")
+		h.queueFolderAction(w, r, "new", input.Name, "")
 	case strings.HasPrefix(path, "/v1/folder/projects/") && r.Method == http.MethodPost:
 		h.serveFolderProjectAction(w, r, strings.TrimPrefix(path, "/v1/folder/projects/"))
 	case strings.HasPrefix(path, "/v1/folder/actions/") && r.Method == http.MethodGet:
@@ -667,7 +706,7 @@ func (h *Handler) serveFolderProjectAction(w http.ResponseWriter, r *http.Reques
 	}
 	switch verb {
 	case "setup":
-		h.queueFolderAction(w, "setup", name, "")
+		h.queueFolderAction(w, r, "setup", name, "")
 	case "apply", "undo":
 		var input struct {
 			JobID string `json:"job_id"`
@@ -684,7 +723,7 @@ func (h *Handler) serveFolderProjectAction(w http.ResponseWriter, r *http.Reques
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
 		}
-		h.queueFolderAction(w, verb, name, shortID)
+		h.queueFolderAction(w, r, verb, name, shortID)
 	default:
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 	}
@@ -692,7 +731,7 @@ func (h *Handler) serveFolderProjectAction(w http.ResponseWriter, r *http.Reques
 
 // queueFolderAction checks that the Worker can act and that the project is in a
 // state that allows the action, then queues it for the Worker.
-func (h *Handler) queueFolderAction(w http.ResponseWriter, kind, name, shortID string) {
+func (h *Handler) queueFolderAction(w http.ResponseWriter, r *http.Request, kind, name, shortID string) {
 	if !h.folderOffered() {
 		writeError(w, http.StatusServiceUnavailable, "folder_unavailable", folderUnavailable)
 		return
@@ -721,6 +760,16 @@ func (h *Handler) queueFolderAction(w http.ResponseWriter, kind, name, shortID s
 		if state != allowed[kind] {
 			writeError(w, http.StatusConflict, "folder_state", "This project is not ready for that action. "+projectReason(view, name))
 			return
+		}
+	} else {
+		h.projectAddMu.Lock()
+		defer h.projectAddMu.Unlock()
+		// The Worker refuses a name that is there already, and then its access must stay.
+		if projects, _ := h.knownProjects(); !slices.ContainsFunc(projects, func(project knownProject) bool { return project.alias == name }) {
+			if err := h.closeProjectName(r.Context(), name); err != nil {
+				h.writeManagerError(w, errProjectsUnavailable)
+				return
+			}
 		}
 	}
 	action, ok := h.folders.queue(kind, name, shortID)

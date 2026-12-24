@@ -297,7 +297,8 @@ func deriveGitHubAlias(name string) string {
 	return alias
 }
 
-func (g *githubConnect) addProject(token, repository, baseBranch string, now time.Time, taken map[string]struct{}) (GitHubProject, error) {
+// closeName runs before the project is there, and an error from it adds nothing.
+func (g *githubConnect) addProject(token, repository, baseBranch string, now time.Time, taken map[string]struct{}, closeName func(alias string) error) (GitHubProject, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.token == "" || g.token != token {
@@ -313,6 +314,9 @@ func (g *githubConnect) addProject(token, repository, baseBranch string, now tim
 	}
 	_, name, _ := strings.Cut(repository, "/")
 	project := GitHubProject{Alias: g.uniqueAliasLocked(name, taken), Repository: repository, BaseBranch: baseBranch, AddedAt: now}
+	if err := closeName(project.Alias); err != nil {
+		return GitHubProject{}, err
+	}
 	g.projects = append(g.projects, project)
 	if err := g.saveProjectsLocked(); err != nil {
 		g.projects = g.projects[:len(g.projects)-1]

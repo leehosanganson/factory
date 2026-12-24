@@ -30,7 +30,7 @@ export function QuickAdd({ repositories, repository, onRepository, text, onText,
     onClose();
   }}>
     <input ref={field} type="text" aria-label="Title" placeholder="Title" maxLength={500} autoComplete="off" enterKeyHint="done" value={text} onChange={(event) => onText(event.target.value)}/>
-    {repositories.length > 1 && <Select searchable id="quick-add-project" listboxLabel="Project" aria-label="Project" value={repository} onChange={(event) => { remember(event.currentTarget.value); onRepository(event.currentTarget.value); }}>
+    {repositories.length > 1 && <Select searchable projects id="quick-add-project" listboxLabel="Project" aria-label="Project" value={repository} onChange={(event) => { remember(event.currentTarget.value); onRepository(event.currentTarget.value); }}>
       {options}
     </Select>}
   </form>;

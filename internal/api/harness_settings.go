@@ -121,8 +121,9 @@ type harnessState struct {
 type workerIsolation struct {
 	seen   time.Time
 	agents map[string]string
-	// sandboxed is what the Worker said when it last asked for a run.
-	sandboxed bool
+	// sandboxed and folders are what the Worker said when it last asked for a run: that its agents use the sandbox, and
+	// that it has the projects folder.
+	sandboxed, folders bool
 }
 
 // workerIsolationLifetime is how long a silent Worker's report counts. A Worker
@@ -415,16 +416,18 @@ func (h *Handler) recordIsolationLocked(workerID string, reports []harnessAgentR
 	for _, r := range reports {
 		agents[r.Name] = r.Isolation
 	}
-	h.harness.isolation[workerID] = workerIsolation{seen: now, agents: agents, sandboxed: h.harness.isolation[workerID].sandboxed}
+	worker := h.harness.isolation[workerID]
+	worker.seen, worker.agents = now, agents
+	h.harness.isolation[workerID] = worker
 }
 
-// recordSandboxedLocked keeps what a Worker says about the sandbox when it asks for a run.
-func (h *Handler) recordSandboxedLocked(workerID string, sandboxed bool) {
+// recordSandboxedLocked keeps what a Worker says about the sandbox and the projects folder when it asks for a run.
+func (h *Handler) recordSandboxedLocked(workerID string, sandboxed, folders bool) {
 	if h.harness.isolation == nil {
 		h.harness.isolation = map[string]workerIsolation{}
 	}
 	worker := h.harness.isolation[workerID]
-	worker.seen, worker.sandboxed = h.now(), sandboxed
+	worker.seen, worker.sandboxed, worker.folders = h.now(), sandboxed, folders
 	h.harness.isolation[workerID] = worker
 }
 
@@ -442,14 +445,36 @@ func (h *Handler) sandboxWait(project string) string {
 }
 
 func (h *Handler) sandboxOffered() bool {
+	_, sandboxed := h.workerSandboxes()
+	return sandboxed > 0
+}
+
+// workerSandboxes counts the connected Workers, and those whose agents run in the sandbox.
+func (h *Handler) workerSandboxes() (connected, sandboxed int) {
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
 	for _, worker := range h.harness.isolation {
-		if worker.sandboxed && h.now().Sub(worker.seen) < workerIsolationLifetime {
-			return true
+		if h.now().Sub(worker.seen) >= workerIsolationLifetime {
+			continue
+		}
+		connected++
+		if worker.sandboxed {
+			sandboxed++
 		}
 	}
-	return false
+	return connected, sandboxed
+}
+
+// folderWorkers lists the connected Workers that say they have the projects folder.
+func (h *Handler) folderWorkers() (workers []string) {
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	for id, worker := range h.harness.isolation {
+		if worker.folders && h.now().Sub(worker.seen) < workerIsolationLifetime {
+			workers = append(workers, id)
+		}
+	}
+	return workers
 }
 
 // waitingRun adds sandboxWait to what waitingFor said about a run.

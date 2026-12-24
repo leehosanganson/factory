@@ -333,6 +333,10 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 	}
+	// A Worker that cannot run anything yet is connected too, and limiting a project asks what every one of them says.
+	h.harness.mu.Lock()
+	h.recordSandboxedLocked(request.WorkerID, request.Sandboxed, request.FolderProjects)
+	h.harness.mu.Unlock()
 	if h.config.RequireWorkerReadiness && request.ExecutionReady == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -376,7 +380,6 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	folders.Sandboxed = request.Sandboxed
 	h.harness.mu.Lock()
-	h.recordSandboxedLocked(request.WorkerID, request.Sandboxed)
 	selections := h.claimableHarnessSelectionsLocked(workerReady)
 	// With no agent configured at all, the claim keeps the legacy agent "" selection.
 	legacy := len(selections) == 0 && len(h.visibleAgentsLocked()) == 0 && h.config.HarnessSettingsFile == ""

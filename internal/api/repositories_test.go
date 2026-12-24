@@ -21,7 +21,7 @@ func TestRepositoriesListsConfiguredAliasesInNameOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _, err := handler.ProjectNames(restserver.Principal{ID: "alice", Role: "submitter"}); err != nil || !slices.Equal(got, []string{"api", "docs", "website"}) {
+	if got, _, _, err := handler.ProjectNames(restserver.Principal{ID: "alice", Role: "submitter"}); err != nil || !slices.Equal(got, []string{"api", "docs", "website"}) {
 		t.Fatalf("Repositories() = %v", got)
 	}
 }
