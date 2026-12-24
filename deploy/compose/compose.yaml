@@ -1,0 +1,208 @@
+# Factory from ready-made images. Copy this file and .env.example, saved as
+# .env, into an empty folder. Set FACTORY_UI_HOSTNAME, then: docker compose up -d
+# Guide: docs/features/docker-compose.md
+#
+# `make up` and `factory install` use docker-compose.yaml instead.
+# `make compose-check` keeps the two alike.
+
+# The three settings below that end in _FILE are optional files with a secret.
+secrets:
+  admin-password:
+    file: ${FACTORY_ADMIN_PASSWORD_FILE:-/dev/null}
+  database-password:
+    file: ${FACTORY_DATABASE_PASSWORD_FILE:-/dev/null}
+  model-key-secret:
+    file: ${FACTORY_MODEL_KEY_SECRET_FILE:-/dev/null}
+
+services:
+  # Runs before every start and ends. It makes what is missing in the data
+  # folder and never replaces a secret or an account. If the stack does not
+  # start, read: docker compose logs prepare
+  prepare:
+    image: ${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-worker:${FACTORY_VERSION:?Set FACTORY_VERSION in .env}
+    entrypoint: ["/factory", "compose", "prepare"]
+    # Root only to give the folders to FACTORY_UID and to look at the Docker socket.
+    user: "0:0"
+    network_mode: none
+    depends_on:
+      sandbox-image:
+        condition: service_completed_successfully
+    environment:
+      HOME: /tmp
+      FACTORY_UID: ${FACTORY_UID:-1000}
+      FACTORY_GID: ${FACTORY_GID:-1000}
+      FACTORY_UI_HOSTNAME: ${FACTORY_UI_HOSTNAME:?Set FACTORY_UI_HOSTNAME in .env to the name people will open, such as factory.home.arpa}
+      FACTORY_PROXY_ADDRESS: ${FACTORY_PROXY_ADDRESS:-}
+      FACTORY_HARNESS: ${FACTORY_HARNESS:-claude}
+      FACTORY_ADMIN_USERNAME: ${FACTORY_ADMIN_USERNAME:-admin}
+      FACTORY_ADMIN_PASSWORD: ${FACTORY_ADMIN_PASSWORD:-}
+      FACTORY_ADMIN_PASSWORD_FILE: ${FACTORY_ADMIN_PASSWORD_FILE:-}
+      FACTORY_DATABASE_PASSWORD_FILE: ${FACTORY_DATABASE_PASSWORD_FILE:-}
+      FACTORY_MODEL_KEY_SECRET_FILE: ${FACTORY_MODEL_KEY_SECRET_FILE:-}
+      FACTORY_SANDBOX_IMAGE: ${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-sandbox-agent:${FACTORY_VERSION}
+      FACTORY_GATEWAY_CONTAINER: ${COMPOSE_PROJECT_NAME}-model-gateway
+      FACTORY_SANDBOX_SUBNET: ${FACTORY_NETWORK:-10.213.0}.16/28
+      FACTORY_GATEWAY_IP: ${FACTORY_NETWORK:-10.213.0}.18
+    secrets: [admin-password, database-password, model-key-secret]
+    volumes:
+      - ${FACTORY_DATA_DIR:-./data}:/data
+      - ${FACTORY_PROJECTS_DIR:-./projects}:/projects
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false
+
+  # Does nothing but have Docker pull the image each agent runs in.
+  sandbox-image:
+    image: ${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-sandbox-agent:${FACTORY_VERSION}
+    entrypoint: ["true"]
+    network_mode: none
+
+  postgres:
+    image: postgres:18
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_USER: factory
+      POSTGRES_DB: factory
+      POSTGRES_PASSWORD_FILE: /run/factory-secrets/password
+    volumes:
+      - ${FACTORY_DATA_DIR:-./data}/postgres:/var/lib/postgresql
+      - ${FACTORY_DATA_DIR:-./data}/postgres-secret:/run/factory-secrets:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+    restart: unless-stopped
+
+  controller:
+    image: ${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-controller:${FACTORY_VERSION}
+    user: "${FACTORY_UID:-1000}:${FACTORY_GID:-1000}"
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    environment:
+      FACTORY_WEB_FRONT_HOST: ui
+      FACTORY_UI_BIND: ${FACTORY_UI_BIND:-0.0.0.0}
+      FACTORY_UI_HOSTNAME: ${FACTORY_UI_HOSTNAME}
+      FACTORY_SIGN_IN: required
+      # Behind a proxy the address may be on the internet, so the rules for that apply.
+      FACTORY_PUBLIC: ${FACTORY_PROXY_ADDRESS:+1}
+      # The first account, made before anyone can open the page. Changing these
+      # later does not change the account.
+      FACTORY_ADMIN_USERNAME: ${FACTORY_ADMIN_USERNAME:-admin}
+      FACTORY_ADMIN_PASSWORD_FILE: /var/lib/factory/setup/admin-password
+    networks:
+      default:
+        aliases: [api]
+      web: {}
+    volumes:
+      - ${FACTORY_DATA_DIR:-./data}/controller:/etc/factory:ro
+      - ${FACTORY_DATA_DIR:-./data}/setup:/var/lib/factory/setup
+      - ${FACTORY_DATA_DIR:-./data}/shared:/run/factory-secrets:ro
+    healthcheck:
+      test: ["CMD", "/factory", "probe", "--url", "http://127.0.0.1:8080/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  # Holds the AI keys. Agents reach the AI service only through it.
+  gateway:
+    image: ${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-controller:${FACTORY_VERSION}
+    entrypoint: ["/factory", "gateway", "--config", "/etc/factory/gateway.json"]
+    container_name: ${COMPOSE_PROJECT_NAME}-model-gateway
+    user: "${FACTORY_UID:-1000}:${FACTORY_GID:-1000}"
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    networks:
+      default: {}
+      sandbox-control:
+        ipv4_address: ${FACTORY_NETWORK:-10.213.0}.18
+    volumes:
+      - ${FACTORY_DATA_DIR:-./data}/gateway:/etc/factory:ro
+      - ${FACTORY_DATA_DIR:-./data}/gateway-secret:/run/factory-secrets:ro
+    restart: unless-stopped
+
+  # Starts each job's agent in a container of its own. The Docker socket gives
+  # it control of this computer's Docker.
+  worker:
+    image: ${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-worker:${FACTORY_VERSION}
+    # Starts as root only to find the Docker socket's group, then becomes FACTORY_UID.
+    entrypoint: ["/factory", "compose", "worker"]
+    user: "0:0"
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      controller:
+        condition: service_healthy
+      gateway:
+        condition: service_started
+    environment:
+      FACTORY_UID: ${FACTORY_UID:-1000}
+      FACTORY_GID: ${FACTORY_GID:-1000}
+      XDG_STATE_HOME: /var/lib/factory/state
+      HOME: /var/lib/factory/state
+      PI_CODING_AGENT_DIR: /var/lib/factory/pi
+      CLAUDE_CONFIG_DIR: /var/lib/factory/claude
+    networks:
+      default: {}
+      # Without an address of its own, the worker may take the gateway's while
+      # both restart.
+      sandbox-control:
+        ipv4_address: ${FACTORY_NETWORK:-10.213.0}.19
+    volumes:
+      - ${FACTORY_DATA_DIR:-./data}/worker:/etc/factory:ro
+      - ${FACTORY_DATA_DIR:-./data}/shared:/run/factory-secrets:ro
+      - ${FACTORY_DATA_DIR:-./data}/checkout:/var/lib/factory/checkouts/local
+      - ${FACTORY_PROJECTS_DIR:-./projects}:/var/lib/factory/projects
+      - ${FACTORY_DATA_DIR:-./data}/state:/var/lib/factory/state
+      - ${FACTORY_DATA_DIR:-./data}/pi:/var/lib/factory/pi
+      - ${FACTORY_DATA_DIR:-./data}/claude:/var/lib/factory/claude
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false
+    restart: unless-stopped
+
+  # The only service with a port. Without a proxy it serves HTTPS with its own
+  # certificate on 443. With FACTORY_PROXY_ADDRESS it serves plain HTTP on 8443.
+  ui:
+    image: ${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-ui:${FACTORY_VERSION}
+    command: ["caddy", "run", "--config", "/etc/caddy/${FACTORY_PROXY_ADDRESS:+ingress.}Caddyfile", "--adapter", "caddyfile"]
+    depends_on:
+      controller:
+        condition: service_healthy
+    ports:
+      - "${FACTORY_UI_BIND:-0.0.0.0}:${FACTORY_UI_PORT:-8443}:${FACTORY_PROXY_ADDRESS:+8}443"
+    environment:
+      FACTORY_UI_HOSTNAME: ${FACTORY_UI_HOSTNAME}
+      FACTORY_HTTP_PORT: "8443"
+      FACTORY_INGRESS_ADDRESSES: ${FACTORY_PROXY_ADDRESS:-127.0.0.1/32}
+    # Never the worker's network: it runs agents, and the controller trusts this proxy.
+    networks: [web]
+    volumes:
+      - ${FACTORY_DATA_DIR:-./data}/caddy:/data
+    restart: unless-stopped
+
+networks:
+  # A proxy in a container on this computer, or one that forwards to 127.0.0.1,
+  # reaches the ui's port from the .33 address.
+  web:
+    ipam:
+      config:
+        - subnet: ${FACTORY_NETWORK:-10.213.0}.32/28
+          gateway: ${FACTORY_NETWORK:-10.213.0}.33
+  sandbox-control:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${FACTORY_NETWORK:-10.213.0}.16/28

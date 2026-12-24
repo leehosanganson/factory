@@ -47,3 +47,8 @@ __pycache__/
 /deploy/kubernetes/overlays/*
 !/deploy/kubernetes/overlays/example/
 /deploy/kubernetes/**/secrets/
+
+# The Compose stack started from deploy/compose itself
+/deploy/compose/.env
+/deploy/compose/data/
+/deploy/compose/projects/
