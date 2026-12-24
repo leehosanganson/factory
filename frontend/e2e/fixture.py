@@ -82,6 +82,8 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             or self.command == "POST" and re.fullmatch(r"/ui/sign-in/(google|github)/start", path) and not parsed.query
             or self.command == "GET" and re.fullmatch(r"/ui/sign-in/(google|github)/callback", path) and re.fullmatch(r"[A-Za-z0-9_.%=&+-]*", parsed.query)
             or self.command == "GET" and path == "/ui/api/v1/account/sign-in" and not parsed.query
+            or self.command in ("GET", "POST") and path == "/ui/api/v1/account/agents" and not parsed.query
+            or self.command == "POST" and path in ("/ui/api/v1/account/agents/remove", "/ui/api/mcp") and not parsed.query
             or self.command == "POST" and path in ("/ui/api/v1/account/sign-in/link", "/ui/api/v1/account/sign-in/unlink") and not parsed.query
         )
         if not allowed:

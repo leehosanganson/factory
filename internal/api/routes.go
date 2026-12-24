@@ -61,6 +61,8 @@ type route struct {
 	// typing is set for what a browser sends many times a second while someone types on a live page. Such requests
 	// share a recent read of the project access instead of each reading it.
 	typing bool
+	// agents are the methods a person's connected agent may use here, written as methods is. None by default; see WithAgent.
+	agents string
 	// apiOnly is set when the dashboard's proxy does not pass the route on.
 	apiOnly bool
 }
@@ -81,20 +83,20 @@ var routes = append([]route{
 		}
 	}},
 
-	{path: "/v1/notifications", methods: "GET", callers: signedIn, access: accessOwn, handle: func(h *Handler, c routeCall) { h.listNotifications(c.w, c.r, c.caller) }},
-	{path: "/v1/people", methods: "GET", callers: signedIn, access: accessOwn, handle: func(h *Handler, c routeCall) { h.listPeople(c.w) }},
+	{path: "/v1/notifications", methods: "GET", agents: "GET", callers: signedIn, access: accessOwn, handle: func(h *Handler, c routeCall) { h.listNotifications(c.w, c.r, c.caller) }},
+	{path: "/v1/people", methods: "GET", agents: "GET", callers: signedIn, access: accessOwn, handle: func(h *Handler, c routeCall) { h.listPeople(c.w) }},
 	// Push subscriptions belong to the dashboard; API tokens have no browser.
 	{path: "/v1/browser-push", methods: "GET, POST", callers: dashboard, access: accessOwn, handle: func(h *Handler, c routeCall) { h.serveBrowserPush(c.w, c.r, c.caller.ID) }},
 
-	{path: "/v1/digest", methods: "GET", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.getDigest(c.w, c.r, c.caller) }},
+	{path: "/v1/digest", methods: "GET", agents: "GET", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.getDigest(c.w, c.r, c.caller) }},
 	{path: "/v1/templates", methods: "GET, POST", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveTemplates(c.w, c.r, c.caller) }},
 	{path: "/v1/templates/{id}", methods: "GET, PUT, DELETE", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveTemplates(c.w, c.r, c.caller) }},
 	// A project groups folders. API tokens work with folders only, by alias.
-	{path: "/v1/project-groups", methods: "GET, POST", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveProjectGroups(c.w, c.r, c.caller) }},
-	{path: "/v1/project-groups/{id}", methods: "PUT, DELETE", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveProjectGroup(c.w, c.r, c.params["id"], c.caller) }},
-	{path: "/v1/project-folders/{alias}", methods: "PUT", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) { h.setFolderProject(c.w, c.r, c.params["alias"], c.caller) }},
-	{path: "/v1/goals", methods: "GET, POST", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveGoals(c.w, c.r, c.caller) }},
-	{path: "/v1/goals/{id}", methods: "GET, PUT, DELETE", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveGoals(c.w, c.r, c.caller) }},
+	{path: "/v1/project-groups", methods: "GET, POST", agents: "GET, POST", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveProjectGroups(c.w, c.r, c.caller) }},
+	{path: "/v1/project-groups/{id}", methods: "PUT, DELETE", agents: "PUT", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveProjectGroup(c.w, c.r, c.params["id"], c.caller) }},
+	{path: "/v1/project-folders/{alias}", methods: "PUT", agents: "PUT", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) { h.setFolderProject(c.w, c.r, c.params["alias"], c.caller) }},
+	{path: "/v1/goals", methods: "GET, POST", agents: "GET, POST", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveGoals(c.w, c.r, c.caller) }},
+	{path: "/v1/goals/{id}", methods: "GET, PUT, DELETE", agents: "GET, PUT", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveGoals(c.w, c.r, c.caller) }},
 	// A longer Goal path answers 405, not 404, to an operator token.
 	{path: "/v1/goals/{path...}", methods: "GET, PUT, DELETE", callers: operatorToken, access: accessProject, checksMethod: true, handle: func(_ *Handler, c routeCall) {
 		methodNotAllowed(c.w, "GET, PUT, DELETE")
@@ -123,7 +125,7 @@ var routes = append([]route{
 		h.handleScheduleHistory(c.w, c.r, c.params["id"], c.caller)
 	}},
 
-	{path: "/v1/threads", methods: "GET, POST", callers: signedIn, access: accessTicket, handle: func(h *Handler, c routeCall) {
+	{path: "/v1/threads", methods: "GET, POST", agents: "GET, POST", callers: signedIn, access: accessTicket, handle: func(h *Handler, c routeCall) {
 		switch {
 		case c.r.Method == http.MethodPost:
 			h.createThread(c.w, c.r, c.caller)
@@ -134,18 +136,18 @@ var routes = append([]route{
 		}
 	}},
 	{path: threadEventsPath, methods: "GET", callers: signedIn, access: accessTicket, handle: func(h *Handler, c routeCall) { h.streamThreadEvents(c.w, c.r, c.caller) }},
-	{path: "/v1/threads/{id}", methods: "GET", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).getThread)},
-	{path: threadEntriesPath, methods: "GET", callers: signedIn, access: accessTicket, handle: func(h *Handler, c routeCall) { h.discussion(c.w, c.r, c.params["id"], "entries", c.caller) }},
-	{path: "/v1/threads/{id}/comments", methods: "POST", callers: signedIn, access: accessTicket, handle: func(h *Handler, c routeCall) { h.discussion(c.w, c.r, c.params["id"], "comments", c.caller) }},
+	{path: "/v1/threads/{id}", methods: "GET", agents: "GET", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).getThread)},
+	{path: threadEntriesPath, methods: "GET", agents: "GET", callers: signedIn, access: accessTicket, handle: func(h *Handler, c routeCall) { h.discussion(c.w, c.r, c.params["id"], "entries", c.caller) }},
+	{path: "/v1/threads/{id}/comments", methods: "POST", agents: "POST", callers: signedIn, access: accessTicket, handle: func(h *Handler, c routeCall) { h.discussion(c.w, c.r, c.params["id"], "comments", c.caller) }},
 	{path: "/v1/threads/{id}/jobs", methods: "POST", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).addThreadJob)},
-	{path: "/v1/threads/{id}/complete", methods: "POST", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).completeThread)},
+	{path: "/v1/threads/{id}/complete", methods: "POST", agents: "POST", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).completeThread)},
 	{path: "/v1/threads/{id}/merge", methods: "POST", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).mergeThread)},
-	{path: "/v1/threads/{id}/goal", methods: "PUT", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).setThreadGoal)},
-	{path: "/v1/threads/{id}/owner", methods: "PUT", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).assignThreadOwner)},
-	{path: "/v1/threads/{id}/agent", methods: "PUT", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).assignThreadAgent)},
-	{path: "/v1/threads/{id}/due-date", methods: "PUT", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).setThreadDueDate)},
-	{path: "/v1/threads/{id}/priority", methods: "PUT", callers: signedIn, access: accessTicket, handle: threadBoardRoute((*Handler).setThreadPriority)},
-	{path: "/v1/threads/{id}/labels", methods: "PUT", callers: signedIn, access: accessTicket, handle: threadBoardRoute((*Handler).setThreadLabels)},
+	{path: "/v1/threads/{id}/goal", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).setThreadGoal)},
+	{path: "/v1/threads/{id}/owner", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).assignThreadOwner)},
+	{path: "/v1/threads/{id}/agent", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).assignThreadAgent)},
+	{path: "/v1/threads/{id}/due-date", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).setThreadDueDate)},
+	{path: "/v1/threads/{id}/priority", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: threadBoardRoute((*Handler).setThreadPriority)},
+	{path: "/v1/threads/{id}/labels", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: threadBoardRoute((*Handler).setThreadLabels)},
 	{path: "/v1/threads/{id}/position", methods: "PUT", callers: signedIn, access: accessTicket, handle: threadBoardRoute((*Handler).moveThread)},
 
 	{path: "/v1/jobs", methods: "GET, POST", callers: dashboardAdmin | tokens, access: accessJob, handle: func(h *Handler, c routeCall) {
@@ -158,7 +160,7 @@ var routes = append([]route{
 			h.listJobs(c.w, c.r, c.caller.ID)
 		}
 	}},
-	{path: "/v1/jobs/{id}", methods: "GET", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) {
+	{path: "/v1/jobs/{id}", methods: "GET", agents: "GET", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) {
 		if c.submitter() {
 			h.getJobForPrincipal(c.w, c.r, c.params["id"], c.caller)
 			return
@@ -168,7 +170,7 @@ var routes = append([]route{
 	// Only the person who asked for the change can download it or preview its files.
 	{path: "/v1/jobs/{id}/download", methods: "GET", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) { h.serveJobDownload(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/jobs/{id}/files", methods: "GET", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) { h.serveJobFile(c.w, c.r, c.params["id"], c.caller) }},
-	{path: "/v1/jobs/{id}/cancel", methods: "POST", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) { h.cancelJob(c.w, c.r, c.params["id"], c.caller) }},
+	{path: "/v1/jobs/{id}/cancel", methods: "POST", agents: "POST", callers: signedIn, access: accessJob, handle: func(h *Handler, c routeCall) { h.cancelJob(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/jobs/{id}/history", methods: "GET", callers: dashboardAdmin | tokens, access: accessJob, handle: func(h *Handler, c routeCall) { h.getHistory(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/jobs/{id}/events", methods: "GET", callers: dashboardAdmin | tokens, access: accessJob, handle: func(h *Handler, c routeCall) { h.streamEvents(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/jobs/{id}/issue-provenance", methods: "GET", callers: tokens, access: accessJob, handle: func(h *Handler, c routeCall) { h.getIssueProvenance(c.w, c.r, c.params["id"], c.caller) }},
@@ -216,7 +218,7 @@ var routes = append([]route{
 func notebookTableRoutes() []route {
 	var table []route
 	for _, spec := range notebookRoutes {
-		table = append(table, route{path: spec.path(), methods: strings.Join(spec.methods, ", "), callers: dashboard, access: accessNotebook, typing: slices.Contains(notebookTypingRoutes, spec.pattern), handle: folderRoute})
+		table = append(table, route{path: spec.path(), agents: agentNotebookRoutes[spec.pattern], methods: strings.Join(spec.methods, ", "), callers: dashboard, access: accessNotebook, typing: slices.Contains(notebookTypingRoutes, spec.pattern), handle: folderRoute})
 	}
 	return table
 }

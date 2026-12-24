@@ -93,6 +93,9 @@ func runJobListRequestStatus(t *testing.T, open func(Config) requestStatusStore)
 	if _, err := store.CompleteLatestThreadAs(thread.Thread.ID, "alice", false, first); err == nil {
 		t.Fatal("completed a newer request with a stale approval")
 	}
+	if _, err := store.CompleteLatestThreadAs(thread.Thread.ID, "alice", false, NoRun); err == nil {
+		t.Fatal("completed a request with runs as one without")
+	}
 	expect("stale approval", second.ID, ThreadStatusDone, false)
 	if _, err := store.CompleteLatestThreadAs(thread.Thread.ID, "alice", false, second.ID); err != nil {
 		t.Fatal(err)

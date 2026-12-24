@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// NoRun is the latest run of a Thread that has none.
+const NoRun = "none"
+
 func (s *SQLiteStore) CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error) {
 	return s.CompleteLatestThreadAs(id, principalID, operator, "")
 }
@@ -60,7 +63,11 @@ func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobI
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	if jobID != "" && (len(snapshot.Jobs) == 0 || snapshot.Jobs[len(snapshot.Jobs)-1].ID != jobID) {
+	latest := NoRun
+	if len(snapshot.Jobs) > 0 {
+		latest = snapshot.Jobs[len(snapshot.Jobs)-1].ID
+	}
+	if jobID != "" && jobID != latest {
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	if err := tx.Commit(); err != nil {
@@ -116,7 +123,11 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	if jobID != "" && (len(snapshot.Jobs) == 0 || snapshot.Jobs[len(snapshot.Jobs)-1].ID != jobID) {
+	latest := NoRun
+	if len(snapshot.Jobs) > 0 {
+		latest = snapshot.Jobs[len(snapshot.Jobs)-1].ID
+	}
+	if jobID != "" && jobID != latest {
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	if err := tx.Commit(); err != nil {

@@ -251,6 +251,18 @@ test('a long History row names every agent and who approved it', async ({ page }
   expect(await parts(1)).toEqual(approved);
 });
 
+test('an agent a person connected has its own face beside both names', async ({ page }) => {
+  const mock = freshMock();
+  mock.history[0] = { ...mock.history[0], who: 'Claude, for Mira and Leo', makers: [{ name: 'Claude, for Mira', direct: true }, { name: 'Leo' }] };
+  await open(page, mock);
+  await openHistory(page);
+  const row = page.getByRole('list', { name: 'Versions' }).getByRole('listitem').first();
+  await expect(row).toContainText('Made by Claude, for Mira and Leo');
+  await expect(row.locator('.maker-name')).toHaveText(['Claude, for Mira', 'Leo']);
+  await expect(row.locator('.maker .agent-face')).toHaveText(['CE']);
+  await expect(row.locator('.maker .ticket-face:not(.agent-face)')).toHaveText(['LO']);
+});
+
 test('History names writers, approvers and restorers without guessing missing names', async ({ page }) => {
   const mock = namedHistory();
   await open(page, mock);

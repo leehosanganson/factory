@@ -50,6 +50,8 @@ type Thread struct {
 	Task string `json:"task,omitempty"`
 	// Repository is the project alias of a Thread created without a run; its first Job runs there.
 	Repository string `json:"repository,omitempty"`
+	// Via names the connected agent that filed the Thread for its Submitter. Empty when the person did it themselves.
+	Via string `json:"via,omitempty"`
 	// Agent is the assigned agent: a configured agent name, AgentAutomatic, or empty when none is assigned.
 	Agent string `json:"agent,omitempty"`
 	// Priority is one of the ThreadPriority values. Empty when none is set.
@@ -264,7 +266,7 @@ type ThreadStore interface {
 	ListThreadsForPrincipal(ctx context.Context, principalID string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error)
 	ListThreadsForRepositories(ctx context.Context, repositories []string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error)
 	CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error)
-	// A nonempty jobID requires that run to still be the latest at commit.
+	// A nonempty jobID requires that run to still be the latest at commit, and NoRun that there is still none.
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error)
 	// FinishKeptThreadAs is CompleteLatestThreadAs for a person who kept the pages of keptID. ReopenKeptThreadAs undoes
 	// only that: a Thread finished in any other way, or by keeping another run, stays as it is.
@@ -327,6 +329,7 @@ type threadRecord struct {
 	task       string
 	repository string
 	agent      string
+	via        string
 	// sequence is the admission sequence of a Thread created without a run; zero for a Thread created with one.
 	sequence uint64
 	// ticket is the input that created a Thread without a run, kept for idempotent replays.
@@ -534,7 +537,11 @@ func (m *LocalManager) completeThread(id, principalID string, operator bool, job
 	if thread == nil || !threadOwnerMayChange(principalID, operator, thread.submitter, thread.owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
-	if jobID != "" && (len(thread.jobIDs) == 0 || thread.jobIDs[len(thread.jobIDs)-1] != jobID) {
+	latest := NoRun
+	if len(thread.jobIDs) > 0 {
+		latest = thread.jobIDs[len(thread.jobIDs)-1]
+	}
+	if jobID != "" && jobID != latest {
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	if thread.completedAt == nil {
@@ -798,7 +805,7 @@ func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot
 			ID: thread.id, Submitter: thread.submitter, CreatedAt: thread.createdAt,
 			UpdatedAt: thread.createdAt, JobIDs: append([]string{}, thread.jobIDs...), CompletedBy: thread.completedBy, KeptJobID: thread.keptJobID,
 			Owner: thread.owner, OwnerChangedBy: thread.ownerBy, DueDate: thread.dueDate,
-			Task: thread.task, Repository: thread.repository, Agent: thread.agent,
+			Task: thread.task, Repository: thread.repository, Agent: thread.agent, Via: thread.via,
 			Priority: thread.priority, Labels: append([]string(nil), thread.labels...), Position: thread.position,
 		},
 		Jobs: make([]Snapshot, 0, len(thread.jobIDs)),

@@ -341,25 +341,28 @@ func TestPostgresChangedPasswordFileOrTokenEndsSessionsAfterRestart(t *testing.T
 	onDurableStores(t, "Postgres", testChangedCredentialsEndSessions)
 }
 
-func testChangedCredentialsEndSessions(t *testing.T, database sessionDatabase) {
-	passwordFile := func(password string) *restserver.PasswordAccounts {
-		salt := make([]byte, 16)
-		hash, err := pbkdf2.Key(sha256.New, password, salt, restserver.PasswordIterations, 32)
-		if err != nil {
-			t.Fatal(err)
-		}
-		data, _ := json.Marshal(map[string]any{"version": 1, "accounts": []map[string]string{{"username": "alice", "principal_id": "alice", "salt": hex.EncodeToString(salt), "password_hash": hex.EncodeToString(hash)}}})
-		path := filepath.Join(t.TempDir(), "passwords.json")
-		if err := os.WriteFile(path, data, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		accounts, err := restserver.LoadPasswordAccounts(path, []restserver.PrincipalConfig{{ID: "alice", Role: "submitter", Enabled: true}}, "admin")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return accounts
+// alicePasswordFile reads a password file with one account, alice.
+func alicePasswordFile(t *testing.T, password string) *restserver.PasswordAccounts {
+	t.Helper()
+	salt := make([]byte, 16)
+	hash, err := pbkdf2.Key(sha256.New, password, salt, restserver.PasswordIterations, 32)
+	if err != nil {
+		t.Fatal(err)
 	}
-	passwords := passwordFile("the first password")
+	data, _ := json.Marshal(map[string]any{"version": 1, "accounts": []map[string]string{{"username": "alice", "principal_id": "alice", "salt": hex.EncodeToString(salt), "password_hash": hex.EncodeToString(hash)}}})
+	path := filepath.Join(t.TempDir(), "passwords.json")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := restserver.LoadPasswordAccounts(path, []restserver.PrincipalConfig{{ID: "alice", Role: "submitter", Enabled: true}}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return accounts
+}
+
+func testChangedCredentialsEndSessions(t *testing.T, database sessionDatabase) {
+	passwords := alicePasswordFile(t, "the first password")
 	c := startController(t, database, func() *Handler {
 		h := testWebHandler(t).(*Handler)
 		h.passwords = passwords
@@ -368,7 +371,7 @@ func testChangedCredentialsEndSessions(t *testing.T, database sessionDatabase) {
 	alice := mustSignIn(t, c, "alice", "the first password")
 	c.restart(t)
 	wantSignedIn(t, c, alice, true, "password file unchanged")
-	passwords = passwordFile("the second password")
+	passwords = alicePasswordFile(t, "the second password")
 	c.restart(t)
 	wantSignedIn(t, c, alice, false, "password file changed")
 

@@ -242,12 +242,19 @@ func (h *Handler) resetTeammate(w http.ResponseWriter, r *http.Request) {
 	if !decodeAccountBody(w, r, &input) {
 		return
 	}
+	// Whoever knows the old password may have connected an agent, so the keys go first.
+	if err := h.removeAgentKeys(r.Context(), input.Username); err != nil {
+		writeAccountError(w, http.StatusServiceUnavailable, "agents_unavailable", "Factory cannot disconnect this person's agents right now, so nothing was reset. Try again.")
+		return
+	}
 	teammate, password, err := h.accounts.ResetTeammate(input.Username)
 	h.endSessions(r, input.Username)
 	if err != nil {
 		writeAccountFailure(w, err)
 		return
 	}
+	// Again, for an agent connected between the first time and the reset.
+	h.tidyAgentKeys(r.Context(), input.Username)
 	writeJSON(w, http.StatusOK, map[string]any{"teammate": viewTeammate(teammate), "starting_password": password})
 }
 
@@ -264,6 +271,7 @@ func (h *Handler) removeTeammate(w http.ResponseWriter, r *http.Request, current
 		writeAccountFailure(w, err)
 		return
 	}
+	h.tidyAgentKeys(r.Context(), input.Username)
 	if cancelled > 0 {
 		h.logf("%d open invites cancelled with their maker's removal: account %s, by %s", cancelled, h.accountDigest(input.Username), h.accountDigest(current.username))
 	}

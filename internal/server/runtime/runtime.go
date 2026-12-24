@@ -619,6 +619,9 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 				return err
 			}
 		}
+		if keys, ok := store.(restjobs.AgentKeyStore); ok {
+			ui.KeepAgentKeys(keys)
+		}
 		mux.Handle("/", ui)
 		if config.WebUI.LocalReadOnlyPreview {
 			threadStore, _ := store.(restjobs.ThreadStore)
