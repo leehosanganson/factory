@@ -6,7 +6,7 @@ A notebook is a project in the projects folder that holds written pages, such as
 
 Open a project from the sidebar, **More** on a phone, or Ctrl+K (Command+K on Mac). The sidebar shows up to six names in alphabetical order. It includes the open project and the ones you opened most recently, then fills any spaces from A to Z. Neither list includes the practice project.
 
-A project page (`#project/folder/<alias>`) shows the open goals and requests you can see. A notebook shows previews of its six most recently changed pages. Select a preview to open the page or **Open notebook** to see the rest. A code project shows up to five finished requests instead, with a few changed lines from the latest one if you can see them. Select **+** to start a request for this project.
+A project page (`#project/folder/<alias>`) shows the open goals and requests you can see. The page shows when requests and pages changed. **Search this project** opens Everything filtered to this folder, or to all visible folders in a project you made. A notebook shows previews of its six most recently changed pages. Select a preview to open the page or **Open notebook** to see the rest. A code project shows up to five finished requests instead, with a few changed lines from the latest one if you can see them. Select **+** to start a request for this project.
 
 After a minute away, the tab checks for updates. If a changed preview fails to load, its old text stays. Retry beside the title, or let the next tab return or page list try again.
 

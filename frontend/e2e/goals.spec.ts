@@ -181,7 +181,7 @@ test('the creator reads progress and pull requests and can edit the goal', async
   await page.getByRole('link', { name: 'Launch the spring menu', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Launch the spring menu', exact: true })).toBeVisible();
   await expect(page.getByRole('progressbar', { name: '1 of 3 done' })).toHaveAttribute('value', '1');
-  await expect(page.getByText('2 in progress', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: '2 in progress', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Pull requests' }).getByRole('link', { name: 'Check the prices', exact: true })).toHaveAttribute('href', 'https://github.com/example/fixture/pull/7');
   await expect(page.getByRole('button', { name: 'Edit goal' })).toBeVisible();
   await shot(page, 'goal-creator-desktop');
@@ -201,12 +201,13 @@ test('a goal counts its todo tickets apart from the work in progress, and leaves
   await signIn(page, 'submitter');
   await openGoals(page);
   const card = (name: string) => page.locator('.goal-card', { has: page.getByRole('link', { name, exact: true }) });
-  await expect(card('Plan the offsite').locator('.goal-progress .muted')).toHaveText('2 to do, 1 in progress');
-  await expect(card('Launch the spring menu').locator('.goal-progress .muted')).toHaveText('2 in progress');
-  await expect(card('Fix the till').locator('.goal-progress .muted')).toHaveText('2 to do, 1 in progress, 1 needs attention');
-  await expect(card('Paint the wall').locator('.goal-progress .muted')).toHaveText('2 to do, 1 in progress, 2 need attention');
-  await page.getByRole('link', { name: 'Plan the offsite', exact: true }).click();
-  await expect(page.locator('.goal-page .goal-progress .muted')).toHaveText('2 to do, 1 in progress');
+  const counts = (scope: ReturnType<typeof card>) => scope.locator('.goal-counts [role="img"]').evaluateAll(items => items.map(item => item.getAttribute('aria-label')));
+  expect(await counts(card('Plan the offsite'))).toEqual(['2 to do', '1 in progress']);
+  expect(await counts(card('Launch the spring menu'))).toEqual(['2 in progress']);
+  expect(await counts(card('Fix the till'))).toEqual(['2 to do', '1 in progress', '1 needs attention']);
+  expect(await counts(card('Paint the wall'))).toEqual(['2 to do', '1 in progress', '2 need attention']);
+  await page.getByRole('link', { name: 'Plan the offsite' }).click();
+  await expect.poll(() => counts(page.locator('.goal-page'))).toEqual(['2 to do', '1 in progress']);
 });
 
 test('a GitLab server names the goal results as merge requests', async ({ page }) => {
@@ -316,7 +317,9 @@ test('goals and requests that need attention come first, and every request the r
   const bars = await page.locator('.goal-list progress').evaluateAll((items) => items.map((item) => { const box = item.getBoundingClientRect(); return `${box.left} ${box.right}`; }));
   expect(new Set(bars).size).toBe(1);
   await page.getByRole('link', { name: 'Second urgent goal', exact: true }).click();
-  await expect(page.locator('.goal-requests li')).toHaveText(['Request failed, Run failed', 'Teammate request, Needs you', 'Request review, Ready to review', 'Request queued, Queued', 'Request working, Working', 'Request todo, Todo', 'Request stopped, Stopped', 'Request done, Done']);
+  await expect(page.locator('.goal-requests .two-lines')).toHaveText(['Request failed', 'Teammate request', 'Request review', 'Request queued', 'Request working', 'Request todo', 'Request stopped', 'Request done']);
+  await expect(page.locator('.goal-requests .status')).toHaveText(['Run failed', 'Needs you', 'Ready to review', 'Queued', 'Working', 'Todo', 'Stopped', 'Done']);
+  await expect(page.locator('.goal-requests time').first()).toHaveAttribute('datetime', created);
   await expect(page.locator('.goal-requests').getByRole('link')).toHaveCount(7);
   await expect(page.locator('.goal-requests').getByRole('link', { name: 'Request working', exact: true })).toHaveAttribute('href', '#request/working');
   await expect(page.locator('.goal-requests li').filter({ hasText: 'Teammate request' }).getByRole('link')).toHaveCount(0);
@@ -562,7 +565,7 @@ test('closing a goal hides it until closed goals are shown, and reopening brings
   await page.getByRole('button', { name: 'Close goal', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Reopen goal', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'All goals', exact: true }).click();
-  await expect(page.getByText('Every goal here is closed. Turn on Show closed goals to see them.')).toBeVisible();
+  await expect(page.getByText('No open goals.')).toBeVisible();
   await page.getByRole('button', { name: 'Filter goals' }).click();
   await page.getByLabel('Show closed goals').check();
   await page.keyboard.press('Escape');

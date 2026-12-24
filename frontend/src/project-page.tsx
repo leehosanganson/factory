@@ -271,7 +271,8 @@ function NotebookPaper({ folder, directory }: { folder: Folder; directory: Direc
       : pages.length === 0 ? <div className="project-retry"><Icon name="page"/><span>No pages yet.</span></div>
       : <>
         <div className="project-latest">
-          <Icon name="page"/><span>{pages[0].title || pages[0].file}</span><Updated time={pages[0].updated_at}/>
+          <Icon name="page"/><span>{pages[0].title === folder.title ? pages[0].file : pages[0].title || pages[0].file}</span>
+          <Updated time={pages[0].updated_at}/>
         </div>
         <NewestPage folder={folder.alias} title={folder.title} page={pages[0]} cache={directory.cache}/>
       </>}
