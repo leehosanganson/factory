@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -530,6 +531,35 @@ func TestLivePageStreamPings(t *testing.T) {
 			if frame.id != "" || ping.At == "" {
 				t.Fatalf("ping %q %s", frame.id, frame.data)
 			}
+			return
+		}
+	}
+}
+
+// Alice changes her name with the page open; the admin beside her sees it without either opening the page again.
+func TestLivePageShowsANewName(t *testing.T) {
+	x := newLiveHarness(t, "abc")
+	x.handler.live.ping = 20 * time.Millisecond
+	var name atomic.Value
+	name.Store("Alice")
+	x.handler.config.LivePeople = func() []Person {
+		return []Person{{ID: "alice", Name: name.Load().(string), Role: "submitter", Enabled: true}}
+	}
+	alice, admin := x.open("alice"), x.open("admin")
+	x.streamFor("alice", alice)
+	stream := x.streamFor("admin", admin)
+	name.Store("Alice Ray")
+	for frames := 0; ; frames++ {
+		frame, ok := stream.nextAny()
+		if !ok || frames > 200 {
+			t.Fatal("the new name never came")
+		}
+		if frame.event != livepage.EventParticipantJoin {
+			continue
+		}
+		var joined livepage.ParticipantJoinEvent
+		decodeStrict(t, frame.data, &joined)
+		if joined.Participant.ClientID == alice.You.ClientID && joined.Participant.User.Name == "Alice Ray" {
 			return
 		}
 	}

@@ -97,8 +97,9 @@ export type LivePeople = {
   // place is the nearest heading above a person's cursor or an agent's text, '' before the first heading, or null when
   // it is not known. It is worked out only while watchPlaces asks for it.
   people: { clientID: string; user: User; colorClass: string; place: string | null }[];
-  // about is the text an agent at work was asked about: the selected words, or the section's heading.
-  agents: { id: string; agent: User; activity: string; about: string; place: string | null }[];
+  // about is the text an agent at work was asked about: the selected words, or the section's heading. queued is true until
+  // the agent starts.
+  agents: { id: string; agent: User; activity: string; queued: boolean; about: string; place: string | null }[];
   // finished lists the delegations that ended while this tab was open, until the person dismisses them.
   finished: FinishedDelegation[];
   suggestions: { id: string; author: User; createdAt: string; outdated: boolean; label: string }[];
@@ -202,7 +203,7 @@ function sameList<T>(a: T[], b: T[], same: (x: T, y: T) => boolean): boolean {
 function samePeople(a: LivePeople, b: LivePeople): boolean {
   return a.canEdit === b.canEdit && a.active === b.active && a.activeAt === b.activeAt && a.busy === b.busy && a.error === b.error
     && sameList(a.people, b.people, (x, y) => x.clientID === y.clientID && x.place === y.place && x.colorClass === y.colorClass && sameUser(x.user, y.user))
-    && sameList(a.agents, b.agents, (x, y) => x.id === y.id && x.activity === y.activity && x.about === y.about && x.place === y.place && sameUser(x.agent, y.agent))
+    && sameList(a.agents, b.agents, (x, y) => x.id === y.id && x.activity === y.activity && x.queued === y.queued && x.about === y.about && x.place === y.place && sameUser(x.agent, y.agent))
     && sameList(a.finished, b.finished, (x, y) => x.id === y.id && x.about === y.about && x.instruction === y.instruction && x.status === y.status && x.activity === y.activity && x.message === y.message
       && sameUser(x.agent, y.agent) && x.suggestionIDs.join() === y.suggestionIDs.join())
     && sameList(a.suggestions, b.suggestions, (x, y) => x.id === y.id && x.outdated === y.outdated && x.label === y.label && sameUser(x.author, y.author));
@@ -1404,7 +1405,7 @@ export class LiveSession {
       canEdit: this.canEdit,
       people: [...this.participants.values()].map((p) => ({ clientID: p.client_id, user: p.user, colorClass: whoClass(p.color, p.user.id), place: placeOf(() => this.cursorAt(p.client_id)) })),
       agents: [...this.delegations.values()].filter((d) => !ended(d))
-        .map((d) => ({ id: d.id, agent: d.agent, activity: d.activity || (d.status === 'queued' ? 'Waiting to start' : 'Working'), about: aboutWords(d.target), place: placeOf((all) => this.agentAt(d.id, all)) })),
+        .map((d) => ({ id: d.id, agent: d.agent, activity: d.activity || (d.status === 'queued' ? 'Waiting to start' : 'Working'), queued: d.status === 'queued', about: aboutWords(d.target), place: placeOf((all) => this.agentAt(d.id, all)) })),
       finished: this.shownFinished.map((id) => this.delegations.get(id)!).map((d) => ({
         id: d.id, agent: d.agent, about: aboutWords(d.target), instruction: d.instruction, status: d.status as FinishedDelegation['status'], activity: d.activity ?? '', message: d.outcome?.message ?? '', suggestionIDs: d.outcome?.suggestion_ids ?? [],
       })),

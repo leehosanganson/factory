@@ -49,7 +49,7 @@ export type Session = {
   password_change?: 'here' | 'password_file';
   sign_in_off?: boolean;
   sign_in_providers?: string[];
-  // can_invite says whether this person may invite people right now; absent with sign-in off.
+  // can_invite says whether this person may invite people right now; absent for a session without an account here.
   can_invite?: boolean;
   authenticated: boolean;
   principal_id?: string;

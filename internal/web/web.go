@@ -114,7 +114,9 @@ func (h *Handler) sessionReply(current session) (map[string]any, error) {
 		if name := h.ownName(current); name != "" {
 			reply["account_name"] = name
 		}
-		reply["can_invite"] = h.accounts != nil && h.accounts.CanInvite(current.username)
+		if h.accounts != nil && current.username != "" {
+			reply["can_invite"] = h.accounts.CanInvite(current.username)
+		}
 		if change := h.passwordChange(current); change != "" {
 			reply["password_change"] = change
 		}

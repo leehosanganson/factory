@@ -1,5 +1,5 @@
 import { requestStatus } from './status';
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Icon } from './icons';
 import { Sheet, useLayer } from './layer';
 import { useNarrowScreen } from './phone-fold';
@@ -49,6 +49,11 @@ function AssigneeFace({ option }: { option: AssigneeOption }) {
   return <Face name={option.name.replace(/ \(not ready\)$/, '')} agent={option.agent} captioned/>;
 }
 
+// AdminInvites is true for a member who may not invite people. The People list is where a member sees the team, so it
+// says who can.
+export const AdminInvites = createContext(false);
+const adminInvites = 'Only the admin can invite';
+
 // AssigneePicker is the one Assignee control: a button that shows the current assignee and opens the list. On a
 // desktop the list drops down under the button; on a phone it opens as a sheet. Arrow keys, Home and End move through
 // it, Enter or Space picks, and Escape closes it and returns to the button.
@@ -68,6 +73,7 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
   runAgent?: string;
 }) {
   const phone = useNarrowScreen(phoneLayout);
+  const inviteNote = useContext(AdminInvites) ? adminInvites : undefined;
   const [open, setOpen] = useState(false);
   const wrapper = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -106,13 +112,13 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
     items[next].focus();
   }
   const groups = [
-    { name: 'People', rows: options.filter((option) => !option.agent) },
-    { name: 'Agents', rows: options.filter((option) => option.agent) },
+    { name: 'People', note: inviteNote, rows: options.filter((option) => !option.agent) },
+    { name: 'Agents', note: undefined, rows: options.filter((option) => option.agent) },
   ].filter((group) => group.rows.length);
   const list = <div ref={menu} role="menu" aria-label={label} className="assignee-menu" onKeyDown={move}
     onBlur={(event) => { if (!phone && open && !wrapper.current?.contains(event.relatedTarget)) setOpen(false); }}>
-    {groups.map((group) => <div role="group" aria-label={group.name} key={group.name} className="assignee-group">
-      <p className="assignee-group-name" aria-hidden="true">{group.name}</p>
+    {groups.map((group) => <div role="group" aria-label={group.name} aria-description={group.note} key={group.name} className="assignee-group">
+      <p className="assignee-group-name" aria-hidden="true">{group.name}{group.note && <span>{group.note}</span>}</p>
       {group.rows.map((option) => <button key={option.value} type="button" role="menuitemradio" aria-checked={option.value === selected.value}
         className="assignee-option" disabled={option.disabled} onClick={() => pick(option)}>
         {option.value ? <AssigneeFace option={option}/> : <span className="assignee-no-face"/>}<span className="assignee-option-name">{option.name}</span>

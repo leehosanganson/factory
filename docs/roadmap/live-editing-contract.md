@@ -66,7 +66,7 @@ Every POST except presence and cancel needs an `Idempotency-Key` header (1 to 12
 
 The dashboard proxy admits exactly these three query parameters on this route and no others.
 
-Every durable event carries an SSE `id` of `{epoch}:{seq}`. Presence, participant, ping, resync and error events have no `id`, so they never move the resume point. On connect the server first replays every durable event after the given `seq`, then sends one `participant.join` per current participant (so the client rebuilds presence), then live events.
+Every durable event carries an SSE `id` of `{epoch}:{seq}`. Presence, participant, ping, resync and error events have no `id`, so they never move the resume point. On connect the server first replays every durable event after the given `seq`, then sends one `participant.join` per current participant (so the client rebuilds presence), then live events. A participant whose name changes is sent again as `participant.join` with the same `client_id`, which replaces the earlier one.
 
 If the `epoch` does not match, or the events after `seq` have left the capped log, the server sends one `resync` event and closes the stream. The client then opens the page again (`GET P`) and reconnects from the new snapshot, keeping any unsent local changes as queued (see the write pipeline).
 

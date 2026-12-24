@@ -1163,6 +1163,34 @@ func TestImportDiskWinsWhenUnsavedStepsPassTheByteLimit(t *testing.T) {
 	}
 }
 
+func TestRenameTellsEveryoneOnce(t *testing.T) {
+	session, _ := newTestSession("abc")
+	a := open(t, session, ana, true)
+	b := open(t, session, ben, true)
+	sub, err := session.Subscribe(b.You.ClientID, "e1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drain(sub)
+	session.Rename(a.You.ClientID, ana.Name)
+	session.Rename("c-gone", "Nobody")
+	if events := drain(sub); len(events) != 0 {
+		t.Fatalf("an unchanged name sent %v", events)
+	}
+	session.Rename(a.You.ClientID, "Ana Ray")
+	events := drain(sub)
+	if len(events) != 1 || events[0].Type != EventParticipantJoin {
+		t.Fatalf("a new name sent %v", events)
+	}
+	got := events[0].Data.(ParticipantJoinEvent).Participant
+	if got.ClientID != a.You.ClientID || got.User.ID != ana.ID || got.User.Name != "Ana Ray" {
+		t.Fatalf("renamed participant %+v", got)
+	}
+	if people := open(t, session, ben, true).Participants; people[0].User.Name != "Ana Ray" {
+		t.Fatalf("a later reader sees %q", people[0].User.Name)
+	}
+}
+
 func TestKeepAllIsAllOrNothing(t *testing.T) {
 	text := strings.Repeat("x", MaxPageBytes-100)
 	session, _ := newTestSession(text)

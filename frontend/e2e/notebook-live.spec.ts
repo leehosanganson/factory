@@ -526,6 +526,10 @@ test('a suggestion moves with a remote step before it and with local typing', as
   expect(mock.text).toBe(title + 'Grey: Buy tiles on Tuesday!.\nPaint the hall.');
 });
 
+// The faces in the page's title bar open the list of who is here.
+const faces = (page: Page) => page.getByRole('button', { name: /^Who is here: / });
+const here = (page: Page) => page.getByRole('list', { name: 'Who is here' });
+
 test('another person shows with a named cursor and a face, and this tab sends its own cursor', async ({ page }) => {
   const mock = new LiveMock(planText);
   const ben = { id: 'u-ben', name: 'Ben', kind: 'person' } as const;
@@ -533,9 +537,9 @@ test('another person shows with a named cursor and a face, and this tab sends it
   const editor = await openPlan(page, mock);
   await expect(page.locator('.live-caret-name')).toHaveText('Ben');
   await expect(page.locator('.live-remote-selection')).toHaveText('Paint');
-  await expect(page.getByRole('list', { name: 'Also on this page' }).getByRole('listitem')).toHaveText(['BN' + 'Ben']);
-  await page.locator('.live-roster summary').click();
-  await expect(page.getByRole('list', { name: 'Who is here' }).getByRole('listitem')).toHaveText(['BN' + 'Ben in Renovation plan']);
+  await expect(faces(page)).toHaveAccessibleName('Who is here: Ben');
+  await faces(page).click();
+  await expect(here(page).getByRole('listitem')).toHaveText(['BN' + 'Ben in Renovation plan']);
   await page.keyboard.press('Escape');
   // Ben's cursor follows his moves and the text typed before it.
   mock.move('c-ben-1', { anchor: at('hall'), head: at('hall') });
@@ -552,13 +556,12 @@ test('another person shows with a named cursor and a face, and this tab sends it
   await expect.poll(() => mock.presence).toBeGreaterThan(sent);
   mock.leave('c-ben-1');
   await expect(page.locator('.live-caret')).toHaveCount(0);
-  await expect(page.getByRole('list', { name: 'Also on this page' })).toHaveCount(0);
+  await expect(faces(page)).toHaveCount(0);
 });
 
 // A long page with two sections, so the second one starts far below the screen.
 const longPlan = title + '## Rooms\n\n' + 'Paint a wall.\n\n'.repeat(60) + '## Budget\n\nTiles cost 40.\n\n' + 'Check a price.\n\n'.repeat(30);
 const inLong = (words: string) => longPlan.indexOf(words);
-const here = (page: Page) => page.getByRole('list', { name: 'Who is here' });
 const longBody = longPlan.slice(title.length);
 
 for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
@@ -574,14 +577,14 @@ for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) 
       const editor = await openNotebookPage(page, true, longBody);
       await placePageCursor(editor, 3);
       await expect.poll(() => mock.cursorSent).toMatchObject({ head: title.length + 3 });
-      const summary = page.locator('.live-roster summary');
+      const summary = faces(page);
       const press = () => (size.width === 390 ? summary.tap() : summary.click());
       await press();
       // Two tabs of one person are one row, with the place of the tab whose cursor is in the text.
       await expect(here(page).getByRole('listitem')).toHaveCount(2);
       const ben = here(page).getByRole('button', { name: 'Benedict Montgomery in Budget' });
       await expect(ben).toBeVisible();
-      await expect(here(page).getByRole('listitem').filter({ hasText: 'On this page' })).toContainText('Di');
+      await expect(here(page).getByRole('listitem').nth(1)).toHaveText('DIDi');
       await expect(here(page).getByRole('button')).toHaveCount(1);
       expect(Math.round((await ben.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
       await expectNoHorizontalScroll(page);
@@ -615,16 +618,16 @@ test('the list drops who leaves, closes with the last one and stays closed when 
   mock.join('c-ben-1', benHere, inTiles);
   mock.join('c-di-1', diHere, inTiles);
   await openLong(page, mock);
-  await page.locator('.live-roster summary').click();
+  await faces(page).click();
   await expect(here(page).getByRole('listitem')).toHaveCount(2);
   mock.leave('c-di-1');
   await expect(here(page).getByRole('listitem')).toHaveText(['BNBen in Budget']);
   mock.leave('c-ben-1');
-  await expect(page.locator('.live-roster')).toHaveCount(0);
+  await expect(faces(page)).toHaveCount(0);
   mock.join('c-ben-2', benHere, inTiles);
-  await expect(page.locator('.live-roster summary')).toBeVisible();
+  await expect(faces(page)).toBeVisible();
   await expect(here(page)).toBeHidden();
-  await page.locator('.live-roster summary').click();
+  await faces(page).click();
   await expect(here(page).getByRole('listitem')).toHaveText(['BNBen in Budget']);
 });
 
@@ -634,7 +637,7 @@ test('a heading deleted above a cursor gives way to the one before it, and headi
   const tiles = text.indexOf('Tiles cost');
   mock.join('c-di-1', diHere, { anchor: tiles, head: tiles });
   await openLong(page, mock, text.slice(title.length));
-  await page.locator('.live-roster summary').click();
+  await faces(page).click();
   await expect(here(page).getByRole('button', { name: 'Di in Budget for tiles', exact: true })).toBeVisible();
   const heading = text.indexOf('## **Budget**');
   mock.remote([heading, [tiles - heading], text.length - tiles]);
@@ -652,8 +655,8 @@ test('on a page with no headings a person can still be found, and a reader can l
   const editor = await openNotebookPage(page, true, text, 'Plan');
   await expect(editor).toHaveAttribute('aria-readonly', 'true');
   await expect(page.locator('.live-caret')).not.toBeInViewport();
-  await page.locator('.live-roster summary').click();
-  await here(page).getByRole('button', { name: 'Ben On this page', exact: true }).click();
+  await faces(page).click();
+  await here(page).getByRole('button', { name: 'Ben', exact: true }).click();
   await expect(here(page)).toBeHidden();
   await expect(page.locator('.live-caret')).toBeInViewport();
 });
@@ -666,13 +669,15 @@ test.describe('faces on a phone', () => {
     mock.delegate('working', 'Reading the page');
     mock.join('c-ben-1', benHere, inTiles);
     mock.join('c-di-1', diHere, inTiles);
-    const editor = await openLong(page, mock);
-    const faces = page.getByRole('list', { name: 'Also on this page' });
-    await expect(faces.locator('.live-face:visible')).toHaveText(['BN', '+2']);
-    await page.locator('.live-roster summary').tap();
+    await openLong(page, mock);
+    await expect(faces(page).locator('.live-face:visible')).toHaveText(['BN', '+2']);
+    await faces(page).tap();
     await expect(here(page).locator('.live-roster-name')).toHaveText(['Ben', 'Di', 'Research agent']);
-    await editor.getByText('Paint a wall.').nth(5).tap();
+    // The list is a sheet over the page, as other menus are on a phone.
+    await expect(page.getByRole('dialog', { name: 'Who is here' })).toBeVisible();
+    await page.touchscreen.tap(195, 300);
     await expect(here(page)).toBeHidden();
+    await expect(faces(page)).toBeFocused();
   });
 });
 
@@ -683,20 +688,17 @@ test('who is here works with the keyboard, and places an agent only by the text 
   const editor = await openNotebookPage(page, true, longBody);
   await instruct(page, editor, 'Tiles cost', 'Check the price.');
   await expect.poll(() => mock.delegated.length).toBe(1);
-  const summary = page.locator('.live-roster summary');
+  const summary = faces(page);
   await summary.focus();
   await page.keyboard.press('Enter');
-  const agent = here(page).getByRole('button', { name: /in Budget/ });
-  await expect(agent).toContainText('Any agent');
-  await page.keyboard.press('Tab');
+  // An agent at work has the mark work has everywhere, which says what it is doing.
+  const agent = here(page).getByRole('button', { name: /^Any agent in Budget (Waiting|Work|Making)/ });
   await expect(agent).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(here(page)).toBeHidden();
   await expect(summary).toBeFocused();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.keyboard.press('Enter');
-  await expect(agent).toBeVisible();
-  await page.keyboard.press('Tab');
   await expect(agent).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(here(page)).toBeHidden();
@@ -780,7 +782,9 @@ test('an agent at work shows with its activity, and its suggestions arrive when 
   const agents = page.getByRole('list', { name: 'Agents at work' });
   await expect(agents).toContainText('Research agent');
   await expect(agents).toContainText('Reading the page');
-  await expect(page.getByRole('list', { name: 'Also on this page' })).toContainText('Research agent: Reading the page');
+  await faces(page).click();
+  await expect(here(page).getByRole('img', { name: 'Reading the page' })).toBeVisible();
+  await page.keyboard.press('Escape');
   mock.delegate('working', 'Writing suggestions');
   await expect(agents).toContainText('Writing suggestions');
   // No typing is shown for an agent: nothing in the text changes while it works.
@@ -908,7 +912,7 @@ test('someone who left while the connection was down is gone after it comes back
   mock.offline = false;
   await expect(status(page)).toHaveText('Saved');
   await expect(page.locator('.live-caret')).toHaveCount(0);
-  await expect(page.getByRole('list', { name: 'Also on this page' })).toHaveCount(0);
+  await expect(faces(page)).toHaveCount(0);
 });
 
 // Telling an agent what to do: highlight text, type the instruction in the field under it, press Enter. The agent is

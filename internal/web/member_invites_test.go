@@ -244,8 +244,8 @@ func TestMemberInvitesNeedStoredAccounts(t *testing.T) {
 	}
 	h.accounts, h.passwords = nil, passwords
 	owner, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
-	if canInvite(t, h, owner) != false {
-		t.Fatal("a password file setup says it can invite")
+	if canInvite(t, h, owner) != nil {
+		t.Fatal("a password file setup says who may invite")
 	}
 	for _, path := range []string{memberInvitesPath, invitesPath} {
 		if w := owner.send(t, h, http.MethodPost, path, `{"enabled":true}`); w.Code != http.StatusNotFound {
@@ -280,6 +280,9 @@ func TestAnAdminWithoutAnAccountStillManagesInvites(t *testing.T) {
 	b := newBrowser("192.0.2.9")
 	token, _ := b.session(b.request(h, http.MethodPost, "https://factory.example/ui/login", "token=web-test-token", map[string]string{"Origin": "https://factory.example", "Content-Type": "application/x-www-form-urlencoded"}, false))
 	h.accounts = accounts
+	if w := b.request(h, http.MethodGet, "https://factory.example/ui/session", "", nil, false); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "can_invite") {
+		t.Fatalf("the session of an access token: %d %s", w.Code, w.Body)
+	}
 
 	list := b.request(h, http.MethodGet, "https://factory.example"+invitesPath, "", nil, false)
 	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), fmt.Sprint(invite["id"])) || !strings.Contains(list.Body.String(), `"from_member":true`) {

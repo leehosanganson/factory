@@ -5,8 +5,10 @@ import { announce, useAnnounce } from '../announcer';
 import { date, shortAgo } from '../dates';
 import type { User } from './contract';
 import type { Decision, FinishedDelegation, LivePeople, LiveSession } from './session';
+import { CardPopover, moveFocus } from '../card-popover';
 import { Face } from '../face';
 import { plainInline } from '../markdown';
+import { statusEntry } from '../status';
 import { outdatedWords, whoLabel, type SuggestionSpot } from './tracked';
 
 // Who is on a live page and what they suggest: the faces in the page header, the line for an agent at work, the bar
@@ -23,49 +25,40 @@ export function useLivePeople(session: LiveSession | null): LivePeople | null {
 const facesShown = 3;
 const facesShownPhone = 1;
 
-// id is the person's tab or the agent's work, and place the heading it is under; see LivePeople.
-type ShownFace = { key: string; id: string; user: User; colorClass?: string; words: string; activity?: string; place: string | null };
-
-// MoreFaces counts the faces not shown, with their names for screen readers and in a tooltip.
-function MoreFaces({ faces, className }: { faces: ShownFace[]; className: string }) {
-  return (
-    <li className={className} title={faces.map((face) => face.user.name).join(', ')}>
-      <span className="live-face live-face-more" aria-hidden="true">+{faces.length}</span>
-      <span className="sr-only">{faces.map((face) => face.words).join(', ')}</span>
-    </li>
-  );
-}
+// id is the person's tab or the agent's work, and place the heading it is under; see LivePeople. An agent has activity.
+type ShownFace = { key: string; id: string; user: User; colorClass?: string; activity?: string; queued?: boolean; place: string | null };
 
 // shownFaces lists each person once, however many tabs they have, and then each agent at work. A tab with a place comes
 // before their other ones. People come first, so a phone's one face is a person's when a person is here.
 function shownFaces(people: LivePeople): ShownFace[] {
   const agents = new Map<string, ShownFace>();
-  for (const { id, agent, activity, place } of people.agents) {
-    if (!agents.has(agent.id)) agents.set(agent.id, { key: `a-${id}`, id, user: agent, words: `${whoLabel(agent)}: ${activity}`, activity, place: place && plainInline(place) });
+  for (const { id, agent, activity, queued, place } of people.agents) {
+    if (!agents.has(agent.id)) agents.set(agent.id, { key: `a-${id}`, id, user: agent, activity, queued, place: place && plainInline(place) });
   }
   const others = new Map<string, ShownFace>();
   for (const { clientID, user, colorClass, place } of people.people) {
     const known = others.get(user.id);
     if (agents.has(user.id) || (known && (known.place !== null || place === null))) continue;
-    others.set(user.id, { key: clientID, id: clientID, user, colorClass, words: whoLabel(user), place: place && plainInline(place) });
+    others.set(user.id, { key: clientID, id: clientID, user, colorClass, place: place && plainInline(place) });
   }
   return [...others.values(), ...agents.values()];
 }
 
-const whereWords = ({ activity, place }: ShownFace) => [activity, place ? `in ${place}` : !activity && 'On this page'].filter(Boolean).join(' · ');
+const PageFace = ({ face }: { face: ShownFace }) => <Face name={face.user.name} agent={face.user.kind === 'agent'} className={`live-face ${face.colorClass ?? ''}`} captioned/>;
 
 // LivePeopleStack shows the others on the page in its header, and opens a list that says where each one is. Choosing a
 // name scrolls there. A phone shows one face and counts the rest, so the title keeps its room.
 export function LivePeopleStack({ session, people }: { session: LiveSession; people: LivePeople }) {
   const [open, setOpen] = useState(false);
-  const roster = useRef<HTMLDetailsElement>(null);
-  useEffect(() => (open ? session.watchPlaces() : undefined), [session, open]);
+  // placed is true once the places are being read, so the list opens with its rows ready to choose.
+  const [placed, setPlaced] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
-    const away = (event: PointerEvent) => { if (!roster.current?.contains(event.target as Node)) setOpen(false); };
-    document.addEventListener('pointerdown', away, true);
-    return () => document.removeEventListener('pointerdown', away, true);
-  }, [open]);
+    const stop = session.watchPlaces();
+    setPlaced(true);
+    return () => { stop(); setPlaced(false); };
+  }, [session, open]);
   const faces = shownFaces(people);
   if (!faces.length) {
     // The list closes when the last one leaves, so it does not open by itself when someone comes back.
@@ -74,44 +67,44 @@ export function LivePeopleStack({ session, people }: { session: LiveSession; peo
   }
   const wide = faces.length > facesShown ? facesShown - 1 : faces.length;
   const narrow = faces.length > facesShownPhone + 1 ? facesShownPhone : faces.length;
-  // A face is shown at both widths, at the wide width only (and counted on a phone), or only counted.
-  const shown = faces.slice(0, wide);
-  function close() {
-    setOpen(false);
-    roster.current?.querySelector('summary')?.focus({ preventScroll: true });
-  }
   function show(face: ShownFace) {
-    close();
+    setOpen(false);
     if (session.showPlace(face.id)) announce(`Showing where ${face.user.name} is${face.place ? `: ${face.place}` : ''}.`);
   }
-  return (
-    <details ref={roster} className="live-roster" open={open} onToggle={event => setOpen(event.currentTarget.open)}
-      onKeyDown={event => { if (event.key === 'Escape' && open) { event.stopPropagation(); close(); } }}
-      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-      <summary aria-label="Who is here?">
-      <ul className="live-people" aria-label="Also on this page">
-      {shown.map((face, index) => (
-        <li key={face.key} title={face.words} className={index >= narrow ? 'live-people-wide' : undefined}>
-          <Face name={face.user.name} agent={face.user.kind === 'agent'} className={`live-face ${face.colorClass ?? ''}`} captioned/><span className="sr-only">{face.words}</span>
-        </li>
-      ))}
-      {wide < faces.length && <MoreFaces className={narrow < wide ? 'live-people-wide' : ''} faces={faces.slice(wide)} />}
-      {narrow < wide && <MoreFaces className="live-people-narrow" faces={faces.slice(narrow)} />}
-      </ul>
-      </summary>
-      {/* Pressing a row keeps the focus in place, so the list is still open when the press ends. */}
-      <ul className="live-roster-names" aria-label="Who is here" onPointerDown={event => { if (event.pointerType === 'mouse') event.preventDefault(); }}>
-        {faces.map(face => {
-          const row = <>
-            <Face name={face.user.name} agent={face.user.kind === 'agent'} className={`live-face ${face.colorClass ?? ''}`} captioned/>
-            <span className="live-roster-who"><span className="live-roster-name">{whoLabel(face.user)}</span> <span className="live-roster-place">{whereWords(face)}</span></span>
-          </>;
-          return <li key={face.key}>{face.place === null ? <span className="live-roster-row">{row}</span>
-            : <button type="button" className="live-roster-row" onClick={() => show(face)}>{row}</button>}</li>;
-        })}
-      </ul>
-    </details>
-  );
+  const names = `Who is here: ${faces.map((face) => whoLabel(face.user)).join(', ')}`;
+  return <>
+    <button ref={button} type="button" className="live-roster" aria-haspopup="dialog" aria-expanded={open} aria-label={names} title={names} onClick={() => setOpen(!open)}>
+      {/* A face is shown at both widths, at the wide width only (and counted on a phone), or only counted. */}
+      {faces.slice(0, wide).map((face, index) => <span key={face.key} className={index >= narrow ? 'live-people-wide' : undefined}><PageFace face={face}/></span>)}
+      {wide < faces.length && <span className={narrow < wide ? 'live-face live-face-more live-people-wide' : 'live-face live-face-more'}>+{faces.length - wide}</span>}
+      {narrow < wide && <span className="live-face live-face-more live-people-narrow">+{faces.length - narrow}</span>}
+      <Icon name="chevronDown"/>
+    </button>
+    {open && placed && <CardPopover label="Who is here" anchor={() => button.current} returnFocus={() => button.current} onClose={() => setOpen(false)}>
+      <Roster faces={faces} show={show}/>
+    </CardPopover>}
+  </>;
+}
+
+// Roster is the open list. A row can be chosen when its place is known; an agent's row ends with its status mark.
+function Roster({ faces, show }: { faces: ShownFace[]; show: (face: ShownFace) => void }) {
+  const list = useRef<HTMLUListElement>(null);
+  // Someone who leaves takes their row away; the keyboard goes on from the first row that is left.
+  useEffect(() => {
+    if (!document.activeElement || document.activeElement === document.body) list.current?.querySelector('button')?.focus({ preventScroll: true });
+  }, [faces]);
+  return <ul ref={list} className="live-roster-names" aria-label="Who is here" onKeyDown={(event) => moveFocus(event, 'button')}>
+    {faces.map((face) => {
+      const status = statusEntry(face.queued ? 'queued' : 'working');
+      const row = <>
+        <PageFace face={face}/>
+        <span className="live-roster-who"><span className="live-roster-name">{whoLabel(face.user)}</span>{face.place && <> <span className="live-roster-place">in {face.place}</span></>}</span>
+        {face.activity && <span className="row-mark" data-tone={status.tone} role="img" aria-label={face.activity} title={face.activity}><Icon name={status.icon}/></span>}
+      </>;
+      return <li key={face.key}>{face.place === null ? <span className="live-roster-row">{row}</span>
+        : <button type="button" className="live-roster-row" onClick={() => show(face)}>{row}</button>}</li>;
+    })}
+  </ul>;
 }
 
 // withOpenSuggestions is true for finished work whose suggestions are still waiting. The suggestion bar shows it, so

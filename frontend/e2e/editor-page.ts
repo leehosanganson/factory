@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { expectNoHorizontalScroll, settle } from './notebook-screens.js';
 import type { LiveMock } from './live-mock.js';
+import type { User } from '../src/live/contract.js';
 
 // Setup for the page editor's writing tools: one notebook with a few pages, opened live against a mock server or
 // saved by hand, and shots of the screen.
@@ -21,7 +22,7 @@ const info = (entry: Entry, content: string) => ({ ...entry, hash: sha(content),
 export type Notebook = { lists: number; saves: string[]; pages: Entry[] };
 
 // openEditor signs in and opens the Renovation plan page with this body, live when a mock is given.
-export async function openEditor(page: Page, body: string, mock: LiveMock | null = null): Promise<{ editor: Locator; notebook: Notebook }> {
+export async function openEditor(page: Page, body: string, mock: LiveMock | null = null, user?: User): Promise<{ editor: Locator; notebook: Notebook }> {
   const runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8')) as Runtime;
   const text = title + body;
   const plan = { file: 'plan.md', title: 'Renovation plan' };
@@ -49,7 +50,7 @@ export async function openEditor(page: Page, body: string, mock: LiveMock | null
     if (other) return route.fulfill({ json: { page: info(other, `# ${other.title}\n`), content: `# ${other.title}\n` } });
     return route.fulfill({ json: { page: info(plan, text), content: text } });
   });
-  if (mock) await mock.attach(page, 'house-plan', 'plan.md');
+  if (mock) await mock.attach(page, 'house-plan', 'plan.md', user);
   await page.goto(`${runtime.url}#notebook/house-plan/plan.md`);
   const token = page.getByLabel('Access token');
   const editor = page.getByLabel('Page text');
