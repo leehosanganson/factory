@@ -191,6 +191,18 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await expect(card('elsewhere')).toHaveText('market');
   });
 
+  test('cards name nothing when every request is in one folder', async ({ page }) => {
+    await openProjects(page, { projects: [bakery(), garden()] });
+    const row = { status: 'todo', state: 'todo', project: 'bakery', created_at: '2026-02-01T00:00:00Z', updated_at: '2026-02-01T00:00:00Z' };
+    await page.route('**/ui/api/v1/threads?**', route => route.fulfill({ json: { threads: [{ ...row, id: 'a', title: 'Order flour' }, { ...row, id: 'b', title: 'Order sugar' }], has_more: false } }));
+    await visitPage(page, 'Requests');
+    await page.reload();
+    await expect(page.locator('.ticket')).toHaveCount(2);
+    await expect(page.locator('.ticket')).toHaveText([/Order (flour|sugar)/, /Order (flour|sugar)/]);
+    await expect(page.locator('.ticket-project')).toHaveCount(0);
+    await expect(page.locator('.ticket')).not.toContainText(['Bakery', 'Bakery']);
+  });
+
   test('a request and the project checks name the project and the folder', async ({ page }) => {
     await openProjects(page, { projects: [bakery(), garden()], role: 'operator' });
     await visitPage(page, 'Requests');
