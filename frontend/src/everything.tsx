@@ -54,7 +54,7 @@ export function readAddress(hash: string): Address {
   return { q: params.get('q') ?? '', project: params.get('project') ?? '', kind: kinds.includes(kind) ? kind : 'all' };
 }
 
-// openAddress moves to another view of the page. Each change is a history entry, so Back returns to the last view.
+// openAddress moves to another view of the page. A filter is a history entry, so Back returns to the last view; typing replaces the entry instead.
 function openAddress(next: Address, replace = false) {
   const params = new URLSearchParams();
   if (next.q) params.set('q', next.q);
@@ -440,7 +440,7 @@ export function EverythingPage({ role, hash, onNewRequest }: { role: string; has
       {notebooks.listFailed && <EveryError message="Notebooks could not be read." retry={notebooks.retry} />}
       {!notebooks.listFailed && failedNotebooks.length > 0 && <EveryError message={`Pages of ${failedNotebooks.join(', ')} could not be read.`} retry={notebooks.retry} />}
       {search.failed && <EveryError message="Page text could not be searched." retry={search.retry} />}
-      {truncatedNotebooks.length > 0 && <p className="muted" data-message="note">{`${truncatedNotebooks.join(', ')} has more pages than are listed.`}</p>}
+      {truncatedNotebooks.length > 0 && <p className="muted" data-message="note">{`More pages than are listed: ${truncatedNotebooks.join(', ')}.`}</p>}
       {tooLong && <p className="muted" data-message="note">Use up to 200 characters to search pages.</p>}
       {search.searching && <p className="muted" data-message="note">Searching page text…</p>}
       {search.truncated && <p className="muted" data-message="note">More pages may match. Try a longer search.</p>}
