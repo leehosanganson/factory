@@ -92,6 +92,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
       await expect(page.locator('.every-empty p')).toHaveText('Not available');
       await expect(rows(page)).toHaveCount(0);
       await expect(page.locator('.every-project-field')).toHaveClass(/filtered/);
+      await expect(page.locator('.every-notes')).toBeEmpty();
       return (await page.locator('.everything-page').innerHTML()).replaceAll(/nobody|p1/g, '{id}').replaceAll(/_r_\w+_/g, '');
     };
     await look();

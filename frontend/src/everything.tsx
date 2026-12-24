@@ -258,7 +258,6 @@ function Match({ title, term }: { title: string; term: string }) {
 // EverythingRow shows one mark: a request's status, or a notebook's or page's kind. A folder that only repeats the
 // row's title is left out, so a notebook does not name itself twice and shows just its project. A limited
 // folder shows its lock beside its name, which for a notebook is the title.
-
 function EverythingRow({ row, gap, term, scoped }: { row: Row; gap: boolean; term: string; scoped: boolean }) {
   const kind = rowWords[row.kind];
   const { folder, project } = row.label;

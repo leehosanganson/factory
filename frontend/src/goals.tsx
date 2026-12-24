@@ -346,7 +346,7 @@ export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string;
                 return <li key={request.id}>
                   <span>{request.can_open ?? request.mine ? <a href={'#request/' + encodeURIComponent(request.id)}>{name}</a> : name}<Comma/></span>
                   <span className="goal-request-state">
-                    <Updated time={request.updated_at}/>
+                    <span><Updated time={request.updated_at}/><Comma/></span>
                     <StatusChip status={requestStatus(request)} className="status"/>
                   </span>
                 </li>;
