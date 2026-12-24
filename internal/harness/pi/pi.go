@@ -59,15 +59,16 @@ func (r Runner) job(workDir, stateDir string) hostsandbox.Job {
 	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, ReadOnly: loginPaths(), Executable: r.Executable}
 }
 
-// loginPaths is Pi's sign-in file alone, in the Worker's own agent folder (PI_CODING_AGENT_DIR). The folder is not
-// mounted: its settings, extensions and packages would load in later runs. Without PI_CODING_AGENT_DIR nothing is
-// mounted, so Pi cannot read the operator's own ~/.pi.
+// loginPaths is Pi's sign-in file and its list of AI servers, in the Worker's own agent folder (PI_CODING_AGENT_DIR).
+// Without the list, Pi does not know a server of the operator's own. The folder is not mounted: its settings,
+// extensions and packages would load in later runs. Without PI_CODING_AGENT_DIR nothing is mounted, so Pi cannot read
+// the operator's own ~/.pi.
 func loginPaths() []string {
 	agent := os.Getenv("PI_CODING_AGENT_DIR")
 	if agent == "" {
 		return nil
 	}
-	return []string{filepath.Join(agent, "auth.json")}
+	return []string{filepath.Join(agent, "auth.json"), filepath.Join(agent, "models.json")}
 }
 
 // Run captures Pi print-mode stdout only. The task goes through stdin so Pi

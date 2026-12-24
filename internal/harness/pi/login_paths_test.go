@@ -1,12 +1,15 @@
 package pi
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
-func TestLoginPathsIsOnlyPiAuthFile(t *testing.T) {
+func TestLoginPathsAreOnlyPiLoginAndServers(t *testing.T) {
 	t.Setenv("PI_CODING_AGENT_DIR", "/srv/worker/pi")
 	got := loginPaths()
-	if len(got) != 1 || got[0] != "/srv/worker/pi/auth.json" {
-		t.Fatalf("loginPaths() = %v, want only the sign-in file", got)
+	if !slices.Equal(got, []string{"/srv/worker/pi/auth.json", "/srv/worker/pi/models.json"}) {
+		t.Fatalf("loginPaths() = %v, want only the sign-in file and the list of AI servers", got)
 	}
 	t.Setenv("PI_CODING_AGENT_DIR", "")
 	if got := loginPaths(); got != nil {
