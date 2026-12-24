@@ -10,6 +10,8 @@ import (
 
 const storedCheckDescription = "npm test"
 
+var storedCheckOutput = VerificationCheck{Name: "check-02", Outcome: VerificationFailed, Output: "FAIL <b>\n\tline", OutputTruncated: true, DurationMS: 1234}
+
 func TestSnapshotJSONOmitsCheckDescriptionsButKeepsStoredEvidence(t *testing.T) {
 	job := Snapshot{
 		ID:     "job-1",
@@ -34,7 +36,7 @@ func TestSnapshotJSONOmitsCheckDescriptionsButKeepsStoredEvidence(t *testing.T) 
 }
 
 // runVerificationDescriptionRoundTrip checks that a configured check's description
-// is kept when evidence is recorded, finished, and read back in every persistence mode.
+// and what a check printed are kept when evidence is recorded, finished, and read back in every persistence mode.
 func runVerificationDescriptionRoundTrip(t *testing.T, store interface {
 	Admit(string, Request) (Snapshot, bool, error)
 	ClaimNext() (Snapshot, error)
@@ -50,7 +52,7 @@ func runVerificationDescriptionRoundTrip(t *testing.T, store interface {
 	if _, err := store.ClaimNext(); err != nil {
 		t.Fatal(err)
 	}
-	evidence := VerificationEvidence{Checks: []VerificationCheck{{Name: "check-01", Outcome: VerificationPassed, Description: storedCheckDescription}}}
+	evidence := VerificationEvidence{Checks: []VerificationCheck{{Name: "check-01", Outcome: VerificationPassed, Description: storedCheckDescription}, storedCheckOutput}}
 	if err := store.RecordVerificationEvidence(job.ID, evidence); err != nil {
 		t.Fatal(err)
 	}
@@ -58,8 +60,8 @@ func runVerificationDescriptionRoundTrip(t *testing.T, store interface {
 		t.Fatal(err)
 	}
 	got, err := store.Get(job.ID)
-	if err != nil || got.Verification == nil || len(got.Verification.Checks) != 1 || got.Verification.Checks[0].Description != storedCheckDescription {
-		t.Fatalf("stored verification = %+v, %v; want the check description", got.Verification, err)
+	if err != nil || got.Verification == nil || len(got.Verification.Checks) != 2 || got.Verification.Checks[0].Description != storedCheckDescription || got.Verification.Checks[1] != storedCheckOutput {
+		t.Fatalf("stored verification = %+v, %v; want the check description and output", got.Verification, err)
 	}
 }
 

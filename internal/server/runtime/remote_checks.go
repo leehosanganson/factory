@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/leehosanganson/factory/internal/checkoutput"
 	"github.com/leehosanganson/factory/internal/hostsandbox"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -46,6 +46,8 @@ type remoteCheck struct {
 type remoteCheckPlan struct {
 	checks     []remoteCheck
 	limitation string
+	// redact hides the run's secrets in what the checks print.
+	redact func(string) string
 }
 
 func configuredCheckPlan(checks [][]string) remoteCheckPlan {
@@ -94,13 +96,14 @@ func planRemoteChecks(config restserver.RemoteWorkerConfig, worktree, preset str
 // with a native agent does: the project's saved choice, then checks detected in
 // the job worktree unless autoChecks is off. The executor runs operator
 // verification_checks itself and calls this only when there are none.
-func projectChecks(autoChecks bool, preset func(alias string) (string, error), cacheRoot string) func(context.Context, restjobs.Snapshot, string) (restworker.ProjectCheckResult, error) {
+func projectChecks(autoChecks bool, preset func(alias string) (string, error), cacheRoot string, redact func(string) string) func(context.Context, restjobs.Snapshot, string) (restworker.ProjectCheckResult, error) {
 	return func(ctx context.Context, job restjobs.Snapshot, worktree string) (restworker.ProjectCheckResult, error) {
 		chosen, err := preset(job.Request.Repository)
 		if err != nil {
 			return restworker.ProjectCheckResult{Evidence: configuredCheckPlan(nil).evidence()}, err
 		}
 		plan := planRemoteChecks(restserver.RemoteWorkerConfig{AutoChecks: &autoChecks}, worktree, chosen)
+		plan.redact = redact
 		evidence, err := runRemoteCheckPlan(ctx, worktree, plan, cacheRoot)
 		names := make([]string, len(plan.checks))
 		for i, check := range plan.checks {
@@ -222,9 +225,12 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 	if len(plan.checks) == 0 {
 		return evidence, nil
 	}
+	var printed checkoutput.Recorder
 	if plan.checks[0].Website {
 		// The website check reads files only, so it skips the advisory process setup.
+		printed.Start()
 		evidence.Checks[0] = runWebsiteCheck(ctx, workdir, plan.checks[0])
+		printed.Record(&evidence.Checks[0], nil)
 		if evidence.Checks[0].Outcome == restjobs.VerificationCanceled {
 			return evidence, ctx.Err()
 		}
@@ -267,8 +273,10 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 		if len(check.Argv) == 0 {
 			return evidence, errors.New("invalid configured check")
 		}
-		outcome := runRemoteCheck(ctx, runner, workdir, check.Argv, env, budgetEnd)
+		printed = checkoutput.Recorder{}
+		outcome := runRemoteCheck(ctx, runner, workdir, check.Argv, env, budgetEnd, &printed)
 		evidence.Checks[i].Outcome = outcome
+		printed.Record(&evidence.Checks[i], plan.redact)
 		if outcome == restjobs.VerificationPassed {
 			continue
 		}
@@ -285,7 +293,7 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 
 // runRemoteCheck runs one check under the per-check timeout and the remaining
 // budget. The process group is killed on timeout or cancellation.
-func runRemoteCheck(ctx context.Context, runner restworkflow.ProcessPipelineCheckRunner, workdir string, argv, env []string, budgetEnd time.Time) string {
+func runRemoteCheck(ctx context.Context, runner restworkflow.ProcessPipelineCheckRunner, workdir string, argv, env []string, budgetEnd time.Time, printed *checkoutput.Recorder) string {
 	if ctx.Err() != nil {
 		return restjobs.VerificationCanceled
 	}
@@ -295,7 +303,8 @@ func runRemoteCheck(ctx context.Context, runner restworkflow.ProcessPipelineChec
 	}
 	checkCtx, stop := context.WithTimeout(ctx, limit)
 	defer stop()
-	_, err := runner.Run(checkCtx, workdir, argv, io.Discard, env)
+	printed.Start()
+	_, err := runner.Run(checkCtx, workdir, argv, printed, env)
 	switch {
 	case err == nil:
 		return restjobs.VerificationPassed

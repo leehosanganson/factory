@@ -304,7 +304,7 @@ func (w *leakWorld) finish(status restjobs.Status, text string) {
 		Provider: "github", Repository: "example/" + text, Number: 21, URL: "https://github.com/example/" + text + "/pull/21", Branch: "factory/" + text, Commit: "abc123", State: "open",
 	}))
 	evidence := restjobs.VerificationEvidence{
-		Checks:  []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationPassed, Detail: text}},
+		Checks:  []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationPassed, Detail: text, Output: text, DurationMS: 1200}},
 		Reply:   text,
 		Changes: []restjobs.ChangedFile{{Path: text + ".txt", Added: 3, Preview: "+" + text}},
 	}
@@ -562,6 +562,7 @@ var leakExamples = map[string][]leakCall{
 	"DELETE /v1/goals/{path...}":            {{path: "/v1/goals/{goal}/more"}},
 
 	// Only a Worker.
+	"POST /v1/worker/probe":                                 {{}},
 	"POST /v1/worker/claims":                                {{body: `{"claim_id":"mine","worker_id":"mine","boot_id":"mine","repositories":["{project}"],"sandboxed":true}`}},
 	"POST /v1/worker/harness":                               {{body: `{"worker_id":"mine","boot_id":"mine"}`}},
 	"POST " + folderSyncPath:                                {{body: `{"worker_id":"mine","boot_id":"mine","projects":[{"name":"{notebook}","state":"ready"}]}`}},
