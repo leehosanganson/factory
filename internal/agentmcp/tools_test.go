@@ -362,18 +362,42 @@ func TestReadPageInParts(t *testing.T) {
 func TestCreatePage(t *testing.T) {
 	api := newFakeAPI(t)
 	const path = "PUT /v1/folder/notebooks/notes/pages/"
-	api.on(path+"shop-plan-2027.md", 409, `{"error":{"code":"page_exists","message":"x"}}`)
-	api.on(path+"shop-plan-2027-2.md", 200, `{}`)
-	api.want("create_page", `{"notebook":"notes","title":"Shop plan: 2027!","text":"# Shop plan: 2027!\n\nBuy it.\n"}`, `{"link":"https://factory.example/ui#notebook/notes/shop-plan-2027-2.md","page":"shop-plan-2027-2.md"}`)
+	api.on(path+"Shop plan 2027!.md", 409, `{"error":{"code":"page_exists","message":"x"}}`)
+	api.on(path+"Shop plan 2027! 2.md", 200, `{}`)
+	api.want("create_page", `{"notebook":"notes","title":"Shop plan: 2027!","text":"# Shop plan: 2027!\n\nBuy it.\n"}`, `{"link":"https://factory.example/ui#notebook/notes/Shop%20plan%202027%21%202.md","page":"Shop plan 2027! 2.md"}`)
 	if len(api.calls) != 2 || !strings.HasSuffix(api.calls[1], `{"base_hash":"","content":"# Shop plan: 2027!\n\nBuy it.\n"}`) {
 		t.Errorf("calls %v", api.calls)
 	}
-	for title, name := range map[string]string{"계획": "page", ".env": "env", "Ünder": "nder", strings.Repeat("a b", 50): strings.TrimSuffix(strings.Repeat("a-b", 50)[:60], "-")} {
-		if got := pageName(title); got != name {
-			t.Errorf("%q is named %q, want %q", title, got, name)
+	for title, file := range map[string]string{"계획": "계획.md", ".env": "env.md", "???": "Untitled.md"} {
+		api.on(path+file, 200, `{}`)
+		if text, failed := api.use(api.factory(), "create_page", `{"notebook":"notes","title":"`+title+`"}`); failed || !strings.Contains(text, `"page":"`+file+`"`) {
+			t.Errorf("a page called %q: %v %s", title, failed, text)
 		}
 	}
 	api.refused("create_page", `{"notebook":"notes","title":"a\nb"}`, "one line")
+}
+
+// A page's name goes to the API as it is and into the link in a form that a link can hold.
+func TestPagesWithHumanNames(t *testing.T) {
+	api := newFakeAPI(t)
+	for file, link := range map[string]string{
+		"Opening hours.md": "Opening%20hours.md", "Café – Plan (2027).md": "Caf%C3%A9%20%E2%80%93%20Plan%20%282027%29.md",
+		"100% [draft] #1.md": "100%25%20%5Bdraft%5D%20%231.md", "日本語.md": "%E6%97%A5%E6%9C%AC%E8%AA%9E.md",
+	} {
+		path := " /v1/folder/notebooks/notes/pages/" + file
+		api.on("GET"+path, 200, page("Buy nails.", "h1"))
+		api.on("PUT"+path, 200, `{"suggested":1}`)
+		api.want("read_page", `{"notebook":"notes","page":"`+file+`"}`, `{"link":"https://factory.example/ui#notebook/notes/`+link+`","text":"Buy nails."}`)
+		if text, failed := api.use(api.factory(), "edit_page", `{"notebook":"notes","page":"pages/`+file+`","old_text":"nails","new_text":"screws"}`); failed || !strings.Contains(text, `"suggested_changes":1`) || !strings.Contains(text, link) {
+			t.Errorf("edit %s: %v %s", file, failed, text)
+		}
+	}
+	for _, file := range []string{"-rf.md", "..md", "a/b.md", "../plan.md", "Café.md", "plan"} {
+		if file == "Café.md" {
+			file = "Cafe" + string(rune(0x301)) + ".md"
+		}
+		api.refused("read_page", `{"notebook":"notes","page":"`+file+`"}`, "is not a page")
+	}
 }
 
 func TestEditPage(t *testing.T) {
