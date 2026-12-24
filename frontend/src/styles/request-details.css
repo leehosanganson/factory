@@ -6,9 +6,9 @@
 .website-steps ol { margin: 4px 0 0; padding-left: 22px; display: grid; gap: 4px; }
 .website-steps li { overflow-wrap: anywhere; }
 .trust-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); font-size: .875rem; color: var(--muted); }
-/* Where a run worked: a shield for a sandbox. Work done outside one is always said in words. */
+/* Where a run worked: a shield for a sandbox, and an amber crossed shield for a run without one. */
 .run-place { display: inline-flex; align-items: center; color: var(--muted); }
-.run-place.unboxed { color: var(--warn); font-weight: 500; }
+.run-place.unboxed { color: var(--warn); }
 /* One mark for a run's checks, beside the decision. */
 .check-mark { display: inline-flex; align-items: center; gap: 6px; min-height: var(--button-height); font-size: .875rem; font-weight: 500; white-space: nowrap; }
 .check-mark[data-check="passed"] { color: var(--ok); }

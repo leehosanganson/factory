@@ -108,8 +108,9 @@ test('a failed check prevents a pass claim for a process run', async ({ page }, 
     ...checkedJob([{ name: 'tests', outcome: 'passed' }, { name: 'vet', outcome: 'failed' }]),
     run: { service_label: 'Anthropic', isolation: 'process' },
   });
-  // A run without a sandbox is said in words, not only as a mark.
-  await expect(page.locator('.request-context').getByText('Ran without a sandbox', { exact: true })).toBeVisible();
+  // A run without a sandbox is its own mark beside the status, and Details says it in words.
+  await expect(page.locator('.request-context').getByRole('img', { name: 'Ran without a sandbox', exact: true })).toBeVisible();
+  await expect(page.locator('.request-details')).toContainText('Anthropic · Ran without a sandbox');
   await expect(page.locator('.check-mark')).toHaveText('1 failed');
   await expect(page.locator('.safe-outcome .check-results > li')).toHaveText(['Go code check failed.']);
 });

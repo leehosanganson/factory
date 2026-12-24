@@ -454,8 +454,7 @@ test.describe('the Assignee picker on a phone', () => {
 });
 
 // Board density: a card is two lines (the title, then one meta row), faces carry two distinct letters that fit,
-// the promise shows only on an empty board, and desktop card tools are 32px targets.
-const promiseWords = 'Assign work to an agent. It runs on your own servers. Nothing changes until you approve it.';
+// the way a request goes shows only on an empty board, and desktop card tools are 32px targets.
 const denseRows = () => [
   todoRow('d-mira', 'Rename billing environment variables', { owner: 'mira', owner_name: 'Mira Chen', project: 'billing-api' }),
   todoRow('d-codex', 'Add CSV export to the invoices page', { status: 'in_progress', assigned_agent: 'codex', agent: 'Codex', project: 'web-app' }),
@@ -465,12 +464,12 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
   test.describe(`board density on ${name}`, () => {
     test.use({ viewport });
 
-    test('cards are two lines with one meta row, faces are distinct and fit, and the promise is left out', async ({ page }) => {
+    test('cards are two lines with one meta row, faces are distinct and fit, and the empty picture is left out', async ({ page }) => {
       await mockTickets(page, denseRows());
       await page.route('**/ui/api/v1/people', (route) => route.fulfill({ json: { people: [{ id: 'alice', name: 'Alice Ray' }, { id: 'mira', name: 'Mira Chen' }] } }));
       await signIn(page, test.info());
       await expect(card(page, 'd-claude')).toBeVisible();
-      await expect(page.getByText(promiseWords, { exact: true })).toHaveCount(0);
+      await expect(page.locator('.empty-requests')).toHaveCount(0);
       for (const id of ['d-mira', 'd-codex', 'd-claude']) {
         const ticket = card(page, id);
         const title = (await ticket.locator('.ticket-open').boundingBox())!;
@@ -503,12 +502,11 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       }
     });
 
-    test('an empty board states the promise once and offers a primary New request', async ({ page }) => {
+    test('an empty board shows the way a request goes and offers a primary New request', async ({ page }) => {
       await mockTickets(page, []);
       await signIn(page, test.info());
       const empty = page.locator('.empty-requests');
-      await expect(empty.getByText(promiseWords, { exact: true })).toBeVisible();
-      await expect(page.getByText(promiseWords, { exact: true })).toHaveCount(1);
+      await expect(empty.getByRole('listitem')).toHaveCount(4);
       await expect(page.locator('[data-page="requests"] .page-subtitle')).toHaveCount(0);
       const start = empty.getByRole('button', { name: 'New request' });
       await expect(start).not.toHaveClass(/secondary/);

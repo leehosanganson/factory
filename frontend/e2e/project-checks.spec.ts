@@ -118,7 +118,7 @@ test('a website check that failed names the first problem in plain words', async
 
 test('a website check that passed says so in plain words', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'submitter', { verification: { checks: [{ name: 'website', outcome: 'passed' }], limitations: [] } });
-  await expect(page.locator('.check-mark')).toHaveText('1 passed');
+  await expect(page.locator('.check-mark')).toHaveText('Website pages and links');
   await expect(page.locator('.check-mark')).toHaveAccessibleName('1 passed: Website pages and links passed');
   await page.locator('.check-mark').click();
   await expect(page.locator('.safe-outcome').getByText('Website pages and links passed.', { exact: true })).toBeVisible();

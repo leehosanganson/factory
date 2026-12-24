@@ -2,13 +2,12 @@ import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { lanes, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
-// The empty board says what Factory does in one sentence, offers New request and one hint, and the Mine and
+// The empty board draws the way a request goes, offers New request, and the Mine and
 // Everyone switch sits in the title row's tools at every width, so a phone board starts higher. When the tools do not
 // fit beside the title on a phone, the Needs you jump stays beside the title and the rest make one left-aligned
 // line under it, in tab order. Thread routes are mocked
 // (tickets-mock.ts); the sign-in is the real runtime.
 
-const promise = 'Assign work to an agent. It runs on your own servers. Nothing changes until you approve it.';
 const scope = (page: Page) => page.getByRole('group', { name: 'Which requests to show' });
 const head = (page: Page) => page.locator('[data-page="requests"] .page-head');
 const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
@@ -39,19 +38,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test.use({ colorScheme });
 
     for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
-      test(`the empty board on ${name} states the promise once, gives one hint and opens New request`, async ({ page }, testInfo) => {
+      test(`the empty board on ${name} shows the way a request goes and opens New request`, async ({ page }, testInfo) => {
         await page.setViewportSize(viewport);
         await mockTickets(page, []);
         await signIn(page, testInfo);
         const empty = page.locator('.empty-requests');
-        // A named region for screen readers, with no visible heading, icon or illustration.
+        // A named region for screen readers, with no visible heading and no sentences.
         await expect(page.getByRole('region', { name: 'No requests yet', exact: true })).toBeVisible();
         await expect(empty.getByRole('heading')).toHaveCount(0);
-        await expect(empty.locator('svg')).toHaveCount(0);
-        await expect(empty.locator(':scope > *')).toHaveCount(3);
-        await expect(empty.getByText(promise, { exact: true })).toBeVisible();
-        await expect(page.getByText(promise, { exact: true })).toHaveCount(1);
-        await expect(empty.getByText('Assign it to an agent to start the work, or to the person who will do it.', { exact: true })).toBeVisible();
+        await expect(empty.locator('p')).toHaveCount(0);
+        await expect(empty.getByRole('listitem')).toHaveText(['Todo', 'Working', 'Ready to review', 'Done']);
+        await expect(empty.locator('li svg')).toHaveCount(4);
         // One action only, and no chat composer or Ask agent.
         await expect(empty.getByRole('button')).toHaveCount(1);
         await expect(empty.getByRole('textbox')).toHaveCount(0);

@@ -43,13 +43,13 @@ function noteEntry(id: string, body: string, fields: Record<string, unknown>) {
   return { id, kind: 'steer_note', author_kind: 'person', author: 'Alex', author_name: 'Alex Smith', created_at: new Date().toISOString(), body, mentions: [], ...fields };
 }
 
-test('Agent reads it defaults to Next run, and Now sends a steer note', async ({ page }) => {
+test('the agent reads a comment later unless Interrupt is chosen, which sends a steer note', async ({ page }) => {
   const sent: Record<string, unknown>[] = [];
   const notes: unknown[] = [];
   const input = await discussion(page, undefined, false, { notes: () => notes });
-  const group = page.getByRole('radiogroup', { name: 'Agent reads it' });
-  await expect(group.getByRole('radio', { name: 'Next run' })).toBeChecked();
-  await expect(group.getByRole('radio', { name: 'Now' })).not.toBeChecked();
+  const group = page.getByRole('radiogroup', { name: 'When the agent reads it' });
+  await expect(group.getByRole('radio', { name: 'Later' })).toBeChecked();
+  await expect(group.getByRole('radio', { name: 'Interrupt' })).not.toBeChecked();
   await page.route('**/threads/mentions/comments', async route => {
     expect(route.request().headers()['idempotency-key']).toBeTruthy();
     sent.push(route.request().postDataJSON());
@@ -64,21 +64,21 @@ test('Agent reads it defaults to Next run, and Now sends a steer note', async ({
   expect(sent).toEqual([{ body: 'Keep both versions' }]);
 
   await input.fill('Use the blue copy');
-  await group.getByRole('radio', { name: 'Now' }).check();
+  await group.getByRole('radio', { name: 'Interrupt' }).check();
   await expect(group).toHaveAccessibleDescription('The agent pauses, reads this note and carries on with its work kept.');
   await page.getByRole('button', { name: 'Send now', exact: true }).click();
   await expect(input).toHaveValue('');
   expect(sent[1]).toEqual({ body: 'Use the blue copy', steer_job_id: 'notes' });
   await expect(page.locator('[data-kind=steer_note]').last().getByRole('img', { name: 'Waiting for the agent to read this' })).toBeVisible();
-  await expect(group.getByRole('radio', { name: 'Next run' })).toBeChecked();
+  await expect(group.getByRole('radio', { name: 'Later' })).toBeChecked();
 });
 
 test('no choice when the agent cannot read now, and a plain comment is sent', async ({ page }) => {
   const sent: Record<string, unknown>[] = [];
   const input = await discussion(page, undefined, false, { now: () => false });
   await expect(page.getByRole('radiogroup')).toHaveCount(0);
-  await expect(page.getByText('Agent reads it')).toHaveCount(0);
-  await expect(page.getByText('Read on the next run')).toBeVisible();
+  await expect(page.getByText('When the agent reads it')).toHaveCount(0);
+  await expect(page.getByText('The agent reads this later')).toBeVisible();
   await page.route('**/threads/mentions/comments', async route => {
     sent.push(route.request().postDataJSON());
     await route.fulfill({ json: { entry: noteEntry('plain', 'Ask me first', { kind: 'comment', delivery: 'next_run' }) } });
@@ -125,7 +125,7 @@ test('a waiting note that is not confirmed says so and is announced', async ({ p
   await expect(page.locator('[data-announcer="polite"]')).toContainText('The agent may have missed this.');
 });
 
-test('the run ending while Now is chosen keeps the text and falls back to Next run', async ({ page }) => {
+test('the run ending while Interrupt is chosen keeps the text and falls back to Later', async ({ page }) => {
   const sent: Record<string, unknown>[] = [];
   let now = true;
   const input = await discussion(page, undefined, false, { now: () => now });
@@ -133,10 +133,10 @@ test('the run ending while Now is chosen keeps the text and falls back to Next r
     sent.push(route.request().postDataJSON());
     await route.fulfill({ json: { entry: noteEntry('late', 'Keep the old copy', { kind: 'comment', delivery: 'next_run' }) } });
   });
-  await page.getByRole('radiogroup', { name: 'Agent reads it' }).getByRole('radio', { name: 'Now' }).check();
+  await page.getByRole('radiogroup', { name: 'When the agent reads it' }).getByRole('radio', { name: 'Interrupt' }).check();
   await input.fill('Keep the old copy');
   now = false;
-  await expect(page.getByText("The agent can't read it now. It will go to the next run.")).toBeVisible({ timeout: 8000 });
+  await expect(page.getByText("The agent can't read it now. It will read it later.")).toBeVisible({ timeout: 8000 });
   await expect(input).toHaveValue('Keep the old copy');
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(input).toHaveValue('');
@@ -151,12 +151,12 @@ test('a run that ends while Now is chosen falls back and says the run ended', as
     sent.push(route.request().postDataJSON());
     await route.fulfill({ json: { entry: noteEntry('late', 'Check the links', { kind: 'comment', delivery: 'next_run' }) } });
   });
-  await page.getByRole('radiogroup', { name: 'Agent reads it' }).getByRole('radio', { name: 'Now' }).check();
+  await page.getByRole('radiogroup', { name: 'When the agent reads it' }).getByRole('radio', { name: 'Interrupt' }).check();
   await input.fill('Check the links');
   ended = true;
   await expect(page.getByText('The run ended. This will go to the next run.')).toBeVisible({ timeout: 8000 });
   await expect(input).toHaveValue('Check the links');
-  await expect(page.getByRole('radiogroup', { name: 'Agent reads it' })).toHaveCount(0);
+  await expect(page.getByRole('radiogroup', { name: 'When the agent reads it' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(input).toHaveValue('');
   expect(sent).toEqual([{ body: 'Check the links' }]);
@@ -165,32 +165,32 @@ test('a run that ends while Now is chosen falls back and says the run ended', as
 test('a failed send keeps the text and the Now choice', async ({ page }) => {
   const input = await discussion(page, undefined, false, { notes: () => [] });
   await page.route('**/threads/mentions/comments', (route: Route) => route.fulfill({ status: 503, json: { error: { code: 'agent_unavailable', message: 'No agent is available right now.' } } }));
-  const group = page.getByRole('radiogroup', { name: 'Agent reads it' });
-  await group.getByRole('radio', { name: 'Now' }).check();
+  const group = page.getByRole('radiogroup', { name: 'When the agent reads it' });
+  await group.getByRole('radio', { name: 'Interrupt' }).check();
   await input.fill('Try again please');
   await page.getByRole('button', { name: 'Send now', exact: true }).click();
   await expect(input).toHaveValue('Try again please');
-  await expect(group.getByRole('radio', { name: 'Now' })).toBeChecked();
+  await expect(group.getByRole('radio', { name: 'Interrupt' })).toBeChecked();
   await expect(page.getByRole('button', { name: 'Send now', exact: true })).toBeEnabled();
 });
 
 test('the choice works from the keyboard', async ({ page }) => {
   await discussion(page);
-  const group = page.getByRole('radiogroup', { name: 'Agent reads it' });
-  await group.getByRole('radio', { name: 'Next run' }).focus();
+  const group = page.getByRole('radiogroup', { name: 'When the agent reads it' });
+  await group.getByRole('radio', { name: 'Later' }).focus();
   await page.keyboard.press('ArrowLeft');
-  await expect(group.getByRole('radio', { name: 'Now' })).toBeChecked();
-  await expect(group.getByRole('radio', { name: 'Now' })).toBeFocused();
+  await expect(group.getByRole('radio', { name: 'Interrupt' })).toBeChecked();
+  await expect(group.getByRole('radio', { name: 'Interrupt' })).toBeFocused();
   await expect(group).toHaveAccessibleDescription('The agent pauses, reads this note and carries on with its work kept.');
   await page.keyboard.press('ArrowRight');
-  await expect(group.getByRole('radio', { name: 'Next run' })).toBeChecked();
+  await expect(group.getByRole('radio', { name: 'Later' })).toBeChecked();
 });
 
 test('teammates can comment but cannot steer', async ({ page }) => {
   const input = await discussion(page, undefined, true);
   await expect(input).toBeEditable();
-  await expect(page.getByRole('radiogroup', { name: 'Agent reads it' })).toHaveCount(0);
-  await expect(page.getByText('Read on the next run')).toHaveCount(0);
+  await expect(page.getByRole('radiogroup', { name: 'When the agent reads it' })).toHaveCount(0);
+  await expect(page.getByText('The agent reads this later')).toHaveCount(0);
 });
 
 test('mention list supports keyboard selection and leaves unknown text escaped', async ({ page }) => {

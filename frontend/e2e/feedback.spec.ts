@@ -61,7 +61,8 @@ for (const [title, path] of [['Requests', threads], ['Inbox', notices], ['Notebo
     }
     await error.getByRole('button', { name: 'Try again' }).click();
     await expect(error).toHaveCount(0);
-    await expect(page.getByText(({ Requests: 'Assign work to an agent. It runs on your own servers. Nothing changes until you approve it.', Inbox: 'Nothing new yet.', Notebooks: 'No notebooks yet.' } as Record<string, string>)[title], { exact: true })).toBeVisible();
+    const empty: Record<string, string> = { Inbox: 'Nothing new yet.', Notebooks: 'No notebooks yet.' };
+    await expect(title === 'Requests' ? page.locator('.request-path') : page.getByText(empty[title], { exact: true })).toBeVisible();
     if (title === 'Requests') {
       await expect(extras).toHaveCount(0);
       expect((await scope.boundingBox())!.y).toBe(position!.y);
@@ -282,6 +283,6 @@ test('on a phone the Requests title keeps its place while loading, after an erro
   await expect(error).toBeVisible();
   expect((await title.boundingBox())!.y).toBeCloseTo(loading, 0);
   await error.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByText('Assign work to an agent. It runs on your own servers. Nothing changes until you approve it.', { exact: true })).toBeVisible();
+  await expect(page.locator('.request-path')).toBeVisible();
   expect((await title.boundingBox())!.y).toBeCloseTo(loading, 0);
 });

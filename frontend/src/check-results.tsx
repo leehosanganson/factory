@@ -21,7 +21,7 @@ const namedCheckWords: Record<string, string> = {
 // output is the end of what the check printed. The server sends it only to people who may read the changed lines.
 export type CheckEvidence = { name: string; outcome: string; detail?: string; description?: string; output?: string; output_truncated?: boolean; duration_ms?: number };
 
-const checkLabel = (name: string) => namedCheckWords[name] ?? (/^check-\d+$/.test(name) ? `Project check ${Number(name.slice(6))}` : name);
+export const checkLabel = (name: string) => namedCheckWords[name] ?? (/^check-\d+$/.test(name) ? `Project check ${Number(name.slice(6))}` : name);
 const checkCommand = (check: CheckEvidence) => (/^check-\d+$/.test(check.name) ? check.description : undefined);
 export const checkResult = (check: CheckEvidence) => `${checkLabel(check.name)} ${checkWords[check.outcome] ?? check.outcome}`;
 
