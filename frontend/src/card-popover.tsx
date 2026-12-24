@@ -42,6 +42,8 @@ export function CardPopover(props: Props) {
 function Floating({ label, anchor, returnFocus, onClose, children }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const clickedAway = useRef(false);
+  // A press on the button that opened the menu is left to that button, which closes it.
+  const onOpener = useRef(false);
   const latest = useRef({ anchor, onClose });
   useLayoutEffect(() => {
     latest.current = { anchor, onClose };
@@ -71,7 +73,9 @@ function Floating({ label, anchor, returnFocus, onClose, children }: Props) {
   useLayer(box, true, { close: onClose, returnFocus, leaveFocus: () => clickedAway.current, initialFocus: () => firstItem(box.current) });
   useEffect(() => {
     function outside(event: PointerEvent) {
-      if (box.current?.contains(event.target as Node)) return;
+      const opener = latest.current.anchor();
+      onOpener.current = opener instanceof HTMLButtonElement && opener.contains(event.target as Node);
+      if (onOpener.current || box.current?.contains(event.target as Node)) return;
       clickedAway.current = true;
       latest.current.onClose();
     }
@@ -81,6 +85,7 @@ function Floating({ label, anchor, returnFocus, onClose, children }: Props) {
   return <div ref={box} popover="manual" className="card-popover" aria-label={label} role="group"
     onBlur={(event) => {
       // Leaving the browser window also blurs; only a move to another control on the page closes the menu.
+      if (onOpener.current && event.relatedTarget === anchor()) return;
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) { clickedAway.current = true; onClose(); }
     }}>{children}</div>;
 }

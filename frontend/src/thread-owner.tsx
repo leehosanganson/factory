@@ -6,20 +6,30 @@ export type Person = { id: string; name: string };
 // OwnerFields is the owner label a request carries. An unassigned request has no owner fields at all.
 export type OwnerFields = { owner?: string; owner_name?: string; owner_mine?: boolean };
 
-// usePeople loads the people a request can be assigned to, once the session is signed in. A failed load leaves the list empty.
+// People change their names while others have Factory open, so the list is read again this often and when the window is used again.
+const peopleRefreshMs = 30000;
+
+// usePeople loads the people a request can be assigned to, once the session is signed in, and keeps their names fresh. A failed load leaves the list as it was.
 export function usePeople(enabled: boolean, csrf: string, accountName?: string): Person[] {
   const [people, setPeople] = useState<Person[]>([]);
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    fetch('/ui/api/v1/people', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
+    const load = () => fetch('/ui/api/v1/people', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) return;
-        const page = await response.json() as { people?: Person[] };
-        setPeople(page.people ?? []);
+        const next = (await response.json() as { people?: Person[] }).people ?? [];
+        if (!controller.signal.aborted) setPeople((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
       })
       .catch(() => undefined);
-    return () => controller.abort();
+    void load();
+    const timer = window.setInterval(() => { if (!document.hidden) void load(); }, peopleRefreshMs);
+    window.addEventListener('focus', load);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener('focus', load);
+    };
   }, [enabled, csrf, accountName]);
   return people;
 }

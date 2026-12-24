@@ -261,7 +261,7 @@ for (const [size, width] of [['1280', 1280], ['390', 390]] as const) test(`the f
   const mock = new LiveMock(text);
   await openPlan(page, mock);
   mock.join('c-ben', ben, { anchor: 30, head: 30 });
-  const face = page.locator('.live-people .live-face').first();
+  const face = page.locator('.live-roster .live-face').first();
   await expect(face).toBeVisible();
   finish(mock, 'd-1', codex, [{ find: 'Monday', insert: 'Tuesday' }]);
   finish(mock, 'd-2', claude, [{ find: 'Paint', insert: 'Sand and paint' }]);

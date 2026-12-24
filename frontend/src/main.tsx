@@ -14,6 +14,7 @@ import { InboxList, type Notification } from './inbox';
 import { type CardAction, type Thread } from './thread-card';
 import { answerPending, requestStatus } from './status';
 import { threadAgentLabel } from './agent-field';
+import { AdminInvites } from './assignee-picker';
 import { usePeople } from './thread-owner';
 import type { TicketRequest } from './request-composer';
 import { boardLabels, dropQueuedWrites } from './ticket-fields';
@@ -106,8 +107,8 @@ function App() {
         const agentsChanged = JSON.stringify(previous.agents ?? []) !== JSON.stringify(current.agents ?? []);
         const foldersChanged = JSON.stringify(previous.folder_projects ?? []) !== JSON.stringify(current.folder_projects ?? []);
         const limitedChanged = JSON.stringify(previous.limited_projects ?? []) !== JSON.stringify(current.limited_projects ?? []);
-        if (previous.execution_ready === current.execution_ready && !repositoriesChanged && !agentsChanged && !foldersChanged && !limitedChanged) return previous;
-        return { ...previous, execution_ready: current.execution_ready, repositories: current.repositories, agents: current.agents, folder_projects: current.folder_projects, limited_projects: current.limited_projects };
+        if (previous.execution_ready === current.execution_ready && !repositoriesChanged && !agentsChanged && !foldersChanged && !limitedChanged && previous.account_name === current.account_name) return previous;
+        return { ...previous, account_name: current.account_name, execution_ready: current.execution_ready, repositories: current.repositories, agents: current.agents, folder_projects: current.folder_projects, limited_projects: current.limited_projects };
       });
     } catch {
       // Keep the last known readiness when the check cannot complete.
@@ -509,8 +510,8 @@ function App() {
           if (typeof current.execution_ready === 'boolean') setSession((previous) => {
             // Someone on the invite page stays there when the admin turns invites off, and the page says so on their next action.
             const can_invite = current.can_invite || previous.can_invite && settingsSection(window.location.hash) === 'teammates';
-            return previous.execution_ready === current.execution_ready && previous.can_invite === can_invite && JSON.stringify(previous.agents ?? []) === JSON.stringify(current.agents ?? []) && projectsOf(previous) === projectsOf(current)
-              ? previous : { ...previous, execution_ready: current.execution_ready, can_invite, agents: current.agents, repositories: current.repositories, folder_projects: current.folder_projects, limited_projects: current.limited_projects };
+            return previous.execution_ready === current.execution_ready && previous.can_invite === can_invite && previous.account_name === current.account_name && JSON.stringify(previous.agents ?? []) === JSON.stringify(current.agents ?? []) && projectsOf(previous) === projectsOf(current)
+              ? previous : { ...previous, account_name: current.account_name, execution_ready: current.execution_ready, can_invite, agents: current.agents, repositories: current.repositories, folder_projects: current.folder_projects, limited_projects: current.limited_projects };
           });
           return true;
         }
@@ -1077,6 +1078,7 @@ function App() {
   const frame = (content: ReactNode, pageLayout = true) => (
     <ChangeRequestContext.Provider value={cr}>
     <ProjectUser.Provider value={session.principal_id}>
+    <AdminInvites.Provider value={session.role === 'submitter' && !session.can_invite}>
     <FolderProjectsContext.Provider value={folderNames}>
     <LimitedProjectsContext.Provider value={session.limited_projects ?? noFolders}>
     <ProjectSourceContext.Provider value={session.role === 'operator' ? projectSource : null}>
@@ -1108,6 +1110,7 @@ function App() {
     </ProjectSourceContext.Provider>
     </LimitedProjectsContext.Provider>
     </FolderProjectsContext.Provider>
+    </AdminInvites.Provider>
     </ProjectUser.Provider>
     </ChangeRequestContext.Provider>
   );
