@@ -55,7 +55,11 @@ func open(cfg Config) (*Sandbox, error) {
 	if err != nil {
 		return nil, err
 	}
-	sb := &Sandbox{bwrap: abs, home: filepath.Clean(cfg.Home), readOnly: cfg.ReadOnly, protected: cfg.Protected}
+	launcher, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	sb := &Sandbox{bwrap: abs, home: filepath.Clean(cfg.Home), readOnly: cfg.ReadOnly, protected: cfg.Protected, launcher: launcher, socketsClosed: closesAbstractSockets(), socketList: "/proc/net/unix"}
 	if cfg.Home == "" {
 		sb.home = ""
 	}
@@ -140,6 +144,7 @@ func (s *Sandbox) argv(job Job, check string) ([]string, error) {
 		return nil, err
 	}
 	argv := []string{
+		"--info-fd", "4", "--block-fd", "5",
 		"--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
 		"--tmpfs", "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
 	}
@@ -165,7 +170,18 @@ func (s *Sandbox) argv(job Job, check string) ([]string, error) {
 	argv = append(argv, mountArgs(appendMounts(nil, job.ReadOnly...))...)
 	// Last, because a later mount of the same folder would show .git again.
 	argv = hideGitEntry(argv, job.WorkDir)
-	return append(argv, "--chdir", job.WorkDir), nil
+	return append(argv, "--ro-bind", s.launcher, launchPath, "--chdir", job.WorkDir), nil
+}
+
+// launchStep is the start of the command line inside the sandbox, before the program.
+func (s *Sandbox) launchStep() ([]string, error) {
+	if s.socketsClosed {
+		return []string{launchPath, launchClosed}, nil
+	}
+	if err := refuseOpenDesktop(s.socketList); err != nil {
+		return nil, err
+	}
+	return []string{launchPath, launchOpen}, nil
 }
 
 // mounts are the read-only parts of the sandbox: those of the system, and those that come after the home folder is

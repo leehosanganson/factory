@@ -732,6 +732,9 @@ func runRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig, 
 		if host, err = openHostSandbox(ctx, config); err != nil {
 			return fmt.Errorf("host sandbox is not ready: %w", err)
 		}
+		if host.AbstractSocketsOpen() {
+			log.Print("host sandbox: this Linux kernel cannot close abstract Unix sockets, so agents can reach the programs that listen on one; Linux 6.12 or later with Landlock closes them")
+		}
 	}
 	if natives := configuredNativeHarnesses(config); len(natives) > 0 {
 		if !sandboxed {

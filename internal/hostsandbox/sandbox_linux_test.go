@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"context"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -276,12 +275,17 @@ func TestSandboxStopKillsTheWholeTree(t *testing.T) {
 	waitFor(t, "a program of the stopped run is still running on the host", func() bool { return hostProcess(t, "sleep "+duration) == 0 })
 }
 
-// An agent must not run on unwatched when the Worker is killed. A shell stands in for the Worker here.
+// An agent must not run on unwatched when the Worker is killed. A second process of this test stands in for the Worker.
 func TestSandboxEndsWhenTheWorkerIsKilled(t *testing.T) {
+	if work, state := os.Getenv("FACTORY_WORKER_WORK"), os.Getenv("FACTORY_WORKER_STATE"); work != "" {
+		_, _ = runSh(t, openSandbox(t, Config{Home: t.TempDir()}), Job{WorkDir: work, StateDir: state}, "sh", os.Getenv("FACTORY_WORKER_SCRIPT"))
+		return
+	}
 	fx := newFixture(t)
+	openSandbox(t, fx.cfg)
 	duration := fmt.Sprintf("8643.%d", os.Getpid())
-	program := openSandbox(t, fx.cfg).Command(context.Background(), fx.job(), fx.sh, "-c", "sleep "+duration+"; true")
-	worker := exec.Command(fx.sh, append([]string{"-c", `"$@" & wait`, "worker"}, program.Args...)...)
+	worker := exec.Command(os.Args[0], "-test.run", "^TestSandboxEndsWhenTheWorkerIsKilled$")
+	worker.Env = append(os.Environ(), "FACTORY_WORKER_WORK="+fx.wt, "FACTORY_WORKER_STATE="+fx.state, "FACTORY_WORKER_SCRIPT=sleep "+duration+"; true")
 	if err := worker.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -331,25 +335,6 @@ func groupAndSession(t *testing.T, pid int) (group, session int) {
 	group, _ = strconv.Atoi(fields[2])
 	session, _ = strconv.Atoi(fields[3])
 	return group, session
-}
-
-// TestSandboxAbstractSocketsAreVisible records a gap rather than a protection: the sandbox shares the host's network
-// namespace, so a Unix socket in the abstract namespace is still listed for the agent. The name is listed in
-// /proc/net/unix, which is how the probe checks visibility without a socket client. A change here means the docs
-// must change too.
-func TestSandboxAbstractSocketsAreVisible(t *testing.T) {
-	fx := newFixture(t)
-	sb := openSandbox(t, fx.cfg)
-	name := fmt.Sprintf("factory-hostsandbox-%d", time.Now().UnixNano())
-	listener, err := net.Listen("unix", "@"+name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	out, err := runSh(t, sb, fx.job(), fx.sh, fmt.Sprintf("grep -q %s /proc/net/unix && echo VISIBLE; true", name))
-	if err != nil || !strings.Contains(out, "VISIBLE") {
-		t.Fatalf("abstract socket is no longer visible (update the not-protected list in docs): err=%v out=%q", err, out)
-	}
 }
 
 // A protected path can sit inside a folder that is mounted, such as a config file beside the agent program. It must be

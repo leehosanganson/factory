@@ -59,6 +59,17 @@ type Sandbox struct {
 	home      string
 	readOnly  []string
 	protected []string
+	launcher  string // the Factory program, for the last step inside the sandbox
+	// socketsClosed is set when the kernel can keep programs from abstract Unix sockets. Otherwise socketList, the
+	// kernel's list of sockets, is read before each command.
+	socketsClosed bool
+	socketList    string
+}
+
+// AbstractSocketsOpen reports that programs in the sandbox can reach the abstract Unix sockets of this machine, because
+// its kernel is too old to close them.
+func (s *Sandbox) AbstractSocketsOpen() bool {
+	return !s.socketsClosed
 }
 
 // Open checks that the sandbox can run on this machine and returns it. It fails closed: an error means the caller must
@@ -105,19 +116,19 @@ func Open(ctx context.Context, cfg Config) (*Sandbox, error) {
 // The command gets its own process group, so a stop kills the group. Callers must keep the SysProcAttr set here: in the
 // sandbox it also starts a session of its own, which takes the Worker's terminal away from the program. bubblewrap's
 // --new-session would do that too, but it leaves the group, and a stop at the very start would miss the program.
-func (s *Sandbox) Command(ctx context.Context, job Job, name string, args ...string) *exec.Cmd {
+func (s *Sandbox) Command(ctx context.Context, job Job, name string, args ...string) *Cmd {
 	cmd, err := s.command(ctx, job, name, args)
 	if err != nil {
-		cmd = exec.CommandContext(ctx, s.bwrap, name)
+		cmd = &Cmd{Cmd: exec.CommandContext(ctx, s.bwrap, name)}
 		cmd.Err = err
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: s == nil, Setsid: s != nil}
 	return cmd
 }
 
-func (s *Sandbox) command(ctx context.Context, job Job, name string, args []string) (*exec.Cmd, error) {
+func (s *Sandbox) command(ctx context.Context, job Job, name string, args []string) (*Cmd, error) {
 	if s == nil {
-		return exec.CommandContext(ctx, name, args...), nil
+		return &Cmd{Cmd: exec.CommandContext(ctx, name, args...)}, nil
 	}
 	check := ""
 	var err error
@@ -129,12 +140,17 @@ func (s *Sandbox) command(ctx context.Context, job Job, name string, args []stri
 	if err != nil {
 		return nil, err
 	}
-	argv, err := s.argv(job, check)
+	options, err := s.argv(job, check)
 	if err != nil {
 		return nil, err
 	}
-	argv = append(argv, "--", name)
-	return exec.CommandContext(ctx, s.bwrap, append(argv, args...)...), nil
+	launch, err := s.launchStep()
+	if err != nil {
+		return nil, err
+	}
+	argv := append([]string{"--args", "3", "--"}, launch...)
+	argv = append(append(argv, name), args...)
+	return &Cmd{Cmd: exec.CommandContext(ctx, s.bwrap, argv...), options: options}, nil
 }
 
 // findProgram is the absolute path of name, which may be a bare name on PATH or a path relative to workDir.
