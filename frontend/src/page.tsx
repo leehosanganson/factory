@@ -23,15 +23,16 @@ export const PageNotices = createContext<ReactNode>(null);
 
 // Page is the one layout for every main page: a header row with the page title (the page's only h1), an optional
 // count and a tools slot on the right, an optional subtitle under it, then one slot for page-level messages (the action toast first), then the
-// body. The tools stay on the title row at every width; the title shortens first. Keyboard order follows the reading
+// body. problem is why a change of the title itself was refused, so it stands right under the title, above the toast. The tools stay on the title row at every width; the title shortens first. Keyboard order follows the reading
 // order: back link, title, tools, messages, body.
-export function Page({ id, title, count, subtitle, back, tools, messages, className, label, children }: {
+export function Page({ id, title, count, subtitle, back, tools, problem, messages, className, label, children }: {
   id: string;
   title: ReactNode;
   count?: ReactNode;
   subtitle?: ReactNode;
   back?: ReactNode;
   tools?: ReactNode;
+  problem?: string;
   messages?: ReactNode;
   className?: string;
   // label makes the page a named region, for a page whose visible title is not its best name.
@@ -51,7 +52,7 @@ export function Page({ id, title, count, subtitle, back, tools, messages, classN
       {tools && <div className="page-actions">{tools}</div>}
       {subtitle && <p className="page-subtitle">{subtitle}</p>}
     </header>
-    <div className="page-messages"><ToastSlot rank={1} />{notices}{messages}</div>
+    <div className="page-messages">{problem && <p id={`${id}-problem`} data-message="error">{problem}</p>}<ToastSlot rank={1} />{notices}{messages}</div>
     <div className="page-content">{children}</div>
   </Frame>;
 }

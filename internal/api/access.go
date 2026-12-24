@@ -1029,6 +1029,8 @@ func (v viewer) OpenPages(answer json.RawMessage) json.RawMessage {
 type projectGroupView struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Picture is empty when the project has none.
+	Picture string `json:"picture"`
 	// Main is null when the project has no main folder.
 	Main *string `json:"main"`
 	// Folders are those the person may open, the main folder first and then by alias.
@@ -1050,7 +1052,7 @@ func (v viewer) projectGroup(stored restjobs.ProjectGroup) (projectGroupView, bo
 	if !sees {
 		return projectGroupView{}, false
 	}
-	seen := projectGroupView{ID: stored.ID, Name: stored.Name, Folders: []string{}, CanManage: mine || v.operator(), Revision: stored.Revision, mine: mine}
+	seen := projectGroupView{ID: stored.ID, Name: stored.Name, Picture: stored.Picture, Folders: []string{}, CanManage: mine || v.operator(), Revision: stored.Revision, mine: mine}
 	if stored.Main != "" {
 		seen.Main = &stored.Main
 		seen.Folders = append(seen.Folders, stored.Main)
@@ -1102,8 +1104,8 @@ func (v viewer) ProjectGroups(ctx context.Context) ([]projectGroupView, error) {
 
 // projectGroupWriter changes projects. It checks nothing: every ID it is given comes from ProjectGroups of the change.
 type projectGroupWriter interface {
-	Create(ctx context.Context, name string) (string, error)
-	Rename(ctx context.Context, id, name string) error
+	Create(ctx context.Context, name, picture string) (string, error)
+	Relabel(ctx context.Context, id, name, picture string) error
 	Delete(ctx context.Context, id string) error
 	PlaceFolder(ctx context.Context, alias, id string, main bool) error
 	ChooseMain(ctx context.Context, id, alias string) error

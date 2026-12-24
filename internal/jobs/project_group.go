@@ -16,6 +16,9 @@ import (
 // MaxProjectGroupNameRunes is the most characters the name of a project may have.
 const MaxProjectGroupNameRunes = 80
 
+// ProjectPictures are the pictures a project can have. The dashboard draws them.
+var ProjectPictures = []string{"house", "shop", "bread", "pot", "plant", "paw", "book", "camera", "music", "brush", "tool", "laptop", "case", "chart", "rocket", "globe", "plane"}
+
 // ErrProjectGroupsUnsupported means this store cannot keep projects that hold several folders.
 var ErrProjectGroupsUnsupported = errors.New("projects that hold folders need SQLite or PostgreSQL storage")
 
@@ -26,7 +29,8 @@ var errProjectGroupsUnavailable = errors.New("projects are unavailable")
 type ProjectGroup struct {
 	ID       string
 	Name     string
-	Revision int64 // Revision changes with the name only.
+	Picture  string // Picture is one of ProjectPictures, or empty.
+	Revision int64  // Revision goes up with every change of the name, the picture or the main folder.
 	// CreatedBy is empty once the maker may no longer manage the project, and then only the admin does.
 	CreatedBy string
 	// Main is the folder whose people may see the project. It is empty when there is none, and is also in Folders.
@@ -56,6 +60,14 @@ func ParseProjectGroupName(name string) (string, error) {
 		return "", ErrInvalidInput
 	}
 	return name, nil
+}
+
+// CheckProjectPicture refuses a picture Factory does not draw. An empty one means none.
+func CheckProjectPicture(picture string) error {
+	if picture != "" && !slices.Contains(ProjectPictures, picture) {
+		return ErrInvalidInput
+	}
+	return nil
 }
 
 // StoredProjectGroups is refused: a restart would forget the projects while their folders stay on disk.
@@ -130,7 +142,7 @@ func changeProjectGroups(ctx context.Context, db *sql.DB, lock, actor string, ch
 }
 
 func readProjectGroups(ctx context.Context, db replyReader) ([]ProjectGroup, error) {
-	rows, err := db.QueryContext(ctx, `SELECT g.id,g.name,g.revision,g.created_by,f.alias,f.main
+	rows, err := db.QueryContext(ctx, `SELECT g.id,g.name,g.picture,g.revision,g.created_by,f.alias,f.main
 		FROM factory_project_groups g LEFT JOIN factory_project_group_folders f ON f.group_id=g.id ORDER BY g.id`)
 	if err != nil {
 		return nil, errProjectGroupsUnavailable
@@ -141,7 +153,7 @@ func readProjectGroups(ctx context.Context, db replyReader) ([]ProjectGroup, err
 		var row ProjectGroup
 		var alias sql.NullString
 		var main sql.NullBool
-		if err := rows.Scan(&row.ID, &row.Name, &row.Revision, &row.CreatedBy, &alias, &main); err != nil {
+		if err := rows.Scan(&row.ID, &row.Name, &row.Picture, &row.Revision, &row.CreatedBy, &alias, &main); err != nil {
 			return nil, errProjectGroupsUnavailable
 		}
 		if len(groups) == 0 || groups[len(groups)-1].ID != row.ID {
@@ -181,8 +193,8 @@ func (t *ProjectGroupTx) StoredProjectGroups(ctx context.Context) ([]ProjectGrou
 }
 
 // Create stores a project without folders and returns its ID.
-func (t *ProjectGroupTx) Create(ctx context.Context, name string) (string, error) {
-	name, err := ParseProjectGroupName(name)
+func (t *ProjectGroupTx) Create(ctx context.Context, name, picture string) (string, error) {
+	name, err := parseProjectLabel(name, picture)
 	if err != nil {
 		return "", err
 	}
@@ -191,16 +203,23 @@ func (t *ProjectGroupTx) Create(ctx context.Context, name string) (string, error
 		return "", errProjectGroupsUnavailable
 	}
 	id, now := hex.EncodeToString(value[:]), projectGroupTime()
-	return id, t.write(ctx, `INSERT INTO factory_project_groups(id,name,created_by,created_at,changed_by,changed_at) VALUES($1,$2,$3,$4,$3,$4)`, id, name, t.actor, now)
+	return id, t.write(ctx, `INSERT INTO factory_project_groups(id,name,picture,created_by,created_at,changed_by,changed_at) VALUES($1,$2,$3,$4,$5,$4,$5)`, id, name, picture, t.actor, now)
 }
 
-// Rename gives a project another name and a new revision.
-func (t *ProjectGroupTx) Rename(ctx context.Context, id, name string) error {
-	name, err := ParseProjectGroupName(name)
+func parseProjectLabel(name, picture string) (string, error) {
+	if err := CheckProjectPicture(picture); err != nil {
+		return "", err
+	}
+	return ParseProjectGroupName(name)
+}
+
+// Relabel gives a project a name, a picture and a new revision.
+func (t *ProjectGroupTx) Relabel(ctx context.Context, id, name, picture string) error {
+	name, err := parseProjectLabel(name, picture)
 	if err != nil {
 		return err
 	}
-	return t.write(ctx, `UPDATE factory_project_groups SET name=$2,revision=revision+1,changed_by=$3,changed_at=$4 WHERE id=$1`, id, name, t.actor, projectGroupTime())
+	return t.write(ctx, `UPDATE factory_project_groups SET name=$2,picture=$3,revision=revision+1,changed_by=$4,changed_at=$5 WHERE id=$1`, id, name, picture, t.actor, projectGroupTime())
 }
 
 // Delete removes a project. Its folders stand alone again.
@@ -219,12 +238,16 @@ func (t *ProjectGroupTx) PlaceFolder(ctx context.Context, alias, id string, main
 	return t.write(ctx, `INSERT INTO factory_project_group_folders(alias,group_id,main,added_by,added_at) VALUES($1,$2,$3,$4,$5)`, alias, id, main, t.actor, projectGroupTime())
 }
 
-// ChooseMain makes one folder of a project its main folder, in place of the one before.
+// ChooseMain makes one folder of a project its main folder, in place of the one before. The project gets a new revision,
+// so a page that has not seen this choice cannot put an older one over it.
 func (t *ProjectGroupTx) ChooseMain(ctx context.Context, id, alias string) error {
 	if err := t.write(ctx, `UPDATE factory_project_group_folders SET main=$2 WHERE group_id=$1`, id, false); err != nil {
 		return err
 	}
-	return t.write(ctx, `UPDATE factory_project_group_folders SET main=$3 WHERE group_id=$1 AND alias=$2`, id, alias, true)
+	if err := t.write(ctx, `UPDATE factory_project_group_folders SET main=$3 WHERE group_id=$1 AND alias=$2`, id, alias, true); err != nil {
+		return err
+	}
+	return t.write(ctx, `UPDATE factory_project_groups SET revision=revision+1,changed_by=$2,changed_at=$3 WHERE id=$1`, id, t.actor, projectGroupTime())
 }
 
 func (t *ProjectGroupTx) write(ctx context.Context, statement string, args ...any) error {
@@ -238,7 +261,8 @@ func projectGroupTime() string { return time.Now().UTC().Format(time.RFC3339Nano
 
 // leaveProjectGroupTx takes a folder out of its project. A project without a main folder is seen by its maker. So when
 // the main folder leaves and the maker cannot open it, the project loses its maker too: the name may have changed since
-// they last saw it.
+// they last saw it. A main folder that leaves gives the project a new revision; any other one does not, because the
+// number would tell of folders a person cannot open.
 func leaveProjectGroupTx(ctx context.Context, tx *sql.Tx, access ProjectAccessState, alias string) error {
 	var id, maker string
 	var main bool
@@ -252,10 +276,14 @@ func leaveProjectGroupTx(ctx context.Context, tx *sql.Tx, access ProjectAccessSt
 	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_project_group_folders WHERE alias=$1`, alias); err != nil {
 		return errProjectGroupsUnavailable
 	}
-	if main && !access.CanOpen(alias, maker) {
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_project_groups SET created_by='' WHERE id=$1`, id); err != nil {
-			return errProjectGroupsUnavailable
-		}
+	if !main {
+		return nil
+	}
+	if !access.CanOpen(alias, maker) {
+		maker = ""
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_project_groups SET created_by=$2,revision=revision+1 WHERE id=$1`, id, maker); err != nil {
+		return errProjectGroupsUnavailable
 	}
 	return nil
 }

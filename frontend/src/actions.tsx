@@ -17,7 +17,7 @@ export const chipTime = 10 * 60_000;
 // button names the take-back when it is not a plain Undo, such as Stop for work an assignment just started. Such a
 // take-back lives on its card only (onCard).
 type UndoButton = { text: string };
-type UndoRecord = { label: string; undo: () => Promise<unknown>; button?: UndoButton; target?: string; scope?: string; at: number; done: boolean };
+type UndoRecord = { label: string; undo: () => Promise<unknown>; button?: UndoButton; target?: string; scope?: string; at: number; done: boolean; wanted?: () => boolean };
 // fleeting marks a toast about one request that ends when the person opens another request or the composer. page is the
 // page it belongs to (pageOf).
 type Toast = { id: number; text: string; tone: 'note' | 'error'; page: string; record?: UndoRecord; scope?: string; fleeting?: boolean };
@@ -74,8 +74,9 @@ function placeChip(record: UndoRecord) {
   chips.set(target, { record, timer: setTimeout(() => { if (chips.get(target)?.record === record) { chips.delete(target); changed(); } }, left) });
 }
 
-// endToast removes the toast; a change it offered to undo leaves its chip on the card or line.
-function endToast() {
+// endToast removes the toast; a change it offered to undo leaves its chip on the card or line. A new action whose own
+// result shows elsewhere calls it, so an older Undo does not stand beside it as if it were about the new one.
+export function endToast() {
   clearTimeout(toastTimer);
   const ended = toast;
   toast = null;
@@ -141,8 +142,10 @@ export function leavePage(page: string) {
 }
 
 // PartlySaved is a failure after some of a change was saved and could not be taken back; its message says what was
-// saved, so it is shown as it is, never as "Not undone".
-export class PartlySaved extends Error {}
+// saved, so it is shown as it is, never as "Not undone". over means that nothing is left to undo.
+export class PartlySaved extends Error {
+  constructor(message: string, readonly over = false) { super(message); }
+}
 
 function reason(error: unknown) {
   return (error instanceof Error && error.message) || 'That did not work. Try again.';
@@ -157,8 +160,10 @@ export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: unkno
 // for a screen that shows it beside the control with more to do; otherwise the toast says why it failed.
 // quiet leaves out the toast for a change the board itself shows at once, such as a moved card; Z still undoes it.
 // undoButton renames Undo for a result, such as Stop for an assignment that started work. fleeting, for a result,
-// ends its toast when the person opens another request or the composer (leaveToast).
-export async function runAction<T>({ label, run, undo, undoButton, target, scope, inlineFailure = false, quiet = false, fleeting }: {
+// ends its toast when the person opens another request or the composer (leaveToast). partly, for a result, says that
+// not everything was saved: the toast reads as an error and still offers Undo for what was. wanted is asked when the
+// answer comes, and again before an undo: once it is false, as after a sign-out, nothing is said or undone.
+export async function runAction<T>({ label, run, undo, undoButton, target, scope, inlineFailure = false, quiet = false, fleeting, partly, wanted }: {
   label: string | ((value: T) => string);
   run: () => Promise<T>;
   undo?: (value: T) => Promise<unknown>;
@@ -168,9 +173,12 @@ export async function runAction<T>({ label, run, undo, undoButton, target, scope
   inlineFailure?: boolean;
   quiet?: boolean;
   fleeting?: (value: T) => boolean;
+  partly?: (value: T) => boolean;
+  wanted?: () => boolean;
 }): Promise<ActionResult<T>> {
   try {
     const value = await run();
+    if (wanted && !wanted()) return { ok: true, value };
     if (target) {
       // A new change on the same card or line ends the old one's Undo; a failed one leaves it as it was.
       dropChip(target);
@@ -178,15 +186,15 @@ export async function runAction<T>({ label, run, undo, undoButton, target, scope
       if (toast?.record?.target === target) toast.record.done = true;
     }
     const text = typeof label === 'function' ? label(value) : label;
-    const record = undo ? { label: text, undo: () => undo(value), button: undoButton?.(value), target, scope, at: Date.now(), done: false } : undefined;
+    const record = undo ? { label: text, undo: () => undo(value), button: undoButton?.(value), target, scope, at: Date.now(), done: false, wanted } : undefined;
     if (record) latest = record;
     if (record && onCard(record)) placeChip(record);
     if (quiet) changed();
-    else showToast(text, 'note', record, scope, fleeting?.(value));
-    announce(text);
+    else showToast(text, partly?.(value) ? 'error' : 'note', record, scope, fleeting?.(value));
+    announce(text, partly?.(value) ? 'assertive' : 'polite');
     return { ok: true, value };
   } catch (error) {
-    if (!inlineFailure) {
+    if (!inlineFailure && (!wanted || wanted())) {
       const why = reason(error);
       showToast(why, 'error', undefined, scope);
       announce(why, 'assertive');
@@ -203,13 +211,17 @@ export function notify(text: string, tone: Toast['tone'] = 'note', page?: string
   announce(text, tone === 'error' ? 'assertive' : 'polite');
 }
 
+const unwanted = (record: UndoRecord) => !!record.wanted && !record.wanted();
+
 async function undoRecord(record: UndoRecord) {
-  if (record.done) return;
+  if (record.done || unwanted(record)) return;
   record.done = true;
   try {
     await record.undo();
   } catch (error) {
-    record.done = false;
+    if (unwanted(record)) return;
+    record.done = error instanceof PartlySaved && error.over;
+    if (record.done && latest === record) latest = null;
     const why = error instanceof PartlySaved ? reason(error) : `Not undone. ${reason(error)}`;
     showToast(why, 'error', undefined, record.scope);
     if (record.target) placeChip(record);
@@ -217,6 +229,7 @@ async function undoRecord(record: UndoRecord) {
     changed();
     return;
   }
+  if (unwanted(record)) return;
   if (record.target && chips.get(record.target)?.record === record) dropChip(record.target);
   if (latest === record) latest = null;
   if (toast?.record === record) endToast();
@@ -227,7 +240,7 @@ async function undoRecord(record: UndoRecord) {
 // undoLatest takes back the latest change that can still be undone, as Z does.
 export function undoLatest() {
   const record = latest;
-  if (!record || record.done || Date.now() - record.at > chipTime) {
+  if (!record || record.done || unwanted(record) || Date.now() - record.at > chipTime) {
     latest = null;
     announce('Nothing to undo');
     return;

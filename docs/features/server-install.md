@@ -65,13 +65,13 @@ People outside may still notice that some project on the server is limited, but 
 
 ## Projects with several folders
 
-A project can hold several folders: notebooks and code projects. There is no screen for this yet, only an API the dashboard serves to signed-in people. API tokens get `404`.
+A project can hold several folders: notebooks and code projects. [Notebooks](notebooks.md#projects-with-several-folders) describes the screen. The dashboard uses an API it serves to signed-in people. API tokens get `404`.
 
-- `GET /ui/api/v1/project-groups` lists the projects you see. `POST` makes one, from a `name` and, if you like, its first `folder`.
-- `PUT /ui/api/v1/project-groups/{id}` renames a project or chooses its main folder. `DELETE` removes the project and keeps its folders.
+- `GET /ui/api/v1/project-groups` lists the projects you see. `POST` makes one, from a `name` and, if you like, a `picture` and its first `folder`.
+- `PUT /ui/api/v1/project-groups/{id}` changes the name, the picture or the main folder. `DELETE` removes the project and keeps its folders.
 - `PUT /ui/api/v1/project-folders/{alias}` moves a folder into a project or out of one.
 
-People who can open the main folder see the project, and in it only the folders they can open. A project without a main folder is seen by its maker and the admin. Anyone who sees a project can rename it, and can move folders they can open. Only the maker and the admin choose the main folder, take it out or delete the project. The folder you make a project with is its main folder; a folder you add later is not, until you choose it. The main folder cannot leave while the person who moves it sees others in the project. After it leaves, only the maker and the admin see the project. If you move a folder that is in a project you cannot see, it leaves that project, and nothing tells you so. A server without a database keeps no projects. The [API description](../openapi/rest-api-v1.json) has the details.
+People who can open the main folder see the project, and in it only the folders they can open. A project without a main folder is seen by its maker and the admin. Anyone who sees a project can change its name and picture, and can move folders they can open. Only the maker and the admin choose the main folder, take it out or delete the project. The folder you make a project with is its main folder; a folder you add later is not, until you choose it. The main folder cannot leave while the person who moves it sees others in the project. After it leaves, only the maker and the admin see the project. Send the `revision` you read when you change a project. The server raises it with each new name, picture or main folder, and refuses a change that was made from an older one. If you move a folder that is in a project you cannot see, it leaves that project, and nothing tells you so. A server without a database keeps no projects. The [API description](../openapi/rest-api-v1.json) has the details.
 
 ## Upgrade
 

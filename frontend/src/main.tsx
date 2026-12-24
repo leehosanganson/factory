@@ -44,6 +44,7 @@ import { type RequestTemplate, RequestTemplatesPanel, startNextRequestFrom, take
 import { GoalPage, GoalsPage, goalIDFromHash, type GoalRef } from './goals';
 import { forgetDatedLines, WeeklyDigest } from './weekly-digest';
 import { NotebookScreen, NotebooksPage } from './notebooks';
+import { NewProject } from './project-edit';
 import { ProjectPage } from './project-page';
 import { useProjects } from './project-directory';
 import { EverythingPage } from './everything';
@@ -153,6 +154,7 @@ function App() {
   // A finished action's message does not follow the person to another page.
   useEffect(() => leavePage(pageOf(hash)), [hash]);
   const [session, setSession] = useState<Session>({ authenticated: false });
+  const [newProject, setNewProject] = useState('');
   const directory = useProjects(session.repositories ?? noFolders, session.folder_projects ?? noFolders, session.authenticated ? JSON.stringify([session.principal_id, session.csrf, session.role]) : '', route === 'project' ? hash : '');
   useEffect(() => {
     if (route === 'harness' || route === 'agents') {
@@ -1093,6 +1095,7 @@ function App() {
           signInOff={session.sign_in_off}
           canInvite={session.role === 'submitter' && session.can_invite === true}
           onNewRequest={openNewRequest}
+          onNewProject={directory.editable ? () => setNewProject(directory.session) : undefined}
           onSignOut={() => { void confirmLeave().then((ok) => { if (ok) void logout(); }); }}
         />
         <main>
@@ -1102,6 +1105,7 @@ function App() {
           <div className="page-messages frame-messages"><ToastSlot rank={0} /></div>
           <PageNotices.Provider value={setupMessage}>{content}</PageNotices.Provider>
         </main>
+        {newProject === directory.session && directory.editable && <NewProject directory={directory} csrf={session.csrf ?? ''} onClose={() => setNewProject('')}/>}
         <ConfirmHost />
         <UndoShortcut />
       </div>

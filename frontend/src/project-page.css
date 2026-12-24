@@ -2,8 +2,8 @@
 .project-nav a span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-tile { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--accent); }
 .project-nav a[aria-current] .project-tile { background: color-mix(in srgb, var(--accent) 26%, var(--panel)); }
-.project-page .project-tile { width: 44px; height: 44px; border-radius: var(--radius-lg); margin-right: var(--space-3); }
-.project-page .project-tile svg, .project-page .project-new svg { width: 22px; height: 22px; }
+.project-page .page-head > .project-tile { width: 44px; height: 44px; border-radius: var(--radius-lg); margin-right: var(--space-3); }
+.project-page .page-head > .project-tile svg, .project-page .project-new svg { width: 22px; height: 22px; }
 .workbench .project-page .page-actions .project-new { background: var(--action); color: var(--on-action); width: 36px; max-width: none; height: 36px; border: 0; }
 .workbench .project-page .page-actions .project-new:hover { background: var(--action-strong); }
 .project-desk, .project-pages { display: grid; align-items: start; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }

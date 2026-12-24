@@ -95,7 +95,7 @@ func newWebLeakWorld(t *testing.T, limited bool) *webLeakWorld {
 		}
 		limit(webLeakProject, "widget", "other", webLeakProject)
 		if err := store.ChangeProjectGroups(t.Context(), "tm-dana", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
-			id, err := tx.Create(ctx, webLeakMarker)
+			id, err := tx.Create(ctx, webLeakMarker, "rocket")
 			return errors.Join(err, tx.PlaceFolder(ctx, webLeakProject, id, true), tx.PlaceFolder(ctx, "widget", id, false))
 		}); err != nil {
 			t.Fatal(err)

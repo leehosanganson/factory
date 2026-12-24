@@ -21,8 +21,8 @@ for (const count of [1, 6, 30]) {
     await reopen(page);
     await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible();
     const nav = page.getByRole('navigation', { name: 'Projects' });
-    if (count === 1) await expect(nav).toHaveCount(0);
-    else await expect(nav.getByRole('link')).toHaveText(names.slice(0, 6));
+    await expect(nav.getByRole('link')).toHaveText(names.slice(0, 6));
+    await expect(nav.getByRole('button', { name: 'New project' })).toBeVisible();
     await page.keyboard.press('Control+k');
     await page.getByRole('combobox', { name: 'Search commands and pages' }).fill(names[count - 1]);
     await page.keyboard.press('Enter');

@@ -525,6 +525,30 @@ test('the time ends on the same edge as the row rule, and a ten-minute time read
   expect(Math.abs(edges.time - edges.line)).toBeLessThan(1);
 });
 
+for (const width of [1280, 390]) test(`an old row says its day or its month, clear of the face, at ${width}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-07-15T12:00:00Z'));
+  await signIn(page, { requests: [
+    request('now', 'This year', 'working', 'site', '2026-02-28T12:00:00Z', { assigned_agent: 'Claude Code' }),
+    request('before', 'Last year', 'todo', 'site', '2025-09-28T12:00:00Z', { owner: 'bob', owner_name: 'Bob Lee' }),
+  ] });
+  await openEverything(page);
+  for (const [title, words] of [['This year', 'Feb 28'], ['Last year', 'Sep 2025']]) {
+    const row = page.locator('.every-row', { hasText: title });
+    await expect(row.locator('.every-time')).toHaveText(words);
+    await expect(row.locator('.every-time')).toHaveAttribute('title', title === 'This year' ? /2026/ : /2025/);
+    const { face, text, end, line } = await row.evaluate(item => {
+      const range = document.createRange();
+      range.selectNodeContents(item.querySelector('.every-time')!);
+      const { left, right } = range.getBoundingClientRect();
+      return { face: item.querySelector('.every-face > *')!.getBoundingClientRect().right, text: left, end: right, line: item.getBoundingClientRect().right };
+    });
+    expect(text, title).toBeGreaterThanOrEqual(face);
+    expect(end, title).toBeLessThanOrEqual(line + 1);
+  }
+  await expectNoHorizontalScroll(page);
+});
+
 test('a notebook row whose title equals its project shows no project text', async ({ page }) => {
   await signIn(page);
   await openEverything(page);

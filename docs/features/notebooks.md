@@ -4,13 +4,21 @@ A notebook is a project in the projects folder that holds written pages, such as
 
 ## Project pages
 
-Open a project from the sidebar, **More** on a phone, or Ctrl+K (Command+K on Mac). With two or more projects, the sidebar shows up to six names in alphabetical order. It includes the open project and the ones you opened most recently, then fills any spaces from A to Z. The command menu also works with a single project. Neither list includes the practice project.
+Open a project from the sidebar, **More** on a phone, or Ctrl+K (Command+K on Mac). The sidebar shows up to six names in alphabetical order. It includes the open project and the ones you opened most recently, then fills any spaces from A to Z. Neither list includes the practice project.
 
 A project page (`#project/folder/<alias>`) shows the open goals and requests you can see. A notebook shows previews of its six most recently changed pages. Select a preview to open the page or **Open notebook** to see the rest. A code project shows up to five finished requests instead, with a few changed lines from the latest one if you can see them. Select **+** to start a request for this project.
 
 After a minute away, the tab checks for updates. If a changed preview fails to load, its old text stays. Retry beside the title, or let the next tab return or page list try again.
 
 When the Worker stops reporting folders, they leave navigation. An open notebook or code folder keeps its name, goals and requests while the Worker is unavailable or the network does not answer. The visible tab checks access every 30 seconds and when you return to it. If you may no longer open the folder, the page shows **Not available**. Linked projects close as soon as they leave the session.
+
+### Projects with several folders
+
+Select **New project** at the end of the sidebar's projects, or in Ctrl+K, to put notebooks and code folders together. Give it a name and, if you like, a picture and folders. The first folder you choose is the main one, marked with a pin: everyone who can open it sees the project's name. A folder is in one project at most, and one in no project keeps a page of its own. The old address of a folder opens the project that holds it.
+
+The project's page (`#project/<id>`) shows the main folder first, then the others, with the open goals and requests of all of them. You see only the folders you can open. Select the name to rename it, the picture to change it and **+** to add folders. The menu of a folder moves it to another project, takes it out or makes it the main one. Adding, moving, taking out and choosing the main folder can be undone. An undo never puts a main folder over a later choice: when the main folder, the name or the picture changed since, the present main folder stays and Factory says so.
+
+Anyone who sees a project can rename it and move folders they can open. Only its maker and the admin choose the main folder, take it out or delete the project. Deleting a project leaves its folders as they are. A server that cannot keep projects, such as one with memory storage, shows each folder on a page of its own and no controls for this, and its sidebar lists projects once there are two.
 
 ## Where notebooks live
 
