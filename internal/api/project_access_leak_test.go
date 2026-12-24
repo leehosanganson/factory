@@ -64,6 +64,15 @@ type leakStore struct {
 	leakDatabase
 	reads atomic.Int32
 	fail  atomic.Bool
+	// beforeRunRead runs just before a stream reads its run.
+	beforeRunRead func()
+}
+
+func (s *leakStore) EventStreamState(ctx context.Context, id string) (restjobs.Snapshot, restjobs.History, error) {
+	if s.beforeRunRead != nil {
+		s.beforeRunRead()
+	}
+	return s.leakDatabase.EventStreamState(ctx, id)
 }
 
 func (s *leakStore) ProjectAccess(ctx context.Context) (restjobs.ProjectAccessState, error) {
@@ -1156,6 +1165,26 @@ func TestATicketNeedsTheProjectsOfAllItsRuns(t *testing.T) {
 	response := httptest.NewRecorder()
 	w.handler.ServeHTTP(response, r)
 	assertError(t, response, http.StatusNotFound, "not_found")
+}
+
+func TestRunStreamRefusesWhatItReadAsAccessWasLost(t *testing.T) {
+	w := newLeakWorld(t)
+	w.addOpenWork()
+	w.addLimitedWork()
+	running := w.targets[2]
+	w.limit("alice", "bob")
+	person := w.handler.viewer(httptest.NewRequest("GET", "/", nil), restserver.Principal{ID: "bob", Role: "submitter"})
+	if _, _, err := person.JobStream(context.Background(), running.job); err != nil {
+		t.Fatalf("a member's read = %v", err)
+	}
+	w.store.beforeRunRead = func() {
+		w.limit("alice")
+		w.check(w.store.RecordProgressForAttempt(w.attempt, restjobs.ProgressSummary{Stage: "document", State: "started"}))
+	}
+	job, history, err := person.JobStream(context.Background(), running.job)
+	if !errors.Is(err, restjobs.ErrNotFound) || job.ID != "" || len(history.Events) != 0 {
+		t.Fatalf("a read as access was lost = %q, %d events, %v; want ErrNotFound and nothing", job.ID, len(history.Events), err)
+	}
 }
 
 func TestStreamsStopWhenAccessIsLost(t *testing.T) {

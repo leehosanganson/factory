@@ -630,14 +630,16 @@ func (v viewer) JobHistory(id string) (restjobs.History, error) {
 }
 
 // JobStream reads the state and events of a run that Job reads. It asks again at every call, so an open
-// stream stops when the person may no longer read the run.
+// stream stops when the person may no longer read the run. It asks after the read: access that ends in between
+// must not let the newest events out.
 func (v viewer) JobStream(ctx context.Context, id string) (restjobs.Snapshot, restjobs.History, error) {
+	job, history, err := v.h.manager.EventStreamState(ctx, id)
 	if !v.operator() {
-		if _, err := v.fresh().Job(id); err != nil {
-			return restjobs.Snapshot{}, restjobs.History{}, err
+		if _, refused := v.fresh().Job(id); refused != nil {
+			return restjobs.Snapshot{}, restjobs.History{}, refused
 		}
 	}
-	return v.h.manager.EventStreamState(ctx, id)
+	return job, history, err
 }
 
 // OwnJobs lists the runs a submitter owns. The store leaves out what openedJob hides, before it cuts a page.
