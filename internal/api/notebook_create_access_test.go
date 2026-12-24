@@ -76,7 +76,7 @@ func TestANewNotebookIsItsMakers(t *testing.T) {
 
 	// An older notebook of the same name was deleted on disk, which told nobody. The new one is not in its project.
 	w.check(w.store.ChangeProjectGroups(t.Context(), "alice", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
-		id, err := tx.Create(ctx, "Old garden")
+		id, err := tx.Create(ctx, "Old garden", "")
 		return errors.Join(err, tx.PlaceFolder(ctx, "garden-2", id, true))
 	}))
 	if name := w.made(bob, "Garden"); name != "garden-2" || worker.made[0].Kind != "create" || string(worker.made[0].Args) != `{"template":"blank","title":"Garden"}` {

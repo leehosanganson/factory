@@ -284,9 +284,9 @@
       "parameters": [ { "name": "id", "in": "path", "required": true, "description": "A project of the list.", "schema": { "type": "string" } } ],
       "put": {
         "operationId": "updateProjectGroup",
-        "summary": "Rename a project or choose its main folder",
+        "summary": "Change the name, the picture or the main folder of a project",
         "x-allowed-roles": [ "anyone signed in to the dashboard" ],
-        "description": "Anyone who sees the project can rename it. Only its maker and the administrator can choose its main folder, because that decides who sees the project. The revision changes with the name only. Only the dashboard serves this address, at /ui/api/v1/project-groups/{id}; a bearer token gets 404.",
+        "description": "Anyone who sees the project can change its name and picture. Only its maker and the administrator can choose its main folder, because that decides who sees the project. Each change of the name, the picture or the main folder raises the revision, also when the main folder leaves the project. Adding or taking out another folder does not. Only the dashboard serves this address, at /ui/api/v1/project-groups/{id}; a bearer token gets 404.",
         "security": [{ "dashboardSession": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectGroupUpdate" } } } },
         "responses": {
@@ -296,7 +296,7 @@
           "403": { "description": "Only the maker or an administrator can choose the main folder (forbidden).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "description": "The project does not exist, the caller cannot see it, or the main folder is not one of its folders that the caller can open.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Not sent here: another method gets 404, as every address only the dashboard serves." },
-          "409": { "description": "The name changed since the revision that was sent (revision_conflict). Nothing was changed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "The name, the picture or the main folder changed since the revision that was sent (revision_conflict). Nothing was changed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
           "503": { "description": "Projects cannot be read or changed now (projects_unavailable), or the server keeps no database (durable_store_required).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
@@ -1051,6 +1051,19 @@
         }
       }
     },
+    "/v1/worker/probe": {
+      "post": {
+        "operationId": "probeWorker",
+        "summary": "Check Worker authentication and Controller readiness without claiming work",
+        "security": [ { "remoteWorkerBearer": [] } ],
+        "responses": {
+          "204": { "description": "The Controller accepted the Worker credential." },
+          "405": { "description": "Only POST is supported." },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "503": { "$ref": "#/components/responses/NotReady" }
+        }
+      }
+    },
     "/v1/worker/claims": {
       "post": {
         "operationId": "claimWorkerJob",
@@ -1415,7 +1428,7 @@
         "operationId": "mergeThread",
         "summary": "Approve the latest result of a Thread",
         "x-allowed-roles": [ "submitter (Threads they submitted or own)", "operator" ],
-        "description": "For viewers already allowed to see the latest review, a Factory merge sets review.factory_by to the public name of the recorded approver instead of returning the GitHub login in review.by. Mark done alone is not a merge. Bodyless action behind the dashboard's Approve button. The server selects the action. For the latest successful Job awaiting review with no pull request or projects-folder change, it completes the Thread, records who approved in a comment and returns merged=false and already_merged=false. Files and downloads are unchanged. An unavailable destination never falls back to this action. For projects-folder work, the server queues the newest saved change that is not applied and completes the Thread only after Worker success. That change can come from an earlier Job than the latest one, when every later Job only answered, failed or was stopped; it is refused while a later Job is queued or running or waits for an answer. A change that is already in the project completes the Thread without a new commit. Failure leaves the Thread open. The queue is not replayed on restart; check the project before retrying. Notebook results are excluded. For GitHub it merges the newest pull request published by a successful Job with the server's configured GitHub access, completes the Thread and records one Thread entry, \"Merged pull request #N\" with the merge method. The Thread's submitter, its owner and operators may approve; anyone else gets 404. If later Jobs failed, were stopped, or ended without a pull request or changed files, and no answer is pending, the earlier Job's valid recorded head commit is required and sent to GitHub as a merge condition (branch_changed if it moved). If-Match and completion still use the latest Job ID. The review is read fresh from GitHub first, and a reviewer's request for changes stops the merge. One approval runs per Thread at a time. Repeating it after a merge converges without a second entry and reports already_merged. Every refusal carries a plain message that is safe to show.",
+        "description": "For viewers already allowed to see the latest review, review.base names the branch the pull request goes into, and a Factory merge sets review.factory_by to the public name of the recorded approver instead of returning the GitHub login in review.by. Mark done alone is not a merge. Bodyless action behind the dashboard's Approve button. The server selects the action. For the latest successful Job awaiting review with no pull request or projects-folder change, it completes the Thread, records who approved in a comment and returns merged=false and already_merged=false. Files and downloads are unchanged. An unavailable destination never falls back to this action. For projects-folder work, the server queues the newest saved change that is not applied and completes the Thread only after Worker success. That change can come from an earlier Job than the latest one, when every later Job only answered, failed or was stopped; it is refused while a later Job is queued or running or waits for an answer. A change that is already in the project completes the Thread without a new commit. Failure leaves the Thread open. The queue is not replayed on restart; check the project before retrying. Notebook results are excluded. For GitHub it merges the newest pull request published by a successful Job with the server's configured GitHub access, completes the Thread and records one Thread entry, \"Merged pull request #N\" with the merge method. The Thread's submitter, its owner and operators may approve; anyone else gets 404. If later Jobs failed, were stopped, or ended without a pull request or changed files, and no answer is pending, the earlier Job's valid recorded head commit is required and sent to GitHub as a merge condition (branch_changed if it moved). If-Match and completion still use the latest Job ID. The review is read fresh from GitHub first, and a reviewer's request for changes stops the merge. One approval runs per Thread at a time. Repeating it after a merge converges without a second entry and reports already_merged. Every refusal carries a plain message that is safe to show.",
         "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "in": "header", "name": "If-Match", "description": "Quoted latest Job ID seen by the reviewer, also when the approved pull request or projects-folder change comes from an earlier Job. A mismatch refuses approval; this never selects a Job. Without this header, the caller approves whatever change is newest when the request arrives.", "schema": { "type": "string" } } ],
         "responses": {
           "202": { "description": "Folder change queued. Refresh the Thread for completion.", "content": { "application/json": { "schema": { "type": "object", "required": [ "applying" ], "properties": { "applying": { "type": "boolean", "enum": [ true ] } } } } } },
@@ -1592,7 +1605,7 @@
         "operationId": "getJob",
         "summary": "Get a job snapshot",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own jobs only)" ],
-        "description": "Returns a safe snapshot including the submitted request and bounded verification evidence. Submitters may read standalone Jobs they started, every Job on Threads they created, and their own Jobs on Threads currently assigned to them. Losing the assignment removes that access, including history, events and downloads. A separate agent reply Job is visible to a submitter only if they requested it and can still read the discussion. It excludes credentials, host paths, raw logs, and agent transcripts. A verification check reports only its generated label and outcome; recorded limitations can state that no checks were configured and that agent completion is not an independent correctness verdict.",
+        "description": "Returns a safe snapshot including the submitted request and bounded verification evidence. Submitters may read standalone Jobs they started, every Job on Threads they created, and their own Jobs on Threads currently assigned to them. Losing the assignment removes that access, including history, events and downloads. A separate agent reply Job is visible to a submitter only if they requested it and can still read the discussion. It excludes credentials, host paths, raw logs, and agent transcripts. A verification check reports only its generated label, its outcome, a plain detail and how long it took, never what it printed; recorded limitations can state that no checks were configured and that agent completion is not an independent correctness verdict.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
         "responses": {
@@ -2325,7 +2338,10 @@
         "properties": {
           "name": { "type": "string", "pattern": "^(check-(0[1-9]|1[0-6])|tests|lint|vet|build|website)$", "description": "Generated check-01 through check-16 labels for operator-configured checks, or the named IDs tests, lint, vet, and build for project checks the Worker detected. A list uses one form, never both, and each named ID appears at most once." },
           "outcome": { "type": "string", "enum": [ "not_completed", "passed", "failed", "canceled" ] },
-          "detail": { "type": "string", "maxLength": 240, "description": "Plain sentence about a failed or incomplete website check, such as the page and the missing file. Never a command output." }
+          "detail": { "type": "string", "maxLength": 240, "description": "Plain sentence about a failed or incomplete website check, such as the page and the missing file. Never a command output." },
+          "output": { "type": "string", "maxLength": 4096, "x-maxBytes": 4096, "description": "The end of what the check printed, at most 60 lines of plain text with known secrets, terminal codes, control characters and invisible direction marks removed. A check that passed keeps at most 1024 bytes and 15 lines; the Controller refuses more. Never returned in a Job snapshot; the dashboard shows it only to people who may read the changed lines." },
+          "output_truncated": { "type": "boolean", "description": "True when the check printed more than output holds. The end that was kept can be blank, so output may then be absent." },
+          "duration_ms": { "type": "integer", "minimum": 0, "maximum": 2592000000, "description": "How long the check ran, in milliseconds. Absent when Factory never started it or the Worker does not say." }
         }
       },
       "RemoteWorkerFinishResponse": {
@@ -2834,15 +2850,16 @@
       },
       "ProjectGroup": {
         "type": "object",
-        "required": [ "id", "name", "main", "folders", "can_manage", "revision" ],
+        "required": [ "id", "name", "picture", "main", "folders", "can_manage", "revision" ],
         "additionalProperties": false,
         "properties": {
           "id": { "type": "string" },
           "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "picture": { "$ref": "#/components/schemas/ProjectPicture" },
           "main": { "type": "string", "nullable": true, "description": "The alias of the main folder. Who may open it sees the project." },
           "folders": { "type": "array", "items": { "type": "string" }, "description": "The aliases the caller may open, the main folder first." },
           "can_manage": { "type": "boolean", "description": "True when the caller can choose the main folder, take it out and delete the project." },
-          "revision": { "type": "integer", "minimum": 1, "description": "Changes with the name only." }
+          "revision": { "type": "integer", "minimum": 1, "description": "Goes up with each change of the name, the picture or the main folder. Adding or taking out another folder does not change it." }
         }
       },
       "ProjectGroupCreate": {
@@ -2851,6 +2868,7 @@
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "picture": { "$ref": "#/components/schemas/ProjectPicture" },
           "folder": { "type": "string", "nullable": true, "description": "The alias of the first folder, which becomes the main one." }
         }
       },
@@ -2860,9 +2878,15 @@
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "picture": { "allOf": [{ "$ref": "#/components/schemas/ProjectPicture" }], "nullable": true, "description": "Null or nothing keeps it. An empty text takes it away." },
           "main": { "type": "string", "nullable": true, "description": "The alias of the main folder. Null or nothing keeps it." },
           "revision": { "type": "integer", "minimum": 1, "description": "The revision the change starts from." }
         }
+      },
+      "ProjectPicture": {
+        "type": "string",
+        "description": "A picture the dashboard draws. Empty means none; the dashboard then shows the first letter of the name.",
+        "enum": [ "", "house", "shop", "bread", "pot", "plant", "paw", "book", "camera", "music", "brush", "tool", "laptop", "case", "chart", "rocket", "globe", "plane" ]
       },
       "FolderProjectChange": {
         "type": "object",
@@ -2875,11 +2899,12 @@
       },
       "FolderProject": {
         "type": "object",
-        "required": [ "folder", "project" ],
+        "required": [ "folder", "project", "left_revision" ],
         "additionalProperties": false,
         "properties": {
           "folder": { "type": "string" },
-          "project": { "type": "string", "nullable": true }
+          "project": { "type": "string", "nullable": true },
+          "left_revision": { "type": "integer", "format": "int64", "nullable": true, "description": "Set only when this move took the main folder out of a project: the revision of that project right after it. Null in every other case." }
         }
       },
       "PeopleResponse": {
@@ -3567,7 +3592,8 @@
         "properties": {
           "name": { "type": "string", "pattern": "^(check-[0-9]{2}|tests|lint|vet|build|website)$", "description": "Generated safe check label (check-NN), or a named project check (tests, lint, vet, build); check output and command are never returned." },
           "outcome": { "type": "string", "enum": [ "not_completed", "passed", "failed", "canceled" ] },
-          "detail": { "type": "string", "maxLength": 240, "description": "Plain sentence about a failed or incomplete website check, such as the page and the missing file. Never a command output." }
+          "detail": { "type": "string", "maxLength": 240, "description": "Plain sentence about a failed or incomplete website check, such as the page and the missing file. Never a command output." },
+          "duration_ms": { "type": "integer", "minimum": 0, "maximum": 2592000000, "description": "How long the check ran, in milliseconds. Absent when Factory never started it or the Worker does not say." }
         }
       },
       "WorkerSummary": {

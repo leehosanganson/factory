@@ -62,7 +62,9 @@ type remoteWorkerClient struct {
 	client                  *http.Client
 	requireCredentials      bool
 	publisher               restprovider.Publisher
-	publicationConfig       restserver.ProviderConfig
+	// providerToken is the publisher's token, kept only to hide it in text a run leaves behind.
+	providerToken     string
+	publicationConfig restserver.ProviderConfig
 	// githubProjects advertises that this Worker clones connected projects.
 	githubProjects bool
 	// gitProjects advertises that this Worker copies public link projects.
@@ -540,6 +542,10 @@ func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteW
 // Keep the negotiated shape for any retry after a lost response, even across Controller upgrades.
 func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAttempt, outcome *remoteWorkerFinish) error {
 	status, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	if err != nil && (status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge) && dropCheckOutput(&outcome.Evidence) {
+		// A Controller from before check output and times rejects them. They go first, so everything it does know stays.
+		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	}
 	if err != nil && status == http.StatusBadRequest && outcome.Status == restjobs.StatusFailed && (outcome.Evidence.Failure != "" || outcome.Evidence.Reply != "") {
 		// Older Controllers reject both failure codes and replies on failed runs.
 		outcome.Evidence.Failure, outcome.Evidence.Reply, outcome.Evidence.ReplyTruncated = "", "", false
@@ -559,6 +565,17 @@ func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAtt
 		_, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
 	}
 	return err
+}
+
+// dropCheckOutput removes what the checks printed and how long they took. It reports whether there was any.
+func dropCheckOutput(evidence *remoteWorkerEvidence) bool {
+	checks := restjobs.ChecksWithoutOutput(evidence.Checks)
+	for i := range checks {
+		checks[i].DurationMS = 0
+	}
+	dropped := !slices.Equal(checks, evidence.Checks)
+	evidence.Checks = checks
+	return dropped
 }
 
 func retryRemoteFinish(ctx context.Context, client *remoteWorkerClient, attempt remoteWorkerAttempt, outcome remoteWorkerFinish) error {
@@ -784,11 +801,17 @@ func runRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	if err != nil {
 		return err
 	}
-	client.publisher = publisher
+	client.publisher, client.providerToken = publisher, providerToken(config.Provider)
 	if check {
 		return nil
 	}
 	return runRemoteWorkerLoop(ctx, config, client)
+}
+
+// CheckHostSandbox runs the Worker startup probe without taking the running Worker's lock.
+func CheckHostSandbox(ctx context.Context, config restserver.RemoteWorkerConfig) error {
+	_, err := openHostSandbox(ctx, config)
+	return err
 }
 
 // openHostSandbox opens the operator's host sandbox with everything of this Worker hidden.
@@ -1127,6 +1150,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	workflowConfig.AutoPublish = false
 	workflowConfig.WorktreeParent = ""
 	workflowConfig.PipelineChecks = cloneVerificationChecks(config.VerificationChecks)
+	redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
 	var evidenceMu sync.Mutex
 	evidence := restjobs.VerificationEvidence{}
 	executor, err := restworker.NewFactoryExecutorContext(jobCtx, restworker.FactoryExecutorConfig{Server: serverConfig, Workflow: workflowConfig, Workspaces: map[string]restworker.WorkspaceManager{claim.Job.Request.Repository: workspace}, RecordVerificationEvidence: func(_ restjobs.AttemptHandle, value restjobs.VerificationEvidence) error {
@@ -1134,7 +1158,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		defer evidenceMu.Unlock()
 		evidence = cloneRemoteEvidence(value)
 		return nil
-	}, ProjectChecks: projectChecks(config.AutoChecksEnabled(), func(string) (string, error) { return claim.ChecksPreset, nil }, filepath.Join(resultsBase, "check-cache"))})
+	}, RedactCheckOutput: redact, ProjectChecks: projectChecks(config.AutoChecksEnabled(), func(string) (string, error) { return claim.ChecksPreset, nil }, filepath.Join(resultsBase, "check-cache"), redact)})
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureStart)
 	}

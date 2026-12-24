@@ -100,6 +100,9 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 			}
 			return runDoctor(out)
 		case "worker":
+			if len(args) > 1 && (args[1] == "install" || args[1] == "status" || args[1] == "uninstall") {
+				return runWorkerService(args[1:], out)
+			}
 			if len(args) > 1 && args[1] == "remote" {
 				check := len(args) == 5 && args[4] == "--check"
 				if check {
@@ -488,7 +491,11 @@ func printCommandHelp(out io.Writer, args []string) {
 		commands = []helpCommand{{"factory doctor", "Check config and required executables without starting work."}}
 	case "worker":
 		title = "REST job worker"
-		commands = []helpCommand{{"factory worker --config <absolute-path>", "Start a PostgreSQL-backed worker without an HTTP listener."}, {"factory worker remote --config <absolute-path>", "Start a standalone HTTP-polling worker without PostgreSQL access."}}
+		commands = []helpCommand{
+			{"factory worker install [--compose-dir <folder>] [--no-sandbox]", "Install or update a Linux user service for Compose. Build with make build. Only --no-sandbox gives agents full account access."},
+			{"factory worker status [--json]", "Check the host Worker. Success means connected."},
+			{"factory worker uninstall", "Remove the user service, not your projects or logins."},
+			{"factory worker --config <absolute-path>", "Start a PostgreSQL-backed worker without an HTTP listener."}, {"factory worker remote --config <absolute-path>", "Start a standalone HTTP-polling worker without PostgreSQL access."}}
 		paragraphs = []string{"The direct worker uses a worker-mode server JSON config and shared PostgreSQL persistence. Worker mode supports PostgreSQL workers; caller API credentials are not required. The remote worker uses a separate strict config with a Controller URL, shared credential file, worker identity, trusted repository roots, and local harness profiles. Remote HTTP is restricted to localhost; use HTTPS for all other Controller URLs. The direct worker requires matching limits.workers."}
 	case "implement":
 		title = "Implement workflow"
@@ -1097,6 +1104,7 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 		{"factory server backup|restore", "Save or restore a server created by factory install."},
 		{"factory install", "Install or start a Docker server with sign-in and sandboxed agents."},
 		{"factory server --config <absolute-path>", "Start the REST API server."},
+		{"factory worker install|status|uninstall", "Manage a Linux host Worker for Docker Compose."},
 		{"factory worker --config <absolute-path>", "Start a PostgreSQL-backed worker without an HTTP listener."},
 		{"factory worker remote --config <absolute-path>", "Start a standalone HTTP-polling worker without PostgreSQL access."},
 		{"factory gateway --config <absolute-path>", "Start the model gateway for sandboxed jobs (not used by any job yet)."},

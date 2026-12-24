@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leehosanganson/factory/internal/checkoutput"
 	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/provider"
@@ -58,6 +59,8 @@ type FactoryExecutorConfig struct {
 	// are configured. Nil keeps the no-checks-configured evidence.
 	ProjectChecks func(context.Context, restjobs.Snapshot, string) (ProjectCheckResult, error)
 
+	// RedactCheckOutput hides the server's secrets in what PipelineChecks print.
+	RedactCheckOutput func(string) string
 	// ValidateRepositoryRoot replaces Git-backed repository validation when set.
 	// It must honor ctx; this seam is intended for tests and controlled callers.
 	ValidateRepositoryRoot func(context.Context, string) error
@@ -90,6 +93,7 @@ type FactoryExecutor struct {
 	recordProviderAttempt        func(restjobs.AttemptHandle, restjobs.ProviderAttempt) error
 	markProviderAttemptUncertain func(restjobs.AttemptHandle) error
 	projectChecks                func(context.Context, restjobs.Snapshot, string) (ProjectCheckResult, error)
+	redactCheckOutput            func(string) string
 }
 
 // NewFactoryExecutor validates the trusted configuration and builds the
@@ -145,7 +149,7 @@ func newFactoryExecutor(ctx context.Context, config FactoryExecutorConfig, valid
 	}
 	return &FactoryExecutor{
 		server: cloneServerConfig(config.Server), workflow: cloneWorkflowConfig(config.Workflow), workspaces: workspaces,
-		timeout: timeout, env: allowlistedEnvironment(os.Environ()), validateRepositoryRoot: validateRoot, observer: config.WorkflowObserver, progress: config.RecordProgress, recordVerificationEvidence: config.RecordVerificationEvidence, provider: config.Provider, changedFiles: config.ChangedFiles, recordProviderAttempt: config.RecordProviderAttempt, markProviderAttemptUncertain: config.MarkProviderAttemptUncertain, projectChecks: config.ProjectChecks,
+		timeout: timeout, env: allowlistedEnvironment(os.Environ()), validateRepositoryRoot: validateRoot, observer: config.WorkflowObserver, progress: config.RecordProgress, recordVerificationEvidence: config.RecordVerificationEvidence, provider: config.Provider, changedFiles: config.ChangedFiles, recordProviderAttempt: config.RecordProviderAttempt, markProviderAttemptUncertain: config.MarkProviderAttemptUncertain, projectChecks: config.ProjectChecks, redactCheckOutput: config.RedactCheckOutput,
 		agent: func(config workflow.Config, env []string, output io.Writer) workflow.Agent {
 			return workflow.Runner{Config: config, Env: env, OutputWriter: output, DisableTranscript: true}
 		},
@@ -285,6 +289,17 @@ func (e *FactoryExecutor) ReconcileInterruptedProvider(ctx context.Context, job 
 	return restjobs.ProviderOutcome{Provider: published.Provider, Repository: published.Repository, Number: published.Number, URL: published.URL, Branch: published.Branch, Commit: published.Commit, State: published.State}, nil
 }
 
+// recordingCheckRunner runs one check at a time and keeps the end of what it printed.
+type recordingCheckRunner struct {
+	workflow.ProcessPipelineCheckRunner
+	printed checkoutput.Recorder
+}
+
+func (r *recordingCheckRunner) Run(ctx context.Context, workdir string, args []string, output io.Writer, env []string) (int, error) {
+	r.printed.Start()
+	return r.ProcessPipelineCheckRunner.Run(ctx, workdir, args, io.MultiWriter(&r.printed, output), env)
+}
+
 // Execute bounds workspace provisioning, every workflow stage, and configured
 // checks with one job-wide deadline. All returned errors are intentionally
 // generic because lower layers can include paths, command output, or secrets.
@@ -371,6 +386,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 	workflowConfig.StateDir = workspace.StatePath
 	workflowConfig.AutoPublish = false
 	completedChecks := 0
+	checkRunner := &recordingCheckRunner{}
 	observer := workflow.WorkflowObserverFunc(func(event workflow.WorkflowEvent) error {
 		if event.Type == "stage.started" || event.Type == "stage.completed" || event.Type == "stage.failed" {
 			state := map[string]string{"stage.started": "started", "stage.completed": "completed", "stage.failed": "failed"}[event.Type]
@@ -389,6 +405,8 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 				outcome = restjobs.VerificationCanceled
 			}
 			evidence.Checks[completedChecks].Outcome = outcome
+			checkRunner.printed.Record(&evidence.Checks[completedChecks], e.redactCheckOutput)
+			checkRunner.printed = checkoutput.Recorder{}
 			completedChecks++
 			if e.recordVerificationEvidence != nil && e.recordVerificationEvidence(attempt, evidence) != nil {
 				return errExecutionFailed
@@ -404,7 +422,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		In: strings.NewReader(""), Out: io.Discard, Workdir: workspace.WorktreePath,
 		Stages: []string{"requirements", "implement", "review", "document"},
 		Gate:   false, RequireComplete: true, OutputWriter: capture, DisableTranscripts: true,
-		DisableStateTask: true, PipelineCheckEnv: append([]string(nil), e.env...), Observer: observer,
+		DisableStateTask: true, PipelineCheckEnv: append([]string(nil), e.env...), PipelineCheckRunner: checkRunner, Observer: observer,
 	}
 	evidence.Run = attempt.ProcessRun()
 	if e.recordVerificationEvidence != nil && e.recordVerificationEvidence(attempt, evidence) != nil {

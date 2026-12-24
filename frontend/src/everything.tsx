@@ -49,7 +49,7 @@ function openAddress(next: Address, replace = false) {
   else window.location.hash = target;
 }
 
-// shortAge words a time the way a row shows it: minutes, hours, days, then the date.
+// shortAge words a time the way a row shows it: minutes, hours, days, then the day, and for an earlier year the month.
 export function shortAge(time: number, now = Date.now()) {
   const minutes = Math.floor((now - time) / 60000);
   if (minutes < 1) return 'now';
@@ -58,7 +58,8 @@ export function shortAge(time: number, now = Date.now()) {
   if (hours < 24) return `${hours}h`;
   const days = Math.floor(hours / 24);
   if (days < 30) return `${days}d`;
-  return new Date(time).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  const thisYear = new Date(time).getFullYear() === new Date(now).getFullYear();
+  return new Date(time).toLocaleDateString(undefined, { month: 'short', ...(thisYear ? { day: 'numeric' } : { year: 'numeric' }) });
 }
 
 type NotebookPages = { pages: PageInfo[]; truncated: boolean; failed: boolean };

@@ -43,8 +43,8 @@ test('the question offers the check first and Approve anyway last, and says the 
   await openReview(page, { jobs: [result({ verification: { checks: [{ name: 'tests', outcome: 'failed', detail: '2 tests failed.' }, { name: 'lint', outcome: 'passed' }], limitations: [agentOnly] } })] });
   const block = page.getByRole('region', { name: 'Outcome and next action' });
   const ask = review(page).getByRole('button', { name: 'Check this work', exact: true });
-  await expect(block.locator('.check-mark')).toHaveText('Failed');
-  await expect(block.locator('.check-mark').getByRole('img')).toHaveCount(2);
+  await expect(block.locator('.check-mark')).toHaveText('1 failed');
+  await expect(block.locator('.check-mark')).toHaveAccessibleName('1 failed: Project tests failed, Project lint check passed');
   await expect(block.getByText(/The agent can still be wrong/)).toHaveCount(0);
   await expect(ask).toHaveCount(1);
 
@@ -57,7 +57,7 @@ test('the question offers the check first and Approve anyway last, and says the 
   // The check that failed stays in words, with a mark, and its detail stands in from it.
   const rows = block.locator('.check-results > li');
   await expect(rows).toHaveCount(1);
-  await expect(rows.locator('> svg')).toHaveCount(1);
+  await expect(rows.locator('.check-row > svg')).toHaveCount(1);
   const sentence = (await rows.first().getByText('Project tests failed.', { exact: true }).evaluate((element) => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect().x; }));
   const detail = (await rows.first().getByText('2 tests failed.', { exact: true }).evaluate((element) => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect().x; }));
   expect(detail).toBeGreaterThan(sentence + 8);
@@ -136,14 +136,14 @@ test('a newer result closes the question', async ({ page }) => {
   expect(mock.merges).toBe(0);
 });
 
-test('each check has a mark beside Approve; its words open below, and a problem is always in words', async ({ page }) => {
+test('one mark counts the checks beside Approve; their words open below, and a problem is always in words', async ({ page }) => {
   const passed = ['tests', 'lint', 'vet', 'build', 'website'].map((name) => ({ name, outcome: 'passed' }));
   const mock = await openReview(page, { jobs: [result({ verification: { checks: passed } })] });
   const block = page.getByRole('region', { name: 'Outcome and next action' });
   const mark = block.locator('.check-mark');
-  await expect(mark).toHaveText('Passed');
-  await expect(mark.getByRole('img')).toHaveCount(5);
-  await expect(mark.getByRole('img', { name: 'Project tests passed', exact: true })).toBeVisible();
+  await expect(mark).toHaveText('5 passed');
+  await expect(mark.locator('svg')).toHaveCount(2);
+  await expect(mark).toHaveAccessibleName('5 passed: Project tests passed, Project lint check passed, Go code check passed, Project build passed, Website pages and links passed');
   await expect(block.locator('.check-results > li')).toHaveCount(0);
   await expect(mark).toHaveAttribute('aria-expanded', 'false');
   await mark.focus();
@@ -152,9 +152,13 @@ test('each check has a mark beside Approve; its words open below, and a problem 
   await expect(block.locator('.check-results > li')).toHaveText(['Project tests passed.', 'Project lint check passed.', 'Go code check passed.', 'Project build passed.', 'Website pages and links passed.']);
   mock.jobs = [result({ verification: { checks: [...passed, { name: 'check-01', outcome: 'passed' }, { name: 'check-02', outcome: 'failed' }] } })];
   await page.reload();
-  await expect(mark).toHaveText('+1Failed');
+  // The count is of what decides the mark, and the name still has every check.
+  await expect(mark).toHaveText('1 failed');
+  await expect(mark).toHaveAccessibleName(/^1 failed: Project check 2 failed, .*, Project check 1 passed$/);
   await expect(block.locator('.check-results > li')).toHaveText(['Project check 2 failed.']);
   await mark.click();
+  await expect(block.locator('.check-results > li')).toHaveCount(5);
+  await block.getByText('2 more checks', { exact: true }).click();
   await expect(block.locator('.check-results > li')).toHaveCount(7);
   await expect(block.locator('.check-results > li').first()).toHaveText('Project check 2 failed.');
 });
@@ -188,5 +192,5 @@ test('passed checks read as good news and still say to read the change', async (
   await expect(row).toHaveText('Project tests passed.');
   await expect(review(page).getByText('The agent can still be wrong, so read the change before you use it.')).toBeVisible();
   const ink = await page.locator('body').evaluate((body) => getComputedStyle(body).color);
-  await expect(row.locator('p')).toHaveCSS('color', ink);
+  await expect(row.locator('.check-name')).toHaveCSS('color', ink);
 });

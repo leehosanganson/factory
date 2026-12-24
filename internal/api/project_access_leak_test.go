@@ -304,7 +304,7 @@ func (w *leakWorld) finish(status restjobs.Status, text string) {
 		Provider: "github", Repository: "example/" + text, Number: 21, URL: "https://github.com/example/" + text + "/pull/21", Branch: "factory/" + text, Commit: "abc123", State: "open",
 	}))
 	evidence := restjobs.VerificationEvidence{
-		Checks:  []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationPassed, Detail: text}},
+		Checks:  []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationPassed, Detail: text, Output: text, DurationMS: 1200}},
 		Reply:   text,
 		Changes: []restjobs.ChangedFile{{Path: text + ".txt", Added: 3, Preview: "+" + text}},
 	}
@@ -562,6 +562,7 @@ var leakExamples = map[string][]leakCall{
 	"DELETE /v1/goals/{path...}":            {{path: "/v1/goals/{goal}/more"}},
 
 	// Only a Worker.
+	"POST /v1/worker/probe":                                 {{}},
 	"POST /v1/worker/claims":                                {{body: `{"claim_id":"mine","worker_id":"mine","boot_id":"mine","repositories":["{project}"],"sandboxed":true}`}},
 	"POST /v1/worker/harness":                               {{body: `{"worker_id":"mine","boot_id":"mine"}`}},
 	"POST " + folderSyncPath:                                {{body: `{"worker_id":"mine","boot_id":"mine","projects":[{"name":"{notebook}","state":"ready"}]}`}},
@@ -577,10 +578,14 @@ var leakExamples = map[string][]leakCall{
 		{body: `{"name":"Mine","folder":"{project}"}`},
 		{body: `{"name":"Mine","folder":"{notebook}"}`},
 		{body: `{"name":"","folder":"{project}"}`},
+		{body: `{"name":"Mine","picture":"house","folder":"{project}"}`},
+		{body: `{"name":"Mine","picture":"unknown","folder":"{project}"}`},
 	},
 	"PUT /v1/project-groups/{id}": {
 		{"/v1/project-groups/{group}", `{"name":"Mine","revision":1}`},
 		{"/v1/project-groups/{group}", `{"name":"Mine","revision":7}`},
+		{"/v1/project-groups/{group}", `{"name":"Mine","picture":"house","revision":1}`},
+		{"/v1/project-groups/{group}", `{"name":"Mine","picture":"unknown","revision":1}`},
 		{"/v1/project-groups/{group}", `{"name":"Mine","main":"{project}","revision":1}`},
 		{"/v1/project-groups/{group}", `{"name":"Mine","main":"widget","revision":1}`},
 		{"/v1/project-groups/{openGroup}", `{"name":"Mine","main":"{project}","revision":1}`},

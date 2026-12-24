@@ -23,7 +23,7 @@ func TestDashboardOwnerGitHubReview(t *testing.T) {
 		calls.Add(1)
 		switch r.URL.Path {
 		case "/repos/example/widget/pulls/21":
-			fmt.Fprint(w, `{"state":"open","merged":false,"body":"secret details"}`)
+			fmt.Fprint(w, `{"state":"open","merged":false,"body":"secret details","base":{"ref":"release/1.x"}}`)
 		case "/repos/example/widget/pulls/21/reviews":
 			if deny.Load() {
 				http.Error(w, "secret error", http.StatusForbidden)
@@ -40,7 +40,7 @@ func TestDashboardOwnerGitHubReview(t *testing.T) {
 		t.Helper()
 		res := teammateGet(t, h, path, restserver.Principal{ID: person, Role: "submitter"})
 		body := res.Body.String()
-		if res.Code != 200 || !strings.Contains(body, teammateLink) || strings.Contains(body, "secret") || strings.Contains(body, `"review":`) != want || want && !strings.Contains(body, `"review":{"state":"approved","by":"Ada","at":"2026-01-02T11:00:00Z"}`) {
+		if res.Code != 200 || !strings.Contains(body, teammateLink) || strings.Contains(body, "secret") || strings.Contains(body, `"review":`) != want || want && !strings.Contains(body, `"review":{"state":"approved","by":"Ada","at":"2026-01-02T11:00:00Z","base":"release/1.x"}`) {
 			t.Fatalf("%s: %d %s", person, res.Code, body)
 		}
 	}

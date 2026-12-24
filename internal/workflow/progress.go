@@ -694,13 +694,26 @@ func skipProgressEscape(line string, start int) int {
 	return start + 2
 }
 
+// maxStringEscapeBytes is longer than the titles and links programs send in a
+// terminal string. A longer one is taken for text whose terminator is missing.
+const maxStringEscapeBytes = 1 << 10
+
+// skipProgressStringEscape returns where the terminal string that starts at
+// start ends. One that is not terminated ends at its line's end, so it cannot
+// hide the lines after it. When another escape or maxStringEscapeBytes comes
+// first, nothing of it is hidden: what follows is then cleaned like any other
+// text, and a secret in it stays whole for the caller to find.
 func skipProgressStringEscape(line string, start int, bellTerminates bool) int {
 	for i := start; i < len(line); i++ {
-		if bellTerminates && line[i] == '\a' {
+		switch {
+		case bellTerminates && line[i] == '\a':
 			return i + 1
-		}
-		if line[i] == '\x1b' && i+1 < len(line) && line[i+1] == '\\' {
+		case line[i] == '\x1b' && i+1 < len(line) && line[i+1] == '\\':
 			return i + 2
+		case line[i] == '\n' || line[i] == '\r':
+			return i
+		case line[i] == '\x1b' || i-start >= maxStringEscapeBytes:
+			return start
 		}
 	}
 	return len(line)

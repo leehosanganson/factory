@@ -3,8 +3,11 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"net"
 	"net/http"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -288,6 +291,21 @@ func (c *remoteWorkerClient) validateRun(ctx context.Context, name string) {
 	}
 }
 
+// A Type=notify service is ready only after the Controller accepts its agents.
+func notifyWorkerConnected() {
+	path := os.Getenv("NOTIFY_SOCKET")
+	if path == "" {
+		return
+	}
+	conn, err := net.DialTimeout("unixgram", path, time.Second)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+	_, _ = fmt.Fprintf(conn, "READY=1\nSTATUS=Connected %d", time.Now().Unix())
+}
+
 // runHarnessControl keeps each configured agent's choice checked, one agent at a time.
 func (c *remoteWorkerClient) runHarnessControl(ctx context.Context) {
 	if !c.hasNativeRuns() {
@@ -309,6 +327,7 @@ func (c *remoteWorkerClient) runHarnessControl(ctx context.Context) {
 			c.harnessMu.Lock()
 			c.applyAgentReplyLocked(reply)
 			c.harnessMu.Unlock()
+			notifyWorkerConnected()
 			for _, name := range c.runNames() {
 				c.harnessMu.Lock()
 				run := c.harnessRuns[name]

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { visitPage } from './navigation.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
+import { openProjects, project } from './projects-mock.js';
 import { mockTickets, todoRow } from './tickets-mock.js';
 
 // The owner's rule: "icons with words means either the icon is not clear enough or the words are unnecessary".
@@ -20,6 +21,7 @@ const allowed = [
   { icon: '.setting-mark > svg', reason: 'state: says a setting is on, beside its shortest detail' },
   { icon: '[role="option"][aria-selected="true"] > svg:last-child', reason: 'tick: marks the chosen option' },
   { icon: '.project-tile > svg', reason: 'project identity beside its name in navigation' },
+  { icon: '.project-main > svg', reason: 'state: marks the main folder in the list of folders chosen for a new project' },
   { icon: ':is(.ticket-face, .comment-avatar) > svg', reason: 'face: stands for a person or agent beside the name' },
   { icon: '.mention-list [role="option"] > svg:first-child', reason: 'face: tells a person from an agent' },
   { icon: '[role="menuitemradio"][aria-checked="true"] > svg:last-child', reason: 'tick: marks the chosen row' },
@@ -164,6 +166,26 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await page.getByRole('button', { name: 'Page options', exact: true }).click();
       await expect(page.getByRole('link', { name: 'History', exact: true })).toBeVisible();
       await expectIconOrWords(page, 'notebook menu', 'History');
+    });
+
+    test('a project with several folders, its lists and the new project form', async ({ page }) => {
+      await openProjects(page, { projects: [project('p1', 'Bakery', ['bakery', 'suppliers'], { picture: 'bread' }), project('p2', 'Garden', ['names'])], address: '#project/p1' });
+      await expect(page.locator('.folder-caption')).toHaveCount(2);
+      await expectIconOrWords(page, 'project', 'Options for Suppliers');
+      await page.getByRole('button', { name: 'Options for Suppliers' }).click();
+      await expectIconOrWords(page, 'folder menu', 'Take out');
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Add folders' }).click();
+      await page.getByRole('option').first().click();
+      await expectIconOrWords(page, 'add list', 'Add');
+      await page.keyboard.press('Escape');
+      if (phone) await page.getByRole('button', { name: 'More', exact: true }).click();
+      await page.getByRole('button', { name: 'New project' }).click();
+      const form = page.getByRole('dialog', { name: 'New project' });
+      await form.getByRole('option').first().click();
+      await expectIconOrWords(page, 'new project', 'Create project');
+      await form.getByRole('button', { name: 'Change picture' }).click();
+      await expectIconOrWords(page, 'pictures', 'Shop');
     });
 
     test('Inbox and Settings', async ({ page }) => {

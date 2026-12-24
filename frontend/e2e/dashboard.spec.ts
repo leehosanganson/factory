@@ -903,9 +903,9 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   expect(threadID).toBeTruthy();
   const job = page.locator('.thread-job').first();
   await expect(page.locator('.thread-result p.status')).toContainText('Ready to review', { timeout: 30_000 });
-  const passedCheck = job.locator('.check-mark').getByRole('img', { name: 'Project check 1 passed', exact: true });
+  const passedCheck = job.getByRole('button', { name: '1 passed: Project check 1 passed', exact: true });
   await expect(passedCheck).toBeVisible();
-  await expect(job.locator('.check-mark')).toHaveText('Passed');
+  await expect(job.locator('.check-mark')).toHaveText('1 passed');
   await expect(page.locator('.notification-list').getByRole('button', { name: sourceEditTask })).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.ticket-board').getByText(sourceEditTask).first()).toBeVisible();
@@ -918,7 +918,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.submitted-specification script')).toHaveCount(0);
   await expect(passedCheck).toBeVisible();
-  await expect(job.locator('.check-mark')).toHaveText('Passed');
+  await expect(job.locator('.check-mark')).toHaveText('1 passed');
   await expect(page.locator('.notification-list').getByRole('button', { name: sourceEditTask })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Schedules' })).toHaveCount(0);
 });
