@@ -8,10 +8,16 @@ import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton } from './icons';
 import { editorShortcuts, Kbd, shortcuts } from './shortcuts';
 
+export function ProjectMark({ notebook }: { notebook: boolean }) {
+  return <span className="project-tile" aria-hidden="true"><Icon name={notebook ? 'book' : 'code'}/></span>;
+}
+
 export type ShellPage = [key: string, label: string, hash?: string];
 
 type Props = {
   pages: ShellPage[];
+  projects: [href: string, name: string, notebook: boolean][];
+  activeProject?: string;
   unread: number;
   current: string;
   theme: ReactNode;
@@ -26,7 +32,7 @@ type Props = {
 
 export const phoneLayout = '(width < 941px)';
 
-function AccountMenu({ current, theme, passwordLogin, signInOff, canInvite, onSignOut, showHelp, closeDrawer }: Omit<Props, 'unread' | 'pages' | 'onNewRequest' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
+function AccountMenu({ current, theme, passwordLogin, signInOff, canInvite, onSignOut, showHelp, closeDrawer }: Omit<Props, 'projects' | 'activeProject' | 'unread' | 'pages' | 'onNewRequest' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -65,7 +71,7 @@ function highlight(text: string, query: string) {
   return text.split(new RegExp('(' + terms.join('|') + ')', 'giu')).map((part, i) => i % 2 ? <mark key={i}>{part}</mark> : part);
 }
 
-type Command = { navigation?: boolean; page?: PageResult; name: string; run: () => void };
+type Command = { href?: string; navigation?: boolean; page?: PageResult; name: string; run: () => void };
 
 function CommandMenu({ commands, close }: { commands: Command[]; close: () => void }) {
   const [query, setQuery] = useState('');
@@ -106,7 +112,7 @@ function CommandMenu({ commands, close }: { commands: Command[]; close: () => vo
     item.run();
   }
   const option = (item: Command, i: number) => (
-    <div role="option" id={'command-' + i} key={item.page ? pageHref(item.page.notebook, item.page.file) : item.name} data-navigation={item.navigation} aria-selected={index === i}
+    <div role="option" id={'command-' + i} key={item.page ? pageHref(item.page.notebook, item.page.file) : item.href ?? item.name} data-navigation={item.navigation} aria-selected={index === i}
       onMouseMove={() => setIndex(i)} onClick={() => run(item)}>
       {item.page ? <div className="command-page">
         {highlight(item.name, term)} <span className="muted">{item.page.notebook_title}</span>
@@ -145,7 +151,7 @@ function CommandMenu({ commands, close }: { commands: Command[]; close: () => vo
   </Sheet>;
 }
 
-export function AppShell({ pages, unread, current, theme, passwordLogin, signInOff, canInvite, onNewRequest, onSignOut, onSwitchTheme }: Props) {
+export function AppShell({ pages, projects, activeProject, unread, current, theme, passwordLogin, signInOff, canInvite, onNewRequest, onSignOut, onSwitchTheme }: Props) {
   const [panel, setPanel] = useState<'commands' | 'help' | null>(null);
   const dismiss = () => setPanel(null);
   const showHelp = () => setPanel('help');
@@ -169,6 +175,7 @@ export function AppShell({ pages, unread, current, theme, passwordLogin, signInO
     { name: 'Switch theme', run: onSwitchTheme },
     { name: 'Keyboard shortcuts', run: showHelp });
   if (!signInOff) commands.push({ name: 'Sign out', run: onSignOut });
+  for (const [href, name] of projects) commands.push({ href, name, run: () => { location.hash = href; } });
   const panels = <>
     {panel === 'commands' && <CommandMenu commands={commands} close={dismiss} />}
     {panel === 'help' && <Sheet open className="confirm-layer shortcuts" labelledBy="shortcut-title" onClose={dismiss}>
@@ -204,6 +211,10 @@ export function AppShell({ pages, unread, current, theme, passwordLogin, signInO
           </a>
         ))}
       </nav>
+      {projects.length > 1 && <nav aria-label="Projects" className="project-nav">
+        {projects.slice(0, 6).map(([href, name, notebook]) => <a key={href} href={href} title={name}
+          aria-current={activeProject === href ? 'page' : undefined} onClick={close}><ProjectMark notebook={notebook}/><span>{name}</span></a>)}
+      </nav>}
       <AccountMenu {...{ current, theme, passwordLogin, signInOff, canInvite, onSignOut }} showHelp={showHelp} closeDrawer={close} />
     </aside>
   );
