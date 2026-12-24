@@ -11,7 +11,7 @@
   /* What stands above the text starts where the text does. */
   .writing-page:not(.with-preview) > :is(.live-suggest-bar, .notebook-status, .notebook-error, .hand-status) { padding-inline-start: 52px; }
   .writing-page:not(.with-preview) > .live-agent-area { margin-inline-start: 44px; }
-  .writing-page:not(.with-preview) > :is(.live-gate, .draft-offer, .selection-action, .latest-version) { margin-inline-start: 52px; }
+  .writing-page:not(.with-preview) > :is(.live-gate, .draft-offer, .latest-version) { margin-inline-start: 52px; }
 }
 @media screen and (width >= 1000px) {
   .page-editor-panes[data-view="preview"] .page-preview { border-left: 1px solid var(--line); padding-left: var(--space-4); }
