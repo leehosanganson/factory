@@ -64,6 +64,7 @@ const icons = {
   page: 'M14 3H5v18h14V8z M14 3v5h5 M8.5 12.5h7 M8.5 16.5h7',
   diff: 'M3 7h6 M6 4v6 M3 17h6 M13 7h8 M13 12h8 M13 17h8',
   pageNew: 'M14 3H5v18h14V8z M14 3v5h5 M12 11.5v6 M9 14.5h6',
+  book: 'M4 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4z M20 4h-6a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z',
   pageChanged: 'M12 21H5V3h9l5 5v3 M14 3v5h5 M14 21l.8-3 5-5 2.2 2.2-5 5z',
   pageRemoved: 'M14 3H5v18h14V8z M14 3v5h5 M9 14.5h6',
   bookmark: 'M6 3h12v18l-6-5-6 5z',

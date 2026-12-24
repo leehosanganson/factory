@@ -1,10 +1,11 @@
-export type Route = 'inbox' | 'workbench' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook' | 'account' | 'agents';
+export type Route = 'everything' | 'inbox' | 'workbench' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook' | 'account' | 'agents';
 
 export function decodeRequestID(value: string) {
   try { return decodeURIComponent(value); } catch { return value; }
 }
 
 export function routeFromHash(hash: string): Route {
+  if (hash === '#everything' || hash.startsWith('#everything?')) return 'everything';
   if (hash === '#inbox-title') return 'inbox';
   if (hash === '#digest') return 'digest';
   if (hash === '#goals') return 'goals';
@@ -20,5 +21,7 @@ export function routeFromHash(hash: string): Route {
 
 // pageOf names the page an address shows. A request's sheet opens over the board, so the two are one page.
 export function pageOf(hash: string) {
+  // The search, project and kind in an Everything address are one page, so changing them does not count as leaving it.
+  if (routeFromHash(hash) === 'everything') return '#everything';
   return routeFromHash(hash) === 'workbench' && !/^#request\/[^/]+\/page$/.test(hash) ? 'workbench' : hash;
 }
