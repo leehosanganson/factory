@@ -108,6 +108,8 @@ func TestDigestOfLimitedProjects(t *testing.T) {
 	}))
 	digest := func(leakCaller) []string { return []string{"/v1/digest?tz=UTC", "/v1/digest?tz=UTC&notebooks=skip"} }
 
+	hold()
+	withoutNotebooks := w.read(outsiders, digest)
 	plan := FolderProject{Name: openNotebook, Title: "Plan"}
 	hold(plan)
 	before := w.read(outsiders, digest)
@@ -136,6 +138,13 @@ func TestDigestOfLimitedProjects(t *testing.T) {
 		w.check(err)
 	}
 	w.same(w.read(outsiders, digest), before)
+	// notebooks_skipped says that there are notebooks to ask, so it is not said when a person may open none of them.
+	hold(notebooks...)
+	w.same(w.read(outsiders, digest), withoutNotebooks)
+	if body := w.must(member, "GET", "/v1/digest?tz=UTC&notebooks=skip", "").Body.String(); !strings.Contains(body, `"notebooks_skipped":true`) {
+		t.Errorf("a member is not told of the limited notebooks, so this test shows nothing: %s", body)
+	}
+	hold(append(notebooks, plan)...)
 	for _, caller := range []leakCaller{member, {"admin", true}} {
 		if body := w.must(caller, "GET", "/v1/digest?tz=UTC", "").Body.String(); !strings.Contains(body, `"notebook":"`+leakMarker) {
 			t.Errorf("%s: the digest shows no line of the limited notebooks: %s", caller, body)

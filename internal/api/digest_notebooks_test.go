@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -196,5 +197,45 @@ func TestDigestReadersWithoutAProjectDoNotJoinItsCall(t *testing.T) {
 	}
 	if body := <-member; !strings.Contains(body, limitedNotebook) {
 		t.Fatalf("member digest = %s, want the limited notebook", body)
+	}
+}
+
+// TestDigestReaderWhoLeavesDoesNotEndASharedCall closes the page of the reader who sent the question while a second
+// reader waits for the same answer. The second still gets it, and the Worker is asked once.
+func TestDigestReaderWhoLeavesDoesNotEndASharedCall(t *testing.T) {
+	handler := reminderNotebooks(t, "plan")
+	asked, release := make(chan struct{}, 8), make(chan struct{})
+	t.Cleanup(serveNotebookWorker(handler, func(op notebookOpDeliver) (any, bool) {
+		asked <- struct{}{}
+		<-release
+		return map[string]any{"reminders": []any{reminderLine("p.md", 1, "Pay", leakDay(0))}}, true
+	}))
+	read := func(ctx context.Context) <-chan *httptest.ResponseRecorder {
+		answer := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			response := httptest.NewRecorder()
+			handler.ServeAsDashboardOperator(response, httptest.NewRequest(http.MethodGet, "/v1/digest?tz=UTC", nil).WithContext(ctx))
+			answer <- response
+		}()
+		return answer
+	}
+	first, leave := context.WithCancel(t.Context())
+	defer leave()
+	left := read(first)
+	<-asked
+	stayed := read(t.Context())
+	time.Sleep(20 * time.Millisecond) // Lets the second reader join. One who comes later joins the open call too.
+	leave()
+	select {
+	case <-left:
+	case <-time.After(digestNotebooksBudget / 2):
+		t.Error("the reader who left still waits for the Worker")
+	}
+	close(release)
+	if digest := readDigest(t, <-stayed); len(digest.Reminders) != 1 {
+		t.Errorf("reminders = %+v, want the line for the reader who stayed", digest.Reminders)
+	}
+	if more := len(asked); more != 0 {
+		t.Errorf("the Worker was asked %d more times, want one shared call", more)
 	}
 }
