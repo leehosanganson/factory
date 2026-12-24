@@ -114,7 +114,7 @@ function PeopleChoice({ project, access, csrf, read, close, changed }: {
     }
   }
 
-  const help = !offered && <a className="project-people-reason" href={guide} target="_blank" rel="noopener noreferrer"><Icon name="lock"/>{reasons[reason ?? 'no_worker']}</a>;
+  const help = !offered && <a className="project-people-reason" href={guide} target="_blank" rel="noopener noreferrer">{reasons[reason ?? 'no_worker']}</a>;
   const failure = error && <p className="project-people-error">{error}</p>;
   if (!offered && !project.limited) return <>{failure}{help}</>;
   return <>

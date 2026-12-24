@@ -252,6 +252,14 @@ test('the kind filter, the project filter and the title search each work alone a
   await expect.poll(() => titles(page)).toEqual(['Kitchen budget']);
 });
 
+test('a scoped search marks a literal title match without repeating the folder', async ({ page }) => {
+  await signIn(page);
+  await openEverything(page, '?project=home-reno&q=PLAN');
+  await expect(page.locator('.every-link mark')).toHaveText('plan');
+  await expect(page.getByRole('link', { name: 'Renovation plan', exact: true })).toBeVisible();
+  await expect(page.locator('.every-project')).toHaveCount(0);
+});
+
 test('page text is searched too, so a page that matches its text shows', async ({ page }) => {
   await signIn(page);
   await openEverything(page);
@@ -431,6 +439,19 @@ test('an address with a project not in the list shows that project as the filter
   await expect(page.locator('.every-project-field')).toHaveClass(/filtered/);
   await expect(page.getByText('Nothing found.', { exact: true })).toBeVisible({ timeout: 5000 });
   await expect(page.getByRole('button', { name: 'Project', exact: true })).toBeVisible();
+});
+
+test('the mark stays on the searched letters in any language', async ({ page }) => {
+  const names = ['İstanbul plan', 'İ 😀 plan', 'a.b (plan)* c', '<b>plan</b>'];
+  await signIn(page, { requests: names.map((title, i) => request(`t${i}`, title, 'todo', 'home-reno', hours(i + 1))) as typeof requests, notebooks: [], pages: {} });
+  await openEverything(page, '?q=plan');
+  await expect(page.locator('.every-link')).toHaveText(names);
+  await expect(page.locator('.every-link mark')).toHaveText(['plan', 'plan', 'plan', 'plan']);
+  for (const [term, marked] of [['😀', '😀'], ['(plan)*', '(plan)*'], ['<B>', '<b>'], ['istan', undefined]] as const) {
+    await search(page).fill(term);
+    await expect(page.locator('.every-link')).toHaveCount(marked ? 1 : 0);
+    if (marked) await expect(page.locator('.every-link mark')).toHaveText(marked);
+  }
 });
 
 test('odd and hostile addresses show what they can and never run markup', async ({ page }) => {
