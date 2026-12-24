@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,6 +36,7 @@ type workerService struct {
 	uid                                  int
 	out                                  io.Writer
 	command                              func(string, ...string) (string, error)
+	compose                              func(dir string, args ...string) (string, error)
 	sandbox                              func(context.Context, restserver.RemoteWorkerConfig) error
 	rename                               func(string, string) error
 }
@@ -45,6 +47,21 @@ func workerCommand(name string, args ...string) (string, error) {
 	output, err := exec.CommandContext(ctx, name, args...).Output()
 	if err != nil {
 		return "", fmt.Errorf("%s command failed", name)
+	}
+	return string(output), nil
+}
+
+// composeCommand runs in the stack's folder: names in COMPOSE_FILE count from there.
+func composeCommand(dir string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", append([]string{"compose"}, args...)...)
+	cmd.Dir = dir
+	var problem strings.Builder
+	cmd.Stderr = &problem
+	output, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("docker compose %s failed in %s: %s", args[0], dir, cmp.Or(strings.TrimSpace(problem.String()), err.Error()))
 	}
 	return string(output), nil
 }
@@ -69,7 +86,7 @@ func newWorkerService(out io.Writer) (workerService, error) {
 	if err != nil {
 		return workerService{}, err
 	}
-	return workerService{unit: filepath.Join(config, "systemd", "user", workerUnit), config: filepath.Join(config, "factory", "host-worker", "worker.json"), secret: filepath.Join(state, "factory", "host-worker", "secret"), state: state, program: program, uid: os.Geteuid(), out: out, command: workerCommand, sandbox: serverruntime.CheckHostSandbox, rename: os.Rename}, nil
+	return workerService{unit: filepath.Join(config, "systemd", "user", workerUnit), config: filepath.Join(config, "factory", "host-worker", "worker.json"), secret: filepath.Join(state, "factory", "host-worker", "secret"), state: state, program: program, uid: os.Geteuid(), out: out, command: workerCommand, compose: composeCommand, sandbox: serverruntime.CheckHostSandbox, rename: os.Rename}, nil
 }
 
 func runWorkerService(args []string, out io.Writer) error {
@@ -129,6 +146,9 @@ func (w workerService) run(args []string) error {
 	}
 	if !w.lingers() {
 		fmt.Fprintf(w.out, "To start after a restart without signing in, ask an administrator to run: loginctl enable-linger %d\n", w.uid)
+	}
+	if cfg.HostSandbox != nil {
+		fmt.Fprintln(w.out, "The sandbox hides your own sign-ins from Claude Code and Codex. Save a key for them in AI model settings.")
 	}
 	fmt.Fprintf(w.out, "Connected. Agents: %s\nProjects: %s\nLog: %s\n", strings.Join(slices.Sorted(maps.Keys(cfg.HarnessProfiles)), ", "), cfg.ProjectsFolder, workerLog)
 	return nil
@@ -208,6 +228,9 @@ func (w workerService) connection() (bool, bool) {
 func (w workerService) status(asJSON bool) error {
 	s := workerStatus{Log: workerLog, Agents: []string{}}
 	cfg, err := restserver.LoadRemoteWorkerConfig(w.config)
+	if errors.Is(err, os.ErrNotExist) && !asJSON {
+		return errors.New("no Worker is installed; run factory worker install")
+	}
 	if err == nil {
 		s.Agents = slices.Sorted(maps.Keys(cfg.HarnessProfiles))
 		s.Sandbox = cfg.HostSandbox != nil && cfg.HostSandbox.Enabled

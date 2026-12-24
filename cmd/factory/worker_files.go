@@ -24,9 +24,10 @@ func (f *workerFile) stage(private bool) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() || private && info.Mode().Perm() != 0700 {
-		return fmt.Errorf("need a private directory at %s", dir)
+	if private {
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode().Perm() != 0700 {
+			return fmt.Errorf("need a private directory at %s", dir)
+		}
 	}
 	tmp, err := os.CreateTemp(dir, ".install-*")
 	if err != nil {
@@ -38,7 +39,7 @@ func (f *workerFile) stage(private bool) error {
 	if err != nil || closeErr != nil {
 		return errors.Join(err, closeErr)
 	}
-	info, err = os.Lstat(f.path)
+	info, err := os.Lstat(f.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

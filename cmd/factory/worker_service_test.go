@@ -22,7 +22,7 @@ const testWorkerKey = "fake-worker-secret-for-an-installation-only"
 
 type workerFixture struct {
 	workerService
-	dir, source, bin, projects                  string
+	dir, source, bin, projects, stack           string
 	server                                      *httptest.Server
 	output                                      bytes.Buffer
 	commands                                    []string
@@ -86,12 +86,13 @@ func newWorkerFixture(t *testing.T) *workerFixture {
 		}
 	}))
 	t.Cleanup(f.server.Close)
-	workerFixtureWrite(t, filepath.Join(f.dir, ".env"), fmt.Sprintf(`export COMPOSE_FILE = "%s"  # mode
-FACTORY_DATA_DIR = 'my data' # comment
- export FACTORY_PROJECTS_DIR="./my projects #1"
-FACTORY_WORKER_PORT = %s # port
-UNRELATED=$(touch unsafe)
-`, hostCompose, strings.TrimPrefix(f.server.URL, "http://127.0.0.1:")))
+	f.compose = f.fakeCompose
+	bind := func(source, target string) string {
+		return fmt.Sprintf(`{"type":"bind","source":%q,"target":%q}`, source, target)
+	}
+	f.stack = fmt.Sprintf(`{"services":{"controller":{"ports":[{"host_ip":"127.0.0.1","target":8080,"published":%q}]},"worker":{"volumes":[%s,%s,%s,%s]}}}`,
+		strings.TrimPrefix(f.server.URL, "http://127.0.0.1:"), bind("/var/run/docker.sock", "/var/run/docker.sock"), bind(filepath.Dir(f.source), "/run/factory-secrets"),
+		bind(filepath.Join(f.dir, "my data", "checkout"), "/var/lib/factory/checkouts/local"), bind(f.projects, "/var/lib/factory/projects"))
 	return f
 }
 
@@ -103,6 +104,18 @@ func (f *workerFixture) agent(t *testing.T, name string) {
 	}
 }
 
+func (f *workerFixture) fakeCompose(dir string, args ...string) (string, error) {
+	switch {
+	case dir != f.dir:
+		return "", fmt.Errorf("asked in %s", dir)
+	case args[0] == "config":
+		return f.stack, nil
+	case f.container:
+		return "container-id", nil
+	}
+	return "", nil
+}
+
 func (f *workerFixture) fakeCommand(name string, args ...string) (string, error) {
 	command := name + " " + strings.Join(args, " ")
 	f.commands = append(f.commands, command)
@@ -111,10 +124,6 @@ func (f *workerFixture) fakeCommand(name string, args ...string) (string, error)
 		return "", errors.New("fake failure")
 	}
 	switch name {
-	case "docker":
-		if f.container {
-			return "container-id", nil
-		}
 	case "loginctl":
 		if args[0] == "show-user" && f.lingers {
 			return "yes\n", nil
@@ -175,7 +184,7 @@ func TestWorkerServiceLifecycle(t *testing.T) {
 			t.Errorf("missing %q in unit", want)
 		}
 	}
-	if !strings.Contains(f.output.String(), "loginctl enable-linger 1000") || !strings.Contains(f.output.String(), "skipped") || !strings.Contains(f.output.String(), workerLog) {
+	if !strings.Contains(f.output.String(), "AI model settings") || !strings.Contains(f.output.String(), "loginctl enable-linger 1000") || !strings.Contains(f.output.String(), "skipped") || !strings.Contains(f.output.String(), workerLog) {
 		t.Fatal("missing guidance")
 	}
 	f.output.Reset()
@@ -192,6 +201,7 @@ func TestWorkerServiceLifecycle(t *testing.T) {
 	}
 	f.stale = false
 	f.lingers = true
+	workerFixtureWrite(t, f.config, strings.NewReplacer(`"job_timeout": "5m"`, `"job_timeout": "20m"`, `"max_concurrent_jobs": 1`, `"max_concurrent_jobs": 2`).Replace(workerFixtureRead(t, f.config)))
 	f.output.Reset()
 	f.program += "-new"
 	f.agent(t, "codex")
@@ -200,7 +210,7 @@ func TestWorkerServiceLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	next, err := restserver.LoadRemoteWorkerConfig(f.config)
-	if err != nil || next.WorkerID != cfg.WorkerID || len(next.HarnessProfiles) != 3 || next.HostSandbox != nil || workerFixtureRead(t, f.secret) != testWorkerKey+"2" || !strings.Contains(workerFixtureRead(t, f.unit), "factory-new") {
+	if err != nil || next.WorkerID != cfg.WorkerID || len(next.HarnessProfiles) != 3 || next.Limits.JobTimeout != "20m" || next.MaxConcurrentJobs != 2 || next.HostSandbox != nil || workerFixtureRead(t, f.secret) != testWorkerKey+"2" || !strings.Contains(workerFixtureRead(t, f.unit), "factory-new") {
 		t.Fatalf("update failed: %v", err)
 	}
 	if !strings.Contains(f.output.String(), "everything this account can") {
@@ -227,6 +237,9 @@ func TestWorkerServiceLifecycle(t *testing.T) {
 			t.Fatalf("left %s", path)
 		}
 	}
+	if err := f.run([]string{"status"}); err == nil || !strings.Contains(err.Error(), "no Worker is installed") {
+		t.Fatalf("status without a Worker = %v", err)
+	}
 	workerFixtureWrite(t, f.secret, testWorkerKey)
 	if err := f.run([]string{"uninstall"}); err != nil {
 		t.Fatal(err)
@@ -238,12 +251,22 @@ func TestWorkerServiceLifecycle(t *testing.T) {
 
 func TestWorkerServicePreflight(t *testing.T) {
 	for reason, change := range map[string]func(*workerFixture){
-		"root":               func(f *workerFixture) { f.uid = 0 },
-		"systemd":            func(f *workerFixture) { f.fail = "Version" },
-		"COMPOSE_FILE":       func(f *workerFixture) { f.container = true },
-		"rejected":           func(f *workerFixture) { workerFixtureWrite(t, f.source, strings.Repeat("x", 40)) },
-		"did not answer":     func(f *workerFixture) { f.server.Close() },
-		"no supported agent": func(f *workerFixture) { t.Setenv("PATH", f.dir) },
+		"root":         func(f *workerFixture) { f.uid = 0 },
+		"systemd":      func(f *workerFixture) { f.fail = "Version" },
+		"COMPOSE_FILE": func(f *workerFixture) { f.container = true },
+		"put COMPOSE_FILE": func(f *workerFixture) {
+			f.stack = strings.Replace(f.stack, `"host_ip":"127.0.0.1"`, `"host_ip":"0.0.0.0"`, 1)
+		},
+		"from 1 to 65535": func(f *workerFixture) {
+			f.stack = strings.Replace(f.stack, `"published":"`, `"published":"9`, 1)
+		},
+		"folders on this computer": func(f *workerFixture) {
+			f.stack = strings.Replace(f.stack, `"type":"bind","source":"`+"/", `"type":"volume","source":"`+"/", -1)
+		},
+		"update Docker Compose": func(f *workerFixture) { f.stack = "old" },
+		"rejected":              func(f *workerFixture) { workerFixtureWrite(t, f.source, strings.Repeat("x", 40)) },
+		"did not answer":        func(f *workerFixture) { f.server.Close() },
+		"no supported agent":    func(f *workerFixture) { t.Setenv("PATH", f.dir) },
 		"access": func(f *workerFixture) {
 			if err := os.Rename(f.projects, f.projects+"-gone"); err != nil {
 				t.Fatal(err)
@@ -312,26 +335,9 @@ func TestWorkerUpdateRollback(t *testing.T) {
 	}
 }
 
-func TestWorkerAbsoluteFolderAndMissingMode(t *testing.T) {
+func TestWorkerFirstInstallLeavesNothingWhenItCannotStart(t *testing.T) {
 	f := newWorkerFixture(t)
-	t.Chdir(f.dir)
-	env := workerFixtureRead(t, ".env")
-	workerFixtureWrite(t, ".env", strings.Replace(env, hostCompose, "compose.yaml", 1))
-	if err := f.run([]string{"install"}); err == nil || !strings.Contains(err.Error(), switchWorker) {
-		t.Fatal("missing switch instructions")
-	}
-	workerFixtureWrite(t, ".env", env+"FACTORY_PROJECTS_DIR='"+f.projects+"'\n")
-	if err := f.run([]string{"install"}); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := restserver.LoadRemoteWorkerConfig(f.config)
-	if err != nil || cfg.ProjectsFolder != f.projects {
-		t.Fatal("wrong absolute folder")
-	}
 	f.fail = "restart "
-	if err := f.run([]string{"uninstall"}); err != nil {
-		t.Fatal(err)
-	}
 	if err := f.start(); err == nil {
 		t.Fatal("expected start failure")
 	}
@@ -339,5 +345,57 @@ func TestWorkerAbsoluteFolderAndMissingMode(t *testing.T) {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Fatalf("left %s", p)
 		}
+	}
+}
+
+func TestWorkerInstallKeepsSandboxFoldersAndDropsAgentsThatAreGone(t *testing.T) {
+	f := newWorkerFixture(t)
+	f.agent(t, "codex")
+	if err := f.start(); err != nil {
+		t.Fatal(err)
+	}
+	tools := t.TempDir()
+	workerFixtureWrite(t, f.config, strings.Replace(workerFixtureRead(t, f.config), `"enabled": true`, fmt.Sprintf(`"enabled": true, "read_only": [%q]`, tools), 1))
+	if err := os.Remove(filepath.Join(f.bin, "codex")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.start(); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := restserver.LoadRemoteWorkerConfig(f.config)
+	if err != nil || cfg.HostSandbox == nil || !slices.Equal(cfg.HostSandbox.ReadOnly, []string{tools}) || len(cfg.HarnessProfiles) != 1 {
+		t.Fatalf("second install = %+v, %v", cfg, err)
+	}
+	workerFixtureWrite(t, f.config, "broken")
+	if err := f.start(); err == nil || !strings.Contains(err.Error(), "correct or delete "+f.config) || workerFixtureRead(t, f.config) != "broken" {
+		t.Fatalf("install over a broken config = %v", err)
+	}
+}
+
+func TestWorkerServiceLeavesAUnitItDidNotMake(t *testing.T) {
+	f := newWorkerFixture(t)
+	workerFixtureWrite(t, f.unit, "[Service]\nExecStart=/bin/true\n")
+	for _, args := range [][]string{{"install", "--compose-dir", f.dir}, {"uninstall"}} {
+		if err := f.run(args); err == nil || !strings.Contains(err.Error(), "not managed by") {
+			t.Fatalf("%s = %v", args[0], err)
+		}
+	}
+	if workerFixtureRead(t, f.unit) != "[Service]\nExecStart=/bin/true\n" || f.running {
+		t.Fatal("changed the unit")
+	}
+}
+
+func TestComposeRunsInTheStackFolderAndSaysWhatWentWrong(t *testing.T) {
+	bin, dir := t.TempDir(), t.TempDir()
+	workerFixtureWrite(t, filepath.Join(bin, "docker"), "#!/bin/sh\n[ \"$2\" = config ] && pwd && exit\necho no such file >&2; exit 1\n")
+	if err := os.Chmod(filepath.Join(bin, "docker"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	if got, err := composeCommand(dir, "config"); err != nil || strings.TrimSpace(got) != dir {
+		t.Fatalf("ran in %q, %v", got, err)
+	}
+	if _, err := composeCommand(dir, "ps"); err == nil || !strings.Contains(err.Error(), "no such file") {
+		t.Fatalf("error = %v", err)
 	}
 }

@@ -41,6 +41,7 @@ The Worker API exposes only these operations:
 | Method and route | Purpose | Successful response |
 | --- | --- | --- |
 | `POST /v1/worker/claims` | Claim one queued job, or retry a prior claim request | `200` with the assigned job and fenced attempt, or `204` when no job/capacity is available |
+| `POST /v1/worker/probe` | Check that the Controller is ready and accepts the secret, without claiming a job | `204` |
 | `POST /v1/worker/attempts/{id}/heartbeat` | Renew the active attempt and check cancellation | `200` with `cancellation_requested` |
 | `POST /v1/worker/attempts/{id}/provider-intent` | Persist a commit identity against the Controller-saved publication policy before a possible provider write | `200` with `{"status":"recorded"}` |
 | `POST /v1/worker/attempts/{id}/finish` | Record the terminal result and bounded evidence | `200` with `{"status":"finished"}` |
@@ -149,7 +150,16 @@ The agent runs inside the Worker, which has the whole projects folder mounted. W
 
 For a [Compose server on this machine](docker-compose.md#run-agents-on-this-linux-computer), run `factory worker install [--compose-dir <folder>]`. Build the program with `make build` for now. It checks which agents are on PATH, not whether you are signed in. It runs Claude Code, Codex, OpenCode and Pi in the host sandbox by default. Gemini CLI is skipped there. Only `--no-sandbox` includes Gemini and lets agents read and change everything your account can. The installer never copies an agent login.
 
-Run install again after moving Factory, adding agents or changing the Worker secret. That restarts the Worker, so wait until no job is running. It keeps the Compose Worker ID, uses the same projects folder, and saves its config and secret under `factory/host-worker` in your XDG config and state folders, respectively. Use literal folder paths in `.env`, not shell variables. `factory worker status [--json]` succeeds only when the service is active, the Controller recently accepted its agent report and still accepts its secret. Read the log with `journalctl --user -u factory-host-worker.service`. `factory worker uninstall` leaves projects, logins and lingering alone.
+Run install again after moving Factory, adding agents, changing the Worker secret or moving the program folders on your PATH, because the service keeps the PATH you installed with. That restarts the Worker, so wait until no job is running. It keeps the Compose Worker ID, asks Docker Compose for the port and folders, and saves its config in `~/.config/factory/host-worker/worker.json` and its secret in `~/.local/state/factory/host-worker`, or in your XDG folders. You can edit the config, for example to add `read_only` folders or a longer `job_timeout`, and then run install again. Install keeps your changes, except the server address, the projects folder and the path of each agent. `--no-sandbox` also drops `host_sandbox`. `factory worker status [--json]` succeeds only when the service is active, the Controller recently accepted its agent report and still accepts its secret. Read the log with `journalctl --user -u factory-host-worker.service`. `factory worker uninstall` leaves projects, logins and lingering alone.
+
+#### Keys for the service
+
+The service does not see keys from your shell. The simple way is to save a key in **Settings > AI model**. To use a token from this computer instead, such as the one `claude setup-token` makes, put it in a file that only you can read, for example `~/.config/factory/agent.env` with the line `CLAUDE_CODE_OAUTH_TOKEN=...` or `CODEX_API_KEY=...`. Then run `systemctl --user edit factory-host-worker.service`, add these lines, and restart the service. Installing again keeps them.
+
+```ini
+[Service]
+EnvironmentFile=%h/.config/factory/agent.env
+```
 
 ### Host sandbox
 

@@ -27,6 +27,11 @@ Use this instead of the container Worker. You need systemd user services, bubble
 
 1. Wait for jobs to finish, and approve or finish open tickets. The new Worker cannot open the old one's files, so a follow-up on an older ticket fails; start a new ticket instead. Notebook pages carry on as before. Copy [compose.host-worker.yaml](../../deploy/compose/compose.host-worker.yaml) beside `compose.yaml`. Set `COMPOSE_FILE=compose.yaml:compose.host-worker.yaml` in `.env` and run `docker compose up -d`. This stops the Worker and gateway and opens the Controller only at `127.0.0.1:18080`. Change the port with `FACTORY_WORKER_PORT` if needed.
 2. From that folder, run `factory worker install` as the user who owns the projects and data. Follow any instruction about lingering so the service starts without a login. See [Worker commands](rest-worker.md#linux-user-service).
+3. Give the agents a key. The sandbox hides your own sign-ins from Claude Code and Codex, so paste a key in **Settings > AI model**. Pi can use its own login. To use a token instead, see [Keys for the service](rest-worker.md#keys-for-the-service).
+
+A `compose.override.yaml` is not loaded once `COMPOSE_FILE` is set. To keep one, add it to the end: `COMPOSE_FILE=compose.yaml:compose.host-worker.yaml:compose.override.yaml`. Changes you made to the container Worker's `remote-worker.json` do not carry over; make them again in the new Worker's config.
+
+Docker Engine before version 28 may let other computers on your network reach a port that is open only at `127.0.0.1`. The Worker port asks for a secret, but update Docker first.
 
 Only one Worker may serve your projects and notebooks. To switch back, finish open tickets again, run `factory worker uninstall`, remove the `COMPOSE_FILE` line and run `docker compose up -d`.
 
@@ -87,6 +92,19 @@ docker compose stop
 sudo tar -czpf ~/factory-backup.tar.gz .env compose.yaml data projects
 docker compose up -d
 ```
+
+If you [run agents on this computer](#run-agents-on-this-linux-computer), its Worker writes to the same folders, and keeps the files of open tickets in your home folder. Stop it too, and copy these as well:
+
+```sh
+systemctl --user stop factory-host-worker.service
+docker compose stop
+sudo tar -czpf ~/factory-backup.tar.gz .env compose.yaml compose.host-worker.yaml data projects
+tar -czpf ~/factory-worker-backup.tar.gz -C ~ .local/state/factory .config/factory/host-worker
+docker compose up -d
+systemctl --user start factory-host-worker.service
+```
+
+To restore on another computer, unpack the first file and start Factory, unpack the second in your home folder, and run `factory worker install`.
 
 The file holds every password and key and is not encrypted, so keep it private. To restore, unpack it with `sudo tar -xzpf` in an empty folder and run `docker compose up -d`. `factory server backup` is for the other kind of install and does not see this one.
 
