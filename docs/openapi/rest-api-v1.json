@@ -284,9 +284,9 @@
       "parameters": [ { "name": "id", "in": "path", "required": true, "description": "A project of the list.", "schema": { "type": "string" } } ],
       "put": {
         "operationId": "updateProjectGroup",
-        "summary": "Rename a project or choose its main folder",
+        "summary": "Change the name, the picture or the main folder of a project",
         "x-allowed-roles": [ "anyone signed in to the dashboard" ],
-        "description": "Anyone who sees the project can rename it. Only its maker and the administrator can choose its main folder, because that decides who sees the project. The revision changes with the name only. Only the dashboard serves this address, at /ui/api/v1/project-groups/{id}; a bearer token gets 404.",
+        "description": "Anyone who sees the project can change its name and picture. Only its maker and the administrator can choose its main folder, because that decides who sees the project. The revision changes with the name and the picture only. Only the dashboard serves this address, at /ui/api/v1/project-groups/{id}; a bearer token gets 404.",
         "security": [{ "dashboardSession": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectGroupUpdate" } } } },
         "responses": {
@@ -296,7 +296,7 @@
           "403": { "description": "Only the maker or an administrator can choose the main folder (forbidden).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "description": "The project does not exist, the caller cannot see it, or the main folder is not one of its folders that the caller can open.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Not sent here: another method gets 404, as every address only the dashboard serves." },
-          "409": { "description": "The name changed since the revision that was sent (revision_conflict). Nothing was changed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "The name or the picture changed since the revision that was sent (revision_conflict). Nothing was changed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
           "503": { "description": "Projects cannot be read or changed now (projects_unavailable), or the server keeps no database (durable_store_required).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
@@ -2834,15 +2834,16 @@
       },
       "ProjectGroup": {
         "type": "object",
-        "required": [ "id", "name", "main", "folders", "can_manage", "revision" ],
+        "required": [ "id", "name", "picture", "main", "folders", "can_manage", "revision" ],
         "additionalProperties": false,
         "properties": {
           "id": { "type": "string" },
           "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "picture": { "$ref": "#/components/schemas/ProjectPicture" },
           "main": { "type": "string", "nullable": true, "description": "The alias of the main folder. Who may open it sees the project." },
           "folders": { "type": "array", "items": { "type": "string" }, "description": "The aliases the caller may open, the main folder first." },
           "can_manage": { "type": "boolean", "description": "True when the caller can choose the main folder, take it out and delete the project." },
-          "revision": { "type": "integer", "minimum": 1, "description": "Changes with the name only." }
+          "revision": { "type": "integer", "minimum": 1, "description": "Changes with the name and the picture only." }
         }
       },
       "ProjectGroupCreate": {
@@ -2851,6 +2852,7 @@
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "picture": { "$ref": "#/components/schemas/ProjectPicture" },
           "folder": { "type": "string", "nullable": true, "description": "The alias of the first folder, which becomes the main one." }
         }
       },
@@ -2860,9 +2862,15 @@
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "picture": { "allOf": [{ "$ref": "#/components/schemas/ProjectPicture" }], "nullable": true, "description": "Null or nothing keeps it. An empty text takes it away." },
           "main": { "type": "string", "nullable": true, "description": "The alias of the main folder. Null or nothing keeps it." },
           "revision": { "type": "integer", "minimum": 1, "description": "The revision the change starts from." }
         }
+      },
+      "ProjectPicture": {
+        "type": "string",
+        "description": "A picture the dashboard draws. Empty means none; the dashboard then shows the first letter of the name.",
+        "enum": [ "", "house", "shop", "bread", "pot", "plant", "paw", "book", "camera", "music", "brush", "tool", "laptop", "case", "chart", "rocket", "globe" ]
       },
       "FolderProjectChange": {
         "type": "object",

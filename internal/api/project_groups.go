@@ -110,15 +110,20 @@ func (c projectGroupChange) answer(ctx context.Context, id string) (projectGroup
 
 func (h *Handler) createProjectGroup(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
 	var input struct {
-		Name   string  `json:"name"`
-		Folder *string `json:"folder"`
+		Name    string  `json:"name"`
+		Picture string  `json:"picture"`
+		Folder  *string `json:"folder"`
 	}
-	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"name", "folder"}, &input) {
+	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"name", "picture", "folder"}, &input) {
 		return
 	}
 	name, err := restjobs.ParseProjectGroupName(input.Name)
 	if err != nil {
 		writeProjectGroupName(w)
+		return
+	}
+	if _, err := restjobs.ParseProjectPicture(input.Picture); err != nil {
+		writeProjectPicture(w)
 		return
 	}
 	known := input.Folder != nil && h.knowsFolder(*input.Folder)
@@ -145,7 +150,7 @@ func (h *Handler) createProjectGroup(w http.ResponseWriter, r *http.Request, cal
 		if made >= maxProjectGroupsPerPerson {
 			return errProjectGroupLimit
 		}
-		id, err := change.Create(ctx, name)
+		id, err := change.Create(ctx, name, input.Picture)
 		if err != nil {
 			return err
 		}
@@ -168,21 +173,32 @@ func writeProjectGroupName(w http.ResponseWriter) {
 	writeError(w, http.StatusBadRequest, "invalid_request", "A project name has 1 to 80 characters on one line.")
 }
 
-// updateProjectGroup renames a project and chooses its main folder, each only when it differs. Who sees the project may
-// rename it. The main folder decides who sees it, so only its maker and the admin choose that.
+func writeProjectPicture(w http.ResponseWriter) {
+	writeError(w, http.StatusBadRequest, "invalid_request", "Choose one of the pictures Factory has.")
+}
+
+// updateProjectGroup changes the name, the picture and the main folder of a project, each only when it differs. Who sees
+// the project may change its name and picture. The main folder decides who sees it, so only its maker and the admin choose that.
 func (h *Handler) updateProjectGroup(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
 	var input struct {
 		Name     string  `json:"name"`
+		Picture  *string `json:"picture"` // Nothing keeps the stored one.
 		Main     *string `json:"main"`
 		Revision int64   `json:"revision"`
 	}
-	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"name", "main", "revision"}, &input) {
+	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"name", "picture", "main", "revision"}, &input) {
 		return
 	}
 	name, err := restjobs.ParseProjectGroupName(input.Name)
 	if err != nil {
 		writeProjectGroupName(w)
 		return
+	}
+	if input.Picture != nil {
+		if _, err := restjobs.ParseProjectPicture(*input.Picture); err != nil {
+			writeProjectPicture(w)
+			return
+		}
 	}
 	if input.Revision < 1 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Send the revision of the project you changed.")
@@ -208,8 +224,12 @@ func (h *Handler) updateProjectGroup(w http.ResponseWriter, r *http.Request, id 
 				return err
 			}
 		}
-		if name != before.Name {
-			if err := change.Rename(ctx, id, name); err != nil {
+		picture := before.Picture
+		if input.Picture != nil {
+			picture = *input.Picture
+		}
+		if name != before.Name || picture != before.Picture {
+			if err := change.Relabel(ctx, id, name, picture); err != nil {
 				return err
 			}
 		}

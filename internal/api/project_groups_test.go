@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -125,6 +126,7 @@ func TestProjectGroupsOfLimitedFolders(t *testing.T) {
 
 	for _, change := range []struct{ name, method, path, body string }{
 		{"a new name", "PUT", groupsPath + "/" + hidden, `{"name":"` + leakMarker + `-2","revision":1}`},
+		{"a picture", "PUT", groupsPath + "/" + hidden, `{"name":"` + leakMarker + `-2","picture":"rocket","revision":2}`},
 		{"an open folder leaves the hidden project", "PUT", "/v1/project-folders/" + openNotebook, moveBody("", hidden)},
 		{"an open folder joins the hidden project", "PUT", "/v1/project-folders/" + openNotebook, moveBody(hidden, "")},
 		{"a hidden folder goes to the hidden project", "PUT", "/v1/project-folders/" + limitedNotebook, moveBody(hidden, open)},
@@ -282,13 +284,62 @@ func TestWhoMayChangeAProject(t *testing.T) {
 	w.must(adminHere, "DELETE", path, "")
 	w.wantSees(adminHere)
 	for _, call := range []struct{ method, path, body string }{
-		{"POST", groupsPath, `{"name":" "}`}, {"POST", groupsPath, `{"name":"a\nb"}`}, {"POST", groupsPath, `{"name":"` + strings.Repeat("a", 81) + `"}`}, {"POST", groupsPath, `{"name":"Plan","more":1}`},
-		{"PUT", groupsPath + "/" + id, `{"name":"Plan"}`}, {"PUT", groupsPath + "/" + id, `{"name":"","revision":1}`},
+		{"POST", groupsPath, `{"name":" "}`}, {"POST", groupsPath, `{"name":"a\nb"}`}, {"POST", groupsPath, `{"name":"` + strings.Repeat("a", 81) + `"}`}, {"POST", groupsPath, `{"name":"Plan","more":1}`}, {"POST", groupsPath, `{"name":"Plan","picture":"House"}`},
+		{"PUT", groupsPath + "/" + id, `{"name":"Plan"}`}, {"PUT", groupsPath + "/" + id, `{"name":"","revision":1}`}, {"PUT", groupsPath + "/" + id, `{"name":"Plan","picture":"<svg>","revision":1}`},
 		{"PUT", "/v1/project-folders/widget", `{"project":null}`}, {"PUT", "/v1/project-folders/widget", `{"from":null}`}, {"PUT", "/v1/project-folders/widget", `{"project":"","from":null}`}, {"PUT", "/v1/project-folders/widget", `{"project":1,"from":null}`},
 	} {
 		if response := w.ask(aliceHere, call.method, call.path, call.body); response.Code != http.StatusBadRequest {
 			t.Errorf("%s %s %s = %d %s, want 400", call.method, call.path, call.body, response.Code, response.Body)
 		}
+	}
+}
+
+// Who may rename a project may change its picture. An old page that sends none, or sends an old revision, takes nobody's away.
+func TestAProjectHasAPicture(t *testing.T) {
+	w := newLeakWorld(t)
+	var made projectGroupView
+	w.check(json.Unmarshal(w.must(aliceHere, "POST", groupsPath, `{"name":"Plan","picture":"house","folder":"widget"}`).Body.Bytes(), &made))
+	path := groupsPath + "/" + made.ID
+	for _, step := range []struct {
+		body, picture string
+		revision      int64
+	}{
+		{`{"name":"Plan","picture":"house","revision":1}`, "house", 1},
+		{`{"name":"Plan","picture":"rocket","revision":1}`, "rocket", 2},
+		{`{"name":"Launch","revision":2}`, "rocket", 3},
+		{`{"name":"Launch","picture":null,"revision":3}`, "rocket", 3},
+		{`{"name":"Launch","picture":"","revision":3}`, "", 4},
+	} {
+		var got projectGroupView
+		w.check(json.Unmarshal(w.must(danaHere, "PUT", path, step.body).Body.Bytes(), &got))
+		if got.Picture != step.picture || got.Revision != step.revision {
+			t.Errorf("after %s: %+v, want picture %q and revision %d", step.body, got, step.picture, step.revision)
+		}
+	}
+	assertError(t, w.ask(danaHere, "PUT", path, `{"name":"Launch","picture":"book","revision":3}`), http.StatusConflict, "revision_conflict")
+	if made.Picture != "house" {
+		t.Errorf("made %+v, want the picture it was made with", made)
+	}
+	if body := w.must(aliceHere, "GET", groupsPath, "").Body.String(); !strings.Contains(body, `"picture":""`) {
+		t.Errorf("list = %s, want no picture", body)
+	}
+}
+
+func TestTheAPIDescriptionListsThePictures(t *testing.T) {
+	data, err := os.ReadFile("../../docs/openapi/rest-api-v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Components struct {
+			Schemas struct{ ProjectPicture struct{ Enum []string } }
+		}
+	}
+	if err := json.Unmarshal(data, &spec); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := spec.Components.Schemas.ProjectPicture.Enum, append([]string{""}, restjobs.ProjectPictures...); !slices.Equal(got, want) {
+		t.Errorf("the description lists %q, want %q", got, want)
 	}
 }
 
@@ -298,6 +349,7 @@ func TestAProjectIsDecidedWithTheAccessOfTheMoment(t *testing.T) {
 	calls := map[string]struct{ method, path, body, answer string }{
 		"list":    {"GET", groupsPath, "", `{"editable":true,"projects":[]}`},
 		"rename":  {"PUT", groupsPath + "/{group}", `{"name":"Mine","revision":2}`, ""},
+		"picture": {"PUT", groupsPath + "/{group}", `{"name":"` + leakMarker + `","picture":"book","revision":2}`, ""},
 		"delete":  {"DELETE", groupsPath + "/{group}", "", ""},
 		"take":    {"PUT", "/v1/project-folders/" + limitedProject, `{"project":null,"from":"{group}"}`, ""},
 		"put in":  {"PUT", "/v1/project-folders/widget", `{"project":"{group}","from":null}`, ""},
@@ -341,7 +393,7 @@ func TestANameThatNoFolderHasIsNoFolder(t *testing.T) {
 	w := newLeakWorld(t)
 	mine := w.group(danaHere, "Mine")
 	w.check(w.store.ChangeProjectGroups(t.Context(), "alice", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
-		id, err := tx.Create(ctx, "Hidden")
+		id, err := tx.Create(ctx, "Hidden", "")
 		return errors.Join(err, tx.PlaceFolder(ctx, "gone-hidden", id, false))
 	}))
 	w.check(w.store.ChangeProjectGroups(t.Context(), "dana", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
@@ -365,7 +417,7 @@ func TestTheLimitOfProjectsIsForOnePerson(t *testing.T) {
 	fill := func(person, main string) {
 		w.check(w.store.ChangeProjectGroups(t.Context(), person, func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
 			for i := range maxProjectGroupsPerPerson {
-				id, err := tx.Create(ctx, fmt.Sprintf("%s %d", person, i))
+				id, err := tx.Create(ctx, fmt.Sprintf("%s %d", person, i), "")
 				if err == nil && i == 0 {
 					err = tx.PlaceFolder(ctx, main, id, true)
 				}
