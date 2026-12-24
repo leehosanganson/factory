@@ -2,13 +2,11 @@
 package claude
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -52,29 +50,21 @@ type Runner struct {
 // servers out of Worker runs; only the private CLAUDE_CONFIG_DIR is read.
 var isolation = []string{"--setting-sources", "user", "--strict-mcp-config", "--disable-slash-commands"}
 
-// Run sends the task on stdin and captures the printed reply. Each Thread keeps
-// one Claude session, named by an ID stored in the Thread's state directory.
 // job is the host sandbox's view of one run: its worktree, its Thread state, and the agent program. Claude Code's
 // config folder for a sandboxed run is inside the Thread state (see sandboxConfig), so nothing else is mounted.
 func (r Runner) job(workDir, stateDir string) hostsandbox.Job {
 	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, Executable: r.Executable}
 }
 
-// loginFile is Claude Code's sign-in file inside its config folder.
+// loginFile is Claude Code's sign-in file inside its config folder. Only an unsandboxed run uses the Worker's copy.
 const loginFile = ".credentials.json"
 
-// workerLoginFile is the Worker's own sign-in file, in its private CLAUDE_CONFIG_DIR. Empty when that is not set.
-func workerLoginFile() string {
-	dir := os.Getenv("CLAUDE_CONFIG_DIR")
-	if dir == "" {
-		return ""
-	}
-	return filepath.Join(dir, loginFile)
-}
+// SandboxSignInFix names what an operator does when a sandboxed Claude is not ready. The Worker logs it at startup.
+const SandboxSignInFix = "Claude Code in the host sandbox uses only an API key saved in AI model settings, or ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN set for this Worker; a Claude subscription sign-in file is never used there"
 
-// sandboxConfig returns the config folder a sandboxed Claude Code run uses: a folder inside the Thread's state, seeded
-// with the Worker's sign-in file. The Worker's own folder is shared by every Claude Thread and holds their sessions, so
-// the sandbox never mounts it. A link that an earlier run left at either path is replaced, never followed.
+// sandboxConfig returns the config folder a sandboxed Claude Code run uses: an empty folder inside the Thread's state.
+// The Worker's own folder holds every Claude Thread's sessions and sign-in, so it is never mounted or copied. A link,
+// or a sign-in file an earlier run left in the folder, is removed and never followed.
 func sandboxConfig(stateDir string) (string, error) {
 	dir := filepath.Join(stateDir, "claude-config")
 	if info, err := os.Lstat(dir); err == nil && info.Mode()&os.ModeSymlink != 0 {
@@ -85,57 +75,21 @@ func sandboxConfig(stateDir string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	dst := filepath.Join(dir, loginFile)
-	if err := os.Remove(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := os.RemoveAll(filepath.Join(dir, loginFile)); err != nil {
 		return "", err
 	}
-	src := workerLoginFile()
-	if src == "" {
-		return dir, nil
-	}
-	data, err := os.ReadFile(src)
-	if errors.Is(err, os.ErrNotExist) {
-		return dir, nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return dir, os.WriteFile(dst, data, 0o600)
+	return dir, nil
 }
 
-// saveSandboxLogin copies a sign-in that Claude Code refreshed during a sandboxed run back to the Worker's own file, so
-// the next run still has a working login. Only a regular file is read, so a link an agent left is never followed.
-func saveSandboxLogin(stateDir string) error {
-	dst := workerLoginFile()
-	info, err := os.Lstat(filepath.Join(stateDir, "claude-config", loginFile))
-	if dst == "" || err != nil || !info.Mode().IsRegular() {
-		return nil
-	}
-	data, err := os.ReadFile(filepath.Join(stateDir, "claude-config", loginFile))
-	if err != nil {
-		return err
-	}
-	if old, err := os.ReadFile(dst); err == nil && bytes.Equal(old, data) {
-		return nil
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(dst), ".credentials-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), dst)
+// sandboxedSessionExists reports whether Claude Code kept the session in this Thread's sandboxed config folder. A
+// session started before the sandbox was turned on lives in the Worker's own folder, so it is not found here.
+func sandboxedSessionExists(configDir, id string) bool {
+	matches, err := filepath.Glob(filepath.Join(configDir, "projects", "*", id+".jsonl"))
+	return err == nil && len(matches) > 0
 }
 
+// Run sends the task on stdin and captures the printed reply. Each Thread keeps
+// one Claude session, named by an ID stored in the Thread's state directory.
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
 	args := []string{"-p", "--output-format", "text"}
 	if !task.TextOnly {
@@ -145,6 +99,13 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)
 	}
+	configDir := ""
+	if r.Sandbox != nil {
+		var err error
+		if configDir, err = sandboxConfig(task.StateDir); err != nil {
+			return harness.Reply{}, err
+		}
+	}
 	path := filepath.Join(task.StateDir, sessionFile)
 	if task.TextOnly {
 		args = append(args, "--no-session-persistence", "--tools", "")
@@ -152,6 +113,9 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 		data, err := os.ReadFile(path)
 		id := strings.TrimSpace(string(data))
 		if err != nil || !sessionIDPattern.MatchString(id) {
+			return harness.Reply{}, fmt.Errorf("retained Claude %w", harness.ErrSessionUnavailable)
+		}
+		if r.Sandbox != nil && !sandboxedSessionExists(configDir, id) {
 			return harness.Reply{}, fmt.Errorf("retained Claude %w", harness.ErrSessionUnavailable)
 		}
 		args = append(args, "--resume", id)
@@ -167,18 +131,6 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 			return harness.Reply{}, err
 		}
 		args = append(args, "--session-id", id)
-	}
-	configDir := ""
-	if r.Sandbox != nil {
-		var err error
-		if configDir, err = sandboxConfig(task.StateDir); err != nil {
-			return harness.Reply{}, err
-		}
-		defer func() {
-			if err := saveSandboxLogin(task.StateDir); err != nil {
-				log.Printf("claude sign-in was not saved after a sandboxed run: %v", err)
-			}
-		}()
 	}
 	cmd := r.Sandbox.Command(ctx, r.job(task.WorkDir, task.StateDir), r.Executable, args...)
 	cmd.Dir = task.WorkDir
@@ -263,11 +215,15 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	return harness.ValidationError{Reason: classifyFailure(text, errors.Is(ctx.Err(), context.DeadlineExceeded))}
 }
 
-// CredentialsReady reports whether Claude Code has a key, a long-lived token,
-// or a signed-in credentials file. It reads no secret beyond checking shape.
-func CredentialsReady() bool {
+// CredentialsReady reports whether Claude Code has a key or a long-lived token in the Worker's environment or, when the
+// run is not sandboxed, a signed-in credentials file. A sandboxed run never reads that file. It reads no secret beyond
+// checking shape.
+func CredentialsReady(sandboxed bool) bool {
 	if os.Getenv("ANTHROPIC_API_KEY") != "" || os.Getenv("CLAUDE_CODE_OAUTH_TOKEN") != "" {
 		return true
+	}
+	if sandboxed {
+		return false
 	}
 	path := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), ".credentials.json")
 	info, err := os.Stat(path)
