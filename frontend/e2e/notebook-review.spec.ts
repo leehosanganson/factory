@@ -312,6 +312,18 @@ test('a link with no words shows its address', async ({ page }) => {
   await expect(after).toContainText('and notes.txt.');
 });
 
+test('a result says a new type in words, without the dashes around it', async ({ page }) => {
+  const mock = keepableMock();
+  const text = '# Questions for the builder\n\nWho is the builder?';
+  mock.pages[0].regions[0].after = `---\ntype: research\n---\n${text}`;
+  mock.pages[1].regions[0] = { before_start: 2, before_end: 2, after_start: 2, after_end: 2, before: 'type: note', after: 'type: decision' };
+  mock.pages[2].regions[0].before = '---\ntype: decision\n---';
+  await openResult(page, mock);
+  const texts = page.locator('.review-page .review-text');
+  await expect(texts).toHaveText(['type: researchWho is the builder?', 'type: note', 'type: decision', 'type: decision']);
+  await expect(page.locator('.review-page hr')).toHaveCount(0);
+});
+
 test('a page link in a result opens that page of the notebook', async ({ page }) => {
   const mock = keepableMock();
   mock.pages[1].regions[0].after = 'The kitchen costs are in [the budget](budget.md).';
