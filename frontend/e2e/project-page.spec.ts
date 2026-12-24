@@ -17,7 +17,7 @@ const threads = ['Compare flour prices', 'Order the oven', 'Menu on the website'
 }));
 
 type Scenario = 'notebook' | 'code' | 'empty' | 'failed' | 'away' | 'gone' | 'many' | 'partial' | 'error' | 'hidden';
-async function open(page: Page, scenario: Scenario) {
+async function open(page: Page, scenario: Scenario, setup?: () => Promise<void>, expected?: string) {
   const runtime: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
   const names = ['bakery', 'acme/site', 'market', ...Array.from({ length: scenario === 'many' ? 27 : 0 }, (_, i) => `Kitchen ${i + 1}`)];
   const session = async (route: Route) => {
@@ -53,11 +53,12 @@ async function open(page: Page, scenario: Scenario) {
     } finally { calls.running--; }
   });
   const alias = scenario === 'hidden' ? 'private' : scenario === 'code' ? 'acme%2Fsite' : 'bakery';
+  await setup?.();
   await page.goto(runtime.url + '#project/folder/' + alias);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.mouse.move(0, 0);
-  await expect(page.locator('h1')).toHaveText(scenario === 'hidden' ? 'Not available' : scenario === 'code' ? 'acme/site' : 'Bakery');
+  await expect(page.locator('h1')).toHaveText(expected ?? (scenario === 'hidden' ? 'Not available' : scenario === 'code' ? 'acme/site' : 'Bakery'));
   return calls;
 }
 
@@ -69,17 +70,22 @@ for (const width of [1280, 390]) test.describe(`project at ${width}`, () => {
     await expect(page.getByText('Sign the lease', { exact: false })).toBeVisible();
     await expect(page.locator('[inert]').getByText('Price list')).toBeVisible();
     const goals = page.getByRole('region', { name: 'Open goals' });
-    await expect(goals.getByRole('link')).toHaveText('Open the shop');
+    await expect(goals.getByRole('link')).toHaveAccessibleName(/Open the shop, 2 of 5 done.*2030/);
     await expect(goals.getByRole('progressbar')).toHaveAttribute('value', '2');
-    await expect(goals).toContainText('2030');
+    await expect(goals.locator('time')).toHaveText('10 Mar');
     const requests = page.getByRole('region', { name: 'Open requests' });
     if (width === 390) {
       await expect(requests.getByRole('link')).toHaveCount(3);
       await page.getByRole('button', { name: 'Show all' }).click();
+      await expect(requests.getByRole('link').nth(3)).toBeFocused();
     }
-    await expect(requests.getByRole('link')).toHaveText(threads.slice(0, 4).map(item => item.title));
+    await expect(requests.getByRole('link')).toHaveText([1, 2, 0, 3].map(i => threads[i].title));
     await expectNoHorizontalScroll(page);
-    expect(calls.paths).not.toContain('/bakery/pages/plan5.md');
+    const cards = page.locator('.project-card');
+    const first = await cards.first().locator('.project-paper').boundingBox();
+    const next = await cards.nth(1).locator('.project-caption').boundingBox();
+    expect(next!.y - first!.y - first!.height).toBeGreaterThanOrEqual(16);
+    if (width === 390) expect(calls.paths).not.toContain('/bakery/pages/plan5.md');
     await page.getByRole('link', { name: 'Open notebook' }).scrollIntoViewIfNeeded();
     await expect(page.getByText('Three dozen rolls')).toBeVisible();
     expect(calls.max).toBeLessThanOrEqual(3);
@@ -137,4 +143,197 @@ for (const width of [1280, 390]) test.describe(`project at ${width}`, () => {
       await expectNoHorizontalScroll(page);
     });
   }
+});
+
+// Advance just the time the tab was away, not the dashboard's polling timers.
+async function returnAfter(page: Page, seconds: number) {
+  await page.evaluate(seconds => {
+    const now = Date.now;
+    window.dispatchEvent(new Event('blur'));
+    Date.now = () => now() + seconds * 1000;
+    window.dispatchEvent(new Event('focus'));
+    Date.now = now;
+  }, seconds);
+}
+
+async function dropFolder(page: Page, code: 'not_found' | 'notebook_unavailable') {
+  await page.route('**/ui/session', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), repositories: ['acme/site'], folder_projects: [] } });
+  });
+  await page.route('**/notebooks/bakery/pages', route => route.fulfill({ status: code === 'not_found' ? 404 : 503, json: { error: { code } } }));
+  await page.route('**/folder/notebooks', route => route.fulfill({ status: 503, json: { error: { code: 'folder_unavailable' } } }));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+}
+
+for (const code of ['not_found', 'notebook_unavailable'] as const) test('open notebook disappears from session: ' + code, async ({ page }) => {
+  await open(page, 'notebook');
+  await expect(page.getByText(/Sign the lease/)).toBeVisible();
+  await dropFolder(page, code);
+  if (code === 'not_found') {
+    await expect(page.locator('h1')).toHaveText('Not available');
+    await expect(page.locator('[data-announcer="assertive"]')).toContainText('Not available');
+    await expect(page.getByRole('main')).not.toContainText(/Bakery|Sign the lease|Order the oven|Open the shop/);
+  } else {
+    await expect(page.getByRole('main').getByText('Notebook unavailable.')).toBeVisible({ timeout: 12000 });
+    await expect(page.locator('h1')).toHaveText('Bakery');
+    await expect(page.getByText('Order the oven')).toBeVisible();
+    await expect(page.getByRole('link', { name: /Open the shop/ })).toBeVisible();
+  }
+});
+
+test('return refreshes in place after a minute away, keeps scroll, focus and unchanged previews', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 670 });
+  const calls = await open(page, 'notebook');
+  await page.getByRole('button', { name: 'Show all' }).click();
+  await expect(page.getByText(/Sign the lease/)).toBeVisible();
+  await page.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 120000;
+  });
+  await returnAfter(page, 1);
+  const link = page.getByRole('link', { name: 'Suppliers' });
+  await link.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  await link.focus();
+  await expect(page.getByText('Hill Farm')).toBeVisible();
+  const y = await page.evaluate(() => window.scrollY);
+  expect(y).toBeGreaterThan(0);
+  expect(calls.paths.filter(path => path === '/bakery/pages')).toHaveLength(1);
+  const changed = { ...pages[1], hash: 'new' };
+  await page.route('**/notebooks/bakery/pages', route => route.fulfill({ json: { pages: [pages[0], changed, ...pages.slice(2)] } }));
+  await page.route('**/pages/plan1.md', route => route.fulfill({ json: { page: changed, content: 'New supplier' } }));
+  await page.route('**/folder/notebooks', route => route.abort());
+  await returnAfter(page, 61);
+  await expect(page.getByText('New supplier')).toBeVisible();
+  await expect(link).toBeFocused();
+  await expect(page.locator('h1')).toHaveText('Bakery');
+  await expect(page.getByText('Taste test rye')).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(y);
+  expect(calls.paths.filter(path => path.endsWith('/plan0.md'))).toHaveLength(1);
+  await page.route('**/notebooks/bakery/pages', route => route.abort());
+  await page.route('**/ui/api/v1/goals**', route => route.abort());
+  await page.route('**/ui/api/v1/threads?**', route => route.abort());
+  const failed = page.waitForEvent('requestfailed', request => request.url().endsWith('/bakery/pages'));
+  await returnAfter(page, 61);
+  await failed;
+  await expect(page.getByText('New supplier')).toBeVisible();
+  await expect(page.getByText('Taste test rye')).toBeVisible();
+  await expect(link).toBeFocused();
+});
+
+test('a different project and tab return leave unsaved access choices alone', async ({ page }) => {
+  const calls = await open(page, 'notebook', async () => {
+    await page.route('**/projects/access', route => route.fulfill({ json: { people: [{ id: 'ri', name: 'Rick' }], limiting: { offered: true },
+      projects: [{ project: 'bakery', limited: false, members: [], revision: 1 }] } }));
+  });
+  await expect(page.getByText(/Sign the lease/)).toBeVisible();
+  await page.getByRole('button', { name: /Who can open/ }).click();
+  const tick = page.getByRole('checkbox', { name: 'Rick' });
+  await tick.click();
+  await page.route('**/ui/session', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), repositories: ['bakery', 'other'], folder_projects: ['bakery'] } });
+  });
+  await returnAfter(page, 65);
+  await expect(page.locator('.project-nav')).toContainText('other');
+  await expect(tick).toBeChecked();
+  await expect(tick).toBeFocused();
+  expect(calls.paths.filter(path => path.endsWith('/plan0.md'))).toHaveLength(1);
+});
+
+for (const [target, path, message, button] of [
+  ['notebook list', '**/folder/notebooks', 'Notebooks unavailable', 'Try again'],
+  ['page list', '**/notebooks/bakery/pages', 'Notebook unavailable', 'Retry notebook'],
+  ['preview', '**/pages/plan0.md', 'Could not preview Opening plan', 'Retry preview of Opening plan'],
+  ['goals', '**/ui/api/v1/goals**', 'Goals could not be loaded', 'Try again'],
+  ['requests', '**/ui/api/v1/threads?**', 'Requests could not be loaded', 'Try again'],
+]) test(target + ' retry keeps focus and announces a second failure', async ({ page }) => {
+  let broken = true;
+  await open(page, 'notebook', async () => {
+    await page.route(path, route => broken ? route.fulfill({ status: target === 'page list' ? 200 : 500, body: '{' }) : route.fallback());
+  }, target === 'notebook list' ? 'bakery' : 'Bakery');
+  const retry = page.getByRole('main').getByRole('button', { name: button });
+  const region = page.locator('[data-announcer="assertive"]');
+  await expect(region).toContainText(message);
+  await region.evaluate(node => { node.textContent = ''; });
+  await retry.focus();
+  await retry.press('Enter');
+  await expect(region).toContainText(message);
+  await expect(retry).toBeFocused();
+  broken = false;
+  await retry.press('Enter');
+  await expect(retry).toHaveCount(0);
+  await expect(page.getByText(/Sign the lease/)).toBeVisible();
+  await expect(page.locator('.project-page :focus')).toHaveCount(1);
+});
+
+test('empty goal and project preset in New request', async ({ page }) => {
+  await open(page, 'notebook', async () => {
+    await page.route('**/ui/api/v1/goals**', route => route.fulfill({ json: { goals: [{ id: 'new', name: 'Plan', project: 'bakery', progress: { total: 0, done: 0 } }] } }));
+  });
+  await expect(page.getByRole('link', { name: /Plan, No requests yet/ })).toBeVisible();
+  await page.locator('.project-page').getByRole('button', { name: 'New request' }).click();
+  await expect(page.locator('#draft-repository-value')).toContainText('bakery');
+});
+
+test('leaving drops queued and running previews and frees the next notebook', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1500 });
+  const starts: string[] = [];
+  const aborted: string[] = [];
+  page.on('requestfailed', request => { if (request.url().includes('/bakery/pages/')) aborted.push(request.url()); });
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await open(page, 'notebook', async () => {
+      await page.route('**/bakery/pages/*', async route => { starts.push(route.request().url()); await wait; await route.abort(); });
+      await page.route('**/market/pages', route => route.fulfill({ json: { pages: [pages[0]] } }));
+    });
+    await expect.poll(() => starts.length).toBe(3);
+    await page.locator('.project-nav').getByText('Market stall').click();
+    await expect(page.getByText(/Sign the lease/)).toBeVisible();
+    await expect.poll(() => aborted.length).toBe(3);
+    expect(starts).toHaveLength(3);
+  } finally { release(); }
+});
+
+test('signing in as someone else clears recents, titles and preview text even with the same hash', async ({ page }) => {
+  const runtime: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
+  await open(page, 'many');
+  await expect(page.getByText(/Sign the lease/)).toBeVisible();
+  await page.evaluate(() => { location.hash = '#project/folder/Kitchen%2027'; });
+  await expect(page.locator('h1')).toHaveText('Kitchen 27');
+  await page.locator('.project-nav').getByText('Bakery').click();
+  await expect(page.locator('.project-nav')).toContainText('Kitchen 27');
+  await page.getByRole('button', { name: 'Your account' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByLabel('Access token')).toBeVisible();
+  await page.route('**/folder/notebooks', route => route.fulfill({ json: { notebooks: [{ name: 'bakery', title: 'Cafe' }] } }));
+  await page.route('**/pages/plan0.md', route => route.fulfill({ json: { page: pages[0], content: 'Fresh coffee' } }));
+  await page.getByLabel('Access token').fill(runtime.submitterToken);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.locator('.project-nav')).toContainText('Cafe');
+  await expect(page.locator('.project-nav')).not.toContainText(/Kitchen 27|Bakery/);
+  await page.locator('.project-nav').getByText('Cafe').click();
+  await expect(page.getByText('Fresh coffee')).toBeVisible();
+  await expect(page.getByRole('main')).not.toContainText('Sign the lease');
+});
+
+for (const allowed of [true, false]) test('only the newest finished request is read for changes, allowed: ' + allowed, async ({ page }) => {
+  let reads = 0;
+  await open(page, 'code', async () => {
+    const finished = Array.from({ length: 6 }, (_, i) => ({ ...threads[5], id: 'done' + i, title: 'Change ' + i, updated_at: pages[i].updated_at }));
+    await page.route('**/ui/api/v1/threads?**', route => route.fulfill({ json: { threads: finished.reverse() } }));
+    await page.route('**/ui/api/v1/threads/done*', route => {
+      reads++;
+      expect(route.request().url()).toMatch(/done0$/);
+      return route.fulfill({ status: allowed ? 200 : 404, json: { jobs: [{ status: 'succeeded', specification: { repository: 'acme/site' },
+        changes: [{ path: 'menu.html', preview: '@@ -1 +1 @@\n-Old menu\n+New menu' }] }] } });
+    });
+  });
+  const list = page.getByRole('region', { name: 'Finished requests' });
+  await expect(list.getByRole('link')).toHaveText(['Change 0', 'Change 1', 'Change 2', 'Change 3', 'Change 4']);
+  await expect(list.locator('time')).toHaveCount(5);
+  await expect.poll(() => reads).toBe(1);
+  await expect(list.getByText(/New menu/)).toHaveCount(allowed ? 1 : 0);
+  await expect(list).not.toContainText('acme/site');
 });
