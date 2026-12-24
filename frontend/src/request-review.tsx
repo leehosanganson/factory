@@ -387,7 +387,7 @@ function ResultLinks({ job, secondary = false, teammate = false, lands = false }
     <>
       {pull && (secondary ? (
         <a className="pr-link result-place" href={pull.url} target="_blank" rel="noreferrer noopener" aria-label={name} title={name}>
-          {lands && <Icon name="arrow" />}<Icon name="pullRequest" />{cr.prefix}{pull.number}
+          {lands && <Icon name="arrow" />}<Icon name="pullRequest" /><span className="result-number">{cr.prefix}{pull.number}</span>
           {base && <><Icon name="arrow" /><Icon name="merge" /><span className="result-place-name">{base}</span></>}
         </a>
       ) : <a className="pr-link" href={pull.url} target="_blank" rel="noreferrer noopener">{name}</a>)}

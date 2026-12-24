@@ -98,6 +98,10 @@ test('every chevron of the checks is the same size and stands at the right edge'
   await review(page).locator('.check-mark').click();
   const chevrons = review(page).locator('.check-results button > svg:last-child, .more-checks > summary > svg');
   await expect(chevrons).toHaveCount(6);
+  // The fold is a row like the others.
+  const fold = review(page).locator('.more-checks > summary');
+  await expect(fold).toHaveCSS('font-weight', '400');
+  expect((await fold.boundingBox())!.height).toBe((await review(page).locator('.check-row').first().boundingBox())!.height);
   const boxes = await Promise.all((await chevrons.all()).map(async (chevron) => (await chevron.boundingBox())!));
   for (const box of boxes) {
     expect(box.width).toBe(16);
@@ -107,6 +111,8 @@ test('every chevron of the checks is the same size and stands at the right edge'
 });
 
 test('on a phone Approve and Check this work share a row, and the branch stands below them', async ({ page }) => {
+  // The sheet slides in, which would move what is measured.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 390, height: 844 });
   const pull_request = { url: 'https://github.com/example/site/pull/16', number: 16, can_merge: true, review: { state: 'waiting', base: 'release/2026-12-long-running-branch' } };
   const mock = await openReview(page, { jobs: [result({ pull_request, verification: { checks: [failed] } })] });
@@ -118,6 +124,8 @@ test('on a phone Approve and Check this work share a row, and the branch stands 
   expect([second.y, second.width, second.height]).toEqual([first.y, first.width, first.height]);
   expect(first.width + second.width).toBeGreaterThan(340);
   expect(below.y).toBeGreaterThanOrEqual(first.y + first.height);
+  // A long name breaks; the number stays whole.
+  expect((await box(link.locator('.result-number'))).height).toBeLessThan(30);
   // Without the second button Approve is as wide as the page, unless the branch fits beside it.
   mock.jobs = [result({ pull_request, verification: { checks: [passed] } })];
   await page.reload();

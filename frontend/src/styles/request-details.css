@@ -25,6 +25,7 @@
 .workbench a.result-place { margin-inline: calc(-1 * var(--space-1)); padding-inline: var(--space-1); border-radius: var(--radius); }
 .workbench a.result-place:hover { background: var(--hover); color: var(--ink); }
 .result-place > svg:has(+ svg) { color: var(--muted); }
+.result-place > :is(svg, .result-number) { flex: none; }
 .result-place-name { min-width: 0; overflow-wrap: anywhere; }
 .folder-result { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; font-size: .875rem; }
 .folder-result[data-state="applied"] .result-place > svg:first-child { color: var(--ok); }
@@ -50,6 +51,7 @@
 /* A row with nothing to open keeps the chevron's place, so the times line up. */
 .workbench div.check-row { padding-right: calc(16px + 2 * var(--space-2)); }
 .more-checks { margin: 0 calc(-1 * var(--space-2)); }
+.workbench .thread-review .more-checks > summary { min-height: max(36px, var(--button-height)); font-weight: 400; }
 .more-checks > .check-results { margin: 0; }
 .more-checks > summary > span { flex: 1; min-width: 0; }
 .check-results .check-detail { margin: 0 0 var(--space-1); padding: 0 var(--space-2) 0 44px; line-height: 1.5; color: var(--ink-soft); }
