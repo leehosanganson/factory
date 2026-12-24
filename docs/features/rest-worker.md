@@ -151,10 +151,11 @@ Use this when agents run directly on your own Linux machine, without a container
 
 **What an agent can still reach.** Read this first:
 
-- **The whole network.** That includes the internet, your local network, and everything that listens on this machine, such as a Controller or a database on `127.0.0.1`. A service there that needs no password is open to the agent. So are the few programs that listen on an abstract Unix socket.
-- **Installed programs and system settings**, to read and not to change: `/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, the Nix store and profiles, the tool folders listed below, the folder that holds the agent program, and every folder you add to `read_only`. Do not keep keys in any of them.
+- **The whole network.** That includes the internet, your local network, and everything that listens on this machine, such as a Controller or a database on `127.0.0.1`. A service there that needs no password is open to the agent. Abstract Unix sockets, such as the one of a desktop's X server, are closed on Linux 6.12 and later. An older kernel, or one without Landlock, cannot close them. The Worker then says so in its log, and it runs nothing while an X server is open, because an agent could type into its windows.
+- **Installed programs and system settings**, to read and not to change: `/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, the Nix store and profiles, the tool folders listed below, the folder that holds the agent program, and every folder you add to `read_only`. For a check, only the program file and the file it links to are shown, not their folder. Do not keep keys in any of them.
 - **Its own key or login.** The key an agent signs in with is in its environment, and Pi can read its `auth.json`. An agent can send that key anywhere.
 - **The check caches of its own project.** A check may write the project's Go, npm and XDG caches, and later checks of the same project read them. Other projects have their own.
+- **Some names, never the contents.** An agent can list the folders that are mounted or covered for it, the Unix sockets of this machine, and the names of keys that the Linux kernel stores. A folder name can hold the name of a project.
 - **All the CPU, memory and disk space** that the Worker's user may use. There are no limits.
 
 **Turn it on.**
@@ -177,16 +178,19 @@ profile bwrap /usr/bin/bwrap flags=(unconfined) {
 }
 ```
 
-If an agent or a check needs a tool that is somewhere else, such as `/opt`, name its folder: `"host_sandbox": {"enabled": true, "read_only": ["/opt/tools"]}`. The Worker refuses `/`, your home folder, a folder that does not exist, and a folder that holds your home folder or one of the Worker's own files.
+If an agent needs a tool that is somewhere else, such as `/opt`, or a check needs the files beside its program, name the folder: `"host_sandbox": {"enabled": true, "read_only": ["/opt/tools"]}`. The Worker refuses `/`, your home folder, a folder that does not exist, and a folder that holds your home folder or one of the Worker's own files.
+
+**Where to keep the Worker's files.** Keep its config, its secret files and its projects in folders of their own, such as `/etc/factory/remote-worker.json`, and not directly in a folder that agents can see. When such a file is inside a folder that is shown, the sandbox covers the folder that holds it. That is not possible for a file directly in a shown folder, such as `/etc/secret` or a secret beside the agent program, so the Worker refuses to start, names both paths and asks you to move the file. It does the same when covering the folder would also hide something agents need, and for a file that does not exist yet. A config in the Nix store is fine, because nobody can replace it. The Worker checks this again before each agent and check.
 
 `host_sandbox` and the Docker `sandbox` cannot both be on. The config is also refused when it has a harness profile without an `adapter`, which the sandbox cannot confine, or with the `gemini` adapter: Gemini CLI accepts its system settings only from a file that root owns, and inside the sandbox no file looks owned by root.
 
 **What is hidden.** Everything that is not listed above. In particular:
 
-- Your home folder, with `~/.ssh`, `~/.claude`, `~/.claude.json`, `~/.pi`, `~/.config` and browser profiles. Only these tool folders in it are shown, to read: `~/.nvm`, `~/.npm-global/bin` and `lib`, `~/.local/bin`, `~/.local/share/pipx/venvs` and `shared`, `~/.local/pipx/venvs`, `~/.cargo/bin`, `~/.rustup/toolchains`, `~/.volta/bin` and `tools`, `~/go/bin`, and `~/.nix-profile`. On newer Nix setups that last one is a link into `~/.local/state/nix/profiles`; add that folder to `read_only` if an agent needs it.
+- Your home folder, with `~/.ssh`, `~/.claude`, `~/.claude.json`, `~/.pi`, `~/.config` and browser profiles. Only these tool folders in it are shown, to read: `~/.nvm`, `~/.npm-global/bin` and `lib`, `~/.local/bin`, `~/.local/share/pipx/venvs` and `shared`, `~/.local/pipx/venvs`, `~/.cargo/bin`, `~/.rustup/toolchains`, `~/.volta/bin` and `tools`, `~/go/bin`, and `~/.nix-profile`.
 - The Worker's own files, also when they sit inside a folder that is shown: its config, its secret files, the projects folder, every repository checkout, the folders in `CLAUDE_CONFIG_DIR` and `PI_CODING_AGENT_DIR`, and every other job's worktree and Thread state.
 - `/run`, with the Docker socket and the session bus. Only the file that `/etc/resolv.conf` points to is shown.
 - All other processes on the machine, with their environment and open files.
+- The keys that the Linux kernel stores for your user or the Worker's session. The system calls for such keys do not work in the sandbox.
 
 **Sign-in.** Factory never copies a login.
 
@@ -198,8 +202,8 @@ If an agent or a check needs a tool that is somewhere else, such as `/opt`, name
 
 **Known limits.**
 
-- Linux only.
-- A stop ends the agent at once. It gets no time to save its work or its session.
+- Linux only, 5.4 or later.
+- A stop ends the agent at once. It gets no time to save its work or its session. When an agent or a check ends, by itself or not, everything it started in the background ends too, before the Worker looks at the files.
 - A Claude Code Thread that started before you turned the sandbox on keeps its files, but its next run does not remember the earlier conversation.
 - The Worker reports such runs as `process` and does not claim `sandboxed`, so it gets no work from [limited projects](server-install.md#limiting-who-can-open-a-project), and no project can be limited while it is connected.
 - The sandbox relies on the Linux kernel. Someone who can break the kernel's user namespaces can break out.
