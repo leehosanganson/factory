@@ -134,7 +134,7 @@ in
     localWorker.enable = mkOption {
       type = types.bool;
       default = true;
-      description = "Run a Worker on this machine. Without one, jobs wait for a Worker on another machine.";
+      description = "Run a Worker on this machine. Without one, this machine needs no agents, and queued jobs wait for a Worker on another machine.";
     };
     remoteWorkers = {
       enable = lib.mkEnableOption "Workers on other machines, through the HTTPS address of the dashboard";

@@ -29,8 +29,9 @@ let
 
   storeSecret = toString (pkgs.writeText "not-a-secret" "placeholder");
 
-  darwinWith =
-    secretFile:
+  darwinWith = secretFile: darwinWithSettings (settings secretFile);
+  darwinWithSettings =
+    workerSettings:
     nix-darwin.lib.darwinSystem {
       system = "aarch64-darwin";
       modules = [
@@ -40,7 +41,7 @@ let
           services.factory-worker = {
             enable = true;
             instances.main = {
-              settings = settings secretFile;
+              settings = workerSettings;
               environment.DOCKER_HOST = "unix:///var/lib/factory-worker/.colima/default/docker.sock";
               environmentFiles = [ "/var/lib/factory-worker/secrets/env" ];
             };
@@ -126,6 +127,11 @@ let
         true
     )).success;
   evaluates = config: lib.hasSuffix ".drv" config.system.build.toplevel.drvPath;
+
+  hostSandbox.services.factory-worker.instances.local.settings.host_sandbox = {
+    enabled = true;
+    read_only = [ "/opt/tools" ];
+  };
 
   settingsFor =
     extra: (serverWith "factory.home.arpa" extra).services.factory-worker.instances.local.settings;
@@ -247,6 +253,33 @@ let
           "widget"
         ];
     "nixos assertions pass" = failedAssertions nixos == [ ];
+    "the host sandbox changes only three settings and adds bubblewrap" =
+      let
+        before = (serverWith "factory.home.arpa" { }).systemd.services.factory-worker-local;
+        after = (serverWith "factory.home.arpa" hostSandbox).systemd.services.factory-worker-local;
+        changed = lib.filterAttrs (name: value: value != before.serviceConfig.${name}) after.serviceConfig;
+        hasBubblewrap = unit: lib.any (package: lib.getName package == "bubblewrap") unit.path;
+      in
+      removeAttrs changed [ "ExecStart" ] == {
+        ProtectKernelTunables = false;
+        ProtectKernelLogs = false;
+        ProtectHostname = "private";
+      }
+      && hasBubblewrap after
+      && !hasBubblewrap before;
+    "the host sandbox evaluates on ARM Linux" = evaluates (
+      serverOn "aarch64-linux" "factory.home.arpa" hostSandbox
+    );
+    "darwin refuses the host sandbox" =
+      lib.length (
+        failedAssertions
+          (darwinWithSettings (
+            settings "/var/lib/factory-worker/secrets/shared"
+            // {
+              host_sandbox.enabled = true;
+            }
+          )).config
+      ) == 1;
     "nixos rejects a store secret" = failedAssertions (nixosWith storeSecret) != [ ];
   };
   failed = lib.attrNames (lib.filterAttrs (_: ok: !ok) checks);

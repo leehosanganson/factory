@@ -44,6 +44,17 @@ let
 
   unitName = name: "factory-worker-${name}";
 
+  # With the usual values of these three, systemd mounts over parts of /proc, and the kernel then refuses bubblewrap
+  # a /proc of its own. The Worker is not root and has no capabilities, so it still cannot change what they guard.
+  hardeningFor =
+    instance:
+    import ./hardening.nix
+    // lib.optionalAttrs (common.hostSandboxEnabled instance) {
+      ProtectKernelTunables = false;
+      ProtectKernelLogs = false;
+      ProtectHostname = "private";
+    };
+
   serviceFor = name: instance: {
     description = "Factory standalone HTTP Worker (${name})";
     wantedBy = [ "multi-user.target" ];
@@ -56,7 +67,7 @@ let
     startLimitBurst = 5;
     path = common.workerPath instance;
     environment = common.baseEnvironment instance // instance.environment;
-    serviceConfig = import ./hardening.nix // {
+    serviceConfig = hardeningFor instance // {
       Type = "simple";
       ExecStart = "${lib.getExe cfg.package} worker remote --config ${common.configPath name instance}";
       User = cfg.user;

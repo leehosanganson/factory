@@ -1,4 +1,5 @@
 # A server without a local Worker, and a Worker on a second machine that reaches it over HTTPS.
+# The Worker runs its agent without the host sandbox first, then with it.
 { self, pkgs }:
 let
   inherit (pkgs) lib;
@@ -17,6 +18,9 @@ let
   agent = pkgs.writeShellScript "claude" ''
     case " $* " in *' json '*) echo '{"is_error":false}'; exit ;; esac
     cat > task.txt
+    for file in /var/lib/factory-worker-secret/shared /var/lib/factory-worker/main/state/factory/rest-server/*/threads/*/worktree/task.txt; do
+      if cat "$file" > /dev/null; then echo "$file"; fi
+    done > readable.txt
     echo 'Created task.txt.'
   '';
 in
@@ -48,6 +52,8 @@ pkgs.testers.runNixOSTest {
       imports = [ self.nixosModules.factory-worker ];
       networking.hosts.${nodes.server.networking.primaryIPAddress} = [ "factory.home.arpa" ];
       environment.systemPackages = [ pkgs.git ];
+      specialisation.sandbox.configuration.services.factory-worker.instances.main.settings.host_sandbox.enabled =
+        true;
       security.pki.certificateFiles = [ "${ca}/root.crt" ];
       services.factory-worker = {
         enable = true;
@@ -89,7 +95,8 @@ pkgs.testers.runNixOSTest {
 
     def run_task(task):
         body = json.dumps(dict(repository='local', task=task))
-        ticket = json.loads(worker.succeed(f"{api}/threads -H 'Idempotency-Key: {len(task)}' --json {shlex.quote(body)}"))
+        # Refused until the Worker has reported that its agent is ready.
+        ticket = json.loads(worker.wait_until_succeeds(f"{api}/threads -H 'Idempotency-Key: {len(task)}' --json {shlex.quote(body)}", timeout=60))
         return ticket['job']['id'], f"{state}/state/factory/rest-server/*/threads/{ticket['thread']['id']}/worktree"
 
     def wait_for(job):
@@ -153,11 +160,25 @@ pkgs.testers.runNixOSTest {
                 worker.wait_until_succeeds(f'{api}/harness | grep -q status.:.passed', timeout=60)
         worker.succeed('systemctl stop factory-worker-main')
         job, files = run_task('note-one')
-        worker.sleep(5)
+        worker.sleep(16)
         worker.succeed(f'{api}/jobs/{job} | grep -q status.:.queued')
+        worker.succeed(f"({api}/threads -H Idempotency-Key:late --json '{{\"repository\":\"local\",\"task\":\"late\"}}' || true) | grep -q execution_not_ready")
         worker.succeed('systemctl start factory-worker-main')
         wait_for(job)
         worker.succeed(f'grep -q note-one {files}/task.txt')
+
+    with subtest('the host sandbox hides the secret and other jobs from an agent'):
+        # Without it, an agent reads both.
+        second, second_files = run_task('note-two!')
+        wait_for(second)
+        readable = worker.succeed(f'cat {second_files}/readable.txt').split()
+        assert len(readable) == 3 and secret in readable, readable
+        worker.succeed('/run/current-system/specialisation/sandbox/bin/switch-to-configuration test >&2')
+        third, third_files = run_task('note-three')
+        wait_for(third)
+        worker.succeed(f'grep -q note-three {third_files}/task.txt')
+        readable = worker.succeed(f'cat {third_files}/readable.txt').split()
+        assert readable == worker.succeed(f'echo {third_files}/task.txt').split(), readable
         server.fail('test -e /var/lib/factory-worker')
 
     with subtest('back up and restore a server without a local Worker'):

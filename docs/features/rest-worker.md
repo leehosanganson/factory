@@ -229,7 +229,7 @@ If an agent needs a tool that is somewhere else, such as `/opt`, or a check need
 
 **Known limits.**
 
-- Linux only, 5.4 or later. The [NixOS module](nix-worker.md) has no option for it yet.
+- Linux only, 5.4 or later. On NixOS, set it in the [Worker module](nix-worker.md#agents-without-docker).
 - When the sandbox refuses to run an agent or a check, the job shows only that it failed. The reason is in the Worker's log, on a line with `host sandbox did not run a program:`.
 - A stop ends the agent at once. It gets no time to save its work or its session. When an agent or a check ends, by itself or not, everything it started in the background ends too, before the Worker looks at the files.
 - A Claude Code Thread that started before you turned the sandbox on keeps its files, but its next run does not remember the earlier conversation.
