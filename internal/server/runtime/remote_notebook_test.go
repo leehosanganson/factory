@@ -62,6 +62,20 @@ func TestNotebookCallsRoundTripThroughTheFolder(t *testing.T) {
 		t.Fatalf("list: %+v", listed)
 	}
 
+	if strings.Contains(string(listed.Data), `"links"`) {
+		t.Fatalf("a list that did not ask for links has them: %s", listed.Data)
+	}
+	if err := os.WriteFile(filepath.Join(root, made.Name, "pages", "links.md"), []byte("# Links\n[[budget]]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linked := deliverNow(ctx, root, notebookCallFor(t, "c2l", "list_pages", made.Name, map[string]string{"links": "true"}))
+	if !linked.OK || !strings.Contains(string(linked.Data), `"links":["budget.md"]`) {
+		t.Fatalf("list with links: %+v", linked)
+	}
+	if err := os.Remove(filepath.Join(root, made.Name, "pages", "links.md")); err != nil {
+		t.Fatal(err)
+	}
+
 	var pages struct {
 		Pages []notebookPageDTO `json:"pages"`
 	}

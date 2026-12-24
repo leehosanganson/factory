@@ -181,6 +181,8 @@ type notebookPageDTO struct {
 	Hash      string    `json:"hash"`
 	Size      int64     `json:"size"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// Links are the files of the notebook the page links to or shows. They are sent only when asked for.
+	Links []string `json:"links,omitempty"`
 }
 
 func notebookPageFor(page projectsfolder.Page) notebookPageDTO {
@@ -248,13 +250,28 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		}
 		return json.Marshal(map[string]any{"links": links})
 	case "list_pages":
-		list, err := folder.ListPages(ctx, call.Notebook)
+		var args struct {
+			// Links also asks which files each page links to. An older Controller does not send it.
+			Links string `json:"links"`
+		}
+		if json.Unmarshal(call.Args, &args) != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		var list projectsfolder.PageList
+		var links map[string][]string
+		if args.Links == "true" {
+			list, links, err = folder.PagesWithLinks(ctx, call.Notebook)
+		} else {
+			list, err = folder.ListPages(ctx, call.Notebook)
+		}
 		if err != nil {
 			return nil, err
 		}
 		dtos := make([]notebookPageDTO, 0, len(list.Pages))
 		for _, page := range list.Pages {
-			dtos = append(dtos, notebookPageFor(page))
+			dto := notebookPageFor(page)
+			dto.Links = links[page.Path]
+			dtos = append(dtos, dto)
 		}
 		return json.Marshal(map[string]any{"pages": dtos, "pictures": list.Pictures, "truncated": list.Truncated, "skipped": list.Skipped})
 	case "add_picture":

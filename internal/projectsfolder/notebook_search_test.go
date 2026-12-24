@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -259,5 +260,40 @@ func TestPageLinks(t *testing.T) {
 	}
 	if _, err := f.PageLinks(t.Context(), name, "pages/missing.md"); !errors.Is(err, ErrPageNotFound) {
 		t.Fatal(err)
+	}
+}
+
+func TestPagesWithLinks(t *testing.T) {
+	root := t.TempDir()
+	f := openFolder(t, root, plentyLimits())
+	name := newNotebookForTest(t, f, "Home", "blank")
+	dir := filepath.Join(root, name, "pages")
+	mustAddPicture(t, f, name, uploadOne, "Kitchen plan.png", pngOf(100, "plan"))
+	for file, body := range map[string]string{
+		"budget.md": "---\ntype: decision\n---\n# House budget\n[[budget]] itself, [no page](gone.md), [web](https://example.com/plan.md)",
+		"plan.md":   "# Plan\n[[House budget]] and [again](budget.md#costs), ![Kitchen](Kitchen%20plan.png), [[Tiles|the tiles]]\n```\n[[welcome]]\n```",
+		"tiles.md":  "# Budget\nSee [[budget]]. A file name comes before a title.\n[Up](../plan.md) `[[plan]]`",
+	} {
+		writeSearchPage(t, dir, file, body, 1)
+	}
+	list, links, err := f.PagesWithLinks(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{"pages/plan.md": {"budget.md", "Kitchen plan.png", "tiles.md"}, "pages/tiles.md": {"budget.md"}}
+	delete(links, "pages/welcome.md")
+	if len(list.Pages) != 4 || !maps.EqualFunc(links, want, slices.Equal) {
+		t.Fatalf("got %v, want %v", links, want)
+	}
+
+	var many strings.Builder
+	for i := range maxListedLinks + 5 {
+		file := fmt.Sprintf("n%d.md", i)
+		writeSearchPage(t, dir, file, "# N", 1)
+		fmt.Fprintf(&many, "[[n%d]]\n", i)
+	}
+	writeSearchPage(t, dir, "many.md", many.String(), 1)
+	if _, links, err = f.PagesWithLinks(t.Context(), name); err != nil || len(links["pages/many.md"]) != maxListedLinks {
+		t.Fatalf("got %d links, err %v", len(links["pages/many.md"]), err)
 	}
 }
