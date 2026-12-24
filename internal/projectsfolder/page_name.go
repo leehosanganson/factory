@@ -186,10 +186,10 @@ func pageOnDisk(dir, pagePath string) (exact bool, twin string, err error) {
 	return exact, twin, nil
 }
 
-// addedPageProblems finds the pages a result adds under a name the notebook cannot take: one that Factory would not
-// make, or one that some computers treat as the same file as another page. present holds the pages of the notebook
-// now, or nil for a result that is already kept; inResult holds the pages of the result itself.
-func addedPageProblems(changes []resultChange, inResult, present map[string]bool) map[string]string {
+// addedPageProblems finds the pages and pictures a result adds under a name the notebook cannot take: one that Factory would not
+// make, or one that some computers treat as the same file as another one. present holds the files of the notebook
+// now, or nil for a result that is already kept; inResult holds the files of the result itself.
+func addedPageProblems(changes []resultChange, inResult, present map[string]int64) map[string]string {
 	added := map[string]bool{}
 	removed := map[string]bool{}
 	for _, change := range changes {
@@ -203,21 +203,25 @@ func addedPageProblems(changes []resultChange, inResult, present map[string]bool
 		}
 	}
 	for page := range present {
-		if !removed[page] && !inResult[page] {
+		if _, both := inResult[page]; !removed[page] && !both {
 			taken[pageKey(page)] = append(taken[pageKey(page)], page)
 		}
 	}
 	problems := map[string]string{}
 	for _, change := range changes {
-		if change.Status != "A" || !ValidPagePath(change.Path) {
+		picture := ValidPicturePath(change.Path)
+		if change.Status != "A" || !picture && !ValidPagePath(change.Path) {
 			continue
 		}
 		key := pageKey(change.Path)
 		switch {
-		case !ValidNewPagePath(change.Path):
+		case !picture && !ValidNewPagePath(change.Path):
 			problems[change.Path] = problemPageNewName
 		case slices.ContainsFunc(taken[key], func(other string) bool { return other != change.Path }):
 			problems[change.Path] = problemPageTwin
+			if picture {
+				problems[change.Path] = problemPictureTwin
+			}
 		default:
 			taken[key] = append(taken[key], change.Path)
 		}

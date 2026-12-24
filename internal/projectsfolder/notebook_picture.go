@@ -199,6 +199,35 @@ func readPicture(pagesDir *os.File, file string) ([]byte, error) {
 	return data, nil
 }
 
+// pictureTitle is what a list calls a picture: its name without the ending.
+func pictureTitle(picturePath string) string {
+	return strings.TrimSuffix(path.Base(picturePath), path.Ext(picturePath))
+}
+
+// pictureVersion reads a picture at a version, with the checks a picture in the folder gets.
+func pictureVersion(ctx context.Context, dir, picturePath, versionID string) (string, error) {
+	spec := versionID + ":" + picturePath
+	sizeOut, err := git(ctx, dir, "cat-file", "-s", spec)
+	if err != nil {
+		return "", ErrVersionNotFound
+	}
+	size, err := strconv.ParseInt(sizeOut, 10, 64)
+	if err != nil {
+		return "", ErrVersionNotFound
+	}
+	if size > MaxPictureBytes {
+		return "", ErrPictureTooLarge
+	}
+	data, err := gitRaw(ctx, dir, "cat-file", "blob", spec)
+	if err != nil {
+		return "", ErrVersionNotFound
+	}
+	if !PictureMatchesName([]byte(data[:min(len(data), pictureHeadBytes)]), path.Base(picturePath)) {
+		return "", ErrPictureKind
+	}
+	return data, nil
+}
+
 // pictureProblem maps a picture that can't be shown to a plain reason for the list.
 func pictureProblem(err error) string {
 	switch {
@@ -377,7 +406,7 @@ func (f *Folder) AddPicture(ctx context.Context, name string, chunk PictureChunk
 		if _, err := git(ctx, dir, "add", "--", picturePath); err != nil {
 			return Picture{}, ErrUnsupportedLayout
 		}
-		title := strings.TrimSuffix(final, path.Ext(final))
+		title := pictureTitle(final)
 		if err := commitAs(ctx, dir, ActorYou, pageSubject(ActorYou, "Added "+title, title), "create", contributorTrailers(credits)...); err != nil {
 			return Picture{}, err
 		}
