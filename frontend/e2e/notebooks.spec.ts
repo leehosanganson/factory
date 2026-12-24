@@ -469,7 +469,7 @@ test('the notebook list shows skipped files with their plain reason', async ({ p
   await open(page, freshMock());
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   const skipped = page.getByRole('list', { name: 'Skipped files' });
-  await expect(skipped).toContainText('Skipped');
+  await expect(page.getByRole('heading', { name: 'Not shown', exact: true })).toBeVisible();
   await expect(skipped).toContainText('archive.md');
   await expect(skipped).toContainText('This file is larger than 256 KB.');
   await checkAt(page, 'page-list');
