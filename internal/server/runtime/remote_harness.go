@@ -210,10 +210,10 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
 	case sandboxed:
 		plan = sandboxHostCheckPlan(plan, attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook), ws.WorktreePath)
-		evidence, err = runRemoteCheckPlan(ctx, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
+		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
 	default:
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
-		evidence, err = runRemoteCheckPlan(ctx, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
+		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
 	}
 	if live.workLost() {
 		evidence.Limitations = append(evidence.Limitations, restjobs.LimitationNotePausedWorkNotKept)

@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/leehosanganson/factory/internal/hostsandbox"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
 	restworker "github.com/leehosanganson/factory/internal/worker"
@@ -93,14 +94,14 @@ func planRemoteChecks(config restserver.RemoteWorkerConfig, worktree, preset str
 // with a native agent does: the project's saved choice, then checks detected in
 // the job worktree unless autoChecks is off. The executor runs operator
 // verification_checks itself and calls this only when there are none.
-func projectChecks(autoChecks bool, preset func(alias string) (string, error), cacheRoot string) func(context.Context, restjobs.Snapshot, string) (restworker.ProjectCheckResult, error) {
+func projectChecks(autoChecks bool, preset func(alias string) (string, error), cacheRoot string, host *hostsandbox.Sandbox) func(context.Context, restjobs.Snapshot, string) (restworker.ProjectCheckResult, error) {
 	return func(ctx context.Context, job restjobs.Snapshot, worktree string) (restworker.ProjectCheckResult, error) {
 		chosen, err := preset(job.Request.Repository)
 		if err != nil {
 			return restworker.ProjectCheckResult{Evidence: configuredCheckPlan(nil).evidence()}, err
 		}
 		plan := planRemoteChecks(restserver.RemoteWorkerConfig{AutoChecks: &autoChecks}, worktree, chosen)
-		evidence, err := runRemoteCheckPlan(ctx, worktree, plan, cacheRoot)
+		evidence, err := runRemoteCheckPlanIn(ctx, host, worktree, plan, cacheRoot)
 		names := make([]string, len(plan.checks))
 		for i, check := range plan.checks {
 			names[i] = pullRequestCheckName(check)
@@ -211,6 +212,12 @@ func runRemoteChecks(ctx context.Context, workdir string, checks [][]string) (re
 // runRemoteCheckPlan runs plan in workdir. cacheRoot holds the persistent,
 // Worker-owned tool caches for advisory checks; it must lie outside workdir.
 func runRemoteCheckPlan(ctx context.Context, workdir string, plan remoteCheckPlan, cacheRoot string) (restjobs.VerificationEvidence, error) {
+	return runRemoteCheckPlanIn(ctx, nil, workdir, plan, cacheRoot)
+}
+
+// runRemoteCheckPlanIn is runRemoteCheckPlan with the checks confined by host when it is set. Each check's
+// writable folders are its own scratch folder and, for advisory checks, the tool caches.
+func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdir string, plan remoteCheckPlan, cacheRoot string) (restjobs.VerificationEvidence, error) {
 	evidence := plan.evidence()
 	if len(plan.checks) == 0 {
 		return evidence, nil
@@ -224,6 +231,8 @@ func runRemoteCheckPlan(ctx context.Context, workdir string, plan remoteCheckPla
 		return evidence, nil
 	}
 	var env []string
+	var stateDir string
+	var readWrite []string
 	if plan.checks[0].Advisory {
 		scratch, err := os.MkdirTemp("", "factory-checks-")
 		if err != nil {
@@ -249,15 +258,26 @@ func runRemoteCheckPlan(ctx context.Context, workdir string, plan remoteCheckPla
 			}
 		}()
 		env = advisoryCheckEnvironment(workdir, scratch, caches)
+		stateDir = scratch
+		readWrite = []string{caches.xdg, caches.goBuild, caches.goModules, caches.npm}
 	} else {
 		env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + workdir, "PWD=" + workdir}
+	}
+	runner := restworkflow.ProcessPipelineCheckRunner{Sandbox: host, StateDir: stateDir, ReadWrite: readWrite}
+	if host != nil && stateDir == "" {
+		dir, err := os.MkdirTemp("", "factory-check-state-")
+		if err != nil {
+			return evidence, err
+		}
+		defer os.RemoveAll(dir)
+		runner.StateDir = dir
 	}
 	budgetEnd := remoteCheckBudgetEnd(ctx, len(plan.checks))
 	for i, check := range plan.checks {
 		if len(check.Argv) == 0 {
 			return evidence, errors.New("invalid configured check")
 		}
-		outcome := runRemoteCheck(ctx, workdir, check.Argv, env, budgetEnd)
+		outcome := runRemoteCheck(ctx, runner, workdir, check.Argv, env, budgetEnd)
 		evidence.Checks[i].Outcome = outcome
 		if outcome == restjobs.VerificationPassed {
 			continue
@@ -275,7 +295,7 @@ func runRemoteCheckPlan(ctx context.Context, workdir string, plan remoteCheckPla
 
 // runRemoteCheck runs one check under the per-check timeout and the remaining
 // budget. The process group is killed on timeout or cancellation.
-func runRemoteCheck(ctx context.Context, workdir string, argv, env []string, budgetEnd time.Time) string {
+func runRemoteCheck(ctx context.Context, runner restworkflow.ProcessPipelineCheckRunner, workdir string, argv, env []string, budgetEnd time.Time) string {
 	if ctx.Err() != nil {
 		return restjobs.VerificationCanceled
 	}
@@ -285,7 +305,6 @@ func runRemoteCheck(ctx context.Context, workdir string, argv, env []string, bud
 	}
 	checkCtx, stop := context.WithTimeout(ctx, limit)
 	defer stop()
-	runner := restworkflow.ProcessPipelineCheckRunner{}
 	_, err := runner.Run(checkCtx, workdir, argv, io.Discard, env)
 	switch {
 	case err == nil:

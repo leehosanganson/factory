@@ -13,6 +13,7 @@ import (
 	"github.com/leehosanganson/factory/internal/harness/gemini"
 	"github.com/leehosanganson/factory/internal/harness/opencode"
 	"github.com/leehosanganson/factory/internal/harness/pi"
+	"github.com/leehosanganson/factory/internal/hostsandbox"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/sandbox"
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -28,6 +29,9 @@ type nativeHarness struct {
 	// which reaches models only through the model gateway. The executable
 	// and the Worker's own agent sign-ins are then unused.
 	sandbox *sandboxExecutor
+	// host, when set and sandbox is nil, runs the agent as an ordinary program
+	// confined by the host sandbox. See hostsandbox.
+	host *hostsandbox.Sandbox
 }
 
 func isNativeAdapter(adapter string) bool {
@@ -80,17 +84,17 @@ func (h nativeHarness) runner(settings restapi.HarnessSettings, apiKey string) h
 	}
 	switch h.adapter {
 	case "claude":
-		return claude.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey}
+		return claude.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey, Sandbox: h.host}
 	case "codex":
-		return codex.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("CODEX_BASE_URL")}
+		return codex.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("CODEX_BASE_URL"), Sandbox: h.host}
 	case "opencode":
-		return opencode.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("OPENCODE_BASE_URL")}
+		return opencode.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("OPENCODE_BASE_URL"), Sandbox: h.host}
 	case "gemini":
-		return gemini.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("GEMINI_BASE_URL"), SystemSettings: gemini.SystemSettingsPath}
+		return gemini.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("GEMINI_BASE_URL"), SystemSettings: gemini.SystemSettingsPath, Sandbox: h.host}
 	case "a2a-pi":
-		return a2api.Runner{Native: pi.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model}}
+		return a2api.Runner{Native: pi.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model, Sandbox: h.host}}
 	default:
-		return pi.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model}
+		return pi.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model, Sandbox: h.host}
 	}
 }
 
@@ -100,15 +104,15 @@ func (h nativeHarness) validate(ctx context.Context, settings restapi.HarnessSet
 	}
 	switch h.adapter {
 	case "claude":
-		return claude.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey}.Validate(ctx, settings.Provider)
+		return claude.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey, Sandbox: h.host}.Validate(ctx, settings.Provider)
 	case "codex":
-		return codex.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("CODEX_BASE_URL")}.Validate(ctx, settings.Provider)
+		return codex.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("CODEX_BASE_URL"), Sandbox: h.host}.Validate(ctx, settings.Provider)
 	case "opencode":
-		return opencode.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("OPENCODE_BASE_URL")}.Validate(ctx, settings.Provider)
+		return opencode.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("OPENCODE_BASE_URL"), Sandbox: h.host}.Validate(ctx, settings.Provider)
 	case "gemini":
-		return gemini.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("GEMINI_BASE_URL"), SystemSettings: gemini.SystemSettingsPath}.Validate(ctx, settings.Provider)
+		return gemini.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("GEMINI_BASE_URL"), SystemSettings: gemini.SystemSettingsPath, Sandbox: h.host}.Validate(ctx, settings.Provider)
 	}
-	return pi.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model}.Validate(ctx)
+	return pi.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model, Sandbox: h.host}.Validate(ctx)
 }
 
 // models lists the choices offered in Harness settings. Pi reads its local
@@ -143,7 +147,7 @@ func (h nativeHarness) models(ctx context.Context) []restapi.HarnessModel {
 			}
 			break
 		}
-		if output, err := pi.ListModels(ctx, h.executable); err == nil {
+		if output, err := pi.ListModels(ctx, h.host, h.executable); err == nil {
 			models = parseHarnessModels(output)
 		}
 	}

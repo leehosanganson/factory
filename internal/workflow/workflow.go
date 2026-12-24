@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/leehosanganson/factory/internal/hostsandbox"
 )
 
 var workflowStages = []string{"requirements", "implement", "review", "document"}
@@ -330,10 +332,15 @@ func (w Workflow) RunContext(ctx context.Context, task string) error {
 	return nil
 }
 
-type ProcessPipelineCheckRunner struct{}
+// ProcessPipelineCheckRunner runs a check directly. A set Sandbox confines it to the workdir, StateDir and ReadWrite.
+type ProcessPipelineCheckRunner struct {
+	Sandbox   *hostsandbox.Sandbox
+	StateDir  string
+	ReadWrite []string
+}
 
-func (ProcessPipelineCheckRunner) Run(ctx context.Context, workdir string, args []string, output io.Writer, env []string) (int, error) {
-	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+func (r ProcessPipelineCheckRunner) Run(ctx context.Context, workdir string, args []string, output io.Writer, env []string) (int, error) {
+	cmd := r.Sandbox.Command(ctx, hostsandbox.Job{WorkDir: workdir, StateDir: r.StateDir, ReadWrite: r.ReadWrite}, args[0], args[1:]...)
 	configureProcessCancellation(cmd)
 	cmd.Dir = workdir
 	if env != nil {
