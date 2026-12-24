@@ -22,7 +22,8 @@
 .every-mark[data-tone="accent"] { color: var(--accent); }
 .every-mark[data-tone="ok"] { color: var(--ok); }
 .every-mark[data-tone="bad"] { color: var(--bad); }
-.every-link { grid-area: title; min-width: 0; overflow: hidden; color: var(--ink); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
+.every-title { grid-area: title; display: flex; align-items: center; gap: 4px; min-width: 0; }
+.every-link { min-width: 0; overflow: hidden; color: var(--ink); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
 .every-link::after { content: ""; position: absolute; inset: 0; }
 .every-link:focus { outline: none; }
 .every-project { grid-area: project; display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--muted); }
@@ -33,12 +34,12 @@
 .every-notes:empty { display: none; }
 .every-notes p { margin: 0; }
 .every-error svg { flex: none; color: var(--warn); }
-.everything-page .every-empty { display: grid; justify-items: center; gap: var(--space-3); padding: var(--space-6) var(--space-4); border: 1px dashed var(--line-strong); border-radius: var(--radius); color: var(--muted); text-align: center; }
+.everything-page .every-empty { display: grid; justify-items: center; gap: var(--space-3); padding: var(--space-8) var(--space-4); border: 0; color: var(--muted); text-align: center; }
 .everything-page .every-empty p { margin: 0; }
 .every-more { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-3); }
 @media (width < 941px) {
   .every-row { grid-template-columns: 16px minmax(0, 1fr) 26px 40px; grid-template-areas: "mark title face time"; align-content: center; row-gap: 0; height: 56px; }
-  .every-row:has(.every-project-name:not(:empty), .project-lock) { grid-template-areas: "mark title face time" ". project project project"; grid-template-rows: auto auto; }
+  .every-row:has(.every-project) { grid-template-areas: "mark title face time" ". project project project"; grid-template-rows: auto auto; }
   .every-project { font-size: .875rem; }
   .every-search { max-width: none; }
   .every-kinds { flex: 1 1 100%; }

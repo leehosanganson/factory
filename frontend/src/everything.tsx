@@ -309,7 +309,8 @@ function useRowOrder(view: string, sorted: Row[], hold: boolean): Row[] {
 }
 
 // EverythingRow shows one mark: a request's status, or a notebook's or page's kind. A project that only repeats the
-// row's title is left out, so a notebook does not name itself twice. A limited project shows its lock beside its name.
+// row's title is left out, so a notebook does not name itself twice. A limited
+// project shows its lock beside its name, which for a notebook is the title.
 function EverythingRow({ row, gap }: { row: Row; gap: boolean }) {
   const kind = rowWords[row.kind];
   const project = row.label && row.label !== row.title ? row.label : '';
@@ -318,8 +319,8 @@ function EverythingRow({ row, gap }: { row: Row; gap: boolean }) {
     {row.status
       ? <span className="every-mark" role="img" aria-label={name} title={name} data-tone={row.status.tone}><Icon name={statusIcons[row.status.key]} /></span>
       : <span className="every-mark" role="img" aria-label={name} title={name}><Icon name={rowIcons[row.kind]} /></span>}
-    <a className="every-link" href={row.href}>{row.title}</a>
-    <span className="every-project"><span className="every-project-name">{project}</span><ProjectLock name={row.project} /></span>
+    <span className="every-title"><a className="every-link" href={row.href}>{row.title}</a>{!project && <ProjectLock name={row.project} />}</span>
+    {project && <span className="every-project"><span className="every-project-name">{project}</span><ProjectLock name={row.project} /></span>}
     <span className="every-face">{row.agent ? <Face name={row.agent} agent /> : row.owner ? <Face name={row.owner} /> : null}</span>
     {row.updated > 0 && <time className="every-time" dateTime={new Date(row.updated).toISOString()} title={new Date(row.updated).toLocaleString()}>{shortAge(row.updated)}</time>}
   </li>;

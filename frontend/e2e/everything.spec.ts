@@ -500,7 +500,7 @@ test('a request row shows its assignee as a face, and a request with no assignee
 test('a notebook does not repeat its name as the project, and a page names its notebook', async ({ page }) => {
   await signIn(page);
   await openEverything(page);
-  await expect(page.locator('.every-row[data-kind="notebook"]', { hasText: 'Home renovation' }).locator('.every-project-name')).toBeEmpty();
+  await expect(page.locator('.every-row[data-kind="notebook"]', { hasText: 'Home renovation' }).locator('.every-project')).toHaveCount(0);
   await expect(page.locator('.every-row[data-kind="page"]', { hasText: 'Renovation plan' }).locator('.every-project')).toHaveText('Home renovation');
 });
 
@@ -528,7 +528,7 @@ test('the time ends on the same edge as the row rule, and a ten-minute time read
 test('a notebook row whose title equals its project shows no project text', async ({ page }) => {
   await signIn(page);
   await openEverything(page);
-  await expect(page.locator('.every-row[data-kind="notebook"]', { hasText: 'Shop plan' }).locator('.every-project-name')).toBeEmpty();
+  await expect(page.locator('.every-row[data-kind="notebook"]', { hasText: 'Shop plan' }).locator('.every-project')).toHaveCount(0);
 });
 
 test('phone rows are one height, the title stays on one line with an ellipsis, and the project sits under it', async ({ page }) => {
@@ -567,6 +567,26 @@ test('phone rows centre their text: a title with a project sits in the middle, a
   expect(Math.abs(alone.above - alone.below)).toBeLessThan(2);
 });
 
+for (const width of [1280, 390]) {
+  test(`every time ends at the same edge, and a limited notebook has its lock beside its title at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signIn(page, { limited: ['home-reno'] });
+    await openEverything(page);
+    await expect(rows(page)).toHaveCount(10);
+    const edges = await page.locator('.every-time').evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().right)));
+    expect(edges).toHaveLength(10);
+    expect(Math.max(...edges) - Math.min(...edges)).toBeLessThanOrEqual(1);
+    const beside = await page.locator('.every-row[data-kind="notebook"]', { hasText: 'Home renovation' }).evaluate((row) => {
+      const link = row.querySelector('.every-link')!.getBoundingClientRect();
+      const lock = row.querySelector('.project-lock')!.getBoundingClientRect();
+      return { gap: lock.left - link.right, rise: Math.abs((lock.top + lock.bottom) / 2 - (link.top + link.bottom) / 2) };
+    });
+    expect(beside.gap).toBeGreaterThanOrEqual(0);
+    expect(beside.gap).toBeLessThan(10);
+    expect(beside.rise).toBeLessThan(4);
+  });
+}
+
 test('the notebook error sits under the filters, with the warning mark, and does not push the filters down', async ({ page }) => {
   await signIn(page, { list: 'unavailable' });
   await openEverything(page);
@@ -580,30 +600,6 @@ test('the notebook error sits under the filters, with the warning mark, and does
     return { noteBelowTools: note.top >= tools.bottom - 1, notesAfterTools: (list & Node.DOCUMENT_POSITION_PRECEDING) !== 0 };
   });
   expect(below).toEqual({ noteBelowTools: true, notesAfterTools: true });
-});
-
-test('the empty box border shows in the dark theme as well as the light', async ({ page }) => {
-  await signIn(page, { requests: [], notebooks: [], pages: {} });
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await openEverything(page);
-  // WCAG asks for 3 to 1 against the background for a boundary a person needs to see.
-  const ratio = await page.locator('.every-empty').evaluate((box) => {
-    const channels = (color: string) => (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
-    const luminance = ([r, g, b]: number[]) => {
-      const [R, G, B] = [r, g, b].map((value) => { const c = value / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
-      return 0.2126 * R + 0.7152 * G + 0.0722 * B;
-    };
-    let ancestor: Element | null = box.parentElement;
-    let background = '';
-    while (ancestor && (!background || background === 'rgba(0, 0, 0, 0)')) {
-      background = getComputedStyle(ancestor).backgroundColor;
-      ancestor = ancestor.parentElement;
-    }
-    const line = luminance(channels(getComputedStyle(box).borderTopColor));
-    const behind = luminance(channels(background));
-    return (Math.max(line, behind) + 0.05) / (Math.min(line, behind) + 0.05);
-  });
-  expect(ratio).toBeGreaterThanOrEqual(3);
 });
 
 test('a list being read keeps its order while the pointer is over it, and sorts when the pointer leaves', async ({ page }) => {
