@@ -1,18 +1,18 @@
 # Install a Factory server
 
-Use a dedicated Linux server or virtual machine with Docker Engine, the Compose plugin and a user who can run Docker. Use only trusted teammates and repositories. Each job's agent runs in its own container by default, but the Worker has the Docker socket. Anyone who controls the Worker can control the host.
+You already run containers? Use one of these. Each is a few steps and has its own guide for updates and backups:
 
-## Install
+- **Docker Compose:** put two files in a folder, set your host name, run `docker compose up -d`. See [Run Factory with Docker Compose](docker-compose.md).
+- **Kubernetes:** copy one folder, fill in a few values, run `kubectl apply -k .`. See [Run Factory on Kubernetes](kubernetes.md).
 
-With the binary and images on the server, run `factory install`. No checkout or Make is needed at runtime. **No images have been released yet.** For now, build the binary and all four images from this checkout on the Docker host with Go and Docker:
+The rest of this page is for `factory install`, which manages a Docker server for you, with commands to share, upgrade, roll back, back up and restore. Use a dedicated Linux server or virtual machine with Docker Engine, the Compose plugin and a user who can run Docker. Use only trusted teammates and repositories. Each job's agent runs in its own container by default, but the Worker has the Docker socket. Anyone who controls the Worker can control the host.
+
+## Install with the factory binary
+
+With the binary and images on the server, run `factory install`. No checkout or Make is needed at runtime. **No images have been released yet.** For now, [build all four images](docker-compose.md#build-the-images) on the Docker host, then build the binary with Go in the same checkout and install:
 
 ```sh
 go build -o bin/factory ./cmd/factory
-registry=ghcr.io/leehosanganson
-docker build --target controller -t "$registry/factory-controller:dev" .
-docker build --target agent-worker -t "$registry/factory-worker:dev" .
-docker build --target web -t "$registry/factory-ui:dev" .
-docker build --provenance=false --target sandbox-agent -t "$registry/factory-sandbox-agent:dev" .
 export PATH="$PWD/bin:$PATH" FACTORY_IMAGE_TAG=dev FACTORY_SKIP_PULL=1
 factory install
 ```
@@ -31,9 +31,17 @@ If a change fails halfway, the earlier settings may still be running. `factory s
 
 ## Limiting who can open a project
 
-**This is not available yet.** Today everyone with an account can open every project, and no setting changes that. This section says what a limit will and will not keep private, so you can plan for it.
+Everyone with an account can open every project until the admin limits one. Under **Settings › Code**, each project and notebook shows who can open it: a group mark for everyone, or a lock and the faces of the people let in. Select it, tick people and select **Save**. Tick **Everyone** to open the project again. The admin can always open everything, so that tick cannot be removed.
 
-People who are not on a limited project will not see its name, tickets, runs, files, notebook pages, goals, schedules, notices or live changes, in the browser or through the API. For them it looks as if the project does not exist. The admin still opens everything, and there is no history of who read what.
+People who are not on a limited project do not see its name, tickets, runs, files, notebook pages, goals, schedules, notices or live changes, in the browser or through the API. For them it looks as if the project does not exist. The people let in see a small lock beside its name. A change reaches signed-in people within a few seconds, without a reload. There is no history of who read what.
+
+After the first limit, the projects Factory knows stay open, and each project added later starts with only the admin let in, and so does one that was removed from Factory and added again. A folder that only a stopped Worker can see may be unknown after a server restart: it then starts closed and appears in the list once that Worker is back, so start every Worker before you set the first limit. A folder project has no remove button: deleting its folder keeps who can open it, so a folder you make by hand with the same name opens for the same people. A folder made in Factory starts with only the admin let in.
+
+You can limit a project only when all of this holds. Otherwise the setting says what is missing. Opening a project again and removing someone always work.
+
+- The server keeps its data in PostgreSQL, as this install does. A server that runs agents itself, such as one on SQLite, cannot limit projects.
+- At least one Worker is connected, and every connected Worker uses the sandbox. A Worker that stopped still counts for ten minutes. `factory worker` processes that take jobs straight from PostgreSQL are not counted or checked. They never get a limited project's runs, but without the sandbox their agents can read every folder they can reach, so do not give them a limited project's folder.
+- For the first limit, the Worker has told Factory which folders are in the projects folder, so the folders you already have stay open.
 
 Whether an agent can reach another project depends on where agents run:
 
@@ -43,9 +51,9 @@ Whether an agent can reach another project depends on where agents run:
 | Directly in the Worker, such as `--sandbox off`, a native Worker or the NixOS example without a sandbox | Yes. It can read every project on that Worker, including `.env` files. |
 | Kubernetes | Yes. It can also read the agent logins, the AI key and the Worker's secret. |
 
-Factory will give the runs of a limited project only to Workers that say they use the sandbox. It believes the Worker and cannot check, so run Workers only on machines you trust.
+Factory gives the runs of a limited project only to Workers that say they use the sandbox. It believes the Worker and cannot check, so run Workers only on machines you trust.
 
-A limit will never keep a project private from:
+A limit does not keep a project private from:
 
 - the admin, or anyone who can read the server's disk, database or backups
 - the AI service, which receives the text and files an agent works with

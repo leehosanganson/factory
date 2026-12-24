@@ -115,6 +115,8 @@ type Handler struct {
 	// combineMu serializes combine admissions, so the run count and the admission of a new run
 	// happen together. One Controller admits all combine jobs, so one lock is enough.
 	combineMu sync.Mutex
+	// settling holds the results being kept or restored now; see lockResult.
+	settling sync.Map
 
 	harness  harnessState
 	alerts   *phoneAlerts
@@ -124,6 +126,8 @@ type Handler struct {
 	folders  *folderRegistry
 	// notebooks holds the calls the Worker runs against notebook folders.
 	notebooks *notebookRegistry
+	// digestCalls holds the calls weekly digests wait for.
+	digestCalls *digestCalls
 	// pages reads and writes notebook pages; it runs through notebooks unless a test replaces it.
 	pages notebookPages
 	// live holds the live sessions of the pages people have open.
@@ -132,8 +136,8 @@ type Handler struct {
 	threadEvents *threadEvents
 	// results reads agent results for delegations; nil runs through the Worker.
 	results delegationResults
-	// projectAddMu serializes adding a GitHub or link project, so two adds
-	// cannot pick the same alias.
+	// projectAddMu serializes adding and removing a project, and choosing who can
+	// open one, so two adds cannot pick the same alias and the first limit knows every name.
 	projectAddMu     sync.Mutex
 	downloads        *jobDownloads
 	manager          restjobs.Manager
@@ -199,7 +203,7 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		aliases[alias] = struct{}{}
 	}
 	config.RepositoryAliases = aliases
-	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now)}
+	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now), digestCalls: newDigestCalls()}
 	if directory, ok := manager.(interface {
 		SetScheduleDirectory(restjobs.ScheduleDirectory)
 	}); ok {
@@ -1606,6 +1610,8 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 	case errors.Is(err, errProjectsUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "projects_unavailable", "Projects are unavailable. Try again.")
+	case errors.Is(err, restjobs.ErrProjectAccessConflict):
+		writeError(w, http.StatusConflict, "revision_conflict", "Someone changed who can open this project. Check the new choice.")
 	case errors.Is(err, errSchedulesUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "durable_store_required", "Schedule operations require SQLite or PostgreSQL persistence.")
 	case errors.Is(err, errGoalsUnavailable):

@@ -36,6 +36,8 @@ type Thread struct {
 	Status      ThreadStatus `json:"status"`
 	CompletedAt *time.Time   `json:"completed_at,omitempty"`
 	CompletedBy string       `json:"completed_by,omitempty"`
+	// KeptJobID is the run whose kept notebook pages finished the Thread; see FinishKeptThreadAs.
+	KeptJobID string `json:"-"`
 	// Owner is the person the Thread is assigned to, who holds it like its Submitter while it is;
 	// see HoldsThread. It is empty while unassigned; it never
 	// defaults to Submitter, because that would reveal the submitter to teammates.
@@ -264,6 +266,10 @@ type ThreadStore interface {
 	CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error)
 	// A nonempty jobID requires that run to still be the latest at commit.
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error)
+	// FinishKeptThreadAs is CompleteLatestThreadAs for a person who kept the pages of keptID. ReopenKeptThreadAs undoes
+	// only that: a Thread finished in any other way, or by keeping another run, stays as it is.
+	FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error)
+	ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error)
 	AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (ThreadSnapshot, error)
 	SetThreadPriorityAs(id, actorID string, operator bool, priority string) (ThreadSnapshot, error)
@@ -308,6 +314,7 @@ type threadRecord struct {
 	jobIDs       []string
 	completedAt  *time.Time
 	completedBy  string
+	keptJobID    string
 	owner        string
 	ownerBy      string
 	ownerAt      *time.Time
@@ -506,6 +513,14 @@ func (m *LocalManager) CompleteThreadAs(id, principalID string, operator bool) (
 }
 
 func (m *LocalManager) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error) {
+	return m.completeThread(id, principalID, operator, jobID, "")
+}
+
+func (m *LocalManager) FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error) {
+	return m.completeThread(id, principalID, operator, latestID, keptID)
+}
+
+func (m *LocalManager) completeThread(id, principalID string, operator bool, jobID, keptID string) (ThreadSnapshot, error) {
 	principalID, err := normalizePrincipalID(principalID)
 	if err != nil {
 		return ThreadSnapshot{}, err
@@ -527,6 +542,28 @@ func (m *LocalManager) CompleteLatestThreadAs(id, principalID string, operator b
 		thread.completedAt = &now
 		m.touchThreadLocked(id)
 		thread.completedBy = principalID
+		thread.keptJobID = keptID
+	}
+	return m.threadSnapshotLocked(thread), nil
+}
+
+func (m *LocalManager) ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error) {
+	principalID, err := normalizePrincipalID(principalID)
+	if err != nil {
+		return ThreadSnapshot{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return ThreadSnapshot{}, ErrManagerClosed
+	}
+	thread := m.threads[id]
+	if thread == nil || !threadOwnerMayChange(principalID, operator, thread.submitter, thread.owner) {
+		return ThreadSnapshot{}, ErrNotFound
+	}
+	if keptID != "" && thread.keptJobID == keptID {
+		thread.completedAt, thread.completedBy, thread.keptJobID = nil, "", ""
+		m.touchThreadLocked(id)
 	}
 	return m.threadSnapshotLocked(thread), nil
 }
@@ -759,7 +796,7 @@ func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot
 	result := ThreadSnapshot{
 		Thread: Thread{
 			ID: thread.id, Submitter: thread.submitter, CreatedAt: thread.createdAt,
-			UpdatedAt: thread.createdAt, JobIDs: append([]string{}, thread.jobIDs...), CompletedBy: thread.completedBy,
+			UpdatedAt: thread.createdAt, JobIDs: append([]string{}, thread.jobIDs...), CompletedBy: thread.completedBy, KeptJobID: thread.keptJobID,
 			Owner: thread.owner, OwnerChangedBy: thread.ownerBy, DueDate: thread.dueDate,
 			Task: thread.task, Repository: thread.repository, Agent: thread.agent,
 			Priority: thread.priority, Labels: append([]string(nil), thread.labels...), Position: thread.position,

@@ -223,6 +223,10 @@
 /v1/folder/notebooks/{project}/pages/plan.md/live/unknown
 /v1/folder/notebooks/{project}/pages/plan.md/live/suggestions/s-1/unknown
 /v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1
+/v1/projects/access/extra
+/v1/projects/{project}/access/extra
+/v1/projects/a/b/access
+/v1/projects//access
 /v1/goals/
 /v1/goals/{goal}/
 /v1/goals/{goal}/extra
@@ -308,6 +312,11 @@
 /v1/folder/notebooks/{project}/unknown?q=plan
 /v1/people?limit=5
 /v1/goals/{goal}?project=widget
+/v1/projects/access?limit=5
+/v1/intake?limit=5
+/v1/folder/projects?limit=5
+/v1/projects/{project}/access?limit=5
+/v1/intake/a/b?limit=5
 /v1/folder/projects/{project}/unknown?limit=5
 /v1/folder/notebooks/search?limit=5
 /v1/worker/claims?limit=5
@@ -324,9 +333,6 @@
 /v1/github/projects/a/b?limit=5
 /v1/git/projects?limit=5
 /v1/projects/{project}/checks?limit=5
-/v1/intake?limit=5
-/v1/folder/projects?limit=5
-/v1/intake/a/b?limit=5
 /v1/webhooks/github/issues?limit=5
 /v1/schedules/{schedule}?limit=5
 /v1/schedules?limit=5
@@ -386,6 +392,7 @@
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/operations
+/v1/projects/access
 /v1/folder/projects
 
   admin: GET HEAD POST PUT PATCH OPTIONS 404 refused; DELETE 404 not_found
@@ -606,6 +613,11 @@
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/projects/{project}/checks
+
+  admin: GET HEAD POST PATCH DELETE OPTIONS 404 refused; PUT 400 invalid_request
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/projects/{project}/access
 
   admin: GET 503 durable_store_required; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused

@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Factory REST Job API",
-    "version": "1.30.0",
+    "version": "1.31.0",
     "description": "Authenticated API for submitting and inspecting bounded Factory jobs and direct-request Threads, with an optional shared-secret HTTP Worker pull API on PostgreSQL-backed Controllers. A successful agent process or PR publication is not an independent correctness verdict. Named submitters can create schedules they own, and named operators can create schedules attributed to their own principal identity and manage schedules across owners. The legacy shared operator credential retains schedule list/get/mutate access but cannot create schedules. A bounded server dispatcher admits due occurrences as standalone Jobs, or as tickets for a person, and reports pending and skipped occurrences in schedule responses."
   },
   "paths": {
@@ -205,6 +205,44 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "405": { "description": "Only GET is supported on this path." },
           "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/v1/projects/access": {
+      "get": {
+        "operationId": "listProjectAccess",
+        "summary": "List who may open every project",
+        "x-allowed-roles": [ "administrator signed in to the dashboard" ],
+        "description": "Lists every project and notebook this server knows, also those that are offline or disconnected now, with who may open each. An administrator may open every project and is never listed as a member. Only the dashboard serves this address, at /ui/api/v1/projects/access; a bearer token gets 404.",
+        "security": [{ "dashboardSession": [] }],
+        "responses": {
+          "200": { "description": "Who may open each project.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectAccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Not sent here: another method gets 404, as every address only the dashboard serves." },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
+        }
+      }
+    },
+    "/v1/projects/{alias}/access": {
+      "parameters": [ { "name": "alias", "in": "path", "required": true, "description": "A project or notebook of the list.", "schema": { "type": "string" } } ],
+      "put": {
+        "operationId": "setProjectAccess",
+        "summary": "Choose who may open a project",
+        "x-allowed-roles": [ "administrator signed in to the dashboard" ],
+        "description": "Replaces who may open one project. Opening it to everyone and taking a member out always work. Limiting an open project, or letting someone else in, needs limiting.offered of the list. The first limit keeps every other known project open; a project added later starts closed to all but the administrator. Only the dashboard serves this address, at /ui/api/v1/projects/{alias}/access; a bearer token gets 404.",
+        "security": [{ "dashboardSession": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectAccessChange" } } } },
+        "responses": {
+          "200": { "description": "Who may open the project now.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectAccess" } } } },
+          "400": { "description": "The request is invalid, or names someone without an account (unknown_person).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Not sent here: another method gets 404, as every address only the dashboard serves." },
+          "409": { "description": "The project changed since the revision that was sent (revision_conflict), or limiting is not offered now (limiting_unavailable). Nothing was changed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
         }
       }
     },
@@ -1182,7 +1220,8 @@
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
           { "name": "week_start", "in": "query", "required": false, "description": "Monday of the requested week as YYYY-MM-DD in the tz zone. Defaults to the current week.", "schema": { "type": "string", "format": "date", "example": "2026-12-07" } },
-          { "name": "tz", "in": "query", "required": false, "description": "IANA time zone name, such as Asia/Tokyo. Defaults to UTC.", "schema": { "type": "string", "example": "Europe/London" } }
+          { "name": "tz", "in": "query", "required": false, "description": "IANA time zone name, such as Asia/Tokyo. Defaults to UTC.", "schema": { "type": "string", "example": "Europe/London" } },
+          { "name": "notebooks", "in": "query", "required": false, "description": "skip answers at once, without the reminders and review_job_id that only a notebook's Worker knows. Leave it out for the full answer, which waits up to 3 seconds for the notebooks.", "schema": { "type": "string", "enum": [ "skip" ] } }
         ],
         "responses": {
           "200": { "description": "The grouped digest for the week.", "content": { "application/json": { "schema": { "type": "object", "required": [ "truncated", "week_start", "week_end", "previous_week_start", "next_week_start", "current_week_start", "timezone", "counts", "finished", "review", "stopped", "needs_attention", "in_progress", "waiting" ], "properties": {
@@ -1215,7 +1254,8 @@
               }
             },
             "reminders": { "type": "array", "description": "Dated lines from notebook pages that fall in the viewed week, or are overdue when it is the current week. For the operator and for submitters signed in to the dashboard; a submitter's API token does not get them. Omitted when there are none.", "items": { "$ref": "#/components/schemas/DigestReminder" } },
-            "reminders_truncated": { "type": "boolean", "description": "Present with the same access as reminders. True when more dated lines exist than the list shows, or when more than 20 notebooks exist and some were not asked." }
+            "reminders_truncated": { "type": "boolean", "description": "Present with the same access as reminders. True when more dated lines exist than the list shows, or when more than 20 notebooks exist and some were not asked." },
+            "notebooks_skipped": { "type": "boolean", "description": "Present and true when notebooks=skip was sent and the caller has notebooks to ask, so the full answer may have more." }
           } } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
@@ -1725,6 +1765,12 @@
   },
   "components": {
     "securitySchemes": {
+      "dashboardSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "factory_operator_session",
+        "description": "The session of a person signed in to the dashboard. A change also needs the X-CSRF-Token header with the csrf value of /ui/session."
+      },
       "bearerAuth": {
         "type": "http",
         "scheme": "bearer",
@@ -2627,6 +2673,61 @@
           "owner": { "type": "string" },
           "owner_name": { "type": "string" },
           "owner_mine": { "type": "boolean" }
+        }
+      },
+      "ProjectAccessResponse": {
+        "type": "object",
+        "required": [ "projects", "people", "limiting" ],
+        "additionalProperties": false,
+        "properties": {
+          "projects": { "type": "array", "items": { "$ref": "#/components/schemas/ProjectAccess" } },
+          "people": {
+            "type": "array",
+            "description": "Who can be let in, with administrators first.",
+            "items": {
+              "type": "object",
+              "required": [ "id", "name" ],
+              "additionalProperties": false,
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "admin": { "type": "boolean", "description": "True for an administrator, who may open every project." },
+                "off": { "type": "boolean", "description": "True for a member whose account is switched off or gone. They cannot be let in again." }
+              }
+            }
+          },
+          "limiting": {
+            "type": "object",
+            "required": [ "offered" ],
+            "additionalProperties": false,
+            "properties": {
+              "offered": { "type": "boolean" },
+              "reason": { "type": "string", "enum": [ "storage", "no_worker", "no_sandbox", "names_unknown" ], "description": "Why a project cannot be limited now: the storage does not keep who may open it, no Worker is connected, a connected Worker does not use the sandbox, or a Worker has not reported its projects folder yet." }
+            }
+          }
+        }
+      },
+      "ProjectAccess": {
+        "type": "object",
+        "required": [ "project", "limited", "members", "revision" ],
+        "additionalProperties": false,
+        "properties": {
+          "project": { "type": "string" },
+          "notebook": { "type": "boolean" },
+          "title": { "type": "string", "description": "The title of a notebook." },
+          "limited": { "type": "boolean", "description": "False when everyone with an account may open the project." },
+          "members": { "type": "array", "items": { "type": "string" }, "description": "The people let in while the project is limited, besides administrators." },
+          "revision": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "ProjectAccessChange": {
+        "type": "object",
+        "required": [ "limited", "revision" ],
+        "additionalProperties": false,
+        "properties": {
+          "limited": { "type": "boolean" },
+          "members": { "type": "array", "items": { "type": "string" }, "description": "Empty when limited is false." },
+          "revision": { "type": "integer", "minimum": 0, "description": "The revision the choice starts from." }
         }
       },
       "PeopleResponse": {

@@ -106,8 +106,10 @@ func TestDigestOfLimitedProjects(t *testing.T) {
 		}
 		return map[string]any{"reminders": lines, "truncated": op.Notebook != openNotebook}, true
 	}))
-	digest := func(leakCaller) []string { return []string{"/v1/digest?tz=UTC"} }
+	digest := func(leakCaller) []string { return []string{"/v1/digest?tz=UTC", "/v1/digest?tz=UTC&notebooks=skip"} }
 
+	hold()
+	withoutNotebooks := w.read(outsiders, digest)
 	plan := FolderProject{Name: openNotebook, Title: "Plan"}
 	hold(plan)
 	before := w.read(outsiders, digest)
@@ -136,6 +138,13 @@ func TestDigestOfLimitedProjects(t *testing.T) {
 		w.check(err)
 	}
 	w.same(w.read(outsiders, digest), before)
+	// notebooks_skipped says that there are notebooks to ask, so it is not said when a person may open none of them.
+	hold(notebooks...)
+	w.same(w.read(outsiders, digest), withoutNotebooks)
+	if body := w.must(member, "GET", "/v1/digest?tz=UTC&notebooks=skip", "").Body.String(); !strings.Contains(body, `"notebooks_skipped":true`) {
+		t.Errorf("a member is not told of the limited notebooks, so this test shows nothing: %s", body)
+	}
+	hold(append(notebooks, plan)...)
 	for _, caller := range []leakCaller{member, {"admin", true}} {
 		if body := w.must(caller, "GET", "/v1/digest?tz=UTC", "").Body.String(); !strings.Contains(body, `"notebook":"`+leakMarker) {
 			t.Errorf("%s: the digest shows no line of the limited notebooks: %s", caller, body)
@@ -273,7 +282,7 @@ func TestMembersAndAdminUseWhatLimitedProjectsHold(t *testing.T) {
 		}
 		return paths
 	}
-	w.handler.recordSandboxedLocked("worker", true) // Without the sandbox, a queued run says that it waits for it.
+	w.handler.recordSandboxedLocked("worker", true, false) // Without the sandbox, a queued run says that it waits for it.
 	before := w.read(all, paths)
 	w.limit("alice", "bob")
 	after := w.read(all, paths)
@@ -332,16 +341,21 @@ func TestAPersonWhoMayOpenNoProjectReadsNoSchedule(t *testing.T) {
 func TestProjectNamesOfLimitedProjects(t *testing.T) {
 	w := newLeakWorld(t)
 	w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{{Name: "site", State: "ready", Versioned: true}, {Name: leakMarker + "-site", State: "ready", Versioned: true}}})
+	closed := map[string]string{}
 	names := func(id, role string) string {
 		t.Helper()
 		w.store.reads.Store(0)
-		all, folder, err := w.handler.ProjectNames(restserver.Principal{ID: id, Role: role})
+		all, folder, limited, err := w.handler.ProjectNames(restserver.Principal{ID: id, Role: role})
+		closed[id] = fmt.Sprint(limited)
 		if err != nil || role == "submitter" && w.store.reads.Load() != 1 {
 			t.Errorf("%s: %v after %d reads, want one", id, err, w.store.reads.Load())
 		}
 		return fmt.Sprint(all, folder)
 	}
 	everything := names("dana", "submitter")
+	if closed["dana"] != "[]" {
+		t.Errorf("before any limit the limited names are %s", closed["dana"])
+	}
 	for _, name := range []string{"widget", "site", limitedProject, leakMarker + "-site"} {
 		if !strings.Contains(everything, name) {
 			t.Fatalf("names = %s, want %s", everything, name)
@@ -359,6 +373,9 @@ func TestProjectNamesOfLimitedProjects(t *testing.T) {
 		if got := names(id, "submitter"); strings.Contains(got, leakMarker) || !strings.Contains(got, "widget") || strings.Count(got, "site") != 2 {
 			t.Errorf("%s reads %s", id, got)
 		}
+		if closed[id] != "[]" {
+			t.Errorf("%s reads the limited names %s", id, closed[id])
+		}
 	}
 	if got := names("alice", "submitter"); got != everything {
 		t.Errorf("a member reads %s, want %s", got, everything)
@@ -366,9 +383,12 @@ func TestProjectNamesOfLimitedProjects(t *testing.T) {
 	if got := names("admin", "operator"); got != everything {
 		t.Errorf("the admin reads %s, want %s", got, everything)
 	}
+	if want := fmt.Sprint([]string{limitedProject, leakMarker + "-site"}); closed["alice"] != want || closed["admin"] != want {
+		t.Errorf("a member reads the limited names %s and the admin %s, want %s", closed["alice"], closed["admin"], want)
+	}
 	w.store.fail.Store(true)
-	if all, folder, err := w.handler.ProjectNames(restserver.Principal{ID: "dana", Role: "submitter"}); err == nil || all != nil || folder != nil {
-		t.Errorf("without the access the names are %v %v %v, want an error", all, folder, err)
+	if all, folder, limited, err := w.handler.ProjectNames(restserver.Principal{ID: "dana", Role: "submitter"}); err == nil || all != nil || folder != nil || limited != nil {
+		t.Errorf("without the access the names are %v %v %v %v, want an error", all, folder, limited, err)
 	}
 	if got := names("admin", "operator"); got != everything {
 		t.Errorf("without the access the admin reads %s", got)

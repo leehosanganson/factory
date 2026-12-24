@@ -63,8 +63,17 @@
 .digest-status[data-tone=ok] { color: var(--ok); }
 .digest-status[data-tone=neutral] { color: var(--ink-soft); }
 .workbench .digest-meta .digest-tag { margin-block: calc((1lh - 24px) / 2); }
-.workbench .digest-panel .page-actions > .icon-action:disabled { border-color: transparent; background: transparent; box-shadow: none; }
+.workbench .digest-panel .page-actions > .icon-action:is(:disabled, [aria-disabled=true]) { border-color: transparent; background: transparent; box-shadow: none; }
+.workbench .digest-panel .page-actions > .icon-action[aria-disabled=true] { color: var(--muted); opacity: .6; cursor: not-allowed; }
 .digest-counts :is([data-lane=waiting], [data-lane=stopped]) { background: var(--hover); }
+/* Rows that wait for dated lines have the height of a row with one line of details. */
+.digest-list [data-waiting] { visibility: hidden; animation: session-opening-reveal 0s linear 300ms forwards; }
+.digest-list [data-waiting] span::before { content: '\a0'; display: block; width: min(46%, 12rem); background: linear-gradient(var(--hover) 0 0) left / 100% 12px no-repeat; }
+.digest-list [data-waiting] .digest-meta::before { width: min(62%, 18rem); }
+.digest-group h2:focus { outline: none; }
+.digest-list [data-lines-failed] { display: flex; align-items: center; gap: var(--space-1); }
+.digest-list [data-lines-failed] > svg { flex: none; color: var(--warn); }
+.workbench .digest-list [data-lines-failed] .icon-action { position: static; margin-block: calc((1lh - var(--icon-size)) / 2); }
 .digest-count { flex: none; font-variant-numeric: tabular-nums; padding-inline-start: var(--space-1); }
 .team-work .notebook-list { grid-template-columns: minmax(0, 1fr); }
 .team-work-person { display: flex; align-items: center; gap: var(--space-2); width: 9rem; }

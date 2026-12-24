@@ -53,7 +53,7 @@ export function RepositoryField({ id, label, repositories, value, defaultValue, 
   if (!repositories?.length) {
     return <><label htmlFor={id}>{label}</label><input id={id} name="repository" disabled={disabled} maxLength={64} required autoComplete="off" value={value} defaultValue={defaultValue} onChange={change} aria-describedby={`${id}-help`}/><p id={`${id}-help`} className="muted">The folder of code Factory works on.</p></>;
   }
-  return <><label htmlFor={id} className={hideLabel ? 'sr-only' : undefined}>{label}</label><Select searchable listboxLabel={label} id={id} name="repository" disabled={disabled} required value={value} defaultValue={value === undefined ? defaultValue || only || '' : undefined} onChange={change}>
+  return <><label htmlFor={id} className={hideLabel ? 'sr-only' : undefined}>{label}</label><Select searchable projects listboxLabel={label} id={id} name="repository" disabled={disabled} required value={value} defaultValue={value === undefined ? defaultValue || only || '' : undefined} onChange={change}>
     {!only && <option value="" disabled>Choose a project</option>}
     {options}
   </Select></>;

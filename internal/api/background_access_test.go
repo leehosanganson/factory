@@ -110,7 +110,7 @@ func TestARunSaysItWaitsForTheSandbox(t *testing.T) {
 	worker := func(id string, sandboxed bool) {
 		w.handler.harness.mu.Lock()
 		defer w.handler.harness.mu.Unlock()
-		w.handler.recordSandboxedLocked(id, sandboxed)
+		w.handler.recordSandboxedLocked(id, sandboxed, false)
 	}
 	forget := func() { w.handler.live.access.until = time.Time{} }
 
