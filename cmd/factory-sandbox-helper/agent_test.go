@@ -50,6 +50,7 @@ case "$prompt" in *"leave a process"*)
   while [ ! -s "$PWD/../stray.pid" ]; do sleep 0.1; done ;;
 esac
 case "$prompt" in *"copy the note"*) cp "$PWD/../job/notes/index.md" copied.txt ;; esac
+case "$prompt" in *"lock the notes"*) chmod -R a-w "$PWD/../job/notes" && chmod a-w "$PWD/../job" ;; esac
 printf 'changed\n' > README.md
 case "$prompt" in *"stubborn"*) trap '' TERM ;; esac
 case "$prompt" in *"wait"*)
@@ -308,10 +309,11 @@ func TestAgentModeKeepsTheNotesOutOfTheResult(t *testing.T) {
 	agentEnv(t)
 	project := maps.Clone(baseProject)
 	project[sandbox.JobNotesDir+"/index.md"] = "NOTE-TEXT\n"
+	project[sandbox.JobNotesDir+"/plans/route.md"] = "NOTE-TEXT\n"
 	for adapter, provider := range map[string]string{"claude": "anthropic", "gemini": "google"} {
 		t.Run(adapter, func(t *testing.T) {
 			spec := agentJob(adapter, provider)
-			spec.Prompt = "copy the note"
+			spec.Prompt = "copy the note, then lock the notes"
 			spec.Checks = []sandbox.CheckSpec{{Name: "notes-gone", Argv: []string{"sh", "-c", "! test -e ../job/notes"}, TimeoutSeconds: 10}}
 			got := runAgent(t, spec, project, nil)
 			if got.result.Status.Outcome != sandbox.OutcomeSucceeded || len(got.result.Checks) != 1 || got.result.Checks[0].Outcome != sandbox.CheckPassed {

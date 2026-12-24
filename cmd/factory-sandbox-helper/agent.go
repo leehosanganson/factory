@@ -192,7 +192,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		return err
 	}
 	// The notes are for the agent and not for the checks.
-	if err := os.RemoveAll(notes); err != nil {
+	if err := removeNotes(notes); err != nil {
 		return err
 	}
 	if task.TextOnly {
@@ -276,6 +276,20 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 type agentChoice struct {
 	runner   harness.Runner
 	validate func(context.Context) error
+}
+
+// removeNotes removes the notes. The agent may have made folders read-only, which must not cost the finished work.
+func removeNotes(dir string) error {
+	if err := os.Chmod(filepath.Dir(dir), 0o700); err != nil {
+		return err
+	}
+	_ = filepath.WalkDir(dir, func(name string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			_ = os.Chmod(name, 0o700)
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
 }
 
 // agent builds the job's runner, pointed at the model gateway. The runners

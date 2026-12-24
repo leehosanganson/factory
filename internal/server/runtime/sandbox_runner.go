@@ -519,7 +519,8 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	if turn.NotesDir != "" {
 		notes, err := sandbox.TreeFiles(turn.NotesDir)
 		if err != nil {
-			return harness.Reply{}, err
+			// The error can name a notebook, and this one is logged.
+			return harness.Reply{}, errors.New("the project's notes could not be read")
 		}
 		for _, file := range notes {
 			snapshot.Files = append(snapshot.Files, sandbox.SourceFile{Name: sandbox.JobNotesDir + "/" + file.Name, Path: file.Path})
