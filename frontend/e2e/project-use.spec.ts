@@ -272,9 +272,9 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).include('.project-form').analyze()).violations).toEqual([]);
     await form.getByLabel('Title').fill('Rota');
     // A refusal keeps the title, and the next try makes one notebook.
-    state.refuse = { status: 409, code: 'worker_outdated', message: 'Update the Worker to add a notebook.' };
+    state.refuse = { status: 409, code: 'worker_outdated', message: 'Update the helper to add a notebook.' };
     await form.getByRole('button', { name: 'Create notebook' }).click();
-    await expect(form).toContainText('Update the Worker to add a notebook.');
+    await expect(form).toContainText('Update the helper to add a notebook.');
     await form.locator('#new-notebook-template').click();
     await page.getByRole('option', { name: 'Diary' }).click();
     await form.getByRole('button', { name: 'Create notebook' }).click();

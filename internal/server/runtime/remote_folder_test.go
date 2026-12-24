@@ -287,7 +287,7 @@ func (r folderEditRunner) Run(_ context.Context, task harness.Task) (harness.Rep
 // The person who approves a change reads this error, so it must not name the Worker's folder.
 func TestFolderActionWithoutTheFolderSaysWhoToAsk(t *testing.T) {
 	_, err := runFolderAction(context.Background(), filepath.Join(t.TempDir(), "missing"), folderActionDelivery{Kind: "apply", Name: "site", ShortID: "11111111"})
-	if want := "Factory cannot reach this project now. Ask an admin to check the Worker."; err == nil || err.Error() != want {
+	if want := "Factory cannot reach this project now. Ask an admin to check that Factory's helper is running."; err == nil || err.Error() != want {
 		t.Fatalf("error = %v, want %q", err, want)
 	}
 }

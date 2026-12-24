@@ -32,7 +32,7 @@ const (
 	maxFolderMessage    = 512
 	folderSyncPath      = "/v1/worker/folder/sync"
 	folderRequestBytes  = 4096
-	folderUnavailable   = "Your projects folder needs Factory's Docker Compose setup with a Worker that has the folder mounted."
+	folderUnavailable   = "Your projects folder needs Factory's Docker Compose setup, with the folder shared with Factory's helper."
 )
 
 var (
@@ -501,9 +501,9 @@ func (f *folderRegistry) expireLocked(now time.Time) {
 		case "running":
 			if now.Sub(action.UpdatedAt) > folderActionTimeout {
 				action.Status = "failed"
-				action.Message = "The Worker did not finish this in time. Check that the Worker is running, then try again."
+				action.Message = "Factory's helper did not finish this in time. Check that it is running, then try again."
 				if action.approval != nil {
-					action.Message = "The Worker did not answer in time, and may have changed the project. Check the project before you approve again."
+					action.Message = "Factory's helper did not answer in time, and may have changed the project. Check the project before you approve again."
 				}
 				action.UpdatedAt = now
 			}

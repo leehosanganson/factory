@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 const task = 'Find kitchen counter materials and compare their prices.';
-const refusal = 'Web research is not turned on for any Worker. Ask your administrator.';
+const refusal = 'Web research is not turned on. Ask an admin.';
 const label = 'Also search the web';
 const shots = resolve(process.cwd(), '..', '.local', 'web-research-ui');
 

@@ -20,7 +20,7 @@ const widths = [
   { name: '390', width: 390, height: 844 },
 ];
 const staleText = 'This page changed while you were editing. Your text is kept below. Reload to see the newest version, then Save to replace it with your text.';
-const unavailableText = 'Factory cannot reach its notebooks now. Ask an admin to check the Worker.';
+const unavailableText = "Factory cannot reach its notebooks now. Ask an admin to check that Factory's helper is running.";
 const leaveText = 'Your unsaved text stays in this tab until you save or discard it.';
 const discardText = 'The text you typed here is removed.';
 // Every confirm is a layer in the page, never a native browser dialog.

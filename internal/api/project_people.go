@@ -24,9 +24,9 @@ const (
 
 var limitRefusals = map[string]string{
 	limitNeedsStorage: "Choosing who can open a project needs PostgreSQL storage.",
-	limitNeedsWorker:  "Choosing who can open a project needs a connected Worker.",
-	limitNeedsSandbox: "Choosing who can open a project needs every Worker to use the sandbox.",
-	limitNeedsNames:   "Factory does not know every project yet. Try again when the Worker with the projects folder has reported.",
+	limitNeedsWorker:  "Choosing who can open a project needs Factory's helper to be connected.",
+	limitNeedsSandbox: "Choosing who can open a project needs every Factory helper to use the sandbox.",
+	limitNeedsNames:   "Factory does not know every project yet. Try again when Factory's helper has sent its list of projects.",
 }
 
 // ProjectPeopleResponse is who may open every project and notebook this server knows.

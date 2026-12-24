@@ -19,7 +19,7 @@ const (
 )
 
 // errFolderAway is shown to the person who asked, who may not know what a Worker's folder is.
-var errFolderAway = errors.New("Factory cannot reach this project now. Ask an admin to check the Worker.")
+var errFolderAway = errors.New("Factory cannot reach this project now. Ask an admin to check that Factory's helper is running.")
 
 // remoteWorkerFolderProject is the claim's pointer to a projects folder project.
 // The Worker resolves it under its own folder; the claim carries no path.

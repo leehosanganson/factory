@@ -1063,7 +1063,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 	case "confirm":
 		if input.Validation != s.Validation || s.Status != "passed" || h.now().Sub(h.harness.seen) >= 15*time.Second {
 			h.harness.mu.Unlock()
-			writeError(w, 409, "not_ready", "Validate this configuration with an online Worker first.")
+			writeError(w, 409, "not_ready", "Test this model first, with Factory's helper connected.")
 			return
 		}
 		confirmed := s

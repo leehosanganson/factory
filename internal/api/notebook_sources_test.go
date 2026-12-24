@@ -188,7 +188,7 @@ func TestAClaimFromAWorkerWithoutSourcesFailsTheHandOff(t *testing.T) {
 func TestHandOffWithSourcesNeedsAWorkerThatTakesThem(t *testing.T) {
 	handler, _ := sourcesTestHandlerAt(t, false)
 	response := postHandOff(handler, `{"repository":"plan","task":"x","sources":["a.pdf"]}`, "old-worker")
-	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "The Worker for this notebook is too old to give the agent sources.") {
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "Factory's helper for this notebook is too old to give the agent sources.") {
 		t.Fatalf("old Worker: status = %d body = %s", response.Code, response.Body.String())
 	}
 	if plain := postHandOff(handler, `{"repository":"plan","task":"x"}`, "old-worker-plain"); plain.Code != http.StatusAccepted {
