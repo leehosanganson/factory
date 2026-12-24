@@ -93,14 +93,14 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await mockOwners(page);
       await signIn(page);
       // On your own cards the owner is the Assignee picker's face; an unassigned card shows an empty face.
-      await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toContainText('BL');
-      await expect(card(page, selfRow.id).getByRole('button', { name: 'Assignee: Alice Ray', exact: true })).toContainText('AR');
+      await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee, waiting for them', exact: true })).toContainText('BL');
+      await expect(card(page, selfRow.id).getByRole('button', { name: 'Assignee: Alice Ray, waiting for you', exact: true })).toContainText('AR');
       await expect(card(page, noneRow.id).getByRole('button', { name: 'Assignee: No one', exact: true })).toBeVisible();
       await expect(card(page, noneRow.id).locator('.ticket-owner')).toHaveCount(0);
-      await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+      await page.getByRole('button', { name: 'Everyone', exact: true }).click();
       const teammate = card(page, teammateRow.id);
       await expect(teammate).toHaveAccessibleName("Teammate's request");
-      await expect(teammate.getByRole('img', { name: 'Carol Chen', exact: true })).toBeVisible();
+      await expect(teammate.getByRole('img', { name: 'Carol Chen, waiting for them', exact: true })).toBeVisible();
       await expect(teammate.getByText(/Submitted by|Submitter/)).toHaveCount(0);
       if (name === 'desktop') await shoot(page, 'board-owner-labels-desktop.png');
       if (name === 'phone') await shoot(page, 'board-owner-labels-phone.png');
@@ -114,10 +114,10 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       const unfiltered = await headerHeight();
       const filter = page.getByLabel('Owner', { exact: true });
       await chooseOption(filter, 'me');
-      // The note sits in the message slot, so the header keeps its height with the filter active; on a phone it grows
-      // only by the line of tools that moves under the title while a filter is on.
+      // The note sits in the message slot, so the header keeps its height with the filter active. On a phone the
+      // tools already have their own line, because a request waits for me.
       await expect(page.locator('.page-head').getByText('Filters only the requests loaded so far.')).toHaveCount(0);
-      expect(Math.abs((await headerHeight()) - unfiltered - (name === 'phone' ? 52 : 0))).toBeLessThanOrEqual(1);
+      expect(Math.abs((await headerHeight()) - unfiltered)).toBeLessThanOrEqual(1);
       await expect(page.locator('[data-thread-id]')).toHaveCount(1);
       await expect(card(page, selfRow.id)).toBeVisible();
       await expect(page.getByText('Filters only the requests loaded so far.')).toBeVisible();
@@ -153,7 +153,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await pickAssignee(page, pagePicker(page), 'Bob Lee');
       await expect(toast(page)).toContainText('Assigned to Bob Lee.');
       await expect(pagePicker(page)).toHaveAccessibleName('Assignee: Bob Lee');
-      await expect(card(page, noneRow.id).getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toBeVisible();
+      await expect(card(page, noneRow.id).getByRole('button', { name: 'Assignee: Bob Lee, waiting for them', exact: true })).toBeVisible();
       expect(saves).toEqual([{ owner: 'bob', csrf: expect.any(String) }]);
       expect(saves[0].csrf).not.toBe('');
 
@@ -173,13 +173,13 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await pickAssignee(page, pagePicker(page), 'Carol Chen');
       await expect(toast(page)).toContainText('The assignee was not saved. Try again.');
       await expect(pagePicker(page)).toHaveAccessibleName('Assignee: Bob Lee');
-      await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toBeVisible();
+      await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee, waiting for them', exact: true })).toBeVisible();
     });
 
     test('a teammate sees the owner label only, with no picker', async ({ page }) => {
       await mockOwners(page);
       await signIn(page);
-      await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+      await page.getByRole('button', { name: 'Everyone', exact: true }).click();
       await card(page, teammateRow.id).locator('.thread-select').click();
       await ownerRow(page).locator('summary').click();
       await expect(ownerRow(page)).toContainText('Owner: Carol Chen');
@@ -190,7 +190,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('a teammate request owned by the signed-in person shows the picker, and a new owner saves', async ({ page }) => {
       const saves = await mockOwners(page, { project: [...mineRows, teammateRow, teammateOwnedByMeRow] });
       await signIn(page);
-      await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+      await page.getByRole('button', { name: 'Everyone', exact: true }).click();
       await card(page, teammateOwnedByMeRow.id).locator('.thread-select').click();
       await expect(pagePicker(page)).toHaveAccessibleName('Assignee: Alice Ray');
       await pickAssignee(page, pagePicker(page), 'Bob Lee');
@@ -201,7 +201,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('a teammate request not owned by the signed-in person shows the label only', async ({ page }) => {
       await mockOwners(page, { project: [...mineRows, teammateRow, teammateOwnedByMeRow] });
       await signIn(page);
-      await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+      await page.getByRole('button', { name: 'Everyone', exact: true }).click();
       await card(page, teammateRow.id).locator('.thread-select').click();
       await ownerRow(page).locator('summary').click();
       await expect(ownerRow(page)).toContainText('Carol Chen');
@@ -297,9 +297,9 @@ for (const [theme, scheme] of [['light', 'light'], ['dark', 'dark']] as const) {
     test(`the whole project board shows owner lines in the ${theme} theme`, async ({ page }) => {
       await mockOwners(page);
       await signIn(page);
-      await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
-      await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toBeVisible();
-      await expect(card(page, teammateRow.id).getByRole('img', { name: 'Carol Chen', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Everyone', exact: true }).click();
+      await expect(card(page, bobRow.id).getByRole('button', { name: 'Assignee: Bob Lee, waiting for them', exact: true })).toBeVisible();
+      await expect(card(page, teammateRow.id).getByRole('img', { name: 'Carol Chen, waiting for them', exact: true })).toBeVisible();
       await shoot(page, `board-owner-labels-${theme}.png`);
     });
   });

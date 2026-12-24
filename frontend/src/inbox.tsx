@@ -5,12 +5,13 @@ import { Icon, type IconName } from './icons';
 import { ListError, LoadingRows } from './page';
 import { answerPending, requestStatus } from './status';
 import { threadLabel, type Thread } from './thread-card';
+import { personTurn, TurnFace } from './turn';
 
 export type Notification = { id: number; thread_id: string; title?: string; status: string; count?: number; created_at: string };
 
 const timed: Record<string, string> = { comment: 'Commented ', assigned: 'Assigned ', needs_answer: 'Asked ' };
 
-// NoticeRow is one ticket's latest notice: read or not, why it is here, the ticket, the agent whose run it is about, and when.
+// NoticeRow is one ticket's latest notice: read or not, why it is here, the ticket, the agent whose run it is about, who acts next, and when.
 function NoticeRow({ item, thread, asked, unread, agent, open }: {
   item: Notification; thread?: Thread; asked: boolean; unread: boolean; agent?: string; open: (id: string) => void;
 }) {
@@ -23,6 +24,7 @@ function NoticeRow({ item, thread, asked, unread, agent, open }: {
   const event = comments ? { icon: 'reply' as IconName, words: comments > 1 ? `${comments} new comments` : 'New comment', name: ' on ' }
     : !question && item.status === 'assigned' ? { icon: 'assign' as IconName, words: 'Assigned to you', name: ': ' } : undefined;
   const words = event?.words ?? status.word;
+  const turn = !event && thread && personTurn(thread);
   return (
     // The whole row opens the ticket. A click or a key press on the title's button is handled here too.
     <article className="notice-row" data-unread={unread || undefined} onClick={() => open(item.thread_id)}>
@@ -32,7 +34,7 @@ function NoticeRow({ item, thread, asked, unread, agent, open }: {
       </span>
       <button className="notice-title" type="button" aria-label={event && event.words + event.name + title}>{title}</button>
       {comments > 1 && <span className="count-badge" aria-hidden="true">{comments}</span>}
-      {!event && agent && <Face name={agent} agent/>}
+      {!event && (agent || turn) && <span className="notice-faces" data-live={status.key === 'working' || undefined}>{agent && <Face name={agent} agent/>}{turn && <TurnFace turn={turn}/>}</span>}
       <time dateTime={item.created_at} title={(timed[item.status] ?? 'Run ended ') + date(item.created_at)}>{ago}</time>
     </article>
   );

@@ -2636,6 +2636,7 @@
           "state": { "$ref": "#/components/schemas/ThreadState" },
           "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ] },
           "can_open": { "type": "boolean", "description": "True when the caller may read the request at `/v1/threads/{id}`, by the same rule as `can_open` on a goal's requests." },
+          "mine": { "type": "boolean", "description": "True when the caller submitted the request or is its current owner. Absent for other people's requests, so it does not say who submitted them." },
           "created_at": { "type": "string", "format": "date-time" },
           "finished_at": { "type": "string", "format": "date-time" },
           "needs_answer": { "type": "boolean" },

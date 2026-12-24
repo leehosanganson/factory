@@ -49,6 +49,9 @@ type digestItem struct {
 	Notebook string `json:"notebook,omitempty"`
 	// ReviewJobID is the hand-off whose changes wait for the sender's review.
 	ReviewJobID string `json:"review_job_id,omitempty"`
+	// Mine is true for a request the caller created or is assigned; see restjobs.HoldsThread. For any other request it is
+	// left out, so it says nothing about who sent it.
+	Mine bool `json:"mine,omitempty"`
 }
 
 // digestNotebooks is the caller's notebook view for the digest. Names are the ready notebooks.
@@ -334,7 +337,7 @@ func buildDigest(caller restserver.Principal, window digestWindow, summaries []r
 		if !window.includes(summary, state) {
 			continue
 		}
-		item := digestItem{threadOwnerFields: owners(summary.Owner, caller.ID), ID: summary.ID, Title: summary.Title, Status: summary.Status, State: state, CreatedAt: summary.CreatedAt}
+		item := digestItem{threadOwnerFields: owners(summary.Owner, caller.ID), ID: summary.ID, Title: summary.Title, Status: summary.Status, State: state, CreatedAt: summary.CreatedAt, Mine: holds}
 		item.CanOpen = canOpen(restjobs.ThreadReaders{Submitter: summary.Submitter, Owner: summary.Owner, Repository: summary.Repository})
 		digestNotebookName(&item, summary.Repository, mine, notebooks)
 		if holds && (state == restjobs.ThreadStateDone || (state == restjobs.ThreadStateReview && item.Notebook != "")) {

@@ -23,7 +23,7 @@ const at = '2026-12-19T09:00:00Z';
 export type Row = {
   id: string; title?: string; task?: string; status: string; agent?: string; assigned_agent?: string; owner?: string; owner_name?: string; owner_mine?: boolean;
   mine?: boolean; project?: string; job_ids?: string[]; created_at: string; updated_at: string; completed_at?: string;
-  outcome?: 'failed' | 'stopped'; failure_reason?: string; queued?: boolean; check?: string; check_count?: number; due_date?: string;
+  outcome?: 'failed' | 'stopped'; failure_reason?: string; queued?: boolean; waiting?: string; check?: string; check_count?: number; due_date?: string;
   priority?: string; labels?: string[]; position?: number;
 };
 type Job = { id: string; status: string; created_at: string; updated_at: string; specification: { repository: string; task: string }; agent_name?: string; requested_agent?: string };
