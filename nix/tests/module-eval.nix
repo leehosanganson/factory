@@ -76,10 +76,11 @@ let
   nixos = nixosWith "/run/agenix/factory-worker-shared";
   unit = nixos.systemd.services.factory-worker-main;
 
-  serverWith =
-    hostName: extra:
+  serverWith = serverOn pkgs.stdenv.hostPlatform.system;
+  serverOn =
+    system: hostName: extra:
     (import (pkgs.path + "/nixos/lib/eval-config.nix") {
-      system = pkgs.stdenv.hostPlatform.system;
+      inherit system;
       modules = [
         self.nixosModules.factory-server
         {
@@ -99,6 +100,33 @@ let
         extra
       ];
     }).config;
+  # A server whose Workers are all elsewhere, on a machine where any use of Pi fails.
+  remoteOnly =
+    system:
+    serverOn system "factory.home.arpa" {
+      nixpkgs.overlays = [ (_: _: { pi-coding-agent = throw "this server needs no Pi"; }) ];
+      services.factory-server = {
+        localWorker.enable = false;
+        remoteWorkers.enable = true;
+      };
+    };
+  remoteServer = remoteOnly pkgs.stdenv.hostPlatform.system;
+  serverFailures =
+    options:
+    lib.filter (lib.hasPrefix "services.factory-server") (
+      failedAssertions (serverWith "factory.home.arpa" { services.factory-server = options; })
+    );
+  allows =
+    address:
+    (builtins.tryEval (
+      builtins.deepSeq
+        (serverWith "factory.home.arpa" {
+          services.factory-server.remoteWorkers.allowedAddresses = [ address ];
+        }).services.factory-server.remoteWorkers.allowedAddresses
+        true
+    )).success;
+  evaluates = config: lib.hasSuffix ".drv" config.system.build.toplevel.drvPath;
+
   settingsFor =
     extra: (serverWith "factory.home.arpa" extra).services.factory-worker.instances.local.settings;
   defaults = settingsFor { };
@@ -179,6 +207,37 @@ let
           harness_output_bytes = 4096;
         }
       && overrides.harness_profiles.pi.executable == "/opt/bin/pi";
+    "a server without a local Worker evaluates without Pi" =
+      evaluates remoteServer && evaluates (remoteOnly "aarch64-linux");
+    "a server without a local Worker has no Worker unit or account" =
+      !(remoteServer.systemd.services ? factory-worker-local)
+      && !(remoteServer.users.users ? factory-worker);
+    "a server can have both kinds of Worker" = serverFailures { remoteWorkers.enable = true; } == [ ];
+    "a server without any Worker is refused" =
+      lib.length (serverFailures {
+        localWorker.enable = false;
+      }) == 1;
+    "remote Workers need an address list" =
+      lib.length (serverFailures {
+        remoteWorkers = {
+          enable = true;
+          allowedAddresses = [ ];
+        };
+      }) == 1;
+    "the address list takes only addresses and networks" =
+      lib.all allows [
+        "192.168.1.20"
+        "100.64.0.0/10"
+        "fd00::1"
+        "fc00::/7"
+      ]
+      && !lib.any allows [
+        "private_ranges"
+        "worker.home.arpa"
+        "10.0.0.0/8 0.0.0.0/0"
+        "10.0.0.0/8\n}"
+        ""
+      ];
     "Claude replaces Pi without building it" =
       lib.attrNames claude.harness_profiles == [ "claude" ]
       && lib.hasSuffix "/bin/claude" claude.harness_profiles.claude.executable

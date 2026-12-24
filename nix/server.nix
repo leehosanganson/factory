@@ -37,7 +37,8 @@ let
       local = "/var/lib/factory-controller/local";
     };
     harness = {
-      executable = pi;
+      # The Controller needs a program here but never runs it.
+      executable = if cfg.localWorker.enable then pi else lib.getExe' pkgs.coreutils "false";
       args = [
         "-p"
         "--append-system-prompt"
@@ -91,19 +92,35 @@ let
     (if nativeNft then "nftables.service" else "factory-proxy-filter.service")
   ]
   ++ lib.optional localDB "postgresql-setup.service";
+  upstream = ''
+    127.0.0.1:997 {
+          transport http {
+            local_address ${front}
+          }
+        }'';
+  # remote_ip is the address of the connection, never a header. The Controller must get the exact path that is
+  # checked here, so a path with a dot, an escape or a query is refused.
+  workerRoute = ''
+    route {
+      @remoteWorker {
+        method POST
+        remote_ip ${toString cfg.remoteWorkers.allowedAddresses}
+        expression `{http.request.uri}.matches("^/v1/worker/[a-z0-9/-]+$")`
+      }
+      handle @remoteWorker {
+        reverse_proxy ${upstream}
+      }
+      @refusedWorker path /v1/worker/*
+      respond @refusedWorker 403'';
   template = builtins.readFile ../scripts/web-service.public.Caddyfile;
   replacements = {
     "admin off" = "admin off\nskip_install_trust";
-    "controller:8080" = ''
-      127.0.0.1:997 {
-            transport http {
-              local_address ${front}
-            }
-          }'';
+    "controller:8080" = upstream;
     "/srv/factory" = "${../internal/web/assets}";
     "{$FACTORY_UI_HOSTNAME} {" =
       "${cfg.hostName} {\n${lib.optionalString cfg.internalTLS "tls internal"}";
-  };
+  }
+  // lib.optionalAttrs cfg.remoteWorkers.enable { "route {" = workerRoute; };
   markers = lib.attrNames replacements;
   caddyfile = pkgs.writeText "Caddyfile" (
     builtins.replaceStrings markers (lib.attrValues replacements) template
@@ -114,6 +131,27 @@ in
   imports = [ self.nixosModules.factory-worker ];
   options.services.factory-server = {
     enable = lib.mkEnableOption "Factory Controller, dashboard and local Worker";
+    localWorker.enable = mkOption {
+      type = types.bool;
+      default = true;
+      description = "Run a Worker on this machine. Without one, jobs wait for a Worker on another machine.";
+    };
+    remoteWorkers = {
+      enable = lib.mkEnableOption "Workers on other machines, through the HTTPS address of the dashboard";
+      allowedAddresses = mkOption {
+        type = types.listOf (
+          types.strMatching "([0-9]{1,3}[.]){3}[0-9]{1,3}(/[0-9]{1,2})?|[0-9a-fA-F:]*:[0-9a-fA-F:.]*(/[0-9]{1,3})?"
+        );
+        default = [
+          "10.0.0.0/8"
+          "172.16.0.0/12"
+          "192.168.0.0/16"
+          "fc00::/7"
+        ];
+        example = [ "192.168.1.20" ];
+        description = "Addresses and networks that Workers may connect from. The default is private networks only.";
+      };
+    };
     hostName = mkOption {
       type = types.str;
       description = "DNS name of the HTTPS dashboard.";
@@ -148,6 +186,15 @@ in
       {
         assertion = !(cfg.repositories ? local);
         message = "Factory reserves the repository name local.";
+      }
+      {
+        assertion = cfg.remoteWorkers.enable -> cfg.remoteWorkers.allowedAddresses != [ ];
+        message = "services.factory-server.remoteWorkers.allowedAddresses must not be empty.";
+      }
+      {
+        assertion =
+          cfg.localWorker.enable || cfg.remoteWorkers.enable || config.services.factory-worker.enable;
+        message = "services.factory-server has no Worker. Turn on localWorker or remoteWorkers.";
       }
     ]
     ++ map (marker: {
@@ -296,7 +343,7 @@ in
         Restart = "on-failure";
       };
     };
-    services.factory-worker = {
+    services.factory-worker = lib.mkIf cfg.localWorker.enable {
       enable = true;
       instances.local = {
         environment.PI_CODING_AGENT_DIR = "${worker.stateDir}/pi";
@@ -321,7 +368,7 @@ in
         };
       };
     };
-    systemd.services.factory-worker-local = {
+    systemd.services.factory-worker-local = lib.mkIf cfg.localWorker.enable {
       requires = [ "factory-secrets.service" ];
       after = [
         "factory-secrets.service"

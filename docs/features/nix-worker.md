@@ -2,7 +2,7 @@
 
 The repository's `flake.nix` packages the `factory` CLI and provides modules that run [standalone HTTP Workers](rest-worker.md#standalone-http-worker) (`factory worker remote --config <file>`) on machines you manage with Nix: a NixOS server through `nixosModules.factory-worker`, and a Mac (such as a Mac mini) through `darwinModules.factory-worker` for [nix-darwin](https://github.com/nix-darwin/nix-darwin). Kubernetes and Compose remain options; this page is for bare-metal hosts. The Worker is the only Factory process these modules install. The Controller runs elsewhere, and agents run in the Worker's [Docker sandbox](../roadmap/docker-sandbox-execution.md) when you enable it.
 
-For the Controller, dashboard, PostgreSQL and a Worker together, see [Run Factory on NixOS](nixos-server.md).
+For the Controller, dashboard, PostgreSQL and a Worker together, see [Run Factory on NixOS](nixos-server.md). To connect a Worker here to that server, see [Run the Worker on another machine](nixos-server.md#run-the-worker-on-another-machine).
 
 ## What the flake provides
 
@@ -10,7 +10,7 @@ For the Controller, dashboard, PostgreSQL and a Worker together, see [Run Factor
 - `nixosModules.factory-worker`: one systemd unit `factory-worker-<name>.service` per instance.
 - `darwinModules.factory-worker`: one launchd daemon `org.nixos.factory-worker-<name>` per instance.
 - `overlays.default`, which adds `pkgs.factory`.
-- `checks`: the package build, an evaluation of both modules (including a nix-darwin system for `aarch64-darwin`, which needs no Mac), and a NixOS VM test that boots a Worker against a fake Controller.
+- `checks`: the package build, an evaluation of both modules (including a nix-darwin system for `aarch64-darwin`, which needs no Mac), and NixOS VM tests of a Worker against a fake Controller, and of a Worker that finishes a job for a server on another machine.
 
 ## Add the flake input
 
@@ -185,7 +185,7 @@ The unit or daemon restarts with the new binary. A job running at that moment is
 
 ## Limits
 
-- The NixOS VM test boots the module against a fake Controller that answers every claim with "no work". It does not run a job, an agent or the Docker sandbox.
+- The NixOS VM tests use a fake agent, and do not run the Docker sandbox.
 - The nix-darwin module is evaluated in CI on Linux, not run on a Mac.
 - Intel Macs (`x86_64-darwin`) have no package output, because nixpkgs 26.11 dropped that platform. On an Intel Mac with a nixpkgs 26.05 darwin pin, set `services.factory-worker.package` to `pkgs.callPackage "${inputs.factory}/nix/package.nix" { buildGoModule = pkgs.buildGoModule.override { go = pkgs.go_1_26; }; }`, which needs Go 1.26.12 or later in that pin. This has not been tried.
 - `settings` checks key names and simple types; the Worker still validates values (URLs, paths, durations, adapters) when it starts, and a bad value stops the unit with an error in the log.

@@ -1,6 +1,6 @@
 # Run Factory on NixOS
 
-One NixOS machine runs the Controller, Caddy with the dashboard, PostgreSQL and one Pi Worker. You need no Docker, image or separate frontend build. The flake builds Factory and serves the checked-in dashboard from the same revision.
+One NixOS machine runs the Controller, Caddy with the dashboard, PostgreSQL and one Pi Worker. The Worker can also [run on another machine](#run-the-worker-on-another-machine). You need no Docker, image or separate frontend build. The flake builds Factory and serves the checked-in dashboard from the same revision.
 
 **Agents run as `factory-worker`, without a sandbox.** They can read all that user's projects, agent logins and Worker secret, use the model key they receive and reach your network. They can also read files that everyone on the machine may read and reach services that listen only on this machine. They can also try passwords on the sign-in page. Factory slows wrong attempts, which can keep a new browser from signing in as `admin` for up to 15 minutes. Trust everyone who can submit work and the repositories they use. The Controller, database and web server have separate users. If you need a sandbox, configure `services.factory-worker.instances.local.settings.sandbox` as in the [NixOS Worker example](nix-worker.md#nixos-server). That requires a Docker host, agent image and model gateway. Giving the Worker access to this machine's Docker socket gives it root access here and defeats the separation.
 
@@ -46,9 +46,41 @@ The Worker runs the Pi agent by default. To replace Pi with Claude Code, add thi
 }
 ```
 
+## Run the Worker on another machine
+
+Add this to the server. Agents then run on the other machine only, and this one needs no Pi. Leave out `localWorker.enable = false` to keep a Worker here too.
+
+```nix
+services.factory-server = {
+  localWorker.enable = false;
+  remoteWorkers.enable = true;
+};
+```
+
+This opens `/v1/worker/` on the same HTTPS address, for private networks only. To change who may connect, set `remoteWorkers.allowedAddresses`, for example `[ "192.168.1.20" ]`. Caddy goes by the address of the connection, not by headers, so a proxy or router that replaces that address defeats the list. The Worker secret is always required. Anyone who has it can take jobs and receives the keys that go with them.
+
+On the other machine:
+
+1. Make sure `factory.home.arpa` leads to the server.
+2. With `internalTLS`, trust the server's `root.crt` (see [Install](#install)). There is no Worker setting for it: the Worker uses the system's list. On NixOS, set `security.pki.certificateFiles = [ ./root.crt ];`. On a Mac, run `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain root.crt`. The nix-darwin option of the same name does not reach the Worker.
+3. Set up a [NixOS or Mac Worker](nix-worker.md) with `controller_base_url = "https://factory.home.arpa";`, `shared_secret_file = "/var/lib/factory-worker-secret/shared";` and a `worker_id` of its own.
+4. Copy the secret there with the command below, then restart the Worker. If you use `workerSecretFile`, give both machines the same secret with agenix or sops-nix instead.
+
+```sh
+ssh root@factory.home.arpa cat /var/lib/factory-secrets/remote-worker-secret | sudo sh -c '
+  umask 077
+  mkdir -p /var/lib/factory-worker-secret
+  cat > /var/lib/factory-worker-secret/shared
+  chown -R factory-worker /var/lib/factory-worker-secret'
+```
+
+The Worker may list only repositories that the server knows: `local`, and the names in `services.factory-server.repositories`. Make each checkout yourself. `local` and the projects folder are then the ones on the other machine. Nothing is copied from `/var/lib/factory-worker/local`, and a ticket that started on one machine cannot continue on another. Without a connected Worker, jobs wait.
+
+If the Worker stops with `remote Worker Controller rejected request`, check its address, its secret and its repository names. After five quick failures systemd stops trying, so restart it once that is fixed.
+
 ## Services and secrets
 
-The Controller listens on `127.0.0.1:997`. Caddy forwards browser requests there and the Worker connects directly. The Controller trusts forwarded client addresses only from `127.0.0.2`. A local nftables rule reserves that route for `factory-ui`, even with the host firewall off. Only the dashboard routes are public. Check `journalctl -u factory-controller -u factory-ui -u factory-worker-local -b` for startup errors.
+The Controller listens on `127.0.0.1:997`. Caddy forwards browser requests there and the Worker connects directly. The Controller trusts forwarded client addresses only from `127.0.0.2`. A local nftables rule reserves that route for `factory-ui`, even with the host firewall off. Only the dashboard routes are public, and the Worker routes if you turn on [remote Workers](#run-the-worker-on-another-machine). Check `journalctl -u factory-controller -u factory-ui -u factory-worker-local -b` for startup errors.
 
 PostgreSQL uses its local socket and checks the system user, with no database password. Keep NixOS's default peer authentication. If PostgreSQL setup fails at first start, fix the cause and run `sudo systemctl start postgresql-setup factory-controller factory-worker-local`. To use your own database instead, set `services.factory-server.databaseURLFile` to a private file with the [PostgreSQL URL](rest-server-config.md). The module then leaves PostgreSQL to you.
 
@@ -58,7 +90,7 @@ To supply your own files instead, set `apiKeyFile`, `modelKeySecretFile`, `worke
 
 ## Back up
 
-For the example with local PostgreSQL and generated secrets, wait for jobs to finish. Run this block in a root Bash shell. Use a new backup directory each time.
+For the example with local PostgreSQL and generated secrets, wait for jobs to finish. Run this block in a root Bash shell. Use a new backup directory each time. Without a local Worker, remove `factory-worker-local` and `factory-worker/local` from both blocks and back up the Worker's folder on its own machine.
 
 ```sh
 (

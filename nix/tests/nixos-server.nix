@@ -69,6 +69,10 @@ pkgs.testers.runNixOSTest {
         assert session['authenticated'] and session['role'] == 'operator'
         machine.wait_until_succeeds(f'{curl} -fb /tmp/cookies {url}/ui/api/v1/harness | grep -q worker_online.:true', timeout=40)
 
+        # Closed unless the operator turns on remote Workers, also for the right secret.
+        probe = "curl -sS -o /dev/null -w %{http_code} -X POST -H \"Authorization: Bearer $(cat /var/lib/factory-secrets/remote-worker-secret)\""
+        assert machine.succeed(f'{probe} http://127.0.0.1:997/v1/worker/probe') == '204'
+        assert machine.succeed(f'{probe} {curl.removeprefix("curl -sS")} {url}/v1/worker/probe') == '405'
         return session
 
     def check_proxy():
@@ -154,8 +158,8 @@ pkgs.testers.runNixOSTest {
         check()
 
     with subtest('offline backup and restore'):
-        backup = ${command 1}
-        restore = ${command 2}
+        backup = ${command 2}
+        restore = ${command 3}
         machine.succeed(backup)
         check()
         machine.succeed("su -s /bin/sh factory-controller -c 'psql -c \"DROP TABLE backup_test\"'")
