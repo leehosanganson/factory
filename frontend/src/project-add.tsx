@@ -62,11 +62,13 @@ function NewNotebook({ project, directory, csrf, changed, onClose }: Adding & { 
       made = await notebookCall('', 'POST', csrf, { title, template, project: project.id });
     } catch (failure) {
       const why = failure instanceof NotebookError && failure.code === 'not_found' ? 'This project is not available.' : messageOf(failure);
+      if (!signedIn()) return;
       if (open.current) setError(why);
-      else if (signedIn()) notify(`${title} was not made. ${why}`, 'error');
+      else notify(`${title} was not made. ${why}`, 'error');
       void directory.refresh();
       return;
     }
+    if (!signedIn()) return;
     let problem = made.placed ? '' : `${title} is made, but it is not in ${into.name}.`;
     if (made.placed && first) {
       try { await makeMain({ directory, csrf }, into, { alias: made.name, title }, 'Someone changed this project first.'); } catch (failure) {
@@ -82,7 +84,7 @@ function NewNotebook({ project, directory, csrf, changed, onClose }: Adding & { 
     const href = stayed && made.placed ? notebookHref(made.name) : undefined;
     if (href) window.location.hash = href;
     if (problem) notify(problem, 'error', href, made.placed ? undefined : { text: `Add to ${into.name}`, run: () => {
-      if (signedIn()) void moveFolders({ directory, csrf }, [{ alias: made.name, title, notebook: true, there: true }], into, names => `Added ${names}`);
+      if (signedIn()) void moveFolders({ directory, csrf }, [{ alias: made.name, title, notebook: true, there: true }], into, names => `Added ${names}`, undefined, empty ? first : undefined);
     } });
     else if (!stayed) notify(`${title} is made`);
     if (href) keepFocus(() => { const heading = document.getElementById('notebook-title'); return heading?.textContent ? heading : null; });

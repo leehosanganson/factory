@@ -22,7 +22,7 @@ Anyone who sees a project can rename it and move folders they can open. Only its
 
 **New request** on a project's page starts in the folder you last used in that project, else the main one, else the first, and the folder can be changed. If you have an unsent draft for another project, it stays as it is and **Move to** offers the change. **New notebook** makes a notebook in the project. In an empty project the form has a tick for showing the project to everyone who can open the notebook, which makes the notebook the main folder. If the notebook is made but cannot be put in the project, Factory says so and offers to try again.
 
-Where you pick a folder, one in a project reads **Project / Folder**, typing the project's name finds it, and one that stands alone reads its title. Two folders with one title also show their folder names. [Everything](rest-web-ui.md#notebooks) shows a whole project or one folder. A folder in a project you cannot see looks like one in no project.
+Where you pick a folder, one in a project reads **Project / Folder**, and typing its title, its folder name or the project's name finds it. Once you see a project, a folder that stands alone reads its title too. Two folders with one title also show their folder names. [Everything](rest-web-ui.md#notebooks) shows a whole project or one folder. A folder in a project you cannot see looks like one in no project.
 
 ## Where notebooks live
 

@@ -11,7 +11,7 @@
 .every-kinds.filtered button[aria-pressed="true"] { color: var(--accent); }
 .every-kinds button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .every-project-field { flex: 0 1 240px; min-width: 160px; }
-/* The last row in view is cut in half, so a list with more below looks like it. */
+/* Nine choices fit whole; a longer list ends in half a row, which shows that there is more. */
 .every-project-field .select-picker > .select-list { grid-template-columns: minmax(0, 1fr); max-height: min(448px, 60dvh); }
 .every-project-field .select-trigger .project-tile { width: 20px; height: 20px; }
 .every-project-field.filtered .select-trigger { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }

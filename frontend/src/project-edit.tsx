@@ -80,14 +80,14 @@ export async function makeMain({ directory, csrf }: Edit, project: StoredProject
 
 // moveFolders puts folders into a project, or takes them out with to null. What each folder leaves is what this person saw.
 // The first folder of an empty project becomes its main one right after it is in, and only when the question said so. next
-// is the control that gets the focus.
-export async function moveFolders({ directory, csrf }: Edit, folders: Folder[], to: StoredProject | null, label: (names: string) => string, next?: () => HTMLElement | undefined) {
+// is the control that gets the focus. main, when given, is the answer the person already gave.
+export async function moveFolders({ directory, csrf }: Edit, folders: Folder[], to: StoredProject | null, label: (names: string) => string, next?: () => HTMLElement | undefined, main?: boolean) {
   const { signedIn, here } = follow(directory);
   const moves = folders.map(folder => ({ ...folder, leftAt: undefined as number | null | undefined, home: directory.stored.find(project => project.folders.includes(folder.alias)) }));
   // Whether the project is empty, and the name and revision the question is about, are what the server has now.
   const into = to && ((await directory.refresh())?.find(project => project.id === to.id) ?? to);
-  const first = into && !into.main && !into.folders.length ? folders[0] : undefined;
-  if (!signedIn() || first && !await askMain(first.title) || !signedIn()) return;
+  const first = into && !into.main && !into.folders.length && main !== false ? folders[0] : undefined;
+  if (!signedIn() || first && !main && !await askMain(first.title) || !signedIn()) return;
   const moved: typeof moves = [];
   const left: string[] = [];
   const said: string[] = [];
@@ -102,7 +102,7 @@ export async function moveFolders({ directory, csrf }: Edit, folders: Folder[], 
     const done = label(listed(moved.map(move => move.title)));
     return said.length ? [`${done}${left.length ? `, but not ${listed(left)}` : ''}.`, ...said].join(' ') : done;
   }, run: async () => {
-    let main = '';
+    let done = '';
     let unmade = false;
     let reason = '';
     for (const move of moves) {
@@ -113,9 +113,9 @@ export async function moveFolders({ directory, csrf }: Edit, folders: Folder[], 
       }
       moved.push(move);
       if (!into || move.alias !== first?.alias) continue;
-      main = `${move.title} is the main folder.`;
+      done = `${move.title} is the main folder.`;
       try { await makeMain({ directory, csrf }, into, move, 'Someone changed this project first.'); } catch (error) {
-        main = `${move.title} is not the main folder. ${why(error)}`;
+        done = `${move.title} is not the main folder. ${why(error)}`;
         unmade = true;
       }
     }
@@ -123,7 +123,7 @@ export async function moveFolders({ directory, csrf }: Edit, folders: Folder[], 
     // Only the server knows that this move took out the main folder. What this page shows can be old.
     const after = moved.some(move => move.leftAt) ? await directory.refresh() : undefined;
     empty = moved.flatMap(({ home, leftAt }) => after?.filter(item => leftAt && item.id === home?.id && item.revision === leftAt) ?? []);
-    if (reason || unmade) said.push(...[reason, main].filter(Boolean));
+    if (reason || unmade) said.push(...[reason, done].filter(Boolean));
   }, undo: async () => {
     const { here } = follow(directory);
     // The last one goes back first, so a main folder leaves when it is the only one left.

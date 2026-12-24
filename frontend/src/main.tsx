@@ -7,7 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { RequestPeek } from './request-peek';
 import { ConfirmHost, confirmLayer } from './layer';
 import { Announcer, useAnnounce, announce } from './announcer';
-import { leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
+import { forgetActions, leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { ListError, LoadingRows, Page, PageNotices } from './page';
 import { InboxList, type Notification } from './inbox';
@@ -229,6 +229,8 @@ function App() {
   const [threadReadOnly, setThreadReadOnly] = useState(false);
   const [boardScope, setBoardScope] = useState<'mine' | 'project'>('mine');
   const [projectThreads, setProjectThreads] = useState<Thread[]>([]);
+  // Before the effects of the pages, whose first reads belong to the new session.
+  useLayoutEffect(forgetActions, [session.authenticated]);
   const people = usePeople(!!session.authenticated, session.csrf ?? '', session.account_name);
   const [projectCursor, setProjectCursor] = useState('');
   const [projectHasMore, setProjectHasMore] = useState(false);

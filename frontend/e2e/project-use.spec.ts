@@ -438,6 +438,90 @@ test('a request added after the person left the page leaves no choice behind', a
   await expect(page.locator('#draft-goal-value')).not.toHaveText('Open the shop');
 });
 
+const signOut = async (page: Page) => {
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByLabel('Access token')).toBeVisible();
+};
+
+test('the second try is not left for the next person who signs in', async ({ page }) => {
+  const state = await openProjects(page, { projects: [bakery()], address: '#project/p1' });
+  state.place = false;
+  await start(page, 'New notebook');
+  await notebookForm(page).getByLabel('Title').fill('Rota');
+  await page.keyboard.press('Enter');
+  await expect(toast(page).getByRole('button', { name: 'Add to Bakery' })).toBeFocused();
+  await signOut(page);
+  await state.signIn();
+  await expect(page.locator('h1')).toBeVisible();
+  await expect(toast(page)).toHaveCount(0);
+  await expect(page.getByText('Rota is made')).toHaveCount(0);
+});
+
+test('a notebook answered after sign-out makes no main folder', async ({ page }) => {
+  const state = await openProjects(page, { projects: [project('p1', 'Fair')], address: '#project/p1' });
+  let answer = () => {};
+  state.hold = new Promise<void>(resolve => { answer = resolve; });
+  await page.getByRole('main').getByRole('button', { name: 'New notebook' }).click();
+  await notebookForm(page).getByLabel('Title').fill('Rota');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => state.sent.length).toBe(1);
+  await page.keyboard.press('Escape');
+  await signOut(page);
+  answer();
+  await expect.poll(() => state.names.includes('rota')).toBe(true);
+  await page.waitForTimeout(500);
+  expect(state.sent).toHaveLength(1);
+  expect(state.projects[0].main).toBeNull();
+});
+
+test('a notebook waiting for its next try is not asked for after sign-out', async ({ page }) => {
+  await page.clock.install();
+  const state = await openProjects(page, { projects: [bakery()], address: '#project/p1' });
+  await start(page, 'New notebook');
+  await notebookForm(page).getByLabel('Title').fill('Rota');
+  state.refuse = { status: 503, code: 'notebook_unavailable' };
+  await page.keyboard.press('Enter');
+  await expect.poll(() => state.sent.length).toBe(1);
+  await page.keyboard.press('Escape');
+  await signOut(page);
+  await page.clock.runFor(8000);
+  await page.evaluate(() => fetch('/ui/session'));
+  expect(state.sent).toHaveLength(1);
+});
+
+test('the second try keeps the answer about who sees the project', async ({ page }) => {
+  const state = await openProjects(page, { projects: [project('p1', 'Fair'), project('p2', 'Trip')], address: '#project/p1' });
+  state.place = false;
+  const make = async (title: string) => {
+    await page.getByRole('main').getByRole('button', { name: 'New notebook' }).click();
+    await notebookForm(page).getByLabel('Title').fill(title);
+  };
+  await make('Rota');
+  await page.keyboard.press('Enter');
+  await toast(page).getByRole('button', { name: 'Add to Fair' }).click();
+  await expect(toast(page)).toContainText('Added Rota');
+  expect(state.projects[0]).toMatchObject({ main: 'rota', folders: ['rota'] });
+  await page.evaluate(() => { location.hash = '#project/p2'; });
+  await make('Prices');
+  await notebookForm(page).getByRole('checkbox').uncheck();
+  await notebookForm(page).getByRole('button', { name: 'Create notebook' }).click();
+  await toast(page).getByRole('button', { name: 'Add to Trip' }).click();
+  await expect(toast(page)).toContainText('Added Prices');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(state.projects[1]).toMatchObject({ main: null, folders: ['prices'] });
+});
+
+test('a folder is found by its folder name', async ({ page }) => {
+  titles.oven = 'Kiln';
+  try {
+    await openProjects(page, { projects: [garden()], names: ['names', 'market', 'oven'] });
+    await filter(page).click();
+    await page.keyboard.type('oven');
+    await expect(options(page).locator('.assignee-option-name')).toHaveText(['Kiln']);
+  } finally { delete titles.oven; }
+});
+
 test('starting work by keyboard only', async ({ page }) => {
   await openProjects(page, { projects: [bakery()], address: '#project/p1' });
   await expect(page.locator('.folder-caption')).toHaveCount(3);

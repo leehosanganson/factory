@@ -23,6 +23,8 @@
 .project-shown > span { min-width: 0; overflow-wrap: anywhere; }
 .project-form .project-choices { margin-top: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .project-form .confirm-layer-actions { margin-top: var(--space-2); }
+.workbench .project-form button[type="submit"]:not([aria-disabled="true"]) { background: var(--action); color: var(--on-action); border-color: transparent; }
+.workbench .project-form button[type="submit"]:not([aria-disabled="true"]):hover { background: var(--action-strong); }
 .project-choices .assignee-menu { grid-template-columns: minmax(0, 1fr); max-height: min(292px, 40vh); overflow-y: auto; }
 .card-popover .project-choices { width: min(300px, 92vw); }
 .project-choices .assignee-menu .assignee-option { min-height: var(--row-height); }

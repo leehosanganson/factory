@@ -32,6 +32,24 @@ let toastPaused = false;
 let nextID = 1;
 const chips = new Map<string, { record: UndoRecord; timer: ReturnType<typeof setTimeout> }>();
 let latest: UndoRecord | null = null;
+// session changes when someone signs in or out. An action begun in an older one says nothing any more.
+let session = 0;
+
+// sameSession returns a check that turns false once the person signs out.
+export function sameSession() {
+  const from = session;
+  return () => from === session;
+}
+
+// forgetActions leaves no message and no Undo of one person for the next one in this tab.
+export function forgetActions() {
+  session++;
+  clearTimeout(toastTimer);
+  toast = null;
+  latest = null;
+  for (const target of [...chips.keys()]) dropChip(target);
+  changed();
+}
 
 // Slots are the places a toast can show: the frame's fallback, a page's message slot, a modal sheet's, or a
 // review's own. The toast shows in the highest ranked slot mounted, the latest one on a tie; a scoped slot
@@ -164,7 +182,7 @@ export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: unkno
 // undoButton renames Undo for a result, such as Stop for an assignment that started work. fleeting, for a result,
 // ends its toast when the person opens another request or the composer (leaveToast). partly, for a result, says that
 // not everything was saved: the toast reads as an error and still offers Undo for what was. wanted is asked when the
-// answer comes, and again before an undo: once it is false, as after a sign-out, nothing is said or undone.
+// answer comes, and again before an undo: once it is false, nothing is said or undone. A sign-out does the same.
 export async function runAction<T>({ label, run, undo, undoButton, target, scope, inlineFailure = false, quiet = false, fleeting, partly, wanted }: {
   label: string | ((value: T) => string);
   run: () => Promise<T>;
@@ -178,9 +196,11 @@ export async function runAction<T>({ label, run, undo, undoButton, target, scope
   partly?: (value: T) => boolean;
   wanted?: () => boolean;
 }): Promise<ActionResult<T>> {
+  const same = sameSession();
+  const asked = () => same() && (!wanted || wanted());
   try {
     const value = await run();
-    if (wanted && !wanted()) return { ok: true, value };
+    if (!asked()) return { ok: true, value };
     if (target) {
       // A new change on the same card or line ends the old one's Undo; a failed one leaves it as it was.
       dropChip(target);
@@ -188,7 +208,7 @@ export async function runAction<T>({ label, run, undo, undoButton, target, scope
       if (toast?.record?.target === target) toast.record.done = true;
     }
     const text = typeof label === 'function' ? label(value) : label;
-    const record = undo ? { label: text, undo: () => undo(value), button: undoButton?.(value), target, scope, at: Date.now(), done: false, wanted } : undefined;
+    const record = undo ? { label: text, undo: () => undo(value), button: undoButton?.(value), target, scope, at: Date.now(), done: false, wanted: asked } : undefined;
     if (record) latest = record;
     if (record && onCard(record)) placeChip(record);
     if (quiet) changed();
@@ -196,7 +216,7 @@ export async function runAction<T>({ label, run, undo, undoButton, target, scope
     announce(text, partly?.(value) ? 'assertive' : 'polite');
     return { ok: true, value };
   } catch (error) {
-    if (!inlineFailure && (!wanted || wanted())) {
+    if (!inlineFailure && asked()) {
       const why = reason(error);
       showToast(why, 'error', undefined, scope);
       announce(why, 'assertive');
