@@ -408,7 +408,7 @@ for (const [name, changes, fields, mark] of [
   ['a changed document is cut short', [{ ...changed('guide.md', plan), preview_truncated: true }], unchecked, 'Not checked'],
   ['a new document is cut short and cannot be read', [added('guide.md', start, cut)], unchecked, 'Not checked'],
   ['a document has no preview', [...guideOnly, { path: 'more.md', added: 40, deleted: 0 }], unchecked, 'Not checked'],
-  ...['terms.txt', 'requirements.txt', 'dev-requirements.txt', 'requirements/base.txt', 'CMakeLists.txt', 'AGENTS.md', 'web/claude.md', 'CLAUDE.local.md', 'GEMINI.md', 'tools/review/SKILL.md', 'skills/review/steps.md', 'prompts/plan.md', '.claude/rules.md', '.github/copilot-instructions.md', 'docs/.agent/notes.md'].map((path) => [`${path} changed`, [...guideOnly, added(path, 'Text.')], unchecked, 'Not checked'] as const),
+  ...['terms.txt', 'requirements.txt', 'dev-requirements.txt', 'requirements/base.txt', 'CMakeLists.txt', 'AGENTS.md', 'AGENT.md', 'web/claude.md', 'QWEN.markdown', 'docs/copilot-instructions.md', 'agents/writer.md', 'commands/ship.md', 'rules/style.md', 'CLAUDE.local.md', 'GEMINI.md', 'tools/review/SKILL.md', 'skills/review/steps.md', 'prompts/plan.md', '.claude/rules.md', '.github/copilot-instructions.md', 'docs/.agent/notes.md'].map((path) => [`${path} changed`, [...guideOnly, added(path, 'Text.')], unchecked, 'Not checked'] as const),
   ['a document is removed', [...guideOnly, removed('old.md', '# Old plan')], unchecked, 'Not checked'],
   ['a document is not text', [{ path: 'guide.md', added: 0, deleted: 0, binary: true }], unchecked, 'Not checked'],
   ['a check failed', guideOnly, { verification: { checks: [{ name: 'tests', outcome: 'failed' }] } }, 'Failed'],

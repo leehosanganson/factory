@@ -19,7 +19,7 @@ export const isUnfinishedJob = (job: Job) => job.status === 'failed' || job.stat
 
 // Pages that steer agents or tools are not documents to read: files agents take instructions from, and folders that tools
 // read, such as .github and .claude.
-const steersWork = /(^|\/)(\.|(agents|commands|prompts|skills)\/|(agents|claude|gemini|skill)(\.[^/]*)?\.(md|markdown)$)/i;
+const steersWork = /(^|\/)(\.|(agents?|commands|instructions|prompts|rules|skills)\/|(agents?|claude|gemini|qwen|skill|[^/]*instructions)(\.[^/]*)?\.(md|markdown)$)/i;
 
 // documentsResult is true for a finished result that is documents and nothing else, on work no check ran on.
 export function documentsResult(job: Job) {
