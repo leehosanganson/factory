@@ -1045,7 +1045,7 @@ function App() {
   useAnnounce(!!requestID && thread?.id !== requestID && unavailable === requestID && 'This request is not available.', 'assertive');
   useAnnounce(threadPageError, 'assertive');
   useAnnounce(boardScope === 'project' && projectError, 'assertive');
-  useAnnounce((route === 'inbox' || (route === 'workbench' && session.role === 'submitter')) && inboxError, 'assertive');
+  useAnnounce(route === 'inbox' && inboxError, 'assertive');
   useAnnounce(route === 'inbox' && !inboxError && !notifications && 'Loading Inbox', 'polite', 1000);
   useAnnounce(route === 'workbench' && !!threadLoading && !threads.length && 'Loading requests', 'polite', 1000);
 
@@ -1185,7 +1185,7 @@ function App() {
   const firstRun = emptyBoard && session.role === 'operator' && (Boolean(firstRequest) || !session.repositories?.some(name => name !== practiceProject));
   if (current === 'workbench') return frame(
     <ThreadBoard
-      count={!initialLoad && (!boardError || boardThreads.length > 0) ? `${boardThreads.length} ${boardThreads.length === 1 ? 'request' : 'requests'}` : <span aria-hidden="true">{'\u00a0'}</span>}
+      loading={initialLoad}
       messages={!requestID && notice && <div className="notice error" data-message="error">{notice}</div>}
       listError={boardError && <ListError message={boardError} retry={() => projectFailed ? loadProjectThreads() : refreshThreads()} />}
       intro={session.role === 'operator' && <div className="setup-home">
@@ -1259,16 +1259,6 @@ function App() {
     >
       {/* An admin keeps saved requests on Tasks and schedules, beside the work that repeats. */}
       {session.role === 'submitter' && !initialLoad && !boardError && <RequestTemplatesPanel csrf={session.csrf || ''} repositories={session.repositories} agents={session.agents} />}
-      {!initialLoad && !boardError && session.role === 'submitter' && !!notifications?.length && (
-        <section className="panel threads-panel" aria-labelledby="inbox-title">
-          <div className="section-heading">
-            <h2 id="inbox-title">Inbox</h2>
-            {unread > 0 && <span className="count-badge" aria-label={`${unread} unread`}>{unread}</span>}
-            {notificationLink}
-          </div>
-          {inbox}
-        </section>
-      )}
     </ThreadBoard>,
   );
 

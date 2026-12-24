@@ -1,15 +1,16 @@
 import { useChangeRequest } from './change-request';
 import { Details } from './details';
 import { FolderName, useFolderLabel } from './folder-names';
+import { Face } from './face';
 import { Icon, IconButton, IconLink } from './icons';
 import { Fragment, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { requestStatus, statuses, type RequestFields, type StatusKey } from './status';
+import { requestStatus, statuses, type RequestFields, type Status, type StatusKey } from './status';
 import { threadLabel } from './thread-card';
 import { personTurn, TurnFace } from './turn';
 import { notebookPageHref, notebookResultHref } from './notebook-links';
 import { announce, useAnnounce } from './announcer';
-import { ListError, LoadingRows, Page } from './page';
+import { ListError, LoadingRows, Page, QuietEmpty } from './page';
 import { MenuButton } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { phoneLayout } from './app-shell';
@@ -222,10 +223,18 @@ function digestOwnerGroups(digest: Digest) {
     .map(([key, group]) => ({ key, ...group }));
 }
 
-// DigestGroup is one headed list: a group of work, or the work of one owner. It has no count while rows are missing, and is busy while they are on their way.
-function DigestGroup({ id, heading, count, busy, children }: { id: string; heading: string; count?: number; busy?: boolean; children: ReactNode }) {
+// DigestBar draws the week as one line, a part for each state as wide as its share. The groups below show the same numbers.
+function DigestBar({ counts }: { counts: Digest['counts'] }) {
+  return <p className="digest-counts">{countedLanes(counts).filter(([key]) => counts[key]).map(([key, label, , status], index) => {
+    const words = laneCount(key, label, counts[key] ?? 0);
+    return <span key={key} data-lane={key} className="row-mark" data-tone={statuses[status].tone} title={words} style={{ flexGrow: counts[key] }}><span className="visually-hidden">{index > 0 && ', '}{words}</span></span>;
+  })}</p>;
+}
+
+// DigestGroup is one headed list: a group of work, or the work of one owner. mark is its status icon or its owner's face. It has no count while rows are missing, and is busy while they are on their way.
+function DigestGroup({ id, heading, mark, tone, count, busy, children }: { id: string; heading: string; mark: ReactNode; tone?: Status['tone']; count?: number; busy?: boolean; children: ReactNode }) {
   return <section className="digest-group" aria-labelledby={id} aria-busy={busy || undefined}>
-    <h2 id={id} tabIndex={-1}><span className="two-lines" title={heading}>{heading}</span> {count !== undefined && <span className="digest-count">{count}</span>}</h2>
+    <h2 id={id} tabIndex={-1}><span className="row-mark" data-tone={tone}>{mark}</span><span className="two-lines" title={heading}>{heading}</span> {count !== undefined && <span className="digest-count">{count}</span>}</h2>
     {children}
   </section>;
 }
@@ -342,7 +351,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   };
   const notes = digest ? comingItems(digest) : [];
   const items = digest && waiting ? [...waitingItems(digest), ...notes].sort((a, b) => a.date.localeCompare(b.date)) : notes;
-  const comingUp = digest && (linesFailed || items.length > 0) && <DigestGroup id={comingUpID} heading="Coming up" count={missing ? undefined : items.length} busy={waiting}>
+  const comingUp = digest && (linesFailed || items.length > 0) && <DigestGroup id={comingUpID} heading="Coming up" mark={<Icon name="clock"/>} count={missing ? undefined : items.length} busy={waiting}>
     <ul className="digest-list">{linesFailed && <li data-lines-failed><Icon name="warning"/><IconButton icon="refresh" label="Load the dated notes again" onClick={retryLines}/></li>}{items.map((item) => 'waiting' in item ? <li key={item.key} data-waiting aria-hidden="true"><span className="digest-title"/><span className="digest-meta"/></li> : <li key={item.key} data-reminder>
       <Line title={item.title} meta={[
         item.when, item.source,
@@ -356,9 +365,6 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   // Next week is offered only up to the current week; a later week has nothing yet to show.
   const nextIsFuture = !!digest && digest.next_week_start > digest.current_week_start;
   return <Page id="digest" className="digest-panel" label="Weekly summary" title={<span className="digest-week">{digest ? weekLabel(digest, true) : 'This week'}</span>}
-    count={digest && !empty && <span className="digest-counts">
-      {countedLanes(digest.counts).filter(([key]) => digest.counts[key]).map(([key, label]) => <span key={key} data-lane={key}>{laneCount(key, label, digest.counts[key] ?? 0)}</span>)}
-    </span>}
     tools={<>
       <IconButton icon="previous" label="Previous week" title="Previous week" disabled={!digest} onClick={() => digest && setWeekStart(digest.previous_week_start)} />
       <IconButton icon="next" label="Next week" title="Next week" disabled={!digest || nextIsFuture} onClick={() => digest && setWeekStart(digest.next_week_start)} />
@@ -380,17 +386,18 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
     {digest && <>
       {digest.truncated && <p className="muted">{truncatedNote}</p>}
       {empty && comingUp}
-      {empty ? <div className="digest-empty">{digest.truncated
+      {!empty && <DigestBar counts={digest.counts}/>}
+      {empty ? <QuietEmpty icon="digest">{digest.truncated
         ? <><h2>Nothing found among the most recent requests</h2><p className="muted">Older requests were not checked, so one may still belong to {weekPhrase(digest)}. Use Previous week to look back.</p></>
-        : <h2>{`No requests ${weekPhrase(digest)}`}</h2>}</div> : <>
-        {byOwner ? <>{digestOwnerGroups(digest).map((group, index) => <DigestGroup key={group.key} id={`digest-owner-${index}`} heading={group.name} count={group.entries.length}>
+        : <h2>{`No requests ${weekPhrase(digest)}`}</h2>}</QuietEmpty> : <>
+        {byOwner ? <>{digestOwnerGroups(digest).map((group, index) => <DigestGroup key={group.key} id={`digest-owner-${index}`} heading={group.name} mark={group.key ? <Face name={group.name} captioned/> : <Icon name="assign"/>} count={group.entries.length}>
           <ul className="digest-list">{group.entries.map(({ item, laneStatus }) => <li key={item.id} data-digest-id={item.id}>{result(item, laneStatus)}</li>)}</ul>
         </DigestGroup>)}{comingUp}</> : lanes.map(([key, , heading, status]) => {
           const items = digest[key] ?? [];
           return <Fragment key={key}>
             {/* Dated notes follow the work that needs the reader. */}
             {key === 'in_progress' && comingUp}
-            {items.length > 0 && <DigestGroup id={`digest-${heading.toLowerCase().replace(/\s+/g, '-')}`} heading={heading} count={items.length}>
+            {items.length > 0 && <DigestGroup id={`digest-${heading.toLowerCase().replace(/\s+/g, '-')}`} heading={heading} mark={<Icon name={statuses[status].icon}/>} tone={statuses[status].tone} count={items.length}>
               <ul className="digest-list">{items.map((item) => <li key={item.id} data-digest-id={item.id}>{result(item, status)}</li>)}</ul>
             </DigestGroup>}
           </Fragment>;

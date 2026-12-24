@@ -779,7 +779,7 @@ test('unsent task text and draft cards survive a reload in this tab until they a
 
   await chooseProject(page, 'fixture');
   await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
-  await expect(page.getByText('Drafts (1)', { exact: true })).toBeVisible();
+  await expect(page.locator('.drafts-tray summary').filter({ hasText: /^Drafts1$/ })).toBeVisible();
   await expect(page.locator('.draft-ticket')).toBeHidden();
   await page.locator('.drafts-tray summary').click();
   await expect(drafts.getByText('Keep this unsent task text')).toBeVisible();
@@ -906,7 +906,6 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   const passedCheck = job.getByRole('button', { name: '1 passed: Project check 1 passed', exact: true });
   await expect(passedCheck).toBeVisible();
   await expect(job.locator('.check-mark')).toHaveText('Project check 1');
-  await expect(page.locator('.notification-list').getByRole('button', { name: sourceEditTask })).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.ticket-board').getByText(sourceEditTask).first()).toBeVisible();
 
@@ -919,7 +918,8 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await expect(page.locator('.submitted-specification script')).toHaveCount(0);
   await expect(passedCheck).toBeVisible();
   await expect(job.locator('.check-mark')).toHaveText('Project check 1');
-  await expect(page.locator('.notification-list').getByRole('button', { name: sourceEditTask })).toBeVisible();
+  await visitPage(page, 'Inbox');
+  await expect(page.locator('.notification-list').getByRole('button', { name: sourceEditTask })).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole('heading', { name: 'Schedules' })).toHaveCount(0);
 });
 

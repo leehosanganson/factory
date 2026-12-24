@@ -77,10 +77,10 @@
 /* ---- Batch 9: reasons for disabled actions ---- */
 /* A short line names what is missing. In a wide action row it takes its own line below the buttons, so the buttons stay in one row. On a phone the row is a column and the line sits directly under the primary button. */
 .disabled-reason { margin: 6px 0 0; font-size: 14px; line-height: 1.5; }
-.actions:has(> .disabled-reason), .goal-actions:has(> .disabled-reason), .thread-goal:has(> .disabled-reason), .thread-owner-actions:has(> .disabled-reason), .ticket-actions:has(> .disabled-reason) { display: flex; flex-wrap: wrap; gap: 8px; }
-.actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason, .ticket-actions > .disabled-reason { order: 1; flex: 0 0 100%; margin: 0; }
+.actions:has(> .disabled-reason), .goal-actions:has(> .disabled-reason), .thread-goal:has(> .disabled-reason), .thread-owner-actions:has(> .disabled-reason) { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason { order: 1; flex: 0 0 100%; margin: 0; }
 /* In a narrow column the buttons wrap, so the line sits directly under the primary button rather than after the secondary one. */
-@media (max-width: 640px) { .actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason, .ticket-actions > .disabled-reason { order: 0; flex: 0 0 auto; width: 100%; } .actions:has(> .disabled-reason) { flex-wrap: nowrap; } }
+@media (max-width: 640px) { .actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason { order: 0; flex: 0 0 auto; width: 100%; } .actions:has(> .disabled-reason) { flex-wrap: nowrap; } }
 /* ---- end Batch 9 ---- */
 
 /* The Agents page: what runs each agent. */

@@ -6,19 +6,30 @@
 .row-mark[data-tone="ok"] { color: var(--ok); }
 .row-mark[data-tone="neutral"] { color: var(--ink-soft); }
 .row-mark[data-tone="bad"] { color: var(--bad); }
+/* In the Inbox and This week the mark stands on a disc in its own colour, so the list can be read from its left edge. */
+:is(.notice-row, .digest-group h2) > .row-mark:has(> svg) { width: 24px; height: 24px; border-radius: 50%; background: color-mix(in srgb, currentColor 13%, transparent); }
 
-/* Inbox: why, the ticket, then the agent and who acts next (or the number of comments) and when, in columns down the page. */
-.notification-list { display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(var(--face-size), max-content) max-content; column-gap: var(--space-3); }
+/* A list with nothing in it: one large mark and a few words. */
+.quiet-empty { display: grid; justify-items: center; gap: var(--space-3); padding: 56px var(--space-4); color: var(--muted); font-size: .875rem; text-align: center; }
+.workbench .quiet-empty :is(h2, p) { margin: 0; font-size: .875rem; font-weight: 500; }
+.quiet-empty > .row-mark { width: 56px; height: 56px; border-radius: 50%; background: var(--hover); color: var(--ink-soft); }
+.quiet-empty > .row-mark > svg { width: 24px; height: 24px; }
+
+/* Inbox: why, the ticket, what it asks, then the agent and who acts next, and when, in columns down the page. */
+.notification-list { display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(var(--face-size), max-content) max-content; column-gap: var(--space-3); }
 .notification-list > * { grid-column: 1 / -1; }
 .notice-row { position: relative; display: grid; grid-template-columns: subgrid; align-items: center; min-height: var(--row-height); padding: var(--space-1) 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .notice-row:first-child { border-top: 1px solid var(--line); }
 .notice-row:hover { background: var(--sunk); }
 /* The unread dot stands in the page margin, so read and unread titles start on one line. */
 .notice-unread { position: absolute; top: calc(50% - 3px); left: -11px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-.notice-title { grid-column: 2; min-width: 0; margin: 0; padding: var(--space-1) 0; border: 0; background: transparent; box-shadow: none; color: var(--ink-soft); font-size: .875rem; font-weight: 400; line-height: 20px; text-align: left; overflow-wrap: anywhere; }
+.notice-title { grid-column: 2; min-width: 0; margin: 0; padding: var(--space-1) 0; border: 0; background: transparent; box-shadow: none; color: var(--ink-soft); font-size: .875rem; font-weight: 400; line-height: 20px; text-align: left; }
+.workbench .notice-title { display: flex; align-items: baseline; justify-content: flex-start; gap: var(--space-3); }
+.notice-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notice-title > :first-child { flex: 0 1 auto; max-width: 62%; }
+.notice-title > .notice-ask { flex: 1 1 0; color: var(--muted); font-weight: 400; }
 .workbench .notice-title:hover { background: transparent; }
 .notice-row[data-unread] .notice-title { color: var(--ink); font-weight: 600; }
-.notice-row > .count-badge { grid-column: 3; justify-self: center; }
 .notice-faces { grid-column: 3; display: flex; --turn-gap: var(--paper); }
 .notice-row time { grid-column: 4; color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 
@@ -106,7 +117,9 @@
 @media (width < 941px) {
   .notice-row { min-height: 48px; }
   .notice-unread { left: -9px; }
-  .notice-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .workbench .notice-title { flex-direction: column; align-items: stretch; gap: 2px; min-height: 44px; }
+  .notice-title > :first-child { display: -webkit-box; flex: none; max-width: none; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+  .notice-title > .notice-ask { flex: none; }
   /* The notebook moves under the title, and the mark alone says the state; screen readers still hear its word. */
   .working-list { grid-template-columns: 16px minmax(0, 1fr) var(--face-size); }
   .working-list .row-mark { align-self: start; }

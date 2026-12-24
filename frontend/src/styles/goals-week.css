@@ -9,7 +9,7 @@
 .goals-page .empty, .goal-page .empty { border: 0; border-block: 1px solid var(--line); border-radius: 0; padding: var(--space-4) 0; text-align: left; }
 .goals-page .empty p, .goal-page .empty p { margin: 0; }
 .goal-list, .goal-requests { gap: 0; }
-.goal-list .goal-card, .workbench .digest-panel .digest-group, .workbench .digest-panel .digest-empty {
+.goal-list .goal-card, .workbench .digest-panel .digest-group {
   border: 0;
   border-radius: 0;
   border-bottom: 1px solid var(--line);
@@ -78,7 +78,6 @@
 .workbench .digest-meta .digest-tag { margin-block: calc((1lh - 24px) / 2); }
 .workbench .digest-panel .page-actions > .icon-action:is(:disabled, [aria-disabled=true]) { border-color: transparent; background: transparent; box-shadow: none; }
 .workbench .digest-panel .page-actions > .icon-action[aria-disabled=true] { color: var(--muted); opacity: .6; cursor: not-allowed; }
-.digest-counts :is([data-lane=waiting], [data-lane=stopped]) { background: var(--hover); }
 /* Rows that wait for dated lines have the height of a row with one line of details. */
 .digest-list [data-waiting] { visibility: hidden; animation: session-opening-reveal 0s linear 300ms forwards; }
 .digest-list [data-waiting] span::before { content: '\a0'; display: block; width: min(46%, 12rem); background: linear-gradient(var(--hover) 0 0) left / 100% 12px no-repeat; }
