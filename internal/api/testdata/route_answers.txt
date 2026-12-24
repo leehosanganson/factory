@@ -312,6 +312,10 @@
 /v1/folder/notebooks/{project}/pages/plan.md/live/suggestions/s-1/unknown
 /v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1
 /v1/folder/notebooks/{project}/unknown?q=plan
+/v1/projects/access/extra
+/v1/projects/{project}/access/extra
+/v1/projects/a/b/access
+/v1/projects//access
 
   dashboard admin: GET 503 worker_sessions_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
   dashboard submitter, submitter token: any 404 not_found
@@ -508,6 +512,26 @@
   worker token, no sign-in: any 401 unauthenticated
 /v1/projects/{project}/checks
 
+  dashboard admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
+  dashboard submitter, operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/projects/access
+/v1/folder/projects
+
+  dashboard admin: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
+  dashboard submitter, operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/projects/access?limit=5
+/v1/intake?limit=5
+/v1/folder/projects?limit=5
+
+  dashboard admin: GET HEAD POST PATCH DELETE OPTIONS 404 not_found; PUT 400 invalid_request
+  dashboard submitter, operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/projects/{project}/access
+/v1/projects/{project}/access?limit=5
+/v1/intake/a/b?limit=5
+
   dashboard admin: GET 503 durable_store_required; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
   dashboard submitter, operator token, submitter token, shared key: any 404 not_found
   worker token, no sign-in: any 401 unauthenticated
@@ -518,11 +542,6 @@
   worker token, no sign-in: any 401 unauthenticated
 /v1/intake/extra
 /v1/intake/{project}
-
-  dashboard admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
-  dashboard submitter, operator token, submitter token, shared key: any 404 not_found
-  worker token, no sign-in: any 401 unauthenticated
-/v1/folder/projects
 
   dashboard admin: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 202
   dashboard submitter, operator token, submitter token, shared key: any 404 not_found
@@ -759,17 +778,6 @@
   dashboard submitter, operator token, submitter token, shared key: any 404 not_found
   worker token, no sign-in: any 401 unauthenticated
 /v1/projects/{project}/checks?limit=5
-
-  dashboard admin: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
-  dashboard submitter, operator token, submitter token, shared key: any 404 not_found
-  worker token, no sign-in: any 401 unauthenticated
-/v1/intake?limit=5
-/v1/folder/projects?limit=5
-
-  dashboard admin: GET HEAD POST PATCH DELETE OPTIONS 404 not_found; PUT 400 invalid_request
-  dashboard submitter, operator token, submitter token, shared key: any 404 not_found
-  worker token, no sign-in: any 401 unauthenticated
-/v1/intake/a/b?limit=5
 
   dashboard admin, dashboard submitter: any 404 not_found
   operator token, submitter token, shared key, worker token, no sign-in: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 400 invalid_request
