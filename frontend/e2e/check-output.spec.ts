@@ -48,9 +48,10 @@ test('a failed check starts open, and what it printed stays text', async ({ page
   await expect(output(page, 'Project lint check')).toHaveCount(0);
 });
 
-test('a check that did not finish says so in words', async ({ page }) => {
+test('a check that did not finish has a warning mark, and its words are for screen readers', async ({ page }) => {
   await openReview(page, { jobs: [checked({ name: 'tests', outcome: 'not_completed', output: 'still waiting', duration_ms: 600_000 })] });
-  await expect(review(page).getByText('did not finish.', { exact: true })).toBeVisible();
+  await expect(row(page, 'Project tests did not finish. 10m')).toBeVisible();
+  await expect(review(page).locator('.check-name > span').first()).toHaveClass('visually-hidden');
   await expect(review(page).locator('.check-time')).toHaveText('10m');
   await expect(output(page, 'Project tests')).toHaveText('still waiting');
 });
@@ -70,10 +71,14 @@ for (const width of [1280, 390]) {
     expect(box.below).toBeLessThanOrEqual(1);
     expect(box.above).toBeGreaterThan(100);
     expect(box.beside).toBe(0);
+    // The top fades while there is more above.
+    const fade = () => block.evaluate((element) => getComputedStyle(element).getPropertyValue('--output-fade'));
+    await expect.poll(fade).toBe('40px');
     expect(await sideways(page)).toBe(0);
     await block.focus();
     await page.keyboard.press('Home');
     await expect.poll(() => block.evaluate((element) => element.scrollTop)).toBe(0);
+    await expect.poll(fade).toBe('0px');
     if (width === 390) expect((await row(page, 'Project tests').boundingBox())!.height).toBeGreaterThanOrEqual(44);
   });
 }
@@ -90,7 +95,7 @@ test('output behind the fold also starts at its end', async ({ page }) => {
 test('a check whose last lines were blank says that its output was cut', async ({ page }) => {
   await openReview(page, { jobs: [checked({ name: 'tests', outcome: 'failed', output_truncated: true, duration_ms: 2_000 })] });
   await expect(row(page, 'Project tests failed. 2s')).toHaveAttribute('aria-expanded', 'true');
-  await expect(output(page, 'Project tests')).toHaveText('… The last lines were blank.');
+  await expect(output(page, 'Project tests')).toHaveText('…');
 });
 
 test('every chevron of the checks is the same size and stands at the right edge', async ({ page }) => {

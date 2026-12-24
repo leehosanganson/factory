@@ -59,6 +59,11 @@
 .check-output { margin: 0 var(--space-2) var(--space-2); padding-block: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); }
 /* Twelve whole lines, so the box never cuts one in half where it starts. */
 .check-output > pre { max-height: 240px; overflow-y: auto; margin: 0; padding: 0 12px; color: var(--ink); font: .875rem/20px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The top fades while there is more above. Output that fits has no scroll timeline, so it never fades. */
+@property --output-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes output-fade { 10%, 100% { --output-fade: 40px; } }
+.check-output > pre { mask-image: linear-gradient(transparent, #000 var(--output-fade)); animation: output-fade linear; animation-timeline: scroll(self block); outline: none; }
+.check-output:has(> pre:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
 .approve-question { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--control-line); border-radius: var(--radius); font-size: .875rem; }
 .approve-question p { margin: 0; overflow-wrap: anywhere; }
 .approve-question p + p { margin-top: 4px; }

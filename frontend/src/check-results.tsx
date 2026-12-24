@@ -61,25 +61,26 @@ function CheckOutput({ id, label, check }: { id: string; label: string; check: C
   return (
     <div className="check-output">
       <pre ref={box} id={id} role="region" aria-label={label} tabIndex={0}>
-        {check.output_truncated && '…\n'}{check.output || 'The last lines were blank.'}
+        {check.output_truncated && '…\n'}{check.output}
       </pre>
     </div>
   );
 }
 
 // CheckRow is one check: its result as a mark, its name and its time. A check that printed something opens it, and one that
-// did not pass starts open. A check or a cross shows a plain result, so only another result is also in words.
+// did not pass starts open. A check, a cross and a warning say passed, failed and not finished; any other result is also in words.
 function CheckRow({ check, command }: { check: CheckEvidence; command?: string }) {
   const [open, setOpen] = useState(check.outcome !== 'passed');
   const id = useId();
-  // The end that was kept can be blank. Then the row still opens, to say that something was left out.
+  // The end that was kept can be blank. Then the row still opens, and "…" says that something was left out.
   const printed = !!check.output || !!check.output_truncated;
-  const plain = check.outcome === 'passed' || check.outcome === 'failed';
+  const mark = ({ passed: 'check', failed: 'close' } as const)[check.outcome] ?? 'warning';
   const word = ` ${checkWords[check.outcome] ?? check.outcome}`;
+  const marked = ['passed', 'failed', 'not_completed'].includes(check.outcome);
   const row = (
     <>
-      <Icon name={check.outcome === 'passed' ? 'check' : 'close'} />
-      <span className="check-name">{checkLabel(check.name)}<span className={plain ? 'visually-hidden' : undefined}>{word}.</span></span>
+      <Icon name={mark} />
+      <span className="check-name">{checkLabel(check.name)}{marked ? <span className="visually-hidden">{word}.</span> : word}</span>
       {!!check.duration_ms && <> <span className="check-time">{checkTime(check.duration_ms)}</span></>}
     </>
   );
