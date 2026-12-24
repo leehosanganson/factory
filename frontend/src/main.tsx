@@ -1071,6 +1071,7 @@ function App() {
     : current === 'harness' && session.role === 'submitter' && !inviting ? 'inbox' : current;
   function refreshBoard() {
     void refreshThreads();
+    if (boardScope === 'project') void loadProjectThreads(false, true);
     if (thread) void inspectThread(thread.id);
   }
   const pages: ShellPage[] = session.role === 'submitter'
