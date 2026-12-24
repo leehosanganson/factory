@@ -60,6 +60,8 @@ On 2026-12-19 the owner restated the product as "an opinionated Obsidian with a 
 
 On 2026-12-21 the owner named two audiences, hobbyists who host the whole stack themselves and average users, with starting as easy as Discord. The owner approved two new seats (1 and 7, which were a startup team lead and a security-minded IT lead) and a higher weight for getting started (3, was 2). Later that day the owner put the self-hosted version first, with no managed service in the first release. The panel, criteria and weights stay the same; until a managed service exists, this review reads the average user as someone invited to a self-hosted Factory.
 
+On 2026-12-23 the owner said: "i expect hobbyist to be the ones who already have a homelab at home ready to deploy containers in docker or kubernetes". Seat 7 follows this from the round after run 25.
+
 ### Panel
 
 Seat all seven. Each reviewer works alone, uses the real app, and states which rivals they have used.
@@ -70,7 +72,7 @@ Seat all seven. Each reviewer works alone, uses the real app, and states which r
 4. **Senior engineer.** Delegates coding tasks to agents and reviews the pull requests they open. Has used Orca or T3 Code. Rejects results without checks, and agents that cannot be steered or sent back.
 5. **Two people editing one plan.** A couple planning a home renovation in one shared page with an agent that researches quotes. Not developers. Wants to see each other and the agent in the page and to keep or drop the agent's changes. Rejects jargon and anything that loses what they typed.
 6. **Design and accessibility lead.** Holds the product to Linear's standard of craft: calm, fast, keyboard-first, readable on a phone, in both themes. Rejects clutter, slop styling, small text and unclear status.
-7. **Self-hosting hobbyist.** Runs services at home with Docker Compose, Kubernetes or bare metal. Wants one clear install, simple updates and backups, their own AI keys, sandboxed agents, and an invite link that works for friends. Rejects long configuration, hidden cloud needs, and any claim the product does not show.
+7. **Self-hosting hobbyist.** Already runs containers at home with Docker Compose or Kubernetes, and expects to deploy ready images with a file they can paste. Does not build from source. Wants one clear install, simple updates and backups, their own AI keys, sandboxed agents, and an invite link that works for friends. Rejects long configuration, hidden cloud needs, and any claim the product does not show.
 
 ### Rivals
 

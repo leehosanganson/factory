@@ -12,6 +12,18 @@ func (s *SQLiteStore) CompleteThreadAs(id, principalID string, operator bool) (T
 }
 
 func (s *SQLiteStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error) {
+	return s.completeThread(id, principalID, operator, jobID, "")
+}
+
+func (s *SQLiteStore) FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error) {
+	return s.completeThread(id, principalID, operator, latestID, keptID)
+}
+
+func (s *SQLiteStore) ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error) {
+	return s.changeThreadAs(id, principalID, operator, reopenKeptThread(keptID))
+}
+
+func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobID, keptID string) (ThreadSnapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -40,7 +52,7 @@ func (s *SQLiteStore) CompleteLatestThreadAs(id, principalID string, operator bo
 	}
 	if !completedAt.Valid {
 		stamp := time.Now().UTC().Format(time.RFC3339Nano)
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=?,completed_by=? WHERE id=?`, stamp, principalID, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=?,completed_by=?,kept_job_id=? WHERE id=?`, stamp, principalID, keptID, id); err != nil {
 			return ThreadSnapshot{}, errors.New("persist SQLite Thread completion")
 		}
 	}
@@ -62,6 +74,18 @@ func (s *PostgresStore) CompleteThreadAs(id, principalID string, operator bool) 
 }
 
 func (s *PostgresStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error) {
+	return s.completeThread(id, principalID, operator, jobID, "")
+}
+
+func (s *PostgresStore) FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error) {
+	return s.completeThread(id, principalID, operator, latestID, keptID)
+}
+
+func (s *PostgresStore) ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error) {
+	return s.changeThreadAs(id, principalID, operator, false, reopenKeptThread(keptID))
+}
+
+func (s *PostgresStore) completeThread(id, principalID string, operator bool, jobID, keptID string) (ThreadSnapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -84,7 +108,7 @@ func (s *PostgresStore) CompleteLatestThreadAs(id, principalID string, operator 
 		return ThreadSnapshot{}, errors.New("lock PostgreSQL Thread completion")
 	}
 	if !completedAt.Valid {
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=clock_timestamp(),completed_by=$1 WHERE id=$2`, principalID, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=clock_timestamp(),completed_by=$1,kept_job_id=$2 WHERE id=$3`, principalID, keptID, id); err != nil {
 			return ThreadSnapshot{}, errors.New("persist PostgreSQL Thread completion")
 		}
 	}
@@ -99,4 +123,14 @@ func (s *PostgresStore) CompleteLatestThreadAs(id, principalID string, operator 
 		return ThreadSnapshot{}, errors.New("commit PostgreSQL Thread completion")
 	}
 	return snapshot, nil
+}
+
+// reopenKeptThread opens a Thread that keeping this Job's pages finished, and leaves every other Thread as it is.
+func reopenKeptThread(keptID string) func(context.Context, *sql.Tx, string) error {
+	return func(ctx context.Context, tx *sql.Tx, id string) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=NULL,completed_by=NULL,kept_job_id='' WHERE id=$1 AND kept_job_id=$2 AND kept_job_id<>''`, id, keptID); err != nil {
+			return errors.New("reopen Thread")
+		}
+		return nil
+	}
 }

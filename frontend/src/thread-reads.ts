@@ -9,7 +9,8 @@ export type ThreadReadMode = 'reset' | 'older' | 'quiet';
 export function newestThreadRead(previous: ThreadRead | undefined, incoming: ThreadRead) {
   if (!previous) return incoming;
   const done = requestStatus(incoming.thread).key === 'done';
-  if (done !== (requestStatus(previous.thread).key === 'done')) return done ? incoming : previous;
+  // Undo of a Keep opens a finished request again, which only a read that started later can know.
+  if (done !== (requestStatus(previous.thread).key === 'done')) return done || incoming.order > previous.order ? incoming : previous;
   const a = incoming.thread.updated_at;
   const b = previous.thread.updated_at;
   // Date.parse drops the sub-millisecond part of the server's timestamps.

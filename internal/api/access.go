@@ -245,6 +245,23 @@ func (v viewer) OwnThread(id string) (restjobs.ThreadSnapshot, error) {
 	return v.openedThread(store.GetThreadForPrincipal(id, v.caller.ID))
 }
 
+// TicketOf reads the ticket of a run as OwnThread does, with the changes the person may make to it.
+func (v viewer) TicketOf(ctx context.Context, jobID string) (restjobs.ThreadSnapshot, threadWriter, error) {
+	store, err := v.threads()
+	if err != nil {
+		return restjobs.ThreadSnapshot{}, nil, err
+	}
+	id, err := store.JobThreadID(ctx, jobID)
+	if err == nil && id == "" {
+		err = restjobs.ErrNotFound
+	}
+	if err != nil {
+		return restjobs.ThreadSnapshot{}, nil, err
+	}
+	thread, err := v.OwnThread(id)
+	return thread, threadChanges{person: v, store: store}, err
+}
+
 // Discussion reads a ticket for its timeline and comments. It is wider than Thread: a submitter with
 // an API token may also discuss the tickets of a project they read.
 func (v viewer) Discussion(id string) (restjobs.ThreadSnapshot, error) {
@@ -359,7 +376,9 @@ type threadWriter interface {
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error)
 	CompleteThreadAs(id, principalID string, operator bool) (restjobs.ThreadSnapshot, error)
 	CreateTicketAs(idempotencyKey, principalID string, ticket restjobs.Ticket) (restjobs.ThreadSnapshot, bool, error)
+	FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (restjobs.ThreadSnapshot, error)
 	MoveThreadAs(id, actorID string, operator bool, above, below string) (restjobs.ThreadSnapshot, error)
+	ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (restjobs.ThreadSnapshot, error)
 	SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (restjobs.ThreadSnapshot, error)
 	SetThreadPriorityAs(id, actorID string, operator bool, priority string) (restjobs.ThreadSnapshot, error)
 }
@@ -471,6 +490,18 @@ func (t threadChanges) AssignThreadOwnerAs(id, actorID string, operator bool, ne
 func (t threadChanges) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error) {
 	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
 		return t.store.CompleteLatestThreadAs(id, principalID, operator, jobID)
+	})
+}
+
+func (t threadChanges) FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (restjobs.ThreadSnapshot, error) {
+	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+		return t.store.FinishKeptThreadAs(id, principalID, operator, latestID, keptID)
+	})
+}
+
+func (t threadChanges) ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (restjobs.ThreadSnapshot, error) {
+	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+		return t.store.ReopenKeptThreadAs(id, principalID, operator, keptID)
 	})
 }
 
