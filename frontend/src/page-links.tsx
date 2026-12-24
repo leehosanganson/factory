@@ -54,11 +54,11 @@ export function LoadedPageLinks({ name, text, children }: { name: string; text: 
 // PageAnchor is a link to a page, or its words and address where the text does not belong to a notebook.
 export function PageAnchor({ file, address, children }: { file: string; address: string; children: ReactNode }) {
   const facts = useContext(PageLinkContext);
-  if (!facts) return <>{children} ({address})</>;
+  if (!facts) return children ? <>{children} ({address})</> : <>{address}</>;
   const missing = isMissing(facts.pages, file);
   return (
     <a href={notebookPageHref(facts.name, file)} className={missing ? 'is-missing-page' : undefined} title={missing ? 'Missing page' : undefined}>
-      {children}{missing && <span className="sr-only"> (missing page)</span>}
+      {children || file}{missing && <span className="sr-only"> (missing page)</span>}
     </a>
   );
 }

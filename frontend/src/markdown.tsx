@@ -142,8 +142,8 @@ export function renderInline(text: string, keyPrefix: string): ReactNode[] {
       const page = linkedPage(address);
       if (safeHref(address)) nodes.push(<a key={key} href={address} target="_blank" rel="noopener noreferrer">{match[2] ? label : address}</a>);
       else if (match[0].startsWith('!')) nodes.push(<Picture key={key} address={address} alt={match[2]} />);
-      else if (page) nodes.push(<PageAnchor key={key} file={page} address={address}>{label}</PageAnchor>);
-      else nodes.push(<Fragment key={key}>{label} ({address})</Fragment>);
+      else if (page) nodes.push(<PageAnchor key={key} file={page} address={address}>{match[2] ? label : null}</PageAnchor>);
+      else nodes.push(<Fragment key={key}>{match[2] ? <>{label} ({address})</> : address}</Fragment>);
     } else if (match[4] !== undefined || match[5] !== undefined) {
       nodes.push(<strong key={key}>{renderInline(match[4] ?? match[5], key)}</strong>);
     } else {

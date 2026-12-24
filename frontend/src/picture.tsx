@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, IconButton } from './icons';
 import { Sheet } from './layer';
@@ -6,12 +6,16 @@ import { PageLinkContext } from './page-links';
 import { linkedPicture } from './page-names';
 import './styles/pictures.css';
 
+// PictureFolder is where the pictures of the Markdown under it are read, below the notebook's address. A review sets it.
+export const PictureFolder = createContext('pictures');
+
 export function Picture({ address, alt, notebook }: { address: string; alt: string; notebook?: string }) {
   const context = useContext(PageLinkContext);
   const name = notebook ?? context?.name;
+  const folder = useContext(PictureFolder);
   const file = linkedPicture(address);
   if (!name || !file) return <>{alt || 'Picture'}</>;
-  const src = `/ui/api/v1/folder/notebooks/${encodeURIComponent(name)}/pictures/${encodeURIComponent(file)}`;
+  const src = `/ui/api/v1/folder/notebooks/${encodeURIComponent(name)}/${folder}/${encodeURIComponent(file)}`;
   return <PagePicture key={src} src={src} alt={alt} />;
 }
 

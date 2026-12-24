@@ -239,6 +239,9 @@
 .review-cannot-keep { margin: 0; padding: 10px 12px; border-radius: var(--radius); background: var(--warn-tint); color: var(--ink); overflow-wrap: anywhere; }
 .review-region { display: grid; gap: 8px; min-width: 0; }
 .review-block { display: grid; gap: 4px; min-width: 0; }
+.review-pictures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--space-3); }
+.review-pictures .review-block { justify-items: start; align-content: start; }
+.review-pictures .page-picture img { max-height: 320px; }
 
 .review-text { overflow-wrap: anywhere; color: var(--ink); }
 .review-text > .markdown > :first-child { margin-top: 0; }

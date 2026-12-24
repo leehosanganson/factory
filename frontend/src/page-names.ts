@@ -25,6 +25,12 @@ export function isPagePath(path: string): boolean {
   return !!file && (validName(file.slice(0, -3)) || earlier.test(file) && !secret.test(file));
 }
 
+// isPicturePath is true for a file of the notebook that is one of its pictures.
+export function isPicturePath(path: string): boolean {
+  const stem = /^pages\/([^/]+)\.(?:png|jpe?g|webp|gif)$/i.exec(path)?.[1];
+  return !!stem && validName(stem);
+}
+
 function clean(title: string): string {
   const words = title.replace(/:(?= |$)/g, '').replace(/[/\\|:]/g, '-');
   return keep(keep(words)).normalize('NFC').replace(/ +/g, ' ').trim().replace(/^[. ~-]+/, '');

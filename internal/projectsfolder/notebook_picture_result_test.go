@@ -352,3 +352,18 @@ func TestTheHelpersOfCombineAndFollowupHoldThePictures(t *testing.T) {
 		t.Errorf("the earlier change = %q, err = %v", patch, err)
 	}
 }
+
+func TestTheLastPieceMayComeAgainInAFullNotebook(t *testing.T) {
+	folder, name, _ := smallNotebook(t)
+	ctx := context.Background()
+	content := pngOf(480<<10, "a")
+	last := PictureChunk{Upload: uploadOne, File: "Photo.png", Offset: MaxPictureChunkBytes, Data: content[MaxPictureChunkBytes:], Done: true}
+	if _, err := folder.AddPicture(ctx, name, PictureChunk{Upload: uploadOne, File: "Photo.png", Data: content[:MaxPictureChunkBytes]}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if picture, err := folder.AddPicture(ctx, name, last); err != nil || picture != (Picture{File: "Photo.png", Size: int64(len(content))}) {
+			t.Fatalf("last piece = %+v err = %v", picture, err)
+		}
+	}
+}

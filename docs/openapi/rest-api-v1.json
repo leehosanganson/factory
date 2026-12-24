@@ -2023,7 +2023,7 @@
       },
       "NotebookPicture": {
         "type": "object",
-        "description": "Dashboard only: a picture beside the pages of a notebook. GET /ui/api/v1/folder/notebooks/{notebook}/pages lists them as pictures, in name order. GET /ui/api/v1/folder/notebooks/{notebook}/pictures/{file} answers the picture itself, and 404 when there is none or the caller may not open the notebook. A page shows a picture of its own notebook by name, such as ![Kitchen plan](Kitchen%20plan.png).",
+        "description": "Dashboard only: a picture beside the pages of a notebook. GET /ui/api/v1/folder/notebooks/{notebook}/pages lists them as pictures, in name order. GET /ui/api/v1/folder/notebooks/{notebook}/pictures/{file} answers the picture itself, and 404 when there is none or the caller may not open the notebook. GET /ui/api/v1/folder/notebooks/{notebook}/results/{job}/pictures/before/{file} and /pictures/after/{file} answer it as an agent's result found it and as it left it, for a caller who may read that result. A page shows a picture of its own notebook by name, such as ![Kitchen plan](Kitchen%20plan.png).",
         "required": ["file", "size"],
         "properties": {
           "file": { "type": "string", "description": "A human name ending in .png, .jpg, .jpeg, .gif or .webp." },

@@ -227,13 +227,89 @@ async function openThread(page: Page, token: string, mock: Mock, job: object = n
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
-test('note pictures in a result', async ({ page }) => {
+// resultPictures answers the result's own pictures and records which were asked for. The notebook's pictures are not
+// the result's, so the review must never ask for them.
+async function resultPictures(page: Page): Promise<string[]> {
+  const asked: string[] = [];
+  await page.route('**/house-plan/**/pictures/**', (route) => {
+    asked.push(new URL(route.request().url()).pathname.split(`/results/${jobID}/pictures/`)[1] ?? 'the notebook');
+    return route.fulfill({ body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64'), contentType: 'image/gif' });
+  });
+  await page.route('**/house-plan/pictures/**', (route) => {
+    asked.push('the notebook');
+    return route.fulfill({ status: 404, body: '' });
+  });
+  return asked;
+}
+
+const pictureRow = (file: string, status: string, problem?: string): ReviewPage => ({ path: `pages/${file}`, title: file.replace(/\.[^.]+$/, ''), status, problem, regions: [] });
+const pictureKindProblem = 'This file is not the kind of picture its name says, so Factory can\'t show or keep it. Discard these changes, then assign the work again and ask for a real PNG, JPEG, GIF or WebP picture.';
+
+test('a picture in changed text is the one the result had, before and after', async ({ page }) => {
   const mock = keepableMock();
-  mock.pages[1].regions[0].after = '![Oak](Oak.gif)';
+  mock.pages[1].regions[0].before = '![Pine](Shelf.gif)';
+  mock.pages[1].regions[0].after = '![Oak](Shelf.gif)';
   await openResult(page, mock);
-  await page.route('**/house-plan/pictures/Oak.gif', route => route.fulfill({ body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64'), contentType: 'image/gif' }));
+  const asked = await resultPictures(page);
   await page.reload();
-  await expect(page.getByAltText('Oak')).toBeVisible();
+  await expect(page.locator('.review-block:not(.review-after)').getByAltText('Pine')).toBeVisible();
+  await expect(page.locator('.review-after').getByAltText('Oak')).toBeVisible();
+  await expect.poll(() => [...new Set(asked)].sort()).toEqual(['after/Shelf.gif', 'before/Shelf.gif']);
+});
+
+test('a result shows the pictures it adds, changes and removes, and none of them has a page or a History', async ({ page }) => {
+  const mock = keepableMock();
+  mock.pages.push(pictureRow('Kitchen plan.png', 'added'), pictureRow('Tiles.jpg', 'changed'), pictureRow('Old wall.webp', 'removed'));
+  mock.restore = { status: 409, code: 'notebook_pages_changed', message: 'Changed.', pages: ['pages/Tiles.jpg'] };
+  await openResult(page, mock);
+  const asked = await resultPictures(page);
+  await page.reload();
+  const rows = page.getByRole('list', { name: 'Changed pages', exact: true }).locator(':scope > li');
+  for (const [title, mark, blocks] of [['Kitchen plan', 'New picture', ['Added']], ['Tiles', 'Changed', ['Before', 'After']], ['Old wall', 'Removed', ['Before']]] as const) {
+    const row = rows.filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+    await expect(row.getByRole('img', { name: mark, exact: true })).toBeVisible();
+    await expect(row.locator('.review-block > .visually-hidden')).toHaveText([...blocks]);
+    const pictures = row.getByRole('button', { name: title, exact: true });
+    await expect(pictures).toHaveCount(blocks.length);
+    for (let at = 0; at < blocks.length; at++) {
+      await pictures.nth(at).scrollIntoViewIfNeeded();
+      await expect(pictures.nth(at)).toHaveAttribute('data-loading', 'false');
+    }
+  }
+  expect([...new Set(asked)].sort()).toEqual(['after/Kitchen%20plan.png', 'after/Tiles.jpg', 'before/Old%20wall.webp', 'before/Tiles.jpg']);
+  const names = page.getByRole('list', { name: 'Changed pages', exact: true }).getByRole('heading');
+  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
+  await expect(names.getByRole('link')).toHaveText(['Questions for the builder', 'Renovation plan']);
+  await page.getByRole('button', { name: 'Restore the version before this', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, restore it', exact: true }).click();
+  const refused = page.locator('[data-message="error"]');
+  await expect(refused).toHaveText('These changed after this was kept, so nothing was restored:Tiles');
+  await expect(refused.getByRole('link')).toHaveCount(0);
+});
+
+test('a result counts its pictures apart from pages and files, and gives the reason a picture cannot be kept', async ({ page }) => {
+  const mock = keepableMock();
+  mock.pages = [mock.pages[1], pictureRow('Kitchen plan.png', 'added'), pictureRow('Fake.png', 'added', pictureKindProblem), { path: 'notes.txt', title: 'Notes.txt', status: 'added', problem: cantKeepSentences.outside, regions: [] }];
+  await openResult(page, mock);
+  await resultPictures(page);
+  await page.reload();
+  await expect(page.locator('.review-cannot-keep')).toHaveText("1 picture and 1 file can't be kept (Fake and notes.txt), so they will be left out if you keep the rest. The other 1 page and 1 picture can be kept.");
+  const fake = page.getByRole('list', { name: 'Changed pages', exact: true }).locator(':scope > li').filter({ hasText: 'Fake' });
+  await expect(fake.locator('.review-problem')).toHaveText("This file is not the kind of picture its name says, so Factory can't show or keep it. It will be left out if you keep the rest.");
+  await expect(fake.getByRole('button')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Keep the 1 page and 1 picture that can be kept', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, keep the 1 page and 1 picture', exact: true }).click();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Kept 1 page and 1 picture. Fake and notes.txt were left out, so they are not in your notebook.' })).toBeVisible();
+});
+
+test('a link with no words shows its address', async ({ page }) => {
+  const mock = keepableMock();
+  mock.pages[1].regions[0].after = 'See [](budget.md) and [](notes.txt).';
+  await openResult(page, mock);
+  const after = page.locator('.review-page').filter({ hasText: 'Renovation plan' }).locator('.review-after');
+  await expect(after.getByRole('link', { name: 'budget.md' })).toBeVisible();
+  await expect(after).toContainText('and notes.txt.');
 });
 
 test('a page link in a result opens that page of the notebook', async ({ page }) => {
