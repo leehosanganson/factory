@@ -510,7 +510,8 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await expect(page.locator('[data-page="requests"] .page-subtitle')).toHaveCount(0);
       const start = empty.getByRole('button', { name: 'New request' });
       await expect(start).not.toHaveClass(/secondary/);
-      // The indigo primary fill (#4b52c4), as on the sidebar's New request.
+      // The indigo primary fill (#4b52c4), as on the sidebar's New request, without the pointer on it.
+      await page.mouse.move(0, 0);
       await expect(start).toHaveCSS('background-color', 'rgb(75, 82, 196)');
     });
   });

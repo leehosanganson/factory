@@ -60,7 +60,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(mark).toHaveAccessibleName('3 passed: Project tests passed, Go code check passed, Project build passed');
     await expect(page.locator('.safe-outcome')).toHaveCount(0);
     await page.locator('.request-details > summary').click();
-    await expect(page.locator('.request-details').getByText('OpenAI · gpt-5.6-sol', { exact: true })).toBeVisible();
+    await expect(page.locator('.request-details').getByText('OpenAI · gpt-5.6-sol · Sandboxed on your server', { exact: true })).toBeVisible();
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
     expect(results.violations).toEqual([]);
   });

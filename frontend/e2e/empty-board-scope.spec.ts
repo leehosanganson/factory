@@ -57,6 +57,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         expect(await noSideScroll(page)).toBe(true);
         await page.screenshot({ path: testInfo.outputPath(`empty-${name}-${colorScheme}.png`) });
         const start = empty.getByRole('button', { name: 'New request' });
+        await page.mouse.move(0, 0);
         await expect(start).toHaveCSS('background-color', colorScheme === 'light' ? 'rgb(75, 82, 196)' : 'rgb(90, 97, 214)');
         await start.click();
         await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Request', { exact: true })).toBeFocused();
