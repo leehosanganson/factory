@@ -126,6 +126,7 @@ test('a deleted document is struck and folded', async ({ page }) => {
 const notShown = "The rest of this file's change is not shown here.";
 const start = '# Long guide\n\nThe start.';
 const cut = { preview_truncated: true, added: 6 };
+const unchecked = { verification: { checks: [], limitations: ['Factory found no tests or checks to run in this project.'] } };
 
 test('a new document that was cut short is read whole from the finished file, in both views', async ({ page }) => {
   let reads = 0;
@@ -265,8 +266,34 @@ test.describe('on a phone', () => {
   });
 });
 
+test('a newer run shows its own text, never the text read from the run before it', async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  await page.route('**/ui/api/v1/jobs/run-1/files?**', (route) => route.fulfill({ contentType: 'text/plain', body: start + '\n\nThe first end.\n' }));
+  await page.route('**/ui/api/v1/jobs/run-2/files?**', async (route) => {
+    await held;
+    await route.fulfill({ contentType: 'text/plain', body: '# Short guide\n\nThe second end.\n' });
+  });
+  const run = (id: string, text: string) => result({ id, changes: [added('long.md', text, cut)], ...unchecked, pull_request: undefined, download: true, can_accept: true });
+  const mock = await openReview(page, { jobs: [run('run-1', start)] });
+  const drawn = page.locator('.current-attempt').getByRole('group', { name: 'Change to long.md' });
+  const mark = page.locator('.current-attempt .check-mark');
+  await expect(drawn).toContainText('The first end.');
+  await expect(mark).toHaveCount(0);
+  mock.jobs = [run('run-1', start), run('run-2', '# Short guide')];
+  // The page asks for the ticket again every five seconds.
+  await expect(drawn.getByRole('heading', { name: 'Short guide', exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(drawn).not.toContainText('The first end.');
+  await expect(drawn).toContainText(notShown);
+  await expect(mark).toContainText('Not checked');
+  release();
+  await expect(drawn).toContainText('The second end.');
+  await expect(drawn).not.toContainText('The first end.');
+  await expect(drawn).not.toContainText(notShown);
+  await expect(mark).toHaveCount(0);
+});
+
 // Reading is the check for a finished result that is documents only.
-const unchecked = { verification: { checks: [], limitations: ['Factory found no tests or checks to run in this project.'] } };
 const approve = (page: Page) => review(page).getByRole('button', { name: 'Approve', exact: true });
 const toast = (page: Page) => page.locator('[data-announcer="polite"]');
 
@@ -298,6 +325,11 @@ const guideOnly = [added('guide.md', guide)];
 for (const [name, changes, fields, mark] of [
   ['a file of another kind changed', [...guideOnly, added('src/a.go', 'package a')], unchecked, 'Not checked'],
   ['the list is cut short', guideOnly, { ...unchecked, changes_truncated: true }, 'Not checked'],
+  ['a changed document is cut short', [{ ...changed('guide.md', plan), preview_truncated: true }], unchecked, 'Not checked'],
+  ['a new document is cut short and cannot be read', [added('guide.md', start, cut)], unchecked, 'Not checked'],
+  ['a document has no preview', [...guideOnly, { path: 'more.md', added: 40, deleted: 0 }], unchecked, 'Not checked'],
+  ['a cut text file is not read whole', [added('terms.txt', start, cut)], { ...unchecked, download: true }, 'Not checked'],
+  ...['requirements.txt', 'api/Requirements-dev.txt', 'constraints.txt', 'lib/constraints-3.12.txt', 'CMakeLists.txt', 'src/cmakelists.TXT'].map((path) => [`${path} changed`, [...guideOnly, added(path, 'numpy')], unchecked, 'Not checked'] as const),
   ['a document is not text', [{ path: 'guide.md', added: 0, deleted: 0, binary: true }], unchecked, 'Not checked'],
   ['a check failed', guideOnly, { verification: { checks: [{ name: 'tests', outcome: 'failed' }] } }, 'Failed'],
   ['a check did not finish', guideOnly, { verification: { checks: [{ name: 'tests', outcome: 'unavailable' }] } }, 'Not finished'],
@@ -310,6 +342,28 @@ for (const [name, changes, fields, mark] of [
     expect(mock.merges).toBe(0);
   });
 }
+
+test('a new document that was cut short counts as read once the whole of it is on the page', async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  await page.route('**/ui/api/v1/jobs/run-1/files?**', async (route) => { await held; await route.fulfill({ contentType: 'text/plain', body: start + '\n\nThe end.\n' }); });
+  await open(page, [added('long.md', start, cut)], { ...unchecked, download: true, pull_request: undefined, can_accept: true });
+  await expect(review(page).locator('.check-mark')).toContainText('Not checked');
+  await approve(page).click();
+  const question = page.getByRole('group', { name: 'Approve anyway?' });
+  await expect(question).toContainText('No tests or checks ran on this work.');
+  release();
+  await expect(diff(page, 'long.md')).toContainText('The end.');
+  await expect(question).toHaveCount(0);
+  await expect(approve(page)).toBeVisible();
+  await expect(review(page).locator('.check-mark')).toHaveCount(0);
+});
+
+test('text that only sounds like software settings is still a document', async ({ page }) => {
+  await open(page, [added('our-requirements.txt', 'Quiet rooms.'), added('constraints.md', 'No lift.'), added('notes/requirements/week.txt', 'Plans.')], unchecked);
+  await expect(diff(page, 'constraints.md')).toBeVisible();
+  await expect(review(page).locator('.check-mark')).toHaveCount(0);
+});
 
 test('documents of an unfinished run are not checked work', async ({ page }) => {
   await openReview(page, { thread: { status: 'done', outcome: 'failed' }, jobs: [result({ status: 'failed', changes: guideOnly, pull_request: undefined, ...unchecked })] });

@@ -19,7 +19,7 @@ import type { TicketRequest } from './request-composer';
 import { boardLabels, dropQueuedWrites } from './ticket-fields';
 import { useThreadEvents } from './thread-events';
 import { focusCardAction, RequestReview, checkRequestTask, type Session, type Job, type ApproveOutcome } from './request-review';
-import { onlyDocuments } from './run-checks';
+import { documentsResult } from './run-checks';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
 import { GitHubSettings, useIntakeStore } from './github-settings';
@@ -948,7 +948,7 @@ function App() {
     const job = threadJobs.at(-1);
     const merging = threadJobs.find((row) => row.pull_request?.can_merge);
     const result = merging ?? job;
-    const documents = result && onlyDocuments(result);
+    const documents = result && documentsResult(result);
     try {
       const outcome = await runAction({
         inlineFailure: true,

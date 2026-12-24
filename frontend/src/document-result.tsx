@@ -5,6 +5,7 @@ import { diffLines, lineName, useNoteRows, type DiffLine, type NotePlaces, type 
 import { blockStarts, Markdown, plainInline } from './markdown';
 import { PageChange } from './page-change-view';
 import type { ChangedFile } from './request-review';
+import { showWhole } from './whole-documents';
 import './document-result.css';
 
 // A document an agent wrote, drawn as a page in the ticket's result. Its text is not trusted, so only the notebook renderer draws it.
@@ -43,8 +44,10 @@ export function useFileLines(file: ChangedFile, place: RefObject<HTMLElement | n
     seen.observe(place.current);
     return () => { seen.disconnect(); controller.abort(); };
   }, [address, place]);
+  const isWhole = whole !== undefined;
+  useEffect(() => (isWhole && jobID ? showWhole(jobID, path) : undefined), [isWhole, jobID, path]);
   const lines = useMemo(() => diffLines(whole ?? preview), [whole, preview]);
-  return { lines, cut: !!short && whole === undefined };
+  return { lines, cut: !!short && !isWhole };
 }
 
 type Parts = { page: string } | { changes: DocumentPart[] };

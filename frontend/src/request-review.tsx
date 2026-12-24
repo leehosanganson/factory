@@ -21,7 +21,8 @@ import { StopRequest } from './stop-request';
 import { FolderResultLine, type FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
 import type { CheckEvidence } from './check-results';
-import { checkState, isNotebookJob, isUnfinishedJob, onlyDocuments, useRunChecks } from './run-checks';
+import { checkState, isNotebookJob, isUnfinishedJob, documentsResult, useRunChecks } from './run-checks';
+import { useShownWhole } from './whole-documents';
 import { approvalDoubts, approvalEffect, ApproveQuestion } from './approve-question';
 import { DocumentPreview, documentParts, isRemovedDocument, useFileLines, ViewSwitch } from './document-result';
 import { canSendBack, useLineNotes, useNoteRows, type DiffLine, type NoteScope } from './line-notes';
@@ -562,7 +563,7 @@ function useApprove(approve: () => Promise<ApproveOutcome>, job?: Job, latestID 
   );
   const button = shown && !asking && (
     <button ref={approveButton} type="button" className="approve-button" title={approveEffect(job, cr.noun)} aria-disabled={busy || folder?.applying || undefined} onClick={press}>
-      {folder?.applying || (busy && folder) ? 'Applying…' : busy ? (job?.can_accept || job && onlyDocuments(job) ? 'Approving…' : 'Merging…') : 'Approve'}
+      {folder?.applying || (busy && folder) ? 'Applying…' : busy ? (job?.can_accept || job && documentsResult(job) ? 'Approving…' : 'Merging…') : 'Approve'}
     </button>
   );
   const message = refusal?.message || folder?.approval_error;
@@ -617,7 +618,7 @@ function outcomeSentence(thread: Thread, job: Job | undefined) {
     return reason ? reason + (/[.!?]$/.test(reason) ? '' : '.') : 'Factory could not finish this request.';
   }
   if (key === 'queued') return job?.waiting;
-  if ((key === 'review' || key === 'done') && job?.status === 'succeeded' && job.pull_request?.review && job.pull_request.review.state !== 'waiting') return <ReviewLine review={job.pull_request.review} documents={onlyDocuments(job)} />;
+  if ((key === 'review' || key === 'done') && job?.status === 'succeeded' && job.pull_request?.review && job.pull_request.review.state !== 'waiting') return <ReviewLine review={job.pull_request.review} documents={documentsResult(job)} />;
   return null;
 }
 
@@ -678,6 +679,8 @@ function TeammateJobs({ jobs, status, decidedAbove }: { jobs: Job[]; status: Sta
 
 export function RequestReview(props: ReviewProps) {
   const { thread, threadJobs, threadReadOnly, session, threadGoal, threadHeading, assign, applyDueDate } = props;
+  // The checks and Approve below ask whether every document can be read here.
+  useShownWhole();
   const threadRepository = threadReadOnly
     ? (thread.project ?? '')
     : ([...threadJobs].reverse().find((job) => job.specification)?.specification?.repository ?? thread.project ?? '');
