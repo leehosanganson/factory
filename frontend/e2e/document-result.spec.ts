@@ -294,9 +294,11 @@ test.describe('on a phone', () => {
     await expect(plus('Moving guide')).toHaveCSS('opacity', '1');
     await expect(plus('Moving guide')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(plus('Rooms')).toHaveCSS('opacity', '0');
-    // It stands before the words, not on them.
-    const mark = (await plus('Moving guide').boundingBox())!, words = (await drawn.getByRole('heading').first().boundingBox())!;
-    expect(mark.x + mark.width).toBeLessThanOrEqual(words.x);
+    // It stands in the edge of the page, not on the words, and the words keep the whole width.
+    const mark = (await plus('Moving guide').boundingBox())!, words = (await drawn.getByRole('heading').first().boundingBox())!, edges = (await drawn.boundingBox())!;
+    expect(mark.x).toBeGreaterThanOrEqual(words.x + words.width);
+    expect(mark.x + mark.width).toBeLessThanOrEqual(edges.x + edges.width);
+    expect(words.width).toBeGreaterThanOrEqual(edges.width - 30);
     await drawn.getByRole('heading', { name: 'Rooms', exact: true }).tap();
     await page.getByRole('button', { name: 'Done', exact: true }).tap();
     await expect(plus('Rooms')).toHaveCSS('opacity', '1');
