@@ -62,7 +62,7 @@ func TestSessionNamesTheProjectsThePersonMayOpen(t *testing.T) {
 		handler.ServeHTTP(session, read)
 		return signIn, session
 	}
-	want := func(when, token string, reads int, projects ...string) {
+	want := func(when, token, limited string, projects ...string) {
 		t.Helper()
 		store.reads = 0
 		signIn, session := answers(token)
@@ -70,13 +70,14 @@ func TestSessionNamesTheProjectsThePersonMayOpen(t *testing.T) {
 			var reply struct {
 				Repositories   []string `json:"repositories"`
 				FolderProjects []string `json:"folder_projects"`
+				Limited        []string `json:"limited_projects"`
 			}
-			if err := json.Unmarshal(response.Body.Bytes(), &reply); err != nil || response.Code != http.StatusOK || !slices.Equal(reply.Repositories, projects) || reply.FolderProjects == nil {
-				t.Errorf("%s: %s = %d %s, want %v", when, name, response.Code, response.Body, projects)
+			if err := json.Unmarshal(response.Body.Bytes(), &reply); err != nil || response.Code != http.StatusOK || !slices.Equal(reply.Repositories, projects) || reply.FolderProjects == nil || reply.Limited == nil || strings.Join(reply.Limited, " ") != limited {
+				t.Errorf("%s: %s = %d %s, want %v and the limited %q", when, name, response.Code, response.Body, projects, limited)
 			}
 		}
-		if store.reads != 2*reads {
-			t.Errorf("%s: two answers read the access %d times, want %d each", when, store.reads, reads)
+		if store.reads != 2 {
+			t.Errorf("%s: two answers read the access %d times, want once each", when, store.reads)
 		}
 	}
 	limit := func(revision int64, members ...string) {
@@ -88,16 +89,16 @@ func TestSessionNamesTheProjectsThePersonMayOpen(t *testing.T) {
 		}
 	}
 	const alice, admin = "submitter-test-token", "web-test-token"
-	want("no limit", alice, 1, "secret", "widget")
+	want("no limit", alice, "", "secret", "widget")
 	limit(0)
-	want("not a member", alice, 1, "widget")
-	want("admin", admin, 0, "secret", "widget")
+	want("not a member", alice, "", "widget")
+	want("admin", admin, "secret", "secret", "widget")
 	limit(1, "alice")
-	want("member", alice, 1, "secret", "widget")
+	want("member", alice, "secret", "secret", "widget")
 
-	// A failed read is an error, never fewer names and never "signed out".
+	// A failed read is an error, never fewer names and never "signed out". The admin still signs in.
 	store.fail = true
-	want("admin without the access", admin, 0, "secret", "widget")
+	want("admin without the access", admin, "", "secret", "widget")
 	signIn, session := answers(alice)
 	for name, response := range map[string]*httptest.ResponseRecorder{"sign-in": signIn, "session": session} {
 		if body := response.Body.String(); response.Code != http.StatusServiceUnavailable || strings.Contains(body, "secret") || strings.Contains(body, "widget") || strings.Contains(body, "authenticated") {

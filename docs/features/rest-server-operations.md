@@ -94,7 +94,7 @@ An unfinished earlier ticket never holds the next one back: each occurrence gets
 
 If the person is removed or can no longer be assigned, the ticket is still created, with no assignee, and schedule answers carry `needs_assignee: true` until someone else is chosen.
 
-If the schedule's owner or assigned person can no longer open its project when a run is due, the schedule makes nothing and pauses itself once. Its answers then carry `pause_reason`, a short sentence, and its history shows a pause by `factory`. It stays paused until a person resumes it. `POST /v1/schedules/{id}/run` answers `409 schedule_blocked` meanwhile. There is no way to limit a project yet, so this does not happen today.
+If the schedule's owner or assigned person can no longer open its project when a run is due, the schedule makes nothing and pauses itself once. Its answers then carry `pause_reason`, a short sentence, and its history shows a pause by `factory`. It stays paused until a person resumes it. `POST /v1/schedules/{id}/run` answers `409 schedule_blocked` meanwhile.
 
 In `GET /v1/schedules/{id}/runs` and in the answer to `POST /v1/schedules/{id}/run`, a ticket has `thread_id`, `thread_url` and the status `ticket` in place of `job_id` and `job_url`. The status stays `ticket` after work on it starts; open the Thread for its progress. **Run now** follows the same rules, but while no agent is ready it is refused with 503 `execution_not_ready` for a Job, as a new request is.
 
