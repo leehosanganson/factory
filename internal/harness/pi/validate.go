@@ -70,7 +70,6 @@ func runPi(ctx context.Context, sb *hostsandbox.Sandbox, executable string, extr
 	cmd.Env = environment(extraEnv)
 	cmd.Stdout = output
 	cmd.Stderr = output
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		if errors.Is(err, syscall.ESRCH) {

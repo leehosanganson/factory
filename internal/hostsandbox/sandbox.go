@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // Config is the operator's sandbox choice for this Worker.
@@ -92,35 +93,46 @@ func Open(ctx context.Context, cfg Config) (*Sandbox, error) {
 	return sb, nil
 }
 
-// Command returns the command that runs name with args inside the sandbox, for job. A relative or empty
-// job.Executable is resolved on the host PATH first. The caller sets Dir, Env and process options as usual; Dir should
-// be job.WorkDir. An invalid job or a missing sandbox binary makes Start fail,
-// it never runs unconfined.
+// Command returns the command that runs name with args inside the sandbox, for job. An empty job.Executable is name. A
+// bare name is found on the host PATH first; a relative path such as ./test.sh is found inside the sandbox, from
+// job.WorkDir. The caller sets Dir and Env as usual; Dir should be job.WorkDir. An invalid job or a missing sandbox
+// binary makes Start fail, it never runs unconfined.
+//
+// The command gets its own process group, so a stop kills the group. Callers must keep the SysProcAttr set here: in the
+// sandbox it also starts a session of its own, which takes the Worker's terminal away from the program. bubblewrap's
+// --new-session would do that too, but it leaves the group, and a stop at the very start would miss the program.
 func (s *Sandbox) Command(ctx context.Context, job Job, name string, args ...string) *exec.Cmd {
+	cmd, err := s.command(ctx, job, name, args)
+	if err != nil {
+		cmd = exec.CommandContext(ctx, s.bwrap, name)
+		cmd.Err = err
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: s == nil, Setsid: s != nil}
+	return cmd
+}
+
+func (s *Sandbox) command(ctx context.Context, job Job, name string, args []string) (*exec.Cmd, error) {
 	if s == nil {
-		return exec.CommandContext(ctx, name, args...)
+		return exec.CommandContext(ctx, name, args...), nil
 	}
 	if job.Executable == "" {
 		job.Executable = name
 	}
 	if !filepath.IsAbs(job.Executable) {
-		resolved, err := exec.LookPath(job.Executable)
-		if err != nil {
-			cmd := exec.CommandContext(ctx, s.bwrap, name)
-			cmd.Err = fmt.Errorf("sandbox cannot find %q: %w", job.Executable, err)
-			return cmd
+		if strings.ContainsRune(job.Executable, filepath.Separator) {
+			job.Executable = filepath.Join(job.WorkDir, job.Executable)
+		} else if found, err := exec.LookPath(job.Executable); err == nil {
+			job.Executable = found
+		} else {
+			return nil, fmt.Errorf("sandbox cannot find %q: %w", job.Executable, err)
 		}
-		job.Executable = resolved
 	}
 	argv, err := s.argv(job)
 	if err != nil {
-		cmd := exec.CommandContext(ctx, s.bwrap, name)
-		cmd.Err = err
-		return cmd
+		return nil, err
 	}
 	argv = append(argv, "--", name)
-	argv = append(argv, args...)
-	return exec.CommandContext(ctx, s.bwrap, argv...)
+	return exec.CommandContext(ctx, s.bwrap, append(argv, args...)...), nil
 }
 
 func validateConfig(cfg Config) error {

@@ -143,7 +143,6 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	cmd.Env = append(baseEnv, "HOME="+home, "GEMINI_CLI_HOME="+home)
 	cmd.Stdout = output
 	cmd.Stderr = diagnostics
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = 2 * time.Second
 	runErr := cmd.Run()
@@ -229,7 +228,6 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	cmd.Env = append(baseEnv, "HOME="+dir, "GEMINI_CLI_HOME="+dir)
 	cmd.Stdout = output
 	cmd.Stderr = diagnostics
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = time.Second
 	runErr := cmd.Run()
@@ -358,7 +356,7 @@ func newSessionID() (string, error) {
 var sessionIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 func storedSession(stateDir string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(stateDir, sessionFile))
+	data, err := harness.ReadAgentFile(stateDir, sessionFile, 1<<10)
 	id := strings.TrimSpace(string(data))
 	if err != nil || !sessionIDPattern.MatchString(id) {
 		return "", errors.New("retained Gemini session is unavailable")

@@ -24,7 +24,12 @@ func TestSandboxedRunNeverReadsOrCopiesTheWorkersLogin(t *testing.T) {
 		}
 		t.Skipf("host sandbox cannot run on this machine: %v", err)
 	}
-	worker := t.TempDir()
+	// Not in /tmp: the sandbox has its own /tmp, which would hide the folder by itself.
+	worker, err := os.MkdirTemp("/var/tmp", "factory-claude-login-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(worker) })
 	t.Setenv("CLAUDE_CONFIG_DIR", worker)
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
@@ -57,6 +62,12 @@ if cat "$WORKER_LOGIN" 2>/dev/null; then echo LEAK; fi
 	}
 	if got := readFile(t, login); got != fakeLogin {
 		t.Fatalf("the Worker's login changed during a run: %q", got)
+	}
+	// The same program without the sandbox does read the file, so the clean run above is the sandbox's doing.
+	runner.Sandbox = nil
+	reply, err = runner.Run(context.Background(), harness.Task{WorkDir: root, StateDir: t.TempDir(), Prompt: "hi\n", ReplyLimit: 4096})
+	if err != nil || !strings.Contains(reply.Text, "FAKE-LOGIN-TOKEN") {
+		t.Fatalf("the run without the sandbox did not read the login: %q %v", reply.Text, err)
 	}
 }
 

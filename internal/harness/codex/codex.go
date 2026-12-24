@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -112,7 +111,6 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	cmd.Dir = task.WorkDir
 	cmd.Stdin = strings.NewReader(task.Prompt)
 	cmd.Env = r.environment(home)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = 2 * time.Second
 	events := &harness.BoundedCapture{Max: maxEventBytes}
@@ -137,7 +135,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	if !task.Resume && id == "" {
 		return harness.Reply{}, errors.New("Codex did not report a session")
 	}
-	reply, truncated, err := readReply(last, task.ReplyLimit)
+	reply, truncated, err := readReply(task.StateDir, filepath.Join(filepath.Base(scratch), filepath.Base(last)), task.ReplyLimit)
 	if err != nil {
 		return harness.Reply{}, errors.New("Codex did not write a reply")
 	}
@@ -183,14 +181,13 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	cmd.Env = r.environment(dir)
 	cmd.Stdout = output
 	cmd.Stderr = output
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = time.Second
 	runErr := cmd.Run()
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return ctx.Err()
 	}
-	if reply, _, err := readReply(last, maxDiagnosticBytes); runErr == nil && err == nil && reply != "" {
+	if reply, _, err := readReply(dir, filepath.Base(last), maxDiagnosticBytes); runErr == nil && err == nil && reply != "" {
 		return nil
 	}
 	return harness.ValidationError{Reason: classifyFailure(output.String(), errors.Is(ctx.Err(), context.DeadlineExceeded))}
@@ -267,7 +264,7 @@ func killGroup(pid int) error {
 var sessionIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 func storedSession(stateDir string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(stateDir, sessionFile))
+	data, err := harness.ReadAgentFile(stateDir, sessionFile, 1<<10)
 	id := strings.TrimSpace(string(data))
 	if err != nil || !sessionIDPattern.MatchString(id) {
 		return "", harness.ErrSessionUnavailable
@@ -289,14 +286,9 @@ func threadID(events string) string {
 	return ""
 }
 
-// readReply reads at most limit bytes of the last message Codex wrote.
-func readReply(path string, limit int) (string, bool, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", false, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+// readReply reads at most limit bytes of the last message Codex wrote, named relative to stateDir.
+func readReply(stateDir, name string, limit int) (string, bool, error) {
+	data, err := harness.ReadAgentFile(stateDir, name, int64(limit)+1)
 	if err != nil {
 		return "", false, err
 	}

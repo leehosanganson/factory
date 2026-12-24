@@ -59,7 +59,8 @@ func (r Runner) job(workDir, stateDir string) hostsandbox.Job {
 // loginFile is Claude Code's sign-in file inside its config folder. Only an unsandboxed run uses the Worker's copy.
 const loginFile = ".credentials.json"
 
-// SandboxSignInFix names what an operator does when a sandboxed Claude is not ready. The Worker logs it at startup.
+// SandboxSignInFix tells the operator how to sign in a sandboxed Claude Code. The Worker logs it when a readiness check
+// fails for want of a key.
 const SandboxSignInFix = "Claude Code in the host sandbox uses only an API key saved in AI model settings, or ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN set for this Worker; a Claude subscription sign-in file is never used there"
 
 // sandboxConfig returns the config folder a sandboxed Claude Code run uses: an empty folder inside the Thread's state.
@@ -110,7 +111,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	if task.TextOnly {
 		args = append(args, "--no-session-persistence", "--tools", "")
 	} else if task.Resume {
-		data, err := os.ReadFile(path)
+		data, err := harness.ReadAgentFile(task.StateDir, sessionFile, 1<<10)
 		id := strings.TrimSpace(string(data))
 		if err != nil || !sessionIDPattern.MatchString(id) {
 			return harness.Reply{}, fmt.Errorf("retained Claude %w", harness.ErrSessionUnavailable)
@@ -136,7 +137,6 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	cmd.Dir = task.WorkDir
 	cmd.Stdin = strings.NewReader(task.Prompt)
 	cmd.Env = r.environment(configDir)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		group := -cmd.Process.Pid
 		if err := syscall.Kill(group, syscall.SIGTERM); errors.Is(err, syscall.ESRCH) {
@@ -195,7 +195,6 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	cmd.Env = append(r.environment(configDir), "CLAUDE_CODE_MAX_RETRIES=2")
 	cmd.Stdout = output
 	cmd.Stderr = output
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); errors.Is(err, syscall.ESRCH) {
 			return os.ErrProcessDone

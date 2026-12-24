@@ -245,49 +245,92 @@ func TestSandboxStreamsLiveOutput(t *testing.T) {
 	_ = cmd.Wait()
 }
 
-// TestSandboxStopKillsTheWholeTree starts two sleeps, stops the run, and checks that no sleep with those unique
-// durations is left on the host.
+// TestSandboxStopKillsTheWholeTree stops a run the way the Worker does, by its process group, and checks that no program
+// it started is left on the host, not even one that left the group.
 func TestSandboxStopKillsTheWholeTree(t *testing.T) {
 	fx := newFixture(t)
 	sb := openSandbox(t, fx.cfg)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cmd := sb.Command(ctx, fx.job(), fx.sh, "-c", "sleep 8642.1 & sleep 8642.2 & sleep 8642.3; echo done")
+	// The duration names this test process, so another run on the same machine is not mistaken for this one.
+	duration := fmt.Sprintf("8642.%d", os.Getpid())
+	cmd := sb.Command(ctx, fx.job(), fx.sh, "-c", strings.ReplaceAll("setsid sleep N1 & sleep N2 & sleep N3; echo done", "N", duration))
 	cmd.Dir = fx.wt
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(500 * time.Millisecond)
+	for _, last := range []string{"1", "2", "3"} {
+		waitFor(t, "a program did not start", func() bool { return hostProcess(t, "sleep "+duration+last) != 0 })
+	}
+
+	// The program is in the group the Worker kills, so a stop reaches it at any moment of its start. The group has its
+	// own session, so the program cannot type into the Worker's terminal.
+	group, session := groupAndSession(t, hostProcess(t, "sleep "+duration+"3"))
+	if group != cmd.Process.Pid || session != cmd.Process.Pid {
+		t.Errorf("program has group %d and session %d, want %d for both", group, session, cmd.Process.Pid)
+	}
+
 	cancel()
 	_ = cmd.Wait()
-	deadline := time.Now().Add(5 * time.Second)
-	for hostProcessWithArgument(t, "8642.") {
+	waitFor(t, "a program of the stopped run is still running on the host", func() bool { return hostProcess(t, "sleep "+duration) == 0 })
+}
+
+// An agent must not run on unwatched when the Worker is killed. A shell stands in for the Worker here.
+func TestSandboxEndsWhenTheWorkerIsKilled(t *testing.T) {
+	fx := newFixture(t)
+	duration := fmt.Sprintf("8643.%d", os.Getpid())
+	program := openSandbox(t, fx.cfg).Command(context.Background(), fx.job(), fx.sh, "-c", "sleep "+duration+"; true")
+	worker := exec.Command(fx.sh, append([]string{"-c", `"$@" & wait`, "worker"}, program.Args...)...)
+	if err := worker.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the program did not start", func() bool { return hostProcess(t, "sleep "+duration) != 0 })
+	_ = worker.Process.Kill()
+	_ = worker.Wait()
+	waitFor(t, "the program is still running after its Worker was killed", func() bool { return hostProcess(t, "sleep "+duration) == 0 })
+}
+
+func waitFor(t *testing.T, failure string, done func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !done(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatal("a process from the stopped run is still running on the host")
+			t.Fatal(failure)
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 }
 
-// hostProcessWithArgument reports whether a process on the host has an argument containing text.
-func hostProcessWithArgument(t *testing.T, text string) bool {
+// hostProcess is the ID of a process on the host whose command line starts with text, or 0.
+func hostProcess(t *testing.T, text string) int {
 	t.Helper()
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if _, err := strconv.Atoi(e.Name()); err != nil {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
-		if err == nil && strings.Contains(strings.ReplaceAll(string(raw), "\x00", " "), text) {
-			return true
+		if err == nil && strings.HasPrefix(strings.ReplaceAll(string(raw), "\x00", " "), text) {
+			return pid
 		}
 	}
-	return false
+	return 0
+}
+
+// groupAndSession reads the fifth and sixth fields of a process's stat file.
+func groupAndSession(t *testing.T, pid int) (group, session int) {
+	t.Helper()
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := strings.Fields(string(data[strings.LastIndexByte(string(data), ')')+1:]))
+	group, _ = strconv.Atoi(fields[2])
+	session, _ = strconv.Atoi(fields[3])
+	return group, session
 }
 
 // TestSandboxAbstractSocketsAreVisible records a gap rather than a protection: the sandbox shares the host's network
@@ -306,5 +349,122 @@ func TestSandboxAbstractSocketsAreVisible(t *testing.T) {
 	out, err := runSh(t, sb, fx.job(), fx.sh, fmt.Sprintf("grep -q %s /proc/net/unix && echo VISIBLE; true", name))
 	if err != nil || !strings.Contains(out, "VISIBLE") {
 		t.Fatalf("abstract socket is no longer visible (update the not-protected list in docs): err=%v out=%q", err, out)
+	}
+}
+
+// A protected path can sit inside a folder that is mounted, such as a config file beside the agent program. It must be
+// hidden there too: a file, a folder, the target of a link, and a path created after the Worker started.
+func TestProtectedPathsInsideAMountedFolderAreHidden(t *testing.T) {
+	fx := newFixture(t)
+	bin := filepath.Join(fx.home, ".local", "bin")
+	secret := func(path string) string {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("SECRET-IN-MOUNTED-FOLDER\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	file := secret(filepath.Join(bin, "worker.json"))
+	inFolder := secret(filepath.Join(bin, "threads", "state.jsonl"))
+	target := secret(filepath.Join(bin, "target"))
+	link := filepath.Join(fx.worker, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	later := filepath.Join(bin, "later")
+	paths := []string{file, inFolder, target, later}
+	script := "cat " + strings.Join(paths, " ") + "; true"
+
+	hidden := openSandbox(t, Config{Home: fx.home, Protected: []string{file, filepath.Dir(inFolder), link, later}})
+	exposed := openSandbox(t, Config{Home: fx.home})
+	secret(later)
+	if out, _ := runSh(t, hidden, fx.job(), fx.sh, script); strings.Contains(out, "SECRET") {
+		t.Fatalf("a protected path was readable: %q", out)
+	}
+	if out, _ := runSh(t, exposed, fx.job(), fx.sh, script); strings.Count(out, "SECRET") != len(paths) {
+		t.Fatalf("the probe does not see the paths when they are not protected: %q", out)
+	}
+}
+
+// Only the programs of a tool folder are mounted, not the settings beside them.
+func TestSettingsBesideToolsAreHidden(t *testing.T) {
+	fx := newFixture(t)
+	tool, npmrc := filepath.Join(fx.home, ".npm-global", "bin", "tool"), filepath.Join(fx.home, ".npm-global", "etc", "npmrc")
+	for path, content := range map[string]string{tool: "#!/bin/sh\necho tool-ok\n", npmrc: "SECRET-NPM-TOKEN\n"} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, _ := runSh(t, openSandbox(t, fx.cfg), fx.job(), fx.sh, tool+"; cat "+npmrc)
+	if !strings.Contains(out, "tool-ok") || strings.Contains(out, "SECRET") {
+		t.Fatalf("output = %q, want the tool's output and no npm token", out)
+	}
+}
+
+// The folder of the agent program is mounted, so a program must not be able to name a folder that shows more than tools.
+func TestProgramFolderNeverShowsTheHomeFolderOrAnotherProject(t *testing.T) {
+	fx := newFixture(t)
+	sb := openSandbox(t, fx.cfg)
+	inHome, linked := filepath.Join(fx.home, "agent"), filepath.Join(fx.main, "agent")
+	inOther, inWorktree := filepath.Join(fx.other, "agent"), filepath.Join(fx.wt, "agent")
+	for program, reads := range map[string]string{inHome: filepath.Join(fx.home, ".ssh", "id_test"), inOther: filepath.Join(fx.other, "secret.txt")} {
+		if err := os.WriteFile(program, []byte("#!/bin/sh\ncat "+reads+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{linked: inHome, inWorktree: inOther} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, exe := range map[string]string{"in the home folder": inHome, "a link into the home folder": linked, "a link the agent made to another project": inWorktree} {
+		t.Run(name, func(t *testing.T) {
+			out, err := sb.Command(context.Background(), Job{WorkDir: fx.wt, StateDir: fx.state}, exe).CombinedOutput()
+			if err == nil || strings.Contains(string(out), "SECRET") {
+				t.Fatalf("program ran: %q %v", out, err)
+			}
+		})
+	}
+}
+
+func TestSandboxRunsAProgramOfTheWorktree(t *testing.T) {
+	fx := newFixture(t)
+	if err := os.WriteFile(filepath.Join(fx.wt, "check.sh"), []byte("#!/bin/sh\necho check-ok\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := openSandbox(t, fx.cfg).Command(context.Background(), Job{WorkDir: fx.wt, StateDir: fx.state}, "./check.sh")
+	cmd.Dir = fx.wt
+	if out, err := cmd.CombinedOutput(); err != nil || string(out) != "check-ok\n" {
+		t.Fatalf("check = %q, %v", out, err)
+	}
+}
+
+// Checks name the worktree as a writable folder a second time. Its .git entry must stay hidden.
+func TestGitEntryStaysHiddenWhenTheWorktreeIsMountedAgain(t *testing.T) {
+	fx := newFixture(t)
+	sb := openSandbox(t, fx.cfg)
+	for name, job := range map[string]Job{
+		"state folder": {WorkDir: fx.wt, StateDir: fx.wt},
+		"writable":     {WorkDir: fx.wt, StateDir: fx.state, ReadWrite: []string{fx.wt}},
+		"readable":     {WorkDir: fx.wt, StateDir: fx.state, ReadOnly: []string{fx.wt}},
+	} {
+		if out, _ := runSh(t, sb, job, fx.sh, "cat .git; echo ran"); strings.Contains(out, "gitdir") || !strings.Contains(out, "ran") {
+			t.Fatalf("%s: .git shows %q", name, out)
+		}
+	}
+}
+
+func TestRootWorkerIsRefused(t *testing.T) {
+	if err := refuseRoot(0); err == nil || !strings.Contains(err.Error(), "ordinary user") {
+		t.Fatalf("root was not refused with what to do: %v", err)
+	}
+	if err := refuseRoot(1000); err != nil {
+		t.Fatal(err)
 	}
 }

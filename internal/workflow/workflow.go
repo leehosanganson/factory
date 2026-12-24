@@ -341,7 +341,9 @@ type ProcessPipelineCheckRunner struct {
 
 func (r ProcessPipelineCheckRunner) Run(ctx context.Context, workdir string, args []string, output io.Writer, env []string) (int, error) {
 	cmd := r.Sandbox.Command(ctx, hostsandbox.Job{WorkDir: workdir, StateDir: r.StateDir, ReadWrite: r.ReadWrite}, args[0], args[1:]...)
+	attributes := cmd.SysProcAttr
 	configureProcessCancellation(cmd)
+	cmd.SysProcAttr = attributes
 	cmd.Dir = workdir
 	if env != nil {
 		cmd.Env = cloneEnvironment(env)

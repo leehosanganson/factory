@@ -106,7 +106,6 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	cmd.Dir = task.WorkDir
 	cmd.Stdin = strings.NewReader(task.Prompt)
 	cmd.Env = r.environment(home, config)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = 2 * time.Second
 	events := &eventReader{}
@@ -177,7 +176,6 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	cmd.Env = r.environment(dir, config)
 	cmd.Stdout = io.MultiWriter(events, output)
 	cmd.Stderr = output
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = time.Second
 	runErr := cmd.Run()
@@ -298,7 +296,7 @@ func killGroup(pid int) error {
 var sessionIDPattern = regexp.MustCompile(`^ses_[A-Za-z0-9]{1,64}$`)
 
 func storedSession(stateDir string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(stateDir, sessionFile))
+	data, err := harness.ReadAgentFile(stateDir, sessionFile, 1<<10)
 	id := strings.TrimSpace(string(data))
 	if err != nil || !sessionIDPattern.MatchString(id) {
 		return "", harness.ErrSessionUnavailable

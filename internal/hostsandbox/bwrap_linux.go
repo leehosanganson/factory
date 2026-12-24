@@ -21,7 +21,8 @@ var systemFolders = []string{"/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64"
 // and ~/.local/share keeps other programs' data, so none of those parents are mounted.
 var toolFolders = []string{
 	".nvm",
-	".npm-global",
+	".npm-global/bin",
+	".npm-global/lib",
 	".local/bin",
 	".local/share/pipx/venvs",
 	".local/share/pipx/shared",
@@ -35,6 +36,9 @@ var toolFolders = []string{
 }
 
 func open(cfg Config) (*Sandbox, error) {
+	if err := refuseRoot(os.Geteuid()); err != nil {
+		return nil, err
+	}
 	bwrap, err := exec.LookPath("bwrap")
 	if err != nil {
 		return nil, errors.New("host_sandbox needs bubblewrap: install the bubblewrap package so bwrap is on PATH, or turn host_sandbox off")
@@ -50,9 +54,18 @@ func open(cfg Config) (*Sandbox, error) {
 	return &Sandbox{bwrap: abs, home: filepath.Clean(cfg.Home), readOnly: append([]string(nil), cfg.ReadOnly...), protected: protected}, nil
 }
 
+// refuseRoot stops a Worker that runs as root: bubblewrap would keep root's rights inside the sandbox, enough to read
+// root-only system files and to undo the hiding.
+func refuseRoot(uid int) error {
+	if uid == 0 {
+		return errors.New("host_sandbox cannot confine agents while the Worker runs as root: run the Worker as an ordinary user, or turn host_sandbox off")
+	}
+	return nil
+}
+
 // argv returns the bubblewrap options for job, without the program to run. The order matters: system and tool folders
-// come first, the protected paths are hidden next, and the job's own folders are mounted last, so a job folder can sit
-// inside a protected folder without the protection covering it.
+// come first, the protected paths are hidden next, and the job's own folders are mounted after them, so a job folder can
+// sit inside a protected folder without the protection covering it.
 func (s *Sandbox) argv(job Job) ([]string, error) {
 	for _, p := range append([]string{job.WorkDir, job.StateDir}, job.ReadWrite...) {
 		if p != "" && !filepath.IsAbs(p) {
@@ -70,13 +83,12 @@ func (s *Sandbox) argv(job Job) ([]string, error) {
 			}
 		}
 	}
-	if job.Executable != "" {
-		if err := checkExecutableFolder(job.Executable, s.home); err != nil {
-			return nil, err
-		}
+	programs, err := s.programFolders(job.Executable, writable)
+	if err != nil {
+		return nil, err
 	}
 	argv := []string{
-		"--die-with-parent", "--new-session", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
+		"--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
 		"--tmpfs", "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
 	}
 	for _, dir := range systemFolders {
@@ -94,17 +106,13 @@ func (s *Sandbox) argv(job Job) ([]string, error) {
 	for _, dir := range s.readOnly {
 		argv = appendReadOnly(argv, dir)
 	}
-	if job.Executable != "" {
-		argv = appendReadOnly(argv, filepath.Dir(job.Executable))
-		if real, err := filepath.EvalSymlinks(job.Executable); err == nil {
-			argv = appendReadOnly(argv, filepath.Dir(real))
-		}
+	for _, dir := range programs {
+		argv = appendReadOnly(argv, dir)
 	}
 	for _, p := range s.protected {
 		argv = appendHidden(argv, p)
 	}
 	argv = append(argv, "--bind", job.WorkDir, job.WorkDir)
-	argv = hideGitEntry(argv, job.WorkDir)
 	argv = append(argv, "--bind", job.StateDir, job.StateDir)
 	for _, p := range job.ReadWrite {
 		if _, err := os.Lstat(p); err == nil {
@@ -114,6 +122,8 @@ func (s *Sandbox) argv(job Job) ([]string, error) {
 	for _, p := range job.ReadOnly {
 		argv = appendReadOnly(argv, p)
 	}
+	// Last, because a later mount of the same folder would show .git again.
+	argv = hideGitEntry(argv, job.WorkDir)
 	return append(argv, "--chdir", job.WorkDir), nil
 }
 
@@ -173,26 +183,42 @@ func hideGitEntry(argv []string, workDir string) []string {
 	return append(argv, "--ro-bind", "/dev/null", git)
 }
 
-// checkExecutableFolder refuses a program that sits in "/" or directly in the home folder, because mounting that folder
-// read-only would show everything beside the program.
-func checkExecutableFolder(executable, home string) error {
+// programFolders returns the folders to mount so the program can load: the one that names it and, for a link, the one
+// that holds it. A program inside a folder the job can write needs none, and must get none: the job could have made it
+// a link, and its target's folder would be mounted. A folder that holds the home folder is refused, because mounting it
+// would show everything in there.
+func (s *Sandbox) programFolders(executable string, writable []string) ([]string, error) {
+	if executable == "" {
+		return nil, nil
+	}
 	if !filepath.IsAbs(executable) {
-		return errors.New("sandbox executable must be an absolute path")
+		return nil, errors.New("sandbox executable must be an absolute path")
 	}
-	dir := filepath.Dir(filepath.Clean(executable))
-	if dir == "/" || (home != "" && dir == filepath.Clean(home)) {
-		return errors.New("sandbox executable must not sit in / or the home folder")
+	for _, dir := range writable {
+		if within(filepath.Clean(executable), filepath.Clean(dir)) {
+			return nil, nil
+		}
 	}
-	return nil
+	dirs := []string{filepath.Dir(filepath.Clean(executable))}
+	if real, err := filepath.EvalSymlinks(executable); err == nil && filepath.Dir(real) != dirs[0] {
+		dirs = append(dirs, filepath.Dir(real))
+	}
+	for _, dir := range dirs {
+		if dir == "/" || s.home != "" && (within(s.home, dir) || within(realPath(s.home), dir)) {
+			return nil, fmt.Errorf("sandbox executable %q must not sit in / or in a folder that holds the home folder", executable)
+		}
+	}
+	return dirs, nil
 }
 
-// resolveProtected returns the real path of each protected path that exists, so a symbolic link to a secret is hidden
-// at its target. A path that does not exist is skipped.
+// resolveProtected returns the real path of each protected path, so a symbolic link to a secret is hidden at its
+// target. A path that does not exist yet is kept as given, and hidden once it exists.
 func resolveProtected(paths []string) ([]string, error) {
 	var out []string
 	for _, p := range paths {
 		real, err := filepath.EvalSymlinks(p)
 		if errors.Is(err, os.ErrNotExist) {
+			out = append(out, filepath.Clean(p))
 			continue
 		}
 		if err != nil {
