@@ -69,6 +69,25 @@ func FuzzValidPagePath(f *testing.F) {
 	})
 }
 
+func FuzzPictureName(f *testing.F) {
+	for _, file := range []string{"plan.png", "Kitchen plan.JPEG", "../plan.png", "a/b.png", ".png", "plan.svg", "con.png", "a.png\x00", strings.Repeat("日", 66) + ".webp"} {
+		f.Add(file, 1)
+		f.Add(file, 12)
+	}
+	f.Fuzz(func(t *testing.T, file string, attempt int) {
+		if !ValidPictureName(file) || attempt < 1 || attempt > 700 {
+			return
+		}
+		checkSafeRelativePath(t, "pages/"+file)
+		if ValidPagePath("pages/" + file) {
+			t.Fatalf("%q is a page and a picture", file)
+		}
+		if name := pictureFileName(file, attempt); !ValidPictureName(name) || path.Ext(name) != strings.ToLower(path.Ext(file)) {
+			t.Fatalf("attempt %d of %q makes the name %q", attempt, file, name)
+		}
+	})
+}
+
 func FuzzPageFileName(f *testing.F) {
 	for _, title := range append([]string{"", "con", "id_card", "my.env", "...", "a/b", "a\x00b", strings.Repeat("日", 200), norm.NFD.String("Café")}, humanNames...) {
 		f.Add(title, 1)

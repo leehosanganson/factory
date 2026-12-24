@@ -293,10 +293,11 @@ type SkippedPage struct {
 }
 
 // PageList is a notebook's pages in name order. Truncated says whether more valid pages exist
-// than the list returns. Skipped names entries in pages/ that are not readable pages; they stay
-// on disk and are not committed.
+// than the list returns. Pictures are the pictures beside the pages, in name order. Skipped names
+// entries in pages/ that are neither; they stay on disk and are not committed.
 type PageList struct {
 	Pages     []Page
+	Pictures  []Picture
 	Skipped   []SkippedPage
 	Truncated bool
 }
@@ -329,8 +330,12 @@ func removeStaleSaveFiles(dir string) {
 		if !isSaveTemp(entry.Name()) || !entry.Type().IsRegular() {
 			continue
 		}
+		maxAge := saveTempMaxAge
+		if strings.HasPrefix(entry.Name(), pictureUploadPrefix) {
+			maxAge = sourceUploadStale
+		}
 		info, err := entry.Info()
-		if err != nil || time.Since(info.ModTime()) < saveTempMaxAge {
+		if err != nil || time.Since(info.ModTime()) < maxAge {
 			continue
 		}
 		_ = os.Remove(filepath.Join(pagesDir, entry.Name()))
@@ -400,7 +405,7 @@ func (f *Folder) scanPagesWithin(ctx context.Context, name string, keep bool, re
 	if err != nil {
 		return PageList{}, nil, err
 	}
-	list := PageList{Pages: []Page{}, Skipped: []SkippedPage{}}
+	list := PageList{Pages: []Page{}, Pictures: []Picture{}, Skipped: []SkippedPage{}}
 	contents := map[string]string{}
 	exists, err := pagesDirExists(dir)
 	if err != nil {
@@ -410,6 +415,11 @@ func (f *Folder) scanPagesWithin(ctx context.Context, name string, keep bool, re
 		return list, contents, nil
 	}
 	removeStaleSaveFiles(dir)
+	pagesDir, err := openPagesDir(dir)
+	if err != nil {
+		return PageList{}, nil, err
+	}
+	defer pagesDir.Close()
 	entries, err := os.ReadDir(filepath.Join(dir, notebookPagesDir))
 	if err != nil {
 		return PageList{}, nil, ErrUnsupportedLayout
@@ -418,7 +428,8 @@ func (f *Folder) scanPagesWithin(ctx context.Context, name string, keep bool, re
 		if err := ctx.Err(); err != nil {
 			return PageList{}, nil, err
 		}
-		if isSaveTemp(entry.Name()) {
+		picture := pictureEnding.MatchString(entry.Name())
+		if isSaveTemp(entry.Name()) || list.Truncated && !picture || remaining != nil && picture {
 			continue
 		}
 		rel := notebookPagesDir + "/" + entry.Name()
@@ -428,6 +439,17 @@ func (f *Folder) scanPagesWithin(ctx context.Context, name string, keep bool, re
 			continue
 		case entry.IsDir():
 			list.Skipped = append(list.Skipped, SkippedPage{File: entry.Name(), Problem: problemFolder})
+			continue
+		case picture:
+			found, err := checkPicture(pagesDir, entry.Name())
+			if err == nil && len(list.Pictures) == MaxNotebookPictures {
+				err = ErrPicturesFull
+			}
+			if err != nil {
+				list.Skipped = append(list.Skipped, SkippedPage{File: entry.Name(), Problem: pictureProblem(err)})
+				continue
+			}
+			list.Pictures = append(list.Pictures, found)
 			continue
 		case !ValidPagePath(rel):
 			list.Skipped = append(list.Skipped, SkippedPage{File: entry.Name(), Problem: problemPageName})
@@ -452,7 +474,10 @@ func (f *Folder) scanPagesWithin(ctx context.Context, name string, keep bool, re
 		}
 		if len(list.Pages) == MaxNotebookPages {
 			list.Truncated = true
-			break
+			if remaining != nil {
+				break
+			}
+			continue
 		}
 		list.Pages = append(list.Pages, page)
 		if keep {
@@ -761,13 +786,13 @@ func notebookStatus(ctx context.Context, dir string) ([]statusEntry, error) {
 	return entries, nil
 }
 
-// notebookEntryIsPage reports whether a changed path is one Factory commits: a valid page or
+// notebookEntryIsPage reports whether a changed path is one Factory commits: a valid page, a picture or
 // the notebook metadata file.
 func notebookEntryIsPage(changed string) bool {
-	return changed == notebookMetaPath || ValidPagePath(changed)
+	return changed == notebookMetaPath || ValidPagePath(changed) || ValidPicturePath(changed)
 }
 
-// commitOutsideEdits commits valid page and metadata changes made outside Factory, as You, so
+// commitOutsideEdits commits valid page, picture and metadata changes made outside Factory, as You, so
 // they are kept before Factory's own change. Anything that is not a valid page stays on disk
 // uncommitted; ListPages reports it as skipped and the save is not refused for it.
 func commitOutsideEdits(ctx context.Context, dir string) error {
@@ -783,6 +808,9 @@ func commitOutsideEdits(ctx context.Context, dir string) error {
 		if !strings.Contains(entry.status, "D") {
 			info, err := os.Lstat(filepath.Join(dir, entry.path))
 			if err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			if ValidPicturePath(entry.path) && !pictureAt(dir, entry.path) {
 				continue
 			}
 		}

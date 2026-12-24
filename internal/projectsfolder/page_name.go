@@ -53,7 +53,12 @@ func ValidNewPagePath(pagePath string) bool {
 // hold as a file name, that look the same to everyone who reads them, and that have one form only.
 func validPageName(file string) bool {
 	name, ok := strings.CutSuffix(file, pageExtension)
-	if !ok || name == "" || len(name) > pageNameMaxBytes || !utf8.ValidString(name) || !norm.NFC.IsNormalString(name) {
+	return ok && validNameStem(name) && !secretPageName(file)
+}
+
+// validNameStem is that rule for the name before its ending, which pages and pictures share.
+func validNameStem(name string) bool {
+	if name == "" || len(name) > pageNameMaxBytes || !utf8.ValidString(name) || !norm.NFC.IsNormalString(name) {
 		return false
 	}
 	runes := []rune(name)
@@ -65,7 +70,7 @@ func validPageName(file string) bool {
 			return false
 		}
 	}
-	return !reservedNames.MatchString(name) && !secretPageName(file)
+	return !reservedNames.MatchString(name)
 }
 
 // secretPageName reports whether a file name looks like a secret, so no page is ever treated as one.
