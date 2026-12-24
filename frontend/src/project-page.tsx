@@ -14,12 +14,14 @@ import { ListError, LoadingRows, Page } from './page';
 import { useNarrowScreen } from './phone-fold';
 import { byTitle, type Folder, type useProjects } from './project-directory';
 import type { StoredProject } from './project-groups';
+import { NewNotebookButton, ProjectAdd } from './project-add';
 import { AddFolders, FolderMenu, MainMark, ProjectMenu, ProjectName, ProjectPicture } from './project-edit';
 import { ProjectLock } from './project-lock';
 import { ProjectPeopleButton, useProjectAccess } from './project-people';
 import { EmptyProject, ProjectMark } from './project-pictures';
 import { previewLoad, usePreview, type PreviewCache } from './project-preview';
 import { DiffPreview, type ChangedFile, type Job } from './request-review';
+import { useRecentFolders } from './repository-field';
 import { requestsFailure, useRequests } from './resource-loads';
 import { requestStatus } from './status';
 import { type Thread, threadLabel } from './thread-card';
@@ -273,16 +275,20 @@ function FolderCaption({ folder, project, directory, csrf }: { folder: Folder; p
 }
 
 // FolderCards shows a project somebody made: one folder as its own page does, several as one card each, the main one first.
-function FolderCards({ project, requests, directory, csrf }: { project: StoredProject; requests: ReturnType<typeof useRequests>; directory: Directory; csrf: string }) {
+function FolderCards({ project, requests, directory, csrf, changed }: { project: StoredProject; requests: ReturnType<typeof useRequests>; directory: Directory; csrf: string; changed: () => void }) {
   const folders = project.folders.map(directory.folderOf).sort((a, b) =>
     Number(b.alias === project.main) - Number(a.alias === project.main) || byTitle(a, b));
-  if (!folders.length) return <div className="project-paper project-empty"><EmptyProject/>{directory.editable && <AddFolders {...{ project, directory, csrf }} words/>}</div>;
+  if (!folders.length) return <div className="project-paper project-empty"><EmptyProject/>{directory.editable && <div className="project-starts">
+    <AddFolders {...{ project, directory, csrf }}/><NewNotebookButton {...{ project, directory, csrf, changed }}/>
+  </div>}</div>;
+  // A project of code only has no pages yet.
+  const first = directory.editable && !directory.failed && folders.every(folder => folder.there && !folder.notebook) && <NewNotebookButton {...{ project, directory, csrf, changed }}/>;
   const caption = (folder: Folder) => <FolderCaption {...{ folder, project, directory, csrf }}/>;
   const rows = (folder: Folder) => requests.threads.filter(thread => thread.project === folder.alias);
   const quiet = (folder: Folder) => <div className="project-paper"><div className="project-retry"><Icon name={folder.there ? 'code' : 'folder'}/>{!folder.there && <span>Not available</span>}</div></div>;
   if (folders.length === 1 && folders[0].there) {
     const [folder] = folders;
-    return <div className="project-only">{caption(folder)}{folder.notebook ? <NotebookCards folder={folder.alias} directory={directory}/> : <Finished rows={rows(folder)} main={folder.alias}/>}</div>;
+    return <div className="project-only">{caption(folder)}{folder.notebook ? <NotebookCards folder={folder.alias} directory={directory}/> : <Finished rows={rows(folder)} main={folder.alias}/>}{first}</div>;
   }
   return <div className="project-pages">
     {folders.map(folder => <div key={folder.alias} className="project-card" data-kind={folder.notebook ? 'notebook' : 'code'}>
@@ -291,6 +297,7 @@ function FolderCards({ project, requests, directory, csrf }: { project: StoredPr
         : rows(folder).some(row => requestStatus(row).key === 'done') ? <Finished rows={rows(folder)} main={folder.alias} most={3}/>
         : requests.state === 'loading' ? <div className="project-paper"><LoadingRows/></div> : quiet(folder)}
     </div>)}
+    {first}
   </div>;
 }
 
@@ -307,7 +314,7 @@ function useReadAgain(directory: Directory) {
   return failed && <ListError message={projectsFailure} pending={pending} retry={retry}/>;
 }
 
-type Props = { directory: Directory; role: string; csrf: string; changed: () => void; onNewRequest: (main: string) => void };
+type Props = { directory: Directory; role: string; csrf: string; changed: () => void; onNewRequest: (folder: string, folders: string[]) => void };
 export function ProjectPage(props: Props) {
   const { directory } = props;
   const project = directory.current;
@@ -330,6 +337,11 @@ const phoneRequests = 4;
 function ProjectContents({ directory, role, csrf, changed, project, unread, onNewRequest }: Props & { project: NonNullable<Directory['current']>; unread: ReactNode }) {
   const { main, name, folders, mark, stored } = project;
   const editable = !!stored && directory.editable;
+  // A request starts in the folder this person used last here, else in the main one, else in the first.
+  const { recent } = useRecentFolders();
+  const there = stored ? folders.filter(alias => directory.folderOf(alias).there) : folders;
+  const start = recent.find(alias => there.includes(alias)) ?? (there.includes(main) ? main : there[0]);
+  const newRequest = start ? () => onNewRequest(start, folders) : undefined;
   const [renaming, setRenaming] = useState(false);
   const [problem, setProblem] = useState('');
   useAnnounce(problem, 'assertive');
@@ -348,11 +360,11 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
   return <Page id="project" className={'project-page' + (stored ? ' project-made' : '')}
     title={editable ? <ProjectName {...{ project: stored, directory, csrf, setProblem }} editing={renaming} setEditing={setRenaming}/> : name}
     back={editable ? <ProjectPicture {...{ project: stored, directory, csrf }}/> : <ProjectMark mark={mark}/>}
-    tools={!stored ? <IconButton icon="plus" className="project-new" label="New request" onClick={() => onNewRequest(main)}/>
-      : editable && <>
-        <ProjectMenu {...{ project: stored, directory, csrf }} rename={() => setRenaming(true)}/>
-        {folders.length > 0 && <AddFolders {...{ project: stored, directory, csrf }}/>}
-      </>}
+    tools={<>
+      {editable && <ProjectMenu {...{ project: stored, directory, csrf }} rename={() => setRenaming(true)}/>}
+      {editable && folders.length > 0 ? <ProjectAdd {...{ project: stored, directory, csrf, changed, newRequest }}/>
+        : newRequest && <IconButton icon="plus" className="project-new" label="New request" onClick={newRequest}/>}
+    </>}
     count={!main ? undefined : role === 'operator' ? <People main={main} csrf={csrf} changed={changed}/> : <ProjectLock name={main}/>}
     problem={problem} messages={unread}>
     <div className="project-desk">
@@ -364,10 +376,11 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
           {(collapsed ? open.slice(0, phoneRequests) : open).map(thread => <RequestRow key={thread.id} thread={thread}/>)}
           {collapsed && <button className="quiet" onClick={() => setExpanded(true)}>Show all</button>}
         </section>}
+        {stored && !open.length && requests.state === 'done' && newRequest && <button type="button" className="project-start" onClick={newRequest}>New request</button>}
       </aside>
       {directory.loading ? <LoadingRows/> : stored ? <div className="project-folders">
         {directory.failed && <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>}
-        <FolderCards {...{ project: stored, requests, directory, csrf }}/>
+        <FolderCards {...{ project: stored, requests, directory, csrf, changed }}/>
       </div> : directory.failed ? <ListError message="Notebooks unavailable." pending={directory.pending} retry={retryList}/>
         : 'notebook' in mark && mark.notebook ? <NotebookCards folder={main} directory={directory}/>
         : <Finished rows={rows} main={main}/>}

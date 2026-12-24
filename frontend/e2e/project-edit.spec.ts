@@ -39,6 +39,12 @@ async function choose(page: Page, name: string, item: string) {
   await page.getByRole('button', { name: item, exact: true }).click();
 }
 
+// addFolders opens the list of folders from the + of a project that has some.
+async function addFolders(page: Page) {
+  await page.getByRole('button', { name: 'Add to project' }).click();
+  await page.getByRole('button', { name: 'Add folders' }).click();
+}
+
 for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
   test.use({ viewport: { width, height: 844 } });
 
@@ -232,7 +238,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
   test('add folders, also one of another project, and take it all back', async ({ page }) => {
     const state = await openProjects(page, { projects: [bakery(), project('p2', 'Garden', ['recipes', 'names'])], address: '#project/p1' });
     await settled(page);
-    await page.getByRole('button', { name: 'Add folders' }).click();
+    await addFolders(page);
     const options = page.getByRole('option');
     await expect(options).toHaveText(['Market stall', 'Names' + 'Garden', 'Recipes' + 'Garden']);
     await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
@@ -241,13 +247,13 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await page.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(cardNames(page)).toHaveText(['Opening plan', site, 'Market stall', 'Names', 'Suppliers']);
     await expect(toast(page)).toContainText('Added Market stall and Names');
-    await expect(page.getByRole('button', { name: 'Add folders' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Add to project' })).toBeFocused();
     expect(state.projects.map(item => item.main)).toEqual(['bakery', 'recipes']);
     await undo(page).click();
     await expect(cardNames(page)).toHaveText(['Opening plan', site, 'Suppliers']);
     expect(state.projects[1].folders).toEqual(['recipes', 'names']);
     // The main folder of a project with others cannot leave it.
-    await page.getByRole('button', { name: 'Add folders' }).click();
+    await addFolders(page);
     await page.getByRole('option', { name: 'Recipes' }).click();
     await page.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(toast(page)).toContainText('Choose another main folder first.');
@@ -364,6 +370,16 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
       await expect(toast(page)).toBeInViewport();
     }
     await expect(cardNames(page)).toHaveText(['Opening plan', site, 'Suppliers']);
+    // Someone took the folder out, or deleted the project, while the question was open.
+    await choose(page, 'Suppliers', 'Make main');
+    state.projects[0].folders = ['bakery', site];
+    await question.getByRole('button', { name: 'Make main' }).click();
+    await expect(toast(page)).toContainText('Suppliers is not in Bakery any more.');
+    await expect(cardNames(page)).toHaveText(['Opening plan', site]);
+    await choose(page, site, 'Make main');
+    state.projects = [];
+    await question.getByRole('button', { name: 'Make main' }).click();
+    await expect(toast(page)).toContainText('This project is not available.');
   });
 
   test('delete a project: its folders stand alone again', async ({ page }) => {
@@ -443,7 +459,8 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await openProjects(page, { projects: [bakery()], editable: false, address: '#project/p1' });
     await expect(page.locator('h1')).toHaveText('Bakery');
     await expect(cardNames(page)).toHaveCount(3);
-    await expect(main(page).locator('.page-head button, .folder-caption button')).toHaveCount(0);
+    await expect(main(page).locator('.page-head button, .folder-caption button')).toHaveCount(1);
+    await expect(main(page).locator('.page-head').getByRole('button', { name: 'New request' })).toBeVisible();
   });
 
   test('projects that cannot be read are not called missing', async ({ page }) => {
@@ -491,7 +508,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
       expect(violations.map(item => `${item.id}: ${item.nodes[0].target}`), what).toEqual([]);
     };
     await check('page');
-    await page.getByRole('button', { name: 'Add folders' }).click();
+    await addFolders(page);
     await page.getByRole('option').first().click();
     await check('add list');
     await page.keyboard.press('Escape');
@@ -530,7 +547,9 @@ test('everything by keyboard', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.locator('h1')).toHaveText('Street fair');
   // Add two folders.
-  await page.getByRole('button', { name: 'Add folders' }).focus();
+  await page.getByRole('button', { name: 'Add to project' }).focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByRole('button', { name: 'Add folders' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('combobox', { name: 'Find a folder' })).toBeFocused();
   await page.keyboard.type('Recipes');
@@ -538,7 +557,7 @@ test('everything by keyboard', async ({ page }) => {
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await expect(cardNames(page)).toHaveText(['Market stall', 'Recipes']);
-  await expect(page.getByRole('button', { name: 'Add folders' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Add to project' })).toBeFocused();
   // Move one, then take the move back with Z.
   await card(page, 'Recipes').focus();
   await page.keyboard.press('Enter');
@@ -686,7 +705,9 @@ test.describe('the first folder of an empty project', () => {
     const state = await openProjects(page, { projects: [project('p1', 'Fair', ['recipes'])], address: '#project/p1' });
     await expect(cardNames(page)).toHaveText(['Recipes']);
     Object.assign(state.projects[0], { main: null, folders: [], revision: 2 });
-    await add(page, 'Market stall');
+    await addFolders(page);
+    await page.getByRole('option', { name: 'Market stall' }).click();
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
     await agree(page);
     await expect(pinned(page)).toContainText('Market stall');
     expect(state.sent.at(-1)!.body).toEqual({ name: 'Fair', revision: 2, main: 'market' });

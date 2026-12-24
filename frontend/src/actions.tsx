@@ -8,7 +8,7 @@ import { Kbd } from './shortcuts';
 // current page's message slot with the result in a few words and, for a change that can be taken back, Undo.
 // The toast stays 10 seconds (paused while it is hovered or the person has moved focus to its Undo). After it
 // ends, the card or line the change was made on shows a small Undo chip until the next action on it, a reload,
-// or 10 minutes. Going to another page ends a toast that has nothing left to do; a failure, or an Undo still
+// a sign-out, or 10 minutes. Going to another page ends a toast that has nothing left to do; a failure, or an Undo still
 // possible, stays its full time (leavePage). A take-back with its own name, such as Stop for work an assignment started, is never in the toast:
 // it shows on the card at once, so it has one place and stays beside the work it stops. Z undoes the latest change that can still be undone. Toasts sit in the page flow, never over cards or controls.
 export const toastTime = 10_000;
@@ -20,7 +20,9 @@ type UndoButton = { text: string };
 type UndoRecord = { label: string; undo: () => Promise<unknown>; button?: UndoButton; target?: string; scope?: string; at: number; done: boolean; wanted?: () => boolean };
 // fleeting marks a toast about one request that ends when the person opens another request or the composer. page is the
 // page it belongs to (pageOf).
-type Toast = { id: number; text: string; tone: 'note' | 'error'; page: string; record?: UndoRecord; scope?: string; fleeting?: boolean };
+type Toast = { id: number; text: string; tone: 'note' | 'error'; page: string; record?: UndoRecord; scope?: string; fleeting?: boolean; next?: NextStep };
+// NextStep is the one thing to do about a result that is not all there, in the words of its button.
+type NextStep = { text: string; run: () => void };
 
 let toast: Toast | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -30,6 +32,24 @@ let toastPaused = false;
 let nextID = 1;
 const chips = new Map<string, { record: UndoRecord; timer: ReturnType<typeof setTimeout> }>();
 let latest: UndoRecord | null = null;
+// session changes when someone signs in or out. An action begun in an older one says nothing any more.
+let session = 0;
+
+// sameSession returns a check that turns false once the person signs out.
+export function sameSession() {
+  const from = session;
+  return () => from === session;
+}
+
+// forgetActions leaves no message and no Undo of one person for the next one in this tab.
+export function forgetActions() {
+  session++;
+  clearTimeout(toastTimer);
+  toast = null;
+  latest = null;
+  for (const target of [...chips.keys()]) dropChip(target);
+  changed();
+}
 
 // Slots are the places a toast can show: the frame's fallback, a page's message slot, a modal sheet's, or a
 // review's own. The toast shows in the highest ranked slot mounted, the latest one on a tie; a scoped slot
@@ -90,9 +110,9 @@ function startTimer() {
   toastTimer = setTimeout(endToast, toastLeft);
 }
 
-function showToast(text: string, tone: Toast['tone'], record?: UndoRecord, scope?: string, fleeting = false, page = pageOf(window.location.hash)) {
+function showToast(text: string, tone: Toast['tone'], record?: UndoRecord, scope?: string, fleeting = false, page = pageOf(window.location.hash), next?: NextStep) {
   if (toast?.record && toast.record !== record) placeChip(toast.record);
-  toast = { id: nextID++, text, tone, page, record, scope, fleeting };
+  toast = { id: nextID++, text, tone, page, record, scope, fleeting, next };
   toastLeft = toastTime;
   toastPaused = false;
   startTimer();
@@ -162,7 +182,7 @@ export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: unkno
 // undoButton renames Undo for a result, such as Stop for an assignment that started work. fleeting, for a result,
 // ends its toast when the person opens another request or the composer (leaveToast). partly, for a result, says that
 // not everything was saved: the toast reads as an error and still offers Undo for what was. wanted is asked when the
-// answer comes, and again before an undo: once it is false, as after a sign-out, nothing is said or undone.
+// answer comes, and again before an undo: once it is false, nothing is said or undone. A sign-out does the same.
 export async function runAction<T>({ label, run, undo, undoButton, target, scope, inlineFailure = false, quiet = false, fleeting, partly, wanted }: {
   label: string | ((value: T) => string);
   run: () => Promise<T>;
@@ -176,9 +196,11 @@ export async function runAction<T>({ label, run, undo, undoButton, target, scope
   partly?: (value: T) => boolean;
   wanted?: () => boolean;
 }): Promise<ActionResult<T>> {
+  const same = sameSession();
+  const asked = () => same() && (!wanted || wanted());
   try {
     const value = await run();
-    if (wanted && !wanted()) return { ok: true, value };
+    if (!asked()) return { ok: true, value };
     if (target) {
       // A new change on the same card or line ends the old one's Undo; a failed one leaves it as it was.
       dropChip(target);
@@ -186,7 +208,7 @@ export async function runAction<T>({ label, run, undo, undoButton, target, scope
       if (toast?.record?.target === target) toast.record.done = true;
     }
     const text = typeof label === 'function' ? label(value) : label;
-    const record = undo ? { label: text, undo: () => undo(value), button: undoButton?.(value), target, scope, at: Date.now(), done: false, wanted } : undefined;
+    const record = undo ? { label: text, undo: () => undo(value), button: undoButton?.(value), target, scope, at: Date.now(), done: false, wanted: asked } : undefined;
     if (record) latest = record;
     if (record && onCard(record)) placeChip(record);
     if (quiet) changed();
@@ -194,7 +216,7 @@ export async function runAction<T>({ label, run, undo, undoButton, target, scope
     announce(text, partly?.(value) ? 'assertive' : 'polite');
     return { ok: true, value };
   } catch (error) {
-    if (!inlineFailure && (!wanted || wanted())) {
+    if (!inlineFailure && asked()) {
       const why = reason(error);
       showToast(why, 'error', undefined, scope);
       announce(why, 'assertive');
@@ -205,9 +227,9 @@ export async function runAction<T>({ label, run, undo, undoButton, target, scope
 
 // notify shows the result of a change that is reported without running it here, such as a schedule paused on
 // its own card. It follows the same rules as runAction's toast. page is where the toast belongs, for an action that
-// goes on to open another page itself.
-export function notify(text: string, tone: Toast['tone'] = 'note', page?: string) {
-  showToast(text, tone, undefined, undefined, false, page);
+// goes on to open another page itself. next is offered as a button beside the words.
+export function notify(text: string, tone: Toast['tone'] = 'note', page?: string, next?: NextStep) {
+  showToast(text, tone, undefined, undefined, false, page, next);
   announce(text, tone === 'error' ? 'assertive' : 'polite');
 }
 
@@ -290,6 +312,7 @@ export function ToastSlot({ rank, scope }: { rank: number; scope?: string }) {
       onBlur={(event) => pauseToast(held(event.currentTarget, event.relatedTarget as Element | null))}>
       <p data-message={shown.tone} data-outcome tabIndex={-1}>{sentence(shown.text)}</p>
       {record && <button type="button" className="secondary toast-undo" aria-keyshortcuts="z" title={`${record.button?.text ?? 'Undo'} (Z)`} onClick={() => void undoRecord(record)}>{record.button?.text ?? 'Undo'}<span aria-hidden="true"><Kbd action="Undo last action" /></span></button>}
+      {shown.next && <button type="button" className="secondary toast-undo" onClick={() => { endToast(); shown.next!.run(); }}>{shown.next.text}</button>}
     </div>
   );
 }

@@ -243,6 +243,34 @@ test('a saved request is repeated, edited and deleted from its row on a phone', 
   expect(writes.map((write) => write.method)).toEqual(['PUT', 'DELETE']);
 });
 
+test('a delete answered after sign-out says nothing to the next person', async ({ page }) => {
+  await mockTemplates(page, [hours]);
+  let answer = () => {};
+  let answered = false;
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route('**/ui/api/v1/templates/**', async (route: Route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback();
+    await held;
+    await route.fulfill({ status: 204 });
+    answered = true;
+  });
+  await openTasks(page);
+  await page.getByRole('button', { name: `More for ${hours.name}`, exact: true }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  const sent = page.waitForRequest((request) => request.method() === 'DELETE');
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await sent;
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByLabel('Access token').fill((await fixture()).token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('button', { name: 'Account' })).toBeVisible();
+  answer();
+  await expect.poll(() => answered).toBe(true);
+  await page.waitForTimeout(500);
+  await expect(page.getByText(`Deleted “${hours.name}”.`)).toHaveCount(0);
+});
+
 for (const [role, place] of [['submitter', 'Requests'], ['operator', 'Tasks and schedules']] as const) test(`saving a finished request asks for a name, keeps its task and tells the ${role} where it is`, async ({ page }) => {
   const runtime = await fixture();
   const threadID = 'template-source-thread';

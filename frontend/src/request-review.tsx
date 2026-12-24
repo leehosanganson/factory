@@ -14,7 +14,7 @@ import { SaveAsTemplate } from './request-templates';
 import { ThreadGoalControl, type GoalRef } from './goals';
 import { NotebookReview } from './notebook-review';
 import { isNotebookRepository } from './notebook-api';
-import { repositoryLabel } from './repository-field';
+import { repositoryLabel } from './folder-names';
 import { Discussion, type DiscussionProps } from './discussion';
 import { threadAgentLabel, type AgentChoice } from './agent-field';
 import { StopRequest } from './stop-request';

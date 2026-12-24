@@ -4,7 +4,9 @@ import { notebookLoad, notebookLoadsAtOnce, requestsFailure, useRequests } from 
 import { Face } from './face';
 import { Icon, type IconName } from './icons';
 import { LoadingRows, Page } from './page';
-import { Select } from './select';
+import { FolderName, type FolderLabel } from './folder-names';
+import type { useProjects } from './project-directory';
+import { Select, type Look } from './select';
 import { requestStatus, statusEntry, type Status, type StatusKey } from './status';
 import { threadLabel, type Thread } from './thread-card';
 import { findPages, type NotebookSummary, type PageInfo, type PageList, type PageResult, type PageSearch } from './notebook-api';
@@ -13,11 +15,12 @@ import { ProjectLock } from './project-lock';
 import './everything.css';
 
 // The Everything page: every request the person may see, every notebook and every notebook page in one list. Search,
-// the project and the kind live in the address, so a link or Back brings the same view back. Each source loads on its
+// the project or the folder, and the kind live in the address, so a link or Back brings the same view back. Each source loads on its
 // own: requests never wait for notebooks, and a source that cannot be read says so instead of looking complete.
 
 export type Kind = 'all' | 'request' | 'notebook' | 'page';
-export type Address = { q: string; project: string; kind: Kind };
+// project is the alias of one folder, as links have always said it. group is the ID of a project people made.
+export type Address = { q: string; project: string; group: string; kind: Kind };
 type RowKind = Exclude<Kind, 'all'>;
 
 const kinds: Kind[] = ['all', 'request', 'notebook', 'page'];
@@ -32,14 +35,20 @@ const searchLimit = 200;
 export function readAddress(hash: string): Address {
   const params = new URLSearchParams(hash.split('?')[1] ?? '');
   const kind = params.get('kind') as Kind;
-  return { q: params.get('q') ?? '', project: params.get('project') ?? '', kind: kinds.includes(kind) ? kind : 'all' };
+  const project = params.get('project') ?? '';
+  return { q: params.get('q') ?? '', project, group: project ? '' : params.get('group') ?? '', kind: kinds.includes(kind) ? kind : 'all' };
 }
+
+// The menu holds projects and folders, so each value is the part of the address it sets.
+const projectValue = (id: string) => 'group=' + encodeURIComponent(id);
+const folderValue = (alias: string) => 'project=' + encodeURIComponent(alias);
 
 // openAddress moves to another view of the page. A filter is a history entry, so Back returns to the last view; typing replaces the entry instead.
 function openAddress(next: Address, replace = false) {
   const params = new URLSearchParams();
   if (next.q) params.set('q', next.q);
   if (next.project) params.set('project', next.project);
+  else if (next.group) params.set('group', next.group);
   if (next.kind !== 'all') params.set('kind', next.kind);
   const query = params.toString();
   const target = '#everything' + (query ? '?' + query : '');
@@ -113,6 +122,7 @@ function useNotebooks(): NotebookLoad {
   return { list, listFailed, pending, pages, retry: () => setAttempt((value) => value + 1) };
 }
 
+type Directory = ReturnType<typeof useProjects>;
 type SearchLoad = { results: PageResult[]; truncated: boolean; searching: boolean; failed: boolean; retry: () => void };
 
 // usePageSearch asks for the pages whose text matches, the same search Ctrl+K makes. An answer for an older search is
@@ -147,16 +157,16 @@ function usePageSearch(term: string): SearchLoad {
 }
 
 type Row = {
-  key: string; kind: RowKind; title: string; project: string; label: string; updated: number; href: string; rank: number;
+  key: string; kind: RowKind; title: string; project: string; label: FolderLabel; updated: number; href: string; rank: number;
   status?: Status; agent?: string; owner?: string; textMatch: boolean;
 };
 
-// buildRows turns each source into rows. A project is named by its notebook's title when the notebook list has it, and by
-// its alias otherwise. Only what the person may see reaches here: the Worker and the request listings already apply that.
-function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages: Record<string, NotebookPages>, results: PageResult[]): Row[] {
+// buildRows turns each source into rows. A folder is named by its notebook's title when the notebook list has it, and by
+// its alias otherwise, after the project it is in. Only what the person may see reaches here: the Worker and the request listings already apply that.
+function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages: Record<string, NotebookPages>, results: PageResult[], nameOf: Directory['nameOf']): Row[] {
   const titles = new Map((list ?? []).map((notebook) => [notebook.name, notebook.title || notebook.name]));
   for (const result of results) if (!titles.has(result.notebook)) titles.set(result.notebook, result.notebook_title || result.notebook);
-  const labelOf = (project: string) => titles.get(project) ?? project;
+  const labelOf = (project: string) => nameOf(project, titles.get(project));
   const textHits = new Set(results.map((result) => `page:${result.notebook}/${result.file}`));
   const rows: Row[] = [];
   for (const thread of threads) {
@@ -223,19 +233,20 @@ function useRowOrder(view: string, sorted: Row[], hold: boolean): Row[] {
   return keys.flatMap((key) => byKey.get(key) ?? []);
 }
 
-// EverythingRow shows one mark: a request's status, or a notebook's or page's kind. A project that only repeats the
-// row's title is left out, so a notebook does not name itself twice. A limited
-// project shows its lock beside its name, which for a notebook is the title.
+// EverythingRow shows one mark: a request's status, or a notebook's or page's kind. A folder that only repeats the
+// row's title is left out, so a notebook does not name itself twice and shows just its project. A limited
+// folder shows its lock beside its name, which for a notebook is the title.
 function EverythingRow({ row, gap }: { row: Row; gap: boolean }) {
   const kind = rowWords[row.kind];
-  const project = row.label && row.label !== row.title ? row.label : '';
+  const { folder, project } = row.label;
+  const own = !folder || folder === row.title;
   const name = row.status ? `${kind}: ${row.status.word}` : kind;
   return <li className={`every-row${gap ? ' every-gap' : ''}`} data-kind={row.kind}>
     {row.status
       ? <span className="every-mark" role="img" aria-label={name} title={name} data-tone={row.status.tone}><Icon name={statusIcons[row.status.key]} /></span>
       : <span className="every-mark" role="img" aria-label={name} title={name}><Icon name={rowIcons[row.kind]} /></span>}
-    <span className="every-title"><a className="every-link" href={row.href}>{row.title}</a>{!project && <ProjectLock name={row.project} />}</span>
-    {project && <span className="every-project"><span className="every-project-name">{project}</span><ProjectLock name={row.project} /></span>}
+    <span className="every-title"><a className="every-link" href={row.href}>{row.title}</a>{own && <ProjectLock name={row.project} />}</span>
+    {(project || !own) && <span className="every-project"><span className="every-project-name">{own ? project!.name : <FolderName label={row.label} />}</span>{!own && <ProjectLock name={row.project} />}</span>}
     <span className="every-face">{row.agent ? <Face name={row.agent} agent /> : row.owner ? <Face name={row.owner} /> : null}</span>
     {row.updated > 0 && <time className="every-time" dateTime={new Date(row.updated).toISOString()} title={new Date(row.updated).toLocaleString()}>{shortAge(row.updated)}</time>}
   </li>;
@@ -247,13 +258,33 @@ function EveryError({ message, retry }: { message: string; retry: () => void }) 
     <button type="button" className="secondary" onClick={retry}>Try again</button></p>;
 }
 
-export function EverythingPage({ role, hash, onNewRequest }: { role: string; hash: string; onNewRequest: () => void }) {
+// useGroup finds the project of a group= address. One this person cannot see, one that was deleted and one that never was
+// are all missing, and only an answer asked for with this address open says so. Until then nothing is shown as filtered.
+function useGroup(id: string, { stored, read, refresh }: Directory) {
+  const [answered, setAnswered] = useState('');
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    void refresh().then(() => { if (live) setAnswered(id); });
+    return () => { live = false; };
+  }, [id, refresh]);
+  const project = stored.find((item) => item.id === id);
+  const unread = !!id && !project && read === 'failed';
+  const missing = !!id && !project && read === 'done' && answered === id;
+  return { project, unread, missing, waiting: !!id && !project && !unread && !missing };
+}
+
+const projectsFailure = 'Projects could not be loaded.';
+
+export function EverythingPage({ directory, role, hash, onNewRequest }: { directory: Directory; role: string; hash: string; onNewRequest: () => void }) {
   const address = useMemo(() => readAddress(hash), [hash]);
   const term = address.q.trim();
   const requests = useRequests(role);
   const notebooks = useNotebooks();
   const search = usePageSearch(term);
   const tooLong = [...term].length > searchLimit;
+  const { nameOf, stored } = directory;
+  const group = useGroup(address.group, directory);
 
   const [draft, setDraft] = useState(address.q);
   const committed = useRef(address.q);
@@ -280,26 +311,34 @@ export function EverythingPage({ role, hash, onNewRequest }: { role: string; has
     openAddress({ ...current.current, q: draft.trim() }, true);
   }
 
-  const rows = useMemo(() => buildRows(requests.threads, notebooks.list, notebooks.pages, search.results), [requests.threads, notebooks.list, notebooks.pages, search.results]);
-  // The project menu offers the projects of every row the person can see, before any filter narrows them. A project in
-  // the address that is not in that list still shows as the filter, under the raw value, so the menu never reads All.
-  const projects = useMemo(() => {
-    const labels = new Map<string, string>();
+  const rows = useMemo(() => buildRows(requests.threads, notebooks.list, notebooks.pages, search.results, nameOf), [requests.threads, notebooks.list, notebooks.pages, search.results, nameOf]);
+  // The project menu offers the projects people made, then the folder of every row the person can see, before any filter
+  // narrows them. A folder in the address that is not in that list still shows as the filter, under the raw value, so the
+  // menu never reads All.
+  const choices = useMemo(() => {
+    const labels = new Map<string, FolderLabel>();
     for (const row of rows) if (row.project) labels.set(row.project, row.label);
-    const sorted = [...labels].sort((a, b) => a[1].localeCompare(b[1]));
-    if (address.project && !labels.has(address.project)) sorted.unshift([address.project, address.project]);
-    return sorted;
-  }, [rows, address.project]);
+    const sorted = [...labels.values()].sort((a, b) => a.text.localeCompare(b.text));
+    if (address.project && !labels.has(address.project)) sorted.unshift(nameOf(address.project));
+    const looks = new Map<string, Look & { text: string }>();
+    for (const { id, name, picture } of [...stored].sort((a, b) => a.name.localeCompare(b.name))) looks.set(projectValue(id), { text: name, mark: { picture, name } });
+    // Someone without a project sees the folders as plain names, with no picture to tell them from anything.
+    const books = new Set(notebooks.list?.map((notebook) => notebook.name));
+    for (const label of sorted) looks.set(folderValue(label.alias), { text: label.text, label, mark: stored.length ? { notebook: books.has(label.alias) } : undefined });
+    return looks;
+  }, [rows, address.project, nameOf, stored, notebooks.list]);
+  const chosen = address.group ? projectValue(address.group) : address.project && folderValue(address.project);
   const matching = useMemo(() => {
     const needle = term.toLocaleLowerCase();
     return rows
       .filter((row) => (address.kind === 'all' || row.kind === address.kind)
         && (!address.project || row.project === address.project)
+        && (!address.group || !!group.project?.folders.includes(row.project))
         && (!needle || row.textMatch || row.title.toLocaleLowerCase().includes(needle)))
       .sort((a, b) => a.rank - b.rank || b.updated - a.updated || a.title.localeCompare(b.title));
-  }, [rows, term, address.kind, address.project]);
-  const waiting = requests.state === 'loading' || notebooks.pending || search.searching;
-  const viewKey = JSON.stringify([term, address.kind, address.project]);
+  }, [rows, term, address.kind, address.project, address.group, group.project]);
+  const waiting = requests.state === 'loading' || notebooks.pending || search.searching || group.waiting;
+  const viewKey = JSON.stringify([term, address.kind, address.project, address.group]);
   const [focusInside, setFocusInside] = useState(false);
   const [hoverInside, setHoverInside] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
@@ -307,7 +346,7 @@ export function EverythingPage({ role, hash, onNewRequest }: { role: string; has
   const visible = useRowOrder(viewKey, matching, waiting || focusInside || hoverInside);
 
   const [limit, setLimit] = useState(pageSize);
-  useEffect(() => { setLimit(pageSize); }, [term, address.kind, address.project]);
+  useEffect(() => { setLimit(pageSize); }, [term, address.kind, address.project, address.group]);
   const shown = visible.slice(0, limit);
   const hasRows = shown.length > 0;
   // A list that empties or leaves the page takes its pointer and focus with it, so neither holds the order afterwards.
@@ -320,16 +359,17 @@ export function EverythingPage({ role, hash, onNewRequest }: { role: string; has
   const truncatedNotebooks = Object.entries(notebooks.pages).filter(([, state]) => state.truncated).map(([name]) => titleOf(notebooks.list, name));
   const incomplete = requests.state === 'partial' || requests.state === 'failed' || notebooks.listFailed || failedNotebooks.length > 0 || search.failed || search.truncated || waiting;
   // A search or a project narrows the list to what it names; a kind alone does not, so an empty kind says nothing yet.
-  const narrowed = !!term || !!address.project;
-  const emptyWords = narrowed ? (incomplete ? 'Nothing found in what loaded.' : 'Nothing found.') : (incomplete ? 'Nothing yet in what loaded.' : 'Nothing yet.');
-  const showEmpty = shown.length === 0 && !waiting;
-  function clearAll() { openAddress({ q: '', project: '', kind: 'all' }); }
+  const narrowed = !!term || !!address.project || !!address.group;
+  const emptyWords = group.missing ? 'Not available' : narrowed ? (incomplete ? 'Nothing found in what loaded.' : 'Nothing found.') : (incomplete ? 'Nothing yet in what loaded.' : 'Nothing yet.');
+  const showEmpty = shown.length === 0 && !group.unread && (!waiting || group.missing);
+  function clearAll() { openAddress({ q: '', project: '', group: '', kind: 'all' }); }
   const emptyAction = narrowed
     ? <button type="button" className="secondary" onClick={clearAll}>Clear</button>
     : address.kind === 'notebook'
       ? <button type="button" className="secondary" onClick={() => { window.location.hash = '#notebooks/new'; }}>New notebook</button>
       : <button type="button" className="secondary" onClick={onNewRequest}>New request</button>;
   useAnnounce(requests.state === 'failed' && requestsFailure, 'assertive');
+  useAnnounce(group.unread && projectsFailure, 'assertive');
   useAnnounce(showEmpty && emptyWords);
 
   return <Page id="everything" className="everything-page" title="Everything">
@@ -342,14 +382,17 @@ export function EverythingPage({ role, hash, onNewRequest }: { role: string; has
         {kinds.map((kind) => <button key={kind} type="button" aria-pressed={address.kind === kind}
           onClick={() => openAddress({ ...address, kind })}>{kindWords[kind]}</button>)}
       </div>
-      <div className={`every-project-field${address.project ? ' filtered' : ''}`}>
-        <Select listboxLabel="Project" triggerLabel="Project" value={address.project} onChange={(event) => openAddress({ ...address, project: event.target.value })}>
+      <div className={`every-project-field${chosen ? ' filtered' : ''}`}>
+        <Select searchable={stored.length > 0} listboxLabel="Project" triggerLabel="Project" look={(value) => choices.get(value)} value={chosen}
+          onChange={(event) => { const { project, group } = readAddress('?' + event.target.value); openAddress({ ...address, project, group }); }}>
           <option value="">All projects</option>
-          {projects.map(([alias, label]) => <option key={alias} value={alias}>{label}</option>)}
+          {address.group && !group.project && <option value={chosen}>{group.missing ? 'Not available' : 'Project'}</option>}
+          {[...choices].map(([value, { text }]) => <option key={value} value={value}>{text}</option>)}
         </Select>
       </div>
     </div>
     <div className="every-notes">
+      {group.unread && <EveryError message={projectsFailure} retry={() => void directory.refresh()} />}
       {requests.state === 'failed' && <EveryError message={requestsFailure} retry={requests.retry} />}
       {requests.state === 'partial' && <EveryError message="Some requests could not be loaded. This list is not complete." retry={requests.retry} />}
       {notebooks.listFailed && <EveryError message="Notebooks could not be read." retry={notebooks.retry} />}
@@ -367,7 +410,7 @@ export function EverythingPage({ role, hash, onNewRequest }: { role: string; has
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusInside(false); }}>
       {shown.map((row, index) => <EverythingRow key={row.key} row={row} gap={index > 0 && shown[index - 1].rank < 2 && row.rank === 2} />)}
     </ul>}
-    {shown.length === 0 && waiting && <LoadingRows />}
+    {shown.length === 0 && waiting && !showEmpty && !group.unread && <LoadingRows />}
     {showEmpty && <div className="empty every-empty" data-message="note"><p>{emptyWords}</p>{emptyAction}</div>}
     {!waiting && visible.length > shown.length && <div className="every-more">
       <span className="muted">{`Showing ${shown.length} of ${visible.length}`}</span>

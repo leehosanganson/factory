@@ -338,7 +338,12 @@ test('a different project and tab return leave unsaved access choices alone', as
       projects: [{ project: 'bakery', limited: false, members: [], revision: 1 }] } }));
   });
   await expect(page.getByText(/Sign the lease/)).toBeVisible();
-  await page.getByRole('button', { name: /Who can open/ }).click();
+  // The button is a quiet mark beside the project's name, as in Settings.
+  const people = page.getByRole('button', { name: /Who can open/ });
+  await expect(people).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const [name, mark] = await Promise.all([page.getByRole('heading', { name: 'Bakery', level: 1 }).boundingBox(), people.boundingBox()]);
+  expect(mark!.x - name!.x - name!.width).toBeLessThan(24);
+  await people.click();
   const tick = page.getByRole('checkbox', { name: 'Rick' });
   await tick.click();
   await page.route('**/ui/session', async route => {

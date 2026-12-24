@@ -1,6 +1,6 @@
 import { memo, useContext, useEffect, useRef, useState, type ComponentProps, type Ref } from 'react';
 import { useChangeRequest } from './change-request';
-import { FolderProjectsContext, repositoryLabel } from './repository-field';
+import { FolderProjectsContext, repositoryLabel } from './folder-names';
 import { Icon, IconButton, IconLink, type IconName } from './icons';
 import { DueLine, dueWords } from './thread-due-date';
 import { answerPending, requestStatus, StatusChip, type StatusKey } from './status';

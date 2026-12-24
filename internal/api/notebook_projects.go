@@ -803,8 +803,9 @@ const createOutdatedMessage = "The Worker that holds your notebooks is running a
 
 func (h *Handler) createNotebook(w http.ResponseWriter, r *http.Request, maker viewer) {
 	var input struct {
-		Title    string `json:"title"`
-		Template string `json:"template"`
+		Title    string  `json:"title"`
+		Template string  `json:"template"`
+		Project  *string `json:"project"`
 	}
 	if !decodeRemoteWorkerJSON(w, r, &input, folderRequestBytes) {
 		return
@@ -821,6 +822,17 @@ func (h *Handler) createNotebook(w http.ResponseWriter, r *http.Request, maker v
 	if !slices.Contains(projectsfolder.NotebookTemplateIDs(), template) {
 		writeError(w, http.StatusBadRequest, "invalid_request", projectsfolder.ErrUnknownTemplate.Error())
 		return
+	}
+	if input.Project != nil {
+		// A project they do not see is refused like one that never was, before anything is made.
+		seen, err := maker.ProjectGroups(r.Context())
+		if err == nil && projectGroupByID(seen, *input.Project) == nil {
+			err = restjobs.ErrNotFound
+		}
+		if err != nil {
+			h.writeProjectGroupError(w, err)
+			return
+		}
 	}
 	args := map[string]string{"title": title, "template": template}
 	access, err := maker.access()
@@ -852,6 +864,16 @@ func (h *Handler) createNotebook(w http.ResponseWriter, r *http.Request, maker v
 				}
 			}
 		}
+	}
+	if input.Project != nil {
+		var answer struct {
+			notebookSummary
+			Placed bool `json:"placed"`
+		}
+		_ = json.Unmarshal(data, &answer.notebookSummary)
+		answer.Placed = h.placeNotebook(r.Context(), created, *input.Project, maker.fresh())
+		writeJSON(w, http.StatusCreated, answer)
+		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)

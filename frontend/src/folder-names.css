@@ -1,0 +1,5 @@
+/* "Project / Folder" on one line: the project gives way first, and the folder only when it is wider than the line. */
+.folder-name { display: flex; min-width: 0; white-space: pre; }
+.folder-name > span { overflow: hidden; text-overflow: ellipsis; }
+.folder-name-project { flex: 0 1 auto; min-width: 0; color: var(--muted); }
+.folder-name-folder { flex: none; max-width: 100%; }

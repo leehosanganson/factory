@@ -12,6 +12,7 @@ const draftsKey = 'factory.drafts.v1';
 const trayKey = 'factory.drafts.open';
 const foldedKey = 'factory.board.folded';
 const composeKey = 'factory.compose.v1';
+const composeForKey = 'factory.compose.for.v1';
 const followupPrefix = 'factory.followup.v1:';
 const answerPrefix = 'factory.answer.v1:';
 const notesPrefix = 'factory.notes.v1:';
@@ -73,6 +74,19 @@ export function loadCompose(): string {
 
 export function saveCompose(task: string) {
   write(composeKey, task);
+}
+
+// The project and goal chosen for the unsent text stay with it when the person opens another page.
+export function loadComposeFor(): { project: string; goal: string } {
+  try {
+    const { project, goal } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
+    if (typeof project === 'string' && typeof goal === 'string' && (goal || loadCompose().trim())) return { project, goal };
+  } catch { /* An unreadable choice is made again. */ }
+  return { project: '', goal: '' };
+}
+
+export function saveComposeFor(project: string, goal: string) {
+  write(composeForKey, project || goal ? JSON.stringify({ project, goal }) : '');
 }
 
 // The follow-up text is also kept in memory for this page, so it survives a remount even when storage is blocked.
@@ -140,7 +154,7 @@ export function clearUnsentText() {
   clearQuickTickets();
   try {
     for (const key of Object.keys(window.sessionStorage)) {
-      if (key === draftsKey || key === trayKey || key === composeKey || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
+      if (key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
     }
   } catch { /* Nothing readable was stored. */ }
 }

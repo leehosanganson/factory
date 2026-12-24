@@ -1,6 +1,7 @@
 // The notebook HTTP calls: every request the notebook screens send to the dashboard's notebook routes under
 // /ui/api/v1/folder/notebooks and the request routes under /ui/api, with the shapes they answer and the downloads.
 
+import { sameSession } from './actions';
 import type { Maker } from './version-makers';
 
 export type NotebookSummary = { name: string; title: string };
@@ -66,12 +67,13 @@ function pause(ms: number, signal?: AbortSignal) {
 }
 
 // notebookCall sends one request to the notebook routes. Changes send the CSRF token. A refusal as not connected
-// (503 notebook_unavailable) is retried a few times; any other failure is thrown at once. A signal stops the call and its retries.
+// (503 notebook_unavailable) is retried a few times, but not once the person signed out; any other failure is thrown at once. A signal stops the call and its retries.
 export async function notebookCall<T>(path: string, method = 'GET', csrf = '', body?: unknown, key?: string, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = {};
   if (key) headers['Idempotency-Key'] = key;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET') headers['X-CSRF-Token'] = csrf;
+  const signedIn = sameSession();
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(`${base}${path}`, {
       method,
@@ -85,7 +87,7 @@ export async function notebookCall<T>(path: string, method = 'GET', csrf = '', b
     if (response.ok) return value as T;
     if (response.status === 503 && value.error?.code === 'notebook_unavailable' && attempt < notebookRetryDelays.length) {
       await pause(notebookRetryDelays[attempt], signal);
-      continue;
+      if (signedIn()) continue;
     }
     const pages = Array.isArray(value.error?.pages) ? value.error.pages.filter((page: unknown): page is string => typeof page === 'string') : [];
     throw new NotebookError(value.error?.code ?? '', value.error?.message || "Factory couldn't finish this. Try again.", pages);

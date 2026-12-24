@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { agentLabel, type AgentChoice } from './agent-field';
 import { Face } from './face';
 import { useAnnounce } from './announcer';
@@ -8,7 +8,7 @@ import { Icon, type IconName } from './icons';
 import { confirmLayer, MenuButton } from './layer';
 import { ListError } from './page';
 import { shorten } from './recent-requests';
-import { FolderProjectsContext, repositoryLabel } from './repository-field';
+import { FolderName, useFolderLabel } from './folder-names';
 import { EditScheduleSheet, type ScheduleDefinition, type ScheduleAssignee } from './schedule-sheet';
 import { customTiming, describeCron, type Fact, Facts, nextWords, plainCron, ScheduleWhen } from './schedule-words';
 import { jobStatus, StatusChip, type StatusKey } from './status';
@@ -53,7 +53,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   const row = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
-  const folders = useContext(FolderProjectsContext);
+  const folderLabel = useFolderLabel();
   const path = `/v1/schedules/${encodeURIComponent(schedule.id)}`;
   const removed = schedule.status === 'removed';
   const paused = schedule.status === 'paused';
@@ -205,7 +205,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
   const assigned = pick?.kind === 'person' ? people.find((person) => person.id === pick.owner)?.name
     : pick?.kind === 'agent' ? agentLabel(agents, pick.agent) : '';
   const automatic = !!(pick || definition) && (pick?.kind ?? 'automatic') === 'automatic' && !schedule.needs_assignee;
-  const project = definition ? repositoryLabel(definition.repository, folders) : '';
+  const project = definition && folderLabel(definition.repository);
   // What a picture cannot say, or what needs a person, stays in words beside the name.
   const notes = [schedule.needs_assignee && !removed && { words: 'needs a new assignee', tone: 'warn' }, schedule.pending_occurrence_at && 'waiting to start',
     skipped && { words: `skipped ${skipped.count} run${skipped.count === 1 ? '' : 's'}`, tone: 'warn' },
@@ -225,7 +225,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
         </div>
         <div className="schedule-glance">
           <ScheduleWhen cron={schedule.cron} next={next} label={[when, next].filter(Boolean).join(', ')}/>
-          <span className="schedule-project">{project}</span>
+          <span className="schedule-project">{project && <FolderName label={project}/>}</span>
           {assigned ? <Face name={assigned} agent={pick?.kind === 'agent'}/> : automatic && <Face name="Any agent" agent/>}
         </div>
         <span className="schedule-id" title={schedule.id} hidden />

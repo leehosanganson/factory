@@ -4,15 +4,19 @@ import { phoneLayout } from './app-shell';
 import { Icon } from './icons';
 import { Sheet, useLayer, useOutsidePointer } from './layer';
 import { useNarrowScreen } from './phone-fold';
+import { FolderName, useFolderLabel, type FolderLabel } from './folder-names';
 import { LimitedProjectsContext, ProjectLock } from './project-lock';
+import { ProjectMark, type Mark } from './project-pictures';
 
 const noMatchText = 'No projects found.';
 
-// projects is set when the choices are projects, so a limited one shows its lock.
-type Props = ComponentPropsWithRef<'select'> & { listboxLabel: string; searchable?: boolean; projects?: boolean; triggerLabel?: string };
+// Look is how a choice is drawn where its text alone is not enough: a picture before it, or "Project / Folder".
+export type Look = { mark?: Mark; label?: FolderLabel };
+// projects is set when the choices are folders by alias, so one in a project says which and a limited one shows its lock.
+type Props = ComponentPropsWithRef<'select'> & { listboxLabel: string; searchable?: boolean; projects?: boolean; triggerLabel?: string; look?: (value: string) => Look | undefined };
 
 // Keep a native field for form data, validation, resets and change listeners.
-export function Select({ listboxLabel: label, searchable, projects, triggerLabel, id, ref, onChange, ...props }: Props) {
+export function Select({ listboxLabel: label, searchable, projects, triggerLabel, look, id, ref, onChange, ...props }: Props) {
   const phone = useNarrowScreen(phoneLayout);
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -37,7 +41,18 @@ export function Select({ listboxLabel: label, searchable, projects, triggerLabel
   const limited = useContext(LimitedProjectsContext);
   const locked = projects && !!selected && limited.includes(String(selected.value));
   const [query, setQuery] = useState('');
-  const choices = enabled.filter(option => !canSearch || String(option.children).toLowerCase().includes(query.trim().toLowerCase()));
+  const folderLabel = useFolderLabel();
+  const lookOf = ({ value }: { value?: unknown }): Look | undefined => look ? look(String(value)) : projects && value ? { label: folderLabel(String(value)) } : undefined;
+  const draw = (option: ComponentPropsWithRef<'option'>, valueID?: string) => {
+    const { mark, label } = lookOf(option) ?? {};
+    return <>{mark && <ProjectMark mark={mark}/>}<span className="assignee-option-name" id={valueID}>{label?.project ? <FolderName label={label}/> : option.children}</span></>;
+  };
+  // A folder is also found by its own name and its alias.
+  const wordsOf = (option: ComponentPropsWithRef<'option'>) => {
+    const label = lookOf(option)?.label;
+    return [Children.toArray(option.children).join(''), ...(label ? [label.folder, label.alias] : [])].map(word => word.toLowerCase());
+  };
+  const choices = enabled.filter(option => !canSearch || wordsOf(option).some(word => word.includes(query.trim().toLowerCase())));
   const noMatch = open && !choices.length;
   useAnnounce(noMatch && noMatchText);
   const close = () => setOpen(false);
@@ -86,7 +101,7 @@ export function Select({ listboxLabel: label, searchable, projects, triggerLabel
     } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const prefix = (event.timeStamp - search.current.time < 600 ? search.current.prefix : '') + event.key.toLowerCase();
       search.current = { prefix, time: event.timeStamp };
-      next = items.findIndex(item => item.textContent?.toLowerCase().startsWith(prefix));
+      next = choices.findIndex(option => wordsOf(option).some(word => word.startsWith(prefix)));
     } else return;
     event.preventDefault();
     items[next]?.focus();
@@ -103,7 +118,7 @@ export function Select({ listboxLabel: label, searchable, projects, triggerLabel
     <div id={`${id}-list`} role="listbox" aria-label={label} onKeyDown={move}>
     {choices.map((option, index) => <div role="option" key={String(option.value)} className="assignee-option" tabIndex={-1}
       aria-selected={option === selected} onFocus={event => event.currentTarget.scrollIntoView({ block: 'nearest' })} onClick={() => pick(index)}>
-      <span className="assignee-option-name">{option.children}</span>{projects && <ProjectLock name={String(option.value)}/>}{option === selected && <Icon name="check" />}
+      {draw(option)}{projects && <ProjectLock name={String(option.value)}/>}{option === selected && <Icon name="check" />}
     </div>)}
     </div>
   </div>;
@@ -114,7 +129,7 @@ export function Select({ listboxLabel: label, searchable, projects, triggerLabel
       aria-describedby={[`${id}-value`, locked && `${id}-lock`, props['aria-describedby']].filter(Boolean).join(' ')} onMouseDown={event => { if (open) event.preventDefault(); }} onClick={open ? close : show} onKeyDown={event => {
         if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); show(); }
       }}>
-      <span className="assignee-option-name" id={`${id}-value`}>{selected?.children}</span>{locked && <ProjectLock id={`${id}-lock`} name={String(selected.value)}/>}<Icon name="chevronDown" />
+      {draw(selected ?? {}, `${id}-value`)}{locked && <ProjectLock id={`${id}-lock`} name={String(selected.value)}/>}<Icon name="chevronDown" />
     </button>
     {open && !phone && rows}
     {open && phone && <Sheet open className="assignee-sheet" label={label} onClose={close} initialFocus={active} returnFocus={restore}>

@@ -424,6 +424,12 @@ func (w *leakWorld) addLimitedWork() {
 	for i := range w.targets {
 		w.targets[i].goal = mine.goal
 	}
+	if len(w.notes) > 0 {
+		group := w.group(bob, leakMarker, limitedNotebook)
+		for i := range w.notes {
+			w.notes[i].group = group // A new notebook names the project it is for.
+		}
+	}
 	for _, id := range []string{created, assigned, running, planned} {
 		path := "/v1/threads/" + id
 		w.must(admin, "PUT", path+"/labels", `{"labels":["`+leakMarker+`"]}`)
@@ -591,6 +597,8 @@ var leakExamples = map[string][]leakCall{
 		{"/v1/project-groups/{openGroup}", `{"name":"Mine","main":"{project}","revision":1}`},
 	},
 	"DELETE /v1/project-groups/{id}": {{path: "/v1/project-groups/{group}"}},
+	// Who sees the project makes a notebook, so TestANewNotebookIsPutInItsProject reads that answer.
+	"POST /v1/folder/notebooks": {{body: `{"title":"Mine","project":"{group}"}`}},
 	"PUT /v1/project-folders/{alias}": {
 		{"/v1/project-folders/{project}", `{"project":null,"from":null}`},
 		{"/v1/project-folders/{project}", `{"project":"{openGroup}","from":null}`},
