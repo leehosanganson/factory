@@ -74,6 +74,12 @@ func TestNotebookProxyAllowsOnlyNotebookRouteShapes(t *testing.T) {
 		{"/ui/api/v1/folder/notebooks/house/sources", http.MethodDelete, false},
 		{"/ui/api/v1/folder/notebooks/house/sources/paper.pdf", http.MethodPost, false},
 		{"/ui/api/v1/folder/notebooks//sources", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/pictures", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/pictures", http.MethodGet, false},
+		{"/ui/api/v1/folder/notebooks/house/pictures/a.png", http.MethodGet, true},
+		{"/ui/api/v1/folder/notebooks/house/pictures/a.png", http.MethodPut, false},
+		{"/ui/api/v1/folder/notebooks/house/pictures/a.png", http.MethodDelete, false},
+		{"/ui/api/v1/folder/notebooks/house/pictures/a/b.png", http.MethodGet, false},
 		{"/ui/api/v1/folder/notebooks/house/download", http.MethodPut, false},
 		{"/ui/api/v1/folder/notebooks/house/download/extra", http.MethodGet, false},
 		{"/ui/api/v1/folder/notebooks//download", http.MethodGet, false},
@@ -249,6 +255,7 @@ func testNotebookProxyWrites(t *testing.T, handler http.Handler, token string) {
 	writes := []struct{ method, path, body string }{
 		{http.MethodPut, "/ui/api/v1/folder/notebooks/house/pages/plan.md", `{"content":"# Plan\n","base_hash":""}`},
 		{http.MethodPost, "/ui/api/v1/folder/notebooks/house/sources", `{"upload":"0123456789abcdef0123456789abcdef","file":"a.txt","offset":0,"data":"aGk=","done":true}`},
+		{http.MethodPost, "/ui/api/v1/folder/notebooks/house/pictures", `{"upload":"0123456789abcdef0123456789abcdef","file":"a.png","offset":0,"data":"aGk=","done":true}`},
 	}
 	for _, write := range writes {
 		if rejected := send(write.method, write.path, write.body, "", "https://factory.example"); rejected.Code != http.StatusForbidden {

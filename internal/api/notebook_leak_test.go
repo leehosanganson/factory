@@ -1,6 +1,8 @@
 package restapi
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -51,6 +53,15 @@ func (f *leakWorker) answer(op notebookOpDeliver) (any, bool) {
 		}
 		text := f.pages[op.Notebook]
 		return map[string]any{"page": map[string]string{"title": text, "hash": textHash(text)}, "content": text}, true
+	case "read_picture":
+		var piece struct {
+			File          string
+			Offset, Limit int
+		}
+		_ = json.Unmarshal(op.Args, &piece)
+		picture := []byte(pngHead + op.Notebook + piece.File)
+		sum := sha256.Sum256(picture)
+		return map[string]any{"size": len(picture), "hash": hex.EncodeToString(sum[:]), "data": picture[min(piece.Offset, len(picture)):min(piece.Offset+piece.Limit, len(picture))]}, true
 	case "working":
 		return map[string]any{"short_ids": f.waiting}, true
 	case "search_pages":
@@ -269,7 +280,7 @@ func TestMembersAndAdminUseLimitedNotebooks(t *testing.T) {
 	w.addLimitedNotebook()
 	notes := "/v1/folder/notebooks/" + limitedNotebook
 	reads := []string{
-		"/pages", "/pages/" + leakMarker + ".md", "/pages/" + leakMarker + ".md/links", "/pages/" + leakMarker + ".md/history", "/sources",
+		"/pages", "/pages/" + leakMarker + ".md", "/pages/" + leakMarker + ".md/links", "/pages/" + leakMarker + ".md/history", "/sources", "/pictures/" + leakMarker + ".png",
 		"/delegations/" + w.notes[0].work, "/delegations/" + w.notes[1].work,
 	}
 	callers := []leakCaller{{"alice", true}, {"bob", true}, {"admin", true}}
@@ -279,7 +290,17 @@ func TestMembersAndAdminUseLimitedNotebooks(t *testing.T) {
 			before[caller.id+path] = w.must(caller, "GET", notes+path, "").Body.String()
 		}
 	}
+	dana, picture := leakCaller{"dana", true}, notes+"/pictures/"+leakMarker+".png"
+	if body := w.must(dana, "GET", picture, "").Body.String(); body != before["bob/pictures/"+leakMarker+".png"] || !strings.Contains(body, leakMarker) {
+		t.Errorf("dana's picture before = %q", body)
+	}
 	w.limit("alice", "bob")
+	// The picture is still in memory, and dana lost her access.
+	asked := len(w.worker.asked(limitedNotebook))
+	missing := w.ask(dana, "GET", "/v1/folder/notebooks/"+unknownProject+"/pictures/"+leakMarker+".png", "")
+	if response := w.ask(dana, "GET", picture, ""); response.Code != http.StatusNotFound || response.Body.String() != missing.Body.String() || len(w.worker.asked(limitedNotebook)) != asked {
+		t.Errorf("dana's picture after = %d %q", response.Code, response.Body)
+	}
 	for _, caller := range callers {
 		for _, path := range reads {
 			if body := w.must(caller, "GET", notes+path, "").Body.String(); body != before[caller.id+path] {

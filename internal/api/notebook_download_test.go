@@ -14,7 +14,7 @@ import (
 )
 
 // answerNotebookDownload sends a download request, lets the Worker answer its export call with result,
-// and returns the browser's response.
+// and returns the browser's response. The Worker is an older one, which lists no pictures.
 func answerNotebookDownload(t *testing.T, handler *Handler, result notebookResultDTO) *httptest.ResponseRecorder {
 	t.Helper()
 	answered := make(chan *httptest.ResponseRecorder, 1)
@@ -27,6 +27,13 @@ func answerNotebookDownload(t *testing.T, handler *Handler, result notebookResul
 	}
 	result.ID = call.ID
 	notebookWorkerSync(handler, result)
+	if result.OK && !strings.Contains(string(result.Data), "../") {
+		call = awaitNotebookCall(t, handler)
+		if call.Kind != "list_pages" || call.Notebook != "plan" {
+			t.Fatalf("delivered call = %+v, want the list of plan", call)
+		}
+		notebookWorkerSync(handler, notebookResultDTO{ID: call.ID, OK: true, Data: json.RawMessage(`{"pages":[],"skipped":[],"truncated":false}`)})
+	}
 	return <-answered
 }
 

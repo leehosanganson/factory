@@ -764,6 +764,12 @@ var leakExamples = map[string][]leakCall{
 		{secretNotes + "/sources", `{"upload":"0123456789abcdef0123456789abcdef","file":"a.md","offset":0,"data":"YQ==","done":true}`},
 		{secretNotes + "/sources", `{"upload":"0123456789abcdef0123456789abcdef","abort":true}`},
 	},
+	"POST " + anyNotebook + "/pictures": {
+		{secretNotes + "/pictures", `{"upload":"0123456789abcdef0123456789abcdef","file":"` + leakMarker + `.png","offset":0,"data":"YQ==","done":true}`},
+		{secretNotes + "/pictures", `{"upload":"0123456789abcdef0123456789abcdef","abort":true}`},
+		{secretNotes + "/pictures", `{"upload":"0123456789abcdef0123456789abcdef","file":"a.svg","offset":0,"data":"YQ==","done":true}`},
+	},
+	"GET " + anyNotebook + "/pictures/{file}": {{path: secretNotes + "/pictures/" + leakMarker + ".png"}, {path: secretNotes + "/pictures/none.png"}, {path: secretNotes + "/pictures/none.md"}},
 	"GET " + anyPage: {{path: secretPage}, {path: secretNotes + "/pages/none.md"}, {path: secretNotes + "/pages/none.txt"}},
 	"PUT " + anyPage: {
 		{secretPage, `{"content":"Mine","base_hash":"` + strings.Repeat("a", 64) + `"}`},
