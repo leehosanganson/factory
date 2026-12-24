@@ -285,7 +285,7 @@ func buildDigest(caller restserver.Principal, window digestWindow, summaries []r
 			}
 			item.Project, item.PullRequest = digestProjectAndPullRequest(thread)
 			if item.Notebook != "" {
-				digestNotebookReview(&item, summary.Repository, thread.Jobs, notebooks)
+				digestNotebookReview(&item, summary.Repository, thread, notebooks)
 			}
 		}
 		switch state {
@@ -331,9 +331,12 @@ func digestNotebookName(item *digestItem, repository string, owner bool, noteboo
 
 // digestNotebookReview labels a finished hand-off to a notebook, and names the hand-off whose changes still wait for review.
 // It replaces the project label, because the project is the notebook.
-func digestNotebookReview(item *digestItem, name string, jobs []restjobs.Snapshot, notebooks *digestNotebooks) {
+func digestNotebookReview(item *digestItem, name string, thread restjobs.ThreadSnapshot, notebooks *digestNotebooks) {
 	item.Notebook, item.Project = name, ""
-	for _, job := range jobs {
+	if thread.Thread.KeptJobID != "" {
+		return // A Keep finished the ticket, so nothing on it waits.
+	}
+	for _, job := range thread.Jobs {
 		if job.Status == restjobs.StatusSucceeded && job.Request.Repository == name && len(job.ID) >= 8 && notebooks.Waiting[name][job.ID[:8]] {
 			item.ReviewJobID = job.ID
 		}

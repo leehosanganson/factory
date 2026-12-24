@@ -236,7 +236,8 @@ function ReviewRegionBlocks({ region, title }: { region: ReviewRegion; title?: s
 }
 
 // NotebookReview shows one agent result. Level 1 stands alone, level 2 sits below the page title and level 3 is inside a request.
-export function NotebookReview({ name, jobID, csrf, level, standalone = false, threadID = '', onUpdate }: { name: string; jobID: string; csrf: string; level: 1 | 2 | 3; standalone?: boolean; threadID?: string; onUpdate?: () => void }) {
+// keptAction is what a request that is still open offers once the result is kept.
+export function NotebookReview({ name, jobID, csrf, level, standalone = false, threadID = '', onUpdate, keptAction }: { name: string; jobID: string; csrf: string; level: 1 | 2 | 3; standalone?: boolean; threadID?: string; onUpdate?: () => void; keptAction?: ReactNode }) {
   const [review, setReview] = useState<ReviewResult>();
   const [loadError, setLoadError] = useState<ReviewLoad>('');
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -653,6 +654,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
             {!kept && !released && !clash && !elsewhere && keepSome && <button type="button" data-action="keep-rest" onClick={() => setPending('keep-rest')} disabled={busy}>Keep the {pageCount(keepablePages.length)} that can be kept</button>}
             {!kept && !released && clash && !elsewhere && <button type="button" data-action="combine" onClick={() => setPending('combine')} disabled={busy}>Combine the changes</button>}
             {!kept && <button type="button" className={keepNone && !clash && !elsewhere && !released ? undefined : 'secondary'} data-action="discard" onClick={() => setPending('discard')} disabled={busy} aria-label="Discard these changes" title="Discard these changes">Discard</button>}
+            {kept && keptAction}
             {kept && !released && <button type="button" className="secondary" data-action="restore" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
             {askable && askThread && <PageMenu label="Review options">
               <button type="button" data-action="ask" onClick={() => { setChangesSent(false); setAskOpen(true); }} disabled={busy || sendingChanges}>Change this</button>

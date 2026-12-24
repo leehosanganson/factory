@@ -17,6 +17,8 @@ type chooseReplay struct {
 	result string
 	choice string
 	data   json.RawMessage
+	// owed says that the pages were kept and the ticket could not be finished, so a retry tries that again.
+	owed bool
 	// at is when the answer was recorded; it is kept for notebookReplayTTL.
 	at time.Time
 }
@@ -25,7 +27,7 @@ type chooseReplay struct {
 // It needs one Idempotency-Key. A retry with the same key, result and choice answers the same
 // result again without changing the notebook, and a key reused for another result or choice is
 // refused as a conflict. The Worker does the change under the notebook's lock.
-func (h *Handler) chooseResult(w http.ResponseWriter, r *http.Request, name string, result restjobs.Snapshot, args map[string]string, principal string) {
+func (h *Handler) chooseResult(w http.ResponseWriter, r *http.Request, name string, result restjobs.Snapshot, args map[string]string, person viewer) {
 	keys := r.Header.Values("Idempotency-Key")
 	if len(keys) != 1 || strings.TrimSpace(keys[0]) == "" {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -41,25 +43,49 @@ func (h *Handler) chooseResult(w http.ResponseWriter, r *http.Request, name stri
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	h.combineMu.Lock()
-	defer h.combineMu.Unlock()
-	identity := combineKey{principal: principal, key: strings.TrimSpace(keys[0])}
-	if replay, ok := h.notebooks.chooseReplay(identity); ok {
-		if replay.result != result.ID || replay.choice != input.Choice {
-			writeError(w, http.StatusConflict, "idempotency_conflict", "Idempotency key conflicts with an existing request.")
-			return
-		}
-		writeNotebookAnswer(w, replay.data)
-		return
-	}
-	keepArgs(result, args)
-	args["choice"] = input.Choice
-	data, ok := h.awaitNotebookCall(w, r, "choose", name, args)
+	unlock, ok := h.lockResult(w, r, result.ID)
 	if !ok {
 		return
 	}
-	h.notebooks.rememberChoose(identity, chooseReplay{result: result.ID, choice: input.Choice, data: data})
-	writeNotebookAnswer(w, data)
+	defer unlock()
+	identity := combineKey{principal: person.caller.ID, key: strings.TrimSpace(keys[0])}
+	keepArgs(result, args)
+	args["choice"] = input.Choice
+	replay, ok := h.chooseOnce(w, r, identity, chooseReplay{result: result.ID, choice: input.Choice}, name, args)
+	if !ok {
+		return
+	}
+	if replay.owed && h.finishKept(r.Context(), person, result) == nil {
+		replay.owed = false
+		h.notebooks.rememberChoose(identity, replay)
+	}
+	writeNotebookAnswer(w, replay.data)
+}
+
+// chooseOnce asks the Worker for a choice, or returns the answer the same key got before. It writes the response when
+// it returns false.
+func (h *Handler) chooseOnce(w http.ResponseWriter, r *http.Request, identity combineKey, wanted chooseReplay, name string, args map[string]string) (chooseReplay, bool) {
+	h.combineMu.Lock()
+	defer h.combineMu.Unlock()
+	if replay, ok := h.notebooks.chooseReplay(identity); ok {
+		if replay.result != wanted.result || replay.choice != wanted.choice {
+			writeError(w, http.StatusConflict, "idempotency_conflict", "Idempotency key conflicts with an existing request.")
+			return chooseReplay{}, false
+		}
+		if replay.owed {
+			// The pages may have gone back since then. The Worker refuses a kept result and changes nothing.
+			_, err := h.callNotebook(r.Context(), "choose", name, args)
+			replay.owed = refusedAs(err, "result_kept")
+		}
+		return replay, true
+	}
+	data, ok := h.awaitNotebookCall(w, r, "choose", name, args)
+	if !ok {
+		return chooseReplay{}, false
+	}
+	wanted.data, wanted.owed = data, wanted.choice != projectsfolder.ChooseMine
+	h.notebooks.rememberChoose(identity, wanted)
+	return wanted, true
 }
 
 // reviewResult answers the review of an agent result. A combine result also says what it combined:

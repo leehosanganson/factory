@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -28,7 +27,7 @@ type workingHandOff struct {
 	ThreadID       string          `json:"thread_id"`
 	Status         restjobs.Status `json:"status"`
 	ChangesWaiting bool            `json:"changes_waiting"`
-	// Request is the hand-off's own request text: its first line, trimmed and shortened for a list.
+	// Request is the title of the hand-off's ticket, as its card on the board shows it.
 	Request string `json:"request"`
 }
 
@@ -52,28 +51,10 @@ type workingCounts struct {
 	Partial       bool `json:"partial"`
 }
 
-// workingRequestRunes bounds the request text shown in the Working on list.
-const workingRequestRunes = 80
-
-// workingRequestLabel returns the first non-blank line of a hand-off's task, trimmed and cut to
-// workingRequestRunes characters with an ellipsis when it is longer.
-func workingRequestLabel(task string) string {
-	line := ""
-	for _, candidate := range strings.Split(task, "\n") {
-		if line = strings.TrimSpace(candidate); line != "" {
-			break
-		}
-	}
-	runes := []rune(line)
-	if len(runes) <= workingRequestRunes {
-		return string(runes)
-	}
-	return strings.TrimSpace(string(runes[:workingRequestRunes])) + "…"
-}
-
 // listWorkingHandOffs answers the caller's hand-offs to notebooks that are queued or running, or
 // succeeded with changes that no one has settled. A hand-off is listed only for its
-// sender, so one that another person started on the caller's Thread is left out. It asks each notebook's Worker which results still wait.
+// sender, so one that another person started on the caller's Thread is left out. A Keep that finished the ticket also
+// settled the earlier results it was built on. It asks each notebook's Worker which results still wait.
 // A notebook whose Worker does not answer keeps its queued and running hand-offs; only its waiting changes are left out.
 func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
 	principal, person := caller.ID, h.viewer(r, caller)
@@ -145,6 +126,7 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request, ca
 	counts := workingCounts{Partial: more}
 	for _, item := range found {
 		set, answered := waiting[item.name]
+		title := restjobs.SnapshotTitle(item.thread)
 		for i := len(item.thread.Jobs) - 1; i >= 0; i-- {
 			job := item.thread.Jobs[i]
 			if job.Request.Repository != item.name || job.Submitter != principal {
@@ -154,7 +136,7 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request, ca
 			case restjobs.StatusQueued, restjobs.StatusRunning:
 				counts.Total++
 				counts.Running++
-				items = append(items, workingHandOff{Notebook: item.name, JobID: job.ID, ThreadID: item.thread.Thread.ID, Status: job.Status, Request: workingRequestLabel(job.Request.Task)})
+				items = append(items, workingHandOff{Notebook: item.name, JobID: job.ID, ThreadID: item.thread.Thread.ID, Status: job.Status, Request: title})
 			case restjobs.StatusFailed, restjobs.StatusCanceled:
 				counts.Total++
 				counts.Failed++
@@ -164,9 +146,9 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request, ca
 					continue
 				}
 				counts.Total++
-				if len(job.ID) >= 8 && set[job.ID[:8]] {
+				if item.thread.Thread.KeptJobID == "" && len(job.ID) >= 8 && set[job.ID[:8]] {
 					counts.ReadyToReview++
-					items = append(items, workingHandOff{Notebook: item.name, JobID: job.ID, ThreadID: item.thread.Thread.ID, Status: job.Status, ChangesWaiting: true, Request: workingRequestLabel(job.Request.Task)})
+					items = append(items, workingHandOff{Notebook: item.name, JobID: job.ID, ThreadID: item.thread.Thread.ID, Status: job.Status, ChangesWaiting: true, Request: title})
 				} else {
 					counts.Finished++
 				}

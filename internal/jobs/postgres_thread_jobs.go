@@ -139,7 +139,7 @@ func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, pr
 }
 
 func (s *PostgresStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
-	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent,priority,labels,position FROM factory_threads WHERE id=$1`
+	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent,priority,labels,position,kept_job_id FROM factory_threads WHERE id=$1`
 	args := []any{id}
 	if principalID != "" {
 		query += ` AND ` + holdsThreadSQL("factory_threads", "$2")
@@ -148,7 +148,7 @@ func (s *PostgresStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, pri
 	var thread Thread
 	var completedAt, ownerAt sql.NullTime
 	var completedBy, ownerBy sql.NullString
-	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate, &thread.Task, &thread.Repository, &thread.Agent, &thread.Priority, (*threadLabelsColumn)(&thread.Labels), &thread.Position); errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate, &thread.Task, &thread.Repository, &thread.Agent, &thread.Priority, (*threadLabelsColumn)(&thread.Labels), &thread.Position, &thread.KeptJobID); errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("read PostgreSQL Thread record")

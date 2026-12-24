@@ -3,6 +3,7 @@ package restapi
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -121,6 +122,16 @@ func (h *Handler) pendingCombine(ctx context.Context, name string, result restjo
 		}
 	}
 	return pending, nil
+}
+
+// worksBeside reports whether a ticket has a queued or running run that is not in its list of runs: an agent's reply
+// to a comment, or a combine that started from the result original.
+func (h *Handler) worksBeside(ctx context.Context, threadID, original string) (bool, error) {
+	jobs, err := h.manager.UnfinishedJobs(ctx)
+	return slices.ContainsFunc(jobs, func(job restjobs.Snapshot) bool {
+		reply, combine := job.Request.Reply, job.Request.Combine
+		return reply != nil && reply.ThreadID == threadID || combine != nil && combine.Original == original
+	}), err
 }
 
 // combineReplay returns the job an earlier request with this key admitted, if one did.

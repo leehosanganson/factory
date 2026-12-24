@@ -110,6 +110,8 @@
 .peek-messages { padding: var(--space-3) var(--space-6) 0; }
 @media (max-width: 1199px) { .peek-messages { padding: var(--space-3) var(--space-4) 0; } }
 .review .action-toast { margin: var(--space-3) 0; }
+/* In a ticket the link to the review's own page stands beside the message, never over its Undo. */
+.review:not(.writing-page *):has(> .inline-review-link) > .action-toast { margin-right: calc(var(--icon-size) + var(--space-4)); }
 .review-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .review-state > p { margin: 0; }
 /* The Undo chip left on a card or line after its toast ends: one word, with a 44px target in a compact row. */

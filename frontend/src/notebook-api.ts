@@ -164,6 +164,7 @@ export async function refreshNotebookRepositories(): Promise<void> {
 }
 
 // WorkingHandOff is one hand-off to a notebook that an agent is still working on, or whose changes wait for review.
+// request is the title of its ticket.
 export type WorkingHandOff = { notebook: string; job_id: string; thread_id: string; status: string; changes_waiting: boolean; request: string };
 
 // jobCall sends one request to the request routes, such as admitting a job. Changes send the CSRF token and
