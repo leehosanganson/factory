@@ -98,7 +98,7 @@ test.describe('weekly digest', () => {
     await expect(page.locator('.digest-counts svg')).toHaveCount(0);
     const finished = page.locator('#digest-finished').locator('..');
     await expect(finished.getByText('Ship the login page')).toBeVisible();
-    await expect(finished).toContainText('Project widget');
+    await expect(finished).toContainText('widget');
     await expect(finished).toContainText('Finished Dec 9, 2026');
     await expect(finished.getByRole('link', { name: 'Pull request #42' })).toHaveAttribute('href', 'https://github.com/acme/widget/pull/42');
     await expect(finished).not.toContainText(/\b(open|merged)\b/i);
@@ -300,7 +300,7 @@ test.describe('weekly digest', () => {
       getSelection()!.selectAllChildren(row);
       return getSelection()!.toString();
     });
-    expect(text.trim().split('\n').map((line) => line.trim()).filter(Boolean)).toEqual(['Ship the login page', 'Project widget, Finished Dec 9, 2026, Pull request #42']);
+    expect(text.trim().split('\n').map((line) => line.trim()).filter(Boolean)).toEqual(['Ship the login page', 'widget, Finished Dec 9, 2026, Pull request #42']);
   });
 
   test('copy as text puts titles, pull request links and the count line on the clipboard, then confirms', async ({ page, context }) => {

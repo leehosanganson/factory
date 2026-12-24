@@ -203,6 +203,32 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await expect(page.locator('.ticket')).not.toContainText(['Bakery', 'Bakery']);
   });
 
+  test('This week and its copy name the project and the folder', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const item = { status: 'done', created_at: '2026-12-08T09:00:00Z', finished_at: '2026-12-09T10:00:00Z' };
+    await page.route('**/ui/api/v1/digest**', route => route.fulfill({ json: {
+      truncated: false, timezone: 'UTC', week_start: '2026-12-07', week_end: '2026-12-14', current_week_start: '2026-12-07',
+      previous_week_start: '2026-11-30', next_week_start: '2026-12-14', counts: { finished: 3, needs_attention: 0, in_progress: 0, waiting: 0 },
+      finished: [{ ...item, id: 'w1', title: 'Compare flour prices', project: 'suppliers' }, { ...item, id: 'w2', title: 'Order the oven', notebook: 'bakery' },
+        { ...item, id: 'w3', title: 'Paint the stall', project: 'market' }],
+      needs_attention: [], in_progress: [], waiting: [],
+    } }));
+    await openProjects(page, { projects: [garden(), bakery()] });
+    await visitPage(page, 'This week');
+    const line = (title: string) => page.locator('.digest-panel li').filter({ hasText: title });
+    await expect(line('Compare flour prices')).toContainText('Bakery / Suppliers');
+    await expect(line('Order the oven')).toContainText('Notebook Bakery / Opening plan');
+    await expect(line('Paint the stall')).toContainText('Market stall');
+    await expect(line('Paint the stall')).not.toContainText('/');
+    await expectNoHorizontalScroll(page);
+    if (width < 700) await page.getByRole('button', { name: 'More week actions' }).click();
+    await page.getByRole('button', { name: 'Copy as text' }).click();
+    await expect(page.locator('.digest-copied')).toBeVisible();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toContain('project Bakery / Suppliers');
+    expect(copied).toContain('notebook Bakery / Opening plan');
+  });
+
   test('a request and the project checks name the project and the folder', async ({ page }) => {
     await openProjects(page, { projects: [bakery(), garden()], role: 'operator' });
     await visitPage(page, 'Requests');
@@ -251,11 +277,13 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await page.evaluate(() => { location.hash = '#project/p2'; });
     await start(page, 'New request');
     await expect(chosen(page)).toHaveText('Garden / Names');
+    await expect(form.getByLabel('Request', { exact: true })).toBeFocused(); // fill types where the focus is.
     await form.getByLabel('Request', { exact: true }).fill('Weed the beds');
     expect(await send(page)).toBe('names');
     await page.evaluate(() => { location.hash = '#project/p1'; });
     await start(page, 'New request');
     await expect(chosen(page)).toHaveText('Bakery / Suppliers');
+    await expect(form.getByLabel('Request', { exact: true })).toBeFocused();
     await form.getByLabel('Request', { exact: true }).fill('Order flour');
     expect(await send(page)).toBe('suppliers');
   });

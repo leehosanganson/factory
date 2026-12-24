@@ -126,13 +126,13 @@ test('every request state is said once on the board, with the same word on the r
   await expect(page.locator('.digest-group h2')).toHaveText(['Needs attention 3', 'Ready to review 2', 'In progress 1', 'Waiting to start 1', 'Stopped 2', 'Finished 3']);
   // Under a heading that already says the state, a row adds a word only when it says more.
   const added: Record<string, string> = { 'words-failed': 'Run failed, ', 'words-stopping': 'Stopping, ' };
-  for (const state of states.filter((row) => row.key !== 'todo')) await expect(page.locator('[data-digest-id="' + state.id + '"] .digest-meta')).toHaveText((added[state.id] ?? '') + 'Project fixture');
+  for (const state of states.filter((row) => row.key !== 'todo')) await expect(page.locator('[data-digest-id="' + state.id + '"] .digest-meta')).toHaveText((added[state.id] ?? '') + 'fixture');
   await page.getByRole('button', { name: 'Group by owner' }).click();
   for (const state of states) {
     const row = page.locator('[data-digest-id="' + state.id + '"]');
     // The server omits unstarted tickets from This week.
     if (state.key === 'todo') await expect(row).toHaveCount(0);
-    else await expect(row.locator('.digest-meta')).toHaveText((state.id === 'words-stopping' ? 'Stopping' : state.word) + ', Project fixture');
+    else await expect(row.locator('.digest-meta')).toHaveText((state.id === 'words-stopping' ? 'Stopping' : state.word) + ', fixture');
   }
 });
 
