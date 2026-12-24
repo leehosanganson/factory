@@ -1,12 +1,14 @@
 /* Notebooks */
 .notebook-page { display: grid; gap: var(--space-4); max-width: 720px; min-width: 0; padding: 0 0 var(--space-8); }
 .notebook-page h1:not(.page-head h1), .notebook-page h2 { overflow-wrap: anywhere; }
-/* On a phone the page title has its own line under the buttons, so the faces of the people here never squeeze it. A long
+/* On a phone the page title and its type have their own line under the buttons, so the faces of the people here never squeeze it. A long
    title takes two lines before it is cut; its tooltip keeps all of it. */
 @media (max-width: 640px) {
   .workbench .writing-page .page-tools { flex-wrap: wrap; row-gap: 0; }
   .workbench .writing-page .page-tools > .icon-action:first-child { margin-right: auto; }
-  .workbench .writing-page .page-tools h1 { order: 1; flex: 1 0 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding: 0 var(--space-1) var(--space-1); font-size: 1.5rem; white-space: normal; overflow-wrap: anywhere; }
+  .workbench .writing-page .page-tools h1 { order: 1; flex: 1 0 calc(100% - 44px); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding: 0 var(--space-1) var(--space-1); font-size: 1.5rem; white-space: normal; overflow-wrap: anywhere; }
+  .workbench .writing-page .page-tools > :is(.page-type, .row-mark) { order: 1; }
+  .workbench .writing-page .page-tools > .row-mark { width: 44px; }
   .workbench .writing-page .page-tools > .hand-off { order: 2; }
 }
 .notebook-page button, .notebook-page .back-link { min-height: var(--button-height); }

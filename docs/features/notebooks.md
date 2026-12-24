@@ -49,7 +49,7 @@ type: decision
 # Which paint we use
 ```
 
-A page without these lines is a note, and Factory adds none to it. The lines between the dashes are the page's head. It starts on the first line of the file, has at most 60 lines, and each line reads `name: value`, belongs to the line above it, or is a `#` remark. Anything else, such as two divider lines around a sentence, is ordinary text. Other names in a head, such as `owner:`, stay as they are and do nothing. A type Factory does not know counts as a note and stays in the file.
+A page without these lines is a note, and Factory adds none to it. The lines between the dashes are the page's head. It starts on the first line of the file and holds at most 59 lines. Its first `type:` names one of these three types, and each other line reads `name: value`, belongs to the line above it, or is a `#` remark. Those other lines stay as they are and do nothing. Lines between two dividers that name no such type are ordinary text, whatever they say, so they stay on the page and the page is a note.
 
 The icon beside a page's title shows its type and changes it. Changing it rewrites only that line, for everyone who has the page open; on a page with a **Save** button it waits for the save. Making a page a note again takes the head away when it says nothing else. The page, its print view and its Word file do not show the head. The change list in History and an agent's review name the type line when it changed. The `.md` file and the notebook's zip hold it.
 

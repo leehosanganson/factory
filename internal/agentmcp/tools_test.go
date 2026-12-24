@@ -382,6 +382,8 @@ func TestCreatePage(t *testing.T) {
 		`"type":"note","text":"Blue."`:                                          `# Paint\n\nBlue.\n`,
 		`"text":"---\ntype: research\nsource: shop\n---\n\n# Paint\n\nBlue."`:   `---\ntype: research\nsource: shop\n---\n# Paint\n\nBlue.\n`,
 		`"type":"decision","text":"---\ntype: research\n---\n# Paint\n\nBlue."`: `---\ntype: decision\n---\n# Paint\n\nBlue.\n`,
+		`"type":"note","text":"---\nsource: shop\ntype: research\n---\nBlue."`:  `---\nsource: shop\ntype: note\n---\n# Paint\n\nBlue.\n`,
+		`"type":"decision","text":"---\nWarning: wet\n---\nBlue."`:              `---\ntype: decision\n---\n# Paint\n\n---\nWarning: wet\n---\nBlue.\n`,
 	} {
 		if text, failed := api.use(api.factory(), "create_page", `{"notebook":"notes","title":"Paint",`+arguments+`}`); failed || !strings.HasSuffix(api.calls[len(api.calls)-1], `{"base_hash":"","content":"`+content+`"}`) {
 			t.Errorf("%s: %s, sent %s", arguments, text, api.calls[len(api.calls)-1])

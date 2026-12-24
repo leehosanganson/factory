@@ -248,10 +248,13 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const titleHidden = (text: string) => !raw && !!savedHeading && text.startsWith(savedHeading);
   // The page's head, which holds its type, is hidden too. One the person types here stays until the page opens again,
   // so their words never vanish while they write.
+  const headSize = (text: string) => (typedHead ? 0 : splitHead(text)[0].length);
   const hidden = (text: string) => {
-    const [head, rest] = typedHead ? ['', text] : splitHead(text);
-    return head.length + (titleHidden(rest) ? savedHeading.length : 0);
+    const size = headSize(text);
+    return size + (titleHidden(text.slice(size)) ? savedHeading.length : 0);
   };
+  const hiddenNow = useRef(hidden);
+  hiddenNow.current = hidden;
   const prefix = draft.slice(0, hidden(draft));
   const body = draft.slice(prefix.length);
   // Hand-off text that has not been sent is unsaved text too, so the leave guard covers it.
@@ -270,9 +273,9 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   // again when the hidden title changes, at once, so the next key press reaches the new one.
   const openLiveEditor = (session: LiveSession) => {
     setDraft(session.text());
-    return session.openEditor(hidden, (text) => flushSync(() => {
+    return session.openEditor((text) => hiddenNow.current(text), (text, kept) => flushSync(() => {
       setDraft(text);
-      setEditorGeneration((generation) => generation + 1);
+      if (!kept) setEditorGeneration((generation) => generation + 1);
     }));
   };
 
@@ -835,7 +838,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         <div className="page-editor" ref={editorBox} data-instructing={instructShown || undefined} onPointerDownCapture={() => { settle.current.pointer = true; }}>
           <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it, or Control+Alt+M (Command+Option+M on a Mac) to comment on it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week. Type / to insert a picture, heading, list or table, and [[ to link to a page. Control+Enter opens the link at the cursor, and Alt with an arrow key moves its block.</p>
           <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus={!matchMedia(phoneLayout).matches}
-            key={liveSession ? `live-${editorGeneration}-${raw}-${prefix.length}` : undefined}
+            key={liveSession ? `live-${editorGeneration}-${raw}-${prefix.length - headSize(draft)}` : undefined}
             live={liveSession ? () => openLiveEditor(liveSession) : undefined}
             extensions={[menu.extension, links.extension, editorPictures({ name, csrf, error: setPictureError }), grip, tableGrid]}
             value={body} readOnly={saving || handing || offer !== null || (!!liveStatus && !liveStatus.canEdit)}
