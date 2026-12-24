@@ -688,6 +688,7 @@ function App() {
       const cursor = older && projectCursor ? `&cursor=${encodeURIComponent(projectCursor)}` : '';
       const page = await api<{ threads: Thread[]; has_more: boolean; next_cursor?: string }>(`/v1/threads?scope=project${cursor}`, {}, session.csrf);
       if (read !== projectRead.current || !mounted.current) return;
+      setProjectError('');
       const incoming = (page.threads ?? []).map((row) => withSaved(savedFields.current, row, order));
       if (quiet) {
         if (projectThreads.length > incoming.length && page.has_more) {
