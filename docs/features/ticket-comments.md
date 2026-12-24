@@ -62,6 +62,8 @@ Each note includes the author's display name when available (otherwise their ID)
 
 **The agent will see this on its next run** marks a waiting note on a ticket with an agent. **Seen by the agent** means Factory included the note at claim time, not that the agent acted on it. Notebook Jobs skip this context and the ask instruction.
 
+A run in a project can also read the project's notebooks; see [Notes for the project's agents](notebooks.md#notes-for-the-projects-agents). A text-only `@agent` reply cannot.
+
 ## API
 
 Only the submitter, or the assigned person who started the run, sees `steerable_job_id` in the timeline response while a Job is running. The same readers see `steerable_now`, true only when a note to that Job can reach the agent now: the current attempt has announced live notes, its lease is valid, no stop is requested, and fewer than three interruption batches have been taken. The first page of `GET /v1/threads/{id}/entries` includes `mention_choices` when suggestions are available. Each entry has a `mentions` array of saved matches, for example `[ {"kind":"person","id":"mira","name":"Mira Chen"} ]`. The `kind` is `person` or `agent`. The server resolves mentions from the comment body, not from client-supplied identities.

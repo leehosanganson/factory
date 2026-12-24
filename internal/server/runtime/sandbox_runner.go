@@ -516,6 +516,16 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	if err != nil {
 		return harness.Reply{}, stoppedOr(ctx, err)
 	}
+	if turn.NotesDir != "" {
+		notes, err := sandbox.TreeFiles(turn.NotesDir)
+		if err != nil {
+			// The error can name a notebook, and notes are not worth the run.
+			log.Printf("job %s: its project's notes could not be read, so the agent works without them", t.jobID)
+		}
+		for _, file := range notes {
+			snapshot.Files = append(snapshot.Files, sandbox.SourceFile{Name: sandbox.JobNotesDir + "/" + file.Name, Path: file.Path})
+		}
+	}
 	// A copy of the executor reports the container's start, which is when the turn's notes are delivered.
 	executor := *a.executor
 	executor.backend = startNotifier{sandboxBackend: a.executor.backend, started: turn.Started}

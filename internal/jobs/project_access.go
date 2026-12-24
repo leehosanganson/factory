@@ -60,6 +60,22 @@ func (s ProjectAccessState) Limited(aliases ...string) bool {
 	})
 }
 
+// OpenToAllOf reports whether everyone who may open folder may also open notebook, so a run in folder may use what the
+// notebook says: all of them can read its answer. The admin opens everything and is no member, so does not count.
+func (s ProjectAccessState) OpenToAllOf(notebook, folder string) bool {
+	if s.AllOpen {
+		return true
+	}
+	access, known := s.Projects[notebook]
+	if !known || !access.Limited {
+		return known
+	}
+	readers, known := s.Projects[folder]
+	return known && readers.Limited && !slices.ContainsFunc(readers.Members, func(personID string) bool {
+		return !slices.Contains(access.Members, personID)
+	})
+}
+
 // OpenProjects are the projects a list may show. Its zero value shows nothing.
 type OpenProjects struct {
 	// All is true when nothing is left out, and Aliases is then unused.

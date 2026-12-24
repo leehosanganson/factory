@@ -1359,22 +1359,22 @@ func TestRemoteWorkerClaimFallsBackWhenAnOlderControllerRejectsLiveNotes(t *test
 	}
 }
 
-// A Worker says that its agents run in the sandbox. A Controller from before that rejects the field, alone or with older
-// ones, and still hands out its runs.
+// A Worker says that its agents run in the sandbox, and that it takes the notes of a project. A Controller from before
+// either rejects the field, alone or with older ones, and still hands out its runs.
 func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 	const jobID = "00000000-0000-4000-8000-000000000001"
 	claimReply := `{"job":{"id":"` + jobID + `","request":{"repository":"widget","task":"test"}},"attempt":{"job_id":"` + jobID + `","generation":1,"owner_token":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","worker_id":"worker-a","boot_id":"boot-a"}}`
-	fields := []string{"sandboxed", "live_notes", "reply_jobs"}
+	fields := []string{"project_notes", "sandboxed", "live_notes", "reply_jobs"}
 	for unknown := range len(fields) + 1 {
 		for _, sandboxed := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%d unknown fields, sandboxed %v", unknown, sandboxed), func(t *testing.T) {
-				var said []any
+				var said, notes []any
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					var payload map[string]any
 					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 						t.Errorf("decode request: %v", err)
 					}
-					said = append(said, payload["sandboxed"])
+					said, notes = append(said, payload["sandboxed"]), append(notes, payload["project_notes"])
 					w.Header().Set("Content-Type", "application/json")
 					for _, field := range fields[:unknown] {
 						if _, sent := payload[field]; sent {
@@ -1392,18 +1392,21 @@ func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 					client.sandbox = &sandboxExecutor{}
 				}
 				for _, id := range []string{"first", "second"} {
-					said = nil
+					said, notes = nil, nil
 					claim, err := client.claim(t.Context(), id)
 					if err != nil || claim == nil || claim.Job.ID != jobID {
 						t.Fatalf("%s claim = %+v, %v; want the job", id, claim, err)
 					}
 				}
-				want := any(nil)
-				if sandboxed && unknown == 0 {
+				want, wantNotes := any(nil), any(nil)
+				if sandboxed && unknown <= 1 {
 					want = true
 				}
-				if len(said) != 1 || said[0] != want {
-					t.Errorf("second claim said %v, want one request with %v", said, want)
+				if unknown == 0 {
+					wantNotes = true
+				}
+				if len(said) != 1 || said[0] != want || notes[0] != wantNotes {
+					t.Errorf("second claim said %v and asked for notes %v, want one request with %v and %v", said, notes, want, wantNotes)
 				}
 			})
 		}

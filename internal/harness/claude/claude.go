@@ -52,8 +52,8 @@ var isolation = []string{"--setting-sources", "user", "--strict-mcp-config", "--
 
 // job is the host sandbox's view of one run: its worktree, its Thread state, and the agent program. Claude Code's
 // config folder for a sandboxed run is inside the Thread state (see sandboxConfig), so nothing else is mounted.
-func (r Runner) job(workDir, stateDir string) hostsandbox.Job {
-	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, Executable: r.Executable}
+func (r Runner) job(workDir, stateDir string, readOnly ...string) hostsandbox.Job {
+	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, ReadOnly: readOnly, Executable: r.Executable}
 }
 
 // loginFile is Claude Code's sign-in file inside its config folder. Only an unsandboxed run uses the Worker's copy.
@@ -136,7 +136,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 		}
 		args = append(args, "--session-id", id)
 	}
-	cmd := r.Sandbox.Command(ctx, r.job(task.WorkDir, task.StateDir), r.Executable, args...)
+	cmd := r.Sandbox.Command(ctx, r.job(task.WorkDir, task.StateDir, task.NotesDir), r.Executable, args...)
 	cmd.Dir = task.WorkDir
 	cmd.Stdin = strings.NewReader(task.Prompt)
 	cmd.Env = r.environment(configDir)

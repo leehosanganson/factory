@@ -23,13 +23,14 @@ import (
 )
 
 // containerView is what a fake container sees of its own start: its prompt, whether it resumes, its checks,
-// the first container's note in the worktree, and the agent state the container before it kept.
+// the first container's note in the worktree, the agent state the container before it kept, and the project's notes.
 type containerView struct {
 	prompt string
 	resume bool
 	checks []sandbox.CheckSpec
 	note   string
 	state  string
+	notes  string
 }
 
 // liveSandbox is one sandboxed attempt whose containers the test scripts. It records the order in which
@@ -67,9 +68,10 @@ func newLiveSandbox(t *testing.T, f *liveFake, script func(s *liveSandbox, ctx c
 		}
 		state, _ := os.ReadFile(filepath.Join(workDir, sandbox.JobStateDir, "session.jsonl"))
 		note, _ := os.ReadFile(filepath.Join(workDir, "note.txt"))
+		notes, _ := os.ReadFile(filepath.Join(workDir, sandbox.JobNotesDir, "index.md"))
 		s.mu.Lock()
 		n := len(s.views)
-		s.views = append(s.views, containerView{prompt: spec.Prompt, resume: spec.Resume, checks: spec.Checks, note: string(note), state: string(state)})
+		s.views = append(s.views, containerView{prompt: spec.Prompt, resume: spec.Resume, checks: spec.Checks, note: string(note), state: string(state), notes: string(notes)})
 		s.mu.Unlock()
 		return script(s, ctx, n, resultDir)
 	})
@@ -161,12 +163,14 @@ func TestSandboxInterruptKeepsWorkAndResumesWithTheNote(t *testing.T) {
 		}
 		return succeeded("done").write(t, resultDir)
 	})
+	s.task.NotesDir = t.TempDir()
+	mustWrite(t, filepath.Join(s.task.NotesDir, "index.md"), "the notes", 0o400)
 	if reply, err := s.run(); err != nil || reply != "done" {
 		t.Fatalf("reply=%q err=%v, want done", reply, err)
 	}
 	second := s.containers(2)[1]
-	if !second.resume || second.note != "first draft" || second.state != "turn one" {
-		t.Fatalf("second container = %+v; want the first container's worktree and state kept", second)
+	if !second.resume || second.note != "first draft" || second.state != "turn one" || second.notes != "the notes" {
+		t.Fatalf("second container = %+v; want the first container's worktree, state and notes kept", second)
 	}
 	wantPrompt(t, second.prompt, "original task", "use the new schema</comment>", sandboxPausedSentence)
 	s.wantAcks(f, "1:true")
@@ -174,6 +178,17 @@ func TestSandboxInterruptKeepsWorkAndResumesWithTheNote(t *testing.T) {
 	turn := []string{"network created", "grant issued", "container start", "container gone", "grant revoked", "network gone"}
 	if want := slices.Concat(turn, turn); !slices.Equal(s.events, want) {
 		t.Fatalf("events = %v, want everything of the first turn gone before the second: %v", s.events, want)
+	}
+}
+
+// Notes that cannot be read do not cost the run.
+func TestSandboxGoesOnWithoutNotesItCannotRead(t *testing.T) {
+	s := newLiveSandbox(t, newLiveFake(), func(_ *liveSandbox, _ context.Context, _ int, resultDir string) error {
+		return succeeded("done").write(t, resultDir)
+	})
+	s.task.NotesDir = filepath.Join(t.TempDir(), "gone")
+	if reply, err := s.run(); err != nil || reply != "done" {
+		t.Fatalf("reply=%q err=%v, want done", reply, err)
 	}
 }
 

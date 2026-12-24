@@ -83,9 +83,12 @@ type mount struct {
 	link bool
 }
 
-// appendMounts adds the paths that exist and are not in mounts yet.
+// appendMounts adds the paths that exist and are not in mounts yet. An empty path is none.
 func appendMounts(mounts []mount, paths ...string) []mount {
 	for _, p := range paths {
+		if p == "" {
+			continue
+		}
 		p = filepath.Clean(p)
 		info, err := os.Lstat(p)
 		real, realErr := filepath.EvalSymlinks(p)

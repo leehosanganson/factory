@@ -113,6 +113,7 @@ type markerWorker struct {
 	hidden []string
 	alias  string // the project of the next run; empty is widget
 	reply  bool   // the next run is a Thread reply
+	notes  []remoteWorkerNotebook
 }
 
 func newMarkerWorker(t *testing.T, adapter string) markerWorker {
@@ -262,8 +263,9 @@ func (w markerWorker) attempt(t *testing.T, controller *agentGitController, host
 	t.Helper()
 	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: host}
 	claim := remoteWorkerClaim{
-		Job:     remoteWorkerJob{ID: jobID, ThreadID: jobID, ThreadPosition: 1},
-		Attempt: remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"},
+		ProjectNotes: w.notes,
+		Job:          remoteWorkerJob{ID: jobID, ThreadID: jobID, ThreadPosition: 1},
+		Attempt:      remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"},
 	}
 	if w.config.HarnessProfiles["agent"].Adapter != "" {
 		claim.Harness = &restapi.WorkerHarnessReply{Agent: "agent", HarnessSettings: restapi.HarnessSettings{Provider: "anthropic", Model: "some-model"}, APIKey: "made-up-key"}

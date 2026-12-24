@@ -359,6 +359,11 @@ func (f *Folder) ListPages(ctx context.Context, name string) (PageList, error) {
 	return list, err
 }
 
+// PagesWithText is ListPages with the text of each listed page, by its path.
+func (f *Folder) PagesWithText(ctx context.Context, name string) (PageList, map[string]string, error) {
+	return f.scanPages(ctx, name, true)
+}
+
 // PageText is one page's file name and text, as a download sends it.
 type PageText struct {
 	File    string

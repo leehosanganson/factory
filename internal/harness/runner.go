@@ -33,9 +33,12 @@ func SupportsLiveNotes(adapter string) bool {
 
 type Task struct {
 	// TextOnly requires a fresh, unsaved session without tools.
-	TextOnly   bool
-	WorkDir    string
-	StateDir   string
+	TextOnly bool
+	WorkDir  string
+	StateDir string
+	// NotesDir, when set, is a folder outside WorkDir and StateDir that the agent may read. The host sandbox mounts it
+	// read-only, and an adapter whose agent keeps to WorkDir by itself must name it.
+	NotesDir   string
 	Prompt     string
 	ReplyLimit int
 	Resume     bool

@@ -49,6 +49,10 @@ case "$prompt" in *"leave a process"*)
   ( sh -c 'echo $$ > "$0"; exec sleep 300' "$PWD/../stray.pid" </dev/null >/dev/null 2>&1 & )
   while [ ! -s "$PWD/../stray.pid" ]; do sleep 0.1; done ;;
 esac
+case "$prompt" in *"copy the note"*) cp "$PWD/../job/notes/index.md" copied.txt ;; esac
+case "$prompt" in *"lock the notes"*) chmod -R a-w "$PWD/../job/notes" && chmod a-w "$PWD/../job" ;; esac
+case "$prompt" in *"delete the job folder"*) rm -rf "$PWD/../job" ;; esac
+case "$prompt" in *"swap the job folder"*) mv "$PWD/../job" "$PWD/../kept" && ln -s "$PWD" "$PWD/../job" ;; esac
 printf 'changed\n' > README.md
 case "$prompt" in *"stubborn"*) trap '' TERM ;; esac
 case "$prompt" in *"wait"*)
@@ -299,6 +303,59 @@ func TestAgentModeReturnsTheChangesReplyAndState(t *testing.T) {
 				t.Fatalf("agent log = %q, want the diagnostic with the token removed", log)
 			}
 		})
+	}
+}
+
+// The notes are beside the project, only while the agent runs, and no part of the result. Only Gemini must be told.
+func TestAgentModeKeepsTheNotesOutOfTheResult(t *testing.T) {
+	agentEnv(t)
+	project := maps.Clone(baseProject)
+	project[sandbox.JobNotesDir+"/index.md"] = "NOTE-TEXT\n"
+	project[sandbox.JobNotesDir+"/plans/route.md"] = "NOTE-TEXT\n"
+	for adapter, provider := range map[string]string{"claude": "anthropic", "gemini": "google"} {
+		t.Run(adapter, func(t *testing.T) {
+			spec := agentJob(adapter, provider)
+			spec.Prompt = "copy the note, then lock the notes"
+			spec.Checks = []sandbox.CheckSpec{{Name: "notes-gone", Argv: []string{"sh", "-c", "! test -e ../job/notes"}, TimeoutSeconds: 10}}
+			got := runAgent(t, spec, project, nil)
+			if got.result.Status.Outcome != sandbox.OutcomeSucceeded || len(got.result.Checks) != 1 || got.result.Checks[0].Outcome != sandbox.CheckPassed {
+				t.Fatalf("result = %+v", got.result)
+			}
+			for _, file := range got.bundle.Files {
+				holds := strings.Contains(readText(t, filepath.Join(got.bundle.Dir, filepath.FromSlash(file.Path))), "NOTE-TEXT")
+				if copied := file.Path == sandbox.PatchFilesDir+"/copied.txt"; holds != copied {
+					t.Errorf("%s holds the note: %t", file.Path, holds)
+				}
+			}
+			if !hasFile(got.bundle, sandbox.PatchFilesDir+"/copied.txt") {
+				t.Error("the agent could not read the note")
+			}
+			told := strings.Contains(readText(t, filepath.Join(got.scratch, adapter+".args")), "--include-directories\n"+filepath.Join(got.scratch, "job", "notes")+"\n")
+			if told != (adapter == "gemini") {
+				t.Errorf("told of the folder by name: %t", told)
+			}
+		})
+	}
+}
+
+// The agent can change the folder that holds the notes. That costs neither its finished work nor a file of the project.
+func TestAgentModeKeepsTheWorkWhenTheJobFolderIsGone(t *testing.T) {
+	agentEnv(t)
+	for _, notes := range []bool{true, false} {
+		for _, prompt := range []string{"delete the job folder", "swap the job folder"} {
+			project := maps.Clone(baseProject)
+			project["notes/mine.txt"] = "the project's own\n"
+			if notes {
+				project[sandbox.JobNotesDir+"/index.md"] = "NOTE-TEXT\n"
+			}
+			spec := agentJob("claude", "anthropic")
+			spec.Prompt = prompt
+			spec.Checks = []sandbox.CheckSpec{{Name: "own-file", Argv: []string{"test", "-f", "notes/mine.txt"}, TimeoutSeconds: 10}}
+			got := runAgent(t, spec, project, nil)
+			if got.result.Status.Outcome != sandbox.OutcomeSucceeded || len(got.result.Checks) != 1 || got.result.Checks[0].Outcome != sandbox.CheckPassed || !hasFile(got.bundle, sandbox.PatchFilesDir+"/new.txt") {
+				t.Errorf("%s, notes %t: result = %+v", prompt, notes, got.result)
+			}
+		}
 	}
 }
 
