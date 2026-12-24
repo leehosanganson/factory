@@ -1132,7 +1132,7 @@ test('the person who asked can cancel an agent\'s work, and a cancel after it en
     await route.fulfill({ status: 409, json: { error: { code: 'delegation_finished', message: 'This delegation has already ended.' } } });
   });
   await atWork(page).getByRole('button', { name: "Cancel Any agent's work" }).click();
-  await expect(results(page)).toContainText('No changes: the agent left the page as it was.');
+  await expect(results(page)).toContainText('No changes.');
   await expect(page.locator('.live-agent-area [data-message="error"]')).toHaveCount(0);
 });
 

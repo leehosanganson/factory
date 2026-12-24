@@ -6,14 +6,15 @@ import { resolve } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // The Requests page's start choice for an operator with no projects, the setup block that stands in when no choice
-// is offered, and the privacy line on notebook screens. Session and notebook routes are mocked so each state is exact.
+// is offered, and the privacy mark on notebook screens. Session and notebook routes are mocked so each state is exact.
 // Screenshots are crops of the top of the page, saved to START_SHOT_DIR, or to .local/review/feat-notebooks-front-door.
 const shotDir = process.env.START_SHOT_DIR ?? resolve(process.cwd(), '..', '.local', 'review', 'feat-notebooks-front-door');
 const widths = [
   { name: '1280', width: 1280, height: 900 },
   { name: '390', width: 390, height: 844 },
 ];
-const privacyLine = "Pages are saved as plain files on your Factory server. When you hand a request to an agent, the request and the notebook text go to the AI service shown on the Agents page.";
+const privacyWords = 'Pages are plain files on your Factory server. Work you give an agent, and the notebook text, go to the AI service on the Agents page.';
+const privacyMark = (page: Page) => page.getByRole('link', { name: privacyWords, exact: true });
 const setupTitle = { name: 'Work on your own website', exact: true };
 const choiceTitle = { name: 'Start here' };
 const getStarted = { name: 'Get started', exact: true };
@@ -172,8 +173,14 @@ test('the notebook overview explains storage and the hand-off form names what go
   await page.getByRole('link', { name: 'Notebooks', exact: true }).first().click();
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'House renovation plan', exact: true, level: 1 })).toBeVisible();
-  await expect(page.getByText(privacyLine)).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Agents page', exact: true })).toHaveAttribute('href', '#agents');
+  // The mark says it in its tooltip and accessible name, and leads to the service; the page itself has no paragraph.
+  await expect(privacyMark(page)).toBeVisible();
+  const hint = privacyMark(page).getByRole('tooltip', { includeHidden: true });
+  await expect(hint).toBeHidden();
+  await privacyMark(page).hover();
+  await expect(hint).toHaveText(privacyWords);
+  await expect(hint).toBeInViewport({ ratio: 1 });
+  await expect(privacyMark(page)).toHaveAttribute('href', '#agents');
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Assign' }).click();
@@ -181,7 +188,7 @@ test('the notebook overview explains storage and the hand-off form names what go
   await expect(page.locator('.hand-off').getByText('Your request and the notebook text are sent to the AI service.', { exact: true })).toBeVisible();
 });
 
-// captureStates saves the top of the page with the choice, at both widths, and the notebook privacy line in one colour
+// captureStates saves the top of the page with the choice, at both widths, and the notebook privacy mark in one colour
 // scheme. The notebook list is changed in place and the hash moves to Notebooks, so the same session is kept.
 async function captureStates(page: Page, scheme: 'light' | 'dark') {
   await page.emulateMedia({ colorScheme: scheme });
@@ -198,11 +205,11 @@ async function captureStates(page: Page, scheme: 'light' | 'dark') {
   state.notebooks = [{ name: 'house-plan', title: 'House renovation plan' }];
   await page.evaluate(() => { window.location.hash = '#notebooks'; });
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
-  await expect(page.getByText(privacyLine)).toBeVisible();
+  await expect(privacyMark(page)).toBeVisible();
   for (const size of widths) {
     await page.setViewportSize({ width: size.width, height: size.height });
     await expectNoHorizontalScroll(page);
-    await cropTop(page, page.getByText(privacyLine), `notebook-privacy-${scheme}-${size.name}`, size.width);
+    await cropTop(page, privacyMark(page), `notebook-privacy-${scheme}-${size.name}`, size.width);
   }
 }
 
@@ -221,11 +228,11 @@ async function captureSoftwarePath(page: Page, scheme: 'light' | 'dark') {
   }
 }
 
-test('the start choice and notebook privacy line are captured in light mode', async ({ page }) => {
+test('the start choice and notebook privacy mark are captured in light mode', async ({ page }) => {
   await captureStates(page, 'light');
 });
 
-test('the start choice and notebook privacy line are captured in dark mode', async ({ page }) => {
+test('the start choice and notebook privacy mark are captured in dark mode', async ({ page }) => {
   await captureStates(page, 'dark');
 });
 

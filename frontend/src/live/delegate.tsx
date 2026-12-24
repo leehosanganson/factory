@@ -307,8 +307,7 @@ export function InstructField({ session, file, agents, at, agent = null, text, o
 
 // ReplyField takes the next change to an agent's finished work: a new request about the same text, with the finished one as
 // its parent. It goes back to the same agent unless another is named with @.
-export function ReplyField({ session, file, agents, done }: { session: LiveSession; file: string; agents: AgentChoice[]; done: FinishedDelegation }) {
-  const [text, setText] = useState('');
+export function ReplyField({ session, file, agents, done, apart, text, onText, onFocus }: { session: LiveSession; file: string; agents: AgentChoice[]; done: FinishedDelegation; apart: string; text: string; onText: (text: string) => void; onFocus: () => void }) {
   const delegate = useDelegate(session, file, () => session.replyTarget(done.id), "Factory can't find the text this work was about. Select it and try again.", undefined, done.id);
   const initial = done.agent.id === 'automatic' ? null : { name: done.agent.id, label: done.agent.name };
   async function send(instruction: string, agent: string) {
@@ -316,10 +315,11 @@ export function ReplyField({ session, file, agents, done }: { session: LiveSessi
     if (!refused) session.dismissDelegation(done.id);
     return refused;
   }
+  const label = `Describe the change for ${done.agent.name}${apart}`;
   return (
-    <div className="live-instruct is-reply">
-      <InstructInput id={`live-reply-${done.id}`} label={`Describe the change for ${done.agent.name}`} placeholder="Describe the change" agents={agents} initialAgent={initial}
-        text={text} onText={setText} send={send} />
+    <div className="live-instruct is-reply" title={apart ? label : undefined} onFocus={onFocus}>
+      <InstructInput id={`live-reply-${done.id}`} label={label} placeholder="Describe the change" agents={agents} initialAgent={initial}
+        text={text} onText={onText} send={send} />
     </div>
   );
 }

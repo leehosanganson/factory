@@ -101,7 +101,7 @@ export type LivePeople = {
   agents: { id: string; agent: User; activity: string; about: string; place: string | null }[];
   // finished lists the delegations that ended while this tab was open, until the person dismisses them.
   finished: FinishedDelegation[];
-  suggestions: { id: string; author: User; outdated: boolean; label: string }[];
+  suggestions: { id: string; author: User; createdAt: string; outdated: boolean; label: string }[];
   // active is the suggestion whose Keep and Drop are offered now, and activeAt where it starts in the page's text.
   active: string | null;
   activeAt: number;
@@ -111,8 +111,9 @@ export type LivePeople = {
 
 export type Decision = 'keep' | 'drop';
 
-// FinishedDelegation is one agent's ended work: done with the suggestions it made, failed or cancelled.
-export type FinishedDelegation = { id: string; agent: User; status: 'done' | 'failed' | 'cancelled'; activity: string; message: string; suggestionIDs: string[] };
+// FinishedDelegation is one agent's ended work: done with the suggestions it made, failed or cancelled. about is the text
+// it was asked about, as in LivePeople's agents.
+export type FinishedDelegation = { id: string; agent: User; about: string; instruction: string; status: 'done' | 'failed' | 'cancelled'; activity: string; message: string; suggestionIDs: string[] };
 
 // DelegateTarget is what a person asks an agent about: the target sent to the server, and the words that show it.
 export type DelegateTarget = { target: Target; quote: string };
@@ -202,7 +203,7 @@ function samePeople(a: LivePeople, b: LivePeople): boolean {
   return a.canEdit === b.canEdit && a.active === b.active && a.activeAt === b.activeAt && a.busy === b.busy && a.error === b.error
     && sameList(a.people, b.people, (x, y) => x.clientID === y.clientID && x.place === y.place && x.colorClass === y.colorClass && sameUser(x.user, y.user))
     && sameList(a.agents, b.agents, (x, y) => x.id === y.id && x.activity === y.activity && x.about === y.about && x.place === y.place && sameUser(x.agent, y.agent))
-    && sameList(a.finished, b.finished, (x, y) => x.id === y.id && x.status === y.status && x.activity === y.activity && x.message === y.message
+    && sameList(a.finished, b.finished, (x, y) => x.id === y.id && x.about === y.about && x.instruction === y.instruction && x.status === y.status && x.activity === y.activity && x.message === y.message
       && sameUser(x.agent, y.agent) && x.suggestionIDs.join() === y.suggestionIDs.join())
     && sameList(a.suggestions, b.suggestions, (x, y) => x.id === y.id && x.outdated === y.outdated && x.label === y.label && sameUser(x.author, y.author));
 }
@@ -375,7 +376,7 @@ export class LiveSession {
       this.binding = binding;
       fitCaretNames(view);
       const plugin = {
-        decorations: this.marks(offset, view.state.doc.length),
+        decorations: this.marks(offset, view.state.doc),
         update: (update: ViewUpdate) => {
           if (this.binding !== binding) return;
           for (const transaction of update.transactions) {
@@ -386,7 +387,7 @@ export class LiveSession {
             this.moveCursor(view, offset);
             if (view.hasFocus) this.activateAtCaret(view.state.selection.main.head, offset, update.state.doc.length);
           }
-          plugin.decorations = this.marks(offset, update.state.doc.length);
+          plugin.decorations = this.marks(offset, update.state.doc);
           fitCaretNames(view);
         },
         destroy: () => {
@@ -403,15 +404,16 @@ export class LiveSession {
   }
 
   // marks are the waiting-text marks, the suggestions and the other participants' cursors for an editor that shows
-  // the page from offset on and is length long.
-  private marks(offset: number, length: number): DecorationSet {
+  // the page from offset on as doc.
+  private marks(offset: number, doc: Text): DecorationSet {
+    const { length } = doc;
     const ranges = this.held() ? this.waitingRanges() : [];
     this.marksShown = this.marksKey();
     const marks = ranges
       .map(([from, to]) => [Math.max(0, from - offset), Math.min(length, to - offset)])
       .filter(([from, to]) => from < to)
       .map(([from, to]) => waitingMark.range(from, to));
-    const tracked = trackedDecorations(this.shownSuggestions(offset, length), this.shownCursors(offset, length), (id) => this.activate(id));
+    const tracked = trackedDecorations(doc, this.shownSuggestions(offset, length), this.shownCursors(offset, length), (id) => this.activate(id));
     return Decoration.set([...marks, ...tracked], true);
   }
 
@@ -1404,11 +1406,11 @@ export class LiveSession {
       agents: [...this.delegations.values()].filter((d) => !ended(d))
         .map((d) => ({ id: d.id, agent: d.agent, activity: d.activity || (d.status === 'queued' ? 'Waiting to start' : 'Working'), about: aboutWords(d.target), place: placeOf((all) => this.agentAt(d.id, all)) })),
       finished: this.shownFinished.map((id) => this.delegations.get(id)!).map((d) => ({
-        id: d.id, agent: d.agent, status: d.status as FinishedDelegation['status'], activity: d.activity ?? '', message: d.outcome?.message ?? '', suggestionIDs: d.outcome?.suggestion_ids ?? [],
+        id: d.id, agent: d.agent, about: aboutWords(d.target), instruction: d.instruction, status: d.status as FinishedDelegation['status'], activity: d.activity ?? '', message: d.outcome?.message ?? '', suggestionIDs: d.outcome?.suggestion_ids ?? [],
       })),
       suggestions: shown.map((s) => {
         const outdated = s.status === 'outdated' || (!!local && touchesInside(local, s.from, s.to));
-        return { id: s.id, author: s.author, outdated, label: suggestionLabel(s, outdated) };
+        return { id: s.id, author: s.author, createdAt: s.created_at, outdated, label: suggestionLabel(s, outdated) };
       }),
       active: this.active,
       activeAt: this.active && this.suggestions.has(this.active) ? (local ? local.mapPos(this.suggestions.get(this.active)!.from, 1) : this.suggestions.get(this.active)!.from) : -1,

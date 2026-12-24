@@ -200,7 +200,7 @@ button.live-roster-row:is(:hover, :focus-visible) { background: var(--hover); }
 .live-agents { display: grid; gap: var(--space-1); margin: 0; padding: var(--space-1) var(--space-2); list-style: none; font-size: .875rem; }
 .live-agents li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .live-agent-name { font-weight: 500; }
-.live-agent-activity { display: inline-flex; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.live-agent-activity { display: inline-flex; flex: 1 1 0; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
 /* The agent area eases in, so the text below moves down smoothly rather than jumping. Its rows keep room around them for
    focus rings while they are clipped. */
 .live-agent-area { display: grid; grid-template-rows: 1fr; animation: live-area-in .18s ease-out; }
@@ -217,7 +217,7 @@ button.live-roster-row:is(:hover, :focus-visible) { background: var(--hover); }
 .live-agents .live-ghost:hover { background: var(--hover); color: var(--ink); }
 .live-agents li[data-status="failed"] .live-agent-activity { color: var(--bad); }
 .live-agent-tools { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
-.live-agents .live-agent-dismiss, .live-suggest-bar .live-agent-dismiss { width: 30px; min-height: 30px; justify-content: center; padding: 0; }
+.live-agents .live-agent-icon, .live-suggest-bar .live-agent-icon { flex: none; width: 32px; min-height: 32px; justify-content: center; padding: 0; }
 /* The menu at the cursor for "/" and "[[": what to insert, or which page to link to. */
 .editor-menu { position: absolute; z-index: 20; box-sizing: border-box; width: max-content; min-width: 200px; max-width: min(320px, 100%); padding: var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow); font-size: .875rem; }
 /* The list always rests on whole rows, and the chevron under them points to where there are more. */
@@ -235,12 +235,14 @@ button.live-roster-row:is(:hover, :focus-visible) { background: var(--hover); }
    in the text's flow; and the same field as a reply note on finished work. */
 .live-instruct { position: absolute; z-index: 6; width: min(440px, 100%); font-size: .875rem; }
 .page-editor[data-instructing] .cm-selectionBackground { background: var(--focus-soft); }
-.live-instruct.is-reply { position: static; flex: 1 1 auto; width: auto; min-width: 0; max-width: 480px; }
+/* In the flow a reply box needs no layer. With one it slides over the title row and the faces there. */
+.live-instruct.is-reply { position: static; z-index: auto; flex: 0 1 440px; width: auto; min-width: 0; }
 .live-instruct-box { display: grid; gap: var(--space-1); }
 .live-instruct-row { display: flex; align-items: flex-end; gap: var(--space-1); min-height: 32px; padding: 0 1px 0 var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); }
-.live-instruct-row:focus-within { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: 0 0 0 3px var(--focus-soft); }
+.live-instruct-row:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-soft); }
 .live-instruct-row textarea { flex: 1; min-width: 0; min-height: 0; height: 30px; margin: 0; padding: 6px 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); font: inherit; font-size: .875rem; line-height: 18px; resize: none; overflow-y: hidden; }
-.live-instruct-row textarea:focus { outline: none; }
+/* The row carries the focus ring, around the agent's name and the words together. */
+.live-instruct .live-instruct-row textarea:focus { outline: none; box-shadow: none; }
 .live-instruct-row textarea::placeholder { color: var(--muted); }
 .live-instruct-chip { display: inline-flex; flex: none; align-self: flex-start; align-items: center; max-width: 45%; margin-top: 4px; padding: 2px 6px; overflow: hidden; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .live-instruct .live-instruct-send { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; min-height: 0; margin-bottom: 1px; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--accent); }
@@ -252,16 +254,16 @@ button.live-roster-row:is(:hover, :focus-visible) { background: var(--hover); }
 .live-instruct-count { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
 .live-instruct-count[data-over] { color: var(--bad); }
 .live-instruct .notebook-error { margin: 0; }
-/* A reply note sits under the line it answers, lined up with its words, with Dismiss beside it. */
-.live-agents li .live-instruct.is-reply { flex: 1 0 calc(100% - 32px); margin-left: 32px; }
-.live-suggest-reply { display: flex; flex: 1 0 100%; align-items: flex-start; gap: var(--space-1); padding-left: 32px; }
-.live-suggest-reply .live-agent-dismiss { margin-top: 1px; }
+/* The one reply box sits under the line it answers, lined up with its words. In the suggestion bar Dismiss and the faces
+   of the other agents to answer come after it. */
+.live-agents li .live-instruct.is-reply { flex: 0 0 calc(100% - 32px); max-width: 440px; margin-left: 32px; }
+.live-suggest-reply { display: flex; flex: 1 0 100%; align-items: flex-start; gap: var(--space-1); }
 .live-suggest-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line); font-size: .875rem; }
 @media (min-width: 641px) {
   /* Stays under the page's own title row, whose menus open over it. */
   .live-suggest-bar { position: sticky; top: 52px; z-index: 4; background: var(--paper); }
 }
-.review-hint { display: block; color: var(--ink-soft); font-size: .8125rem; }
+.live-suggest-when { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .live-suggest-bar .notebook-error { flex: 1 0 100%; margin: 0; }
 .live-suggest-count { display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; font-weight: 500; }
 .live-suggest-actions, .live-suggest-pop-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
@@ -277,10 +279,22 @@ button.live-roster-row:is(:hover, :focus-visible) { background: var(--hover); }
 .live-suggest-tag { display: inline-block; padding: 0 6px; border-radius: 999px; background: var(--warn-tint); color: var(--warn); font-size: .875rem; font-weight: 500; line-height: 1.4; white-space: nowrap; }
 .markdown-editor .live-suggest-mark { text-indent: 0; display: inline-flex; align-items: center; gap: 3px; margin: 0 3px 0 1px; vertical-align: text-bottom; cursor: pointer; user-select: none; }
 .markdown-editor .live-suggest-deleted { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--muted); text-decoration-thickness: 1.5px; }
-.markdown-editor .live-suggest-insert { margin-left: 3px; border-radius: 2px; background: var(--accent-tint); color: var(--accent); text-decoration: underline var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; cursor: pointer; }
-.markdown-editor .live-suggest-insert.is-outdated { background: transparent; color: var(--ink-soft); text-decoration-style: dashed; text-decoration-color: var(--muted); }
+.markdown-editor .live-suggest-insert { --insert-tint: var(--accent-tint); margin-left: 3px; border-radius: 2px; background: var(--insert-tint); color: var(--accent); text-decoration: underline var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; cursor: pointer; }
+/* A new list line stands on its own line, with its bullet or box where the page draws them and the words beside it. */
+.markdown-editor .live-suggest-line { display: block; padding: 1px 0 1px calc(var(--line-level) + 28px); text-indent: -28px; }
+.markdown-editor .cm-md-li .live-suggest-line { margin-left: calc(-28px - var(--list-level)); }
+/* The line break the editor ends such a line with would add an empty line. */
+.markdown-editor .live-suggest-insert:has(> .live-suggest-line:last-child) + br { display: none; }
+.markdown-editor .live-suggest-insert .cm-md-bullet { color: inherit; }
+.markdown-editor .live-suggest-words { border-radius: 2px; background: var(--insert-tint); }
+.markdown-editor .live-suggest-box { position: relative; display: inline-block; box-sizing: border-box; width: 24px; height: 24px; margin-right: 4px; vertical-align: -6px; border: 1.5px solid; border-radius: var(--radius); }
+.markdown-editor .live-suggest-box[data-done="true"]::before { content: ""; position: absolute; left: 7px; top: 3px; width: 6px; height: 11px; border: solid; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+/* A blank line is drawn low, and would cut off a suggestion that stands on it. */
+.markdown-editor .cm-md-gap:has(.live-suggest-mark, .live-suggest-insert) { height: auto; overflow: visible; }
+.markdown-editor .live-suggest-insert.is-outdated { --insert-tint: transparent; color: var(--ink-soft); text-decoration-style: dashed; text-decoration-color: var(--muted); }
 .markdown-editor .live-suggest-deleted.is-outdated { text-decoration-style: dashed; }
-.markdown-editor .live-suggest-insert.is-active, .markdown-editor .live-suggest-deleted.is-active { background: var(--accent-tint-strong); }
+.markdown-editor .live-suggest-insert.is-active { --insert-tint: var(--accent-tint-strong); }
+.markdown-editor .live-suggest-deleted.is-active { background: var(--accent-tint-strong); }
 .markdown-editor .live-suggest-chip { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--hover); color: var(--ink-soft); font-size: .875rem; font-weight: 500; line-height: 1; }
 .markdown-editor .live-suggest-chip[data-kind="agent"] { border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
 /* The chip sits in a line of text, so a phone grows its tap area to the left, away from the words, and not its size. */
@@ -307,7 +321,7 @@ button.live-roster-row:is(:hover, :focus-visible) { background: var(--hover); }
   .live-instruct-row textarea { min-height: 44px; padding: 10px 0; font-size: 16px; line-height: 22px; }
   .live-instruct-chip { margin-top: 9px; }
   .live-instruct .live-instruct-send { width: 44px; height: 44px; margin-bottom: -1px; }
-  .live-agents .live-agent-dismiss, .live-suggest-bar .live-agent-dismiss { width: 44px; min-height: 44px; }
+  .live-agents .live-agent-icon, .live-suggest-bar .live-agent-icon { width: 44px; min-height: 44px; }
 }
 @media (max-width: 640px) {
   .live-people .live-people-wide { display: none; }
@@ -324,8 +338,9 @@ button.live-roster-row:is(:hover, :focus-visible) { background: var(--hover); }
 @media (max-width: 640px) {
   /* A phone docks the field at the bottom of the screen, above the keyboard, as it shows Keep and Drop. */
   .live-instruct.is-dock { position: fixed; z-index: 40; left: 0; right: 0; width: auto; padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--panel); box-shadow: var(--shadow); }
+  /* The face says who, so the words fit beside it; screen readers still hear the name. */
+  .live-agent-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .live-agents li .live-instruct.is-reply { flex-basis: 100%; margin-left: 0; }
-  .live-suggest-reply { padding-left: 0; }
   .live-instruct-agents li { padding: 12px var(--space-2); }
 }
 .writing-page .review { position: relative; gap: var(--space-2); margin: 0; padding: var(--space-3); border: 0; }
