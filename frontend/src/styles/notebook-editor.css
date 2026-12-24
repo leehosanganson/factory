@@ -8,6 +8,12 @@
     margin-inline-start: clamp(0px, 100% - var(--writing-width) - 248px, (100% - var(--writing-width)) / 2);
   }
   .writing-page:not(.with-preview) .page-editor-panes { margin-inline-start: 44px; }
+  /* What stands above the text starts where the text does. */
+  .writing-page:not(.with-preview) > :is(.live-suggest-bar, .notebook-status, .notebook-error, .hand-status) { padding-inline-start: 52px; }
+  .writing-page:not(.with-preview) > .live-agent-area { margin-inline-start: 44px; }
+  .writing-page:not(.with-preview) > :is(.live-gate, .draft-offer, .selection-action, .latest-version) { margin-inline-start: 52px; }
+}
+@media screen and (width >= 1000px) {
   .page-editor-panes[data-view="preview"] .page-preview { border-left: 1px solid var(--line); padding-left: var(--space-4); }
 }
 @media screen and (width < 941px) {
@@ -38,7 +44,7 @@
 .cm-table-cell:not(.cm-table-cell ~ .cm-table-cell) { border-left-width: 1px; }
 .cm-table-head .cm-table-cell { background: var(--sunk); border-top-width: 1px; font-weight: 500; }
 .cm-table-head .cm-table-cell:not(.cm-table-cell ~ .cm-table-cell) { border-top-left-radius: var(--radius); }
-.cm-table-head .cm-table-cell:last-of-type { border-top-right-radius: var(--radius); }
+.cm-table-head .cm-table-cell:not(:has(~ .cm-table-cell)) { border-top-right-radius: var(--radius); }
 .cm-focused .cm-table-active { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cm-table-tools button:last-child { margin-left: var(--space-2); }
 .cm-table-tools button.icon-action:last-child:hover { color: var(--bad); background: var(--bad-tint); }
@@ -287,6 +293,8 @@
 @media (min-width: 641px) {
   /* Stays under the page's own title row, whose menus open over it. */
   .live-suggest-bar { position: sticky; top: 52px; z-index: 4; background: var(--paper); }
+  /* One line, so a long title never covers the bar; its tooltip keeps all of it. */
+  .writing-page:has(.live-suggest-bar) .page-tools h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 .live-suggest-when { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .live-suggest-bar .notebook-error { flex: 1 0 100%; margin: 0; }
