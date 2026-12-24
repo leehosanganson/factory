@@ -316,6 +316,12 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await settled(page);
     await choose(page, 'Suppliers', 'Move to…');
     await expect(page.getByRole('option')).toHaveText([/Garden/]);
+    if (page.viewportSize()!.width > 640) {
+      // Pressing the card's menu button again swaps the list for the menu, never both.
+      await page.getByRole('button', { name: 'Options for Suppliers' }).click();
+      await expect(page.getByRole('option')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Move to…' }).click();
+    }
     await page.getByRole('option').click();
     await expect(toast(page)).toContainText('Moved Suppliers to Garden');
     await expect(toast(page)).toBeInViewport();

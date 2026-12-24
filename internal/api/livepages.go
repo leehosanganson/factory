@@ -873,6 +873,8 @@ func (h *Handler) streamLivePage(w http.ResponseWriter, r *http.Request, noteboo
 			return
 		}
 		if pinged {
+			// Someone who changed their name keeps the page open; the others see the new one from here.
+			live.session.Rename(clientID, h.PersonName(principal))
 			event := livepage.Event{Type: livepage.EventPing, Data: livepage.PingEvent{At: h.live.clock.Now().UTC().Format(time.RFC3339)}}
 			if writeLiveEvent(w, controller, streamDeadline, event) != nil {
 				return
