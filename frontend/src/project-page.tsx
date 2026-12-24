@@ -101,7 +101,7 @@ function ProjectGoals({ folders, version }: { folders: string[]; version: number
   if (!goals && error) return <ListError message={error} pending={pending} retry={retry}/>;
   if (!goals?.length) return null;
   return <section aria-label="Open goals" className="project-goals">
-    <h2>Goals <span>{goals.length}</span></h2>
+    <h2>Goals</h2>
     {goals.map(goal => <GoalRow key={goal.id} goal={goal}/>)}
   </section>;
 }
@@ -270,10 +270,10 @@ function NotebookPaper({ folder, directory }: { folder: Folder; directory: Direc
       : !pages ? <LoadingRows/>
       : pages.length === 0 ? <div className="project-retry"><Icon name="page"/><span>No pages yet.</span></div>
       : <>
-        <div className="project-latest">
-          <Icon name="page"/><span>{pages[0].title === folder.title ? pages[0].file : pages[0].title || pages[0].file}</span>
+        {pages[0].title !== folder.title && <div className="project-latest">
+          <Icon name="page"/><span>{pages[0].title || pages[0].file}</span>
           <Updated time={pages[0].updated_at}/>
-        </div>
+        </div>}
         <NewestPage folder={folder.alias} title={folder.title} page={pages[0]} cache={directory.cache}/>
       </>}
   </div>;
@@ -392,7 +392,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
         {error && <ListError message={error} pending={requests.pending} retry={retry}/>}
         {requests.state === 'loading' && <LoadingRows/>}
         {!!open.length && <section className="project-requests" ref={list} aria-label="Open requests">
-          <h2>Requests <span>{open.length}</span></h2>
+          <h2>Requests</h2>
           {(collapsed ? open.slice(0, phoneRequests) : open).map(thread => <RequestRow key={thread.id} thread={thread}/>)}
           {collapsed && <button className="quiet" onClick={() => setExpanded(true)}>Show all</button>}
         </section>}

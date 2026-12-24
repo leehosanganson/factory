@@ -76,7 +76,7 @@ for (const width of [1280, 390]) test.describe(`project at ${width}`, () => {
     await expect(goals.locator('time')).toHaveText('10 Mar');
     const requests = page.getByRole('region', { name: 'Open requests' });
     await expect(requests.getByRole('button', { name: 'Show all' })).toHaveCount(0);
-    await expect(requests.getByRole('heading')).toHaveText('Requests 4');
+    await expect(requests.getByRole('heading')).toHaveText('Requests');
     await expect(requests.locator('time').first()).toHaveAttribute('datetime', threads[1].updated_at);
     await expect(requests.getByRole('link')).toHaveText([1, 2, 0, 3].map(i => threads[i].title));
     await expectNoHorizontalScroll(page);

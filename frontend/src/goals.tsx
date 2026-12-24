@@ -354,7 +354,7 @@ export function GoalPage({ csrf, id, people }: { people: Person[]; csrf: string;
             </ul>
           </section>}
           {detail.pull_requests.length > 0 && <section aria-labelledby="goal-pr-title">
-            <h2 id="goal-pr-title"><Icon name="pullRequest"/>{cr.title}s</h2>
+            <h2 id="goal-pr-title">{cr.title}s</h2>
             <ul className="goal-pulls">
               {detail.pull_requests.map((pull) => (
                 <li key={pull.thread_id + pull.url}>

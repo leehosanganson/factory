@@ -11,8 +11,7 @@
 .project-desk aside { min-width: 0; }
 .project-goals:has(+ *) { padding-bottom: var(--space-2); margin-bottom: var(--space-2); border-bottom: 1px solid var(--line); }
 .project-progress { flex: none; margin-inline: 2px; }
-.project-desk aside h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0; min-height: 32px; font-size: .875rem; }
-.project-desk aside h2 span { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; background: var(--sunk); border-radius: var(--radius); padding: 0 6px; }
+.project-desk aside h2 { display: flex; align-items: center; margin: 0; min-height: 32px; font-size: .875rem; }
 .project-desk time { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 .project-row time.overdue, .project-mark.warn { color: var(--warn); }
 .project-mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--muted); border-radius: 50%; }
