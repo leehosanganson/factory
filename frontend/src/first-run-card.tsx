@@ -1,13 +1,16 @@
 import { useChangeRequest } from './change-request';
-import { factoryPromise } from './promise';
+import { Icon } from './icons';
+import { statuses } from './status';
 
-// An empty board states Factory's promise once, in place of the cards, with the primary way to start and one hint
-// about who does the work.
+const path = [statuses.todo, statuses.working, statuses.review, statuses.done];
+
+// An empty board shows the way a request goes, in the lanes' own marks and words, over the one button that starts it.
 export function EmptyRequests({ onNewRequest }: { onNewRequest: () => void }) {
   return <section className="empty-requests" aria-label="No requests yet">
-    <p>{factoryPromise}</p>
+    <ol className="request-path">
+      {path.map(({ word, icon, tone }) => <li key={word}><span className="row-mark" data-tone={tone}><Icon name={icon}/></span>{word}</li>)}
+    </ol>
     <button type="button" aria-haspopup="dialog" onClick={onNewRequest}>New request</button>
-    <p className="empty-requests-hint">Assign it to an agent to start the work, or to the person who will do it.</p>
   </section>;
 }
 

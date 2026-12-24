@@ -3,7 +3,7 @@ import { TicketMarks } from './ticket-marks';
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, type PublishingProvider } from './change-request';
-import { RunPlace, TrustLine, type RunDetails } from './trust-line';
+import { RunPlace, runPlaces, TrustLine, type RunDetails } from './trust-line';
 import { AgentChip, updatedAgo, threadLabel, type CardAction, type Thread } from './thread-card';
 import { answerPending, jobStatus, requestStatus, StatusChip, type Status } from './status';
 import { ownerLabel } from './thread-owner';
@@ -803,7 +803,7 @@ export function RequestReview(props: ReviewProps) {
           {threadJobs.map((job, index) => (
             <div key={job.id}>
               <strong>{index === 0 ? 'First request' : 'Follow-up request ' + index}</strong>
-              {job.run?.service_label && <p className="job-meta">{[job.run.service_label, job.run.model].filter(Boolean).join(' · ')}</p>}
+              {job.run && <p className="job-meta">{[job.run.service_label, job.run.model, runPlaces[job.run.isolation]].filter(Boolean).join(' · ')}</p>}
               <p className="job-meta">
                 Started {date(job.created_at)} · Updated {date(job.updated_at)}
               </p>
