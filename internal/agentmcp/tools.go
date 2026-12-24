@@ -26,7 +26,7 @@ var toolList = []tool{
 	define("list_notebooks", "List notebooks", "The notebooks.", reads, runListNotebooks),
 	define("create_notebook", "Create a notebook", "Makes a notebook.", adds, runCreateNotebook),
 	define("search_notebooks", "Search notebooks", "Finds pages by words, in all notebooks. The file of a result is the page that read_page takes.", reads, runSearchNotebooks),
-	define("list_pages", "List pages", "The pages of a notebook.", reads, runListPages),
+	define("list_pages", "List pages", "The pages of a notebook, and the names of its pictures. A page shows a picture as ![words](Kitchen%20plan.png).", reads, runListPages),
 	define("read_page", "Read a page", "The Markdown text of a page.", reads, runReadPage),
 	define("create_page", "Create a page", "Adds a new page to a notebook.", adds, runCreatePage),
 	define("edit_page", "Suggest a change to a page", "Suggests replacing one piece of a page's text. A person keeps or drops the suggestion.", adds, runEditPage),
