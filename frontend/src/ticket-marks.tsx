@@ -16,7 +16,8 @@ const shapes: Record<Priority, { path: string; filled: boolean }> = {
 };
 
 export function PriorityMark({ value }: { value?: Priority }) {
-  if (!value) return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeDasharray="3 3"><path d="M5 12h14"/></svg>;
+  // With no priority it is the High mark left empty.
+  if (!value) return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d={shapes.high.path}/></svg>;
   const { path, filled } = shapes[value];
   return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} fillRule="evenodd" stroke={filled ? 'none' : 'currentColor'} strokeWidth="2" strokeLinejoin="round"><path d={path}/></svg>;
 }
@@ -105,11 +106,11 @@ export function TicketMarks({ thread: saved, assign, canEdit }: { thread: Thread
   const name = priorityName(thread.priority);
   if (!movable(saved)) return null;
   if (!canEdit && !name && !thread.labels?.length) return null;
-  if (!canEdit) return <div className="ticket-marks">{name && <span className="mark-chip">{name} priority</span>}{thread.labels?.map((label) => <span className="mark-chip" key={label}>{label}</span>)}</div>;
+  if (!canEdit) return <div className="ticket-marks"><CardPriority value={thread.priority}/>{thread.labels?.map((label) => <span className="mark-chip" key={label}>{label}</span>)}</div>;
   const close = () => setOpen(null);
   const button = open === 'priority' ? priority : labels;
   return <div className="ticket-marks">
-    <button ref={priority} data-mark="priority" type="button" className="mark-chip" aria-haspopup="menu" aria-expanded={open === 'priority'} onClick={() => setOpen(open === 'priority' ? null : 'priority')}>{name ? `${name} priority` : 'Set priority'}</button>
+    <button ref={priority} data-mark="priority" type="button" className="mark-chip mark-priority" data-priority={thread.priority} aria-haspopup="menu" aria-expanded={open === 'priority'} aria-label={name ? `${name} priority` : 'Set priority'} title={name ? `${name} priority` : 'Set priority'} onClick={() => setOpen(open === 'priority' ? null : 'priority')}><PriorityMark value={thread.priority}/></button>
     {/* A label opens the same list as the button beside it, so it is as easy to press on a phone. */}
     {thread.labels?.map((label) => <button key={label} type="button" className="mark-chip mark-label" aria-haspopup="dialog" onClick={() => setOpen('labels')}>{label}</button>)}
     <IconButton ref={labels} data-mark="labels" icon="tag" label="Edit labels" aria-haspopup="dialog" aria-expanded={open === 'labels'} onClick={() => setOpen(open === 'labels' ? null : 'labels')}/>

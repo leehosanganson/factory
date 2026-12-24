@@ -124,9 +124,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await expect(when).toHaveText('2d ago');
         await expect(when).toHaveAttribute('title', /^2d ago, /);
       }
-      expect((await card(page, 'm-short').locator('.ticket-project').boundingBox())!.width).toBeGreaterThan(1);
       expect(await noSideScroll(page)).toBe(true);
       await page.locator('[data-lane="attention"]').screenshot({ path: testInfo.outputPath(`desktop-1000-needs-you-card-${colorScheme}.png`) });
+      // With more room a short project is back.
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await expect.poll(async () => (await card(page, 'm-short').locator('.ticket-project').boundingBox())!.width).toBeGreaterThan(1);
     });
   });
 }

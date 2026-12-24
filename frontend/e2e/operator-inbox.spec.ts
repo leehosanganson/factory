@@ -39,7 +39,7 @@ test('a ticket assigned to me is one Inbox line with its title', async ({ page }
   await expect(page.locator('.notice-row')).toHaveCount(3);
   await expect(page.locator('.notice-row').first().getByRole('img', { name: 'Needs you', exact: true })).toBeVisible();
   const row = page.locator('.notice-row', { hasText: 'Order the new chairs' });
-  await expect(row.getByRole('button', { name: 'Assigned to you: Order the new chairs', exact: true })).toHaveText('Order the new chairs');
+  await expect(row.getByRole('button', { name: 'Assigned to you: Order the new chairs', exact: true })).toHaveText('Order the new chairsAssigned to you');
   // An assignment has its own mark, and no face, because the notice does not say who assigned it.
   await expect(row.locator('.row-mark')).toHaveAttribute('title', 'Assigned to you');
   await expect(row.locator('.ticket-face')).toHaveCount(0);

@@ -60,11 +60,11 @@ function DueParts({ text }: { text: string }) {
   return <>{lead}<span className="due-day">{dot}<span className="due-weekday">{weekday}</span>{day}</span></>;
 }
 
-// DueLine shows a due date on a card or row. It renders nothing when no date is set.
-export function DueLine({ due, done, showYear }: { due?: string; done: boolean; showYear?: boolean }) {
+// DueLine shows a due date on a card or row; mark puts a calendar before it, or a warning once it is overdue. It renders nothing when no date is set.
+export function DueLine({ due, done, showYear, mark }: { due?: string; done: boolean; showYear?: boolean; mark?: boolean }) {
   const words = dueWords(due, done, new Date(), showYear);
   if (!words) return null;
-  return <span className={`ticket-meta ticket-due${words.overdue ? ' is-overdue' : ''}`}><DueParts text={words.text}/></span>;
+  return <span className={`ticket-meta ticket-due${words.overdue ? ' is-overdue' : ''}`}>{mark && <Icon name={words.overdue ? 'warning' : 'digest'}/>}<DueParts text={words.text}/></span>;
 }
 
 // DueSummary is the request page's due line: the day, with an overdue warning on a request past it that is not Done.

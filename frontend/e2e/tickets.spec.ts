@@ -70,7 +70,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await dialog.getByRole('button', { name: 'Add request', exact: true }).click();
       await expect(dialog).toBeHidden();
       expect(state.created[0]).toEqual({ repository: 'fixture', task: 'Tidy the backlog', start: false });
-      await expect(card(page, 'ticket-1').getByRole('button', { name: 'Assignee: No one' })).toHaveText('Assign');
+      await expect(card(page, 'ticket-1').getByRole('button', { name: 'Assignee: No one' }).locator('svg')).toBeVisible();
 
       await openComposer(page);
       await dialog.getByLabel('Request', { exact: true }).fill('Fix the footer');
@@ -370,7 +370,9 @@ test.describe('a todo request on other screens', () => {
     await signIn(page, test.info());
 
     // The inbox row and the board search.
+    await visitPage(page, 'Inbox');
     await expect(page.locator('.notification-list .notice-row .row-mark')).toHaveAttribute('aria-label', 'Todo');
+    await visitPage(page, 'Requests');
     await openBoardFilters(page);
     await page.getByRole('searchbox', { name: 'Search requests' }).fill('badges');
     await expect(lane(page, 'todo').locator('[data-thread-id="t-mine"]')).toBeVisible();
@@ -433,9 +435,10 @@ test.describe('the Assignee picker on a phone', () => {
       expect(Math.round(box?.height ?? 0)).toBeGreaterThanOrEqual(44);
       expect(Math.round(box?.width ?? 0)).toBeGreaterThanOrEqual(44);
     }
-    // No one yet reads as a word, not a figure to guess at.
-    await expect(trigger).toHaveText('Assign');
-    await expect(trigger.locator('svg')).toHaveCount(0);
+    // No one yet is an empty place where a face would stand, with its name in the tooltip.
+    await expect(trigger).toHaveText('');
+    await expect(trigger.locator('svg')).toBeVisible();
+    await expect(trigger).toHaveAttribute('title', 'Assignee: No one');
     await trigger.click();
     const sheet = page.getByRole('dialog', { name: 'Assignee' });
     await expect(sheet).toBeVisible();

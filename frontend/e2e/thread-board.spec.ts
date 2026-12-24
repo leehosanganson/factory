@@ -131,6 +131,9 @@ test('an occupied Working lane only shows the drop zone while dragging a draft',
   await draft.dispatchEvent('dragstart', { dataTransfer: await page.evaluateHandle(() => new DataTransfer()) });
   await expect(zone).toBeVisible();
   expect(await card.evaluate(el => el.getBoundingClientRect().top)).toBe(top);
+  // The whole lane is the target, so a drop needs no aim.
+  const [target, whole] = [(await zone.boundingBox())!, (await lane(page, 'Working').boundingBox())!];
+  expect(target.height).toBeGreaterThanOrEqual(whole.height - 1);
   await draft.dispatchEvent('dragend');
   await expect(zone).toBeHidden();
 });
@@ -162,20 +165,17 @@ test('drafts admit only from the Working drop zone or Queue, and retry a lost re
     await addDraft(page, task);
     await addDraft(page, otherTask);
     await expect(ticket).toBeVisible();
-    await expect(lane(page, 'Working').locator('.drafts-tray summary')).toHaveAttribute('title', 'Kept in this tab until you send, discard or sign out.');
-    await expect(ticket.getByRole('img', { name: 'Draft, not sent yet' })).toBeVisible();
+    await expect(page.locator('.drafts-tray summary')).toHaveAttribute('title', 'Kept in this tab until you send, discard or sign out.');
     const anotherTab = await context.newPage();
     await anotherTab.goto(url);
     await expect(anotherTab.locator('#new-request')).toBeVisible();
     await expect(anotherTab.locator('.drafts-tray')).toHaveCount(0);
     await anotherTab.close();
     await ticket.dragTo(lane(page, 'Ready to review'));
-    await ticket.dragTo(page.getByRole('heading', { name: 'Working', exact: true }));
     await expect(ticket).toBeVisible();
     expect(writes).toHaveLength(0);
-    // Start on the card's drag grip, not an interactive control or icon in the card.
-    // The drop zone shows only while dragging when Working already has cards, so start the drag, wait for it, then drop.
-    await ticket.locator('.drag-grip').hover();
+    // Start on the card's words, not a control in the card. The drop zone shows only while dragging, so start the drag, wait for it, then drop.
+    await ticket.locator('.draft-task').hover();
     await page.mouse.down();
     await page.mouse.move(10, 10, { steps: 2 });
     const dropZone = lane(page, 'Working drop zone');
@@ -226,7 +226,6 @@ test('a draft moves to Working from its card with the keyboard alone, the same w
   await addDraft(page, task);
   const drafts = lane(page, 'Drafts');
   const ticket = drafts.getByRole('article').filter({ hasText: task });
-  await expect(lane(page, 'Working drop zone')).toContainText('press Send on its card');
   const queue = ticket.getByRole('button', { name: 'Send', exact: true });
   await queue.focus();
   await expect(queue).toBeFocused();

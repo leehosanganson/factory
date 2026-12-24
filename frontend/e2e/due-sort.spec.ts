@@ -66,8 +66,12 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await chooseOption(due(page), { label: 'No due date' });
       await expect(titles(page, 'work')).toHaveText(['No date yet']);
       await expect(titles(page, 'attention')).toHaveText(['Answer the question']);
-      await expect(page.locator('[data-lane="finished"] .lane-count')).toHaveText('0');
-      await expect(page.locator('[data-lane="finished"] .ticket-stack')).toBeEmpty();
+      // An empty lane keeps its place on a computer and is left out on a phone.
+      if (name === 'phone') await expect(page.locator('[data-lane="finished"]')).toHaveCount(0);
+      else {
+        await expect(page.locator('[data-lane="finished"] .lane-count')).toHaveText('0');
+        await expect(page.locator('[data-lane="finished"] .ticket-stack')).toBeEmpty();
+      }
 
       // The filter and sort work together.
       await chooseOption(due(page), { label: 'Due in the next 7 days' });

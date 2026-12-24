@@ -80,8 +80,7 @@
 .version-facts > span::before { content: '·' / ''; position: absolute; left: 0; width: var(--space-4); text-align: center; }
 .version-status:empty { display: none; }
 .version-status:focus, .old-version article:focus { outline: none; }
-.workbench .old-version .board-scope button:hover { background: transparent; color: var(--ink); }
-.workbench .old-version .board-scope button[aria-pressed="true"] { background: var(--hover); color: var(--ink); box-shadow: inset 0 0 0 1px var(--control-line); }
+.workbench .old-version .board-scope button:not([aria-pressed="true"]):hover { background: transparent; }
 @media (width >= 941px) { .notebook-page.old-version { --button-height: 30px; --icon-size: 32px; } }
 .old-version .page-actions:empty { display: none; }
 /* The view switch and Restore do not fit beside the title on a phone, so they make one line under the subtitle, with

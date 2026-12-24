@@ -63,7 +63,7 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
   options: AssigneeOption[];
   onPick: (value: string) => void;
   disabled?: boolean;
-  // compact shows the face only, or Assign for no one, as on a board card; the name stays in the button's accessible name.
+  // compact shows the face only, or a dashed place for one when there is no one, as on a board card; the name stays in the button's accessible name.
   compact?: boolean;
   // quiet draws the trigger without its chip border, for a second field such as Reviewer.
   quiet?: boolean;
@@ -140,7 +140,7 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
         event.preventDefault();
         setOpen(true);
       }}>
-      {shown.value ? <AssigneeFace option={shown}/> : compact && (disabled ? 'No one' : 'Assign')}
+      {shown.value ? <AssigneeFace option={shown}/> : compact && <Icon name="assign"/>}
       {!compact && <><span className="assignee-name">{shown.name}</span><span className="assignee-chevron" aria-hidden="true"><Icon name="chevronDown"/></span></>}
     </button>
     {open && !phone && list}

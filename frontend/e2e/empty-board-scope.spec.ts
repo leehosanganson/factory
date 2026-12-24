@@ -173,10 +173,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(head(page).locator('.page-actions .board-scope')).toBeVisible();
       await expect(group.getByRole('button', { name: 'Everyone', exact: true })).toHaveText('Everyone');
       const box = (await group.boundingBox())!;
-      // First of the tools in the title row, at x 1174, y 39, 164 by 30px, beside Refresh and the 30px Filter icon.
-      expect(Math.round(box.x)).toBe(1174);
+      // First of the tools in the title row, at x 1176, y 39, 162 by 30px, beside Refresh and the 30px Filter icon.
+      expect(Math.round(box.x)).toBe(1176);
       expect(Math.round(box.y)).toBe(39);
-      expect(Math.round(box.width)).toBe(164);
+      expect(Math.round(box.width)).toBe(162);
       expect(Math.round(box.height)).toBe(30);
       const refresh = (await head(page).getByRole('button', { name: 'Refresh' }).boundingBox())!;
       expect(box.x + box.width).toBeLessThan(refresh.x);

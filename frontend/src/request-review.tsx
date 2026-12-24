@@ -748,8 +748,10 @@ export function RequestReview(props: ReviewProps) {
       <h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>
         {threadLabel(thread)}
       </h2>
-      {context}
-      {!approvalFirst && metadata}
+      <div className="ticket-facts">
+        {context}
+        {!approvalFirst && metadata}
+      </div>
       {threadReadOnly && thread.owner_mine && approval && (
         <OwnerApprove job={approval} latestID={latest?.id} key={latest?.id} approve={props.approveThread} admin={session.role === 'operator'} />
       )}

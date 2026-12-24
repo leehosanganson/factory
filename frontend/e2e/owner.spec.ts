@@ -249,7 +249,7 @@ test.describe('owner digest', () => {
     await expect(page.getByLabel('Group by owner')).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('.digest-group h2').first()).toHaveText('Needs attention 1');
     await page.getByLabel('Group by owner').click();
-    await expect(page.locator('.digest-group h2')).toHaveText(['No owner 1', 'Alice Ray 1', 'Bob Lee 1']);
+    await expect(page.locator('.digest-group h2')).toHaveText(['No owner 1', /Alice Ray 1$/, /Bob Lee 1$/]);
     await expect(page.locator('.digest-group').filter({ hasText: 'Bob Lee' }).getByText('Ship the login page')).toBeVisible();
     await shoot(page, 'digest-grouped-owner-desktop.png');
   });
@@ -257,7 +257,7 @@ test.describe('owner digest', () => {
   test('grouping by owner puts work without an owner last when nothing needs attention', async ({ page }) => {
     await openDigest(page, { ...thisWeek, counts: { ...thisWeek.counts, needs_attention: 0, waiting: 1 }, needs_attention: [], waiting: thisWeek.needs_attention.map((item) => ({ ...item, status: 'queued', needs_answer: false })) });
     await page.getByLabel('Group by owner').click();
-    await expect(page.locator('.digest-group h2')).toHaveText(['Alice Ray 1', 'Bob Lee 1', 'No owner 1']);
+    await expect(page.locator('.digest-group h2')).toHaveText([/Alice Ray 1$/, /Bob Lee 1$/, 'No owner 1']);
   });
 
 
