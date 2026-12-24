@@ -227,6 +227,15 @@ async function openThread(page: Page, token: string, mock: Mock, job: object = n
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
+test('note pictures in a result', async ({ page }) => {
+  const mock = keepableMock();
+  mock.pages[1].regions[0].after = '![Oak](Oak.gif)';
+  await openResult(page, mock);
+  await page.route('**/house-plan/pictures/Oak.gif', route => route.fulfill({ body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64'), contentType: 'image/gif' }));
+  await page.reload();
+  await expect(page.getByAltText('Oak')).toBeVisible();
+});
+
 test('a page link in a result opens that page of the notebook', async ({ page }) => {
   const mock = keepableMock();
   mock.pages[1].regions[0].after = 'The kitchen costs are in [the budget](budget.md).';
