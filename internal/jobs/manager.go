@@ -444,7 +444,7 @@ func ValidVerificationChecks(checks []VerificationCheck) bool {
 	named := len(checks) > 0 && namedVerificationCheck(checks[0].Name)
 	seen := make(map[string]bool, len(checks))
 	for index, check := range checks {
-		if !validVerificationOutcome(check.Outcome) || !validText(check.Detail, 0, MaxVerificationDetailBytes, false) || !validText(check.Description, 0, MaxVerificationDescriptionBytes, false) || !ValidCheckOutput(check.Output, check.OutputTruncated, check.DurationMS) {
+		if !validVerificationOutcome(check.Outcome) || !validText(check.Detail, 0, MaxVerificationDetailBytes, false) || !validText(check.Description, 0, MaxVerificationDescriptionBytes, false) || !ValidCheckOutput(check.Outcome, check.Output, check.DurationMS) {
 			return false
 		}
 		if named {
@@ -459,10 +459,20 @@ func ValidVerificationChecks(checks []VerificationCheck) bool {
 	return true
 }
 
+// CheckOutputLimits is how much of the output of a check with this outcome is kept.
+func CheckOutputLimits(outcome string) (maxBytes, maxLines int) {
+	if outcome == VerificationPassed {
+		return MaxPassedOutputBytes, MaxPassedOutputLines
+	}
+	return MaxVerificationOutputBytes, MaxVerificationOutputLines
+}
+
 // ValidCheckOutput reports whether one check's kept output and duration are safe to store and show.
-func ValidCheckOutput(output string, truncated bool, durationMS int64) bool {
-	return validText(output, 0, MaxVerificationOutputBytes, true) && strings.Count(output, "\n") < MaxVerificationOutputLines &&
-		(output != "" || !truncated) && durationMS >= 0 && durationMS <= MaxVerificationDurationMS
+// Output that was cut may have nothing left that can be shown.
+func ValidCheckOutput(outcome, output string, durationMS int64) bool {
+	maxBytes, maxLines := CheckOutputLimits(outcome)
+	return validText(output, 0, maxBytes, true) && strings.Count(output, "\n") < maxLines &&
+		durationMS >= 0 && durationMS <= MaxVerificationDurationMS
 }
 
 // ChecksWithoutOutput copies checks without what they printed, for a view that does not show the changed lines.
@@ -1696,22 +1706,9 @@ func (m *LocalManager) RecordVerificationEvidenceForAttempt(attempt AttemptHandl
 	if entry.snapshot.Request.Reply != nil && invalidReplyEvidence(evidence) {
 		return ErrInvalidInput
 	}
-	previousCharge := verificationEvidenceBytes(entry.snapshot.Verification)
-	nextCharge := verificationEvidenceBytes(&evidence)
-	if nextCharge > previousCharge {
-		delta := nextCharge - previousCharge
-		if !m.makeByteRoomLocked(delta, entry) {
-			return ErrRegistryFull
-		}
-		entry.accountedBytes += delta
-		m.registryBytes += delta
-	} else {
-		delta := previousCharge - nextCharge
-		entry.accountedBytes -= delta
-		m.registryBytes -= delta
+	if !m.recordEvidenceLocked(entry, evidence) {
+		return ErrRegistryFull
 	}
-	copy := cloneVerificationEvidence(evidence)
-	entry.snapshot.Verification = &copy
 	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	entry.leaseUntil = time.Now().UTC().Add(attemptLeaseDuration)
@@ -1763,22 +1760,9 @@ func (m *LocalManager) RecordVerificationEvidence(id string, evidence Verificati
 	if entry.snapshot.Request.Reply != nil && invalidReplyEvidence(evidence) {
 		return ErrInvalidInput
 	}
-	previousCharge := verificationEvidenceBytes(entry.snapshot.Verification)
-	nextCharge := verificationEvidenceBytes(&evidence)
-	if nextCharge > previousCharge {
-		delta := nextCharge - previousCharge
-		if !m.makeByteRoomLocked(delta, entry) {
-			return ErrRegistryFull
-		}
-		entry.accountedBytes += delta
-		m.registryBytes += delta
-	} else {
-		delta := previousCharge - nextCharge
-		entry.accountedBytes -= delta
-		m.registryBytes -= delta
+	if !m.recordEvidenceLocked(entry, evidence) {
+		return ErrRegistryFull
 	}
-	copy := cloneVerificationEvidence(evidence)
-	entry.snapshot.Verification = &copy
 	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	return nil
@@ -2070,6 +2054,25 @@ func (m *LocalManager) makeRoomLocked(needed uint64) bool {
 	return true
 }
 
+// recordEvidenceLocked charges entry for evidence and keeps it. What checks
+// printed is an extra, so it is left out when the registry has no room for it.
+func (m *LocalManager) recordEvidenceLocked(entry *job, evidence VerificationEvidence) bool {
+	previousCharge := verificationEvidenceBytes(entry.snapshot.Verification)
+	nextCharge := verificationEvidenceBytes(&evidence)
+	if nextCharge > previousCharge && !m.makeByteRoomLocked(nextCharge-previousCharge, entry) {
+		evidence.Checks = ChecksWithoutOutput(evidence.Checks)
+		nextCharge = verificationEvidenceBytes(&evidence)
+		if nextCharge > previousCharge && !m.makeByteRoomLocked(nextCharge-previousCharge, entry) {
+			return false
+		}
+	}
+	entry.accountedBytes = entry.accountedBytes - previousCharge + nextCharge
+	m.registryBytes = m.registryBytes - previousCharge + nextCharge
+	copy := cloneVerificationEvidence(evidence)
+	entry.snapshot.Verification = &copy
+	return true
+}
+
 func (m *LocalManager) makeByteRoomLocked(needed uint64, protected *job) bool {
 	limit := uint64(m.config.RegistryBytes)
 	if m.registryBytes > limit || needed > limit {
@@ -2228,7 +2231,7 @@ func validIssueProvenanceFields(provenance IssueProvenance) bool {
 		}
 	}
 	for _, r := range provenance.Title {
-		if isBidiFormattingControl(r) {
+		if IsBidiFormattingControl(r) {
 			return false
 		}
 	}
@@ -2245,7 +2248,8 @@ func validIssueProvenance(provenance IssueProvenance) bool {
 	return validIssueProvenanceFields(provenance) && validIssueProvenanceURL(provenance)
 }
 
-func isBidiFormattingControl(r rune) bool {
+// IsBidiFormattingControl reports whether r only changes the direction of the text around it.
+func IsBidiFormattingControl(r rune) bool {
 	return r == 0x061c || r == 0x200e || r == 0x200f ||
 		(r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x206f)
 }

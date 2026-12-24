@@ -185,7 +185,8 @@ func ReadResult(bundle Bundle) (Result, error) {
 			return Result{}, fmt.Errorf("%w: invalid check output", ErrMalformed)
 		}
 		for i, output := range outputs {
-			if !restjobs.ValidCheckOutput(output.Output, output.OutputTruncated, output.DurationMS) {
+			// The Worker cuts it again for the outcome, so a check that passed may have the larger limit here.
+			if !restjobs.ValidCheckOutput(restjobs.VerificationFailed, output.Output, output.DurationMS) {
 				return Result{}, fmt.Errorf("%w: invalid check output", ErrMalformed)
 			}
 			result.Checks[i].CheckOutput = output

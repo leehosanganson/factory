@@ -23,6 +23,21 @@ func TestSnapshotJSONOmitsCheckOutputButKeepsTheTime(t *testing.T) {
 
 func TestValidCheckOutputBounds(t *testing.T) {
 	lines := strings.Repeat("x\n", MaxVerificationOutputLines-1) + "x"
+	passedLines := strings.Repeat("x\n", MaxPassedOutputLines-1) + "x"
+	for _, tc := range []struct {
+		name   string
+		output string
+		valid  bool
+	}{
+		{"at the byte limit of a pass", strings.Repeat("x", MaxPassedOutputBytes), true},
+		{"over the byte limit of a pass", strings.Repeat("x", MaxPassedOutputBytes+1), false},
+		{"at the line limit of a pass", passedLines, true},
+		{"over the line limit of a pass", passedLines + "\nx", false},
+	} {
+		if got := ValidVerificationChecks([]VerificationCheck{{Name: "tests", Outcome: VerificationPassed, Output: tc.output}}); got != tc.valid {
+			t.Errorf("%s: valid = %v, want %v", tc.name, got, tc.valid)
+		}
+	}
 	for _, tc := range []struct {
 		name     string
 		output   string
@@ -39,7 +54,7 @@ func TestValidCheckOutputBounds(t *testing.T) {
 		{"over the line limit", lines + "\nx", false, 0, false},
 		{"terminal codes", "\x1b[31mred", false, 0, false},
 		{"invalid UTF-8", "\xff", false, 0, false},
-		{"cut, but nothing kept", "", true, 0, false},
+		{"cut, and the end was blank", "", true, 0, true},
 		{"longest time", "", false, MaxVerificationDurationMS, true},
 		{"too long a time", "", false, MaxVerificationDurationMS + 1, false},
 		{"negative time", "", false, -1, false},
@@ -82,5 +97,35 @@ func TestAnOldRowHasNoCheckOutput(t *testing.T) {
 	got, err := store.Get(job.ID)
 	if want := (VerificationCheck{Name: "tests", Outcome: VerificationPassed}); err != nil || got.Verification == nil || len(got.Verification.Checks) != 1 || got.Verification.Checks[0] != want {
 		t.Fatalf("old row = %+v, %v", got.Verification, err)
+	}
+}
+
+// A full registry leaves out what checks printed. It does not refuse their results, which would fail the job.
+func TestAFullRegistryKeepsCheckResultsWithoutTheirOutput(t *testing.T) {
+	manager, err := NewManager(testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, _, err := manager.Admit("full", Request{Repository: "widget", Task: "run the checks"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.ClaimNext(); err != nil {
+		t.Fatal(err)
+	}
+	evidence := VerificationEvidence{Checks: []VerificationCheck{{Name: "tests", Outcome: VerificationFailed, Output: strings.Repeat("x", MaxVerificationOutputBytes), OutputTruncated: true, DurationMS: 7}}}
+	manager.config.RegistryBytes = int64(manager.registryBytes) + MaxVerificationOutputBytes/2
+	if err := manager.RecordVerificationEvidence(job.ID, evidence); err != nil {
+		t.Fatalf("a full registry refused the check results: %v", err)
+	}
+	got, err := manager.Get(job.ID)
+	if want := (VerificationCheck{Name: "tests", Outcome: VerificationFailed, DurationMS: 7}); err != nil || got.Verification == nil || got.Verification.Checks[0] != want {
+		t.Fatalf("evidence = %+v, %v; want the result without its output", got.Verification, err)
+	}
+	if entry := manager.jobs[job.ID]; manager.registryBytes != entry.accountedBytes || manager.registryBytes > uint64(manager.config.RegistryBytes) {
+		t.Fatalf("registry counts %d bytes, the job %d, limit %d", manager.registryBytes, entry.accountedBytes, manager.config.RegistryBytes)
+	}
+	if evidence.Checks[0].Output == "" {
+		t.Fatal("the caller's evidence changed")
 	}
 }

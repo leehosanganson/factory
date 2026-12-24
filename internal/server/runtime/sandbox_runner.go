@@ -261,8 +261,8 @@ func startRemoteSandbox(ctx context.Context, config restserver.RemoteWorkerConfi
 // the network removed however the run ends, including a panic. The returned
 // bundle lies under staging.
 //
-// With keep, a person's stop gives the run a short time to hand back its work,
-// and the bundle is returned although ctx has ended.
+// With keep, a person's stop and the attempt's time limit give the run a short
+// time to hand back its work, and the bundle is returned although ctx has ended.
 func (e *sandboxExecutor) run(ctx context.Context, jobID string, generation int64, spec sandbox.JobSpec, apiKey string, files []sandbox.SourceFile, staging string, keep *keepOnStop) (sandbox.Bundle, sandbox.Result, error) {
 	network, removeNetwork, err := e.backend.attemptNetwork(ctx, jobID, generation)
 	if err != nil {
@@ -322,14 +322,15 @@ func (e *sandboxExecutor) run(ctx context.Context, jobID string, generation int6
 }
 
 // keepOnStop makes a person's stop, and a steer note's interrupt, keep what the agent did in the sandbox
-// so far. Without it, a stop kills the container like any other end of the run.
+// so far. The attempt's time limit asks for the work the same way, but only what the checks printed is
+// kept of it. Without keepOnStop, each of them kills the container like any other end of the run.
 type keepOnStop struct {
 	// parent is the Worker's own context: its end kills a run that is still
 	// handing back its work.
 	parent context.Context
-	// attempt is the attempt's context. A person's stop of it hands the work back; its time limit or any other
-	// end kills the run, even one that is already handing its work back after an interrupt. Nil means the
-	// context passed to split.
+	// attempt is the attempt's context. A person's stop of it, and its time limit, hand the work back; any
+	// other end kills the run, even one that is already handing its work back after an interrupt. Nil means
+	// the context passed to split.
 	attempt context.Context
 	// confirmLease asks the Controller whether the attempt is still this
 	// Worker's. Heartbeats end with the stop, so it is asked once more before
@@ -337,8 +338,8 @@ type keepOnStop struct {
 	confirmLease func() error
 }
 
-// split separates a person's stop or an interrupt from every other end of ctx, which is the turn's: asked is
-// closed by the stop, and the returned context ends with everything else.
+// split separates a person's stop, an interrupt or the time limit from every other end of ctx, which is the
+// turn's: asked is closed by the first three, and the returned context ends with everything else.
 func (k keepOnStop) split(ctx context.Context) (runCtx context.Context, asked <-chan struct{}, release func()) {
 	runCtx, kill := context.WithCancel(context.WithoutCancel(ctx))
 	stop := make(chan struct{})
@@ -349,14 +350,14 @@ func (k keepOnStop) split(ctx context.Context) (runCtx context.Context, asked <-
 		attempt = ctx
 	}
 	turnEnded := context.AfterFunc(ctx, func() {
-		if stopRequested(ctx) || interrupted(ctx) {
+		if stopRequested(ctx) || interrupted(ctx) || timedOut(ctx) {
 			askStop()
 		} else {
 			kill()
 		}
 	})
 	attemptEnded := context.AfterFunc(attempt, func() {
-		if stopRequested(attempt) {
+		if stopRequested(attempt) || timedOut(attempt) {
 			askStop()
 		} else {
 			kill()
@@ -369,6 +370,11 @@ func (k keepOnStop) split(ctx context.Context) (runCtx context.Context, asked <-
 		workerEnded()
 		kill()
 	}
+}
+
+// timedOut reports whether ctx ended because its time was up.
+func timedOut(ctx context.Context) bool {
+	return errors.Is(ctx.Err(), context.DeadlineExceeded)
 }
 
 // stoppedOr reports a canceled or timed-out attempt by its context's error,
@@ -473,7 +479,8 @@ type sandboxTurns struct {
 	// grants holds the attempt's budget from one turn to the next. The first
 	// turn sets it.
 	grants *attemptGrants
-	// checkResults are the checks of the last turn that finished.
+	// checkResults are the checks of the last turn, as far as they ran. A turn
+	// that ended early proves nothing with them; they only say what was printed.
 	checkResults []sandbox.CheckResult
 }
 
@@ -487,9 +494,11 @@ func (t *sandboxTurns) pausedPrompt(original string, notes []restjobs.PromptComm
 // person's stop, the attempt's time limit, or a container that does not start returns an error; so does
 // a stop whose work could not be kept, which wraps sandbox.ErrWorkLost.
 //
-// Only a turn that finished is applied: its changes go to the worktree and its checks are kept.
+// Only a turn that finished is applied: its changes go to the worktree. A turn that ended early still
+// says what its checks printed.
 func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Reply, error) {
 	a := t.agent
+	t.checkResults = nil
 	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
 	if err := spec.Validate(); err != nil {
 		return harness.Reply{}, err
@@ -519,6 +528,9 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 		return harness.Reply{}, err
 	}
 	if ctx.Err() != nil {
+		if checksMatchPlan(t.checks, result.Checks) {
+			t.checkResults = result.Checks
+		}
 		return t.keepEndedTurn(ctx, bundle, result, turn, snapshot.Files, stateDir, scratch)
 	}
 	if result.Status.Reason == sandbox.ReasonStopped {

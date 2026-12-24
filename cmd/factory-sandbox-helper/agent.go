@@ -228,7 +228,9 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		}
 	}
 	stopped := ctx.Err() != nil
-	if len(r.spec.Checks) > 0 && !stopped {
+	// A stopped run says what its checks printed too, if any of them began. The
+	// one that was running did not complete.
+	if len(r.spec.Checks) > 0 && (!stopped || results != nil) {
 		if err := out.json(sandbox.EvidenceChecks, results); err != nil {
 			return err
 		}
@@ -589,7 +591,7 @@ func runChecks(ctx context.Context, project, home string, checks []sandbox.Check
 	stopped := false
 	for i, check := range checks {
 		results[i] = sandbox.CheckResult{Name: check.Name, Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckNotRun}
-		if stopped {
+		if stopped || ctx.Err() != nil {
 			continue
 		}
 		fmt.Fprintf(log, "== %s\n", check.Name)

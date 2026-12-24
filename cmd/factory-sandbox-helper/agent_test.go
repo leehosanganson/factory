@@ -1040,8 +1040,8 @@ func TestStoppedAgentHandsBackItsChangesAndState(t *testing.T) {
 			if elapsed := time.Since(started); elapsed > sandbox.StopGrace {
 				t.Errorf("the stop took %s", elapsed)
 			}
-			if got.result.Status.Outcome != sandbox.OutcomeFailed || got.result.Status.Reason != sandbox.ReasonStopped || got.result.Reply != "" || len(got.result.Checks) != 0 {
-				t.Fatalf("result = %+v, want stopped with no reply or checks", got.result)
+			if got.result.Status.Outcome != sandbox.OutcomeFailed || got.result.Status.Reason != sandbox.ReasonStopped || got.result.Reply != "" || (len(got.result.Checks) != 0) != (tc.checks != nil) {
+				t.Fatalf("result = %+v, want stopped with no reply, and checks only if they began", got.result)
 			}
 			if readText(t, filepath.Join(got.bundle.Dir, "patch", "files", "README.md")) != "changed\n" {
 				t.Error("the change did not come back")
@@ -1066,6 +1066,32 @@ func TestStoppedAgentThatLeakedTheKeyHandsBackNoChanges(t *testing.T) {
 	for _, file := range got.bundle.Files {
 		if file.Kind == sandbox.KindPatch {
 			t.Errorf("%s came back", file.Path)
+		}
+	}
+}
+
+// A stop while checks run hands back what each of them printed until then. The
+// one that was running did not complete, and none begins after the stop.
+func TestAStopKeepsWhatTheChecksPrinted(t *testing.T) {
+	for _, advisory := range []bool{false, true} {
+		agentEnv(t)
+		spec := agentJob("claude", "anthropic")
+		spec.Prompt = "tidy"
+		for i, script := range []string{"echo finished", "echo halfway; : > ../ready; exec sleep 60", "echo late"} {
+			spec.Checks = append(spec.Checks, sandbox.CheckSpec{Name: fmt.Sprintf("check-%02d", i+1), Argv: []string{"sh", "-c", script}, TimeoutSeconds: 60, Advisory: advisory})
+		}
+		got := runAgent(t, spec, baseProject, nil).result
+		if got.Status.Reason != sandbox.ReasonStopped || len(got.Checks) != 3 {
+			t.Fatalf("advisory %v: result = %+v, want stopped with every check", advisory, got)
+		}
+		if check := got.Checks[0]; check.Outcome != sandbox.CheckPassed || check.Output != "finished" || check.DurationMS < 1 {
+			t.Errorf("advisory %v: finished check = %+v", advisory, check)
+		}
+		if check := got.Checks[1]; check.Outcome != sandbox.CheckNotCompleted || check.Output != "halfway" || check.DurationMS < 1 {
+			t.Errorf("advisory %v: running check = %+v", advisory, check)
+		}
+		if check := got.Checks[2]; check.Outcome != sandbox.CheckNotCompleted || check.Reason != sandbox.CheckNotRun || check.CheckOutput != (sandbox.CheckOutput{}) {
+			t.Errorf("advisory %v: later check = %+v, want not run", advisory, check)
 		}
 	}
 }

@@ -6,6 +6,7 @@ package checkoutput
 import (
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -58,41 +59,74 @@ func (r *Recorder) Record(check *restjobs.VerificationCheck, redact func(string)
 	if !r.started.IsZero() {
 		check.DurationMS = min(max(1, time.Since(r.started).Milliseconds()), restjobs.MaxVerificationDurationMS)
 	}
-	check.Output, check.OutputTruncated = Clean(r.text(), check.Outcome == restjobs.VerificationPassed, redact)
-	if r.dropped && check.Output != "" {
-		check.OutputTruncated = true
-	}
-}
-
-// text is the window in the order it was written, from the first whole line
-// when the start of the output is gone.
-func (r *Recorder) text() string {
 	text := string(r.window[r.next:]) + string(r.window[:r.next])
 	if !r.dropped {
-		return text
+		check.Output, check.OutputTruncated = Clean(text, check.Outcome, redact)
+		return
 	}
+	// The start of the output is gone, so the first whole line is the first to keep.
 	if line := strings.IndexAny(text, "\r\n"); line >= 0 {
-		return text[line+1:]
+		check.Output, _ = Clean(text[line+1:], check.Outcome, redact)
 	}
-	return text[maxSecretBytes:]
+	if check.Output == "" {
+		// There is no whole line with text, so the end of a cut one is kept.
+		text = plain(text, redact)
+		check.Output, _ = end(strings.ToValidUTF8(text[min(len(text), maxSecretBytes):], ""), check.Outcome)
+	}
+	check.OutputTruncated = true
 }
 
-// Clean makes a check's output plain text, hides secrets with redact, and then
-// keeps its end within the limits. It reports whether it left anything out.
-func Clean(text string, passed bool, redact func(string) string) (string, bool) {
+// Clean makes a check's output plain text, hides secrets with redact, and only
+// then keeps its end within the limits. It reports whether it left anything out.
+func Clean(text, outcome string, redact func(string) string) (string, bool) {
+	return end(plain(text, redact), outcome)
+}
+
+func plain(text string, redact func(string) string) string {
 	text = strings.ToValidUTF8(text, "")
 	text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
-	text = workflow.TerminalSafeText(text)
+	text = withoutHidden(workflow.TerminalSafeText(text))
 	if redact != nil {
 		text = redact(text)
 	}
+	return text
+}
+
+// end keeps the last whole lines within the limits, and reports whether it left anything out.
+func end(text, outcome string) (string, bool) {
 	text = strings.TrimLeft(strings.TrimRight(text, " \t\n"), "\n")
-	maxBytes, maxLines := restjobs.MaxVerificationOutputBytes, restjobs.MaxVerificationOutputLines
-	if passed {
-		maxBytes, maxLines = restjobs.MaxPassedOutputBytes, restjobs.MaxPassedOutputLines
-	}
+	maxBytes, maxLines := restjobs.CheckOutputLimits(outcome)
 	kept := lastLines(lastBytes(text, maxBytes), maxLines)
 	return strings.TrimLeft(kept, "\n"), len(kept) < len(text)
+}
+
+// withoutHidden removes characters that reorder the text around them or take no
+// space, which could make output read as something else or split a secret so
+// that it is not found. Some of them build up letters and emoji. Those stay
+// between characters outside ASCII, where they cannot split a token.
+func withoutHidden(text string) string {
+	runes := []rune(text)
+	kept := runes[:0]
+	for i, r := range runes {
+		switch {
+		case !hidden(r) && !joins(r):
+		case joins(r) && len(kept) > 0 && kept[len(kept)-1] > unicode.MaxASCII && (unicode.Is(unicode.Variation_Selector, r) || i+1 < len(runes) && runes[i+1] > unicode.MaxASCII):
+		default:
+			continue
+		}
+		kept = append(kept, r)
+	}
+	return string(kept)
+}
+
+// joins reports a zero-width joiner or non-joiner, or a variation selector.
+func joins(r rune) bool {
+	return r == 0x200c || r == 0x200d || unicode.Is(unicode.Variation_Selector, r)
+}
+
+func hidden(r rune) bool {
+	return restjobs.IsBidiFormattingControl(r) || r == 0x00ad || r == 0x034f || r == 0x180e || r == 0x200b || r == 0xfeff ||
+		r >= 0x2028 && r <= 0x2029 || r >= 0x2060 && r <= 0x2064 || r >= 0xfff9 && r <= 0xfffb || r >= 0xe0000 && r <= 0xe007f
 }
 
 // lastBytes keeps whole lines from the end of text. A last line that is itself

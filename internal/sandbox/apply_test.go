@@ -248,13 +248,12 @@ func TestReadResultReturnsWhatEachCheckPrinted(t *testing.T) {
 		t.Fatalf("result = %+v, %v", result, err)
 	}
 	for name, output := range map[string]string{
-		"one entry short":   `[{"duration_ms":12}]`,
-		"terminal codes":    `[{},{"output":"\u001b[31mFAIL"}]`,
-		"too long":          `[{},{"output":"` + strings.Repeat("x", 4097) + `"}]`,
-		"too many lines":    `[{},{"output":"` + strings.Repeat(`x\n`, 60) + `x"}]`,
-		"negative time":     `[{},{"duration_ms":-1}]`,
-		"unknown field":     `[{},{"path":"/etc"}]`,
-		"cut, but no words": `[{},{"output_truncated":true}]`,
+		"one entry short": `[{"duration_ms":12}]`,
+		"terminal codes":  `[{},{"output":"\u001b[31mFAIL"}]`,
+		"too long":        `[{},{"output":"` + strings.Repeat("x", 4097) + `"}]`,
+		"too many lines":  `[{},{"output":"` + strings.Repeat(`x\n`, 60) + `x"}]`,
+		"negative time":   `[{},{"duration_ms":-1}]`,
+		"unknown field":   `[{},{"path":"/etc"}]`,
 	} {
 		if _, err := sandbox.ReadResult(readResult(t, succeeded, checks, file("evidence/check-output.json", output))); !errors.Is(err, sandbox.ErrMalformed) {
 			t.Errorf("%s: ReadResult error = %v, want %v", name, err, sandbox.ErrMalformed)

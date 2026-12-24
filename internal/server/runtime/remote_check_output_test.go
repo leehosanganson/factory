@@ -172,3 +172,14 @@ func TestCheckOutputIsLeftOutForAnOlderController(t *testing.T) {
 		t.Fatal("the Worker's own evidence changed")
 	}
 }
+
+// The Worker's own secret in this test is "test-secret".
+func TestAWorkerHidesItsSecretsInCheckOutput(t *testing.T) {
+	for _, exit := range []string{"0", "1"} {
+		config := configRemoteWithChecks([][]string{{"sh", "-c", "echo using test-secret; exit " + exit}}, nil)
+		finished, _, _, _ := runAutoCheckHarness(t, config, 0)
+		if len(finished.Evidence.Checks) != 1 || finished.Evidence.Checks[0].Output != "using [redacted]" {
+			t.Errorf("exit %s: checks = %+v", exit, finished.Evidence.Checks)
+		}
+	}
+}

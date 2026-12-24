@@ -131,3 +131,21 @@ func TestRemoteWorkerRefusesPolicyForAnotherProviderBackend(t *testing.T) {
 		}
 	}
 }
+
+func TestServerSecretsAreHidden(t *testing.T) {
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenFile, []byte("made-up-provider-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, dsn, text, want string }{
+		{"provider token", "", "made-up-provider-token ok", "[redacted] ok"},
+		{"database password", "postgres://factory:long-password@db/factory", "long-password for factory", "[redacted] for factory"},
+		{"a password that is a common word", "postgres://factory:factory@db/factory", "factory tests", "factory tests"},
+		{"no password", "postgres://factory@db/factory", "factory tests", "factory tests"},
+	} {
+		redact := redactServerSecrets(restserver.Config{Provider: restserver.ProviderConfig{Backend: restserver.ProviderBackendGitHub, TokenFile: tokenFile}, Persistence: restserver.PersistenceConfig{DSN: tc.dsn}})
+		if got := redact(tc.text); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

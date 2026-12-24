@@ -127,9 +127,14 @@ func TestFinishTakesTheLargestCheckOutputAndNoMore(t *testing.T) {
 		"too many lines": `"output":"` + strings.Repeat(`x\n`, restjobs.MaxVerificationOutputLines) + `x"`,
 		"terminal codes": `"output":"\u001b[31mFAIL"`,
 		"negative time":  `"duration_ms":-1`,
-		"cut, no output": `"output_truncated":true`,
+		// A check that passed has the smaller limits.
+		"too long for a pass":       `"outcome":"passed","output":"` + strings.Repeat("x", restjobs.MaxPassedOutputBytes+1) + `"`,
+		"too many lines for a pass": `"outcome":"passed","output":"` + strings.Repeat(`x\n`, restjobs.MaxPassedOutputLines) + `x"`,
 	} {
-		if response, checks := finishWithChecks(t, `[{"name":"tests","outcome":"failed",`+check+`}]`); response.Code != http.StatusBadRequest || checks != nil {
+		if !strings.Contains(check, `"outcome"`) {
+			check = `"outcome":"failed",` + check
+		}
+		if response, checks := finishWithChecks(t, `[{"name":"tests",`+check+`}]`); response.Code != http.StatusBadRequest || checks != nil {
 			t.Errorf("%s: finish = %d, stored %+v", name, response.Code, checks)
 		}
 	}

@@ -201,6 +201,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
 	switch {
 	case err != nil:
+		if len(sandboxChecks) > 0 {
+			// The run ended while its checks ran. Its own error stands.
+			plan.redact = redact
+			evidence, _ = sandboxCheckEvidence(plan, sandboxChecks)
+		}
 		if sandboxFailed {
 			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationSandboxUnavailable)
 		}
@@ -381,8 +386,8 @@ func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (
 		check := &evidence.Checks[i]
 		check.Outcome, check.DurationMS = string(result.Outcome), result.DurationMS
 		// The helper has cleaned and cut the output. Clean it again: it comes from the sandbox.
-		check.Output, check.OutputTruncated = checkoutput.Clean(result.Output, result.Outcome == sandbox.CheckPassed, plan.redact)
-		check.OutputTruncated = check.Output != "" && (check.OutputTruncated || result.OutputTruncated)
+		check.Output, check.OutputTruncated = checkoutput.Clean(result.Output, check.Outcome, plan.redact)
+		check.OutputTruncated = check.OutputTruncated || result.OutputTruncated
 		if result.Reason == sandbox.CheckMissingTool {
 			evidence.Checks[i].Detail = sandboxMissingToolDetail
 		}

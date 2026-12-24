@@ -154,3 +154,58 @@ func TestRecorderHoldsAFixedAmount(t *testing.T) {
 		t.Fatalf("recorder holds %d of %d bytes", len(recorder.window), cap(recorder.window))
 	}
 }
+
+// A cut line is better than nothing, whatever ends it, and the cut is always told.
+func TestOneLineLongerThanTheWindowKeepsItsEnd(t *testing.T) {
+	long := strings.Repeat("a", windowBytes+100)
+	for name, ending := range map[string]string{"no break": "", "a break": "\n", "blank lines": "\r\n \n\t\n", "a colour reset": "\n\x1b[0m\n"} {
+		check := record(t, restjobs.VerificationFailed, long+"the end"+ending)
+		if !strings.HasSuffix(check.Output, "aathe end") || !check.OutputTruncated {
+			t.Errorf("%s: kept %d bytes, truncated %v; want the end of the line", name, len(check.Output), check.OutputTruncated)
+		}
+	}
+	if check := record(t, restjobs.VerificationFailed, "FAIL\n"+strings.Repeat("\n", 2*windowBytes)); check.Output != "" || !check.OutputTruncated {
+		t.Errorf("blank end: check = %+v, want a cut and no text", check)
+	}
+}
+
+// Colour codes take most of the window, so what is left of it starts near the cut.
+func TestSecretWhereALongLineIsCutIsGone(t *testing.T) {
+	for shift := -2; shift <= len(madeUpSecret)+2; shift++ {
+		text := strings.Repeat("c", windowBytes) + strings.Repeat("a", maxSecretBytes-shift) + madeUpSecret
+		text += strings.Repeat("\x1b[0m", (windowBytes-len(text)+windowBytes)/4) + strings.Repeat("b", (windowBytes-len(text)+windowBytes)%4)
+		check := record(t, restjobs.VerificationFailed, text)
+		for size := 6; size <= len(madeUpSecret); size++ {
+			if tail := madeUpSecret[len(madeUpSecret)-size:]; strings.Contains(check.Output, tail) {
+				t.Fatalf("shift %d: output keeps %q", shift, tail)
+			}
+		}
+	}
+}
+
+func TestAnUnterminatedTerminalStringHidesNoSecretAndNoLaterLine(t *testing.T) {
+	check := record(t, restjobs.VerificationFailed, "\x1b]0;title\nFAIL\n\x1bPpayload\nexit 1\n")
+	if check.Output != "FAIL\n\nexit 1" {
+		t.Fatalf("output = %q", check.Output)
+	}
+	for shift := range 2 * len(madeUpSecret) {
+		check := record(t, restjobs.VerificationFailed, "\x1b]0;"+strings.Repeat("x", 1024-shift)+madeUpSecret+" \x1b[31mred\x1b[0m\n")
+		if strings.Contains(check.Output, "0123456789") || !strings.HasSuffix(check.Output, " red") {
+			t.Fatalf("shift %d: output = %q", shift, check.Output)
+		}
+	}
+}
+
+func TestHiddenCharactersNeitherReorderTextNorSplitASecret(t *testing.T) {
+	for _, hidden := range []rune{0x061c, 0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x202a, 0x202e, 0x2060, 0x2066, 0x2069, 0x00ad, 0xfe0f, 0xfeff, 0xe0041} {
+		check := record(t, restjobs.VerificationFailed, "token "+madeUpSecret[:9]+string(hidden)+madeUpSecret[9:]+"\n")
+		if check.Output != "token [redacted]" {
+			t.Errorf("%U: output = %q", hidden, check.Output)
+		}
+	}
+	// Hebrew, Persian with its non-joiner, a family, and a heart with its variation selector.
+	const readable = "\u05e9\u05dc\u05d5\u05dd \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \U0001f468\u200d\U0001f469\u200d\U0001f467 \u2764\ufe0f ok"
+	if check := record(t, restjobs.VerificationFailed, readable); check.Output != readable {
+		t.Errorf("output = %+q, want it unchanged", check.Output)
+	}
+}
