@@ -252,6 +252,14 @@ test('the kind filter, the project filter and the title search each work alone a
   await expect.poll(() => titles(page)).toEqual(['Kitchen budget']);
 });
 
+test('a scoped search marks a literal title match without repeating the folder', async ({ page }) => {
+  await signIn(page);
+  await openEverything(page, '?project=home-reno&q=PLAN');
+  await expect(page.locator('.every-link mark')).toHaveText('plan');
+  await expect(page.getByRole('link', { name: 'Renovation plan', exact: true })).toBeVisible();
+  await expect(page.locator('.every-project')).toHaveCount(0);
+});
+
 test('page text is searched too, so a page that matches its text shows', async ({ page }) => {
   await signIn(page);
   await openEverything(page);

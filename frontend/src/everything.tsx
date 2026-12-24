@@ -236,17 +236,25 @@ function useRowOrder(view: string, sorted: Row[], hold: boolean): Row[] {
 // EverythingRow shows one mark: a request's status, or a notebook's or page's kind. A folder that only repeats the
 // row's title is left out, so a notebook does not name itself twice and shows just its project. A limited
 // folder shows its lock beside its name, which for a notebook is the title.
-function EverythingRow({ row, gap }: { row: Row; gap: boolean }) {
+function Match({ title, term }: { title: string; term: string }) {
+  if (!term) return title;
+  const start = title.toLocaleLowerCase().indexOf(term.toLocaleLowerCase());
+  if (start < 0) return title;
+  const end = start + term.length;
+  return <>{title.slice(0, start)}<mark>{title.slice(start, end)}</mark>{title.slice(end)}</>;
+}
+
+function EverythingRow({ row, gap, term, scoped }: { row: Row; gap: boolean; term: string; scoped: boolean }) {
   const kind = rowWords[row.kind];
   const { folder, project } = row.label;
-  const own = !folder || folder === row.title;
+  const own = scoped || !folder || folder === row.title;
   const name = row.status ? `${kind}: ${row.status.word}` : kind;
-  return <li className={`every-row${gap ? ' every-gap' : ''}`} data-kind={row.kind}>
+  return <li className={`every-row${gap ? ' every-gap' : ''}`} data-kind={row.kind} data-scoped={scoped || undefined} data-priority={row.rank < 2 || undefined}>
     {row.status
       ? <span className="every-mark" role="img" aria-label={name} title={name} data-tone={row.status.tone}><Icon name={statusIcons[row.status.key]} /></span>
       : <span className="every-mark" role="img" aria-label={name} title={name}><Icon name={rowIcons[row.kind]} /></span>}
-    <span className="every-title"><a className="every-link" href={row.href}>{row.title}</a>{own && <ProjectLock name={row.project} />}</span>
-    {(project || !own) && <span className="every-project"><span className="every-project-name">{own ? project!.name : <FolderName label={row.label} />}</span>{!own && <ProjectLock name={row.project} />}</span>}
+    <span className="every-title"><a className="every-link" href={row.href} title={row.title}><Match title={row.title} term={term}/></a>{own && <ProjectLock name={row.project} />}</span>
+    {!scoped && (project || !own) && <span className="every-project"><span className="every-project-name">{own ? project!.name : <FolderName label={row.label} />}</span>{!own && <ProjectLock name={row.project} />}</span>}
     <span className="every-face">{row.agent ? <Face name={row.agent} agent /> : row.owner ? <Face name={row.owner} /> : null}</span>
     {row.updated > 0 && <time className="every-time" dateTime={new Date(row.updated).toISOString()} title={new Date(row.updated).toLocaleString()}>{shortAge(row.updated)}</time>}
   </li>;
@@ -322,9 +330,8 @@ export function EverythingPage({ directory, role, hash, onNewRequest }: { direct
     if (address.project && !labels.has(address.project)) sorted.unshift(nameOf(address.project));
     const looks = new Map<string, Look & { text: string }>();
     for (const { id, name, picture } of [...stored].sort((a, b) => a.name.localeCompare(b.name))) looks.set(projectValue(id), { text: name, mark: { picture, name } });
-    // Someone without a project sees the folders as plain names, with no picture to tell them from anything.
     const books = new Set(notebooks.list?.map((notebook) => notebook.name));
-    for (const label of sorted) looks.set(folderValue(label.alias), { text: label.text, label, mark: stored.length ? { notebook: books.has(label.alias) } : undefined });
+    for (const label of sorted) looks.set(folderValue(label.alias), { text: label.text, label, mark: notebooks.list ? { notebook: books.has(label.alias) } : undefined });
     return looks;
   }, [rows, address.project, nameOf, stored, notebooks.list]);
   const chosen = address.group ? projectValue(address.group) : address.project && folderValue(address.project);
@@ -408,7 +415,7 @@ export function EverythingPage({ directory, role, hash, onNewRequest }: { direct
     {hasRows && <ul ref={listRef} className="every-list" aria-label="Everything" onFocus={() => setFocusInside(true)}
       onPointerEnter={() => setHoverInside(true)} onPointerLeave={() => setHoverInside(false)}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusInside(false); }}>
-      {shown.map((row, index) => <EverythingRow key={row.key} row={row} gap={index > 0 && shown[index - 1].rank < 2 && row.rank === 2} />)}
+      {shown.map((row, index) => <EverythingRow key={row.key} row={row} term={term} scoped={!!address.project} gap={index > 0 && shown[index - 1].rank < 2 && row.rank === 2} />)}
     </ul>}
     {shown.length === 0 && waiting && !showEmpty && !group.unread && <LoadingRows />}
     {showEmpty && <div className="empty every-empty" data-message="note"><p>{emptyWords}</p>{emptyAction}</div>}

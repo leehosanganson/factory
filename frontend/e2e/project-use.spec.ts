@@ -250,12 +250,13 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await expect(row(page, 'Paint the stall')).toHaveCount(0);
   });
 
-  test('someone without a project sees the lists as they were', async ({ page }) => {
+  test('folders have book and code marks even without a project', async ({ page }) => {
     await openProjects(page, { projects: [] });
     await expect(row(page, 'Order the oven').locator('.every-project')).toHaveText('Opening plan');
     await filter(page).click();
     await expect(options(page)).toHaveText(['All projects', site, 'Market stall', 'Opening plan', 'Recipes', 'Suppliers', 'Names'].sort((a, b) => a === 'All projects' ? -1 : b === 'All projects' ? 1 : a.localeCompare(b)));
-    await expect(options(page).locator('.project-tile, .project-picture')).toHaveCount(0);
+    await expect(options(page).locator('.project-tile')).toHaveCount(6);
+    await expect(options(page).locator('.project-picture')).toHaveCount(0);
     await page.keyboard.press('Escape');
     const form = await newRequest(page);
     await form.locator('#draft-repository').click();
