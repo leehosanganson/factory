@@ -37,10 +37,9 @@ const (
 	pictureSpareFiles = 500
 	// pictureHeadBytes is how much of a picture's start shows its kind.
 	pictureHeadBytes = 12
-	// The names of a picture being added, and of the note that says which name it got. Both are save files, so no list
-	// shows them, no save commits them, and they are removed when they are old.
+	// The name of a picture being added. It is a save file, so no list shows it, no save commits it, and it is removed
+	// when it is old.
 	pictureUploadPrefix = ".save-picture-"
-	pictureDonePrefix   = ".save-done-"
 	pictureUploadSuffix = ".tmp"
 )
 
@@ -423,12 +422,6 @@ func (f *Folder) AddPicture(ctx context.Context, name string, chunk PictureChunk
 			return Picture{}, err
 		}
 	}
-	// The note answers a last piece that is sent again because its answer was lost.
-	if fd, err := unix.Openat(dirFD, pictureUploadFile(pictureDonePrefix, chunk.Upload), unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600); err == nil {
-		note := os.NewFile(uintptr(fd), chunk.Upload)
-		_, _ = note.WriteString(final)
-		_ = note.Close()
-	}
 	_ = unix.Unlinkat(dirFD, partial, 0)
 	_ = pagesDir.Sync()
 	return Picture{File: final, Size: end}, nil
@@ -482,23 +475,37 @@ func newPictureName(pagesDir *os.File, file string, data []byte) (final string, 
 	return final, false, pictures, nil
 }
 
-// pictureAlreadyAdded answers the last piece of a picture that was already added, for as long as its note is kept.
+// pictureAlreadyAdded answers a last piece that is sent again because its answer was lost. The upload's picture is the
+// one with its name or a numbered one, the same size, and the piece at its end.
 func pictureAlreadyAdded(pagesDir *os.File, chunk PictureChunk) (Picture, bool) {
 	if !chunk.Done {
 		return Picture{}, false
 	}
-	fd, err := unix.Openat(int(pagesDir.Fd()), pictureUploadFile(pictureDonePrefix, chunk.Upload), unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	entries, err := pagesDir.ReadDir(-1)
 	if err != nil {
 		return Picture{}, false
 	}
-	note := os.NewFile(uintptr(fd), chunk.Upload)
-	defer note.Close()
-	name, err := io.ReadAll(io.LimitReader(note, 1<<10))
-	if err != nil {
-		return Picture{}, false
+	end := chunk.Offset + int64(len(chunk.Data))
+	names := map[string]bool{}
+	for attempt := 1; attempt <= len(entries)+1; attempt++ {
+		names[pictureFileName(chunk.File, attempt)] = true
 	}
-	picture, err := checkPicture(pagesDir, string(name))
-	return Picture{File: picture.File, Size: picture.Size}, err == nil && picture.Size == chunk.Offset+int64(len(chunk.Data))
+	for _, entry := range entries {
+		if !names[entry.Name()] {
+			continue
+		}
+		file, size, err := openPicture(pagesDir, entry.Name())
+		if err != nil {
+			continue
+		}
+		written := make([]byte, len(chunk.Data))
+		_, err = file.ReadAt(written, chunk.Offset)
+		_ = file.Close()
+		if err == nil && size == end && bytes.Equal(written, chunk.Data) {
+			return Picture{File: entry.Name(), Size: size}, true
+		}
+	}
+	return Picture{}, false
 }
 
 // AbortPicture removes the hidden file of a picture whose adding stopped. One that is already gone is not an error.

@@ -236,17 +236,17 @@ func TestTheLastPieceOfAPictureMayBeSentAgain(t *testing.T) {
 	if got := listedPictures(t, folder, name); !slices.Equal(got, []string{"Photo 2.png", "Photo.png"}) {
 		t.Fatalf("pictures = %q", got)
 	}
+	if files := folderFiles(t, filepath.Join(dir, "pages")); slices.ContainsFunc(files, isSaveTemp) {
+		t.Fatalf("an added picture leaves a hidden file: %q", files)
+	}
 	if status := testGit(t, dir, "status", "--porcelain"); strings.Contains(status, "Photo") {
 		t.Fatalf("a picture is not committed: %q", status)
 	}
-	// Once the note of the upload is gone, the person adds the picture again and gets the one that is there.
-	old := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(filepath.Join(dir, "pages", pictureUploadFile(pictureDonePrefix, uploadOne)), old, old); err != nil {
-		t.Fatal(err)
-	}
-	listedPictures(t, folder, name)
-	if _, err := folder.AddPicture(ctx, name, last); !errors.Is(err, ErrSourceUploadLost) {
-		t.Fatalf("a late last piece: err = %v", err)
+	other := last
+	other.Data = slices.Clone(last.Data)
+	other.Data[0]++
+	if _, err := folder.AddPicture(ctx, name, other); !errors.Is(err, ErrSourceUploadLost) {
+		t.Fatalf("the last piece of another picture: err = %v", err)
 	}
 	if picture := mustAddPicture(t, folder, name, uploadThree, "Photo.png", content); picture.File != "Photo 2.png" {
 		t.Fatalf("the picture again = %q", picture.File)
@@ -414,4 +414,17 @@ func TestANotebookHoldsAtMost500PicturesAndStaysOpen(t *testing.T) {
 	if _, err := small.SavePage(context.Background(), other, "pages/ideas.md", "# Ideas\n", "", ActorYou, ""); err != nil {
 		t.Fatalf("a save in a notebook with no room for pictures: %v", err)
 	}
+}
+
+func folderFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
 }
