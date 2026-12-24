@@ -66,10 +66,10 @@ func (h *Handler) agentMayComplete(w http.ResponseWriter, person viewer, threadI
 		writeAgentRefusal(w, "This ticket has work on it. A person decides about its result in Factory.")
 		return "", false
 	}
-	if len(snapshot.Jobs) > 0 {
-		latest = snapshot.Jobs[len(snapshot.Jobs)-1].ID
+	if len(snapshot.Jobs) == 0 {
+		return restjobs.NoRun, true
 	}
-	return latest, true
+	return snapshot.Jobs[len(snapshot.Jobs)-1].ID, true
 }
 
 type proposedPageResponse struct {

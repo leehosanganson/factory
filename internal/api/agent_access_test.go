@@ -217,6 +217,26 @@ func TestAgentCannotAcceptAResultOrSteer(t *testing.T) {
 	assertError(t, w.asAgent(bobHere, "POST", path+"/complete", ""), http.StatusNotFound, "not_found")
 }
 
+// Work that starts while an agent closes a ticket keeps it open, or nobody would look at the result.
+func TestAgentCannotCloseATicketWhoseWorkJustStarted(t *testing.T) {
+	w := newLeakWorld(t)
+	fresh := w.created(aliceHere, "/v1/threads", `{"repository":"widget","task":"Tidy the shed","start":false}`)
+	failed, _ := w.run("alice", "widget", "Paint the fence")
+	w.finish(restjobs.StatusFailed, "fence")
+	for name, thread := range map[string]string{"first run": fresh, "next run": failed} {
+		w.store.beforeClose = func() {
+			_, _, _, err := w.store.AdmitThreadJobAs(thread, w.key(), "alice", restjobs.Request{Repository: "widget", Task: "Go on"})
+			w.check(err)
+		}
+		assertError(t, w.asAgent(aliceHere, "POST", "/v1/threads/"+thread+"/complete", ""), http.StatusConflict, "thread_changed")
+		snapshot, err := w.store.GetThread(thread)
+		w.check(err)
+		if snapshot.Thread.CompletedAt != nil {
+			t.Errorf("%s: the ticket was closed", name)
+		}
+	}
+}
+
 // The main folder decides who sees a project, so an agent can neither choose it nor move it away.
 func TestAgentCannotChangeWhoSeesAProject(t *testing.T) {
 	w := newLeakWorld(t)
@@ -299,6 +319,22 @@ func TestAgentPageChangeWaitsForAPerson(t *testing.T) {
 	credits := projectsfolder.DecodeContributors(x.pages.credits[len(x.pages.credits)-1])
 	if x.pages.disk() != after || len(credits) != 1 || credits[0].Person != "admin" || !strings.HasPrefix(credits[0].Label, "Claude") || credits[0].Direct {
 		t.Fatalf("saved %q by %+v", x.pages.disk(), credits)
+	}
+}
+
+// The history refuses a name with @, < or >, and would then lose who made the change.
+func TestAgentPageCreditKeepsAPersonsUnusualName(t *testing.T) {
+	x := newLiveHarness(t, "One\n")
+	x.handler.config.People = []Person{{ID: "admin", Name: "Mira <the> @boss"}}
+	if status, data := x.sendAgent("PUT", agentPagePath, pageBody("Two\n", textHash("One\n"))); status != http.StatusOK {
+		t.Fatalf("propose %d %s", status, data)
+	}
+	snapshot := x.open("admin")
+	x.send("admin", http.MethodPost, livePath+"/suggestions/"+snapshot.Suggestions[0].ID+"/keep", "k1", `{"epoch":"`+snapshot.Epoch+`"}`)
+	x.save("admin", snapshot, "s1")
+	credits := projectsfolder.DecodeContributors(x.pages.credits[len(x.pages.credits)-1])
+	if len(credits) != 1 || credits[0].Label != "Claude, for Mira the boss" {
+		t.Fatalf("saved by %+v", credits)
 	}
 }
 

@@ -265,9 +265,12 @@ func (h *Handler) completeThread(w http.ResponseWriter, r *http.Request, threadI
 	}
 	snapshot, err := threadStore.CompleteLatestThreadAs(threadID, caller.ID, caller.Role == "operator", latest)
 	if err != nil {
-		if errors.Is(err, restjobs.ErrThreadClosed) {
+		switch {
+		case errors.Is(err, restjobs.ErrThreadClosed):
 			writeError(w, http.StatusConflict, "thread_closed", "Thread is already completed.")
-		} else {
+		case latest != "" && errors.Is(err, restjobs.ErrNotFound):
+			writeError(w, http.StatusConflict, "thread_changed", "This ticket changed meanwhile. Read it again.")
+		default:
 			h.writeManagerError(w, err)
 		}
 		return

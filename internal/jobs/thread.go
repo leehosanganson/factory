@@ -266,7 +266,7 @@ type ThreadStore interface {
 	ListThreadsForPrincipal(ctx context.Context, principalID string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error)
 	ListThreadsForRepositories(ctx context.Context, repositories []string, open OpenProjects, before, snapshotSequence uint64, limit int) (ThreadPage, error)
 	CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error)
-	// A nonempty jobID requires that run to still be the latest at commit.
+	// A nonempty jobID requires that run to still be the latest at commit, and NoRun that there is still none.
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error)
 	// FinishKeptThreadAs is CompleteLatestThreadAs for a person who kept the pages of keptID. ReopenKeptThreadAs undoes
 	// only that: a Thread finished in any other way, or by keeping another run, stays as it is.
@@ -537,7 +537,11 @@ func (m *LocalManager) completeThread(id, principalID string, operator bool, job
 	if thread == nil || !threadOwnerMayChange(principalID, operator, thread.submitter, thread.owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
-	if jobID != "" && (len(thread.jobIDs) == 0 || thread.jobIDs[len(thread.jobIDs)-1] != jobID) {
+	latest := NoRun
+	if len(thread.jobIDs) > 0 {
+		latest = thread.jobIDs[len(thread.jobIDs)-1]
+	}
+	if jobID != "" && jobID != latest {
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	if thread.completedAt == nil {
