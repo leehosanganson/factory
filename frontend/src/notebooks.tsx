@@ -1,6 +1,7 @@
 import { Select } from './select';
 import { Icon, IconButton, IconLink } from './icons';
 import { Face } from './face';
+import { date, shortAgo } from './dates';
 import { ProjectLock } from './project-lock';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -20,7 +21,7 @@ import { ResultScreen } from './notebook-review';
 
 // notebookPrivacyWords says where a notebook's text goes. It holds on every setup: pages are files in the projects
 // folder, and a hand-off sends the request and the notebook text to the AI service the operator chose, which everyone can see in Agents.
-const notebookPrivacyWords = (service?: string) => <>Pages are saved as plain files on your Factory server. When you hand a request to an agent, the request and the notebook text go to {service || <>the AI service shown on the <a href="#agents">Agents page</a></>}.</>;
+const notebookPrivacyWords = (service?: string) => `Pages are plain files on your Factory server. Work you give an agent, and the notebook text, go to ${service || 'the AI service on the Agents page'}.`;
 
 export const notebookTemplates = [
   { id: 'blank', label: 'Blank' },
@@ -43,11 +44,6 @@ export function notebookRoute(hash: string): { name: string; file: string; histo
   return { name, file, history: section === 'history', version, result: '' };
 }
 
-function updatedText(value: string): string {
-  const time = new Date(value);
-  return Number.isNaN(time.getTime()) ? '' : `Updated ${time.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
-}
-
 // AgentOf names the agent on a request the app has already loaded.
 type AgentOf = (threadID: string) => string | undefined;
 
@@ -63,7 +59,7 @@ export function NotebookScreen({ csrf, hash, setup, agentOf }: { csrf: string; h
       {name && file && history && version && <OldVersion key={`${name}/${file}/${version}`} csrf={csrf} name={name} file={file} version={version} />}
       {name && file && history && !version && <PageHistory key={`${name}/${file}/history`} name={name} file={file} />}
       {name && file && !history && <NotebookPage key={`${name}/${file}`} csrf={csrf} name={name} file={file} setup={setup} />}
-      {name && !file && <NotebookPages key={name} name={name} serviceLabel={handService(setup.agents)} />}
+      {name && !file && <NotebookPages key={name} csrf={csrf} name={name} serviceLabel={handService(setup.agents)} />}
     </PageBoundary>
   );
 }
@@ -245,13 +241,14 @@ function NewNotebook({ csrf, cancel }: { csrf: string; cancel: () => void }) {
 }
 
 // NotebookPages lists one notebook's pages. Files Factory cannot show are listed as skipped, with the reason.
-function NotebookPages({ name, serviceLabel }: { name: string; serviceLabel?: string }) {
+function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: string; serviceLabel?: string }) {
   const [title, setTitle] = useState('');
   const [list, setList] = useState<PageList>();
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState('');
   const [downloading, setDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState('');
+  const [starting, setStarting] = useState(false);
+  const [actionError, setActionError] = useState('');
   useEffect(() => {
     let active = true;
     Promise.all([
@@ -268,42 +265,54 @@ function NotebookPages({ name, serviceLabel }: { name: string; serviceLabel?: st
   }, [name, attempt]);
   const downloadNotebook = async () => {
     setDownloading(true);
-    setDownloadError('');
+    setActionError('');
     try {
       saveFile(await notebookZip(name), `${name}.zip`);
     } catch (caught) {
-      setDownloadError(caught instanceof NotebookError && caught.message ? caught.message : downloadFailure);
+      setActionError(caught instanceof NotebookError && caught.message ? caught.message : downloadFailure);
     } finally {
       setDownloading(false);
     }
   };
+  // The first page starts as an untitled one and opens for writing. A save without a base hash never replaces a page.
+  const startPage = async () => {
+    setStarting(true);
+    setActionError('');
+    try {
+      await notebookCall(`/${encodeURIComponent(name)}/pages/untitled.md`, 'PUT', csrf, { content: '# Untitled\n\n', base_hash: '' });
+      window.location.hash = pageHref(name, 'untitled.md');
+    } catch (caught) {
+      setActionError(messageOf(caught));
+      setStarting(false);
+      // Someone else made the page first, so show it.
+      if (caught instanceof NotebookError && caught.code === 'page_exists') setAttempt(value => value + 1);
+    }
+  };
   useAnnounce(failed, 'assertive');
   useAnnounce(!failed && !list && 'Loading pages', 'polite', 1000);
-  useAnnounce(downloadError, 'assertive');
+  useAnnounce(actionError, 'assertive');
   return (
-    <section className="notebook-page" aria-labelledby="notebook-title">
-      <p><IconLink icon="back" label="Back to notebooks" href="#notebooks" /></p>
-      <h1 id="notebook-title">{title}</h1>
-      <p className="muted notebook-privacy">{notebookPrivacyWords(serviceLabel)}</p>
-      {failed && <ListError message={failed} retry={() => { setFailed(''); setAttempt(value => value + 1); }} />}
-      {!failed && !list && <LoadingRows />}
-      {list && list.pages.length === 0 && <p className="empty">No pages yet.</p>}
+    <Page id="notebook" className="notebook-page" title={title}
+      back={<IconLink icon="back" label="Back to notebooks" href="#notebooks" />}
+      tools={<>
+        <IconLink icon="info" label={notebookPrivacyWords(serviceLabel)} href="#agents" />
+        {list && list.pages.length > 0 && <IconButton icon="download" label={downloading ? 'Preparing the zip…' : 'Download the whole notebook (.zip)'} disabled={downloading} onClick={() => void downloadNotebook()} />}
+      </>}
+      messages={<>
+        {failed && <ListError message={failed} retry={() => { setFailed(''); setAttempt(value => value + 1); }} />}
+        {!failed && !list && <LoadingRows />}
+        {actionError && <p data-message="error" className="notebook-error">{actionError}</p>}
+      </>}>
+      {list && list.pages.length === 0 && <div className="actions"><button type="button" disabled={starting} onClick={() => void startPage()}>New page</button></div>}
       {list && list.pages.length > 0 && (
-        <>
-          <h2>Pages</h2>
-          <ul className="page-list" aria-label="Pages">
-            {list.pages.map((page) => (
-              <li key={page.file}>
-                <a className="page-link" href={pageHref(name, page.file)}>{page.title || page.file}</a>
-                <span className="muted">{updatedText(page.updated_at)}</span>
-              </li>
-            ))}
-          </ul>
-          <div className="actions notebook-download">
-            <IconButton icon="download" label={downloading ? 'Preparing the zip…' : 'Download the whole notebook (.zip)'} disabled={downloading} onClick={() => void downloadNotebook()} />
-          </div>
-          {downloadError && <p data-message="error" className="notebook-error">{downloadError}</p>}
-        </>
+        <ul className="page-list" aria-label="Pages">
+          {list.pages.map((page) => (
+            <li key={page.file}>
+              <a className="page-link" href={pageHref(name, page.file)}>{page.title || page.file}</a>
+              <time dateTime={page.updated_at} title={date(page.updated_at)}>{shortAgo(page.updated_at)}</time>
+            </li>
+          ))}
+        </ul>
       )}
       {list?.truncated && <p className="muted">This notebook has more pages than are listed here.</p>}
       {list && list.skipped.length > 0 && (
@@ -312,12 +321,13 @@ function NotebookPages({ name, serviceLabel }: { name: string; serviceLabel?: st
           <ul className="skipped-list" aria-label="Skipped files">
             {list.skipped.map((entry) => (
               <li key={entry.file}>
-                <span className="skipped-label">Skipped</span> <strong>{entry.file}</strong>: {entry.problem}
+                <span className="row-mark" data-tone="warn" aria-hidden="true"><Icon name="warning" /></span>
+                <span><strong>{entry.file}</strong>: {entry.problem}</span>
               </li>
             ))}
           </ul>
         </>
       )}
-    </section>
+    </Page>
   );
 }

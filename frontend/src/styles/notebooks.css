@@ -11,7 +11,7 @@
 }
 .notebook-page button, .notebook-page .back-link { min-height: var(--button-height); }
 .notebook-page .back-link { display: inline-flex; align-items: center; padding: 8px 0; color: var(--accent); font-weight: 500; }
-.notebook-list, .page-list, .skipped-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.notebook-list, .page-list, .skipped-list { list-style: none; margin: 0; padding: 0; display: grid; }
 .linked-from { border-top: 1px solid var(--line); padding: var(--space-4) 8px 0; overflow-wrap: anywhere; }
 .linked-from h2 { font-size: .875rem; color: var(--muted); margin: 0; }
 .linked-from a { display: block; padding-block: var(--space-2); color: var(--accent); text-decoration: none; line-height: 1.5; }
@@ -25,10 +25,6 @@
 .worker-sessions-disclosure > summary::after { content: ""; flex: none; width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform 0.15s ease; margin-right: 4px; }
 .worker-sessions-disclosure[open] > summary::after { transform: rotate(-135deg); }
 .notebook-link, .page-link { display: flex; align-items: center; min-height: 44px; text-decoration: none; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
-.notebook-link:hover, .page-link:hover { border-color: var(--brand); color: var(--brand); }
-.page-list li { display: grid; gap: 4px; }
-.skipped-list li { padding: 8px 12px; background: var(--warn-tint); overflow-wrap: anywhere; }
-.skipped-label { font-size: .875rem; font-weight: 500; color: var(--warn); }
 .notebook-form, .page-editor { display: grid; gap: 10px; max-width: 520px; min-width: 0; }
 .page-editor { max-width: none; }
 .notebook-page select { min-height: 44px; }
@@ -69,7 +65,7 @@
 /* One saved version. Its header and text share the page editor's column, and its controls are compact on a desktop. */
 .workbench .page-frame.old-version { max-width: 720px; margin: 0; }
 /* A phone title hides its overflow, which would cut the last letter by a part of a pixel. */
-.old-version .page-head h1 { padding-right: 2px; }
+.old-version .page-head h1, [data-page="notebook"] .page-head h1 { padding-right: 2px; }
 /* A dot stands before each fact, and the edge hides the dot of a fact that starts a line. A fact moves
    to the next line whole before it breaks. */
 .version-facts { display: flex; flex-wrap: wrap; margin-left: calc(-1 * var(--space-4)); clip-path: inset(0 0 0 var(--space-4)); }
@@ -180,6 +176,12 @@
 .markdown code { font-family: var(--font-mono); font-size: .875rem; overflow-wrap: anywhere; }
 .markdown p, .markdown li { margin: 0; }
 .markdown ul, .markdown ol { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
+/* A task's box stands where the item's bullet would, and looks like the editor's. After a number it follows the number. */
+.markdown ul > li:has(> .task-box, > .document-block > .task-box) { list-style: none; }
+.task-box { position: relative; display: inline-block; box-sizing: border-box; width: 16px; height: 16px; margin: 0 6px 0 -22px; vertical-align: -3px; border: 1.5px solid var(--line-strong); border-radius: 4px; background: var(--panel); print-color-adjust: exact; }
+.markdown ol .task-box { margin-left: 0; }
+.task-box[data-done] { border-color: var(--accent); background: var(--accent); }
+.task-box[data-done]::before { content: ""; position: absolute; left: 4px; top: 1px; width: 5px; height: 8px; border: solid var(--on-accent); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .markdown-table { position: relative; max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
 @media screen {
   /* The local layer covers the shadow when the last column is fully in view. */

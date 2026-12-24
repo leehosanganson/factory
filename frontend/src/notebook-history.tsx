@@ -1,10 +1,10 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { IconLink } from './icons';
-import { headingTag, Markdown, markdownBlocks, MarkdownTable, renderInline } from './markdown';
-import { cellClass } from './markdown-lines';
+import { Markdown } from './markdown';
 import { LoadedPageLinks } from './page-links';
 import { useAnnounce } from './announcer';
-import { isParagraph, listLine, pageChanges, type Change, type Piece, type TableChange } from './page-changes';
+import { PageChange, SameBlock } from './page-change-view';
+import { isParagraph, pageChanges, type Change } from './page-changes';
 import { ListError, Page } from './page';
 import { messageOf, notebookCall, NotebookError, type PageRead, type VersionList, type Version, type VersionRead } from './notebook-api';
 import { historyHref, pageHref, versionHref } from './notebook-links';
@@ -112,21 +112,6 @@ export function PageHistory({ name, file }: { name: string; file: string }) {
   );
 }
 
-// ListItem is one list item on its own, with its own number and depth.
-function ListItem({ mark, children }: { mark: string; children: ReactNode }) {
-  const [, indent, sign] = /^([ \t]*)(\S+)/.exec(mark)!;
-  const depth = Math.min(Math.floor(indent.replace(/\t/g, '    ').length / 2), 5);
-  const style = depth ? { marginInlineStart: depth * 22 } : undefined;
-  return /^\d/.test(sign) ? <ol start={parseInt(sign, 10)} style={style}><li>{children}</li></ol> : <ul style={style}><li>{children}</li></ul>;
-}
-
-// SameBlock is a block that did not change, drawn as the page draws it.
-function SameBlock({ text }: { text: string }) {
-  const mark = listLine.exec(text)?.[0];
-  if (mark) return <ListItem mark={mark}>{renderInline(text.slice(mark.length).trim(), 'item')}</ListItem>;
-  return <>{markdownBlocks(text, 1)}</>;
-}
-
 // Unchanged is a fold in the text. Its accessible name adds the first hidden words, so several folds can be told apart.
 // Opening it moves focus to the text that takes the button's place.
 function Unchanged({ blocks }: { blocks: string[] }) {
@@ -134,59 +119,13 @@ function Unchanged({ blocks }: { blocks: string[] }) {
   const text = useRef<HTMLDivElement>(null);
   useEffect(() => { if (open) text.current?.focus({ preventScroll: true }); }, [open]);
   if (open) return <div ref={text} className="markdown unchanged-text" role="group" aria-label="Unchanged text" tabIndex={-1}>
-    {blocks.map((block, i) => <SameBlock key={i} text={block} />)}
+    {blocks.map((block, i) => <SameBlock key={i} text={block} shift={1} />)}
   </div>;
   const start = blocks.join(' ').match(/[\p{L}\p{M}\p{N}]+/gu)?.slice(0, 6).join(' ');
   const what = !blocks.every(isParagraph) ? 'unchanged text' : blocks.length === 1 ? '1 unchanged paragraph' : `${blocks.length} unchanged paragraphs`;
   return <button type="button" className="unchanged-fold" onClick={() => setOpen(true)}>
     Show {what}{start && <span className="sr-only">starting with {start}</span>}
   </button>;
-}
-
-// Marks draws added and removed text as tracked changes. The space around a mark stays plain.
-function Marks({ pieces }: { pieces: Piece[] }) {
-  return <>{pieces.map(({ kind, text }, i) => {
-    if (kind === 'same') return text;
-    const Tag = kind === 'added' ? 'ins' : 'del';
-    const words = text.trim() || text;
-    const at = text.indexOf(words);
-    const before = i > 0 && pieces[i - 1].kind === 'removed' ? pieces[i - 1].text : '';
-    const apart = kind === 'added' && !!before && !/\s$/.test(before) && !/^\s/.test(text);
-    return <Fragment key={i}>
-      {text.slice(0, at)}
-      <Tag className={apart ? 'apart' : undefined}><span className="sr-only">{kind === 'added' ? 'Added: ' : 'Removed: '}</span>{words}</Tag>
-      {text.slice(at + words.length)}
-    </Fragment>;
-  })}</>;
-}
-
-function EditedBlock({ pieces }: { pieces: Piece[] }) {
-  const [first, ...rest] = pieces;
-  // A text that came or went, or that starts the same, can be a heading or a list item.
-  const text = rest.length === 0 || first.kind === 'same' ? first.text : '';
-  const heading = /^[ \t]{0,3}(#{1,6})[ \t]+/.exec(text);
-  const mark = heading?.[0] ?? listLine.exec(text)?.[0];
-  if (!mark) return <p className="edited-text"><Marks pieces={pieces} /></p>;
-  const content = <Marks pieces={[{ ...first, text: text.slice(mark.length) }, ...rest]} />;
-  if (!heading) return <ListItem mark={mark}>{content}</ListItem>;
-  const Tag = headingTag(heading[1].length, 1);
-  return <Tag>{content}</Tag>;
-}
-
-// ChangedTable is one table with its changed columns, rows and cells marked. A table that came or went is marked throughout.
-function ChangedTable({ align, columns, rows }: TableChange) {
-  const [header, ...body] = rows;
-  const label = header.kind === 'added' ? 'Added table' : header.kind === 'removed' ? 'Removed table' : 'Changed table';
-  const looks = (pieces: Piece[], added = false) => [added && 'is-added', cellClass(pieces.map(({ text }) => text).join(' '))].filter(Boolean).join(' ') || undefined;
-  const cell = (pieces: Piece[], key: string) => pieces.length === 1 && pieces[0].kind === 'same' ? renderInline(pieces[0].text, key) : <Marks pieces={pieces} />;
-  return <MarkdownTable label={label}>
-    <table>
-      <thead><tr>{header.cells.map((pieces, column) => <th key={column} className={looks(pieces)} scope="col" style={{ textAlign: align[column] }}>{cell(pieces, `h${column}`)}</th>)}</tr></thead>
-      <tbody>{body.map((row, i) => (
-        <tr key={i} className={row.kind === 'added' ? 'is-added' : undefined}>{row.cells.map((pieces, column) => <td key={column} className={looks(pieces, columns[column] === 'added' && row.kind !== 'removed')} style={{ textAlign: align[column] }}>{cell(pieces, `${i}-${column}`)}</td>)}</tr>
-      ))}</tbody>
-    </table>
-  </MarkdownTable>;
 }
 
 // comparedWith names the version the changes are counted from, for screen readers.
@@ -199,12 +138,8 @@ function ChangesText({ earlier, changes }: { earlier: VersionRead; changes: Chan
     {changes.length === 0 ? <p>{sameText}</p> : <div className="markdown page-changes">
       {changes.map((change, i) => {
         switch (change.kind) {
-          case 'spacing': return <p key={i} className="muted">{change.alone ? 'Only spacing or line breaks changed.' : 'Spacing or line breaks also changed.'}</p>;
-          case 'alignment': return <p key={i} className="muted">The alignment of a table column changed.</p>;
-          case 'edit': return <EditedBlock key={i} pieces={change.pieces} />;
-          case 'table': return <ChangedTable key={i} {...change} />;
           case 'hidden': return <Unchanged key={i} blocks={change.blocks} />;
-          case 'context': return <SameBlock key={i} text={change.text} />;
+          default: return <PageChange key={i} change={change} shift={1} />;
         }
       })}
     </div>}

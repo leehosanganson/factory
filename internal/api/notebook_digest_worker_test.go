@@ -3,7 +3,6 @@ package restapi
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -32,23 +31,14 @@ func TestDigestAsksTheNotebookWhichResultsWaitForReview(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	answered := make(chan *httptest.ResponseRecorder, 1)
-	notebookWorkerSync(handler)
-	go func() {
-		answered <- operatorRequest(handler, http.MethodGet, "/v1/digest", "")
-	}()
-	call := awaitNotebookCall(t, handler)
-	if call.Kind != "working" || call.Notebook != "plan" {
-		t.Fatalf("delivered call = %+v", call)
-	}
-	data, _ := json.Marshal(map[string][]string{"short_ids": {claim.Job.ID[:8]}})
-	notebookWorkerSync(handler, notebookResultDTO{ID: call.ID, OK: true, Message: "Listed.", Data: data})
-	reminders := awaitNotebookCall(t, handler)
-	if reminders.Kind != "reminders" {
-		t.Fatalf("second call = %+v, want reminders", reminders)
-	}
-	notebookWorkerSync(handler, notebookResultDTO{ID: reminders.ID, OK: true, Message: "Listed.", Data: []byte(`{"reminders":[],"truncated":false}`)})
-	response := <-answered
+	stop := serveNotebookWorker(handler, func(op notebookOpDeliver) (any, bool) {
+		if op.Kind == "working" {
+			return map[string]any{"short_ids": []string{claim.Job.ID[:8]}}, op.Notebook == "plan"
+		}
+		return map[string]any{"reminders": []any{}, "truncated": false}, op.Kind == "reminders"
+	})
+	defer stop()
+	response := operatorRequest(handler, http.MethodGet, "/v1/digest", "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("digest status = %d body = %s", response.Code, response.Body.String())
 	}

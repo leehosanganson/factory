@@ -711,7 +711,12 @@ func TestPostgresOwnershipProcessHelper(t *testing.T) {
 		if err := db.QueryRowContext(connectCtx, `SELECT pg_backend_pid()`).Scan(&backendPID); err != nil {
 			t.Fatalf("read PostgreSQL backend identity: %v", err)
 		}
-		if err := os.WriteFile(readyPath, []byte(strconv.Itoa(backendPID)), 0o600); err != nil {
+		// The parent reads this file as soon as it exists, so it must appear complete.
+		partialPath := readyPath + ".tmp"
+		if err := os.WriteFile(partialPath, []byte(strconv.Itoa(backendPID)), 0o600); err != nil {
+			t.Fatalf("write backend identity: %v", err)
+		}
+		if err := os.Rename(partialPath, readyPath); err != nil {
 			t.Fatalf("signal ready: %v", err)
 		}
 	} else if err := os.WriteFile(readyPath, []byte("ready"), 0o600); err != nil {

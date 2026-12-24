@@ -19,6 +19,7 @@ import type { TicketRequest } from './request-composer';
 import { boardLabels, dropQueuedWrites } from './ticket-fields';
 import { useThreadEvents } from './thread-events';
 import { focusCardAction, RequestReview, checkRequestTask, type Session, type Job, type ApproveOutcome } from './request-review';
+import { documentsResult } from './run-checks';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
 import { GitHubSettings, useIntakeStore } from './github-settings';
@@ -41,7 +42,7 @@ import { InvitePage } from './invite';
 import { ProjectChecksSettings } from './project-checks';
 import { type RequestTemplate, RequestTemplatesPanel, startNextRequestFrom, takeNextStart } from './request-templates';
 import { GoalPage, GoalsPage, goalIDFromHash, type GoalRef } from './goals';
-import { WeeklyDigest } from './weekly-digest';
+import { forgetDatedLines, WeeklyDigest } from './weekly-digest';
 import { NotebookScreen, NotebooksPage } from './notebooks';
 import { EverythingPage } from './everything';
 import { confirmLeave, hasUnsavedText } from './notebook-page';
@@ -605,7 +606,7 @@ function App() {
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++;
-      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setNotebookFirst(false); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules({}); setJobs({}); setNotice(''); setSetupNotice(''); setFirstRequestID('');
+      clearUnsentText(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setNotebookFirst(false); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules({}); setJobs({}); setNotice(''); setSetupNotice(''); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null;
     }
@@ -970,11 +971,13 @@ function App() {
     if (!thread || requestStatus(thread).key === 'done') return { ok: false, code: 'thread_closed', message: 'This request is already completed.' };
     const id = thread.id; setThreadPending(true);
     const job = threadJobs.at(-1);
-    const pullRequest = threadJobs.find((row) => row.pull_request?.can_merge)?.pull_request;
+    const merging = threadJobs.find((row) => row.pull_request?.can_merge);
+    const result = merging ?? job;
+    const documents = result && documentsResult(result);
     try {
       const outcome = await runAction({
         inlineFailure: true,
-        label: (result) => result.applying ? 'Approval sent' : result.merged ? `Approved. Pull request #${pullRequest?.number} merged.` : 'Approved. Request marked as done.',
+        label: (answer) => answer.applying ? 'Approval sent' : documents ? 'Approved.' : answer.merged ? `Approved. Pull request #${merging?.pull_request?.number} merged.` : 'Approved. Request marked as done.',
         run: async () => {
           const headers = job ? { 'If-Match': '"' + job.id + '"' } : undefined;
           return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);

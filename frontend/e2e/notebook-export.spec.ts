@@ -182,7 +182,7 @@ test('a notebook downloads as one zip of its pages, and a refusal says why', asy
   expect(request.method()).toBe('GET');
   expect(download.suggestedFilename()).toBe('house-plan.zip');
   if (shotDir) {
-    await cropScreen(page, page.locator('.notebook-download'), 'export-notebook', { dir: shotDir, dark: true });
+    await cropScreen(page, control, 'export-notebook', { dir: shotDir, dark: true });
   }
 });
 
