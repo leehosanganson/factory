@@ -6,6 +6,7 @@ import { Fragment, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { requestStatus, statuses, type RequestFields, type StatusKey } from './status';
 import { threadLabel } from './thread-card';
+import { personTurn, TurnFace } from './turn';
 import { notebookPageHref, notebookResultHref } from './notebook-links';
 import { announce, useAnnounce } from './announcer';
 import { ListError, LoadingRows, Page } from './page';
@@ -325,7 +326,9 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   useAnnounce(moved && digest && !loading ? weekLabel(digest, true) : '');
   const result = (item: DigestItem, laneStatus: StatusKey) => {
     const { word, tone, saysMore } = itemStatus(item, laneStatus);
-    return <Line title={threadLabel(item)} href={item.can_open ? `#request/${encodeURIComponent(item.id)}` : undefined} meta={[
+    // The digest names only the owner, so a request without one has no face.
+    const turn = item.owner ? personTurn(item) : undefined;
+    return <><Line title={threadLabel(item)} href={item.can_open ? `#request/${encodeURIComponent(item.id)}` : undefined} meta={[
       (byOwner || saysMore) && <span className="digest-status" data-tone={tone}>{word}</span>,
       !byOwner && item.owner && <span className="two-lines" title={item.owner_name || item.owner}>{item.owner_name || item.owner}</span>,
       item.notebook && `Notebook ${folderLabel(item.notebook).text}`,
@@ -333,7 +336,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
       item.review_job_id && item.notebook && <a href={notebookResultHref(item.notebook, item.review_job_id)}>Review changes</a>,
       item.finished_at && <span className="digest-date">{!byOwner && 'Finished '}{finishedWords(item.finished_at)}</span>,
       item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">{cr.label(item.pull_request.number)}</a>,
-    ]} />;
+    ]} />{turn && <TurnFace turn={turn}/>}</>;
   };
   const notes = digest ? comingItems(digest) : [];
   const items = digest && waiting ? [...waitingItems(digest), ...notes].sort((a, b) => a.date.localeCompare(b.date)) : notes;

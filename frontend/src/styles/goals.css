@@ -67,7 +67,7 @@
   .request-templates-panel .actions button:not(.icon-action), .save-template > button, .repeat-schedule > button { width: 100%; }
 }
 
-/* Mine and Everyone on this project are one segmented control: the pressed option has the accent fill. */
+/* Mine and Everyone are one segmented control: the pressed option has the accent fill. */
 .workbench .board-scope { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .workbench .board-scope button { min-height: var(--button-height); margin: 0; padding: 0 14px; border: 0; border-radius: var(--radius); background: transparent; color: var(--ink-soft); font-weight: 500; }
 .workbench .board-scope button:hover { background: var(--hover); }
@@ -77,11 +77,10 @@
   .workbench .board-scope button { min-height: calc(var(--button-height) - 6px); }
 }
 @media (width < 941px) {
-  /* On a phone the switch sits in the title row: as tall as Refresh and Filter beside it, with 44px buttons, an inset
-     edge instead of a border, and the short word Everyone. */
+  /* On a phone the switch sits in the title row: as tall as Refresh and Filter beside it, with 44px buttons and an inset
+     edge instead of a border. */
   .workbench .board-scope { flex-wrap: nowrap; gap: 0; padding: 0; border: 0; box-shadow: inset 0 0 0 1px var(--control-line); }
   .workbench .board-scope button { min-height: 44px; padding-inline: 12px; }
-  .board-scope .scope-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* When the Requests tools do not fit beside the title (thread-board.tsx decides), the Needs you jump stays beside
      the title and the other tools make one left-aligned line under it, and the Filter popover opens below that line.
      An active filter keeps the normal 8px gap from Refresh. */

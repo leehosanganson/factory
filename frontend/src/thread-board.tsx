@@ -24,6 +24,7 @@ import { FailedTickets, QuickAdd } from './quick-add';
 import { discardQuickTicket, sendQuickTicket, setQuickTickets, useQuickTickets } from './quick-tickets';
 import { useLatestCallback } from './use-latest-callback';
 import { Page } from './page';
+import { personTurn, TurnFace } from './turn';
 
 export type ThreadRequest = { repository: string; task: string; agent?: string };
 // goalID is attached after the request is queued; it is never part of the create body.
@@ -45,6 +46,8 @@ function matchesOwnerFilter(thread: Thread, filter: string) {
 const matchesPriorityFilter = (thread: Thread, filter: string) => filter === 'any' || (filter === 'none' ? !thread.priority : thread.priority === filter);
 const matchesLabelFilter = (thread: Thread, filter: string) => filter === 'any'
   || (filter === 'none' ? !thread.labels?.length : !!thread.labels?.some((label) => sameLabel(label, filter.slice('is:'.length))));
+
+const waitsForMe = (thread: Thread) => !!personTurn(thread)?.mine;
 
 // A teammate never sees the owner's question, so skip those rows in the jump count.
 const ownQuestion = (thread: Thread) => thread.mine !== false && answerPending(thread);
@@ -172,6 +175,8 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     setFolded(next);
   }
   const [query, setQuery] = useState('');
+  // waitingOnly keeps only the requests whose next step is mine.
+  const [waitingOnly, setWaitingOnly] = useState(false);
   const [ownerFilter, setOwnerFilter] = useState('any');
   // sortOrder 'newest' is the board's own order: by place, which starts newest first. An older server only has newest first.
   const [sortOrder, setSortOrder] = useState<'newest' | 'due' | 'priority'>('newest');
@@ -341,7 +346,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
       </div>
     </section>
   </details>;
-  const visible = threads.filter(thread => matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && matchesDueFilter(thread.due_date, requestStatus(thread).key === 'done', dueFilter)
+  const visible = threads.filter(thread => (!waitingOnly || waitsForMe(thread)) && matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && matchesDueFilter(thread.due_date, requestStatus(thread).key === 'done', dueFilter)
     && matchesPriorityFilter(thread, priorityFilter) && matchesLabelFilter(thread, labelFilter));
   // A card has room for one name, so it shows the one that tells the board's requests apart: the project when they are in
   // several, or the folder when all of them are in one. The request itself shows both.
@@ -363,7 +368,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     const observer = new IntersectionObserver(([entry]) => setVisibleAnswer(entry.isIntersecting ? firstAnswer : undefined));
     observer.observe(button);
     return () => observer.disconnect();
-  }, [firstAnswer, threads, query, ownerFilter, dueFilter, priorityFilter, labelFilter, sortOrder]);
+  }, [firstAnswer, threads, query, ownerFilter, dueFilter, priorityFilter, labelFilter, sortOrder, waitingOnly]);
   const laneRows = (id: BoardLane) => visible.filter(thread => threadLane(thread) === id).sort((a, b) => {
     const question = id === 'attention' ? attentionRank(a) - attentionRank(b) : 0;
     const chosen = sortOrder === 'due' ? compareDue(a.due_date, b.due_date) : sortOrder === 'priority' ? comparePriority(a.priority, b.priority) : 0;
@@ -520,20 +525,22 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   const needsYou = laneRows('attention').length;
   const hiddenNeedsYou = threads.filter(thread => threadLane(thread) === 'attention').length - needsYou;
   const clear = !needsYou;
+  const waitingCount = threads.filter(waitsForMe).length;
   // The lanes already count what is open, so this line only says what they do not: a wait for an agent, or that nothing is open.
   const open = threads.filter(thread => thread.mine !== false && !thread.completed_at);
   const waiting = open.filter(thread => thread.waiting).length;
   // An empty Todo shows where a fourth lane fits, so its add button is there; elsewhere it would only take room.
-  const showTodo = laneRows('todo').length > 0 || quick.open || quick.failed.length > 0 || (canAdd && wide && !selectedID);
-  const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => !clear || group.id !== 'attention')];
-  const clearFilters = () => { setOwnerFilter('any'); setDueFilter('any'); setPriorityFilter('any'); setLabelFilter('any'); setQuery(''); };
+  const showTodo = laneRows('todo').length > 0 || quick.open || quick.failed.length > 0 || (canAdd && wide && !selectedID && !waitingOnly);
+  // Only what waits for me leaves lanes empty, and an empty lane then says nothing.
+  const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => (!clear || group.id !== 'attention') && (!waitingOnly || laneRows(group.id).length))];
+  const clearFilters = () => { setWaitingOnly(false); setOwnerFilter('any'); setDueFilter('any'); setPriorityFilter('any'); setLabelFilter('any'); setQuery(''); };
   const board = <>
     {failedRows.length > 0 && <section className="ticket-lane ticket-failed" data-lane="failed" aria-labelledby="lane-failed">
       {heading(failedGroup, failedRows.length)}
       <div className="ticket-stack">{cards(failedRows, 'failed')}</div>
     </section>}
     {clear && !hiddenNeedsYou && waiting > 0 && <p className="all-clear agent-waiting">{waiting} {waiting === 1 ? 'request is' : 'requests are'} waiting for an agent</p>}
-    {clear && !open.length && <p className="all-clear">All clear<span className="visually-hidden">: nothing needs you</span></p>}
+    {(waitingOnly ? !waitingCount : clear && !open.length) && <p className="all-clear">All clear<span className="visually-hidden">: nothing needs you</span></p>}
     {clear && hiddenNeedsYou > 0 && <p className="all-clear hidden-needs-you">
       {hiddenNeedsYou} {hiddenNeedsYou === 1 ? 'needs' : 'need'} you · hidden by filter
       <button type="button" className="secondary" onClick={clearFilters}>Show</button>
@@ -553,24 +560,28 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   ].filter(Boolean);
   const filterWords = activeFilters.join(' · ');
   const filterToggle = { ref: filterButton, 'aria-expanded': filtersOpen, 'aria-controls': 'board-filters', onClick: () => setFiltersOpen(!filtersOpen) };
-  // The Mine and Everyone switch leads the title row's tools at every width. On a phone it shows the short word
-  // Everyone, so it fits beside the title; the whole name stays in the button's accessible name.
+  // The Mine and Everyone switch leads the title row's tools at every width.
   const scopeSwitch = onScope && <div className="board-scope" role="group" aria-label="Which requests to show">
     <button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button>
-    <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone<span className="scope-words"> on this project</span></button>
+    <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone</button>
   </div>;
+  // My own face, filled as it is on the cards that wait for me, keeps only those cards. It stays after the last one is done.
+  const waitingToggle = (waitingCount > 0 || waitingOnly) && <button type="button" className="waiting-toggle" aria-pressed={waitingOnly} aria-label={`Waiting for you: ${waitingCount}`} title="Waiting for you" onClick={() => setWaitingOnly(!waitingOnly)}>
+    <TurnFace turn={{ mine: true, owner: false, tone: 'accent' }}/>{waitingCount}
+  </button>;
   // On a phone the short words Needs you and the count show; the whole sentence stays in the button's name.
   const jump = firstAnswer && firstAnswer !== visibleAnswer && <button type="button" className="answer-jump" onClick={() => onSelect(firstAnswer, 'answer')}>
     <span className="jump-short" aria-hidden="true">Needs you </span>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} you</span>
   </button>;
-  // When the tools do not fit beside the title on a phone (the Needs you jump, an active filter, or a very narrow
+  // When the tools do not fit beside the title on a phone (the Needs you jump, what waits for me beside the switch, an active filter, or a very narrow
   // screen), the jump stays beside the title and the rest make one left-aligned line under it. The page source
   // follows that reading order, so the tab order matches. The slots keep their places, so nothing remounts.
-  const line = phone && (Boolean(jump) || Boolean(filterWords) || tiny);
+  const line = phone && (Boolean(jump) || Boolean(filterWords) || Boolean(onScope && waitingToggle) || tiny);
   const tools = <>
     {line && jump}
     <div className={line ? 'board-tools is-line' : 'board-tools'}>
       {scopeSwitch}
+      {waitingToggle}
       {!line && jump}
       <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
       <span className={filterWords ? 'filter-on' : 'filter-off'}>
@@ -588,7 +599,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
 
   return <Page id="requests" title="Requests" label={label} count={count} subtitle={subtitle} tools={tools} messages={<>
     {messages}
-    {(ownerFilter !== 'any' || dueFilter !== 'any' || priorityFilter !== 'any' || labelFilter !== 'any') && morePages && <p className="muted board-owner-note" data-message="note">Filters only the requests loaded so far.</p>}
+    {(waitingOnly || ownerFilter !== 'any' || dueFilter !== 'any' || priorityFilter !== 'any' || labelFilter !== 'any') && morePages && <p className="muted board-owner-note" data-message="note">Filters only the requests loaded so far.</p>}
     {noMatches && <p data-message="note">No matching requests in the loaded history. <IconButton icon="close" label="Clear search" onClick={() => setQuery('')} /></p>}
   </>}>
     {intro}
