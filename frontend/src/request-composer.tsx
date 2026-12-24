@@ -114,13 +114,15 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
       leaveToast();
       const start = takeNextStart();
       if (start) {
-        setTask(start.task);
-        saveCompose(start.task);
         setProject(start.project);
         setGoal('');
+      }
+      if (start && 'task' in start) {
+        setTask(start.task);
+        saveCompose(start.task);
         setAssignee(agents?.some((item) => item.name === start.agent) ? agentValue(start.agent) : startingAgent(agents));
       }
-      setRestored(!start && task.trim() !== '');
+      setRestored((!start || !('task' in start)) && task.trim() !== '');
       setOpen(true);
     }}>New request</button>
     <Sheet open={open} onClose={() => setOpen(false)} className="request-composer" labelledBy="composer-title"

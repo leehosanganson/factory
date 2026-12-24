@@ -291,9 +291,10 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
   </details>;
 }
 
-// nextStart is a saved request on its way to New request, which takes it the next time it opens.
-let nextStart: RequestTemplate | null = null;
-export function startNextRequestFrom(template: RequestTemplate) {
+// A project preset leaves any unsent text alone; a saved request also supplies the task and agent.
+type RequestStart = RequestTemplate | { project: string };
+let nextStart: RequestStart | null = null;
+export function startNextRequestFrom(template: RequestStart) {
   nextStart = template;
 }
 export function takeNextStart() {

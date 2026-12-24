@@ -1,4 +1,4 @@
-export type Route = 'everything' | 'inbox' | 'workbench' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook' | 'account' | 'agents';
+export type Route = 'project' | 'everything' | 'inbox' | 'workbench' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook' | 'account' | 'agents';
 
 export function decodeRequestID(value: string) {
   try { return decodeURIComponent(value); } catch { return value; }
@@ -6,6 +6,7 @@ export function decodeRequestID(value: string) {
 
 export function routeFromHash(hash: string): Route {
   if (hash === '#everything' || hash.startsWith('#everything?')) return 'everything';
+  if (hash.startsWith('#project/')) return 'project';
   if (hash === '#inbox-title') return 'inbox';
   if (hash === '#digest') return 'digest';
   if (hash === '#goals') return 'goals';

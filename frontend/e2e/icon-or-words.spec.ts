@@ -19,6 +19,7 @@ const allowed = [
   { icon: '.settings-list a > svg:last-child', reason: 'chevron: says the row opens a section' },
   { icon: '.setting-mark > svg', reason: 'state: says a setting is on, beside its shortest detail' },
   { icon: '[role="option"][aria-selected="true"] > svg:last-child', reason: 'tick: marks the chosen option' },
+  { icon: '.project-tile > svg', reason: 'project identity beside its name in navigation' },
   { icon: ':is(.ticket-face, .comment-avatar) > svg', reason: 'face: stands for a person or agent beside the name' },
   { icon: '.mention-list [role="option"] > svg:first-child', reason: 'face: tells a person from an agent' },
   { icon: '[role="menuitemradio"][aria-checked="true"] > svg:last-child', reason: 'tick: marks the chosen row' },

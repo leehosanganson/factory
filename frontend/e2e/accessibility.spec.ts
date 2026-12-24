@@ -142,6 +142,33 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     },
   },
   {
+    name: 'code project with diff',
+    open: async (page, fixture) => {
+      const thread = { id: 'finished', title: 'Update prices', project: 'fixture', state: 'done', updated_at: '2026-12-09T10:00:00Z' };
+      await page.route('**/ui/api/v1/threads?**', route => route.fulfill({ json: { threads: [thread] } }));
+      await page.route('**/ui/api/v1/threads/finished', route => route.fulfill({ json: { jobs: [{ status: 'succeeded', specification: { repository: 'fixture' },
+        changes: [{ path: 'menu.html', preview: '@@ -0,0 +1 @@\n+New menu' }] }] } }));
+      await signIn(page, fixture, fixture.token);
+      await expect(page.locator('h1')).toHaveText('Requests');
+      await page.evaluate(() => { location.hash = '#project/folder/fixture'; });
+      await expect(page.getByText(/New menu/)).toBeVisible();
+    },
+  },
+  {
+    name: 'project page',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      for (const path of ['login', 'session']) await page.route('**/ui/' + path, async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...await response.json(), repositories: ['house-plan', 'site'], folder_projects: ['house-plan'] } });
+      });
+      await signIn(page, fixture, fixture.token);
+      await expect(page.locator('h1')).toHaveText('Requests');
+      await page.evaluate(() => { location.hash = '#project/folder/house-plan'; });
+      await expect(page.getByText(/The kitchen needs new cabinets/)).toBeVisible();
+    },
+  },
+  {
     name: 'notebooks',
     open: async (page, fixture) => {
       await mockNotebooks(page);
@@ -452,7 +479,7 @@ for (const scheme of schemes) {
           passes: results.passes.filter((rule) => rule.id === 'color-contrast').reduce((sum, rule) => sum + rule.nodes.length, 0),
         };
         // Axe cannot resolve some backgrounds under the phone layout; the desktop layout must resolve all of them.
-        expect(contrast.incomplete).toBeLessThanOrEqual(size.width === 1280 ? 0 : 2);
+        expect(contrast.incomplete, JSON.stringify(describe(results.incomplete.filter(rule => rule.id === 'color-contrast') as Violation[]))).toBeLessThanOrEqual(size.width === 1280 ? 0 : 2);
         expect(describe(results.violations as Violation[])).toEqual([]);
       });
     }

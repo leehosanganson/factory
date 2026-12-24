@@ -2,6 +2,16 @@
 
 A notebook is a project in the projects folder that holds written pages, such as a house renovation plan or a diary. A Worker with `projects_folder` set can create notebooks, list their pages, read a page, save a page, and list, read, and restore a page's history. The signed-in dashboard has a **Notebooks** screen for creating notebooks, reading and editing pages, viewing a page's history and its old versions, and handing a request to an agent, described below.
 
+## Project pages
+
+Open a project from the sidebar, **More** on a phone, or Ctrl+K (Command+K on Mac). With two or more projects, the sidebar shows up to six names in alphabetical order. It includes the open project and the ones you opened most recently, then fills any spaces from A to Z. The command menu also works with a single project. Neither list includes the practice project.
+
+A project page (`#project/folder/<alias>`) shows the open goals and requests you can see. A notebook shows previews of its six most recently changed pages. Select a preview to open the page or **Open notebook** to see the rest. A code project shows up to five finished requests instead, with a few changed lines from the latest one if you can see them. Select **+** to start a request for this project.
+
+After a minute away, the tab checks for updates. If a changed preview fails to load, its old text stays. Retry beside the title, or let the next tab return or page list try again.
+
+When the Worker stops reporting folders, they leave navigation. An open notebook or code folder keeps its name, goals and requests while the Worker is unavailable or the network does not answer. The visible tab checks access every 30 seconds and when you return to it. If you may no longer open the folder, the page shows **Not available**. Linked projects close as soon as they leave the session.
+
 ## Where notebooks live
 
 A notebook is a first-level folder under the projects folder. Its directory name is a slug made from the title: lowercase letters, numbers, and dashes, with a numeric suffix such as `-2` when the slug is taken. Once a project is limited, a new notebook gets a short random suffix instead, so its name says nothing about notebooks the person cannot open, and only its maker and the admin can open it. A Worker too old for this answers `409 worker_outdated`. The title is kept in the notebook's metadata file, so it can be shown without reading the pages. A title has 1 to 80 characters and no control characters.
