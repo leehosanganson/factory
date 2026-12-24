@@ -38,6 +38,8 @@ type ReviewPage = { path: string; title: string; status: string; problem?: strin
 type Mock = {
   trust?: { agent: string; run?: { service_label: string; isolation: string }; checks_skipped: boolean };
   kept: boolean;
+  // open keeps the ticket open after a Keep, as when something else on it waits.
+  open?: boolean;
   gone: boolean;
   truncated: boolean;
   calls: string[];
@@ -209,10 +211,13 @@ const notebookJob = {
 // openThread signs in with the given token and opens the request holding the job.
 async function openThread(page: Page, token: string, mock: Mock, job: object = notebookJob) {
   const runtime = await fixture();
-  const thread = { id: 'review-thread', status: 'done', created_at: created, updated_at: created };
+  const thread = { id: askThread, title: task, status: 'done', created_at: created, updated_at: created,
+    get completed_at() { return mock.kept && !mock.open ? created : undefined; },
+  };
   await page.route('**/ui/api/v1/folder/notebooks**', (route) => serveNotebook(route, mock));
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [thread] } }));
   await page.route(`**/ui/api/v1/threads/${thread.id}`, (route) => route.fulfill({ json: { thread, jobs: [job] } }));
+  await page.route(`**/ui/api/v1/threads/${thread.id}/complete`, (route) => { mock.open = false; return route.fulfill({ json: { thread, jobs: [job] } }); });
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -460,6 +465,48 @@ test('a result that is no longer saved says so in plain words', async ({ page })
   await expect(page.getByText(goneMessage, { exact: true })).toBeVisible();
   await expect(page.locator('[data-message="error"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
+});
+
+for (const restore of [false, true]) {
+  test('Keep finishes the ticket and ' + (restore ? 'Restore' : 'Undo') + ' reopens it', async ({ page }) => {
+    // Stop the five-second poll. The actions themselves must update both views.
+    await page.clock.install({ time: new Date(created) });
+    await page.clock.pauseAt(new Date(Date.parse(created) + 60000));
+    await openThread(page, (await fixture()).submitterToken, keepableMock());
+    const review = page.locator('.thread-result');
+    const status = review.locator('.status-chip').first();
+    const card = (lane: string) => page.locator(`[data-lane="${lane}"] [data-thread-id="${askThread}"]`);
+    await expect(status).toContainText('Ready to review');
+    await review.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+    await review.getByRole('button', { name: 'Yes, keep these changes' }).click();
+    await expect(status).toContainText('Done');
+    await expect(card('done')).toHaveCount(1);
+    if (restore) {
+      await review.getByRole('button', { name: 'Restore the version before this' }).click();
+      await review.getByRole('button', { name: 'Yes, restore it' }).click();
+    } else {
+      const undo = review.getByRole('button', { name: 'Undo', exact: true });
+      const link = (await review.getByRole('link', { name: 'Open this review on its own page' }).boundingBox())!;
+      const button = (await undo.boundingBox())!;
+      expect(button.x + button.width, 'the link stands beside Undo').toBeLessThanOrEqual(link.x);
+      await undo.click();
+    }
+    await expect(status).toContainText('Ready to review');
+    await expect(card('finished')).toHaveCount(1);
+  });
+}
+
+test('a ticket that stays open after Keep offers Complete', async ({ page }) => {
+  await openThread(page, (await fixture()).submitterToken, { ...keepableMock(), open: true });
+  const review = page.locator('.thread-result');
+  const complete = review.getByRole('button', { name: 'Complete', exact: true });
+  await expect(review.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
+  await expect(complete).toHaveCount(0);
+  await review.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+  await review.getByRole('button', { name: 'Yes, keep these changes' }).click();
+  await complete.click();
+  await expect(review.locator('.status-chip').first()).toContainText('Done');
+  await expect(complete).toHaveCount(0);
 });
 
 test('a submitter can review their own hand-off and choose Keep or Discard', async ({ page }) => {
