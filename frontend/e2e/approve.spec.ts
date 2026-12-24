@@ -341,7 +341,8 @@ for (const width of [390, 1280]) {
       const approve = approveButton(page);
       const download = review.getByRole('link', { name: 'Download the changed files (.zip)' });
       await expect(approve).toBeVisible();
-      if (width === 390) await expect(review.locator('button, a, summary').first()).toHaveText('Approve');
+      // Only the assignee, beside the status, comes before it.
+      if (width === 390) await expect(review.locator(':is(button, a, summary):not(.request-context *)').first()).toHaveText('Approve');
       if (kind === 'practice') {
         await expect(approve).toHaveAttribute('title', 'Approve marks this as done. Your files stay as they are.');
         await expect(download).toHaveClass(/secondary/);

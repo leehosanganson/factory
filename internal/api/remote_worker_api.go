@@ -21,8 +21,8 @@ import (
 
 const maxRemoteWorkerRequestBytes = 512 << 10
 
-// JSON can use six bytes per reply byte, plus the attempt and evidence metadata.
-const maxRemoteFinishRequestBytes = 6*restjobs.MaxTaskReplyBytes + restjobs.MaxChangedFiles*(2*restjobs.MaxChangedFilePathBytes+256) + 6*restjobs.MaxChangesPreviewBytes + (4 << 10)
+// JSON can use six bytes per byte of a reply, a preview or a check's output, plus the attempt and evidence metadata.
+const maxRemoteFinishRequestBytes = 6*restjobs.MaxTaskReplyBytes + restjobs.MaxChangedFiles*(2*restjobs.MaxChangedFilePathBytes+256) + 6*restjobs.MaxChangesPreviewBytes + 6*restjobs.MaxVerificationChecks*restjobs.MaxVerificationOutputBytes + (4 << 10)
 
 var remoteWorkerIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 var remoteRepositoryAliasPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
@@ -241,6 +241,10 @@ type remoteVerificationCheckDTO struct {
 	Detail  string `json:"detail,omitempty"`
 	// Description is optional; Workers that predate it omit it.
 	Description string `json:"description,omitempty"`
+	// Output and DurationMS are optional; Workers that predate them omit them.
+	Output          string `json:"output,omitempty"`
+	OutputTruncated bool   `json:"output_truncated,omitempty"`
+	DurationMS      int64  `json:"duration_ms,omitempty"`
 }
 
 func isRemoteWorkerPath(path string) bool {
@@ -762,7 +766,7 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 		evidence.Run = &restjobs.RunSummary{Isolation: mode}
 	}
 	for index, check := range request.Evidence.Checks {
-		evidence.Checks[index] = restjobs.VerificationCheck{Name: check.Name, Outcome: check.Outcome, Detail: check.Detail, Description: check.Description}
+		evidence.Checks[index] = restjobs.VerificationCheck(check)
 	}
 	if !validRemoteEvidence(evidence) || evidence.Reply != "" && request.Status == restjobs.StatusCanceled || evidence.AwaitingAnswer != nil && request.Status != restjobs.StatusSucceeded ||
 		evidence.Failure != "" && (evidence.Failure.Reason() == "" || request.Status != restjobs.StatusFailed) {

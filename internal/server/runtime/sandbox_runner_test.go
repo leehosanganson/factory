@@ -183,6 +183,16 @@ func (r sandboxResult) write(t *testing.T, resultDir string) error {
 		if err := write(sandbox.EvidenceChecks, string(data)); err != nil {
 			return err
 		}
+		outputs, older := make([]sandbox.CheckOutput, len(r.checks)), true
+		for i, check := range r.checks {
+			outputs[i], older = check.CheckOutput, older && check.CheckOutput == (sandbox.CheckOutput{})
+		}
+		// A helper from before check output writes no such file.
+		if data, _ := json.Marshal(outputs); !older {
+			if err := write(sandbox.EvidenceCheckOutput, string(data)); err != nil {
+				return err
+			}
+		}
 	}
 	for name, content := range r.files {
 		if err := write(sandbox.PatchFilesDir+"/"+name, content); err != nil {

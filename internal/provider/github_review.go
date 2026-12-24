@@ -9,12 +9,14 @@ import (
 	"time"
 )
 
-// PullRequestReview contains only the decision shown to the request owner.
+// PullRequestReview contains the decision shown to the request owner and the
+// branch the pull request merges into.
 type PullRequestReview struct {
 	FactoryBy string     `json:"factory_by,omitempty"`
 	State     string     `json:"state"`
 	By        string     `json:"by,omitempty"`
 	At        *time.Time `json:"at,omitempty"`
+	Base      string     `json:"base,omitempty"`
 }
 
 type reviewCache struct {
@@ -92,15 +94,18 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 		Merged   *bool      `json:"merged"`
 		MergedAt *time.Time `json:"merged_at"`
 		MergedBy reviewUser `json:"merged_by"`
+		Base     struct {
+			Ref string `json:"ref"`
+		} `json:"base"`
 	}
 	if g.doJSON(ctx, http.MethodGet, endpoint, nil, &pr) != nil || pr.Merged == nil {
 		return nil
 	}
 	if *pr.Merged {
-		return &PullRequestReview{State: "merged", By: pr.MergedBy.Login, At: pr.MergedAt}
+		return &PullRequestReview{State: "merged", By: pr.MergedBy.Login, At: pr.MergedAt, Base: pr.Base.Ref}
 	}
 	if pr.State == "closed" {
-		return &PullRequestReview{State: "closed"}
+		return &PullRequestReview{State: "closed", Base: pr.Base.Ref}
 	}
 	if pr.State != "open" {
 		return nil
@@ -129,7 +134,9 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 			}
 		}
 		if len(reviews) < 100 {
-			return overallReview(latest)
+			review := overallReview(latest)
+			review.Base = pr.Base.Ref
+			return review
 		}
 	}
 	return nil // Never report approval from a partial review history.

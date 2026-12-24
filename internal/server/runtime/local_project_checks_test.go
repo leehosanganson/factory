@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,8 @@ type localCheckRun struct {
 	makeEnv   string
 	repoRoot  string
 	configRan bool
+	// output is what each check printed, which the job API leaves out.
+	output []string
 }
 
 // runLocalCheckJob runs one job through the all-in-one server's in-process worker in a project whose
@@ -150,7 +153,18 @@ func runLocalCheckJob(t *testing.T, preset string, makeExit int, mutate func(*re
 	ran, _ := os.ReadFile(filepath.Join(out, "make-ran"))
 	env, _ := os.ReadFile(filepath.Join(out, "make-env"))
 	_, configErr := os.Stat(configMarker)
+	stored, err := store.Get(admitted.Job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output []string
+	if stored.Verification != nil {
+		for _, check := range stored.Verification.Checks {
+			output = append(output, check.Output)
+		}
+	}
 	return localCheckRun{
+		output:    output,
 		job:       snapshot,
 		worktree:  filepath.Join(resultsBase, aliasDirectory("trusted"), "results", admitted.Job.ID, "attempts", "1", "worktree"),
 		makeRan:   strings.TrimSpace(string(ran)),
@@ -173,7 +187,7 @@ func TestAllInOneServerRunsDetectedProjectTestsInJobWorktree(t *testing.T) {
 		t.Fatalf("job = %+v, want succeeded with evidence", run.job)
 	}
 	want := []restjobs.VerificationCheck{{Name: restjobs.VerificationCheckTests, Outcome: restjobs.VerificationPassed}}
-	if fmt.Sprint(run.job.Verification.Checks) != fmt.Sprint(want) {
+	if fmt.Sprint(untimed(run.job.Verification.Checks)) != fmt.Sprint(want) {
 		t.Fatalf("checks = %+v, want detected project tests passed", run.job.Verification.Checks)
 	}
 	if run.makeRan != run.worktree || run.makeRan == run.repoRoot {
@@ -193,7 +207,7 @@ func TestAllInOneServerMarksFailingProjectTestsFailedWithoutFailingTheJob(t *tes
 		t.Fatalf("job = %+v, want succeeded: detected checks are advisory", run.job)
 	}
 	want := []restjobs.VerificationCheck{{Name: restjobs.VerificationCheckTests, Outcome: restjobs.VerificationFailed}}
-	if fmt.Sprint(run.job.Verification.Checks) != fmt.Sprint(want) {
+	if fmt.Sprint(untimed(run.job.Verification.Checks)) != fmt.Sprint(want) {
 		t.Fatalf("checks = %+v, want project tests failed", run.job.Verification.Checks)
 	}
 }
@@ -213,7 +227,7 @@ func TestAllInOneServerOperatorChecksWinOverProjectTests(t *testing.T) {
 		config.VerificationChecks = [][]string{{"touch", "{marker}"}}
 	})
 	want := []restjobs.VerificationCheck{{Name: "check-01", Outcome: restjobs.VerificationPassed}}
-	if run.job.Status != restjobs.StatusSucceeded || run.job.Verification == nil || fmt.Sprint(run.job.Verification.Checks) != fmt.Sprint(want) {
+	if run.job.Status != restjobs.StatusSucceeded || run.job.Verification == nil || fmt.Sprint(untimed(run.job.Verification.Checks)) != fmt.Sprint(want) {
 		t.Fatalf("job = %+v, want only the operator check", run.job)
 	}
 	if !run.configRan || run.makeRan != "" {
@@ -232,18 +246,44 @@ func TestAllInOneServerAutoChecksOffRunsNoDetectedChecks(t *testing.T) {
 	}
 }
 
+// The server hides the secrets it holds in what every kind of check prints.
+func TestAllInOneServerHidesItsOwnSecretsInCheckOutput(t *testing.T) {
+	const password = "made-up/password"
+	printing := []string{"sh", "-c", "echo using " + password + " and made-up%2Fpassword"}
+	for name, checks := range map[string][][]string{"operator's checks": {printing}, "detected checks": nil} {
+		t.Run(name, func(t *testing.T) {
+			run := runLocalCheckJob(t, "", 0, func(config *restserver.Config) {
+				config.Persistence = restserver.PersistenceConfig{Backend: "postgres", DSN: "postgres://factory:made-up%2Fpassword@127.0.0.1/factory"}
+				config.VerificationChecks = checks
+				tool, err := exec.LookPath("make")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(tool, []byte("#!/bin/sh\n"+printing[2]+"\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if want := []string{"using [redacted] and [redacted]"}; !slices.Equal(run.output, want) {
+				t.Fatalf("output = %q, want %q", run.output, want)
+			}
+		})
+	}
+}
+
 // TestRemoteWorkerExecutableProfileFollowsProjectChecks covers a Worker whose harness is an executable
 // profile rather than a native agent: it runs through the same executor as the all-in-one server.
 func TestRemoteWorkerExecutableProfileFollowsProjectChecks(t *testing.T) {
 	for _, tt := range []struct {
 		preset     string
+		configured [][]string
 		wantChecks []restjobs.VerificationCheck
 		wantLimit  string
 	}{
-		{preset: "", wantChecks: []restjobs.VerificationCheck{{Name: restjobs.VerificationCheckTests, Outcome: restjobs.VerificationPassed}}},
+		{preset: "", wantChecks: []restjobs.VerificationCheck{{Name: restjobs.VerificationCheckTests, Outcome: restjobs.VerificationPassed, Output: "using [redacted]"}}},
+		{preset: "", configured: [][]string{{"sh", "-c", "echo operator uses test-secret"}}, wantChecks: []restjobs.VerificationCheck{{Name: "check-01", Outcome: restjobs.VerificationPassed, Output: "operator uses [redacted]"}}},
 		{preset: restjobs.ProjectChecksNone, wantChecks: []restjobs.VerificationCheck{}, wantLimit: restjobs.LimitationChecksChosenNone},
 	} {
-		t.Run("preset "+tt.preset, func(t *testing.T) {
+		t.Run(fmt.Sprintf("preset %s, configured %v", tt.preset, tt.configured != nil), func(t *testing.T) {
 			root := resolvedTempDir(t)
 			initE2ERepository(t, root)
 			if err := os.WriteFile(filepath.Join(root, "Makefile"), []byte("test:\n\t@true\n"), 0o600); err != nil {
@@ -256,7 +296,7 @@ func TestRemoteWorkerExecutableProfileFollowsProjectChecks(t *testing.T) {
 			}
 			t.Setenv("XDG_STATE_HOME", resolvedTempDir(t))
 			out, bin := t.TempDir(), t.TempDir()
-			if err := os.WriteFile(filepath.Join(bin, "make"), []byte(fmt.Sprintf("#!/bin/sh\npwd > %q\n", filepath.Join(out, "make-ran"))), 0o755); err != nil {
+			if err := os.WriteFile(filepath.Join(bin, "make"), []byte(fmt.Sprintf("#!/bin/sh\npwd > %q\necho using test-secret\n", filepath.Join(out, "make-ran"))), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -282,6 +322,8 @@ func TestRemoteWorkerExecutableProfileFollowsProjectChecks(t *testing.T) {
 				Repositories:    map[string]string{"widget": root},
 				HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"local": {Executable: harness, Args: []string{"{system_prompt}", "{task}"}, Repositories: []string{"widget"}}},
 				Limits:          restserver.RemoteWorkerLimits{JobTimeout: "1m", HarnessOutputBytes: 4096},
+
+				VerificationChecks: tt.configured,
 			}
 			client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret"}
 			const jobID = "00000000-0000-4000-8000-000000000003"
@@ -291,11 +333,11 @@ func TestRemoteWorkerExecutableProfileFollowsProjectChecks(t *testing.T) {
 			if err := runRemoteWorkerAttempt(context.Background(), config, client, claim); err != nil {
 				t.Fatal(err)
 			}
-			if finished.Status != restjobs.StatusSucceeded || fmt.Sprint(finished.Evidence.Checks) != fmt.Sprint(tt.wantChecks) {
+			if finished.Status != restjobs.StatusSucceeded || fmt.Sprint(untimed(finished.Evidence.Checks)) != fmt.Sprint(tt.wantChecks) {
 				t.Fatalf("finish = %+v, want checks %+v", finished, tt.wantChecks)
 			}
 			ran, _ := os.ReadFile(filepath.Join(out, "make-ran"))
-			if dir := strings.TrimSpace(string(ran)); len(tt.wantChecks) > 0 && (dir == "" || dir == root) || len(tt.wantChecks) == 0 && dir != "" {
+			if dir := strings.TrimSpace(string(ran)); tt.configured == nil && len(tt.wantChecks) > 0 && (dir == "" || dir == root) || len(tt.wantChecks) == 0 && dir != "" {
 				t.Fatalf("project tests ran in %q (source checkout %q)", dir, root)
 			}
 			if tt.wantLimit != "" && !containsLimitation(finished.Evidence.Limitations, tt.wantLimit) {

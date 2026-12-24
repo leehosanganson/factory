@@ -1028,7 +1028,11 @@ func TestFactoryExecutorRunsStagesAndChecksBeforeMarkingSuccessWithoutPublishing
 	if workspace.createdID != executorJobID || workspace.markedID != "" {
 		t.Fatalf("attempt workspace IDs = create %q, cleanup marker %q; want created without marker", workspace.createdID, workspace.markedID)
 	}
-	if len(evidence.Checks) != 1 || evidence.Checks[0] != (restjobs.VerificationCheck{Name: "check-01", Outcome: restjobs.VerificationPassed}) || len(evidence.Limitations) != 1 || evidence.Limitations[0] != restjobs.LimitationAgentNotVerdict {
+	if len(evidence.Checks) != 1 || evidence.Checks[0].DurationMS < 1 {
+		t.Fatalf("recorded checks = %+v, want one with a time", evidence.Checks)
+	}
+	evidence.Checks[0].DurationMS = 0
+	if evidence.Checks[0] != (restjobs.VerificationCheck{Name: "check-01", Outcome: restjobs.VerificationPassed, Output: "check output"}) || len(evidence.Limitations) != 1 || evidence.Limitations[0] != restjobs.LimitationAgentNotVerdict {
 		t.Fatalf("recorded verification evidence = %+v", evidence)
 	}
 	capture, err := os.ReadFile(filepath.Join(workspace.workspace.OutputPath, "workflow.log"))
@@ -1164,12 +1168,13 @@ func TestFactoryExecutorRetainsWorkspaceUnmarkedOnStageOrCheckFailure(t *testing
 			checks := [][]string(nil)
 			if test.check {
 				check := filepath.Join(t.TempDir(), "fail-check.sh")
-				if err := os.WriteFile(check, []byte("#!/bin/sh\nprintf secret-on-stdout\nexit 9\n"), 0o700); err != nil {
+				if err := os.WriteFile(check, []byte("#!/bin/sh\necho secret-on-stdout\necho token-on-stderr >&2\nexit 9\n"), 0o700); err != nil {
 					t.Fatal(err)
 				}
 				checks = [][]string{{check}}
 			}
 			executor, manager, _ := newExecutorFixture(t, "2s", 256, agent, checks...)
+			executor.redactCheckOutput = func(text string) string { return strings.ReplaceAll(text, "secret", "[redacted]") }
 			var evidence restjobs.VerificationEvidence
 			executor.recordVerificationEvidence = func(_ restjobs.AttemptHandle, recorded restjobs.VerificationEvidence) error {
 				evidence = recorded
@@ -1179,8 +1184,14 @@ func TestFactoryExecutorRetainsWorkspaceUnmarkedOnStageOrCheckFailure(t *testing
 			if !errors.Is(err, errExecutionFailed) || strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "private") {
 				t.Fatalf("Execute() error = %v, want sanitized failure", err)
 			}
-			if test.check && (len(evidence.Checks) != 1 || evidence.Checks[0] != (restjobs.VerificationCheck{Name: "check-01", Outcome: restjobs.VerificationFailed})) {
-				t.Fatalf("failed check evidence = %+v", evidence)
+			if test.check {
+				if len(evidence.Checks) != 1 || evidence.Checks[0].DurationMS < 1 {
+					t.Fatalf("failed check evidence = %+v, want one check with a time", evidence)
+				}
+				evidence.Checks[0].DurationMS = 0
+				if evidence.Checks[0] != (restjobs.VerificationCheck{Name: "check-01", Outcome: restjobs.VerificationFailed, Output: "[redacted]-on-stdout\ntoken-on-stderr"}) {
+					t.Fatalf("failed check evidence = %+v", evidence)
+				}
 			}
 			if manager.markedID != "" {
 				t.Fatalf("failed workspace marked successful: %q", manager.markedID)
@@ -1321,6 +1332,44 @@ func TestFactoryExecutorUsesConfiguredSharedOutputLimitAndDrainsStagesAndChecks(
 	}
 	if len(capture) != configuredLimit || !strings.Contains(string(capture), "rr") || !strings.Contains(string(capture), "check-one-output") || !strings.Contains(string(capture), "output truncated") {
 		t.Fatalf("shared output length=%d content=%q, want configured cap and check output", len(capture), capture)
+	}
+}
+
+func TestFactoryExecutorKeepsTheOutputOfAStoppedCheck(t *testing.T) {
+	started := filepath.Join(t.TempDir(), "started")
+	executor, _, _ := newExecutorFixture(t, "30s", restJobOutputLimit, &executorTestAgent{}, []string{"sh", "-c", `echo one passed; : > "$1"; exec sleep 30`, "sh", started})
+	var evidence restjobs.VerificationEvidence
+	executor.recordVerificationEvidence = func(_ restjobs.AttemptHandle, recorded restjobs.VerificationEvidence) error {
+		evidence = recorded
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan ExecutionResult, 1)
+	go func() { done <- executor.Execute(ctx, executorJob("do work"), executorAttempt()) }()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the check did not start")
+		}
+	}
+	cancel()
+	select {
+	case result := <-done:
+		if !errors.Is(result.Err, context.Canceled) {
+			t.Fatalf("Execute() error = %v, want it stopped", result.Err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the check did not stop")
+	}
+	if len(evidence.Checks) != 1 || evidence.Checks[0].DurationMS < 1 {
+		t.Fatalf("stopped check evidence = %+v, want one check with a time", evidence)
+	}
+	evidence.Checks[0].DurationMS = 0
+	if want := (restjobs.VerificationCheck{Name: "check-01", Outcome: restjobs.VerificationCanceled, Output: "one passed"}); evidence.Checks[0] != want {
+		t.Fatalf("stopped check = %+v, want %+v", evidence.Checks[0], want)
 	}
 }
 

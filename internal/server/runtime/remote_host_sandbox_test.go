@@ -388,7 +388,7 @@ func TestHostSandboxedChecksKeepTheirCachesPerProject(t *testing.T) {
 	host := requireHostSandbox(t, hostsandbox.Config{Home: t.TempDir()})
 	w.config.VerificationChecks = nil
 	for alias, root := range w.config.Repositories {
-		mustWrite(t, filepath.Join(root, "Makefile"), "test:\n\ttest ! -e $$XDG_CACHE_HOME/seen\n\techo "+alias+" > $$XDG_CACHE_HOME/seen\n", 0o600)
+		mustWrite(t, filepath.Join(root, "Makefile"), "test:\n\t@echo the tests of "+alias+"\n\ttest ! -e $$XDG_CACHE_HOME/seen\n\techo "+alias+" > $$XDG_CACHE_HOME/seen\n", 0o600)
 		if alias == "other" {
 			initE2ERepository(t, root)
 		}
@@ -407,8 +407,8 @@ func TestHostSandboxedChecksKeepTheirCachesPerProject(t *testing.T) {
 	} {
 		w.alias = run.alias
 		checks := w.run(t, host, run.job, "leave a note").finished.Evidence.Checks
-		if len(checks) != 1 || checks[0].Outcome != run.want {
-			t.Errorf("%s: checks %+v, want %s", run.alias, checks, run.want)
+		if len(checks) != 1 || checks[0].Outcome != run.want || !strings.Contains(checks[0].Output, "the tests of "+run.alias) {
+			t.Errorf("%s: checks %+v, want %s and what it printed", run.alias, checks, run.want)
 		}
 	}
 }

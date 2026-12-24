@@ -532,7 +532,7 @@ func TestRemoteWorkerFinishEscapedReplyUsesSeparateBodyLimit(t *testing.T) {
 	}
 	request.Evidence.Reply += "<"
 	post(http.StatusBadRequest)
-	request.Evidence.Reply = strings.Repeat("<", 64<<10)
+	request.Evidence.Reply = strings.Repeat("<", maxRemoteFinishRequestBytes/6)
 	post(http.StatusRequestEntityTooLarge)
 	if store.finishCalls != 1 {
 		t.Fatalf("finish store calls=%d, want one", store.finishCalls)

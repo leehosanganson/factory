@@ -74,7 +74,7 @@ func TestAdvisoryCheckFailureStillPublishesAndKeepsArtifactsOut(t *testing.T) {
 	if publisher.calls != 1 {
 		t.Fatalf("publication calls = %d, want 1", publisher.calls)
 	}
-	if len(finished.Evidence.Checks) != 1 || finished.Evidence.Checks[0] != (restjobs.VerificationCheck{Name: restjobs.VerificationCheckTests, Outcome: restjobs.VerificationFailed}) {
+	if len(finished.Evidence.Checks) != 1 || untimed(finished.Evidence.Checks)[0] != (restjobs.VerificationCheck{Name: restjobs.VerificationCheckTests, Outcome: restjobs.VerificationFailed}) {
 		t.Fatalf("advisory evidence: %+v", finished.Evidence.Checks)
 	}
 	if !strings.Contains(publisher.last.Summary, "make test") {

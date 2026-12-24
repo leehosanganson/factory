@@ -1,3 +1,4 @@
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 
 // The project checks of a run, by name and result, in plain words.
@@ -17,15 +18,15 @@ const namedCheckWords: Record<string, string> = {
   website: 'Website pages and links',
 };
 // The server sends a check's description (the command it ran) only to operators, so it is shown only when present.
-export type CheckEvidence = { name: string; outcome: string; detail?: string; description?: string };
+// output is the end of what the check printed. The server sends it only to people who may read the changed lines.
+export type CheckEvidence = { name: string; outcome: string; detail?: string; description?: string; output?: string; output_truncated?: boolean; duration_ms?: number };
 
 const checkLabel = (name: string) => namedCheckWords[name] ?? (/^check-\d+$/.test(name) ? `Project check ${Number(name.slice(6))}` : name);
 const checkCommand = (check: CheckEvidence) => (/^check-\d+$/.test(check.name) ? check.description : undefined);
 export const checkResult = (check: CheckEvidence) => `${checkLabel(check.name)} ${checkWords[check.outcome] ?? check.outcome}`;
 
-// A request review says each check in plain words. The operator's job detail page keeps the command on the line.
-export const checkSentence = (check: CheckEvidence, detailPage: boolean) => {
-  if (!detailPage) return checkResult(check) + '.';
+// checkSentence is a check on the operator's job detail page, which keeps the command on the line.
+export const checkSentence = (check: CheckEvidence) => {
   const outcome = checkWords[check.outcome] ?? check.outcome;
   const command = checkCommand(check);
   if (command)
@@ -43,35 +44,83 @@ export const problemsFirst = (checks: CheckEvidence[]) =>
 
 const shownChecks = 5;
 
-// CheckList marks each check with a check or a cross; the sentence beside it says the result in words. It shows up to five and folds the rest.
-// commands also shows an operator the command each check ran.
+// checkTime says how long a check took in its two largest units, such as 12s or 2m 5s.
+export function checkTime(ms: number) {
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 1) return '<1s';
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const [large, small] = minutes < 60 ? [`${minutes}m`, seconds % 60 && `${seconds % 60}s`] : [`${Math.floor(minutes / 60)}h`, minutes % 60 && `${minutes % 60}m`];
+  return small ? `${large} ${small}` : large;
+}
+
+// CheckOutput is what a check printed, as plain text. It starts at the end, where the reason for a failure is.
+function CheckOutput({ id, label, check }: { id: string; label: string; check: CheckEvidence }) {
+  const box = useRef<HTMLPreElement>(null);
+  useLayoutEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, []);
+  return (
+    <div className="check-output">
+      <pre ref={box} id={id} role="region" aria-label={label} tabIndex={0}>
+        {check.output_truncated && '…\n'}{check.output}
+      </pre>
+    </div>
+  );
+}
+
+// CheckRow is one check: its result as a mark, its name and its time. A check that printed something opens it, and one that
+// did not pass starts open. A check, a cross and a warning say passed, failed and not finished; any other result is also in words.
+function CheckRow({ check, command }: { check: CheckEvidence; command?: string }) {
+  const [open, setOpen] = useState(check.outcome !== 'passed');
+  const id = useId();
+  // The end that was kept can be blank. Then the row still opens, and "…" says that something was left out.
+  const printed = !!check.output || !!check.output_truncated;
+  const mark = ({ passed: 'check', failed: 'close' } as const)[check.outcome] ?? 'warning';
+  const word = ` ${checkWords[check.outcome] ?? check.outcome}`;
+  const marked = ['passed', 'failed', 'not_completed'].includes(check.outcome);
+  const row = (
+    <>
+      <Icon name={mark} />
+      <span className="check-name">{checkLabel(check.name)}{marked ? <span className="visually-hidden">{word}.</span> : word}</span>
+      {!!check.duration_ms && <> <span className="check-time">{checkTime(check.duration_ms)}</span></>}
+    </>
+  );
+  return (
+    <li data-outcome={check.outcome}>
+      {printed ? (
+        <button type="button" className="check-row" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
+          {row}
+          <Icon name="chevronDown" />
+        </button>
+      ) : <div className="check-row">{row}</div>}
+      {command && <p className="check-detail"><code>{command}</code></p>}
+      {check.detail && <p className="check-detail">{check.detail}</p>}
+      {printed && open && <CheckOutput id={id} label={`${checkLabel(check.name)} output`} check={check} />}
+    </li>
+  );
+}
+
+// CheckList shows up to five checks and folds the rest. commands also shows an operator the command each check ran.
 export function CheckList({ checks, commands = false }: { checks: CheckEvidence[]; commands?: boolean }) {
+  const [more, setMore] = useState(false);
   if (!checks.length) return null;
   const ordered = problemsFirst(checks);
   const rest = ordered.slice(shownChecks);
   const problems = rest.filter((check) => check.outcome !== 'passed').length;
   const list = (rows: CheckEvidence[]) => (
     <ul className="check-results">
-      {rows.map((check) => (
-        <li key={check.name} data-outcome={check.outcome}>
-          <Icon name={check.outcome === 'passed' ? 'check' : 'close'} />
-          <p>{checkSentence(check, false)}</p>
-          {commands && checkCommand(check) && <p className="check-detail"><code>{checkCommand(check)}</code></p>}
-          {check.detail && <p className="check-detail">{check.detail}</p>}
-        </li>
-      ))}
+      {rows.map((check) => <CheckRow key={check.name} check={check} command={commands ? checkCommand(check) : undefined} />)}
     </ul>
   );
   return (
     <>
       {list(ordered.slice(0, shownChecks))}
       {!!rest.length && (
-        <details className="more-checks">
+        <details className="more-checks" onToggle={(event) => setMore(event.currentTarget.open)}>
           <summary>
-            {rest.length} more {rest.length === 1 ? 'check' : 'checks'}
-            {problems ? `, ${problems} did not pass` : ''}
+            <span>{rest.length} more {rest.length === 1 ? 'check' : 'checks'}{problems ? `, ${problems} did not pass` : ''}</span>
+            <Icon name="chevronDown" />
           </summary>
-          {list(rest)}
+          {more && list(rest)}
         </details>
       )}
     </>

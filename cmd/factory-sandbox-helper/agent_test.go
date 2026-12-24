@@ -445,20 +445,24 @@ func TestAgentModeRunsChecksInsideTheSandbox(t *testing.T) {
 	t.Run("configured", func(t *testing.T) {
 		spec := agentJob("claude", "anthropic")
 		spec.Checks = []sandbox.CheckSpec{
-			{Name: "readme changed", Argv: []string{"sh", "-c", "grep -q changed README.md && echo built > build.txt"}, TimeoutSeconds: 30},
+			{Name: "readme changed", Argv: []string{"sh", "-c", "grep -q changed README.md && echo built > build.txt && printf '\\033[32mbuilt\\033[0m\\n'"}, TimeoutSeconds: 30},
 			{Name: "no such tool", Argv: []string{"factory-no-such-tool"}, TimeoutSeconds: 30},
 			{Name: "after the failure", Argv: []string{"true"}, TimeoutSeconds: 30},
 		}
 		got := runAgent(t, spec, baseProject, nil)
 		want := []sandbox.CheckResult{
-			{Name: "readme changed", Outcome: sandbox.CheckPassed},
+			{Name: "readme changed", Outcome: sandbox.CheckPassed, CheckOutput: sandbox.CheckOutput{Output: "built"}},
 			{Name: "no such tool", Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckMissingTool},
 			{Name: "after the failure", Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckNotRun},
 		}
 		if len(got.result.Checks) != len(want) {
 			t.Fatalf("checks = %+v", got.result.Checks)
 		}
+		if got.result.Checks[0].DurationMS < 1 || got.result.Checks[2].DurationMS != 0 {
+			t.Fatalf("checks = %+v, want a time only for one that ran", got.result.Checks)
+		}
 		for i := range want {
+			got.result.Checks[i].DurationMS = 0
 			if got.result.Checks[i] != want[i] {
 				t.Fatalf("check %d = %+v, want %+v", i, got.result.Checks[i], want[i])
 			}
@@ -470,12 +474,15 @@ func TestAgentModeRunsChecksInsideTheSandbox(t *testing.T) {
 	t.Run("advisory", func(t *testing.T) {
 		spec := agentJob("claude", "anthropic")
 		spec.Checks = []sandbox.CheckSpec{
-			{Name: "fails", Argv: []string{"sh", "-c", "echo out > coverage.txt; exit 1"}, Advisory: true, TimeoutSeconds: 30},
-			{Name: "slow", Argv: []string{"sleep", "30"}, Advisory: true, TimeoutSeconds: 1},
+			{Name: "fails", Argv: []string{"sh", "-c", "echo out > coverage.txt; echo no coverage >&2; exit 1"}, Advisory: true, TimeoutSeconds: 30},
+			{Name: "slow", Argv: []string{"sh", "-c", "echo waiting; sleep 30"}, Advisory: true, TimeoutSeconds: 1},
 		}
 		got := runAgent(t, spec, baseProject, nil)
 		if got.result.Checks[0].Outcome != sandbox.CheckFailed || got.result.Checks[1].Reason != sandbox.CheckTimeout {
 			t.Fatalf("checks = %+v", got.result.Checks)
+		}
+		if got.result.Checks[0].Output != "no coverage" || got.result.Checks[1].Output != "waiting" || got.result.Checks[1].DurationMS < 1000 {
+			t.Fatalf("checks = %+v, want what each printed before it ended", got.result.Checks)
 		}
 		if hasFile(got.bundle, "patch/files/coverage.txt") {
 			t.Fatal("an advisory check's output was returned")
@@ -921,6 +928,16 @@ func TestLoginModeFailsChangesAndWithholdsStateThatCarryTheLogin(t *testing.T) {
 	}
 }
 
+func TestCheckOutputCarriesNoLogin(t *testing.T) {
+	loginEnv(t, "CLAUDE_CODE_OAUTH_TOKEN")
+	spec := loginJob("claude", "anthropic", "CLAUDE_CODE_OAUTH_TOKEN")
+	spec.Checks = []sandbox.CheckSpec{{Name: "prints it", Argv: []string{"sh", "-c", "echo found " + operatorLogin}, TimeoutSeconds: 30}}
+	got := runAgent(t, spec, baseProject, nil)
+	if check := got.result.Checks[0]; check.Outcome != sandbox.CheckPassed || check.Output != "found [operator login]" {
+		t.Fatalf("check = %+v, want the login hidden", check)
+	}
+}
+
 func TestLoginModeChecksNeverSeeTheLoginOrTheProxy(t *testing.T) {
 	loginEnv(t, "CLAUDE_CODE_OAUTH_TOKEN")
 	spec := loginJob("claude", "anthropic", "CLAUDE_CODE_OAUTH_TOKEN")
@@ -1023,8 +1040,8 @@ func TestStoppedAgentHandsBackItsChangesAndState(t *testing.T) {
 			if elapsed := time.Since(started); elapsed > sandbox.StopGrace {
 				t.Errorf("the stop took %s", elapsed)
 			}
-			if got.result.Status.Outcome != sandbox.OutcomeFailed || got.result.Status.Reason != sandbox.ReasonStopped || got.result.Reply != "" || len(got.result.Checks) != 0 {
-				t.Fatalf("result = %+v, want stopped with no reply or checks", got.result)
+			if got.result.Status.Outcome != sandbox.OutcomeFailed || got.result.Status.Reason != sandbox.ReasonStopped || got.result.Reply != "" || (len(got.result.Checks) != 0) != (tc.checks != nil) {
+				t.Fatalf("result = %+v, want stopped with no reply, and checks only if they began", got.result)
 			}
 			if readText(t, filepath.Join(got.bundle.Dir, "patch", "files", "README.md")) != "changed\n" {
 				t.Error("the change did not come back")
@@ -1049,6 +1066,32 @@ func TestStoppedAgentThatLeakedTheKeyHandsBackNoChanges(t *testing.T) {
 	for _, file := range got.bundle.Files {
 		if file.Kind == sandbox.KindPatch {
 			t.Errorf("%s came back", file.Path)
+		}
+	}
+}
+
+// A stop while checks run hands back what each of them printed until then. The
+// one that was running did not complete, and none begins after the stop.
+func TestAStopKeepsWhatTheChecksPrinted(t *testing.T) {
+	for _, advisory := range []bool{false, true} {
+		agentEnv(t)
+		spec := agentJob("claude", "anthropic")
+		spec.Prompt = "tidy"
+		for i, script := range []string{"echo finished", "echo halfway; : > ../ready; exec sleep 60", "echo late"} {
+			spec.Checks = append(spec.Checks, sandbox.CheckSpec{Name: fmt.Sprintf("check-%02d", i+1), Argv: []string{"sh", "-c", script}, TimeoutSeconds: 60, Advisory: advisory})
+		}
+		got := runAgent(t, spec, baseProject, nil).result
+		if got.Status.Reason != sandbox.ReasonStopped || len(got.Checks) != 3 {
+			t.Fatalf("advisory %v: result = %+v, want stopped with every check", advisory, got)
+		}
+		if check := got.Checks[0]; check.Outcome != sandbox.CheckPassed || check.Output != "finished" || check.DurationMS < 1 {
+			t.Errorf("advisory %v: finished check = %+v", advisory, check)
+		}
+		if check := got.Checks[1]; check.Outcome != sandbox.CheckNotCompleted || check.Output != "halfway" || check.DurationMS < 1 {
+			t.Errorf("advisory %v: running check = %+v", advisory, check)
+		}
+		if check := got.Checks[2]; check.Outcome != sandbox.CheckNotCompleted || check.Reason != sandbox.CheckNotRun || check.CheckOutput != (sandbox.CheckOutput{}) {
+			t.Errorf("advisory %v: later check = %+v, want not run", advisory, check)
 		}
 	}
 }

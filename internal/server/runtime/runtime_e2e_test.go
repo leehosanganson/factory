@@ -261,7 +261,7 @@ func TestRESTServerBackupRestoreProcessE2E(t *testing.T) {
 	waitForBackupJob(t, client, liveURL, terminal.ID, apiKey, restjobs.StatusSucceeded)
 	terminalBefore := getProcessJob(t, client, liveURL, terminal.ID, apiKey)
 	terminalHistory := getProcessHistory(t, client, liveURL, terminal.ID, apiKey)
-	if terminalBefore.Verification == nil || len(terminalBefore.Verification.Checks) != 1 || terminalBefore.Verification.Checks[0] != (restjobs.VerificationCheck{Name: "check-01", Outcome: restjobs.VerificationPassed}) || len(terminalHistory.Events) < 3 {
+	if terminalBefore.Verification == nil || len(terminalBefore.Verification.Checks) != 1 || untimed(terminalBefore.Verification.Checks)[0] != (restjobs.VerificationCheck{Name: "check-01", Outcome: restjobs.VerificationPassed}) || len(terminalHistory.Events) < 3 {
 		t.Fatalf("terminal fixture lacks verification/history: job=%+v history=%+v", terminalBefore, terminalHistory)
 	}
 
@@ -1711,7 +1711,7 @@ func TestRESTServerProcessRunsConcurrentSQLiteJobsThroughProvider(t *testing.T) 
 	for _, id := range ids {
 		waitForProcessJob(t, client, baseURL, id, apiKey)
 		job, responseBody := getProcessJobResponse(t, client, baseURL, id, apiKey)
-		if job.Verification == nil || len(job.Verification.Checks) != 1 || job.Verification.Checks[0] != (restjobs.VerificationCheck{Name: "check-01", Outcome: restjobs.VerificationPassed}) {
+		if job.Verification == nil || len(job.Verification.Checks) != 1 || untimed(job.Verification.Checks)[0] != (restjobs.VerificationCheck{Name: "check-01", Outcome: restjobs.VerificationPassed}) {
 			t.Fatalf("inspectable verification evidence = %+v, want passed check-01", job.Verification)
 		}
 		if job.Verification == nil || len(job.Verification.Limitations) != 1 || job.Verification.Limitations[0] != restjobs.LimitationAgentNotVerdict {

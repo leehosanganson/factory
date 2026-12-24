@@ -262,6 +262,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	}
 	executor := options.Executor
 	if workersEnabled && executor == nil {
+		redact, checks := serverChecks(config, store, resultsBase)
 		executor, err = restworker.NewFactoryExecutorContext(ctx, restworker.FactoryExecutorConfig{
 			Server: config, Workflow: workflowConfig, Workspaces: workspaces, Provider: publisher,
 			RecordProviderAttempt:        manager.RecordProviderAttemptForAttempt,
@@ -269,7 +270,8 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			RecordVerificationEvidence:   manager.RecordVerificationEvidenceForAttempt,
 			RecordProgress:               manager.RecordProgressForAttempt,
 			ChangedFiles:                 remoteChangesEvidence,
-			ProjectChecks:                projectChecks(config.AutoChecksEnabled(), savedProjectChecks(store), filepath.Join(resultsBase, "check-cache")),
+			RedactCheckOutput:            redact,
+			ProjectChecks:                checks,
 		})
 		if err != nil {
 			closeStore()

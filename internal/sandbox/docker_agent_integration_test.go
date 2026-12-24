@@ -101,6 +101,21 @@ func turns(t *testing.T, state string) int {
 	return count
 }
 
+// withoutTimes returns checks to compare exactly. A check that passed ran, so it must have a time.
+func withoutTimes(t *testing.T, checks []sandbox.CheckResult) []sandbox.CheckResult {
+	t.Helper()
+	checks = slices.Clone(checks)
+	for i := range checks {
+		if checks[i].Outcome == sandbox.CheckPassed {
+			if checks[i].DurationMS < 1 {
+				t.Errorf("check %s passed and has no time", checks[i].Name)
+			}
+			checks[i].DurationMS = 0
+		}
+	}
+	return checks
+}
+
 // TestDockerIntegrationAgentRoundTrip runs each agent, through the Factory
 // runner the helper uses, in the agent sandbox with the gateway as its only
 // network peer. The fake agent answers with what the gateway's fake provider
@@ -158,7 +173,7 @@ func TestDockerIntegrationAgentRoundTrip(t *testing.T) {
 					t.Error("the reply holds the token or the real key")
 				}
 				want := []sandbox.CheckResult{{Name: "build", Outcome: sandbox.CheckPassed}, {Name: "go-test", Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckMissingTool}}
-				if !slices.Equal(result.Checks, want) {
+				if !slices.Equal(withoutTimes(t, result.Checks), want) {
 					t.Errorf("checks = %+v, want %+v", result.Checks, want)
 				}
 				if !slices.Contains(result.Status.Skipped, sandbox.Skipped{Path: "passwd-link", Reason: sandbox.SkipSymlink}) {
@@ -254,7 +269,7 @@ func TestDockerIntegrationOperatorLogin(t *testing.T) {
 					t.Errorf("reply = %q, want %s from the fake provider through the tunnel", result.Reply, want)
 				}
 			}
-			if want := []sandbox.CheckResult{{Name: "no-login", Outcome: sandbox.CheckPassed}}; !slices.Equal(result.Checks, want) {
+			if want := []sandbox.CheckResult{{Name: "no-login", Outcome: sandbox.CheckPassed}}; !slices.Equal(withoutTimes(t, result.Checks), want) {
 				t.Errorf("checks = %+v, want %+v: a check saw the login or the proxy", result.Checks, want)
 			}
 			err = filepath.WalkDir(bundle.Dir, func(path string, entry fs.DirEntry, err error) error {

@@ -26,7 +26,8 @@ export function approvalDoubts(job: Job | undefined, notes: number): string[] {
 export function approvalEffect(job: Job | undefined, changeLabel: (number: number) => string) {
   if (job?.pull_request?.can_merge) {
     const label = changeLabel(job.pull_request.number);
-    return `If you approve, ${label[0].toLowerCase() + label.slice(1)} is merged.`;
+    const base = job.pull_request.review?.base;
+    return `If you approve, ${label[0].toLowerCase() + label.slice(1)} is merged${base ? ` into ${base}` : ''}.`;
   }
   if (job?.folder_result?.can_approve) return 'If you approve, the change is applied to the project.';
   return 'If you approve, this is marked as done. Your files stay as they are.';

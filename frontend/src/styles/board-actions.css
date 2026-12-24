@@ -72,6 +72,9 @@
   /* The mark has its own row, then Approve takes the room its small neighbours leave. */
   .decision-actions > .check-mark { flex: 1 0 100%; }
   .workbench .decision-actions > .approve-button { flex: 1 1 8rem; }
+  /* Two buttons share a row in equal halves, and where the work goes stands below them. */
+  .workbench .decision-actions:has(> .ask-check) > :is(.approve-button, .ask-check) { flex: 1 1 calc(50% - 6px); min-width: 0; }
+  .decision-actions:has(> .ask-check) > :not(.check-mark, .approve-button, .ask-check) { order: 1; }
 }
 /* A stopped row's Restart is a small text button in the card's tools: it shows with them on a computer and always on a phone. */
 .workbench .card-tools .row-restart { min-height: 32px; padding: 0 var(--space-2); background: transparent; color: var(--accent); font-size: .875rem; }

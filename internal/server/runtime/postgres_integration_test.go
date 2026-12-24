@@ -1123,6 +1123,17 @@ printf 'safe result\n' > result.txt
 		BaseURL: "https://" + workerListenerAddress, ClientCertFile: clientCertPath,
 		ClientKeyFile: clientKeyPath, ServerCAFile: serverCAPath,
 	}
+	// The worker signs in with a password of its own, which its check prints.
+	const workerPassword = "made-up-worker-password"
+	role := schema + "_role"
+	if _, err := admin.Exec(`CREATE ROLE ` + role + ` SUPERUSER LOGIN PASSWORD '` + workerPassword + `'`); err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Exec(`DROP ROLE ` + role)
+	workerDSN := *parsed
+	workerDSN.User = url.UserPassword(role, workerPassword)
+	workerConfig.Persistence.DSN = workerDSN.String()
+	workerConfig.VerificationChecks = [][]string{{"sh", "-c", "echo using " + workerPassword}}
 	workerBytes, _ := json.Marshal(workerConfig)
 	if err := os.WriteFile(workerPath, workerBytes, 0o600); err != nil {
 		t.Fatal(err)
@@ -1220,6 +1231,9 @@ printf 'safe result\n' > result.txt
 	stored, err := store.Get(admitted.ID)
 	if err != nil || stored.Status != restjobs.StatusSucceeded || stored.Worker == nil || stored.Progress == nil {
 		t.Fatalf("shared store state=%+v err=%v", stored, err)
+	}
+	if stored.Verification == nil || len(stored.Verification.Checks) != 1 || stored.Verification.Checks[0].Output != "using [redacted]" {
+		t.Fatalf("checks = %+v, want the worker's password hidden", stored.Verification)
 	}
 	var follow restjobs.Snapshot
 	for time.Now().Before(deadline) {

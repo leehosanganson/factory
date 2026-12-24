@@ -97,7 +97,7 @@ test('the check button sends one follow-up with the fixed text and disables whil
 
 test('no check button when every check passed', async ({ page }, testInfo) => {
   await openRequest(page, testInfo, {});
-  await expect(page.locator('.check-mark')).toHaveText('Passed');
-  await expect(page.locator('.check-mark').getByRole('img', { name: 'exact-content passed', exact: true })).toBeVisible();
+  await expect(page.locator('.check-mark')).toHaveText('1 passed');
+  await expect(page.locator('.check-mark')).toHaveAccessibleName('1 passed: exact-content passed');
   await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveCount(0);
 });

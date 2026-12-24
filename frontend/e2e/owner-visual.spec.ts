@@ -38,7 +38,7 @@ for (const width of [1440, 1024, 390]) {
     await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toBeVisible();
     await expect(page.locator('.submitted-specification')).toContainText(task);
     await expect(page.locator('.task-reply')).toHaveText(reply);
-    await expect(page.locator('.check-mark').getByRole('img', { name: 'exact-content passed', exact: true })).toBeVisible();
+    await expect(page.locator('.check-mark')).toHaveAccessibleName('1 passed: exact-content passed');
     const changes = page.locator('.job-changes');
     await expect(changes.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();
     await expect(page.locator('.decision-block').getByRole('link', { name: 'Open pull request #7' })).toHaveAttribute('href', 'https://github.com/example/fixture/pull/7');

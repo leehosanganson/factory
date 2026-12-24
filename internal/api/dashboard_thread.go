@@ -555,6 +555,7 @@ func shownReply(evidence *restjobs.VerificationEvidence) string {
 
 // terminalVerification is the evidence a submitter or teammate sees. It never
 // carries check descriptions, because they can hold operator command lines.
+// It keeps what the checks printed, so use it only where the changed lines are sent too.
 func terminalVerification(job restjobs.Snapshot) *restjobs.VerificationEvidence {
 	evidence := operatorTerminalVerification(job)
 	if evidence != nil {
