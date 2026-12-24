@@ -21,6 +21,15 @@ docker compose run --rm --no-deps --entrypoint cat prepare /data/setup/admin-pas
 
 Each agent runs in a container of its own, without your keys, your other projects or your network. To make those containers, Factory's worker holds the Docker socket, so whoever controls the worker controls this computer. Let in only people you trust. `prepare` and `worker` start as root with that socket, to own the folders and find its group, and then become `FACTORY_UID`.
 
+## Run agents on this Linux computer
+
+Use this instead of the container Worker. You need systemd user services, bubblewrap, access to Docker Compose and at least one supported agent on your PATH. There is no release yet: run `make build` in the checkout and put its `bin/factory` on your PATH. Keep the program there. Use matching server images. Read the [host sandbox limits and sign-in rules](rest-worker.md#host-sandbox) before switching.
+
+1. Wait for jobs to finish. Copy [compose.host-worker.yaml](../../deploy/compose/compose.host-worker.yaml) beside `compose.yaml`. Set `COMPOSE_FILE=compose.yaml:compose.host-worker.yaml` in `.env` and run `docker compose up -d`. This stops the Worker and gateway and opens the Controller only at `127.0.0.1:18080`. Change the port with `FACTORY_WORKER_PORT` if needed.
+2. From that folder, run `factory worker install` as the user who owns the projects and data. Follow any instruction about lingering so the service starts without a login. See [Worker commands](rest-worker.md#linux-user-service).
+
+Only one Worker may serve your projects and notebooks. To switch back, run `factory worker uninstall` first, remove the `COMPOSE_FILE` line and run `docker compose up -d`.
+
 ## Behind your reverse proxy
 
 Set `FACTORY_PROXY_ADDRESS` to the address your proxy connects from. Factory then serves plain HTTP on port 8443, and your proxy adds HTTPS.
