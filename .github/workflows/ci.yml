@@ -97,7 +97,20 @@ jobs:
         run: make kubernetes-check
 
       - name: Install bubblewrap for host sandbox tests
-        run: sudo apt-get update && sudo apt-get install -y bubblewrap
+        # Ubuntu 24.04 lets only programs with an AppArmor profile create user namespaces. This profile, the one the
+        # Worker guide gives, allows it for bwrap alone and leaves the restriction on for every other program.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo tee /etc/apparmor.d/bwrap >/dev/null <<'PROFILE'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap
+          bwrap --ro-bind / / --unshare-pid --proc /proc true
 
       - name: Test coverage gate
         env:
