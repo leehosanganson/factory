@@ -15,6 +15,7 @@ const icons = {
   progress: 'M21 12a9 9 0 1 1-9-9',
   todo: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',
   person: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 7 0 0 1 16 0',
+  marginNote: 'M3 6h9 M3 12h9 M3 18h9 M16 5h5v14h-5z',
   bubble: 'M4 4h16v12H9l-5 4z',
   code: 'M8 6l-6 6 6 6 M16 6l6 6-6 6 M14 3l-4 18',
   edit: 'M4 16L17 3l4 4L8 20l-5 1z M14 6l4 4',

@@ -291,21 +291,21 @@ export function SuggestionBar({ session, people, replies, reply, reviewOne }: { 
 }
 
 // When is how long ago a suggestion was made, with the full time in its tooltip. A new one shows no time.
-function When({ at }: { at: string }) {
+export function When({ at }: { at: string }) {
   const ago = shortAgo(at);
   return ago === 'now' ? null : <time className="live-suggest-when" dateTime={at} title={date(at)}>{ago}</time>;
 }
 
-type Place = { sheet: true } | { sheet: false; top: number; left: number };
+export type Place = { sheet: true } | { sheet: false; top: number; left: number };
 
 // Use the page margin, never the next line of text. With no margin, use the bottom sheet.
-function placeBeside(spot: SuggestionSpot, box: HTMLElement): Place {
+export function placeBeside(spot: SuggestionSpot, box: HTMLElement): Place {
   const gap = 12;
   if (box.closest('.with-preview') || window.innerWidth - box.getBoundingClientRect().right < 240 + 2 * gap) return { sheet: true };
   return { sheet: false, top: Math.round(spot.top), left: box.clientWidth + gap };
 }
 
-const samePlace = (a: Place | null, b: Place | null) =>
+export const samePlace = (a: Place | null, b: Place | null) =>
   a === b || (!!a && !!b && (a.sheet || b.sheet ? a.sheet === b.sheet : a.top === b.top && a.left === b.left));
 
 // SuggestionPopover offers Keep and Drop for the suggestion under the caret or clicked. It sits right after the editor,

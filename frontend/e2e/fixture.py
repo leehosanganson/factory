@@ -47,6 +47,8 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             or self.command == "GET" and re.fullmatch(r"/ui/api/v1/folder/notebooks/[A-Za-z0-9_-]+/pages/[A-Za-z0-9_.%~!*'()-]+/live(/events)?", path)
             or self.command == "POST" and re.fullmatch(r"/ui/api/v1/folder/notebooks/[A-Za-z0-9_-]+/delegations(/[A-Za-z0-9_-]+/cancel)?", path) and not parsed.query
             or self.command == "GET" and re.fullmatch(r"/ui/api/v1/folder/notebooks/[A-Za-z0-9_-]+/delegations/[A-Za-z0-9_-]+", path) and not parsed.query
+            or self.command == "POST" and re.fullmatch(r"/ui/api/v1/folder/notebooks/[A-Za-z0-9_-]+/pages/[A-Za-z0-9_.%~!*'()-]+/live/comments(/[A-Za-z0-9_-]+/(replies|resolve|reopen))?", path) and not parsed.query
+            or self.command == "DELETE" and re.fullmatch(r"/ui/api/v1/folder/notebooks/[A-Za-z0-9_-]+/pages/[A-Za-z0-9_.%~!*'()-]+/live/comments/[A-Za-z0-9_-]+/messages/[A-Za-z0-9_-]+", path) and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/notifications" and parsed.query == "limit=50"
             or self.command == "GET" and re.fullmatch(r"/ui/api/v1/threads/[A-Za-z0-9_-]+", path) and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/worker-sessions" and parsed.query in ("limit=50", "limit=50&before_created_at=2025-01-02T23%3A11%3A00Z&before_id=session-48")

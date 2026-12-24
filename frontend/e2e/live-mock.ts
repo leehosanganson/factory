@@ -3,7 +3,7 @@ import { ChangeSet, Text } from '@codemirror/state';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import type { ChangeSetJSON, Cursor, Delegation, DelegationRequest, DelegationStatus, Participant, Snapshot, Step, StepsRequest, Suggestion, SuggestionDecisionResponse, User } from '../src/live/contract.js';
+import type { ChangeSetJSON, CommentRequest, Cursor, Delegation, DelegationRequest, DelegationStatus, PageComment, Participant, Snapshot, Step, StepsRequest, Suggestion, SuggestionDecisionResponse, User } from '../src/live/contract.js';
 
 // A live page server for browser specs, built on Playwright routes. It follows docs/roadmap/live-editing-contract.md
 // for one page: GET P opens a client, P/events serves the event stream, P/steps applies changes in order or answers
@@ -21,6 +21,7 @@ const fixture = <T>(name: string): T => JSON.parse(readFileSync(fixtures + name,
 type Frame = { seq: number; type: string; data: unknown };
 type Posted = { key: string | undefined; csrf: string | undefined; body: StepsRequest };
 type Decided = { path: string; key: string | undefined; csrf: string | undefined; body: { epoch: string; ids?: string[] } };
+type Commented = { method: string; path: string; key: string | undefined; csrf: string | undefined; body: Partial<CommentRequest> | null };
 type Delegated = { key: string | undefined; csrf: string | undefined; body: DelegationRequest };
 // An agent's change in a scripted run: replace the first occurrence of find with insert.
 type Edit = { find: string; insert: string };
@@ -42,6 +43,12 @@ export class LiveMock {
   readonly decisions: Decided[] = [];
   // suggestions holds every suggestion with its positions at the current revision; decided ones stay for the record.
   readonly suggestions: Suggestion[] = [];
+  // comments holds every comment with its positions at the current revision, and commented every comment call as it
+  // arrived.
+  readonly comments: PageComment[] = [];
+  readonly commented: Commented[] = [];
+  // failComments makes the next N comment calls act and then lose the answer, as a network that drops just then does.
+  failComments = 0;
   private participants = new Map<string, Participant>();
   private delegations = new Map<string, Delegation>();
   private ids = 0;
@@ -71,6 +78,8 @@ export class LiveMock {
   canEdit = true;
   // failDecisions makes the next N keep and drop POSTs fail as a lost network would, after they are recorded.
   failDecisions = 0;
+  // users says who opened each client, so a comment's messages say which are the reader's own.
+  private users = new Map<string, string>();
   // streamsRefused counts event streams refused with HTTP 404 because the mock forgot their client.
   streamsRefused = 0;
   // offline makes every live route fail as a lost network would.
@@ -99,6 +108,7 @@ export class LiveMock {
     await page.route(at('/events'), (route) => this.events(route));
     await page.route(at('/steps'), (route) => this.steps(route, user));
     await page.route((url) => url.pathname.startsWith(path + '/suggestions/'), (route) => this.decide(route, page, path, user));
+    await page.route((url) => url.pathname.startsWith(path + '/comments'), (route) => this.comment(route, path, user));
     const delegations = `/ui/api/v1/folder/notebooks/${encodeURIComponent(notebook)}/delegations`;
     await page.route((url) => url.pathname === delegations || url.pathname.startsWith(delegations + '/'), (route) => this.delegation(route, delegations, notebook, user));
     await page.route(at('/presence'), (route) => {
@@ -159,6 +169,7 @@ export class LiveMock {
     const template = fixture<Snapshot>('response-open.json');
     this.clients++;
     this.known.add(`client-${this.clients}`);
+    this.users.set(`client-${this.clients}`, user.id);
     return {
       ...template,
       epoch: this.epoch,
@@ -168,7 +179,7 @@ export class LiveMock {
       hash: sha(this.text),
       saved_rev: this.rev,
       participants: [...this.participants.values()].map((participant) => ({ ...participant })),
-      comments: [],
+      comments: this.comments.map((comment) => this.seenBy(comment, user.id)),
       suggestions: this.suggestions.filter((suggestion) => suggestion.status === 'open' || suggestion.status === 'outdated').map((suggestion) => ({ ...suggestion })),
       delegations: [...this.delegations.values()],
       you: { client_id: `client-${this.clients}`, user, can_edit: this.canEdit },
@@ -208,6 +219,113 @@ export class LiveMock {
     this.suggestions.push(suggestion);
     this.emitSuggestion('suggestion.create', suggestion);
     return id;
+  }
+
+  // seenBy is a comment as one person gets it: their own messages are marked.
+  private seenBy(comment: PageComment, user: string): PageComment {
+    return { ...comment, messages: comment.messages.map((message) => ({ ...message, mine: message.author === user })) };
+  }
+
+  private emitComment(comment: PageComment) {
+    this.seq++;
+    this.frames.push({ seq: this.seq, type: 'comment', data: { seq: this.seq, rev: this.rev, comment: this.seenBy(comment, '') } });
+    this.notify();
+  }
+
+  // addComment adds a comment on the first place of quote, as another person's tab would.
+  addComment(quote: string, body: string, author: User = { id: 'u-ben', name: 'Ben', kind: 'person' }): PageComment {
+    const from = this.text.indexOf(quote);
+    const now = new Date().toISOString();
+    const comment: PageComment = { id: `pc-${++this.ids}`, from, to: from + quote.length, quote, detached: false, resolved: false, created_at: now, messages: [] };
+    this.comments.push(comment);
+    this.addMessage(comment, body, author);
+    return comment;
+  }
+
+  // addMessage adds a reply to a comment.
+  addMessage(comment: PageComment, body: string, author: User = { id: 'u-ben', name: 'Ben', kind: 'person' }) {
+    comment.messages.push({ id: `cm-${++this.ids}`, author: author.id, author_name: author.name, body, created_at: new Date().toISOString(), mine: false });
+    this.emitComment(comment);
+  }
+
+  private removeComment(comment: PageComment) {
+    this.comments.splice(this.comments.indexOf(comment), 1);
+    this.seq++;
+    this.frames.push({ seq: this.seq, type: 'comment_removed', data: { seq: this.seq, id: comment.id } });
+    this.notify();
+  }
+
+  // comment answers POST P/comments, .../{id}/replies, /resolve and /reopen, and DELETE .../{id}/messages/{mid}, with
+  // the words of internal/livepage/comments.go.
+  private comment(route: Route, path: string, user: User) {
+    const request = route.request();
+    const headers = request.headers();
+    const [id, action, message] = new URL(request.url()).pathname.slice(path.length + '/comments'.length).split('/').slice(1).map(decodeURIComponent);
+    const body = request.method() === 'POST' ? request.postDataJSON() as Partial<CommentRequest> : null;
+    const key = headers['idempotency-key'];
+    this.commented.push({ method: request.method(), path: [id, action, message].filter(Boolean).join('/'), key, csrf: headers['x-csrf-token'], body });
+    const refuse = (status: number, code: string, text: string, extra: object = {}) => {
+      this.refused.push(code);
+      return route.fulfill({ status, json: { error: { code, message: text }, ...extra } });
+    };
+    if (this.offline) return route.abort('internetdisconnected');
+    if (!headers['x-csrf-token']) return route.fulfill({ status: 403, body: 'Forbidden' });
+    if (!this.canEdit) return refuse(403, 'read_only', 'You can read this page but not change it.');
+    const send = (status: number, json?: unknown) => {
+      if (this.failComments > 0) {
+        this.failComments--;
+        return route.abort('internetdisconnected');
+      }
+      return route.fulfill(json ? { status, json } : { status });
+    };
+    const answer = (status: number, json?: unknown) => {
+      if (key) this.answers.set(`comment:${key}`, { status, json });
+      return send(status, json);
+    };
+    if (body) {
+      if (!key || !/^[A-Za-z0-9_-]{1,128}$/.test(key)) return this.error(route, 400, 'invalid_request');
+      const earlier = this.answers.get(`comment:${key}`);
+      if (earlier) return send(earlier.status, earlier.json);
+    }
+    if (body && action !== 'resolve' && action !== 'reopen') {
+      const length = Array.from(body.body?.trim() ?? '').length;
+      if (length < 1 || length > 4000) return refuse(400, 'invalid_request', 'A comment must be 1 to 4,000 characters.');
+    }
+    if (!id) {
+      const sent = body as CommentRequest;
+      if (sent.epoch !== this.epoch) return this.error(route, 409, 'epoch_changed', { epoch: this.epoch, rev: this.rev });
+      let [from, to] = [sent.from, sent.to];
+      for (const step of this.log.filter((entry) => entry.rev > sent.rev)) {
+        const changes = ChangeSet.fromJSON(step.changes);
+        [from, to] = [changes.mapPos(from, 1), changes.mapPos(to, -1)];
+      }
+      if (to <= from) return refuse(409, 'target_changed', 'The text you selected was deleted.');
+      const comment = this.addComment(this.text.slice(from, to), sent.body.trim(), user);
+      [comment.from, comment.to] = [from, to];
+      return answer(201, this.seenBy(comment, user.id));
+    }
+    const comment = this.comments.find((entry) => entry.id === id);
+    if (!comment) return refuse(404, 'not_found', 'This comment is no longer on the page.');
+    if (action === 'messages') {
+      const found = comment.messages.find((entry) => entry.id === message);
+      if (!found) return refuse(404, 'not_found', 'This comment is no longer on the page.');
+      if (found.author !== user.id) return refuse(403, 'forbidden', 'You can delete only your own messages.');
+      if (comment.messages[0] === found) this.removeComment(comment);
+      else {
+        comment.messages.splice(comment.messages.indexOf(found), 1);
+        this.emitComment(comment);
+      }
+      return answer(204);
+    }
+    if (action === 'replies') {
+      this.addMessage(comment, body!.body!.trim(), user);
+      return answer(201, this.seenBy(comment, user.id));
+    }
+    comment.resolved = action === 'resolve';
+    if (comment.resolved) comment.resolved_by_name = user.name;
+    else delete comment.resolved_by_name;
+    this.emitComment(comment);
+    return answer(200, this.seenBy(comment, user.id));
   }
 
   // delegate sets a delegation's status and activity, as the agent's run moves on.
@@ -431,8 +549,10 @@ export class LiveMock {
       const resync = fixture<{ data: object }>('event-resync.json');
       body += `event: resync\ndata: ${JSON.stringify({ ...resync.data, reason: 'epoch_changed', epoch: this.epoch })}\n\n`;
     } else {
+      const reader = this.users.get(client) ?? '';
       for (const frame of this.frames.filter((entry) => entry.seq > from)) {
-        body += `event: ${frame.type}\nid: ${this.epoch}:${frame.seq}\ndata: ${JSON.stringify(frame.data)}\n\n`;
+        const data = frame.type === 'comment' ? { ...frame.data as object, comment: this.seenBy((frame.data as { comment: PageComment }).comment, reader) } : frame.data;
+        body += `event: ${frame.type}\nid: ${this.epoch}:${frame.seq}\ndata: ${JSON.stringify(data)}\n\n`;
       }
       // After the replay the server names everyone on the page, with their cursors; these events carry no id.
       for (const participant of this.participants.values()) body += `event: participant.join\ndata: ${JSON.stringify({ participant })}\n\n`;
@@ -494,6 +614,17 @@ export class LiveMock {
         suggestion.status = 'outdated';
         this.emitSuggestion('suggestion.update', suggestion);
       }
+    }
+    // Comments move too; one whose whole text was deleted is detached and says so.
+    for (const comment of this.comments) {
+      if (comment.from === undefined || comment.to === undefined) continue;
+      comment.from = changes.mapPos(comment.from, 1);
+      comment.to = Math.max(comment.from, changes.mapPos(comment.to, -1));
+      if (comment.from < comment.to) continue;
+      delete comment.from;
+      delete comment.to;
+      comment.detached = true;
+      this.emitComment(comment);
     }
     for (const participant of this.participants.values()) {
       const cursor: Cursor | null = participant.cursor;
