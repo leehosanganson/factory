@@ -333,7 +333,7 @@ func TestNotebooks(t *testing.T) {
 	api := newFakeAPI(t)
 	api.on("GET /v1/folder/notebooks", 200, `{"notebooks":[{"name":"notes","title":"Notes","pages":3}]}`)
 	api.want("list_notebooks", `{}`, `{"notebooks":[{"name":"notes","title":"Notes"}]}`)
-	api.on("GET /v1/folder/notebooks/notes/pages", 200, `{"pages":[{"path":"pages/plan.md","title":"Plan","hash":"h","size":3,"updated_at":"x"}]}`)
+	api.on("GET /v1/folder/notebooks/notes/pages", 200, `{"pages":[{"file":"plan.md","title":"Plan","hash":"h","size":3,"updated_at":"x"}]}`)
 	api.want("list_pages", `{"notebook":"notes"}`, `{"pages":[{"page":"plan.md","title":"Plan","updated_at":"x"}]}`)
 	api.on("POST /v1/folder/notebooks", 201, `{"name":"shed-1","title":"Shed","placed":false}`)
 	api.want("create_notebook", `{"title":"Shed","project_id":"g1"}`, `{"link":"https://factory.example/ui#notebook/shed-1","notebook":"shed-1","problem":"The notebook was made but is not in the project. Use move_folder.","title":"Shed"}`)

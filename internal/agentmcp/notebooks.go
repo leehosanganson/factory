@@ -44,7 +44,7 @@ func runListNotebooks(ctx context.Context, factory Factory, _ nothing) (any, err
 
 type createNotebook struct {
 	Title   string `json:"title" desc:"The notebook's title, at most 80 characters."`
-	Project string `json:"project_id,omitempty" desc:"The project it goes in, by its id from list_projects."`
+	Project string `json:"project_id,omitempty" desc:"The project it goes in, by its id from list_projects. For a new project, make the notebook first and give it to create_project as the main folder."`
 }
 
 func runCreateNotebook(ctx context.Context, factory Factory, arguments createNotebook) (any, error) {
@@ -96,7 +96,7 @@ func runListPages(ctx context.Context, factory Factory, arguments listPages) (an
 	}
 	var list struct {
 		Pages []struct {
-			Path      string `json:"path"`
+			File      string `json:"file"`
 			Title     string `json:"title"`
 			UpdatedAt string `json:"updated_at"`
 		} `json:"pages"`
@@ -111,7 +111,7 @@ func runListPages(ctx context.Context, factory Factory, arguments listPages) (an
 	}
 	pages := []page{}
 	for _, listed := range list.Pages {
-		pages = append(pages, page{strings.TrimPrefix(listed.Path, "pages/"), listed.Title, listed.UpdatedAt})
+		pages = append(pages, page{listed.File, listed.Title, listed.UpdatedAt})
 	}
 	return map[string]any{"pages": pages}, nil
 }

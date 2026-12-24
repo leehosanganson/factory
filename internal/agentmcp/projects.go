@@ -89,7 +89,7 @@ func runListProjects(ctx context.Context, factory Factory, _ nothing) (any, erro
 type createProject struct {
 	Name    string `json:"name" desc:"The project's name, at most 80 characters."`
 	Picture string `json:"picture,omitempty" enum:"house,shop,bread,pot,plant,paw,book,camera,music,brush,tool,laptop,case,chart,rocket,globe,plane" desc:"A small picture for it."`
-	Folder  string `json:"main_folder,omitempty" desc:"A folder without a project that becomes its main folder. The people who can open that folder see the project. Without one only the person you act for and the admin see it."`
+	Folder  string `json:"main_folder,omitempty" desc:"A folder or notebook without a project that becomes its main folder. Take only one that is about this project. The people who can open it see the project. Without one only the person you act for and the admin see it."`
 }
 
 func runCreateProject(ctx context.Context, factory Factory, arguments createProject) (any, error) {
