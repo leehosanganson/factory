@@ -85,6 +85,11 @@ let
     })) "Agent adapters that use the operator's own login, by variable name.";
   };
 
+  hostSandbox = strict {
+    enabled = req types.bool "Confine each agent run and project check with bubblewrap. Linux only.";
+    read_only = opt (types.listOf types.str) "Absolute paths of more folders or files that agents may read.";
+  };
+
   webResearch = strict {
     enabled = req types.bool "Let the Worker search the web for notebook hand-offs.";
     kind = opt (types.enum [ "searxng" ]) "Search service kind.";
@@ -109,6 +114,7 @@ strict {
   projects_folder = opt types.str "Absolute path of the projects folder this Worker offers.";
   provider = opt provider "Code host publication.";
   sandbox = opt sandbox "Docker sandbox for agent runs.";
+  host_sandbox = opt hostSandbox "Bubblewrap sandbox for agents that run directly on this machine.";
   web_research = opt webResearch "Web research for notebook hand-offs.";
   limits = req (strict {
     job_timeout = req types.str "Positive duration up to 24h, such as 30m.";

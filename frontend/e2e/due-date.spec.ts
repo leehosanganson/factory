@@ -115,7 +115,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('a teammate sees the due date read-only on the card and the request, with no date input', async ({ page }, testInfo) => {
       await mockDue(page);
       await signIn(page, testInfo);
-      await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+      await page.getByRole('button', { name: 'Everyone', exact: true }).click();
       await expect(card(page, teammateDatedRow.id).getByText(`Due ${dayWords(teammateDatedRow.due_date!)}`, { exact: true })).toBeVisible();
       await card(page, teammateDatedRow.id).locator('.thread-select').click();
       await expect(dueSummary(page)).toHaveText(new RegExp(`Due date: ${dayWords(teammateDatedRow.due_date!)}$`));

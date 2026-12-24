@@ -28,7 +28,7 @@ function freshThreads(): ThreadState[] {
 }
 
 function summary(row: ThreadState) {
-  return { id: row.id, title: row.title, status: row.status, stopping: row.stopping, queued: row.job.status === 'queued', created_at: baseTime, updated_at: baseTime };
+  return { id: row.id, title: row.title, status: row.status, mine: true, stopping: row.stopping, queued: row.job.status === 'queued', created_at: baseTime, updated_at: baseTime };
 }
 
 function jobJSON(job: JobState) {

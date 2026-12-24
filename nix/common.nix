@@ -107,6 +107,12 @@ rec {
     instance:
     instance.settings != null && instance.settings.sandbox != null && instance.settings.sandbox.enabled;
 
+  hostSandboxEnabled =
+    instance:
+    instance.settings != null
+    && instance.settings.host_sandbox != null
+    && instance.settings.host_sandbox.enabled;
+
   workerPath =
     instance:
     # Claude Code runs commands only with bash.
@@ -119,6 +125,7 @@ rec {
       pkgs.docker-client
       pkgs.openssh
     ]
+    ++ lib.optional (hostSandboxEnabled instance) pkgs.bubblewrap
     ++ instance.extraPackages;
 
   # Paths the Worker writes besides its state: the configured checkouts

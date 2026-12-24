@@ -124,8 +124,8 @@ test('the card stays clickable to open the request', async ({ page }, testInfo) 
 test('a teammate card that was not checked has no check button', async ({ page }, testInfo) => {
   await mockBoard(page, () => [own]);
   await signIn(page, testInfo);
-  await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Requests on this project', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Everyone', exact: true }).click();
+  await expect(page.getByRole('region', { name: "Everyone's requests", exact: true })).toBeVisible();
   await expect(card(page, teammateID).getByRole('img', { name: 'Not checked', exact: true })).toBeVisible();
   await expect(card(page, teammateID).locator('.card-tools')).toHaveCount(0);
   await openTools(page, ownID);

@@ -351,7 +351,7 @@ test.describe('the reviewer of an agent\'s work', () => {
 test.describe('a todo request on other screens', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('goals, Everyone on this project, the inbox and search show it as Todo', async ({ page }) => {
+  test('goals, Everyone, the inbox and search show it as Todo', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     const at = '2026-12-19T09:00:00Z';
@@ -376,7 +376,7 @@ test.describe('a todo request on other screens', () => {
     await expect(lane(page, 'todo').locator('[data-thread-id="t-mine"]')).toBeVisible();
     await page.getByRole('searchbox', { name: 'Search requests' }).fill('');
 
-    await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+    await page.getByRole('button', { name: 'Everyone', exact: true }).click();
     await expect(lane(page, 'todo').locator('[data-thread-id="t-team"]')).toBeVisible();
 
     await visitPage(page, 'Goals');
