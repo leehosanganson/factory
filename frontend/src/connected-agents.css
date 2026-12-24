@@ -17,4 +17,6 @@
 @media (max-width: 640px) {
   .connected-agent-confirm { grid-column: 1 / -1; }
   .connected-agent-confirm > button { flex: 1; }
+  .connected-agent-key details, .connected-agent-key details:not([open]) + .shown-once { margin-top: var(--space-1); }
+  .connected-agent-key summary { padding-block: 11px; }
 }
