@@ -2,13 +2,14 @@
 package claude
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
+	"github.com/leehosanganson/factory/internal/hostsandbox"
 	"github.com/leehosanganson/factory/internal/workflow"
 )
 
@@ -41,6 +43,9 @@ type Runner struct {
 	// ExtraEnv adds variables, such as a sandbox's proxy, to the environment
 	// Claude Code runs with. Claude Code's own variables take precedence.
 	ExtraEnv []string
+	// Sandbox, when set, runs the agent inside the host sandbox, which confines
+	// it to its job's folders. Nil runs it unconfined.
+	Sandbox *hostsandbox.Sandbox
 }
 
 // isolation keeps the operator's own Claude Code settings, skills, and MCP
@@ -49,6 +54,88 @@ var isolation = []string{"--setting-sources", "user", "--strict-mcp-config", "--
 
 // Run sends the task on stdin and captures the printed reply. Each Thread keeps
 // one Claude session, named by an ID stored in the Thread's state directory.
+// job is the host sandbox's view of one run: its worktree, its Thread state, and the agent program. Claude Code's
+// config folder for a sandboxed run is inside the Thread state (see sandboxConfig), so nothing else is mounted.
+func (r Runner) job(workDir, stateDir string) hostsandbox.Job {
+	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, Executable: r.Executable}
+}
+
+// loginFile is Claude Code's sign-in file inside its config folder.
+const loginFile = ".credentials.json"
+
+// workerLoginFile is the Worker's own sign-in file, in its private CLAUDE_CONFIG_DIR. Empty when that is not set.
+func workerLoginFile() string {
+	dir := os.Getenv("CLAUDE_CONFIG_DIR")
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, loginFile)
+}
+
+// sandboxConfig returns the config folder a sandboxed Claude Code run uses: a folder inside the Thread's state, seeded
+// with the Worker's sign-in file. The Worker's own folder is shared by every Claude Thread and holds their sessions, so
+// the sandbox never mounts it. A link that an earlier run left at either path is replaced, never followed.
+func sandboxConfig(stateDir string) (string, error) {
+	dir := filepath.Join(stateDir, "claude-config")
+	if info, err := os.Lstat(dir); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		if err := os.Remove(dir); err != nil {
+			return "", err
+		}
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	dst := filepath.Join(dir, loginFile)
+	if err := os.Remove(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	src := workerLoginFile()
+	if src == "" {
+		return dir, nil
+	}
+	data, err := os.ReadFile(src)
+	if errors.Is(err, os.ErrNotExist) {
+		return dir, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return dir, os.WriteFile(dst, data, 0o600)
+}
+
+// saveSandboxLogin copies a sign-in that Claude Code refreshed during a sandboxed run back to the Worker's own file, so
+// the next run still has a working login. Only a regular file is read, so a link an agent left is never followed.
+func saveSandboxLogin(stateDir string) error {
+	dst := workerLoginFile()
+	info, err := os.Lstat(filepath.Join(stateDir, "claude-config", loginFile))
+	if dst == "" || err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(stateDir, "claude-config", loginFile))
+	if err != nil {
+		return err
+	}
+	if old, err := os.ReadFile(dst); err == nil && bytes.Equal(old, data) {
+		return nil
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".credentials-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), dst)
+}
+
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
 	args := []string{"-p", "--output-format", "text"}
 	if !task.TextOnly {
@@ -76,15 +163,27 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 		if err := os.MkdirAll(task.StateDir, 0o700); err != nil {
 			return harness.Reply{}, err
 		}
-		if err := os.WriteFile(path, []byte(id+"\n"), 0o600); err != nil {
+		if err := harness.WriteStateFile(path, []byte(id+"\n")); err != nil {
 			return harness.Reply{}, err
 		}
 		args = append(args, "--session-id", id)
 	}
-	cmd := exec.CommandContext(ctx, r.Executable, args...)
+	configDir := ""
+	if r.Sandbox != nil {
+		var err error
+		if configDir, err = sandboxConfig(task.StateDir); err != nil {
+			return harness.Reply{}, err
+		}
+		defer func() {
+			if err := saveSandboxLogin(task.StateDir); err != nil {
+				log.Printf("claude sign-in was not saved after a sandboxed run: %v", err)
+			}
+		}()
+	}
+	cmd := r.Sandbox.Command(ctx, r.job(task.WorkDir, task.StateDir), r.Executable, args...)
 	cmd.Dir = task.WorkDir
 	cmd.Stdin = strings.NewReader(task.Prompt)
-	cmd.Env = r.environment()
+	cmd.Env = r.environment(configDir)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		group := -cmd.Process.Pid
@@ -130,12 +229,18 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	defer os.RemoveAll(dir)
 	output := &harness.BoundedCapture{Max: maxDiagnosticBytes}
 	args := append([]string{"-p", "--no-session-persistence", "--tools", "", "--output-format", "json", "--model", r.Model}, isolation...)
-	cmd := exec.CommandContext(ctx, r.Executable, append(args, "Reply only OK.")...)
+	configDir := ""
+	if r.Sandbox != nil {
+		if configDir, err = sandboxConfig(dir); err != nil {
+			return errors.New("validation unavailable")
+		}
+	}
+	cmd := r.Sandbox.Command(ctx, r.job(dir, dir), r.Executable, append(args, "Reply only OK.")...)
 	cmd.Dir = dir
 	// Claude Code retries a rejected key for longer than this check's time
 	// limit, which would report a wrong key as a timeout. Tasks keep the
 	// default retries.
-	cmd.Env = append(r.environment(), "CLAUDE_CODE_MAX_RETRIES=2")
+	cmd.Env = append(r.environment(configDir), "CLAUDE_CODE_MAX_RETRIES=2")
 	cmd.Stdout = output
 	cmd.Stderr = output
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -178,14 +283,20 @@ func CredentialsReady() bool {
 // credentials, and an optional endpoint. Update checks and telemetry are off.
 // A saved API key replaces the Worker's own key and sign-in token. Any
 // ExtraEnv comes first, so these take precedence.
-func (r Runner) environment() []string {
+func (r Runner) environment(configDir string) []string {
 	env := append(slices.Clone(r.ExtraEnv), "PATH="+os.Getenv("PATH"), "HOME="+os.Getenv("HOME"), "DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
 	names := []string{"CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"}
 	if r.APIKey != "" {
 		env = append(env, "ANTHROPIC_API_KEY="+r.APIKey)
 		names = []string{"CLAUDE_CONFIG_DIR", "ANTHROPIC_BASE_URL"}
 	}
+	if configDir != "" {
+		env = append(env, "CLAUDE_CONFIG_DIR="+configDir)
+	}
 	for _, name := range names {
+		if name == "CLAUDE_CONFIG_DIR" && configDir != "" {
+			continue
+		}
 		if value := os.Getenv(name); value != "" {
 			env = append(env, name+"="+value)
 		}
