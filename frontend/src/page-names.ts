@@ -1,3 +1,4 @@
+import { splitHead } from './page-types.js';
 // The names of page files, and the titles and links made from them. The rule is ValidPagePath, and pageFileName is
 // PageFileName, in internal/projectsfolder/page_name.go.
 
@@ -53,7 +54,7 @@ export function pageFileName(title: string, attempt = 1): string {
 // pageTitle names a page from its text as the server does: the first "# " heading, or the file name. A file
 // name without spaces or capitals, such as house-plan.md, is made readable.
 export function pageTitle(file: string, text: string): string {
-  for (const line of text.split('\n')) {
+  for (const line of splitHead(text)[1].split('\n')) {
     if (line.startsWith('# ') && line.slice(2).trim()) return line.slice(2).trim();
   }
   const stem = file.split('/').pop()!.replace(/\.md$/, '');

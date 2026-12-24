@@ -1198,6 +1198,17 @@ export class LiveSession {
     return true;
   }
 
+  // change takes one change of the whole page that this tab makes outside the editor, such as a new type.
+  change(edit: { from: number; to: number; insert: string }) {
+    if (this.closed || !this.canEdit || this.resyncing) return;
+    const changes = this.state.changes(edit);
+    this.state = this.state.update({ changes }).state;
+    if (this.offline && !this.queued) this.queued = true;
+    this.toEditor(changes);
+    this.notify();
+    this.trySend();
+  }
+
   // trySend sends the unsent changes as one step when nothing is in flight and the person has not been asked to decide.
   private trySend() {
     if (this.closed || this.inFlight || this.queued || this.failure || !this.canEdit || this.resyncing) return;

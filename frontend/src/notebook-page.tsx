@@ -23,6 +23,8 @@ import { downloadFailure, findPages, messageOf, notebookCall, NotebookError, not
 import { historyHref, notebookHref, pageHref } from './notebook-links';
 import { HandStatus, HandToAgent, readHighlight, sameHighlight, selectionAnnounced, shortened, type HandSetup, type Highlight, type PageFacts } from './notebook-hand';
 import { NotebookReview, PageMenu } from './notebook-review';
+import { PageTypeButton, PageTypeMark } from './page-type-mark';
+import { changeType, pageBody, pageType, splitHead, type PageType } from './page-types';
 import { LiveSession, type FinishedDelegation } from './live/session';
 import { livePath, openLive } from './live/transport';
 import { pageTitle } from './page-names';
@@ -153,6 +155,13 @@ function LinkedFrom({ name, path }: { name: string; path: string }) {
   </section>;
 }
 
+// repeatedHeading is the start of a page's text that only repeats its title, with the empty line after it.
+function repeatedHeading(text: string, title: string): string {
+  const gap = /^\n*/.exec(text)![0];
+  const heading = `${gap}# ${title}\n`;
+  return !text.startsWith(heading) ? '' : text.startsWith(heading + '\n') ? heading + '\n' : heading;
+}
+
 // NotebookPage shows one page rendered from Markdown, and edits it in a Markdown editor.
 export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string; file: string; setup: HandSetup }) {
   const [loaded, setLoaded] = useState<PageRead>();
@@ -160,6 +169,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const [mention, setMention] = useState<{ agent: string; remaining: string }>();
   const [formatting, setFormatting] = useState(false);
   const [raw, setRaw] = useState(false);
+  const [typedHead, setTypedHead] = useState(false);
   const [draft, setDraft] = useState('');
   const [baseHash, setBaseHash] = useState('');
   const [saving, setSaving] = useState(false);
@@ -234,9 +244,14 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const dirty = !liveSession && !!loaded && draft !== loaded.content;
   const title = loaded?.page.title || file;
   // Hide only the repeated Markdown title. Keep its exact spacing in saves and line references.
-  const heading = '# ' + title + '\n';
-  const savedHeading = loaded?.content.startsWith(heading + '\n') ? heading + '\n' : heading;
-  const hidden = (text: string) => (!raw && loaded?.content.startsWith(heading) && text.startsWith(savedHeading) ? savedHeading.length : 0);
+  const savedHeading = repeatedHeading(pageBody(loaded?.content ?? ''), title);
+  const titleHidden = (text: string) => !raw && !!savedHeading && text.startsWith(savedHeading);
+  // The page's head, which holds its type, is hidden too. One the person types here stays until the page opens again,
+  // so their words never vanish while they write.
+  const hidden = (text: string) => {
+    const [head, rest] = typedHead ? ['', text] : splitHead(text);
+    return head.length + (titleHidden(rest) ? savedHeading.length : 0);
+  };
   const prefix = draft.slice(0, hidden(draft));
   const body = draft.slice(prefix.length);
   // Hand-off text that has not been sent is unsaved text too, so the leave guard covers it.
@@ -692,6 +707,17 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     setOffer(null);
   }
 
+  function changePageType(type: PageType) {
+    setSelection(null);
+    if (liveSession) {
+      liveSession.change(changeType(liveSession.text(), type));
+      setDraft(liveSession.text());
+      return;
+    }
+    const { from, to, insert } = changeType(draft, type);
+    setDraft(draft.slice(0, from) + insert + draft.slice(to));
+  }
+
   async function cancelEditing() {
     if (dirty && !(await confirmLayer({ title: 'Discard your edits?', body: discardWarning, action: 'Discard', danger: true }))) return;
     clearDraft(key);
@@ -743,6 +769,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     <section className={`notebook-page page-view writing-page${preview ? ' with-preview' : ''}`} aria-labelledby="notebook-page-title">
       <div className="page-tools">
         <IconLink icon="back" label="Back to pages" href={notebookHref(name)} />
+        {liveStatus && !liveStatus.canEdit ? <PageTypeMark type={pageType(draft)} />
+          : <PageTypeButton type={pageType(draft)} disabled={saving || handing || offer !== null} onPick={changePageType} />}
         <h1 id="notebook-page-title" title={title}>{title}</h1>
         {liveStatus && <LiveStatusWord status={liveStatus} />}
         {liveSession && livePeople && <LivePeopleStack session={liveSession} people={livePeople} />}
@@ -751,7 +779,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         <PageMenu>
           <button type="button" aria-pressed={preview} onClick={() => { setPreview(!preview); setSelection(null); }}>{preview ? 'Write' : 'Preview'}</button>
           <button type="button" aria-pressed={formatting} onClick={() => setFormatting(!formatting)}>Formatting</button>
-          {(prefix || raw) && <button type="button" onClick={() => { setRaw(!raw); setSelection(null); }}>{raw ? 'Hide repeated title' : 'Edit Markdown title'}</button>}
+          {(titleHidden(pageBody(draft)) || raw) && <button type="button" onClick={() => { setRaw(!raw); setSelection(null); }}>{raw ? 'Hide repeated title' : 'Edit Markdown title'}</button>}
           <a href={historyHref(name, file)}>History</a>
           <button type="button" onClick={() => void copyPage()}>Copy formatted text</button>
           <button type="button" title="To make a PDF, choose Save as PDF as the destination in the print dialog." aria-description="To make a PDF, choose Save as PDF as the destination in the print dialog." onClick={() => window.print()}>Print or save as PDF</button>
@@ -813,7 +841,13 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
             value={body} readOnly={saving || handing || offer !== null || (!!liveStatus && !liveStatus.canEdit)}
             onView={(view) => { pageEditor.current = view; }}
             onSelectionChange={readSelection}
-            onChange={(text) => { setDraft(liveSession ? liveSession.text() : prefix + text); setSelection(null); setNotice(''); }}
+            onChange={(text) => {
+              const next = liveSession ? liveSession.text() : prefix + text;
+              if (!splitHead(draft)[0] && splitHead(next)[0]) setTypedHead(true);
+              setDraft(next);
+              setSelection(null);
+              setNotice('');
+            }}
             onKeyDown={(event, view) => {
               if (menu.key(event, view) || tableKey(event, view)) return true;
               if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && links.openAtCursor(view)) {
@@ -898,7 +932,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         <section className="page-preview" aria-label="Preview">
           <article className="page-body" aria-label="Page" ref={bodyRef}>
             <PageBoundary>
-              <PageLinks name={name} pages={pages}><Markdown source={previewSource} shift={1} skipTitle={loaded.page.title} tableDownload={downloadTable} /></PageLinks>
+              <PageLinks name={name} pages={pages}><Markdown source={pageBody(previewSource)} shift={1} skipTitle={loaded.page.title} tableDownload={downloadTable} /></PageLinks>
             </PageBoundary>
           </article>
         </section>
@@ -908,7 +942,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           <h2>Latest version</h2>
           <div className="page-body">
             <PageBoundary>
-              <PageLinks name={name} pages={pages}><Markdown source={latest.content} shift={1} /></PageLinks>
+              <PageLinks name={name} pages={pages}><Markdown source={pageBody(latest.content)} shift={1} /></PageLinks>
             </PageBoundary>
           </div>
         </section>

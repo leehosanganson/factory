@@ -8,6 +8,8 @@ import type { GoalListItem } from './goals';
 import { Icon, IconButton, IconLink, Tooltip } from './icons';
 import { diffLines } from './line-notes';
 import { Markdown } from './markdown';
+import { PageTypeMark } from './page-type-mark';
+import { pageBody } from './page-types';
 import { NotebookError, type PageInfo, type PageList } from './notebook-api';
 import { notebookHref, pageHref } from './notebook-links';
 import { ListError, LoadingRows, Page } from './page';
@@ -159,7 +161,7 @@ function Excerpt({ text, title }: { text: string; title: string }) {
     measure();
     return () => observer.disconnect();
   }, [text]);
-  return <div ref={box} className="project-excerpt" inert><Markdown source={text} shift={1} skipTitle={title}/></div>;
+  return <div ref={box} className="project-excerpt" inert><Markdown source={pageBody(text)} shift={1} skipTitle={title}/></div>;
 }
 
 function PageCard({ folder, page, cache }: { folder: string; page: PageInfo; cache: PreviewCache }) {
@@ -170,7 +172,7 @@ function PageCard({ folder, page, cache }: { folder: string; page: PageInfo; cac
   const refresh = <IconButton icon="refresh" label={`Retry preview of ${title}`} aria-disabled={pending} onClick={again}/>;
   return <div ref={target} className="project-card">
     <div className="project-caption">
-      <Icon name="page"/><a href={href}>{title}</a><Updated time={page.updated_at}/>
+      <PageTypeMark type={page.type}/><a href={href}>{title}</a><Updated time={page.updated_at}/>
       {failed && text !== undefined && refresh}
     </div>
     <div className="project-paper">
@@ -269,7 +271,7 @@ function NotebookPaper({ folder, directory }: { folder: Folder; directory: Direc
       : pages.length === 0 ? <div className="project-retry"><Icon name="page"/><span>No pages yet.</span></div>
       : <>
         {pages[0].title !== folder.title && <div className="project-latest">
-          <Icon name="page"/><span>{pages[0].title || pages[0].file}</span>
+          <PageTypeMark type={pages[0].type}/><span>{pages[0].title || pages[0].file}</span>
           <Updated time={pages[0].updated_at}/>
         </div>}
         <NewestPage folder={folder.alias} title={folder.title} page={pages[0]} cache={directory.cache}/>
