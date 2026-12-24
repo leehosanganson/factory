@@ -179,24 +179,22 @@
 .live-who-5 { --who: var(--muted); --who-fill: var(--control-line); }
 .live-who-6 { --who: color-mix(in srgb, var(--ink) 75%, var(--panel)); --who-fill: var(--who); --who-ink: var(--panel); }
 .live-who-7 { --who: var(--muted); --who-fill: var(--sunk); }
-.live-face { --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--who, var(--line-strong)) 60%, transparent); display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--who-fill, var(--hover)); color: var(--who-ink, var(--ink)); box-shadow: var(--face-ring); font-size: .875rem; font-weight: 500; line-height: 1; }
+.live-face { --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--who, var(--line-strong)) 60%, transparent); display: inline-grid; place-items: center; flex: none; width: var(--face-size); height: var(--face-size); border-radius: 50%; background: var(--who-fill, var(--hover)); color: var(--who-ink, var(--ink)); box-shadow: var(--face-ring); font-size: var(--face-text); font-weight: 500; line-height: 1; }
 .live-face[data-kind="agent"] { --face-ring: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); }
 .live-face-more { --face-ring: inset 0 0 0 1px var(--line); background: var(--hover); color: var(--ink-soft); }
-.live-roster > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; list-style: none; }
-.live-roster > summary::-webkit-details-marker { display: none; }
-/* The arrow comes after the faces, so it does not read as part of the save status before them. It
-   points down, as on other controls that open a list. */
-.writing-page .live-roster > summary::before { order: 1; margin: 0 var(--space-2) 3px var(--space-1); transform: rotate(45deg); }
-.live-roster-names { position: absolute; right: var(--space-2); top: 100%; min-width: min(15rem, 90%); max-width: min(20rem, 90%); max-height: 50dvh; overflow: auto; overflow-wrap: anywhere; margin: 0; padding: var(--space-1); list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
-.live-roster-row { display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; width: 100%; min-height: 44px; margin: 0; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius); background: transparent; color: var(--ink); font-size: .875rem; font-weight: 400; line-height: 1.35; text-align: left; white-space: normal; box-shadow: none; }
-button.live-roster-row:is(:hover, :focus-visible) { background: var(--hover); }
-.live-roster-who { display: grid; min-width: 0; }
+.workbench .live-roster { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); min-height: var(--icon-size); margin: 0 0 0 var(--space-1); padding: 0 var(--space-1); border: 0; border-radius: var(--radius); background: transparent; box-shadow: none; }
+.workbench .live-roster:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
+.live-roster:is(:hover, [aria-expanded="true"]) > .live-face-more { background: var(--panel); }
+.live-roster > span { display: flex; }
+.live-roster > .live-face { display: inline-grid; }
+.live-roster > svg { color: var(--muted); }
+.workbench .live-roster > .live-people-narrow { display: none; }
+.live-roster-names { margin: 0; padding: var(--space-1); list-style: none; }
+.workbench .live-roster-row { display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; width: 100%; min-height: 44px; margin: 0; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius); background: transparent; color: var(--ink); font-size: .875rem; font-weight: 400; line-height: 1.35; text-align: left; white-space: normal; overflow-wrap: anywhere; box-shadow: none; }
+.workbench button.live-roster-row:is(:hover, :focus-visible) { background: var(--hover); }
+.live-roster-who { display: grid; flex: 1; min-width: 0; }
 .live-roster-name { font-weight: 500; }
 .live-roster-place { color: var(--muted); }
-.live-people { display: flex; flex: none; align-items: center; margin: 0; padding: 0 var(--space-1); list-style: none; }
-.live-people li { display: flex; margin-left: var(--space-1); }
-.live-people li:first-child { margin-left: 0; }
-.live-people .live-people-narrow { display: none; }
 .live-agents { display: grid; gap: var(--space-1); margin: 0; padding: var(--space-1) var(--space-2); list-style: none; font-size: .875rem; }
 .live-agents li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .live-agent-name { font-weight: 500; }
@@ -316,7 +314,8 @@ button.live-roster-row:is(:hover, :focus-visible) { background: var(--hover); }
 @keyframes live-caret-name { 0%, 90% { opacity: 1; visibility: visible; } 100% { opacity: 0; visibility: hidden; } }
 @media (width < 941px) {
   .live-suggest-bar button, .live-suggest-pop button { min-height: 44px; min-width: 44px; }
-  .live-agents button { min-height: 44px; }
+  .workbench .live-roster, .live-agents button { min-height: 44px; }
+  .workbench .live-roster { margin-left: 0; }
   .live-instruct-row { min-height: 44px; }
   .live-instruct-row textarea { min-height: 44px; padding: 10px 0; font-size: 16px; line-height: 22px; }
   .live-instruct-chip { margin-top: 9px; }
@@ -324,8 +323,8 @@ button.live-roster-row:is(:hover, :focus-visible) { background: var(--hover); }
   .live-agents .live-agent-icon, .live-suggest-bar .live-agent-icon { width: 44px; min-height: 44px; }
 }
 @media (max-width: 640px) {
-  .live-people .live-people-wide { display: none; }
-  .live-people .live-people-narrow { display: flex; }
+  .workbench .live-roster > .live-people-wide { display: none; }
+  .workbench .live-roster > .live-people-narrow { display: inline-grid; }
   /* Saved shows as its word alone, because a tick by itself does not say what it is about. */
   .live-status[data-tone="ok"] svg { display: none; }
 }

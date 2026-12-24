@@ -28,7 +28,7 @@
   --scrim-strong: light-dark(#10101466, #000b);
   --white: #fff;
   --danger-hover: light-dark(var(--bad-strong), #572e34);
-  --button-height: 30px; --icon-size: 32px; --row-height: 36px; --face-size: 26px; --face-text: 11px;
+  --button-height: 30px; --icon-size: 32px; --row-height: 36px; --face-size: 28px; --face-text: 12px;
   --font-ui: Inter, system-ui, sans-serif;
   --font-serif: var(--font-ui);
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;

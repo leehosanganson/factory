@@ -12,6 +12,12 @@ export function AccountName(props: NameProps) {
 // NameForm is one name with its own save button. The server says what is wrong with a name.
 export function NameForm({ name, csrf, saved, id, className, label, path, action, done, failure }: NameProps & { id: string; className?: string; label: ReactNode; path: string; action: string; done: string; failure: string }) {
   const [value, setValue] = useState(name);
+  // A name saved in another tab replaces the one here, unless the person is typing a new one.
+  const [known, setKnown] = useState(name);
+  if (known !== name) {
+    setKnown(name);
+    if (value === known) setValue(name);
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function save() {
