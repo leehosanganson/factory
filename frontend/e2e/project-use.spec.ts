@@ -304,6 +304,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     const text = form.getByLabel('Request', { exact: true });
     const goal = page.locator('#draft-goal-value');
     await start(page, 'New request');
+    await expect(text).toBeFocused(); // fill types where the focus is.
     await text.fill('Bake the first loaf');
     await form.locator('#draft-goal').click();
     await page.getByRole('option', { name: 'Open the shop' }).click();
@@ -483,6 +484,7 @@ test('a request added after the person left the page leaves no choice behind', a
   await openProjects(page, { projects: [bakery(), garden()], address: '#project/p1' });
   const form = composer(page);
   await start(page, 'New request');
+  await expect(form.getByLabel('Request', { exact: true })).toBeFocused();
   await form.getByLabel('Request', { exact: true }).fill('Bake the first loaf');
   await form.locator('#draft-goal').click();
   await page.getByRole('option', { name: 'Open the shop' }).click();
