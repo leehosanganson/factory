@@ -2,7 +2,7 @@
 // presence POSTs, as docs/roadmap/live-editing-contract.md describes. It only moves data; live/session.ts decides
 // what to send and when.
 
-import type { Delegation, DelegationRequest, ErrorCode, LiveEvent, LiveEventType, PresenceRequest, Snapshot, Step, StepsRequest, StepsResponse, SuggestionBatchRequest, SuggestionDecisionRequest, SuggestionDecisionResponse } from './contract';
+import type { CommentReplyRequest, CommentRequest, Delegation, DelegationRequest, ErrorCode, LiveEvent, LiveEventType, PageComment, PresenceRequest, Snapshot, Step, StepsRequest, StepsResponse, SuggestionBatchRequest, SuggestionDecisionRequest, SuggestionDecisionResponse } from './contract';
 
 const base = '/ui/api/v1/folder/notebooks';
 
@@ -120,9 +120,29 @@ export async function getDelegation(path: string, id: string): Promise<Delegatio
   return await response.json() as Delegation;
 }
 
-const durable = new Set<LiveEventType>(['steps', 'suggestion.create', 'suggestion.update', 'suggestion.resolve', 'saved', 'delegation.status', 'delegation.done']);
+// postComment starts a comment on the text at request's positions. A retry with the same key returns the first answer.
+export async function postComment(path: string, csrf: string, request: CommentRequest, key: string): Promise<PageComment> {
+  const response = await post(`${path}/comments`, csrf, request, key);
+  if (!response.ok) throw await failure(response);
+  return await response.json() as PageComment;
+}
+
+// postCommentAction replies to, resolves or reopens one comment.
+export async function postCommentAction(path: string, csrf: string, id: string, action: 'replies' | 'resolve' | 'reopen', request: CommentReplyRequest | Record<string, never>, key: string): Promise<PageComment> {
+  const response = await post(`${path}/comments/${encodeURIComponent(id)}/${action}`, csrf, request, key);
+  if (!response.ok) throw await failure(response);
+  return await response.json() as PageComment;
+}
+
+// deleteCommentMessage deletes one of the person's own messages. The first message takes the whole comment with it.
+export async function deleteCommentMessage(path: string, csrf: string, id: string, message: string): Promise<void> {
+  const response = await send(`${path}/comments/${encodeURIComponent(id)}/messages/${encodeURIComponent(message)}`, { method: 'DELETE', headers: { 'X-CSRF-Token': csrf } });
+  if (!response.ok) throw await failure(response);
+}
+
+const durable = new Set<LiveEventType>(['steps', 'suggestion.create', 'suggestion.update', 'suggestion.resolve', 'saved', 'delegation.status', 'delegation.done', 'comment', 'comment_removed']);
 const eventTypes: LiveEventType[] = ['steps', 'presence', 'participant.join', 'participant.leave', 'suggestion.create', 'suggestion.update',
-  'suggestion.resolve', 'saved', 'delegation.status', 'delegation.done', 'resync', 'error', 'ping'];
+  'suggestion.resolve', 'saved', 'delegation.status', 'delegation.done', 'comment', 'comment_removed', 'resync', 'error', 'ping'];
 
 export type StreamHandlers = {
   onOpen: () => void;
