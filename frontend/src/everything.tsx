@@ -3,13 +3,14 @@ import { useAnnounce } from './announcer';
 import { api } from './api';
 import { Face } from './face';
 import { Icon, type IconName } from './icons';
-import { ListError, LoadingRows, Page } from './page';
+import { LoadingRows, Page } from './page';
 import { Select } from './select';
 import { requestStatus, statusEntry, type Status, type StatusKey } from './status';
 import { threadLabel, type Thread } from './thread-card';
 import type { ThreadPage } from './thread-reads';
 import { findPages, notebookCall, type NotebookSummary, type PageInfo, type PageList, type PageResult, type PageSearch } from './notebook-api';
 import { notebookHref, pageHref } from './notebook-links';
+import { ProjectLock } from './project-lock';
 import './everything.css';
 
 // The Everything page: every request the person may see, every notebook and every notebook page in one list. Search,
@@ -35,10 +36,16 @@ const loadTimeoutMs = 15000;
 // Notebook calls share a small queue on the Worker with everyone else, so only three run at once.
 const notebookLoadsAtOnce = 3;
 
-function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
-  let timer: number | undefined;
-  return Promise.race([work, new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error('timed out')), ms); })])
-    .finally(() => window.clearTimeout(timer));
+// notebookLoad sends one read of a notebook. It is stopped when the page is left, and after the time limit, so a call that
+// never answers does not stay open and hold a place in the Worker's queue.
+function notebookLoad<T>(path: string, page: AbortSignal): Promise<T> {
+  const call = new AbortController();
+  const stop = () => call.abort();
+  page.addEventListener('abort', stop, { once: true });
+  const timer = window.setTimeout(stop, loadTimeoutMs);
+  return notebookCall<T>(path, 'GET', '', undefined, undefined, call.signal)
+    .catch(() => { throw new Error('not read'); })
+    .finally(() => { window.clearTimeout(timer); page.removeEventListener('abort', stop); });
 }
 
 export function readAddress(hash: string): Address {
@@ -152,7 +159,8 @@ function useNotebooks(): NotebookLoad {
   const [pages, setPages] = useState<Record<string, NotebookPages>>({});
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     setList(undefined);
     setListFailed(false);
     setPending(true);
@@ -160,31 +168,32 @@ function useNotebooks(): NotebookLoad {
     (async () => {
       let notebooks: NotebookSummary[];
       try {
-        notebooks = (await withTimeout(notebookCall<{ notebooks: NotebookSummary[] }>(''), loadTimeoutMs)).notebooks ?? [];
+        notebooks = (await notebookLoad<{ notebooks: NotebookSummary[] }>('', signal)).notebooks ?? [];
       } catch {
-        if (active) { setListFailed(true); setPending(false); }
+        if (!signal.aborted) { setListFailed(true); setPending(false); }
         return;
       }
-      if (!active) return;
+      if (signal.aborted) return;
       setList(notebooks);
       let next = 0;
       const readNext = async () => {
-        while (next < notebooks.length) {
+        while (next < notebooks.length && !signal.aborted) {
           const notebook = notebooks[next++];
           let state: NotebookPages;
           try {
-            const value = await withTimeout(notebookCall<PageList>(`/${encodeURIComponent(notebook.name)}/pages`), loadTimeoutMs);
+            const value = await notebookLoad<PageList>(`/${encodeURIComponent(notebook.name)}/pages`, signal);
             state = { pages: value.pages ?? [], truncated: value.truncated, failed: false };
           } catch {
+            if (signal.aborted) return;
             state = { pages: [], truncated: false, failed: true };
           }
-          if (active) setPages((previous) => ({ ...previous, [notebook.name]: state }));
+          if (!signal.aborted) setPages((previous) => ({ ...previous, [notebook.name]: state }));
         }
       };
       await Promise.all(Array.from({ length: Math.min(notebookLoadsAtOnce, notebooks.length) }, readNext));
-      if (active) setPending(false);
+      if (!signal.aborted) setPending(false);
     })();
-    return () => { active = false; };
+    return () => controller.abort();
   }, [attempt]);
   return { list, listFailed, pending, pages, retry: () => setAttempt((value) => value + 1) };
 }
@@ -300,7 +309,7 @@ function useRowOrder(view: string, sorted: Row[], hold: boolean): Row[] {
 }
 
 // EverythingRow shows one mark: a request's status, or a notebook's or page's kind. A project that only repeats the
-// row's title is left out, so a notebook does not name itself twice.
+// row's title is left out, so a notebook does not name itself twice. A limited project shows its lock beside its name.
 function EverythingRow({ row, gap }: { row: Row; gap: boolean }) {
   const kind = rowWords[row.kind];
   const project = row.label && row.label !== row.title ? row.label : '';
@@ -310,13 +319,19 @@ function EverythingRow({ row, gap }: { row: Row; gap: boolean }) {
       ? <span className="every-mark" role="img" aria-label={name} title={name} data-tone={row.status.tone}><Icon name={statusIcons[row.status.key]} /></span>
       : <span className="every-mark" role="img" aria-label={name} title={name}><Icon name={rowIcons[row.kind]} /></span>}
     <a className="every-link" href={row.href}>{row.title}</a>
-    <span className="every-project">{project}</span>
+    <span className="every-project"><span className="every-project-name">{project}</span><ProjectLock name={row.project} /></span>
     <span className="every-face">{row.agent ? <Face name={row.agent} agent /> : row.owner ? <Face name={row.owner} /> : null}</span>
     {row.updated > 0 && <time className="every-time" dateTime={new Date(row.updated).toISOString()} title={new Date(row.updated).toLocaleString()}>{shortAge(row.updated)}</time>}
   </li>;
 }
 
-export function EverythingPage({ role, hash }: { role: string; hash: string }) {
+// EveryError is a list error with the warning mark, placed under the filters so it never moves them.
+function EveryError({ message, retry }: { message: string; retry: () => void }) {
+  return <p data-message="error" className="list-error every-error"><Icon name="warning" /><span>{message}</span>
+    <button type="button" className="secondary" onClick={retry}>Try again</button></p>;
+}
+
+export function EverythingPage({ role, hash, onNewRequest }: { role: string; hash: string; onNewRequest: () => void }) {
   const address = useMemo(() => readAddress(hash), [hash]);
   const term = address.q.trim();
   const requests = useRequests(role);
@@ -350,12 +365,15 @@ export function EverythingPage({ role, hash }: { role: string; hash: string }) {
   }
 
   const rows = useMemo(() => buildRows(requests.threads, notebooks.list, notebooks.pages, search.results), [requests.threads, notebooks.list, notebooks.pages, search.results]);
-  // The project menu offers the projects of every row the person can see, before any filter narrows them.
+  // The project menu offers the projects of every row the person can see, before any filter narrows them. A project in
+  // the address that is not in that list still shows as the filter, under the raw value, so the menu never reads All.
   const projects = useMemo(() => {
     const labels = new Map<string, string>();
     for (const row of rows) if (row.project) labels.set(row.project, row.label);
-    return [...labels].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [rows]);
+    const sorted = [...labels].sort((a, b) => a[1].localeCompare(b[1]));
+    if (address.project && !labels.has(address.project)) sorted.unshift([address.project, address.project]);
+    return sorted;
+  }, [rows, address.project]);
   const matching = useMemo(() => {
     const needle = term.toLocaleLowerCase();
     return rows
@@ -368,36 +386,37 @@ export function EverythingPage({ role, hash }: { role: string; hash: string }) {
   const viewKey = JSON.stringify([term, address.kind, address.project]);
   const [focusInside, setFocusInside] = useState(false);
   const [hoverInside, setHoverInside] = useState(false);
+  const listRef = useRef<HTMLUListElement>(null);
   // The full order waits while rows arrive, while focus is in the list and while the pointer is over it.
   const visible = useRowOrder(viewKey, matching, waiting || focusInside || hoverInside);
 
   const [limit, setLimit] = useState(pageSize);
   useEffect(() => { setLimit(pageSize); }, [term, address.kind, address.project]);
   const shown = visible.slice(0, limit);
+  const hasRows = shown.length > 0;
+  // A list that empties or leaves the page takes its pointer and focus with it, so neither holds the order afterwards.
+  useEffect(() => {
+    if (!hasRows) { setFocusInside(false); setHoverInside(false); }
+    else if (!listRef.current?.contains(document.activeElement)) setFocusInside(false);
+  }, [hasRows, shown.length]);
 
   const failedNotebooks = Object.entries(notebooks.pages).filter(([, state]) => state.failed).map(([name]) => titleOf(notebooks.list, name));
   const truncatedNotebooks = Object.entries(notebooks.pages).filter(([, state]) => state.truncated).map(([name]) => titleOf(notebooks.list, name));
   const incomplete = requests.state === 'partial' || requests.state === 'failed' || notebooks.listFailed || failedNotebooks.length > 0 || search.failed || search.truncated || waiting;
-  const filtered = !!term || address.kind !== 'all' || !!address.project;
-  const emptyWords = filtered ? (incomplete ? 'Nothing found in what loaded.' : 'Nothing found.') : (incomplete ? 'Nothing yet in what loaded.' : 'Nothing yet.');
+  // A search or a project narrows the list to what it names; a kind alone does not, so an empty kind says nothing yet.
+  const narrowed = !!term || !!address.project;
+  const emptyWords = narrowed ? (incomplete ? 'Nothing found in what loaded.' : 'Nothing found.') : (incomplete ? 'Nothing yet in what loaded.' : 'Nothing yet.');
   const showEmpty = shown.length === 0 && !waiting;
+  function clearAll() { openAddress({ q: '', project: '', kind: 'all' }); }
+  const emptyAction = narrowed
+    ? <button type="button" className="secondary" onClick={clearAll}>Clear</button>
+    : address.kind === 'notebook'
+      ? <button type="button" className="secondary" onClick={() => { window.location.hash = '#notebooks/new'; }}>New notebook</button>
+      : <button type="button" className="secondary" onClick={onNewRequest}>New request</button>;
   useAnnounce(requests.state === 'failed' && requestsFailure, 'assertive');
   useAnnounce(showEmpty && emptyWords);
 
-  return <Page id="everything" className="everything-page" title="Everything"
-    messages={<>
-      {requests.state === 'failed' && <ListError message={requestsFailure} retry={requests.retry} />}
-      {requests.state === 'partial' && <ListError message="Some requests could not be loaded. This list is not complete." retry={requests.retry} />}
-      {notebooks.listFailed && <ListError message="Notebooks could not be read." retry={notebooks.retry} />}
-      {!notebooks.listFailed && failedNotebooks.length > 0 && <ListError message={`Pages of ${failedNotebooks.join(', ')} could not be read.`} retry={notebooks.retry} />}
-      {truncatedNotebooks.length > 0 && <p className="muted" data-message="note">{`${truncatedNotebooks.join(', ')} has more pages than are listed.`}</p>}
-      {tooLong && <p className="muted" data-message="note">Use up to 200 characters to search pages.</p>}
-      {search.failed && <ListError message="Page text could not be searched." retry={search.retry} />}
-      {search.searching && <p className="muted" data-message="note">Searching page text…</p>}
-      {search.truncated && <p className="muted" data-message="note">More pages may match. Try a longer search.</p>}
-      {requests.state === 'loading' && <p className="muted" data-message="note">Loading requests…</p>}
-      {notebooks.pending && !notebooks.listFailed && <p className="muted" data-message="note">Loading notebooks…</p>}
-    </>}>
+  return <Page id="everything" className="everything-page" title="Everything">
     <div className="every-tools">
       <form role="search" className="every-search" onSubmit={submitSearch}>
         <Icon name="search" />
@@ -408,19 +427,32 @@ export function EverythingPage({ role, hash }: { role: string; hash: string }) {
           onClick={() => openAddress({ ...address, kind })}>{kindWords[kind]}</button>)}
       </div>
       <div className={`every-project-field${address.project ? ' filtered' : ''}`}>
-        <Select listboxLabel="Project" value={address.project} onChange={(event) => openAddress({ ...address, project: event.target.value })}>
+        <Select listboxLabel="Project" triggerLabel="Project" value={address.project} onChange={(event) => openAddress({ ...address, project: event.target.value })}>
           <option value="">All projects</option>
           {projects.map(([alias, label]) => <option key={alias} value={alias}>{label}</option>)}
         </Select>
       </div>
     </div>
-    {shown.length > 0 && <ul className="every-list" aria-label="Everything" onFocus={() => setFocusInside(true)}
+    <div className="every-notes">
+      {requests.state === 'failed' && <EveryError message={requestsFailure} retry={requests.retry} />}
+      {requests.state === 'partial' && <EveryError message="Some requests could not be loaded. This list is not complete." retry={requests.retry} />}
+      {notebooks.listFailed && <EveryError message="Notebooks could not be read." retry={notebooks.retry} />}
+      {!notebooks.listFailed && failedNotebooks.length > 0 && <EveryError message={`Pages of ${failedNotebooks.join(', ')} could not be read.`} retry={notebooks.retry} />}
+      {search.failed && <EveryError message="Page text could not be searched." retry={search.retry} />}
+      {truncatedNotebooks.length > 0 && <p className="muted" data-message="note">{`${truncatedNotebooks.join(', ')} has more pages than are listed.`}</p>}
+      {tooLong && <p className="muted" data-message="note">Use up to 200 characters to search pages.</p>}
+      {search.searching && <p className="muted" data-message="note">Searching page text…</p>}
+      {search.truncated && <p className="muted" data-message="note">More pages may match. Try a longer search.</p>}
+      {requests.state === 'loading' && <p className="muted" data-message="note">Loading requests…</p>}
+      {notebooks.pending && !notebooks.listFailed && <p className="muted" data-message="note">Loading notebooks…</p>}
+    </div>
+    {hasRows && <ul ref={listRef} className="every-list" aria-label="Everything" onFocus={() => setFocusInside(true)}
       onPointerEnter={() => setHoverInside(true)} onPointerLeave={() => setHoverInside(false)}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusInside(false); }}>
       {shown.map((row, index) => <EverythingRow key={row.key} row={row} gap={index > 0 && shown[index - 1].rank < 2 && row.rank === 2} />)}
     </ul>}
     {shown.length === 0 && waiting && <LoadingRows />}
-    {showEmpty && <p className="empty" data-message="note">{emptyWords}</p>}
+    {showEmpty && <div className="empty every-empty" data-message="note"><p>{emptyWords}</p>{emptyAction}</div>}
     {!waiting && visible.length > shown.length && <div className="every-more">
       <span className="muted">{`Showing ${shown.length} of ${visible.length}`}</span>
       <button type="button" className="secondary" onClick={() => setLimit((value) => value + pageSize)}>Show more</button>
@@ -431,4 +463,3 @@ export function EverythingPage({ role, hash }: { role: string; hash: string }) {
 function titleOf(list: NotebookSummary[] | undefined, name: string) {
   return list?.find((notebook) => notebook.name === name)?.title || name;
 }
-

@@ -1113,7 +1113,7 @@ function App() {
     unread={unreadSince(visit?.seen ?? lastSeen)} threads={threads} agentOf={agentOf} error={inboxError} retry={() => void refreshInbox()}
     open={(id) => void selectThread(id)}/>;
   const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
-  if (current === 'everything') return frame(<EverythingPage role={session.role ?? ''} hash={hash} />);
+  if (current === 'everything') return frame(<EverythingPage key={session.principal_id ?? ''} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
   if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={notificationLink}>{inbox}</Page>);
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'account') return frame(<Page id="account" title="Account">

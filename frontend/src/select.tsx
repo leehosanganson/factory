@@ -9,10 +9,10 @@ import { LimitedProjectsContext, ProjectLock } from './project-lock';
 const noMatchText = 'No projects found.';
 
 // projects is set when the choices are projects, so a limited one shows its lock.
-type Props = ComponentPropsWithRef<'select'> & { listboxLabel: string; searchable?: boolean; projects?: boolean };
+type Props = ComponentPropsWithRef<'select'> & { listboxLabel: string; searchable?: boolean; projects?: boolean; triggerLabel?: string };
 
 // Keep a native field for form data, validation, resets and change listeners.
-export function Select({ listboxLabel: label, searchable, projects, id, ref, onChange, ...props }: Props) {
+export function Select({ listboxLabel: label, searchable, projects, triggerLabel, id, ref, onChange, ...props }: Props) {
   const phone = useNarrowScreen(phoneLayout);
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -109,7 +109,7 @@ export function Select({ listboxLabel: label, searchable, projects, id, ref, onC
   </div>;
   return <div ref={wrapper} className={`select-picker${above ? ' above' : ''}`}>
     <select {...props} ref={field} hidden onChange={event => { if (props.value === undefined) setChoice(event.target.value); onChange?.(event); }} onInvalid={event => { event.preventDefault(); trigger.current?.focus(); show(); }} />
-    <button type="button" className="secondary select-trigger" ref={trigger} id={id} disabled={props.disabled || !enabled.length}
+    <button type="button" className="secondary select-trigger" ref={trigger} id={id} aria-label={triggerLabel} disabled={props.disabled || !enabled.length}
       aria-haspopup={phone ? 'dialog' : 'listbox'} aria-expanded={open} aria-controls={open ? `${id}-list` : undefined}
       aria-describedby={[`${id}-value`, locked && `${id}-lock`, props['aria-describedby']].filter(Boolean).join(' ')} onMouseDown={event => { if (open) event.preventDefault(); }} onClick={open ? close : show} onKeyDown={event => {
         if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); show(); }
