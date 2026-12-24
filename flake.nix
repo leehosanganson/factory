@@ -63,6 +63,7 @@
           factory = self.packages.${system}.factory;
           factory-worker = import ./nix/tests/nixos-worker.nix { inherit self pkgs; };
           factory-server = import ./nix/tests/nixos-server.nix { inherit self pkgs; };
+          factory-remote-worker = import ./nix/tests/nixos-remote-worker.nix { inherit self pkgs; };
           module-eval = import ./nix/tests/module-eval.nix { inherit self pkgs nix-darwin; };
         }
       );
