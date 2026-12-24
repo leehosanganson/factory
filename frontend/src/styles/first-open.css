@@ -22,6 +22,7 @@
 .entry-page :is(input, button:not(.icon-action)) { min-height: 40px; }
 .entry-page form button[type=submit] { width: 100%; margin-top: var(--space-4); }
 .entry-card > button { width: 100%; margin-top: var(--space-6); }
+.entry-card > .setup-primary { box-sizing: border-box; width: 100%; min-height: 40px; margin-top: var(--space-6); overflow-wrap: anywhere; text-align: center; }
 .entry-page button[aria-disabled=true] { background: var(--sunk); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-strong); cursor: not-allowed; }
 .entry-hint { color: var(--muted); }
 .entry-field-error { margin: 0; color: var(--bad); font-weight: 500; }
@@ -81,7 +82,7 @@
   .entry { padding-top: 12px; }
   .entry-page > .brand { margin-bottom: var(--space-4); }
   .entry-card { padding: var(--space-6) 20px; }
-  .entry-page :is(input, button:not(.icon-action)) { min-height: 44px; }
+  .entry-page :is(input, button:not(.icon-action), .entry-card > .setup-primary) { min-height: 44px; }
   .command-line pre { padding-block: 13px; padding-right: 48px; }
   .command-line .icon-action { top: 1px; right: 1px; }
 }

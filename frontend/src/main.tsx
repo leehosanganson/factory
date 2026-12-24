@@ -55,8 +55,8 @@ import { ProjectUser } from './repository-field';
 import { AgentsPage } from './agents-page';
 import { NotificationChoices, useDoneAlerts } from './alerts';
 import { AppShell, type ShellPage } from './app-shell';
-import { EntryLoading } from './entry-page';
-import { SignInPage, passwordAdvice, passwordRefused, tokenRefused } from './sign-in-page';
+import { EntryLoading, InsecureAddress, insecure, unreachable } from './entry-page';
+import { SignInPage, addressChanged, passwordAdvice, passwordRefused, signInFailed, tokenRefused } from './sign-in-page';
 import { clearUnsentText, loadCompose } from './draft-storage';
 import type { EntryPage } from './discussion';
 import { ProjectSourceContext, useProjectSource } from './project-source';
@@ -583,14 +583,16 @@ function App() {
     try {
       const response = await fetch('/ui/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(session.password_login ? { username, password: value } : { token: value }), cache: 'no-store' });
       if (response.status === 429) { const text = (await response.text()).trim(); throw new Error(text.startsWith('Too many sign-in attempts.') ? text : 'Too many sign-in attempts. Try again in a minute.'); }
-      if (!response.ok) throw new Error(session.password_login ? passwordRefused : tokenRefused);
+      if (response.status === 400) throw new Error(addressChanged);
+      if (response.status === 401) throw new Error(session.password_login ? passwordRefused : tokenRefused);
+      if (!response.ok) throw new Error(signInFailed);
       const newSession = await response.json();
       if (mounted.current && loginGeneration.current === generation) {
         setLoginHint('');
         if (newSession.second_step) setSecondStep(true);
         else setSession({ ...newSession, password_login: session.password_login });
       }
-    } catch (error) { if (mounted.current && loginGeneration.current === generation) setLoginError((error as Error).message); }
+    } catch (error) { if (mounted.current && loginGeneration.current === generation) setLoginError(error instanceof TypeError ? unreachable : (error as Error).message); }
     finally { if (mounted.current && loginGeneration.current === generation) setLoginPending(false); }
   }
   async function providerSignIn(provider: string) {
@@ -1310,4 +1312,4 @@ function App() {
 
 
 // An invite link opens its own page, before any account or setup check.
-createRoot(document.getElementById('root')!).render(<StrictMode><Announcer/>{window.location.pathname === '/ui/invite' ? <InvitePage/> : <SetupGate><App/></SetupGate>}</StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><Announcer/>{window.location.pathname === '/ui/invite' ? insecure ? <InsecureAddress/> : <InvitePage/> : <SetupGate><App/></SetupGate>}</StrictMode>);
