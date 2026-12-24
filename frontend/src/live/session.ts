@@ -222,6 +222,7 @@ export class LiveSession {
   private readonly csrf: () => string;
   private epoch: string;
   private clientID: string;
+  private readonly userID: string;
   private seq: number;
   // base is the server's text at the synced revision; state holds it with the local changes on top.
   private base: Text;
@@ -294,6 +295,7 @@ export class LiveSession {
     this.csrf = csrf;
     this.epoch = snapshot.epoch;
     this.clientID = snapshot.you.client_id;
+    this.userID = snapshot.you.user.id;
     this.seq = snapshot.seq;
     this.base = textOf(snapshot.text);
     this.state = headless(this.base, snapshot.rev, this.clientID);
@@ -1403,7 +1405,8 @@ export class LiveSession {
     const local = this.composedLocal();
     return {
       canEdit: this.canEdit,
-      people: [...this.participants.values()].map((p) => ({ clientID: p.client_id, user: p.user, colorClass: whoClass(p.color, p.user.id), place: placeOf(() => this.cursorAt(p.client_id)) })),
+      // This person's own other tabs, and the one they just reloaded, are not someone else on the page.
+      people: [...this.participants.values()].filter((p) => p.user.id !== this.userID).map((p) => ({ clientID: p.client_id, user: p.user, colorClass: whoClass(p.color, p.user.id), place: placeOf(() => this.cursorAt(p.client_id)) })),
       agents: [...this.delegations.values()].filter((d) => !ended(d))
         .map((d) => ({ id: d.id, agent: d.agent, activity: d.activity || (d.status === 'queued' ? 'Waiting to start' : 'Working'), queued: d.status === 'queued', about: aboutWords(d.target), place: placeOf((all) => this.agentAt(d.id, all)) })),
       finished: this.shownFinished.map((id) => this.delegations.get(id)!).map((d) => ({

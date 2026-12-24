@@ -132,6 +132,40 @@ test('lists and headings prefix each line the selection touches', async ({ page 
   await expectPageValue(area, '# Buy tiles\n');
 });
 
+test('words typed in front of a heading stay in the heading', async ({ page }) => {
+  const area = await openEditor(page, 'Rooms first\n\n## Budget\n');
+  const heading = 'Rooms first\n\n'.length;
+  await placePageCursor(area, heading);
+  await page.keyboard.type('Our ');
+  await expectPageValue(area, 'Rooms first\n\n## Our Budget\n');
+  await page.keyboard.press('Control+z');
+  await expectPageValue(area, 'Rooms first\n\n## Budget\n');
+  // A # still makes the heading one level smaller, and other lines take what is typed where it is typed.
+  await placePageCursor(area, heading);
+  await page.keyboard.type('#');
+  await expectPageValue(area, 'Rooms first\n\n### Budget\n');
+  await placePageCursor(area, 0);
+  await page.keyboard.type('All ');
+  await expectPageValue(area, 'All Rooms first\n\n### Budget\n');
+});
+
+test('a # line in a code block takes words where they are typed', async ({ page }) => {
+  const area = await openEditor(page, '```\n# make it\n```\n\n    # indented\n\n<pre>\n# raw\n</pre>\n');
+  await placePageCursor(area, '```\n'.length);
+  await page.keyboard.type('Now ');
+  await expectPageValue(area, '```\nNow # make it\n```\n\n    # indented\n\n<pre>\n# raw\n</pre>\n');
+  await placePageCursor(area, '```\nNow # make it\n```\n\n    # indented\n\n<pre>\n'.length);
+  await page.keyboard.type('Now ');
+  await expectPageValue(area, '```\nNow # make it\n```\n\n    # indented\n\n<pre>\nNow # raw\n</pre>\n');
+});
+
+test('words typed over a selected heading replace it', async ({ page }) => {
+  const area = await openEditor(page, '## Budget\n\nTiles\n');
+  await selectPageText(area, [0, '## Budget'.length]);
+  await page.keyboard.type('Costs');
+  await expectPageValue(area, 'Costs\n\nTiles\n');
+});
+
 test('the preview shows the formatting as the page will read it', async ({ page }) => {
   await openEditor(page);
   await select(page, 'kitchen');

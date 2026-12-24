@@ -731,6 +731,44 @@ test('a name label keeps off the text and off the line this person types on', as
   await expectNoHorizontalScroll(page);
 });
 
+for (const [screen, width, spot] of [['a phone', 390, 'hidden'], ['a wide page', 1280, 'above']] as const) test(`with text all around, a cursor on ${screen} has its name label ${spot}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  const words = 'The hall needs two coats of white paint and the tiles go down after that. '.repeat(12).trim();
+  const mock = new LiveMock(title + words);
+  const middle = title.length + Math.floor(words.length / 2);
+  mock.join('c-ben-1', { id: 'u-ben', name: 'Ben', kind: 'person' }, { anchor: middle, head: middle });
+  await routeNotebook(page, mock);
+  await openNotebookPage(page, true, words);
+  const caret = page.locator('.live-caret');
+  await expect(caret).toHaveAttribute('data-spot', spot);
+  // The cursor itself is always drawn; only the words over the text go.
+  await expect(caret).toBeInViewport();
+  const name = page.locator('.live-caret-name');
+  if (spot === 'hidden') await expect(name).toBeHidden();
+  else await expect(name).toBeVisible();
+  await expectNoHorizontalScroll(page);
+});
+
+test('the bar counts through the suggestions while they are read one by one', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.suggest(at('Monday'), at('Monday') + 6, 'Tuesday');
+  mock.suggest(at('hall'), at('hall'), 'white ');
+  await openPlan(page, mock);
+  const count = suggestionBar(page).locator('.live-suggest-count');
+  await expect(count).toContainText(/^\D*2 suggestions from Research agent/);
+  await suggestionBar(page).getByRole('button', { name: 'Review one' }).click();
+  await expect(count).toContainText('1 of 2 suggestions from Research agent');
+  await suggestionBar(page).getByRole('button', { name: 'Review next' }).click();
+  await expect(count).toContainText('2 of 2 suggestions from Research agent');
+  // With one left there is no next one and nothing to count.
+  await offer(page).getByRole('button', { name: 'Drop' }).click();
+  await expect(count).toContainText(/^\D*1 suggestion from Research agent/);
+  await suggestionBar(page).getByRole('button', { name: 'Review one' }).click();
+  await expect(offer(page)).toBeVisible();
+  await expect(count).toContainText(/^\D*1 suggestion from Research agent/);
+  await expect(suggestionBar(page).getByRole('button', { name: 'Review one' })).toBeVisible();
+});
+
 test('a phone says Saved in words, and the page tool says Assign', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPlan(page, new LiveMock(planText));
