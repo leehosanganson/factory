@@ -28,6 +28,7 @@ import (
 
 	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/harness"
+	"github.com/leehosanganson/factory/internal/harness/claude"
 	"github.com/leehosanganson/factory/internal/hostsandbox"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
@@ -740,6 +741,9 @@ func runRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig, 
 		if host, err = hostsandbox.Open(ctx, hostsandbox.Config{Home: home, ReadOnly: config.HostSandbox.ReadOnly, Protected: protected}); err != nil {
 			return fmt.Errorf("host sandbox is not ready: %w", err)
 		}
+		if claudeProfileConfigured(config) && !claude.CredentialsReady(true) {
+			log.Printf("host sandbox: Claude Code has no API key or token in this Worker's environment. %s", claude.SandboxSignInFix)
+		}
 	}
 	if natives := configuredNativeHarnesses(config); len(natives) > 0 {
 		if !sandboxed {
@@ -804,7 +808,20 @@ func hostProtectedPaths(config restserver.RemoteWorkerConfig, results string) []
 	for _, root := range config.Repositories {
 		paths = append(paths, root)
 	}
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		paths = append(paths, dir)
+	}
 	return paths
+}
+
+// claudeProfileConfigured reports whether any configured agent runs Claude Code.
+func claudeProfileConfigured(config restserver.RemoteWorkerConfig) bool {
+	for _, profile := range config.HarnessProfiles {
+		if profile.Adapter == "claude" {
+			return true
+		}
+	}
+	return false
 }
 
 func runRemoteWorkerLoop(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient) error {
