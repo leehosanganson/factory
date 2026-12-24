@@ -3,6 +3,7 @@ package restworker
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -207,5 +208,67 @@ func TestCommitRefusesARepositoryEntry(t *testing.T) {
 	}
 	if now := nestedGit(t, worktree, "rev-parse", "HEAD"); now != head {
 		t.Fatal("the entry was committed")
+	}
+}
+
+// Projects have such folder names in test data and old archives, and Git takes them.
+func TestAFolderNameNeedNotBeUTF8(t *testing.T) {
+	worktree := nestedWorktree(t)
+	name := "caf\xe9"
+	nestedWrite(t, filepath.Join(worktree, name, "file.txt"), "one\n")
+	nestedGit(t, filepath.Join(worktree, name), "init", "-q")
+	commit := nestedCommit(t, worktree, nestedFirstJob)
+	if tree := nestedGit(t, worktree, "ls-tree", "-rz", commit); !strings.Contains(tree, name+"/file.txt") || strings.Contains(tree, "160000") {
+		t.Errorf("committed %q", tree)
+	}
+}
+
+// Docker Compose makes such a folder when an agent starts a project's database: it belongs to another account.
+func TestAFolderOfAnotherAccount(t *testing.T) {
+	real := chmodFolder
+	defer func() { chmodFolder = real }()
+	chmodFolder = func(*os.Root, string, fs.FileMode) error { return fs.ErrPermission }
+	worktree := nestedWorktree(t)
+	data := filepath.Join(worktree, "data")
+	nestedWrite(t, filepath.Join(data, "postgres", "table"), "table\n")
+	nestedWrite(t, filepath.Join(worktree, "README.md"), "changed\n")
+	closed := filepath.Join(data, "postgres")
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(closed, 0o700)
+	nestedCommit(t, worktree, nestedFirstJob)
+
+	// The project's own files are there now, so the run must stop and the log must name the folder.
+	if err := os.Chmod(closed, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	nestedGit(t, worktree, "add", "-A")
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveNestedRepositories(context.Background(), worktree); err == nil || !strings.Contains(err.Error(), `"data/postgres"`) {
+		t.Errorf("err = %v, want one that names the folder", err)
+	}
+}
+
+func TestLookingForRepositoriesStopsWithTheJob(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := RemoveNestedRepositories(ctx, nestedWorktree(t)); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// An agent can tell Git to leave submodules out of what it lists.
+func TestCommitRefusesAHiddenRepositoryEntry(t *testing.T) {
+	worktree := nestedWorktree(t)
+	if err := os.Mkdir(filepath.Join(worktree, "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	nestedWrite(t, filepath.Join(worktree, ".gitmodules"), "[submodule \"nested\"]\n\tpath = nested\n\turl = x\n\tignore = all\n")
+	nestedGit(t, worktree, "update-index", "--add", "--cacheinfo", "160000,"+nestedGit(t, worktree, "rev-parse", "HEAD")+",nested")
+	if _, err := PrepareRemoteProviderBranch(context.Background(), worktree, nestedFirstJob, "Person", "person@example.invalid", "Change"); !errors.Is(err, ErrRepositoryInChange) {
+		t.Fatalf("err = %v, want ErrRepositoryInChange", err)
 	}
 }

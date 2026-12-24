@@ -3,6 +3,7 @@ package restworker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -17,66 +18,99 @@ import (
 //
 // The entries are found on disk, because Git does not list a repository that took the place of a tracked file. One in
 // an ignored folder that holds no tracked file is kept: Git never looks there, and build tools keep their downloads in
-// such folders.
+// such folders. A folder that another account closed, such as a database's, only matters when it holds a tracked file:
+// Git passes over it otherwise.
+//
+// The error names the folder, for the Worker's log.
 func RemoveNestedRepositories(ctx context.Context, worktree string) error {
 	root, err := os.OpenRoot(worktree)
 	if err != nil {
-		return errors.New("open the worktree")
+		return fmt.Errorf("open the worktree: %w", err)
 	}
 	defer root.Close()
-	entries, err := nestedGitEntries(root)
+	entries, closed, err := nestedGitEntries(ctx, root, ".")
 	if err != nil {
-		return errors.New("look for repositories inside the worktree")
+		return fmt.Errorf("look for repositories inside the worktree: %w", err)
 	}
-	if len(entries) == 0 {
+	if len(entries)+len(closed) == 0 {
 		return nil
+	}
+	tracked, err := trackedPaths(ctx, worktree)
+	if err != nil {
+		return fmt.Errorf("list the project's files: %w", err)
+	}
+	for _, folder := range closed {
+		if tracked[folder] {
+			return fmt.Errorf("the Worker may not open %q, which holds files of the project", folder)
+		}
 	}
 	ignored, err := ignoredFolders(ctx, worktree, entries)
 	if err != nil {
-		return errors.New("list repositories inside the worktree")
+		return fmt.Errorf("list repositories inside the worktree: %w", err)
 	}
 	for _, entry := range entries {
-		if ignored[path.Dir(entry)] {
+		if dir := path.Dir(entry); ignored[dir] && !tracked[dir] {
 			continue
 		}
 		if err := root.RemoveAll(entry); err != nil {
-			return errors.New("remove a repository inside the worktree")
+			return fmt.Errorf("remove a repository inside the worktree: %w", err)
 		}
 	}
 	return nil
 }
 
-// nestedGitEntries lists every .git entry below the top folder. Links are not followed.
-func nestedGitEntries(root *os.Root) ([]string, error) {
-	var entries []string
-	err := fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if strings.EqualFold(entry.Name(), ".git") {
-			if path.Dir(name) != "." {
+// chmodFolder is a variable because a test cannot make a folder of another account.
+var chmodFolder = (*os.Root).Chmod
+
+// nestedGitEntries lists every .git entry below the top folder, and every folder below dir that the Worker cannot
+// open. Links are not followed. It does not use fs.WalkDir, which refuses a folder name that is not UTF-8.
+func nestedGitEntries(ctx context.Context, root *os.Root, dir string) (entries, closed []string, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	folder, err := root.Open(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	children, err := folder.ReadDir(-1)
+	folder.Close()
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, child := range children {
+		name := path.Join(dir, child.Name())
+		if strings.EqualFold(child.Name(), ".git") {
+			if dir != "." {
 				entries = append(entries, name)
 			}
-			if entry.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
+			continue
 		}
-		if !entry.IsDir() {
-			return nil
+		if !child.IsDir() {
+			continue
 		}
 		// Git can use the files of a folder that it cannot list, so an unreadable folder must not hide a repository.
-		info, err := entry.Info()
+		info, err := child.Info()
 		if err == nil && info.Mode().Perm()&0o500 != 0o500 {
-			err = root.Chmod(name, info.Mode().Perm()|0o500)
+			err = chmodFolder(root, name, info.Mode().Perm()|0o500)
 		}
-		return err
-	})
-	return entries, err
+		var below, belowClosed []string
+		if err == nil {
+			below, belowClosed, err = nestedGitEntries(ctx, root, name)
+		}
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			// Something that still runs, such as a test server, removed it.
+		case errors.Is(err, fs.ErrPermission):
+			closed = append(closed, name)
+		case err != nil:
+			return nil, nil, err
+		}
+		entries, closed = append(entries, below...), append(closed, belowClosed...)
+	}
+	return entries, closed, nil
 }
 
-// ignoredFolders reports which folders of entries Git ignores and never looks into. A folder at the place of a tracked
-// file, or with one inside, is not such a folder.
+// ignoredFolders reports which folders of entries Git ignores.
 func ignoredFolders(ctx context.Context, worktree string, entries []string) (map[string]bool, error) {
 	var folders strings.Builder
 	for _, entry := range entries {
@@ -94,21 +128,27 @@ func ignoredFolders(ctx context.Context, worktree string, entries []string) (map
 	for _, dir := range strings.Split(string(output), "\x00") {
 		ignored[strings.TrimPrefix(dir, "./")] = true
 	}
-	tracked, err := providerGitCommand(ctx, worktree, "ls-files", "-z").Output()
+	return ignored, nil
+}
+
+// trackedPaths holds every tracked file and every folder with one inside.
+func trackedPaths(ctx context.Context, worktree string) (map[string]bool, error) {
+	output, err := providerGitCommand(ctx, worktree, "ls-files", "-z").Output()
 	if err != nil {
 		return nil, err
 	}
-	for _, name := range strings.Split(string(tracked), "\x00") {
-		for ; name != "." && name != ""; name = path.Dir(name) {
-			delete(ignored, name)
+	tracked := map[string]bool{}
+	for _, name := range strings.Split(string(output), "\x00") {
+		for ; name != "" && name != "." && !tracked[name]; name = path.Dir(name) {
+			tracked[name] = true
 		}
 	}
-	return ignored, nil
+	return tracked, nil
 }
 
 // refuseStagedRepositories fails when the index holds a submodule entry that HEAD does not have.
 func refuseStagedRepositories(ctx context.Context, worktree string) error {
-	output, err := providerGitCommand(ctx, worktree, "diff", "--cached", "--raw", "--no-renames", "--no-ext-diff", "-z", "HEAD").Output()
+	output, err := providerGitCommand(ctx, worktree, "diff", "--cached", "--raw", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-z", "HEAD").Output()
 	if err != nil {
 		return errors.New("list verified provider changes")
 	}

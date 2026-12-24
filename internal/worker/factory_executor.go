@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -454,6 +455,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 			change.SourceRepository, change.IssueNumber = source.SourceRepository, source.IssueNumber
 		}
 		if err := RemoveNestedRepositories(jobCtx, workspace.WorktreePath); err != nil {
+			log.Printf("job %s: its worktree is not safe to read with Git: %v", job.ID, err)
 			result.Err = errExecutionFailed
 			return result
 		}

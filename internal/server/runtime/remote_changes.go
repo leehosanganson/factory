@@ -107,7 +107,7 @@ func remoteChangedFilesSince(ctx context.Context, worktree, since string) ([]res
 
 // refuseRepositoryEntries fails when the scratch index of env holds a submodule entry that base does not have.
 func refuseRepositoryEntries(ctx context.Context, worktree string, env []string, base string) error {
-	output, err := remoteChangesGit(ctx, worktree, env, "diff", "--cached", "--raw", "--no-renames", "--no-ext-diff", "-z", base).Output()
+	output, err := remoteChangesGit(ctx, worktree, env, "diff", "--cached", "--raw", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-z", base).Output()
 	if err != nil {
 		return errors.New("compute changed files")
 	}

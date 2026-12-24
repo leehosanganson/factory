@@ -325,6 +325,15 @@ func TestChangesAreNotReadWhenARepositoryCannotBeRemoved(t *testing.T) {
 	if !strings.Contains(logged.String(), "remove a repository inside the worktree") {
 		t.Errorf("log = %q", logged.String())
 	}
+	// A follow-up stops before its agent starts, and the log says why each time.
+	logged.Reset()
+	runScriptAttempt(t, controller, 1, scriptAgent{script: "exit 0", env: f.env}, []string{"true"}, root, results, nil)
+	if controller.finished.Status != restjobs.StatusFailed || controller.finished.Evidence.Failure != restjobs.FailureWorkspace {
+		t.Errorf("the follow-up finished %s", controller.finishBody)
+	}
+	if !strings.Contains(logged.String(), "nested/.git") {
+		t.Errorf("log = %q", logged.String())
+	}
 	f.assertUntouched(t)
 	// The test's own clean-up needs the folder writable again.
 	matches, _ := filepath.Glob(filepath.Join(results, "*", "threads", "*", "*", "nested"))
