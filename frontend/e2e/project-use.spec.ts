@@ -92,6 +92,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
       await expect(page.locator('.every-empty p')).toHaveText('Not available');
       await expect(rows(page)).toHaveCount(0);
       await expect(page.locator('.every-project-field')).toHaveClass(/filtered/);
+      await expect(page.locator('.every-notes')).toBeEmpty();
       return (await page.locator('.everything-page').innerHTML()).replaceAll(/nobody|p1/g, '{id}').replaceAll(/_r_\w+_/g, '');
     };
     await look();
@@ -240,12 +241,33 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await expect(page.locator('.project-checks-name', { hasText: 'Market stall' })).toBeVisible();
   });
 
-  test('someone without a project sees the lists as they were', async ({ page }) => {
+  test('a preview names its page when the notebook has another name', async ({ page }) => {
+    const info = { file: 'plan.md', title: 'Week one', hash: 'w', updated_at: new Date(2026, 1, 3).toISOString() };
+    await openProjects(page, { projects: [bakery(), garden()] });
+    await page.route('**/folder/notebooks/bakery/pages', route => route.fulfill({ json: { pages: [info], truncated: false, skipped: [] } }));
+    await page.evaluate(() => { window.location.hash = 'project/p1'; });
+    await expect(page.locator('.project-newest').first()).toBeVisible();
+    await expect(page.locator('.project-latest')).toHaveText(/^Week one/);
+    await expect(page.locator('.project-latest time')).toHaveAttribute('datetime', info.updated_at);
+  });
+
+  test('search from a project spans its notebooks and code but not the next project', async ({ page }) => {
+    await openProjects(page, { projects: [bakery(), garden()], address: '#project/p1' });
+    await expect(page.locator('.project-newest').first()).toBeVisible();
+    await page.getByRole('link', { name: 'Search this project' }).click();
+    await expect(page).toHaveURL(/#everything\?group=p1$/);
+    await expect(row(page, 'Compare flour prices')).toBeVisible();
+    await expect(row(page, 'Menu on the website')).toBeVisible();
+    await expect(row(page, 'Paint the stall')).toHaveCount(0);
+  });
+
+  test('folders have book and code marks even without a project', async ({ page }) => {
     await openProjects(page, { projects: [] });
     await expect(row(page, 'Order the oven').locator('.every-project')).toHaveText('Opening plan');
     await filter(page).click();
     await expect(options(page)).toHaveText(['All projects', site, 'Market stall', 'Opening plan', 'Recipes', 'Suppliers', 'Names'].sort((a, b) => a === 'All projects' ? -1 : b === 'All projects' ? 1 : a.localeCompare(b)));
-    await expect(options(page).locator('.project-tile, .project-picture')).toHaveCount(0);
+    await expect(options(page).locator('.project-tile')).toHaveCount(6);
+    await expect(options(page).locator('.project-picture')).toHaveCount(0);
     await page.keyboard.press('Escape');
     const form = await newRequest(page);
     await form.locator('#draft-repository').click();
