@@ -33,6 +33,8 @@ const (
 	// docxMaxInlineSpan bounds how far an inline marker such as ** looks for its closing marker, as the page view does.
 	docxMaxInlineSpan = 300
 	docxMaxLinkLabel  = 200
+	// docxMaxLinkAddress fits the encoded name of any page, such as Opening%20hours.md.
+	docxMaxLinkAddress = 700
 	// docxIndentStep is one quote or task level of indent, in twentieths of a point.
 	docxIndentStep = 360
 )
@@ -716,7 +718,7 @@ func docxSpan(text string, i int, marker string, word bool) (string, int, bool) 
 }
 
 // docxLink matches [label](address) at text[i:]. The label holds no brackets, and the address holds no spaces and at
-// most one level of brackets, as on the page view.
+// most one level of brackets, or it is in angle brackets, as on the page view.
 func docxLink(text string, i int) (string, string, int, bool) {
 	if text[i] != '[' {
 		return "", "", 0, false
@@ -731,8 +733,14 @@ func docxLink(text string, i int) (string, string, int, bool) {
 	if at >= len(text) || text[at] != '(' {
 		return "", "", 0, false
 	}
+	if inAngles, found := strings.CutPrefix(text[at+1:], "<"); found {
+		address, _, _ := strings.Cut(inAngles[:min(len(inAngles), docxMaxLinkAddress+2)], ">")
+		if next := at + 2 + len(address); address != "" && !strings.Contains(address, "<") && strings.HasPrefix(text[next:], ">)") {
+			return label, address, next + 2, true
+		}
+	}
 	depth := 0
-	for k := at + 1; k < len(text) && k <= at+docxMaxInlineSpan+1; k++ {
+	for k := at + 1; k < len(text) && k <= at+docxMaxLinkAddress+1; k++ {
 		switch c := text[k]; {
 		case c == ' ' || c == '\t':
 			return "", "", 0, false

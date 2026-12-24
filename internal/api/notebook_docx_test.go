@@ -362,6 +362,19 @@ func TestNotebookPageDocxRefusesAPageThatGrowsTooLarge(t *testing.T) {
 	}
 }
 
+func TestDocxLinkReadsAddressesOfHumanPageNames(t *testing.T) {
+	long := strings.Repeat("%E6%97%A5", 66) + ".md"
+	for text, want := range map[string]string{
+		"[Hours](Opening%20hours.md) x": "Opening%20hours.md", "[Hours](<Opening hours.md>) x": "Opening hours.md", "[P](<Plan (2027).md>)": "Plan (2027).md",
+		"[P](Plan-(2027).md)": "Plan-(2027).md", "[D](" + long + ")": long, "[H](Opening hours.md)": "", "[H](<>)": "<>", "[H](<a.md)": "<a.md", "[H](<a": "",
+	} {
+		_, address, next, ok := docxLink(text, 0)
+		if address != want || ok != (want != "") || ok && text[next-1] != ')' {
+			t.Errorf("docxLink(%q) = %q, %d, %t; want %q", text, address, next, ok, want)
+		}
+	}
+}
+
 func TestDocxDispositionNamesTheFileSafely(t *testing.T) {
 	cases := []struct{ title, file, want string }{
 		{"Renovation plan", "plan.md", `attachment; filename="Renovation plan.docx"; filename*=UTF-8''Renovation%20plan.docx`},
