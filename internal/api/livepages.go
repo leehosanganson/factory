@@ -427,6 +427,7 @@ func (h *Handler) openLivePage(w http.ResponseWriter, r *http.Request, notebook,
 	// A client that never streams is forgotten by the session; the page is dropped after that when
 	// nobody else is on it.
 	h.live.clock.AfterFunc(livepage.StreamOpenTimeout+liveDropAfter, func() { h.dropLiveIfIdle(live) })
+	h.resumeSave(live)
 	writeJSON(w, http.StatusOK, snapshot)
 }
 
@@ -631,6 +632,17 @@ func (h *Handler) saveLive(ctx context.Context, live *liveSession, epoch, princi
 		return livepage.SaveResponse{}, &livepage.Error{Code: livepage.CodeEpochChanged, Message: "The page's session restarted; open it again.", Epoch: state.Epoch, Rev: &rev}
 	}
 	return h.checkpointLive(ctx, live, true)
+}
+
+// resumeSave sets the idle checkpoint of a session restored with steps that were not saved before the
+// server stopped, so they do not wait for the next step.
+func (h *Handler) resumeSave(live *liveSession) {
+	live.mu.Lock()
+	stepped := live.stepGen > 0
+	live.mu.Unlock()
+	if state := live.session.State(); !stepped && state.Rev != state.SavedRev {
+		h.stepAccepted(live)
+	}
 }
 
 // stepAccepted sets the idle checkpoint: when no step follows within liveCheckpointIdle, the page is
