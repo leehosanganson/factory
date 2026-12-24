@@ -248,18 +248,18 @@ func TestDigestRemindersAreForEveryoneWhoCanOpenNotebooksAndSilentWorkersAreIgno
 	}
 }
 
-// A silent Worker with several notebooks costs one wait: the pass stops at the first call that does not answer.
-func TestDigestRemindersStopAtTheFirstSilentNotebook(t *testing.T) {
+// A silent Worker with several notebooks costs one wait, because all of them are asked together.
+func TestDigestWaitsOnceForASilentWorker(t *testing.T) {
 	today := mondayIn(time.UTC).Format(digestDateLayout)
 	handler := reminderNotebooks(t, "a", "b", "c", "d", "e")
+	finishedHandOff(t, handler, "a")
+	finishedHandOff(t, handler, "b")
 	var mu sync.Mutex
 	asked := map[string]bool{}
 	stop := serveNotebookWorker(handler, func(op notebookOpDeliver) (any, bool) {
-		if op.Kind == "reminders" {
-			mu.Lock()
-			asked[op.Notebook] = true
-			mu.Unlock()
-		}
+		mu.Lock()
+		defer mu.Unlock()
+		asked[op.Kind+" "+op.Notebook] = true
 		return nil, false
 	})
 	defer stop()
@@ -275,23 +275,23 @@ func TestDigestRemindersStopAtTheFirstSilentNotebook(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(asked) != 1 {
-		t.Fatalf("asked %d notebooks (%v), want the pass to stop after the first silent one", len(asked), asked)
+	if len(asked) != 7 {
+		t.Fatalf("asked %v, want the dated lines of five notebooks and the waiting results of two", asked)
 	}
-	if elapsed >= 4*notebookWaitTimeout {
+	if elapsed >= 3*notebookWaitTimeout {
 		t.Fatalf("digest took %v with a silent Worker, want about one %v wait", elapsed, notebookWaitTimeout)
 	}
 }
 
-// The whole dated-lines pass shares one budget, so a Worker that answers too slowly cannot hold the page for a full wait.
-func TestDigestRemindersShareOneBudget(t *testing.T) {
+// Everything a digest asks its notebooks shares one budget, so a Worker that answers too slowly cannot hold the page for a full wait.
+func TestDigestNotebooksShareOneBudget(t *testing.T) {
 	today := mondayIn(time.UTC).Format(digestDateLayout)
 	handler := reminderNotebooks(t, "a")
 	stop := serveNotebookWorker(handler, func(op notebookOpDeliver) (any, bool) { return nil, false })
 	defer stop()
-	saved := digestRemindersBudget
-	digestRemindersBudget = 150 * time.Millisecond
-	defer func() { digestRemindersBudget = saved }()
+	saved := digestNotebooksBudget
+	digestNotebooksBudget = 150 * time.Millisecond
+	defer func() { digestNotebooksBudget = saved }()
 
 	started := time.Now()
 	response := operatorRequest(handler, http.MethodGet, "/v1/digest?tz=UTC&week_start="+today, "")
