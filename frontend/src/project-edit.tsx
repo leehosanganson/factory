@@ -207,7 +207,7 @@ function PictureButton({ picture, name, onPick }: { picture: string; name: strin
   const button = useRef<HTMLButtonElement>(null);
   return <>
     <button ref={button} type="button" className="picture-button" aria-label="Change picture" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-      {picture || name.trim() ? <ProjectMark mark={{ picture, name }}/> : <span className="project-tile project-picture no-picture"><Icon name="plus"/></span>}<Tooltip label="Change picture"/>
+      {picture || name.trim() ? <ProjectMark mark={{ picture, name }}/> : <span className="project-tile project-picture no-picture"><Icon name="picture"/></span>}<Tooltip label="Change picture"/>
     </button>
     {open && <CardPopover label="Picture" anchor={() => button.current} returnFocus={() => button.current} onClose={() => setOpen(false)}>
       <PictureChoice value={picture} name={name} onPick={value => { setOpen(false); if (value !== picture) onPick(value); }}/>
