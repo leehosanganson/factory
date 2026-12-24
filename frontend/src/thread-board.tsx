@@ -552,7 +552,8 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   // An empty Todo shows where a fourth lane fits, so its add button is there; elsewhere it would only take room.
   const showTodo = laneRows('todo').length > 0 || quick.open || quick.failed.length > 0 || (canAdd && wide && !selectedID && !waitingOnly);
   // An empty lane says nothing on a phone, where it only makes the page longer, while only what waits for me shows, or when a search finds nothing.
-  const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => (!clear || group.id !== 'attention') && ((!waitingOnly && !phone && !noMatches) || laneRows(group.id).length > 0))];
+  // On a computer an empty Working stays while there are drafts, because a draft is dragged there.
+  const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => (!clear || group.id !== 'attention') && ((!waitingOnly && !phone && !noMatches) || laneRows(group.id).length > 0 || (group.id === 'work' && !phone && !!draftsTray)))];
   // The button that clears the filters goes away with them, so the focus moves to Filter, which stays.
   const clearFilters = () => { filterButton.current?.focus({ preventScroll: true }); setOwnerFilter('any'); setDueFilter('any'); setPriorityFilter('any'); setLabelFilter('any'); setQuery(''); };
   const board = <>

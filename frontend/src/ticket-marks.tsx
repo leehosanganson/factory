@@ -16,7 +16,8 @@ const shapes: Record<Priority, { path: string; filled: boolean }> = {
 };
 
 export function PriorityMark({ value }: { value?: Priority }) {
-  if (!value) return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="3 3"><path d={shapes.high.path}/></svg>;
+  // With no priority it is the High mark left empty.
+  if (!value) return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d={shapes.high.path}/></svg>;
   const { path, filled } = shapes[value];
   return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} fillRule="evenodd" stroke={filled ? 'none' : 'currentColor'} strokeWidth="2" strokeLinejoin="round"><path d={path}/></svg>;
 }

@@ -5,10 +5,10 @@ import { dueWords } from './thread-due-date';
 
 // A card's details stay on one line at every width. When they do not fit, whole items are left out, the least useful
 // first, and named in the card's tooltip; the sheet shows them all. A project name is shown whole or not at all, so it
-// is never cut to something two projects share. board-kanban.css hides what data-drop names. The updated time gives way
-// first only where a lane card has a due date to show instead; everywhere else it goes nearly last, so cards side by side
-// all show it. Last, a status pill gives up its fill and padding, and then the due date goes.
-const steps = (dueFirst: boolean) => [...(dueFirst ? ['time'] : []), 'weekday', 'label', 'project', 'labels', ...(dueFirst ? [] : ['time']), 'day', 'pill', 'due'];
+// is never cut to something two projects share. board-kanban.css hides what data-drop names. A lane card with a due date
+// never shows the updated time, because two times side by side read as one; everywhere else it goes nearly last, so cards
+// side by side all show it. Last, a status pill gives up its fill and padding, and then the due date goes.
+const steps = (dueFirst: boolean) => ['weekday', 'label', 'project', 'labels', ...(dueFirst ? [] : ['time']), 'day', 'pill', 'due'];
 
 function droppedWords(dropped: string[], thread: Thread, project?: string) {
   const has = (step: string) => dropped.includes(step);
@@ -39,14 +39,14 @@ export function useCardFit(card: RefObject<HTMLElement | null>, thread: Thread, 
       if (!row || !button || !row.clientWidth) return;
       fitted.current = row.innerHTML;
       const dueFirst = !!thread.due_date && !row.closest('.ticket-rows');
-      const dropped: string[] = [];
-      row.dataset.drop = '';
+      const dropped: string[] = dueFirst ? ['time'] : [];
+      row.dataset.drop = dropped.join(' ');
       for (const step of steps(dueFirst)) {
         if (fits(row)) break;
         dropped.push(step);
         row.dataset.drop = dropped.join(' ');
       }
-      // Leaving out a wide item can make room again for one dropped before it, but not for the updated time beside a due date.
+      // Leaving out a wide item can make room again for one dropped before it, but never for the updated time beside a due date.
       for (const step of [...dropped].reverse()) {
         if (step === 'time' && dueFirst) continue;
         const rest = dropped.filter((other) => other !== step);

@@ -56,10 +56,10 @@ export function threadLane(thread: Thread): BoardLane {
   return key === 'failed' && thread.mine === false ? 'done' : lanes[key];
 }
 
-// cardReason is the one short line under a card that says why it is in its lane, from the list row alone: why a request
+// cardReason is the one short line on a card or an Inbox row that says why it is in its lane, from the list row alone: why a request
 // needs you, or why its run failed. The list carries the question only for the person who can answer it; without it the
 // question is named but not quoted. Only fixed, coded reasons can be shared with teammates.
-function cardReason(thread: Thread) {
+export function cardReason(thread: Thread) {
   const teammate = thread.mine === false;
   if (requestStatus(thread).key === 'failed' && (!teammate || thread.failure)) return thread.failure_reason?.trim() || undefined;
   switch (threadLane(thread)) {
@@ -223,7 +223,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
     <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => select()}><span><TitleWords text={threadLabel(thread)}/></span></button>
     {tools.length > 0 && <div className="card-tools" role="group" aria-label="Request actions">
       {canRestart && <button type="button" className="row-restart" aria-disabled={sending} aria-label={restarting === thread.id ? `Restarting ${threadLabel(thread)}…` : `Restart ${threadLabel(thread)}`} onClick={() => { if (!sending) onRestart(thread.id); }}>{restarting === thread.id ? 'Restarting…' : 'Restart'}</button>}
-      {!menuTools && tools.map(({ icon, name, title = name, href, disabled, run }) => href
+      {!menuTools && tools.filter(({ name }) => name !== 'Answer').map(({ icon, name, title = name, href, disabled, run }) => href
         ? <IconLink key={icon} icon={icon} className="ticket-pr-link" label={name} title={title} href={href} target="_blank" rel="noreferrer noopener"/>
         : <IconButton key={icon} icon={icon} title={title} label={name} aria-disabled={disabled} onClick={run}/>)}
       {(menuTools || canMark) && <IconButton icon="more" title="More" label={menuTools && asking === thread.id ? 'Sending…' : 'More'} aria-haspopup="menu" aria-expanded={menuOpen} aria-disabled={menuTools && asking === thread.id ? true : undefined}
@@ -250,7 +250,7 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
       <UndoChip target={`thread:${thread.id}`} allowStop={running}/>
       {/* The row never wraps: card-fit.ts leaves out whole items that do not fit. */}
       <time className="ticket-when" dateTime={thread.updated_at} title={`${ago}, ${updated.toLocaleString()}`}><AgoWords text={ago}/></time>
-      {/* Answering is the one thing this card waits for, so the button is always in view. */}
+      {/* Answering is the one thing this card waits for, so the button is always in view and the tray does not repeat it. */}
       {open && answer && submitter && <button type="button" className="icon-action card-answer" aria-label={`Answer: ${threadLabel(thread)}`} onClick={() => select('answer')}><Icon name="reply"/><Tooltip label="Answer"/></button>}
     </div>
     {error && <p className="draft-error" data-message="error">{error}</p>}

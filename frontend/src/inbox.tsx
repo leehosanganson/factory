@@ -4,7 +4,7 @@ import { Face } from './face';
 import { Icon, type IconName } from './icons';
 import { ListError, LoadingRows, QuietEmpty } from './page';
 import { answerPending, requestStatus } from './status';
-import { threadLabel, type Thread } from './thread-card';
+import { cardReason, threadLabel, type Thread } from './thread-card';
 import { personTurn, TurnFace } from './turn';
 
 export type Notification = { id: number; thread_id: string; title?: string; status: string; count?: number; created_at: string };
@@ -18,15 +18,16 @@ function NoticeRow({ item, thread, asked, unread, agent, open }: {
   const ago = useClockWords(() => shortAgo(item.created_at));
   const title = thread ? threadLabel(thread) : item.title || `Request from ${date(item.created_at)}`;
   const question = thread ? answerPending(thread) : asked;
-  const comments = !question && item.status === 'comment' ? item.count ?? 1 : 0;
+  // Someone else's question asks nothing of me, so it does not hide why the notice is here.
+  const mustAnswer = question && thread?.mine !== false;
+  const comments = !mustAnswer && item.status === 'comment' ? item.count ?? 1 : 0;
   const status = requestStatus(thread ?? (question ? { status: 'needs_answer' } : item));
   // A comment or an assignment does not say who made it, so its row has a mark and no face.
   const event = comments ? { icon: 'reply' as IconName, words: comments > 1 ? `${comments} new comments` : 'New comment', name: ' on ' }
-    : !question && item.status === 'assigned' ? { icon: 'assign' as IconName, words: 'Assigned to you', name: ': ' } : undefined;
+    : !mustAnswer && item.status === 'assigned' ? { icon: 'assign' as IconName, words: 'Assigned to you', name: ': ' } : undefined;
   const words = event?.words ?? status.word;
-  // What the row asks for, in the words the page has: the question, why the run failed, or the state.
-  const ask = event ? words : question ? thread?.question?.trim() || 'The agent asked you a question'
-    : status.key === 'failed' ? thread?.failure_reason?.trim() || words : words;
+  // What the row asks for, in the words its card has: the question, why the run failed, or the state.
+  const ask = event ? words : question || status.key === 'failed' ? (thread ? cardReason(thread) : 'The agent asked you a question') || words : words;
   const says = ask === words ? undefined : `notice-ask-${item.id}`;
   const turn = !event && thread && personTurn(thread);
   return (

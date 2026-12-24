@@ -147,8 +147,8 @@ test('while only what waits for me shows, a draft and the reason it was not sent
   await chooseProject(page, 'fixture');
   await page.getByLabel('Request', { exact: true }).fill('Fold the leaflets');
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
-  // Drafts stand above the lanes, which stay as they were.
-  await expect(lanes(page)).toHaveText(['Needs you', 'Ready to review']);
+  // Drafts stand above the lanes, and an empty Working lane is there to drop one on.
+  await expect(lanes(page)).toHaveText(['Needs you', 'Ready to review', 'Working']);
   await page.locator('.drafts-tray summary').click();
   await page.locator('.draft-ticket').getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.locator('.draft-ticket [data-message="error"]')).toHaveText('Could not reach Factory.');

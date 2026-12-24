@@ -9,7 +9,7 @@ const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOStri
 const reason = 'The tests kept failing after three attempts';
 const rows = () => [
   todoRow('free', 'Plan the summer menu', { position: 9, due_date: day(3), priority: 'urgent', labels: ['Docs'], updated_at: ago(50) }),
-  { ...todoRow('ask', 'Pick a colour', { position: 8, status: 'needs_answer', agent: 'Codex', assigned_agent: 'codex' }), question: 'Blue or green?' },
+  { ...todoRow('ask', 'Pick a colour', { position: 8, status: 'needs_answer', agent: 'Codex', assigned_agent: 'codex', updated_at: ago(5) }), question: 'Blue or green?' },
   todoRow('late', 'Order the chairs', { position: 7, status: 'in_progress', agent: 'Codex', assigned_agent: 'codex', due_date: day(-3) }),
   todoRow('broken', 'Update the client', { position: 6, status: 'done', outcome: 'failed', failure_reason: reason, agent: 'Codex', assigned_agent: 'codex' }),
 ] as ReturnType<typeof todoRow>[];
@@ -47,11 +47,14 @@ for (const phone of [false, true]) {
   });
 }
 
-test('a card draws its due day, its age and an empty assignee instead of spelling them out', async ({ page }) => {
+test('a card draws its due day or its age, and an empty assignee, instead of spelling them out', async ({ page }) => {
   await openBoard(page);
   const seen = (id: string, part: string) => card(page, id).locator(part).evaluate((element) => [...element.querySelectorAll('*'), element].flatMap((node) => [...node.childNodes].filter((child) => child.nodeType === 3 && child.parentElement!.getBoundingClientRect().width > 1).map((child) => child.textContent)).join('').trim());
-  expect(await seen('free', '.ticket-when')).toBe('2d');
-  await expect(card(page, 'free').locator('.ticket-when')).toHaveText('2d ago');
+  expect(await seen('ask', '.ticket-when')).toBe('5h');
+  await expect(card(page, 'ask').locator('.ticket-when')).toHaveText('5h ago');
+  // Two times side by side read as one, so a card with a due day keeps its age for the tooltip and screen readers.
+  expect((await card(page, 'free').locator('.ticket-when').boundingBox())!.width).toBeLessThanOrEqual(1);
+  await expect(card(page, 'free').locator('.ticket-open')).toHaveAttribute('title', /Updated 2d ago/);
   await expect(card(page, 'free').locator('.ticket-due > svg')).toBeVisible();
   expect(await seen('free', '.ticket-due')).not.toContain('Due');
   await expect(card(page, 'free').locator('.ticket-due')).toContainText('Due');
@@ -105,11 +108,16 @@ test('Clear search puts the focus on Filter, and only a longer list mentions wha
   await expect(card(page, 'free')).toBeVisible();
 });
 
-test('Mine and Everyone are a quiet pair: only New request is filled with the accent', async ({ page }) => {
+for (const colorScheme of ['light', 'dark'] as const) test(`Mine and Everyone are a quiet pair in ${colorScheme}: the chosen one is tinted, and only New request is filled with the accent`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme });
   await openBoard(page);
   const look = (selector: string) => page.locator(selector).first().evaluate((element) => { const style = getComputedStyle(element); return [style.backgroundColor, style.color]; });
   const [filled] = await look('#new-request');
-  expect((await look('.board-scope [aria-pressed="true"]'))[0]).not.toBe(filled);
+  const [tint, accent] = await page.evaluate(() => { const probe = document.body.appendChild(document.createElement('i')); probe.style.cssText = 'background: var(--accent-tint); color: var(--accent)'; const { backgroundColor, color } = getComputedStyle(probe); probe.remove(); return [backgroundColor, color]; });
+  expect(await look('.board-scope [aria-pressed="true"]')).toEqual([tint, accent]);
+  expect(tint).not.toBe(filled);
+  // Nothing but the chosen one has a ground of its own.
+  for (const quiet of ['.board-scope', '.board-scope [aria-pressed="false"]']) expect((await look(quiet))[0]).toBe('rgba(0, 0, 0, 0)');
   const waiting = page.locator('.waiting-toggle');
   await waiting.click();
   await expect(waiting).toHaveAttribute('aria-pressed', 'true');
@@ -149,3 +157,54 @@ for (const phone of [false, true]) {
     else expect(Math.abs(ask.y - title.y)).toBeLessThanOrEqual(2);
   });
 }
+
+test('an Inbox row about a teammate\'s ticket asks nothing of me and keeps to the fixed reasons', async ({ page }) => {
+  const theirs = { mine: false, owner: 'bob', owner_name: 'Bob Lee', owner_mine: false, agent: 'Codex' };
+  await page.route('**/ui/api/v1/notifications**', (route) => route.request().method() === 'GET'
+    ? route.fulfill({ json: { has_more: false, notifications: [
+      { id: 4, thread_id: 'asked', status: 'comment', count: 2, title: 'Pick a font', created_at: ago(1) },
+      { id: 3, thread_id: 'waits', status: 'needs_answer', title: 'Pick a paper', created_at: ago(2) },
+      { id: 2, thread_id: 'private', status: 'done', title: 'Call the bank', created_at: ago(3) },
+      { id: 1, thread_id: 'shared', status: 'done', title: 'Print the menu', created_at: ago(4) },
+    ] } }) : route.fallback());
+  await openBoard(page, [
+    ...rows(),
+    todoRow('asked', 'Pick a font', { ...theirs, status: 'needs_answer' }),
+    todoRow('waits', 'Pick a paper', { ...theirs, status: 'needs_answer' }),
+    todoRow('private', 'Call the bank', { ...theirs, status: 'done', outcome: 'failed', failure_reason: 'The bank said no' }),
+    { ...todoRow('shared', 'Print the menu', { ...theirs, status: 'done', outcome: 'failed', failure_reason: 'The agent ran out of time' }), failure: 'timeout' } as ReturnType<typeof todoRow>,
+  ]);
+  await visitPage(page, 'Inbox');
+  await expect(page.locator('.notice-ask')).toHaveText(['2 new comments', 'Waiting for an answer', 'Run failed', 'The agent ran out of time']);
+  await expect(page.locator('.notification-list')).not.toContainText('The bank said no');
+});
+
+test('a draft dropped on the Working heading is sent once, also when only what waits for me shows', async ({ page }) => {
+  const state = await openBoard(page, [rows()[1]]);
+  await saveDraft(page, 'Fold the leaflets');
+  const words = page.locator('.draft-task');
+  if (!await words.isVisible()) await page.locator('.drafts-tray summary').click();
+  await page.locator('.waiting-toggle').click();
+  await expect(page.locator('.ticket-lanes .lane-heading h2')).toHaveText(['Needs you', 'Working']);
+  const zone = page.getByRole('region', { name: 'Working drop zone', exact: true });
+  const heading = page.getByRole('heading', { name: 'Working', exact: true });
+  const start = async (from: ReturnType<Page['locator']>) => {
+    await from.hover();
+    await page.mouse.down();
+    await page.mouse.move(700, 700, { steps: 4 });
+  };
+  // A ticket is not a draft, so it finds nowhere to be sent.
+  await start(card(page, 'ask').locator('.ticket-open'));
+  await expect(zone).toHaveCount(0);
+  await page.mouse.up();
+  expect(state.created).toHaveLength(0);
+  await start(words);
+  await expect(zone).toBeVisible();
+  const at = (await heading.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => state.created.length).toBe(1);
+  expect(state.created[0]).toMatchObject({ task: 'Fold the leaflets' });
+  await expect(page.locator('.drafts-tray')).toHaveCount(0);
+  expect(state.created).toHaveLength(1);
+});

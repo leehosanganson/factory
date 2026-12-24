@@ -225,9 +225,9 @@ function digestOwnerGroups(digest: Digest) {
 
 // DigestBar draws the week as one line, a part for each state as wide as its share. The groups below show the same numbers.
 function DigestBar({ counts }: { counts: Digest['counts'] }) {
-  return <p className="digest-counts">{countedLanes(counts).filter(([key]) => counts[key]).map(([key, label, , status]) => {
+  return <p className="digest-counts">{countedLanes(counts).filter(([key]) => counts[key]).map(([key, label, , status], index) => {
     const words = laneCount(key, label, counts[key] ?? 0);
-    return <span key={key} data-lane={key} className="row-mark" data-tone={statuses[status].tone} title={words} style={{ flexGrow: counts[key] }}><span className="visually-hidden">{words}</span></span>;
+    return <span key={key} data-lane={key} className="row-mark" data-tone={statuses[status].tone} title={words} style={{ flexGrow: counts[key] }}><span className="visually-hidden">{index > 0 && ', '}{words}</span></span>;
   })}</p>;
 }
 
