@@ -306,6 +306,7 @@ An agent that fails is not a helper failure: the helper still exits 0 and return
 | `evidence/status.json` | `succeeded`, or `failed` with a fixed reason (`agent_failed`, `result_too_large`, `token_in_changes`, or the validation reasons), what was skipped (up to 1,000 paths and 256 KiB of them), whether the reply was cut, whether the state was dropped, and how many state files were withheld for holding the token. |
 | `evidence/reply.txt` | The agent's reply, on success only, within the reply limit. |
 | `evidence/checks.json` | Each check's name and outcome, using the job evidence values `passed`, `failed`, and `not_completed`. |
+| `evidence/check-output.json` | For each check, the end of what it printed, whether that was cut, and how long it took. It is a separate file, so a Worker from before it ignores it. |
 | `logs/agent.txt`, `logs/checks.txt` | The agent's standard error and the checks' output, up to 1 MiB each. |
 | `state/...` | The agent's state for the next job on the thread: regular files only, since agents remake their links on each run. |
 

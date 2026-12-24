@@ -57,7 +57,7 @@ test('the question offers the check first and Approve anyway last, and says the 
   // The check that failed stays in words, with a mark, and its detail stands in from it.
   const rows = block.locator('.check-results > li');
   await expect(rows).toHaveCount(1);
-  await expect(rows.locator('> svg')).toHaveCount(1);
+  await expect(rows.locator('.check-row > svg')).toHaveCount(1);
   const sentence = (await rows.first().getByText('Project tests failed.', { exact: true }).evaluate((element) => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect().x; }));
   const detail = (await rows.first().getByText('2 tests failed.', { exact: true }).evaluate((element) => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect().x; }));
   expect(detail).toBeGreaterThan(sentence + 8);
@@ -155,6 +155,8 @@ test('each check has a mark beside Approve; its words open below, and a problem 
   await expect(mark).toHaveText('+1Failed');
   await expect(block.locator('.check-results > li')).toHaveText(['Project check 2 failed.']);
   await mark.click();
+  await expect(block.locator('.check-results > li')).toHaveCount(5);
+  await block.getByText('2 more checks', { exact: true }).click();
   await expect(block.locator('.check-results > li')).toHaveCount(7);
   await expect(block.locator('.check-results > li').first()).toHaveText('Project check 2 failed.');
 });
@@ -188,5 +190,5 @@ test('passed checks read as good news and still say to read the change', async (
   await expect(row).toHaveText('Project tests passed.');
   await expect(review(page).getByText('The agent can still be wrong, so read the change before you use it.')).toBeVisible();
   const ink = await page.locator('body').evaluate((body) => getComputedStyle(body).color);
-  await expect(row.locator('p')).toHaveCSS('color', ink);
+  await expect(row.locator('.check-name')).toHaveCSS('color', ink);
 });

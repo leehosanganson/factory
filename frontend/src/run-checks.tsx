@@ -96,7 +96,7 @@ export function useRunChecks(job?: Job, { words, asking = false }: { words?: Rec
   const listed = open ? checks : problems;
   const below = !!(listed.length || said.length) && (
     <div className="safe-outcome" id={panel}>
-      <CheckList checks={listed} commands={open} />
+      <CheckList key={job.id} checks={listed} commands={open} />
       {said.map((limitation) => <p className="muted" key={limitation}>{words?.[limitation] ?? limitation}</p>)}
       {readFirst && <p className="muted">{words[agentNotVerdictLimitation] ?? agentNotVerdictLimitation}</p>}
     </div>

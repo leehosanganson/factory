@@ -313,7 +313,7 @@ export function JobDetail({ job, history, csrf, onRefresh }: { job: Job; history
         <>
           <h3>Verification</h3>
           {(job.verification.checks || []).map((check) => (
-            <p key={check.name}>{checkSentence(check, true)}</p>
+            <p key={check.name}>{checkSentence(check)}</p>
           ))}
           {(job.verification.limitations || []).map((limitation) => (
             <p className="muted" key={limitation}>

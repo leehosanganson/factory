@@ -139,6 +139,9 @@ func TestBinaryOutputStaysValidText(t *testing.T) {
 			t.Fatalf("kept %d bytes, valid %v", len(check.Output), utf8.ValidString(check.Output))
 		}
 	}
+	if check := record(t, restjobs.VerificationFailed, "one\xff\xfetwo"); check.Output != "onetwo" {
+		t.Fatalf("output = %q, want the bytes that are not text left out", check.Output)
+	}
 }
 
 func TestRecorderHoldsAFixedAmount(t *testing.T) {
