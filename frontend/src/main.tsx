@@ -44,7 +44,8 @@ import { type RequestTemplate, RequestTemplatesPanel, startNextRequestFrom, take
 import { GoalPage, GoalsPage, goalIDFromHash, type GoalRef } from './goals';
 import { forgetDatedLines, WeeklyDigest } from './weekly-digest';
 import { NotebookScreen, NotebooksPage } from './notebooks';
-import { ProjectPage, useProjects } from './project-page';
+import { ProjectPage } from './project-page';
+import { useProjects } from './project-directory';
 import { EverythingPage } from './everything';
 import { confirmLeave, hasUnsavedText } from './notebook-page';
 import { readNotebooksOnce, refreshNotebookRepositories } from './notebook-api';
@@ -152,7 +153,7 @@ function App() {
   // A finished action's message does not follow the person to another page.
   useEffect(() => leavePage(pageOf(hash)), [hash]);
   const [session, setSession] = useState<Session>({ authenticated: false });
-  const directory = useProjects(session.repositories ?? noFolders, session.folder_projects ?? noFolders, session.authenticated ? JSON.stringify([session.principal_id, session.csrf, projectsOf(session)]) : '', route === 'project' ? hash : '');
+  const directory = useProjects(session.repositories ?? noFolders, session.folder_projects ?? noFolders, session.authenticated ? JSON.stringify([session.principal_id, session.csrf, session.role]) : '', route === 'project' ? hash : '');
   useEffect(() => {
     if (route === 'harness' || route === 'agents') {
       const id = hash === '#setup' ? 'setup-checklist-title' : route === 'agents' ? 'agents-title' : 'settings-title';
@@ -1120,7 +1121,7 @@ function App() {
     unread={unreadSince(visit?.seen ?? lastSeen)} threads={threads} agentOf={agentOf} error={inboxError} retry={() => void refreshInbox()}
     open={(id) => void selectThread(id)}/>;
   const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
-  if (current === 'project') return frame(<ProjectPage key={hash + directory.version} directory={directory} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={refreshReadiness} />);
+  if (current === 'project') return frame(<ProjectPage key={hash + directory.session} directory={directory} onNewRequest={project => { startNextRequestFrom({ project }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={refreshReadiness} />);
   if (current === 'everything') return frame(<EverythingPage key={session.principal_id ?? ''} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
   if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={notificationLink}>{inbox}</Page>);
   if (current === 'digest') return frame(<WeeklyDigest />);

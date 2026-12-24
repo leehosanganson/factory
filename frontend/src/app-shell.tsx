@@ -8,11 +8,16 @@ import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton } from './icons';
 import { editorShortcuts, Kbd, shortcuts } from './shortcuts';
 
+export function ProjectMark({ name, notebook }: { name: string; notebook: boolean }) {
+  const tint = Array.from(name).reduce((sum, ch) => sum + ch.codePointAt(0)!, 0) % 4;
+  return <span className="project-tile" data-tint={tint} aria-hidden="true"><Icon name={notebook ? 'book' : 'code'}/></span>;
+}
+
 export type ShellPage = [key: string, label: string, hash?: string];
 
 type Props = {
   pages: ShellPage[];
-  projects: ShellPage[];
+  projects: [href: string, name: string, notebook: boolean][];
   activeProject?: string;
   unread: number;
   current: string;
@@ -208,8 +213,8 @@ export function AppShell({ pages, projects, activeProject, unread, current, them
         ))}
       </nav>
       {projects.length > 1 && <nav aria-label="Projects" className="project-nav">
-        {projects.slice(0, 6).map(([href, name]) => <a key={href} href={href} title={name}
-          aria-current={activeProject === href ? 'page' : undefined} onClick={close}><span>{name}</span></a>)}
+        {projects.slice(0, 6).map(([href, name, notebook]) => <a key={href} href={href} title={name}
+          aria-current={activeProject === href ? 'page' : undefined} onClick={close}><ProjectMark name={name} notebook={notebook}/><span>{name}</span></a>)}
       </nav>}
       <AccountMenu {...{ current, theme, passwordLogin, signInOff, canInvite, onSignOut }} showHelp={showHelp} closeDrawer={close} />
     </aside>

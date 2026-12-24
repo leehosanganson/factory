@@ -33,11 +33,15 @@ export type PreviewCache = Map<string, string>;
 export function usePreview(folder: string, page: PageInfo, cache: PreviewCache) {
   const target = useRef<HTMLDivElement>(null);
   const path = `/${encodeURIComponent(folder)}/pages/${encodeURIComponent(page.file)}`;
-  const key = JSON.stringify([path, page.updated_at, page.hash]);
-  const [text, setText] = useState(() => cache.get(key));
-  const [failed, setFailed] = useState(false);
+  const key = JSON.stringify([path, page.hash || page.updated_at]);
+  const [preview, setPreview] = useState(() => ({ key, text: cache.get(key) }));
+  const [failure, setFailure] = useState('');
+  const [pending, setPending] = useState(false);
+  const failed = failure === key;
+  const text = cache.get(key) ?? preview.text;
+  const loaded = cache.has(key) || (preview.key === key && text !== undefined);
   useEffect(() => {
-    if (!target.current || text !== undefined || failed) return;
+    if (!target.current || loaded || (failed && !pending)) return;
     let call: AbortController | undefined;
     const observer = new IntersectionObserver(entries => {
       for (const entry of entries) {
@@ -53,13 +57,18 @@ export function usePreview(folder: string, page: PageInfo, cache: PreviewCache) 
           if (signal.aborted) return;
           const excerpt = value.content.slice(0, 1200);
           if (cache.size >= 60) cache.delete(cache.keys().next().value!);
-          cache.set(key, excerpt);
-          setText(excerpt);
-        }).catch(() => { if (!signal.aborted) setFailed(true); });
+          const actual = JSON.stringify([path, value.page.hash || value.page.updated_at]);
+          cache.set(actual, excerpt);
+          setPreview({ key, text: excerpt });
+          setFailure('');
+          setPending(false);
+        }).catch(() => {
+          if (!signal.aborted) { setFailure(key); setPending(false); }
+        });
       }
     });
     observer.observe(target.current);
     return () => { observer.disconnect(); call?.abort(); };
-  }, [path, key, cache, text, failed]);
-  return { target, text, failed, retry: () => setFailed(false) };
+  }, [path, key, cache, loaded, failed, pending]);
+  return { target, text, failed: failed && text === undefined, pending, retry: () => setPending(true) };
 }

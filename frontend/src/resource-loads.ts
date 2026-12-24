@@ -58,9 +58,10 @@ async function readRequests(submitter: boolean, scope: string, signal: AbortSign
   }
 }
 
-type RequestLoad = { threads: Thread[]; state: 'loading' | 'done' | 'partial' | 'failed'; retry: () => void };
+type RequestLoad = { threads: Thread[]; state: 'loading' | 'done' | 'partial' | 'failed'; pending: boolean; retry: () => void };
 
-export function useRequests(role: string): RequestLoad {
+export function useRequests(role: string, version?: number): RequestLoad {
+  const [pending, setPending] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [state, setState] = useState<RequestLoad['state']>('loading');
   const [attempt, setAttempt] = useState(0);
@@ -68,22 +69,29 @@ export function useRequests(role: string): RequestLoad {
     const controller = new AbortController();
     const submitter = role === 'submitter';
     const scopes = submitter ? ['', 'project'] : [''];
-    let anyRows = false;
-    setThreads([]);
-    setState('loading');
+    let incoming: Thread[] = [];
+    // The project page replaces a snapshot only once all pages have arrived. Everything streams rows.
+    if (version === undefined) { setThreads([]); setState('loading'); }
     const add = (rows: Thread[]) => {
-      if (rows.length) anyRows = true;
-      setThreads((previous) => mergeThreads(previous, rows));
+      if (controller.signal.aborted) return;
+      incoming = mergeThreads(incoming, rows);
+      if (version === undefined) setThreads(incoming);
     };
     (async () => {
       try {
         for (const scope of scopes) await readRequests(submitter, scope, controller.signal, add);
-        if (!controller.signal.aborted) setState('done');
+        if (controller.signal.aborted) return;
+        setThreads(incoming);
+        setState('done');
       } catch {
-        if (!controller.signal.aborted) setState(anyRows ? 'partial' : 'failed');
+        if (controller.signal.aborted) return;
+        setThreads(previous => previous.length ? previous : incoming);
+        setState(previous => previous === 'done' ? previous : incoming.length || previous === 'partial' ? 'partial' : 'failed');
+      } finally {
+        if (!controller.signal.aborted) setPending(false);
       }
     })();
     return () => controller.abort();
-  }, [role, attempt]);
-  return { threads, state, retry: () => setAttempt((value) => value + 1) };
+  }, [role, attempt, version]);
+  return { threads, state, pending, retry: () => { setPending(true); setAttempt(value => value + 1); } };
 }

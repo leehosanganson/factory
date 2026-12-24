@@ -4,9 +4,11 @@ A notebook is a project in the projects folder that holds written pages, such as
 
 ## Project pages
 
-Open a project from the sidebar, **More** on a phone, or Ctrl+K (Command+K on Mac). With two or more projects, the sidebar shows up to six: the open project, recent ones, then the rest in alphabetical order. Search in the command menu to reach any project, including a single one.
+Open a project from the sidebar, **More** on a phone, or Ctrl+K (Command+K on Mac). With two or more projects, the sidebar shows up to six names in alphabetical order. It includes the open project and the ones you opened most recently, then fills any spaces from A to Z. The command menu also works with a single project. Neither list includes the practice project.
 
-A project page (`#project/folder/<alias>`) shows the open goals and requests you can see. A notebook shows previews of its six most recently changed pages. Select a preview to open the page or **Open notebook** to see the rest. A code project shows its newest visible request instead. Requests and goals still load when the Worker cannot show previews.
+A project page (`#project/folder/<alias>`) shows the open goals and requests you can see. A notebook shows previews of its six most recently changed pages. Select a preview to open the page or **Open notebook** to see the rest. A code project shows up to five finished requests instead, with a few changed lines from the latest one if you can see them. Select **+** to start a request for this project.
+
+After a minute away from the tab, the page checks for updates. If the Worker stops reporting folders, those projects leave navigation. An already open notebook project keeps its name, goals and requests when the page list confirms you still have access but the Worker cannot answer. Retry the notebook when the Worker returns. If access is refused, the page shows **Not available**.
 
 ## Where notebooks live
 
