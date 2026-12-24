@@ -3,7 +3,7 @@
 // draw them. Colours come from classes in styles/notebook-editor.css, because the Content-Security-Policy refuses style attributes.
 
 import { faceInitials } from '../face-initials';
-import type { ChangeSet } from '@codemirror/state';
+import type { ChangeSet, Text } from '@codemirror/state';
 import { Decoration, WidgetType, type EditorView } from '@codemirror/view';
 import type { Suggestion, User } from './contract';
 
@@ -42,11 +42,27 @@ export function whoClass(color: string, userID: string): string {
 
 const quoted = (text: string) => `“${text.length > 80 ? text.slice(0, 79) + '…' : text}”`;
 
+// listMark is the list or task mark a line starts with: its indent, its bullet or number, and its box if it has one.
+const listMark = /^(\s*)([-*+]|\d{1,9}[.)])(?: +\[([ xX])\](?= |$))?(?: +|$)/;
+// taskBox is a box after a list mark that stays, as when a list line becomes a task.
+const taskBox = /^\[([ xX])\](?: +|$)/;
+
+// spoken is suggested text with its list and task marks as words, since a screen reader reads "- [ ]" sign by sign.
+function spoken(text: string): string {
+  const words = text.split('\n').map((line) => line
+    .replace(listMark, (_, _indent, mark: string, box?: string) => `${/\d/.test(mark) ? `${mark} ` : ''}${box ? boxWords(box) : ''}`)
+    .replace(taskBox, (_, box: string) => boxWords(box))).join('\n');
+  return words !== text && words.trim() || text;
+}
+
+const boxWords = (box: string) => (box === ' ' ? 'to do: ' : 'done: ');
+
 // describeSuggestion says what a suggestion does in a few words, for its popover and screen readers.
 export function describeSuggestion(suggestion: Pick<Suggestion, 'insert' | 'deleted'>): string {
-  if (suggestion.insert && suggestion.deleted) return `replace ${quoted(suggestion.deleted)} with ${quoted(suggestion.insert)}`;
-  if (suggestion.insert) return `insert ${quoted(suggestion.insert)}`;
-  return `delete ${quoted(suggestion.deleted)}`;
+  const [insert, deleted] = [spoken(suggestion.insert), spoken(suggestion.deleted)];
+  if (insert && deleted) return `replace ${quoted(deleted)} with ${quoted(insert)}`;
+  if (insert) return `insert ${quoted(insert)}`;
+  return `delete ${quoted(deleted)}`;
 }
 
 // whoLabel names a suggestion's author, marked as an agent when it is one and its name does not say so already.
@@ -121,20 +137,84 @@ class SuggestionChip extends WidgetType {
   }
 }
 
+// Drawn is a suggestion as it is drawn: where the replaced text is, the new text, and the text before it on its line,
+// or null in fenced code, where a list mark is plain text. below is true when it replaces the rest of its line, so new
+// list lines stand under it.
+type Drawn = { from: number; to: number; insert: string; before: string | null; below: boolean };
+
+const fences = /^ {0,3}(`{3,}|~{3,})/gm;
+
+// drawn places a suggestion among its line's list mark. The page draws the mark as a bullet or box, so a change inside
+// it, such as a tick, is shown after it with the whole new mark. New lines stand below the line they replace or follow.
+function drawn({ suggestion, from, to }: ShownSuggestion, doc: Text): Drawn {
+  let { insert } = suggestion;
+  const line = doc.lineAt(from);
+  const before = line.text.slice(0, from - line.from);
+  const mark = /^\s*([-*+]|\d{1,9}[.)])(?: +\[[ xX]\])?(?: |$)/.exec(line.text);
+  if (!mark && !insert.split('\n').some((entry) => listMark.test(entry))) return { from, to, insert, before, below: false };
+  if ((doc.sliceString(0, line.from).match(fences)?.length ?? 0) % 2) return { from, to, insert, before: null, below: false };
+  if (insert.endsWith('\n') && to > from && doc.sliceString(to - 1, to) === '\n') {
+    to--;
+    insert = insert.slice(0, -1);
+  } else if (insert.endsWith('\n') && to === from && !before && line.number > 1) {
+    return { from: from - 1, to: from - 1, insert: `\n${insert.slice(0, -1)}`, before: doc.line(line.number - 1).text, below: false };
+  }
+  const below = to > from && doc.lineAt(to).to === to;
+  const end = line.from + (mark?.[0].length ?? 0);
+  if (from >= end || (from === line.from && to === from)) return { from, to, insert, before, below };
+  if (from === line.from && to >= end) return { from: end, to, insert, before, below };
+  return { from: end, to: Math.max(end, to), insert: before + insert + doc.sliceString(to, Math.max(end, to)), before: '', below };
+}
+
+// lineWords draws one line of new text: a bullet or box in place of its list mark, as the page draws them, and its
+// words. A box is only a picture here; it can be ticked once the suggestion is kept.
+function lineWords(line: string, before: string | null): { nodes: Node[]; level: number } {
+  const mark = before === '' ? listMark.exec(line) : null;
+  const box = mark ? mark[3] : before && /^\s*([-*+]|\d{1,9}[.)]) +$/.test(before) ? taskBox.exec(line)?.[1] : undefined;
+  if (!mark && box === undefined) return { nodes: line ? [document.createTextNode(line)] : [], level: 0 };
+  const shown = document.createElement('span');
+  if (box !== undefined) {
+    shown.className = 'live-suggest-box';
+    shown.dataset.done = String(box !== ' ');
+    shown.setAttribute('role', 'img');
+    shown.setAttribute('aria-label', box === ' ' ? 'To do' : 'Done');
+  } else {
+    shown.className = 'cm-md-bullet';
+    shown.textContent = /\d/.test(mark![2]) ? mark![2] : '\u2022';
+  }
+  const words = document.createElement('span');
+  words.className = 'live-suggest-words';
+  words.textContent = line.slice((mark ?? taskBox.exec(line)!)[0].length);
+  return { nodes: [shown, words], level: mark ? Math.floor(mark[1].length / 2) + 1 : 0 };
+}
+
 // SuggestionInsert shows a suggestion's new text after the text it replaces, underlined. The page itself never holds
-// it; the chip before it names who suggested it.
+// it; the chip before it names who suggested it. A new list line stands on a line of its own.
 class SuggestionInsert extends WidgetType {
-  constructor(readonly suggestion: Suggestion, readonly outdated: boolean, readonly active: boolean, readonly activate: Activate) {
+  constructor(readonly suggestion: Suggestion, readonly shown: Drawn, readonly outdated: boolean, readonly active: boolean, readonly activate: Activate) {
     super();
   }
   eq(other: SuggestionInsert) {
-    return other.suggestion.id === this.suggestion.id && other.suggestion.insert === this.suggestion.insert && other.outdated === this.outdated && other.active === this.active;
+    return other.suggestion.id === this.suggestion.id && other.shown.insert === this.shown.insert && other.shown.before === this.shown.before && other.shown.below === this.shown.below && other.outdated === this.outdated && other.active === this.active;
   }
   toDOM() {
     const inserted = document.createElement('ins');
     inserted.className = `live-suggest-insert${this.outdated ? ' is-outdated' : ''}${this.active ? ' is-active' : ''}`;
     inserted.dataset.suggestion = this.suggestion.id;
-    inserted.textContent = this.suggestion.insert;
+    const { insert, before, below } = this.shown;
+    for (const [index, line] of insert.split('\n').entries()) {
+      const { nodes, level } = lineWords(line, index && before !== null ? '' : before);
+      if (level && (index || below)) {
+        const own = document.createElement('span');
+        own.className = 'live-suggest-line';
+        own.style.setProperty('--line-level', `${Math.min(level - 1, 5) * 24}px`);
+        own.append(...nodes);
+        inserted.append(own);
+      } else {
+        if (index && !(inserted.lastChild instanceof HTMLElement && inserted.lastChild.className === 'live-suggest-line')) inserted.append('\n');
+        inserted.append(...nodes);
+      }
+    }
     inserted.addEventListener('mousedown', (event) => {
       event.preventDefault();
       this.activate(this.suggestion.id);
@@ -173,13 +253,16 @@ class RemoteCaret extends WidgetType {
 }
 
 // trackedDecorations draws the suggestions and the other participants' cursors, in the editor's positions.
-export function trackedDecorations(suggestions: ShownSuggestion[], cursors: ShownCursor[], activate: Activate) {
+export function trackedDecorations(doc: Text, suggestions: ShownSuggestion[], cursors: ShownCursor[], activate: Activate) {
   const ranges = [];
-  for (const { suggestion, from, to, outdated, active } of suggestions) {
+  for (const entry of suggestions) {
+    const { suggestion, outdated, active } = entry;
+    const shown = drawn(entry, doc);
+    const { from, to } = shown;
     const state = `${outdated ? ' is-outdated' : ''}${active ? ' is-active' : ''}`;
     ranges.push(Decoration.widget({ widget: new SuggestionChip(suggestion.id, suggestion.author, outdated, active, activate), side: -1 }).range(from));
     if (to > from) ranges.push(Decoration.mark({ class: `live-suggest-deleted${state}`, attributes: { 'data-suggestion': suggestion.id } }).range(from, to));
-    if (suggestion.insert) ranges.push(Decoration.widget({ widget: new SuggestionInsert(suggestion, outdated, active, activate), side: 1 }).range(to));
+    if (shown.insert) ranges.push(Decoration.widget({ widget: new SuggestionInsert(suggestion, shown, outdated, active, activate), side: 1 }).range(to));
   }
   for (const cursor of cursors) {
     const from = Math.min(cursor.anchor, cursor.head);

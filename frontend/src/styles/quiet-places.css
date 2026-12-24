@@ -1,4 +1,4 @@
-/* Quiet lists: the Inbox, the notebook list, Working on and History. Marks, faces and position say what a row is; the
+/* Quiet lists: the Inbox, the notebook list, a notebook's pages, Working on and History. Marks, faces and position say what a row is; the
    words are its title. A row is 36px on a desktop and at least 44px on a phone. */
 .row-mark { display: inline-grid; place-items: center; flex: none; width: 16px; height: 20px; color: var(--muted); }
 .row-mark[data-tone="accent"] { color: var(--accent); }
@@ -22,12 +22,21 @@
 .notice-row time { grid-column: 4; color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 
 /* Notebooks: each has a small cover with its first letter. */
-.notebook-list { gap: 0; border-top: 1px solid var(--line); }
+.notebook-list { border-top: 1px solid var(--line); }
 .notebook-list .notebook-link { gap: var(--space-3); padding: var(--space-1) 0; border-width: 0 0 1px; border-radius: 0; background: none; font-size: .875rem; }
 .notebook-list .notebook-link:hover { border-color: var(--line); background: var(--sunk); color: var(--ink); }
 .notebook-link > span:last-child { min-width: 0; }
 .notebook-cover { display: grid; place-items: center; flex: none; box-sizing: border-box; width: 26px; height: 32px; padding-left: 4px; border: 1px solid var(--control-line); border-radius: 3px 6px 6px 3px; background: var(--panel); box-shadow: inset 4px 0 var(--panel), inset 5px 0 var(--control-line); color: var(--ink-soft); font-size: .875rem; font-weight: 600; }
 .notebook-link:hover .notebook-cover { border-color: var(--control-hover); }
+
+/* A notebook's pages: the title, and when it last changed. */
+@media (width >= 941px) { [data-page="notebook"] .actions { --button-height: 30px; } }
+.page-list, .skipped-list { border-top: 1px solid var(--line); font-size: .875rem; }
+.page-list li, .skipped-list li { position: relative; display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: 44px; border-bottom: 1px solid var(--line); }
+.page-list li:hover { background: var(--sunk); }
+.page-list .page-link { flex: 1; min-width: 0; padding: var(--space-1) 0; }
+.page-list time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.skipped-list li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 
 .working-on { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
 .working-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
@@ -38,9 +47,9 @@
 .working-list li:hover { background: var(--sunk); }
 .working-list .working-link { display: block; grid-column: 2; min-width: 0; min-height: 0; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; text-decoration: none; }
 /* The link covers its row, so a click anywhere on the row opens it. */
-.working-link::after, .history-version::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
-.working-link:focus-visible, .workbench .history-version:focus-visible { outline: none; box-shadow: none; }
-.working-link:focus-visible::after, .history-version:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -1px; }
+.working-link::after, .history-version::after, .page-list .page-link::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
+.working-link:focus-visible, .workbench .history-version:focus-visible, .page-list .page-link:focus-visible { outline: none; box-shadow: none; }
+.working-link:focus-visible::after, .history-version:focus-visible::after, .page-list .page-link:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -1px; }
 .working-notebook { grid-column: 3; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
 .working-list .ticket-face { grid-column: 4; }
 .working-list .status-chip { grid-column: 5; justify-self: start; white-space: nowrap; }
