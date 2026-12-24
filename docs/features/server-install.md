@@ -49,6 +49,7 @@ Whether an agent can reach another project depends on where agents run:
 |---|---|
 | Docker sandbox (the default here and for a new `make up` stack) | No. The agent gets a copy of its own project's files, its task and what earlier runs of the same ticket left. Its only network is the one to the AI service. |
 | Directly in the Worker, such as `--sandbox off`, a native Worker or the NixOS example without a sandbox | Yes. It can read every project on that Worker, including `.env` files. |
+| Directly on a Linux machine with the [host sandbox](rest-worker.md#host-sandbox) | Not through files. It can still use the whole network, so Factory does not count this Worker as using the sandbox, and no project can be limited while it is connected. |
 | Kubernetes | Yes. It can also read the agent logins, the AI key and the Worker's secret. |
 
 Factory gives the runs of a limited project only to Workers that say they use the sandbox. It believes the Worker and cannot check, so run Workers only on machines you trust.
