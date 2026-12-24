@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
+	"github.com/leehosanganson/factory/internal/hostsandbox"
 	"github.com/leehosanganson/factory/internal/workflow"
 )
 
@@ -94,11 +94,19 @@ type Runner struct {
 	// settingsOwner is the uid that must own SystemSettings. The zero value is
 	// root, which the Worker image uses; tests set it to their own uid.
 	settingsOwner int
+	// Sandbox, when set, runs the agent inside the host sandbox, which confines
+	// it to its job's folders. Nil runs it unconfined.
+	Sandbox *hostsandbox.Sandbox
 }
 
 // Run sends the task on stdin and returns the agent's last reply. Each Thread
 // keeps one Gemini session, whose ID is stored in the Thread's state directory
 // with a private HOME (and Gemini config directory) that holds the session's history.
+// job is the host sandbox's view of one run: its worktree, its Thread state, and the agent program.
+func (r Runner) job(workDir, stateDir string) hostsandbox.Job {
+	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, Executable: r.Executable}
+}
+
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
 	if task.TextOnly {
 		return harness.Reply{}, harness.ErrTextOnlyUnsupported
@@ -129,7 +137,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	args = append(args, "-p", "")
 	output := &harness.BoundedCapture{Max: maxOutputBytes}
 	diagnostics := &harness.BoundedCapture{Max: maxDiagnosticBytes}
-	cmd := exec.CommandContext(ctx, r.Executable, args...)
+	cmd := r.Sandbox.Command(ctx, r.job(task.WorkDir, task.StateDir), r.Executable, args...)
 	cmd.Dir = task.WorkDir
 	cmd.Stdin = strings.NewReader(task.Prompt)
 	cmd.Env = append(baseEnv, "HOME="+home, "GEMINI_CLI_HOME="+home)
@@ -143,7 +151,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	// The session ID is in the JSON even when the turn fails, so it is kept and a later Resume can continue it.
 	result, parseErr := parseOutput(output.String())
 	if parseErr == nil && result.SessionID == session && !task.Resume {
-		if err := os.WriteFile(filepath.Join(task.StateDir, sessionFile), []byte(session+"\n"), 0o600); err != nil {
+		if err := harness.WriteStateFile(filepath.Join(task.StateDir, sessionFile), []byte(session+"\n")); err != nil {
 			return harness.Reply{}, err
 		}
 	}
@@ -215,7 +223,7 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	args := []string{"--model", r.Model, "--approval-mode", "yolo", "--output-format", "json", "--session-id", session, "-p", ""}
 	output := &harness.BoundedCapture{Max: maxOutputBytes}
 	diagnostics := &harness.BoundedCapture{Max: maxDiagnosticBytes}
-	cmd := exec.CommandContext(ctx, r.Executable, args...)
+	cmd := r.Sandbox.Command(ctx, r.job(dir, dir), r.Executable, args...)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader("Reply only OK.")
 	cmd.Env = append(baseEnv, "HOME="+dir, "GEMINI_CLI_HOME="+dir)

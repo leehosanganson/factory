@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
+	"github.com/leehosanganson/factory/internal/hostsandbox"
 	"github.com/leehosanganson/factory/internal/workflow"
 )
 
@@ -57,6 +57,9 @@ type Runner struct {
 	// DisableRemoteFeatures turns off plugins and API-key model discovery,
 	// which call hosts other than the model API and send the key there.
 	DisableRemoteFeatures bool
+	// Sandbox, when set, runs the agent inside the host sandbox, which confines
+	// it to its job's folders. Nil runs it unconfined.
+	Sandbox *hostsandbox.Sandbox
 }
 
 // remoteFeatures are the Codex features DisableRemoteFeatures turns off.
@@ -65,6 +68,11 @@ var remoteFeatures = []string{"--disable", "plugins", "--disable", "remote_plugi
 // Run sends the task on stdin and returns the agent's last message. Each Thread
 // keeps one Codex session, whose ID is stored in the Thread's state directory
 // together with a private CODEX_HOME that holds the session's history.
+// job is the host sandbox's view of one run: its worktree, its Thread state, and the agent program.
+func (r Runner) job(workDir, stateDir string) hostsandbox.Job {
+	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, Executable: r.Executable}
+}
+
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
 	if task.TextOnly {
 		return harness.Reply{}, harness.ErrTextOnlyUnsupported
@@ -100,7 +108,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	}
 	args = append(append(args, overrides...), "-")
 
-	cmd := exec.CommandContext(ctx, r.Executable, args...)
+	cmd := r.Sandbox.Command(ctx, r.job(task.WorkDir, task.StateDir), r.Executable, args...)
 	cmd.Dir = task.WorkDir
 	cmd.Stdin = strings.NewReader(task.Prompt)
 	cmd.Env = r.environment(home)
@@ -116,7 +124,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	// the turn fails; a later Resume can then continue that session.
 	id := threadID(events.String())
 	if id != "" && !task.Resume {
-		if err := os.WriteFile(filepath.Join(task.StateDir, sessionFile), []byte(id+"\n"), 0o600); err != nil {
+		if err := harness.WriteStateFile(filepath.Join(task.StateDir, sessionFile), []byte(id+"\n")); err != nil {
 			return harness.Reply{}, err
 		}
 	}
@@ -169,7 +177,7 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	args := []string{"exec", "--ephemeral", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "--disable", "shell_tool", "-o", last, "-m", r.Model}
 	args = append(append(args, overrides...), "-")
 	output := &harness.BoundedCapture{Max: maxDiagnosticBytes}
-	cmd := exec.CommandContext(ctx, r.Executable, args...)
+	cmd := r.Sandbox.Command(ctx, r.job(dir, dir), r.Executable, args...)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader("Reply only OK.")
 	cmd.Env = r.environment(dir)

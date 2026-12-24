@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
+	"github.com/leehosanganson/factory/internal/hostsandbox"
 	"github.com/leehosanganson/factory/internal/workflow"
 )
 
@@ -24,6 +24,9 @@ type Runner struct {
 	// ExtraEnv adds variables, such as a sandbox's proxy, to the environment
 	// Pi runs with. Pi's own variables take precedence.
 	ExtraEnv []string
+	// Sandbox, when set, runs the agent inside the host sandbox, which confines
+	// it to its job's folders. Nil runs it unconfined.
+	Sandbox *hostsandbox.Sandbox
 }
 
 // removeStalePiSessions deletes leftover thread transcripts in stateDir. Only
@@ -55,6 +58,22 @@ func removeStalePiSessions(stateDir string) error {
 // cannot interpret its contents as an option or an @file argument.
 // On cancellation Pi gets a chance to clean up tool groups it tracks. The
 // fallback only targets Pi's original group, not arbitrary detached descendants.
+// job is the host sandbox's view of one run: its worktree, its Thread state, and the agent program.
+func (r Runner) job(workDir, stateDir string) hostsandbox.Job {
+	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, ReadWrite: loginPaths(), Executable: r.Executable}
+}
+
+// loginPaths is Pi's sign-in file alone, in the Worker's own agent folder (PI_CODING_AGENT_DIR). The folder is not
+// mounted: its settings, extensions and packages would load in later runs. Without PI_CODING_AGENT_DIR nothing is
+// mounted, so Pi cannot read the operator's own ~/.pi.
+func loginPaths() []string {
+	agent := os.Getenv("PI_CODING_AGENT_DIR")
+	if agent == "" {
+		return nil
+	}
+	return []string{filepath.Join(agent, "auth.json")}
+}
+
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
 	args := []string{"-p", "--no-extensions", "--no-skills", "--no-mcp", "--no-prompt-templates"}
 	if task.TextOnly {
@@ -82,7 +101,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	if r.Provider != "" && r.Model != "" {
 		args = append(args, "--provider", r.Provider, "--model", r.Model)
 	}
-	cmd := exec.CommandContext(ctx, r.Executable, args...)
+	cmd := r.Sandbox.Command(ctx, r.job(task.WorkDir, task.StateDir), r.Executable, args...)
 	cmd.Dir = task.WorkDir
 	cmd.Stdin = strings.NewReader(task.Prompt)
 	cmd.Env = environment(r.ExtraEnv)

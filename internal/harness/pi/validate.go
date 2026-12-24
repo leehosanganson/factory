@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
+	"github.com/leehosanganson/factory/internal/hostsandbox"
 )
 
 const (
@@ -31,7 +31,7 @@ func (r Runner) Validate(ctx context.Context) error {
 		return errors.New("provider and model required")
 	}
 	output := &harness.BoundedCapture{Max: maxDiagnosticBytes}
-	err := runPi(ctx, r.Executable, r.ExtraEnv, output, "-p", "--no-session", "--no-tools", "--no-extensions", "--no-skills", "--no-mcp", "--no-prompt-templates", "--provider", r.Provider, "--model", r.Model, "--thinking", "off", "Reply only OK.")
+	err := runPi(ctx, r.Sandbox, r.Executable, r.ExtraEnv, output, "-p", "--no-session", "--no-tools", "--no-extensions", "--no-skills", "--no-mcp", "--no-prompt-templates", "--provider", r.Provider, "--model", r.Model, "--thinking", "off", "Reply only OK.")
 	if err == nil {
 		return nil
 	}
@@ -42,11 +42,11 @@ func (r Runner) Validate(ctx context.Context) error {
 }
 
 // ListModels reads Pi's local model catalog and returns its raw table. It makes no provider request.
-func ListModels(ctx context.Context, executable string) (string, error) {
+func ListModels(ctx context.Context, sb *hostsandbox.Sandbox, executable string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	output := &harness.BoundedCapture{Max: maxModelListBytes}
-	if err := runPi(ctx, executable, nil, output, "--list-models"); err != nil {
+	if err := runPi(ctx, sb, executable, nil, output, "--list-models"); err != nil {
 		return "", errors.New("model list unavailable")
 	}
 	return output.String(), nil
@@ -59,13 +59,13 @@ func environment(extra []string) []string {
 }
 
 // runPi executes Pi from an empty scratch directory with a minimal environment.
-func runPi(ctx context.Context, executable string, extraEnv []string, output io.Writer, args ...string) error {
+func runPi(ctx context.Context, sb *hostsandbox.Sandbox, executable string, extraEnv []string, output io.Writer, args ...string) error {
 	dir, err := os.MkdirTemp("", "factory-model-check-")
 	if err != nil {
 		return errors.New("validation unavailable")
 	}
 	defer os.RemoveAll(dir)
-	cmd := exec.CommandContext(ctx, executable, args...)
+	cmd := sb.Command(ctx, hostsandbox.Job{WorkDir: dir, StateDir: dir, ReadWrite: loginPaths(), Executable: executable}, executable, args...)
 	cmd.Dir = dir
 	cmd.Env = environment(extraEnv)
 	cmd.Stdout = output
