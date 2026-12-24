@@ -138,10 +138,16 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	}
 	agent, sandboxed := runner.(sandboxAgent)
-	defer removeProjectNotes(ws.StatePath)
-	notesDir, err := prepareProjectNotes(ctx, config.ProjectsFolder, claim, ws.StatePath, stateDir)
-	if err != nil {
+	dropNotes := func() {
 		// The error can name a notebook, which its people may keep to themselves.
+		if removeProjectNotes(ws.OutputPath) != nil {
+			log.Printf("job %s: a copy of its project's notes could not be removed", job.ID)
+		}
+	}
+	dropNotes()
+	defer dropNotes()
+	notesDir, err := prepareProjectNotes(ctx, config.ProjectsFolder, claim, ws.OutputPath)
+	if err != nil {
 		log.Printf("job %s: its project's notes could not be prepared", job.ID)
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 	}
@@ -181,9 +187,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		reply, err = runLiveTurns(ctx, runner, harnessTask, live)
 	}
 	// The checks and the result never see the notes, which are outside the worktree.
-	if removeProjectNotes(ws.StatePath) != nil {
-		log.Printf("job %s: its project's notes could not be removed; the ticket's next run tries again", job.ID)
-	}
+	dropNotes()
 	if combine != nil {
 		// The helper files are not part of the result, so they go before checks and the result commit.
 		_ = os.RemoveAll(filepath.Join(ws.WorktreePath, projectsfolder.CombineDirName))

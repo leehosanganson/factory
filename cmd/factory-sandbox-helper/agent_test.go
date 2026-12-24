@@ -51,6 +51,8 @@ case "$prompt" in *"leave a process"*)
 esac
 case "$prompt" in *"copy the note"*) cp "$PWD/../job/notes/index.md" copied.txt ;; esac
 case "$prompt" in *"lock the notes"*) chmod -R a-w "$PWD/../job/notes" && chmod a-w "$PWD/../job" ;; esac
+case "$prompt" in *"delete the job folder"*) rm -rf "$PWD/../job" ;; esac
+case "$prompt" in *"swap the job folder"*) mv "$PWD/../job" "$PWD/../kept" && ln -s "$PWD" "$PWD/../job" ;; esac
 printf 'changed\n' > README.md
 case "$prompt" in *"stubborn"*) trap '' TERM ;; esac
 case "$prompt" in *"wait"*)
@@ -333,6 +335,27 @@ func TestAgentModeKeepsTheNotesOutOfTheResult(t *testing.T) {
 				t.Errorf("told of the folder by name: %t", told)
 			}
 		})
+	}
+}
+
+// The agent can change the folder that holds the notes. That costs neither its finished work nor a file of the project.
+func TestAgentModeKeepsTheWorkWhenTheJobFolderIsGone(t *testing.T) {
+	agentEnv(t)
+	for _, notes := range []bool{true, false} {
+		for _, prompt := range []string{"delete the job folder", "swap the job folder"} {
+			project := maps.Clone(baseProject)
+			project["notes/mine.txt"] = "the project's own\n"
+			if notes {
+				project[sandbox.JobNotesDir+"/index.md"] = "NOTE-TEXT\n"
+			}
+			spec := agentJob("claude", "anthropic")
+			spec.Prompt = prompt
+			spec.Checks = []sandbox.CheckSpec{{Name: "own-file", Argv: []string{"test", "-f", "notes/mine.txt"}, TimeoutSeconds: 10}}
+			got := runAgent(t, spec, project, nil)
+			if got.result.Status.Outcome != sandbox.OutcomeSucceeded || len(got.result.Checks) != 1 || got.result.Checks[0].Outcome != sandbox.CheckPassed || !hasFile(got.bundle, sandbox.PatchFilesDir+"/new.txt") {
+				t.Errorf("%s, notes %t: result = %+v", prompt, notes, got.result)
+			}
+		}
 	}
 }
 

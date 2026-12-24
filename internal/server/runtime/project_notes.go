@@ -19,10 +19,11 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-// A run gets a copy of the pages of its project's other notebooks. The copy is in the agent's own state folder, outside
-// the worktree, so nothing the agent or Factory commits, zips, checks or publishes can hold it.
+// A run gets a copy of the pages of its project's other notebooks. The copy is in the output folder of the workspace,
+// which is Factory's own: it is outside the worktree, so nothing the agent or Factory commits, zips, checks or publishes
+// can hold it, and outside the agent's state, so an agent in the host sandbox can read it and not change it.
 const (
-	projectNotesDirName  = "project-notes"
+	projectNotesPrefix   = "project-notes-" // Each copy gets a folder of its own, so one left behind is in nobody's way.
 	projectNotesIndex    = "index.md"
 	maxProjectNotesPages = 500
 	maxProjectNotesBytes = 8 << 20
@@ -36,12 +37,9 @@ type projectNote struct {
 	changed         time.Time
 }
 
-// prepareProjectNotes removes the notes of any earlier run and writes those the claim names into stateDir. It returns
-// their folder, or nothing when there are no notes.
-func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remoteWorkerClaim, statePath, stateDir string) (string, error) {
-	if err := removeProjectNotes(statePath); err != nil {
-		return "", err
-	}
+// prepareProjectNotes writes the notes the claim names to a new folder in outputDir. It returns that folder, or nothing
+// when there are no notes.
+func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remoteWorkerClaim, outputDir string) (string, error) {
 	if len(claim.ProjectNotes) == 0 {
 		return "", nil
 	}
@@ -49,58 +47,50 @@ func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remot
 	if err != nil || len(notes) == 0 {
 		return "", err
 	}
-	root, err := os.OpenRoot(stateDir)
+	dir, err := os.MkdirTemp(outputDir, projectNotesPrefix)
 	if err != nil {
 		return "", err
 	}
-	defer root.Close()
 	files := map[string]string{projectNotesIndex: projectNotesIndexText(notes, leftOut)}
 	for _, note := range notes {
 		files[note.file] = note.content
 	}
 	for name, content := range files {
-		name = path.Join(projectNotesDirName, name)
-		if err := root.MkdirAll(path.Dir(name), 0o700); err != nil {
+		name = filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
 			return "", err
 		}
-		if err := root.WriteFile(name, []byte(content), 0o400); err != nil {
+		if err := os.WriteFile(name, []byte(content), 0o400); err != nil {
 			return "", err
 		}
 	}
-	return filepath.Join(stateDir, projectNotesDirName), nil
+	return dir, nil
 }
 
-// removeProjectNotes removes the notes from a Thread's state, also those another agent of the Thread was given. An
-// agent may have put links there, so nothing outside statePath is touched.
-func removeProjectNotes(statePath string) error {
-	root, err := os.OpenRoot(statePath)
+// removeProjectNotes removes the notes of this run and of any run whose Worker was killed. An agent without a sandbox
+// can change this folder too, so no link is followed out of it and one bad entry does not keep the others.
+func removeProjectNotes(outputDir string) error {
+	root, err := os.OpenRoot(outputDir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	dirs := []string{projectNotesDirName}
-	agents, err := fs.ReadDir(root.FS(), "agents")
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	_ = root.Chmod(".", 0o700)
+	copies, err := fs.Glob(root.FS(), projectNotesPrefix+"*")
+	if err != nil {
 		return err
 	}
-	for _, agent := range agents {
-		if !agent.Type().IsRegular() {
-			dirs = append(dirs, path.Join("agents", agent.Name(), projectNotesDirName))
-		}
-	}
-	for _, dir := range dirs {
+	for _, dir := range copies {
 		// A folder the agent made read-only cannot be emptied.
 		_ = fs.WalkDir(root.FS(), dir, func(name string, entry fs.DirEntry, err error) error {
-			if err == nil && entry.IsDir() {
+			if entry != nil && entry.IsDir() {
 				_ = root.Chmod(name, 0o700)
 			}
 			return nil
 		})
-		if err := root.RemoveAll(dir); err != nil {
-			return err
-		}
+		err = errors.Join(err, root.RemoveAll(dir))
 	}
-	return nil
+	return err
 }
 
 // readProjectNotes reads the current pages of the notebooks the claim names, the newest change first and only as many

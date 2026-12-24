@@ -69,8 +69,8 @@ type Runner struct {
 }
 
 // job is the host sandbox's view of one run: its worktree, its Thread state, and the agent program.
-func (r Runner) job(workDir, stateDir string) hostsandbox.Job {
-	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, Executable: r.Executable}
+func (r Runner) job(workDir, stateDir string, readOnly ...string) hostsandbox.Job {
+	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, ReadOnly: readOnly, Executable: r.Executable}
 }
 
 // Run sends the task on stdin and returns the agent's last text. Each
@@ -102,7 +102,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	// Without a positional message, `opencode run` reads the message from stdin.
 	// Sending it there keeps the task out of the process list and clear of the
 	// per-argument size limit.
-	cmd := r.Sandbox.Command(ctx, r.job(task.WorkDir, task.StateDir), r.Executable, args...)
+	cmd := r.Sandbox.Command(ctx, r.job(task.WorkDir, task.StateDir, task.NotesDir), r.Executable, args...)
 	cmd.Dir = task.WorkDir
 	cmd.Stdin = strings.NewReader(task.Prompt)
 	cmd.Env = r.environment(home, config)

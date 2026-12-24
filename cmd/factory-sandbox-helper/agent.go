@@ -192,8 +192,8 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		return err
 	}
 	// The notes are for the agent and not for the checks.
-	if err := removeNotes(notes); err != nil {
-		return err
+	if task.NotesDir != "" {
+		removeNotes(notes)
 	}
 	if task.TextOnly {
 		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonAgentFailed}
@@ -278,18 +278,22 @@ type agentChoice struct {
 	validate func(context.Context) error
 }
 
-// removeNotes removes the notes. The agent may have made folders read-only, which must not cost the finished work.
-func removeNotes(dir string) error {
-	if err := os.Chmod(filepath.Dir(dir), 0o700); err != nil {
-		return err
+// removeNotes removes the notes. The agent, which has ended, may have locked, moved or replaced the folders. That must
+// not cost the finished work, and a link in the place of the job folder must not lead the removal into the project.
+func removeNotes(dir string) {
+	if parent, err := os.Lstat(filepath.Dir(dir)); err != nil || !parent.IsDir() {
+		return
 	}
+	_ = os.Chmod(filepath.Dir(dir), 0o700)
 	_ = filepath.WalkDir(dir, func(name string, entry fs.DirEntry, err error) error {
-		if err == nil && entry.IsDir() {
+		if entry != nil && entry.IsDir() {
 			_ = os.Chmod(name, 0o700)
 		}
 		return nil
 	})
-	return os.RemoveAll(dir)
+	if os.RemoveAll(dir) != nil {
+		fmt.Fprintln(os.Stderr, "factory-sandbox-helper: the project's notes could not be removed")
+	}
 }
 
 // agent builds the job's runner, pointed at the model gateway. The runners

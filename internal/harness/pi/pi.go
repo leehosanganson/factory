@@ -55,8 +55,8 @@ func removeStalePiSessions(stateDir string) error {
 }
 
 // job is the host sandbox's view of one run: its worktree, its Thread state, and the agent program.
-func (r Runner) job(workDir, stateDir string) hostsandbox.Job {
-	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, ReadOnly: loginPaths(), Executable: r.Executable}
+func (r Runner) job(workDir, stateDir string, readOnly ...string) hostsandbox.Job {
+	return hostsandbox.Job{WorkDir: workDir, StateDir: stateDir, ReadOnly: append(loginPaths(), readOnly...), Executable: r.Executable}
 }
 
 // loginPaths is Pi's sign-in file and its list of AI servers, in the Worker's own agent folder (PI_CODING_AGENT_DIR).
@@ -104,7 +104,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	if r.Provider != "" && r.Model != "" {
 		args = append(args, "--provider", r.Provider, "--model", r.Model)
 	}
-	cmd := r.Sandbox.Command(ctx, r.job(task.WorkDir, task.StateDir), r.Executable, args...)
+	cmd := r.Sandbox.Command(ctx, r.job(task.WorkDir, task.StateDir, task.NotesDir), r.Executable, args...)
 	cmd.Dir = task.WorkDir
 	cmd.Stdin = strings.NewReader(task.Prompt)
 	cmd.Env = environment(r.ExtraEnv)

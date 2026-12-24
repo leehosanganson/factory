@@ -36,8 +36,8 @@ type Task struct {
 	TextOnly bool
 	WorkDir  string
 	StateDir string
-	// NotesDir, when set, is a folder outside WorkDir that the agent may read. Only an adapter whose agent keeps to
-	// WorkDir by itself needs it.
+	// NotesDir, when set, is a folder outside WorkDir and StateDir that the agent may read. The host sandbox mounts it
+	// read-only, and an adapter whose agent keeps to WorkDir by itself must name it.
 	NotesDir   string
 	Prompt     string
 	ReplyLimit int
