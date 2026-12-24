@@ -72,9 +72,17 @@ func TestStopNeedsNeitherTheGroupNorTheParentDeathSignal(t *testing.T) {
 	}
 }
 
-// The program gets no pipe of the Worker, and cannot read the names of protected paths from a command line.
+// The program gets no pipe of the Worker and no file that the Worker got from its own parent, and it cannot read the names
+// of protected paths from a command line.
 func TestSandboxLeavesNoTraceOfItsSetup(t *testing.T) {
 	fx := newFixture(t)
+	// A parent leaves files like this one: open in every program that the Worker starts. The pipes to bubblewrap take
+	// the lowest numbers.
+	const inherited = 100
+	if err := syscall.Dup3(1, inherited, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(inherited)
 	fx.cfg.Protected = append(fx.cfg.Protected, "/srv/name-of-another-project")
 	fx.cfg.ReadOnly = []string{fx.other}
 	out, err := runSh(t, openSandbox(t, fx.cfg), fx.job(), fx.sh, "ls /proc/$$/fd > files; echo $(cat files); cat /proc/[0-9]*/cmdline | tr '\\0' ' '")

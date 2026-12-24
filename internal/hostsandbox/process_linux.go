@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -15,6 +16,9 @@ import (
 // startSandbox starts bubblewrap with three pipes: its options, the ID of the sandbox's first process, and a byte that
 // lets the program begin.
 func (c *Cmd) startSandbox() (err error) {
+	if err := closeInheritedFiles(); err != nil {
+		return err
+	}
 	var pipes [6]*os.File
 	defer func() {
 		for _, file := range pipes {
@@ -53,6 +57,21 @@ func (c *Cmd) startSandbox() (err error) {
 		// Before the pipes close: bubblewrap would take that as the sign to begin.
 		_ = syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
 		return fmt.Errorf("host sandbox did not start: %w", errors.Join(c.Wait(), err))
+	}
+	return nil
+}
+
+// closeInheritedFiles keeps open files that the Worker got from the program that started it out of the sandbox. Go opens
+// its own files that way already, but bubblewrap passes on every other file it gets.
+func closeInheritedFiles() error {
+	files, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		return fmt.Errorf("list the open files of the Worker: %w", err)
+	}
+	for _, file := range files {
+		if fd, err := strconv.Atoi(file.Name()); err == nil && fd > 2 {
+			syscall.CloseOnExec(fd)
+		}
 	}
 	return nil
 }
