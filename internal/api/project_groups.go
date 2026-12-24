@@ -122,7 +122,7 @@ func (h *Handler) createProjectGroup(w http.ResponseWriter, r *http.Request, cal
 		writeProjectGroupName(w)
 		return
 	}
-	if _, err := restjobs.ParseProjectPicture(input.Picture); err != nil {
+	if err := restjobs.CheckProjectPicture(input.Picture); err != nil {
 		writeProjectPicture(w)
 		return
 	}
@@ -195,7 +195,7 @@ func (h *Handler) updateProjectGroup(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	if input.Picture != nil {
-		if _, err := restjobs.ParseProjectPicture(*input.Picture); err != nil {
+		if err := restjobs.CheckProjectPicture(*input.Picture); err != nil {
 			writeProjectPicture(w)
 			return
 		}

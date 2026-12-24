@@ -286,7 +286,7 @@
         "operationId": "updateProjectGroup",
         "summary": "Change the name, the picture or the main folder of a project",
         "x-allowed-roles": [ "anyone signed in to the dashboard" ],
-        "description": "Anyone who sees the project can change its name and picture. Only its maker and the administrator can choose its main folder, because that decides who sees the project. The revision changes with the name and the picture only. Only the dashboard serves this address, at /ui/api/v1/project-groups/{id}; a bearer token gets 404.",
+        "description": "Anyone who sees the project can change its name and picture. Only its maker and the administrator can choose its main folder, because that decides who sees the project. Each change of the name, the picture or the main folder raises the revision, also when the main folder leaves the project. Adding or taking out another folder does not. Only the dashboard serves this address, at /ui/api/v1/project-groups/{id}; a bearer token gets 404.",
         "security": [{ "dashboardSession": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectGroupUpdate" } } } },
         "responses": {
@@ -296,7 +296,7 @@
           "403": { "description": "Only the maker or an administrator can choose the main folder (forbidden).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "description": "The project does not exist, the caller cannot see it, or the main folder is not one of its folders that the caller can open.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Not sent here: another method gets 404, as every address only the dashboard serves." },
-          "409": { "description": "The name or the picture changed since the revision that was sent (revision_conflict). Nothing was changed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "The name, the picture or the main folder changed since the revision that was sent (revision_conflict). Nothing was changed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
           "503": { "description": "Projects cannot be read or changed now (projects_unavailable), or the server keeps no database (durable_store_required).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
@@ -2843,7 +2843,7 @@
           "main": { "type": "string", "nullable": true, "description": "The alias of the main folder. Who may open it sees the project." },
           "folders": { "type": "array", "items": { "type": "string" }, "description": "The aliases the caller may open, the main folder first." },
           "can_manage": { "type": "boolean", "description": "True when the caller can choose the main folder, take it out and delete the project." },
-          "revision": { "type": "integer", "minimum": 1, "description": "Changes with the name and the picture only." }
+          "revision": { "type": "integer", "minimum": 1, "description": "Goes up with each change of the name, the picture or the main folder. Adding or taking out another folder does not change it." }
         }
       },
       "ProjectGroupCreate": {
@@ -2870,7 +2870,7 @@
       "ProjectPicture": {
         "type": "string",
         "description": "A picture the dashboard draws. Empty means none; the dashboard then shows the first letter of the name.",
-        "enum": [ "", "house", "shop", "bread", "pot", "plant", "paw", "book", "camera", "music", "brush", "tool", "laptop", "case", "chart", "rocket", "globe" ]
+        "enum": [ "", "house", "shop", "bread", "pot", "plant", "paw", "book", "camera", "music", "brush", "tool", "laptop", "case", "chart", "rocket", "globe", "plane" ]
       },
       "FolderProjectChange": {
         "type": "object",
