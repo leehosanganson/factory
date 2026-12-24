@@ -34,11 +34,12 @@ export function focusComment(): boolean {
 }
 
 // CommentField is where a comment or a reply is typed. Enter sends it, Shift+Enter starts a new line, and its text
-// stays when it could not be sent.
-function CommentField({ label, text, onText, send }: { label: string; text: string; onText: (text: string) => void; send: (body: string) => Promise<string> }) {
+// stays when it could not be sent. stopped is why it cannot be sent at all any more; its text can still be copied.
+function CommentField({ label, text, onText, send, stopped = '' }: { label: string; text: string; onText: (text: string) => void; send: (body: string) => Promise<string>; stopped?: string }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [refused, setError] = useState('');
+  const error = stopped || refused;
   useAnnounce(error, 'assertive');
   useLayoutEffect(() => {
     const field = input.current;
@@ -50,9 +51,11 @@ function CommentField({ label, text, onText, send }: { label: string; text: stri
     field.style.overflowY = field.scrollHeight > most ? 'auto' : 'hidden';
   }, [text]);
   const body = text.trim();
-  const tooLong = body.length > maxCommentLength;
+  // The server counts characters, not the UTF-16 units a string's length does.
+  const length = [...body].length;
+  const tooLong = length > maxCommentLength;
   async function submit() {
-    if (busy || !body || tooLong) return;
+    if (busy || !body || tooLong || stopped) return;
     setBusy(true);
     setError('');
     const refused = await send(body);
@@ -64,17 +67,17 @@ function CommentField({ label, text, onText, send }: { label: string; text: stri
     event.preventDefault();
     void submit();
   }
-  const described = [error && `${fieldID}-error`, body.length >= counterFrom && `${fieldID}-count`].filter(Boolean).join(' ') || undefined;
+  const described = [error && `${fieldID}-error`, length >= counterFrom && `${fieldID}-count`].filter(Boolean).join(' ') || undefined;
   return (
     <div className="live-comment-field">
       <div className="live-instruct-row">
         <textarea ref={input} id={fieldID} rows={1} aria-label={label} placeholder={label} value={text} readOnly={busy} autoComplete="off"
           aria-invalid={error || tooLong ? true : undefined} aria-describedby={described}
           onChange={(event) => { onText(event.target.value); if (error) setError(''); }} onKeyDown={onKeyDown}/>
-        <button type="button" className="live-instruct-send" aria-label="Send" title="Send (Enter)" disabled={busy || !body || tooLong}
+        <button type="button" className="live-instruct-send" aria-label="Send" title="Send (Enter)" disabled={busy || !body || tooLong || !!stopped}
           onMouseDown={(event) => event.preventDefault()} onClick={() => void submit()}><Icon name={busy ? 'progress' : 'send'}/></button>
       </div>
-      {body.length >= counterFrom && <p id={`${fieldID}-count`} className="live-instruct-count" data-over={tooLong || undefined}>{body.length.toLocaleString('en-US')} / {maxCommentLength.toLocaleString('en-US')}</p>}
+      {length >= counterFrom && <p id={`${fieldID}-count`} className="live-instruct-count" data-over={tooLong || undefined}>{length.toLocaleString('en-US')} / {maxCommentLength.toLocaleString('en-US')}</p>}
       {error && <p id={`${fieldID}-error`} data-message="error" className="notebook-error">{error}</p>}
     </div>
   );
@@ -98,17 +101,24 @@ export function LiveComments({ session, people, container }: { session: LiveSess
   const id = people.comment;
   if (!id) return null;
   return <CommentCard key={id} session={session} people={people} container={container} id={id}
-    text={drafts[id] ?? ''} onText={(text) => setDrafts((all) => ({ ...all, [id]: text }))}/>;
+    text={drafts[id] ?? ''} onText={(text) => setDrafts((all) => ({ ...all, [id]: text }))}
+    onSent={(body) => setDrafts((all) => (all[id]?.trim() === body ? { ...all, [id]: '' } : all))}/>;
 }
 
-function CommentCard({ session, people, container, id, text, onText }: { session: LiveSession; people: LivePeople; container: RefObject<HTMLElement | null>; id: string; text: string; onText: (text: string) => void }) {
+function CommentCard({ session, people, container, id, text, onText, onSent }: { session: LiveSession; people: LivePeople; container: RefObject<HTMLElement | null>; id: string; text: string; onText: (text: string) => void; onSent: (body: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const messages = useRef<HTMLUListElement>(null);
   const [place, setPlace] = useState<Place | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useAnnounce(error, 'assertive');
-  const thread = people.comments.find((entry) => entry.id === id);
+  const known = people.comments.find((entry) => entry.id === id);
+  const thread = known ?? people.commentGone;
+  const gone = !known && !!thread;
+  // writes is true while focus is in the field, and removed counts the replies deleted here.
+  const [writes, setWrites] = useState(false);
+  const [removed, setRemoved] = useState(0);
+  const added = useRef(false);
   const at = people.commentAt;
   const count = thread?.messages.length ?? 0;
 
@@ -123,8 +133,14 @@ function CommentCard({ session, people, container, id, text, onText }: { session
       setPlace((previous) => (samePlace(previous, next) ? previous : next));
     };
     measure();
+    // The words of a comment just opened are marked right after this, and are measured then.
+    let left = false;
+    queueMicrotask(() => { if (!left) measure(); });
     window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    return () => {
+      left = true;
+      window.removeEventListener('resize', measure);
+    };
   }, [session, container, id, at]);
 
   const sheet = place?.sheet ?? false;
@@ -142,6 +158,12 @@ function CommentCard({ session, people, container, id, text, onText }: { session
   useLayoutEffect(() => {
     if (messages.current) messages.current.scrollTop = messages.current.scrollHeight;
   }, [count, placed]);
+  // The button that deleted a reply left with it, so focus goes on in the card: in its field, or on Close in a sheet,
+  // where the field would bring up the keyboard.
+  useEffect(() => {
+    if (!removed || document.activeElement !== document.body) return;
+    (sheet ? ref.current?.querySelector<HTMLElement>('.live-comment-close') : openCardTarget())?.focus();
+  }, [removed, sheet]);
   const last = thread?.messages[count - 1];
   useAnnounce(last && !entered ? `Comment by ${last.author_name}: ${last.body}` : '');
 
@@ -149,9 +171,13 @@ function CommentCard({ session, people, container, id, text, onText }: { session
     close: () => session.closeComment(),
     initialFocus: 'none',
     returnFocus: () => session.editorElement(),
-    kept: () => text.trim() !== '',
+    kept: () => text.trim() !== '' && !added.current && !gone,
   });
   const typed = text.trim() !== '';
+  useLayoutEffect(() => {
+    session.holdComment(typed);
+    return () => session.holdComment(false);
+  }, [session, typed]);
   useEffect(() => {
     const away = (event: PointerEvent) => {
       if (!(event.target instanceof Element) || event.target.closest('.live-comment-card, [data-comment], dialog, .confirm-layer')) return;
@@ -176,34 +202,38 @@ function CommentCard({ session, people, container, id, text, onText }: { session
   }
   async function remove(message: CommentMessage, first: boolean) {
     const sure = await confirmLayer({ title: first ? 'Delete this comment?' : 'Delete this reply?', body: first && count > 1 ? 'Its replies are deleted too.' : '', action: 'Delete', danger: true });
-    if (sure) await act(() => session.deleteMessage(id, message.id), first ? 'Comment deleted' : 'Reply deleted');
+    if (!sure || !await act(() => session.deleteMessage(id, message.id), first ? 'Comment deleted' : 'Reply deleted')) return;
+    if (first) session.closeComment(id);
+    else setRemoved((all) => all + 1);
   }
   async function send(body: string) {
-    const refused = writing ? await session.addComment(body) : await session.reply(id, body);
+    const refused = writing ? await session.addComment(body, () => { added.current = true; }) : await session.reply(id, body);
     if (refused) return refused;
-    onText('');
+    onSent(body);
     announce(writing ? 'Comment added' : 'Reply added');
     return '';
   }
   async function resolve(thread: ShownThread) {
-    if (await act(() => session.settleComment(id, !thread.resolved), thread.resolved ? 'Reopened' : 'Resolved') && !thread.resolved) session.closeComment();
+    if (await act(() => session.settleComment(id, !thread.resolved), thread.resolved ? 'Reopened' : 'Resolved') && !thread.resolved) session.closeComment(id);
   }
 
   const quote = (writing ? people.commentQuote : thread!.quote).replace(/\s+/g, ' ').trim();
   return (
     <div ref={ref} className={`live-suggest-pop live-comment-card${sheet ? ' is-sheet' : ''}`} role="group" aria-label={writing ? 'New comment' : 'Comment'}
-      style={!place ? { visibility: 'hidden' } : place.sheet ? { bottom: inset } : { top: place.top, left: place.left }}>
+      onFocus={(event) => setWrites(event.target.id === fieldID)}
+      onBlur={() => { if (document.activeElement === document.body) setWrites(false); }}
+      style={!place ? { visibility: 'hidden' } : place.sheet ? { bottom: inset || undefined } : { top: place.top, left: place.left }}>
       <div className="live-comment-head">
         <Quote text={quote} detached={thread?.detached}/>
-        {thread && people.canEdit && <IconButton icon={thread.resolved ? 'refresh' : 'checkCircle'} label={thread.resolved ? 'Reopen' : 'Resolve'} aria-disabled={busy} onClick={() => void resolve(thread)}/>}
-        <IconButton icon="close" label="Close" onClick={() => session.closeComment()}/>
+        {known && people.canEdit && <IconButton icon={known.resolved ? 'refresh' : 'checkCircle'} label={known.resolved ? 'Reopen' : 'Resolve'} aria-disabled={busy} onClick={() => void resolve(known)}/>}
+        <IconButton icon="close" label="Close" className="live-comment-close" onClick={() => session.closeComment()}/>
       </div>
       {thread && <ul ref={messages} className="live-comment-messages">
-        {thread.messages.map((message, index) => <Message key={message.id} message={message} onDelete={message.mine && people.canEdit ? () => void remove(message, index === 0) : undefined}/>)}
+        {thread.messages.map((message, index) => <Message key={message.id} message={message} onDelete={message.mine && known && people.canEdit ? () => void remove(message, index === 0) : undefined}/>)}
       </ul>}
       {thread?.resolved && <p className="live-comment-resolved"><Icon name="checkCircle"/>{thread.resolvedBy ? `Resolved by ${thread.resolvedBy}` : 'Resolved'}</p>}
       {error && <p data-message="error" className="notebook-error">{error}</p>}
-      {people.canEdit && !thread?.resolved && <CommentField label={writing ? 'Comment' : 'Reply'} text={text} onText={onText} send={send}/>}
+      {people.canEdit && (!thread?.resolved || typed || writes) && <CommentField label={writing ? 'Comment' : 'Reply'} text={text} onText={onText} send={send} stopped={gone ? 'This comment was deleted.' : ''}/>}
     </div>
   );
 }

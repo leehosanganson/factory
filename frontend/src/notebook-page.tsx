@@ -416,8 +416,13 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     window.clearTimeout(settle.current.timer);
     const key = selectionKey(view);
     const refused = liveSession.startComment();
-    if (refused) notify(refused);
-    else setInstruct(key, key);
+    if (refused) {
+      notify(refused);
+      return;
+    }
+    setInstruct(key, key);
+    // A new comment that was already open moves to these words and keeps its place on the page, so it is focused here.
+    focusComment();
   }
 
   // assignSection starts the hand-off of the section at the cursor: the instruction field on a live page, and the
@@ -828,7 +833,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
                 return true;
               }
               // AltGr is Control and Alt together on some keyboards, where AltGr+M types a sign.
-              if (liveSession && event.code === 'KeyM' && event.altKey && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.getModifierState('AltGraph')) {
+              if (liveSession && (event.code === 'KeyM' || event.key.toLowerCase() === 'm') && event.altKey && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.getModifierState('AltGraph')) {
                 event.preventDefault();
                 startComment();
                 return true;

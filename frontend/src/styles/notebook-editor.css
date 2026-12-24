@@ -365,6 +365,9 @@
 }
 @media (max-width: 640px) {
   .live-comment-card.is-sheet { width: auto; }
+  /* The tools stand clear of the docked field, one line high, and leave while a comment is open. */
+  .writing-page:has(.live-instruct.is-dock) .page-format { bottom: calc(71px + env(safe-area-inset-bottom)); }
+  .writing-page:has(.live-comment-card.is-sheet) :is(.page-format, .live-instruct.is-dock) { visibility: hidden; }
   .live-comment-messages { max-height: 32dvh; }
   .live-comment-list { width: auto; }
 }

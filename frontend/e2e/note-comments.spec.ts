@@ -122,6 +122,9 @@ test('two people see each other\'s comments, replies and Resolve at once', async
     await expect(marked(page)).toHaveCount(0);
     await expect(marked(other)).toHaveCount(1); // Ben still has it open.
     await expect(card(other).getByText('Resolved by Ana')).toBeVisible();
+    // The field Ben is in stays, so his next keys do not land on the page.
+    await expect(field(other, 'Reply')).toBeFocused();
+    await card(other).getByRole('button', { name: 'Close' }).focus();
     await expect(field(other, 'Reply')).toHaveCount(0);
     await card(other).getByRole('button', { name: 'Reopen' }).click();
     await expect(pin(page, 'Ana')).toBeVisible();
@@ -179,6 +182,7 @@ test('deleting a reply leaves the comment, and deleting the first message asks a
   await card(page).getByRole('listitem').nth(2).getByRole('button', { name: 'Delete' }).click();
   await page.locator('.confirm-layer').getByRole('button', { name: 'Delete' }).click();
   await expect(card(page).getByRole('listitem')).toHaveCount(2);
+  await expect(field(page, 'Reply')).toBeFocused(); // The button that had focus left with its message.
   await card(page).getByRole('listitem').first().getByRole('button', { name: 'Delete' }).click();
   await expect(page.locator('.confirm-layer')).toContainText('Its replies are deleted too.');
   await page.locator('.confirm-layer').getByRole('button', { name: 'Delete' }).click();
@@ -253,9 +257,165 @@ test('comments work on a phone, and pass axe in light and dark', async ({ page }
   }
   await card(page).getByRole('button', { name: 'Close' }).click();
   await selectPageText(editor, 'oven');
+  const tools = page.locator('.page-format');
+  await expect.poll(async () => {
+    const [bar, instruct] = [await tools.boundingBox(), await page.locator('.live-instruct.is-dock').boundingBox()];
+    return !!bar && !!instruct && bar.y + bar.height <= instruct.y;
+  }).toBe(true);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(field(page)).toBeFocused();
+  await expect(tools).toBeHidden();
   await field(page).fill('Gas?');
   await card(page).getByRole('button', { name: 'Send' }).click();
   await expect(count(page)).toHaveAccessibleName('2 open comments');
+});
+
+test('an open comment stays open while someone else types', async ({ page }) => {
+  const mock = new LiveMock(text);
+  const editor = await openPlan(page, mock);
+  mock.addComment('oven', 'Gas?');
+  await placePageCursor(editor, 0);
+  await pin(page).click();
+  await expect(card(page)).toBeVisible();
+  await expect(editor).toBeFocused();
+  mock.remote([mock.text.length, [0, ' Soon.']]);
+  await expectPageValue(editor, `${body} Soon.`);
+  await expect(card(page)).toBeVisible();
+  // The person's own move to other words closes it.
+  await page.keyboard.press('ArrowRight');
+  await expect(card(page)).toHaveCount(0);
+});
+
+test('a new comment stands beside its words, also far down the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const mock = new LiveMock(text);
+  const editor = await openPlan(page, mock);
+  await selectPageText(editor, 'oven');
+  await page.keyboard.press('Control+Alt+M');
+  await expect(field(page)).toBeFocused();
+  await expect.poll(async () => {
+    const [box, words] = [(await card(page).boundingBox())!, (await marked(page).boundingBox())!];
+    return box.y <= words.y + words.height + 40 && box.y + box.height >= words.y - 40;
+  }).toBe(true);
+});
+
+test('a comment whose answers were all lost is added once, also after its card was closed', async ({ page }) => {
+  const mock = new LiveMock(text);
+  const editor = await openPlan(page, mock);
+  await selectPageText(editor, 'Monday');
+  await page.keyboard.press('Control+Alt+M');
+  await field(page).fill('Earlier?');
+  mock.failComments = 3;
+  await field(page).press('Enter');
+  await expect(card(page).locator('[data-message="error"]')).toBeVisible({ timeout: 10_000 });
+  await page.keyboard.press('Escape');
+  await expect(card(page)).toHaveCount(0);
+  await selectPageText(editor, 'Monday');
+  await page.keyboard.press('Control+Alt+M');
+  await expect(field(page)).toHaveValue('Earlier?');
+  await field(page).press('Enter');
+  await expect(card(page)).toHaveCount(0);
+  expect(mock.comments).toHaveLength(1);
+});
+
+test('starting a comment on other words while one is half written moves it there, with focus in it', async ({ page }) => {
+  const mock = new LiveMock(text);
+  const editor = await openPlan(page, mock);
+  await selectPageText(editor, 'Monday');
+  await page.keyboard.press('Control+Alt+M');
+  await field(page).fill('Which one');
+  await selectPageText(editor, 'oven');
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('Control+Alt+M');
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.type('?');
+  await expect(field(page)).toHaveValue('Which one?');
+  await expect(marked(page)).toHaveText('oven');
+  expect(await pageValue(editor)).toBe(body);
+});
+
+test('a comment resolved or deleted by someone else keeps the reply being typed', async ({ page, browser }) => {
+  const mock = new LiveMock(text);
+  const editor = await openPlan(page, mock);
+  mock.addComment('Monday', 'Too late?');
+  const context = await browser.newContext();
+  try {
+    const other = await context.newPage();
+    await openPlan(other, mock, ben);
+    await pin(page).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('It is ');
+    await pin(other).click();
+    await card(other).getByRole('button', { name: 'Resolve' }).click();
+    await expect(card(page).getByText('Resolved by Ben')).toBeVisible();
+    await page.keyboard.type('fine ');
+    await expect(field(page, 'Reply')).toHaveValue('It is fine ');
+    await count(other).click();
+    await other.getByRole('group', { name: 'Comments' }).getByRole('button').click();
+    await card(other).getByRole('button', { name: 'Delete' }).click();
+    await other.locator('.confirm-layer').getByRole('button', { name: 'Delete' }).click();
+    await expect(card(page).locator('[data-message="error"]')).toHaveText('This comment was deleted.');
+    await page.keyboard.type('by me');
+    await expect(field(page, 'Reply')).toHaveValue('It is fine by me');
+    await expect(card(page).getByRole('button', { name: 'Send' })).toBeDisabled();
+    await expect(card(page).getByRole('button', { name: 'Resolve' })).toHaveCount(0);
+    expect(await pageValue(editor)).toBe(body);
+    await card(page).getByRole('button', { name: 'Close' }).click();
+    await expect(card(page)).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a comment being written keeps its own words when the page is opened again with other text', async ({ page }) => {
+  const mock = new LiveMock(text);
+  const editor = await openPlan(page, mock);
+  mock.addComment('oven', 'Gas?');
+  // The second "the" of the page's body: "for the hall".
+  const second = body.indexOf('the hall');
+  await selectPageText(editor, 'the hall');
+  await page.keyboard.press('Shift+ArrowLeft');
+  for (let left = 4; left > 0; left--) await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Control+Alt+M');
+  await expect(marked(page).first()).toHaveText('the');
+  await field(page).fill('Which hall?');
+  mock.text = text.replace('The tiler', 'Then the tiler');
+  mock.restart();
+  await expectPageValue(editor, body.replace('The tiler', 'Then the tiler'));
+  await expect(field(page)).toHaveValue('Which hall?');
+  await field(page).press('Enter');
+  await expect(card(page)).toHaveCount(0);
+  const sent = mock.commented.at(-1)!.body!;
+  expect(sent.epoch).toBe('epoch-2');
+  expect(sent.from).toBe(title.length + second + 'Then the tiler'.length - 'The tiler'.length);
+});
+
+test('words the server has not accepted yet cannot be commented on', async ({ page }) => {
+  const mock = new LiveMock(text);
+  const editor = await openPlan(page, mock);
+  await page.route('**/live/steps', () => {});
+  await placePageCursor(editor, 0);
+  await page.keyboard.type('Soon');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.press('Control+Alt+M');
+  await expect(page.getByText('Factory is still saving this text. Try again in a moment.').first()).toBeAttached();
+  await expect(card(page)).toHaveCount(0);
+});
+
+test('names, words and quotes that look like HTML are shown as text', async ({ page }) => {
+  const hostile = '<img src=x onerror="document.title=1">';
+  const mock = new LiveMock(text);
+  await openPlan(page, mock);
+  const before = await page.title();
+  const comment = mock.addComment('Monday', hostile, { id: 'u-x', name: hostile, kind: 'person' });
+  comment.quote = hostile;
+  mock.addMessage(comment, hostile);
+  await pin(page, hostile).click();
+  await expect(card(page).locator('.live-comment-quote')).toHaveText(hostile);
+  await expect(card(page).getByRole('listitem').first()).toContainText(hostile);
+  await count(page).click();
+  await expect(page.getByRole('group', { name: 'Comments' })).toContainText(hostile);
+  await expect(page.locator('img[src="x"]')).toHaveCount(0);
+  expect(await page.title()).toBe(before);
 });
