@@ -79,6 +79,22 @@ test('paste is local until saved; edits on either side keep their places', async
   await expect(editor.getByRole('progressbar')).toHaveCount(0);
 });
 
+test('text copied from an office program is pasted as text, without the picture that comes with it', async ({ page }) => {
+  const { editor } = await openEditor(page, 'Plan\n');
+  let uploads = 0;
+  await page.route(path, route => { uploads++; return route.fulfill({ json: { file: 'Picture.gif', size: 34 } }); });
+  await placePageCursor(editor);
+  await editor.evaluate((node, bytes) => {
+    const data = new DataTransfer();
+    data.setData('text/html', '<table><tr><td>Oak</td></tr></table>');
+    data.setData('text/plain', 'Oak');
+    data.items.add(new File([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], 'image.gif', { type: 'image/gif' }));
+    node.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, gif);
+  await expectPageValue(editor, 'Plan\nOak');
+  expect(uploads).toBe(0);
+});
+
 test('drop inserts at the pointer, not the caret', async ({ page }) => {
   const { editor } = await openEditor(page, 'Plan');
   await page.route(path, route => route.fulfill({ json: { file: 'Oak 2.gif', size: 34 } }));

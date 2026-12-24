@@ -173,8 +173,11 @@ export function pickPictures(view: EditorView, from: number, to: number) {
 export function editorPictures(config: Options) {
   return [options.of(config), notebookName.of(config.name), uploads, Prec.high(EditorView.domEventHandlers({
     paste(event, view) {
-      const files = Array.from(event.clipboardData?.files ?? []);
-      if (!files.length) return false;
+      const data = event.clipboardData;
+      const files = Array.from(data?.files ?? []);
+      // Word and Excel copy a picture of the text along with the text. A copied file has only its name as text.
+      const words = data?.getData('text/html') && data.getData('text/plain').trim();
+      if (!files.length || words) return false;
       const plugin = view.plugin(uploads)!;
       void plugin.add(plugin.start(view.state.selection.main.from), files, true);
       return true;
