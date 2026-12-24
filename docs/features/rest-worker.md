@@ -147,25 +147,62 @@ The agent runs inside the Worker, which has the whole projects folder mounted. A
 
 ### Host sandbox
 
-Host sandbox (Worker setting, Linux only for now): the optional `host_sandbox` block, such as `"host_sandbox": {"enabled": true, "read_only": ["/opt/tools"]}`, runs native agents (Pi, Claude Code, Codex, OpenCode, and Gemini CLI) and the Worker's project checks as ordinary programs on this machine, inside a bubblewrap sandbox. They can use the tools and sign-ins already on the machine but cannot see the rest of it. When the block is absent or `enabled` is false, nothing changes.
+Use this when agents run directly on your own Linux machine, without a container. Each agent, and each project check, is then confined to its own job by [bubblewrap](https://github.com/containers/bubblewrap): it can change its own worktree and its own Thread's state, and it cannot see your other projects, your logins or the Worker's files. It is off by default. It works for Pi, Claude Code, Codex and OpenCode.
 
-The sandbox needs the `bwrap` program on `PATH` and permission to create user namespaces. If `bwrap` is missing or cannot start, for example on Ubuntu 24.04 where AppArmor refuses user namespaces, the Worker exits at startup and says what to do. It never falls back to running without the sandbox. `host_sandbox` cannot be combined with the Docker `sandbox` block.
+**What an agent can still reach.** Read this first:
 
-Each agent gets only what it needs to sign in. Claude Code runs with a config folder inside its Thread's state folder: the Worker's sign-in file is copied in before each run, and a refreshed sign-in is copied back after it. The Worker's shared Claude config folder, which holds every Claude Thread's sessions, is never mounted. Pi gets its `auth.json` alone from `PI_CODING_AGENT_DIR`, as a single writable file; the rest of that folder, and the operator's `~/.pi`, are not mounted. Codex, OpenCode, and Gemini CLI keep their history in a private home inside the Thread's state folder and read no sign-in file from outside it. A job can write its own worktree and its Thread's state folder, and nothing else except the shared check caches described below.
+- **The whole network.** That includes the internet, your local network, and everything that listens on this machine, such as a Controller or a database on `127.0.0.1`. A service there that needs no password is open to the agent. So are the few programs that listen on an abstract Unix socket.
+- **Installed programs and system settings**, to read and not to change: `/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, the Nix store and profiles, the tool folders listed below, the folder that holds the agent program, and every folder you add to `read_only`. Do not keep keys in any of them.
+- **Its own key or login.** The key an agent signs in with is in its environment, and Pi can read its `auth.json`. An agent can send that key anywhere.
+- **The check caches of its own project.** A check may write the project's Go, npm and XDG caches, and later checks of the same project read them. Other projects have their own.
+- **All the CPU, memory and disk space** that the Worker's user may use. There are no limits.
 
-Apart from those, the home folder is hidden except these tool folders, which are read-only: `~/.nvm`, `~/.npm-global`, `~/.local/bin`, `~/.local/share/pipx/venvs` and `shared`, `~/.local/pipx/venvs`, `~/.cargo/bin`, `~/.rustup/toolchains`, `~/.volta/bin` and `tools`, `~/go/bin`, and `~/.nix-profile`. The parents of those folders are not mounted, so `~/.cargo/credentials.toml`, the Go module cache, and other data beside the tools stay hidden. System folders (`/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, the NixOS system link, and the Nix store and profiles) are read-only too. From `/run` only the file that `/etc/resolv.conf` points into is mounted, so name lookup works on systemd-resolved hosts; the session bus and other `/run` sockets are not. The optional `read_only` list adds folders the operator chooses, also read-only. `/`, the home folder itself, and folders that do not exist are refused at startup, and so is a `read_only` folder that contains the home folder or a protected path.
+**Turn it on.**
 
-The Worker hides its own files whatever their location: its config file, its shared-secret file, the projects folder, every repository checkout, and the results folder that holds each job's worktree and Thread state. Those paths are hidden after the system and tool folders are mounted, and each job's own folders are mounted inside the results folder afterwards. A symbolic link to one of them is hidden at its target. A protected path inside a folder that a job can write makes that job fail before it starts, and the Worker keeps running. A job cannot see other projects and checkouts, the projects folder, the Worker's configuration, its shared-secret and token files, other Threads' state, `~/.ssh`, other tools' sign-ins, browser profiles, the Docker socket, the user's session bus, or the processes of the Worker. The main checkout's Git data (objects, hooks, config, and alternates) is not mounted, and the worktree's `.git` entry is hidden.
+1. Install bubblewrap, so `bwrap` is on the Worker's `PATH`: `sudo apt install bubblewrap`, or your system's package of the same name.
+2. Run the Worker as an ordinary user. It refuses to start as root, because the sandbox would keep root's rights.
+3. Add this to the Worker config, and restart the Worker:
 
-Inside a job, `git` reports that there is no repository, so `git status`, `git log`, and `git diff` do not work for the agent; it sees the files only. Today the agent can use those commands on its worktree without the sandbox, so this is a loss for agents. The Worker still collects changes, commits, and publishes outside the sandbox. Change collection runs Git with a throwaway Git directory, so Git state the agent leaves in the worktree (nested repositories, gitfiles, attributes that name drivers, and links named like tracked folders) does not run any program or read a file outside the worktree. The Worker's own writes into a Thread's state folder, such as the session ID file, replace a link the agent left rather than following it.
+```json
+"host_sandbox": {"enabled": true}
+```
 
-The sandbox does not close the network, because agents need their AI services. A job can reach anything listening on `127.0.0.1` or on the local network, including a Controller running on the same machine. Unix sockets in the abstract namespace are also reachable from a job, because it shares the host's network namespace; that is checked by a test. Closing either needs a separate network namespace with a proxy allowlist, which this version does not have. A job can also read the files in `read_only` folders and the host's `/usr`, `/etc`, and Nix store.
+If the sandbox cannot start, the Worker stops with `host sandbox is not ready:` and the reason. It never runs an agent without it. On Ubuntu 24.04 and later, AppArmor stops `bwrap` until you allow it. Allow `bwrap` alone rather than turning the protection off for every program: save this as `/etc/apparmor.d/bwrap`, and run `sudo apparmor_parser -r /etc/apparmor.d/bwrap`.
 
-The project checks share two Worker-owned caches (the Go build and module caches, npm, and XDG caches) with other checks. A check can write to them, so a check that poisons a cache can affect later checks. Checks get the same sandbox as agents, a fresh state folder for each run, and no sign-in folder.
+```text
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+}
+```
 
-The job timeout, stop, live output, live notes, and session resume work as they do without the sandbox. Stopping a job ends its whole process group, and the sandbox's process namespace ends with it. This version sets no CPU or memory limits of its own.
+If an agent or a check needs a tool that is somewhere else, such as `/opt`, name its folder: `"host_sandbox": {"enabled": true, "read_only": ["/opt/tools"]}`. The Worker refuses `/`, your home folder, a folder that does not exist, and a folder that holds your home folder or one of the Worker's own files.
 
-The Worker still reports `process` as the execution mode and does not claim `sandboxed`. A limited project can run only on a sandboxed Worker, so a Worker with `host_sandbox` does not take limited-project jobs. Claiming `sandboxed` needs at least these closed first: the abstract-socket and loopback reach, a network allowlist for the agent's services, an audit that no Worker write follows a link left in a worktree (beyond the session file and change collection), and the per-run sign-in copies replaced by a design that does not share one login across concurrent Threads. Other Workers and the Controller are unchanged. macOS support and an install or service command are not part of this version.
+`host_sandbox` and the Docker `sandbox` cannot both be on. The config is also refused when it has a harness profile without an `adapter`, which the sandbox cannot confine, or with the `gemini` adapter: Gemini CLI accepts its system settings only from a file that root owns, and inside the sandbox no file looks owned by root.
+
+**What is hidden.** Everything that is not listed above. In particular:
+
+- Your home folder, with `~/.ssh`, `~/.claude`, `~/.claude.json`, `~/.pi`, `~/.config` and browser profiles. Only these tool folders in it are shown, to read: `~/.nvm`, `~/.npm-global/bin` and `lib`, `~/.local/bin`, `~/.local/share/pipx/venvs` and `shared`, `~/.local/pipx/venvs`, `~/.cargo/bin`, `~/.rustup/toolchains`, `~/.volta/bin` and `tools`, `~/go/bin`, and `~/.nix-profile`. On newer Nix setups that last one is a link into `~/.local/state/nix/profiles`; add that folder to `read_only` if an agent needs it.
+- The Worker's own files, also when they sit inside a folder that is shown: its config, its secret files, the projects folder, every repository checkout, the folders in `CLAUDE_CONFIG_DIR` and `PI_CODING_AGENT_DIR`, and every other job's worktree and Thread state.
+- `/run`, with the Docker socket and the session bus. Only the file that `/etc/resolv.conf` points to is shown.
+- All other processes on the machine, with their environment and open files.
+
+**Sign-in.** Factory never copies a login.
+
+- Claude Code uses the key saved in **AI model settings**, or `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` in the Worker's environment. It does not use a Claude sign-in file; `claude setup-token` makes a token that works. When no key is there, the agent shows as not ready and the Worker's log says which keys count.
+- Pi can read `auth.json` in the Worker's `PI_CODING_AGENT_DIR`, and nothing else there. It cannot change the file, so a login that Pi has to refresh stops working when it expires. Run Pi once outside the sandbox to refresh it, or use a saved key.
+- Codex and OpenCode use the saved key or the Worker's own key, as they do without the sandbox.
+
+**No Git for agents.** The `.git` of the worktree is hidden, so `git status`, `git log` and `git diff` do not work for an agent, and it cannot read the project's history. The Worker still lists the changes, commits and publishes, outside the sandbox. When an agent makes a repository of its own inside the worktree, the Worker removes that repository's `.git` after the run and keeps its files, because Git would otherwise obey the settings in it; repositories in ignored folders are left alone.
+
+**Known limits.**
+
+- Linux only.
+- A stop ends the agent at once. It gets no time to save its work or its session.
+- A Claude Code Thread that started before you turned the sandbox on keeps its files, but its next run does not remember the earlier conversation.
+- The Worker reports such runs as `process` and does not claim `sandboxed`, so it gets no work from [limited projects](server-install.md#limiting-who-can-open-a-project).
+- The sandbox relies on the Linux kernel. Someone who can break the kernel's user namespaces can break out.
 
 ## Legacy direct-PostgreSQL Worker
 
