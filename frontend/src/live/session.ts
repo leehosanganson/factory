@@ -5,11 +5,11 @@
 import { collab, getSyncedVersion, receiveUpdates, sendableUpdates } from '@codemirror/collab';
 import { Annotation, ChangeSet, EditorState, StateEffect, StateField, Text, Transaction, type ChangeSpec, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import type { ChangeSetJSON, Cursor, Delegation, DelegationRequest, LiveEvent, Participant, Snapshot, Step, Suggestion, SuggestionDecisionResponse, Target, User, WriteState } from './contract';
-import { cancelDelegation, delegationsPath, getDelegation, LiveError, openLive, openStream, postDecision, postDelegation, postPresence, postSteps, retryDelay, type LiveStream } from './transport';
+import type { ChangeSetJSON, CommentMessage, CommentRequest, Cursor, Delegation, DelegationRequest, LiveEvent, PageComment, Participant, Snapshot, Step, Suggestion, SuggestionDecisionResponse, Target, User, WriteState } from './contract';
+import { cancelDelegation, delegationsPath, deleteCommentMessage, getDelegation, LiveError, openLive, openStream, postComment, postCommentAction, postDecision, postDelegation, postPresence, postSteps, retryDelay, type LiveStream } from './transport';
 import { headingAbove, headings, sectionAt, sectionStart, type Heading } from './sections';
 import { pageMarks, type PageMarks } from '../editor/marks';
-import { fitCaretNames, mapRange, suggestionLabel, suggestionSpot, touchesInside, trackedDecorations, whoClass, type ShownCursor, type ShownSuggestion, type SuggestionSpot } from './tracked';
+import { fitCaretNames, mapRange, suggestionLabel, touchesInside, trackedDecorations, trackedSpot, whoClass, type ShownComment, type ShownCursor, type ShownSuggestion, type SuggestionSpot } from './tracked';
 
 // liveRemote marks an editor change that came from the session, so the editor never sends it back.
 const liveRemote = Annotation.define<boolean>();
@@ -108,7 +108,25 @@ export type LivePeople = {
   activeAt: number;
   busy: boolean;
   error: string;
+  // comments are the page's comments in page order, those whose text was deleted last.
+  comments: ShownThread[];
+  // comment is the comment shown open now, or newComment for one being written. commentAt is where its text starts in
+  // the page, or -1 when its text was deleted, and commentQuote the text one being written is about. commentEntered is
+  // true when the keyboard or the list opened it, so focus moves into it.
+  comment: string | null;
+  commentAt: number;
+  commentQuote: string;
+  commentEntered: boolean;
 };
+
+export type ShownThread = { id: string; quote: string; detached: boolean; resolved: boolean; resolvedBy: string; messages: CommentMessage[] };
+
+// newComment is the id of the comment a person is writing. The server's ids start with "pc-".
+export const newComment = 'new';
+
+// CommentDraft is the text a new comment is about, at the synced revision. sent is a request whose answer was lost: it
+// is sent again as it was, so the server adds the comment once.
+type CommentDraft = { from: number; to: number; quote: string; sent?: { request: CommentRequest; key: string } };
 
 export type Decision = 'keep' | 'drop';
 
@@ -192,6 +210,17 @@ function decisionMessage(error: LiveError): string {
   }
 }
 
+// commentMessage says in a few words why a comment was not added or changed.
+function commentMessage(error: LiveError): string {
+  switch (error.code) {
+    case 'read_only': return 'You can read this page but not change it.';
+    case 'network': return 'Factory could not reach the server. Try again.';
+    case 'epoch_changed':
+    case 'resync_required': return 'The page was opened again. Try again.';
+    default: return error.code ? error.message : "Factory couldn't finish this. Reload the page, then try again.";
+  }
+}
+
 const sameUser = (a: User, b: User) => a.id === b.id && a.name === b.name && a.kind === b.kind;
 
 function sameList<T>(a: T[], b: T[], same: (x: T, y: T) => boolean): boolean {
@@ -202,6 +231,8 @@ function sameList<T>(a: T[], b: T[], same: (x: T, y: T) => boolean): boolean {
 // every keystroke.
 function samePeople(a: LivePeople, b: LivePeople): boolean {
   return a.canEdit === b.canEdit && a.active === b.active && a.activeAt === b.activeAt && a.busy === b.busy && a.error === b.error
+    && a.comment === b.comment && a.commentAt === b.commentAt && a.commentQuote === b.commentQuote && a.commentEntered === b.commentEntered
+    && sameList(a.comments, b.comments, (x, y) => x.id === y.id && x.quote === y.quote && x.detached === y.detached && x.resolved === y.resolved && x.resolvedBy === y.resolvedBy && x.messages === y.messages)
     && sameList(a.people, b.people, (x, y) => x.clientID === y.clientID && x.place === y.place && x.colorClass === y.colorClass && sameUser(x.user, y.user))
     && sameList(a.agents, b.agents, (x, y) => x.id === y.id && x.activity === y.activity && x.queued === y.queued && x.about === y.about && x.place === y.place && sameUser(x.agent, y.agent))
     && sameList(a.finished, b.finished, (x, y) => x.id === y.id && x.about === y.about && x.instruction === y.instruction && x.status === y.status && x.activity === y.activity && x.message === y.message
@@ -285,6 +316,15 @@ export class LiveSession {
   private dismissed: string | null = null;
   private busy = false;
   private decisionError = '';
+  // comments have their positions in the server's text at the synced revision. openThread is the one shown open.
+  private comments = new Map<string, PageComment>();
+  private openThread: string | null = null;
+  private threadEntered = false;
+  private commentDraft: CommentDraft | null = null;
+  // commentEvents counts the comment events heard, so an older answer never replaces what a newer event said.
+  private commentEvents = 0;
+  // replyKeys keeps one Idempotency-Key per reply until it is accepted.
+  private replyKeys = new Map<string, string>();
   private peopleListeners = new Set<() => void>();
   private placeWatchers = 0;
   private people: LivePeople;
@@ -317,6 +357,10 @@ export class LiveSession {
     // A snapshot lists only the delegations still at work; the ended ones this tab is showing stay.
     for (const [id, delegation] of this.delegations) if (!ended(delegation)) this.delegations.delete(id);
     for (const suggestion of snapshot.suggestions ?? []) this.placeSuggestion(suggestion, snapshot.rev);
+    this.comments.clear();
+    for (const comment of snapshot.comments ?? []) this.placeComment(comment, snapshot.rev);
+    if (this.commentDraft) this.commentDraft = { ...this.commentDraft, ...this.findAgain(this.commentDraft) };
+    this.closeGoneThread();
     for (const participant of snapshot.participants ?? []) this.join(participant);
     for (const delegation of snapshot.delegations ?? []) this.takeDelegation(delegation);
     if (this.active && !this.suggestions.has(this.active)) this.active = null;
@@ -388,7 +432,10 @@ export class LiveSession {
           }
           if (update.selectionSet || update.focusChanged || update.docChanged) {
             this.moveCursor(view, offset);
-            if (view.hasFocus) this.activateAtCaret(view.state.selection.main.head, offset, update.state.doc.length);
+            if (view.hasFocus) {
+              this.activateAtCaret(view.state.selection.main.head, offset, update.state.doc.length);
+              this.leaveThread(view.state.selection.main.head + offset);
+            }
           }
           plugin.decorations = this.marks(offset, update.state.doc);
           fitCaretNames(view);
@@ -398,7 +445,16 @@ export class LiveSession {
         },
       };
       return plugin;
-    }, { decorations: (plugin) => plugin.decorations }), pageMarks.of(() => this.placesToKeep(offset)), instructGapHeight, instructGap];
+    }, {
+      decorations: (plugin) => plugin.decorations,
+      // A click on commented text opens its comment, unless the click selected text or a suggestion there is offered.
+      eventHandlers: {
+        click: (event, view) => {
+          const id = event.target instanceof Element && event.target.closest<HTMLElement>('.live-comment-text')?.dataset.comment;
+          if (id && !this.active && view.state.selection.main.empty) this.openComment(id);
+        },
+      },
+    }), pageMarks.of(() => this.placesToKeep(offset)), instructGapHeight, instructGap];
   }
 
   // held is true while changes wait for the person or for the connection, when the page marks the waiting text.
@@ -416,14 +472,32 @@ export class LiveSession {
       .map(([from, to]) => [Math.max(0, from - offset), Math.min(length, to - offset)])
       .filter(([from, to]) => from < to)
       .map(([from, to]) => waitingMark.range(from, to));
-    const tracked = trackedDecorations(doc, this.shownSuggestions(offset, length), this.shownCursors(offset, length), (id) => this.activate(id));
+    const tracked = trackedDecorations(doc, this.shownComments(offset, length), this.shownSuggestions(offset, length), this.shownCursors(offset, length),
+      (id, entered) => this.openComment(id, entered), (id) => this.activate(id));
     return Decoration.set([...marks, ...tracked], true);
   }
 
   // marksKey changes whenever the marks would be drawn differently.
   private marksKey(): string {
     return JSON.stringify([this.held() ? this.waitingRanges() : [], this.active, [...this.suggestions.values()].map((s) => [s.id, s.from, s.to, s.status]),
-      [...this.participants.values()].map((p) => [p.client_id, p.cursor, this.moves.get(p.client_id)])]);
+      [...this.participants.values()].map((p) => [p.client_id, p.cursor, this.moves.get(p.client_id)]),
+      [...this.comments.values()].map((c) => [c.id, c.from, c.to, c.resolved]), this.openThread, this.commentDraft && [this.commentDraft.from, this.commentDraft.to]]);
+  }
+
+  // shownComments places the open comments, the one shown open and the one being written in an editor that shows the
+  // page from offset on.
+  private shownComments(offset: number, length: number): ShownComment[] {
+    const local = this.composedLocal();
+    const shown: ShownComment[] = [];
+    const add = (id: string, author: string, from = 0, to = 0) => {
+      if (local) [from, to] = mapRange(local, from, to);
+      from = Math.max(0, from - offset);
+      to = Math.min(length, to - offset);
+      if (from < to) shown.push({ id, from, to, author, active: id === this.openThread });
+    };
+    for (const comment of this.comments.values()) if (!comment.resolved || comment.id === this.openThread) add(comment.id, comment.messages[0]?.author_name ?? '', comment.from, comment.to);
+    if (this.commentDraft) add(newComment, '', this.commentDraft.from, this.commentDraft.to);
+    return shown.sort((a, b) => a.from - b.from);
   }
 
   // shownSuggestions places each suggestion in an editor that shows the page from offset on: through the local
@@ -477,6 +551,7 @@ export class LiveSession {
     else next = null;
     if (next === this.active) return;
     this.active = next;
+    if (next && this.openThread !== newComment) this.openThread = null;
     this.notifyPeople();
   }
 
@@ -486,6 +561,7 @@ export class LiveSession {
     this.dismissed = null;
     if (id === this.active) return;
     this.active = id;
+    if (id && this.openThread !== newComment) this.openThread = null;
     this.decisionError = '';
     this.notifyPeople();
     this.refreshMarks();
@@ -510,6 +586,193 @@ export class LiveSession {
     this.focusEditor();
   }
 
+  // threadAt is where the open comment's text starts in this tab's text, or -1 when it has none.
+  private threadAt(): number {
+    const at = this.openThread === newComment ? this.commentDraft : this.comments.get(this.openThread ?? '');
+    if (at?.from === undefined) return -1;
+    return this.composedLocal()?.mapPos(at.from, 1) ?? at.from;
+  }
+
+  private closeGoneThread() {
+    if (this.openThread && (this.openThread === newComment ? !this.commentDraft : !this.comments.has(this.openThread))) this.openThread = null;
+  }
+
+  // leaveThread closes the open comment when the caret, at whole-page position head, leaves its text.
+  private leaveThread(head: number) {
+    const comment = this.comments.get(this.openThread ?? '');
+    if (comment?.from === undefined || comment.to === undefined) return;
+    const [from, to] = [comment.from, comment.to].map((position) => this.composedLocal()?.mapPos(position) ?? position);
+    if (head >= from && head <= to) return;
+    this.openThread = null;
+    this.notifyPeople();
+  }
+
+  // openComment shows a comment open. entered moves focus into it.
+  openComment(id: string, entered = false) {
+    if (!this.comments.has(id)) return;
+    if (this.active) {
+      const offered = this.active;
+      this.activate(null);
+      this.dismissed = offered;
+    }
+    this.commentDraft = null;
+    this.openThread = id;
+    this.threadEntered = entered;
+    this.notifyPeople();
+    this.refreshMarks();
+  }
+
+  // showComment scrolls to a comment's text and opens it, with focus in it.
+  showComment(id: string) {
+    const binding = this.binding;
+    this.openComment(id, true);
+    const at = this.openThread === id ? this.threadAt() : -1;
+    if (!binding || at < 0) return;
+    const shown = Math.max(0, Math.min(at - binding.offset, binding.view.state.doc.length));
+    binding.view.dispatch({ selection: { anchor: shown }, effects: EditorView.scrollIntoView(shown, { y: 'center' }) });
+  }
+
+  // startComment starts a comment on the selected text, and answers why it cannot.
+  startComment(): string {
+    if (!this.canEdit) return 'You can read this page but not change it.';
+    const about = this.selectionTarget();
+    if (!about || about.target.kind !== 'selection') {
+      const selected = this.binding && !this.binding.view.state.selection.main.empty;
+      return selected ? 'Factory is still saving this text. Try again in a moment.' : 'Select some text first.';
+    }
+    this.activate(null);
+    this.commentDraft = { from: about.target.from, to: about.target.to, quote: about.quote };
+    this.openThread = newComment;
+    this.threadEntered = true;
+    this.notifyPeople();
+    this.refreshMarks();
+    return '';
+  }
+
+  // closeComment closes the open comment, or gives up the one being written.
+  closeComment() {
+    this.openThread = null;
+    this.commentDraft = null;
+    this.notifyPeople();
+    this.refreshMarks();
+  }
+
+  // commentSpot is where the open comment's text is drawn, relative to container's box.
+  commentSpot(id: string, container: HTMLElement): SuggestionSpot | null {
+    return this.binding ? trackedSpot(this.binding.view, 'comment', id, container) : null;
+  }
+
+  // revealComment scrolls the open comment's text into view with margin pixels clear below it, for a phone's sheet.
+  revealComment(margin: number) {
+    const binding = this.binding;
+    const at = this.threadAt();
+    if (!binding || at < 0) return;
+    const shown = Math.max(0, Math.min(at - binding.offset, binding.view.state.doc.length));
+    binding.view.dispatch({ effects: EditorView.scrollIntoView(shown, { y: 'nearest', yMargin: margin }) });
+  }
+
+  // addComment adds the comment being written. Like the calls below it answers '' or why it failed in a few words.
+  async addComment(body: string): Promise<string> {
+    const draft = this.commentDraft;
+    if (!draft) return 'Select the text again.';
+    if (draft.to <= draft.from) return 'The text you selected was deleted.';
+    const again = draft.sent?.request.body === body && draft.sent.request.epoch === this.epoch ? draft.sent : null;
+    const sent = again ?? { request: { epoch: this.epoch, rev: getSyncedVersion(this.state), from: draft.from, to: draft.to, body }, key: newStepID() };
+    draft.sent = sent;
+    const events = this.commentEvents;
+    const answer = await this.sendComment(() => postComment(this.path, this.csrf(), sent.request, sent.key));
+    if (typeof answer === 'string') return answer;
+    // Steps since moved the draft's own range, and the event with the server's positions follows.
+    const now = this.commentDraft;
+    if (now && events === this.commentEvents && !this.comments.has(answer.id)) this.comments.set(answer.id, { ...answer, from: now.from, to: now.to });
+    if (now?.sent?.key === sent.key) this.closeComment();
+    return '';
+  }
+
+  // reply adds a message to a comment.
+  async reply(id: string, body: string): Promise<string> {
+    const fingerprint = JSON.stringify([id, body]);
+    const key = this.replyKeys.get(fingerprint) ?? newStepID();
+    this.replyKeys.set(fingerprint, key);
+    const refused = await this.changeComment(id, () => postCommentAction(this.path, this.csrf(), id, 'replies', { body }, key));
+    if (!refused) this.replyKeys.delete(fingerprint);
+    return refused;
+  }
+
+  // settleComment resolves a comment, or reopens it.
+  settleComment(id: string, resolved: boolean): Promise<string> {
+    const key = newStepID();
+    return this.changeComment(id, () => postCommentAction(this.path, this.csrf(), id, resolved ? 'resolve' : 'reopen', {}, key));
+  }
+
+  // deleteMessage deletes one of the person's own messages, and the whole comment with its first one.
+  async deleteMessage(id: string, message: string): Promise<string> {
+    const events = this.commentEvents;
+    const answer = await this.sendComment(() => deleteCommentMessage(this.path, this.csrf(), id, message));
+    if (typeof answer === 'string') return answer;
+    const known = this.comments.get(id);
+    if (known && events === this.commentEvents) {
+      if (known.messages[0]?.id === message) this.comments.delete(id);
+      else this.comments.set(id, { ...known, messages: known.messages.filter((entry) => entry.id !== message) });
+      this.closeGoneThread();
+      this.notifyPeople();
+      this.refreshMarks();
+    }
+    return '';
+  }
+
+  // changeComment takes the server's answer about a known comment. Its positions come only with events, so the known
+  // ones stay.
+  private async changeComment(id: string, send: () => Promise<PageComment>): Promise<string> {
+    const events = this.commentEvents;
+    const answer = await this.sendComment(send);
+    if (typeof answer === 'string') return answer;
+    const known = this.comments.get(id);
+    if (known && events === this.commentEvents) {
+      this.comments.set(id, { ...answer, from: known.from, to: known.to });
+      this.notifyPeople();
+      this.refreshMarks();
+    }
+    return '';
+  }
+
+  // sendComment sends one comment call, again after a network error, and answers with why it failed in a few words.
+  private async sendComment<T>(send: () => Promise<T>): Promise<T | string> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await send();
+      } catch (caught) {
+        const error = caught instanceof LiveError ? caught : new LiveError(0, 'network', 'Factory could not reach the server.');
+        if (error.code === 'network' && attempt < 2 && !this.closed) {
+          await new Promise((resolve) => window.setTimeout(resolve, retryDelay(attempt)));
+          continue;
+        }
+        // An unknown comment or client, or a new epoch, means this tab's view of the page is out of date.
+        if (error.code === 'epoch_changed' || error.code === 'resync_required' || error.code === 'not_found') void this.resync();
+        return commentMessage(error);
+      }
+    }
+  }
+
+  // placeComment takes a comment whose positions are at rev and moves it to the synced revision.
+  private placeComment(comment: PageComment, rev: number) {
+    let { from, to } = comment;
+    if (from !== undefined && to !== undefined) {
+      for (const changes of this.since(rev)) [from, to] = mapRange(changes, from, to);
+      from = Math.min(from, this.base.length);
+      to = Math.min(to, this.base.length);
+    }
+    this.comments.set(comment.id, { ...comment, from, to });
+  }
+
+  // findAgain is where a draft's text is after the page was opened again: where it was, else its first place in the
+  // page, else nowhere.
+  private findAgain({ from, quote }: CommentDraft): { from: number; to: number } {
+    const text = this.base.toString();
+    const at = text.startsWith(quote, from) ? from : text.indexOf(quote);
+    return at < 0 ? { from: 0, to: 0 } : { from: at, to: at + quote.length };
+  }
+
   // editorElement is the bound editor's text, where focus goes back to after a popover over it closes.
   editorElement(): HTMLElement | null {
     return this.binding?.view.contentDOM ?? null;
@@ -523,7 +786,7 @@ export class LiveSession {
   // popoverAt is where a suggestion's text is drawn, relative to container's box, for its popover.
   popoverAt(id: string, container: HTMLElement): SuggestionSpot | null {
     const binding = this.binding;
-    return binding ? suggestionSpot(binding.view, id, container) : null;
+    return binding ? trackedSpot(binding.view, 'suggestion', id, container) : null;
   }
 
   // revealActive scrolls the offered suggestion into view with margin pixels clear below it, for a phone's bottom sheet.
@@ -760,6 +1023,12 @@ export class LiveSession {
       const [from, to] = mapRange(changes, suggestion.from, suggestion.to);
       this.suggestions.set(id, { ...suggestion, from, to, status });
     }
+    for (const [id, comment] of this.comments) {
+      if (comment.from === undefined || comment.to === undefined) continue;
+      const [from, to] = mapRange(changes, comment.from, comment.to);
+      if (from !== comment.from || to !== comment.to) this.comments.set(id, { ...comment, from, to });
+    }
+    if (this.commentDraft) [this.commentDraft.from, this.commentDraft.to] = mapRange(changes, this.commentDraft.from, this.commentDraft.to);
     for (const participant of this.participants.values()) {
       if (participant.cursor) participant.cursor = { anchor: changes.mapPos(participant.cursor.anchor), head: changes.mapPos(participant.cursor.head), rev };
     }
@@ -1220,6 +1489,15 @@ export class LiveSession {
       case 'delegation.done':
         this.takeDelegation(event.data.delegation);
         break;
+      case 'comment':
+        this.commentEvents++;
+        this.placeComment(event.data.comment, event.data.rev);
+        break;
+      case 'comment_removed':
+        this.commentEvents++;
+        this.comments.delete(event.data.id);
+        this.closeGoneThread();
+        break;
       default:
         return;
     }
@@ -1420,6 +1698,12 @@ export class LiveSession {
       activeAt: this.active && this.suggestions.has(this.active) ? (local ? local.mapPos(this.suggestions.get(this.active)!.from, 1) : this.suggestions.get(this.active)!.from) : -1,
       busy: this.busy,
       error: this.decisionError,
+      comments: [...this.comments.values()].sort((a, b) => (a.from ?? Infinity) - (b.from ?? Infinity) || a.created_at.localeCompare(b.created_at))
+        .map((c) => ({ id: c.id, quote: c.quote, detached: c.detached, resolved: c.resolved, resolvedBy: c.resolved_by_name ?? '', messages: c.messages })),
+      comment: this.openThread,
+      commentAt: this.threadAt(),
+      commentQuote: this.commentDraft?.quote ?? '',
+      commentEntered: this.threadEntered,
     };
   }
 

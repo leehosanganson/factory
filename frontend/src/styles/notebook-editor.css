@@ -328,6 +328,46 @@
   /* Saved shows as its word alone, because a tick by itself does not say what it is about. */
   .live-status[data-tone="ok"] svg { display: none; }
 }
+/* Comments: a quiet line under the words, a small face after them, and a card in the margin. */
+.markdown-editor .live-comment-text { border-radius: 2px; text-decoration: underline var(--control-line); text-decoration-thickness: 2px; text-underline-offset: 4px; cursor: pointer; }
+.markdown-editor .live-comment-text.is-active { background: var(--accent-tint); text-decoration-color: var(--accent); }
+.markdown-editor .live-comment-pin { position: relative; display: inline-grid; place-items: center; width: 24px; min-width: 0; height: 24px; min-height: 0; margin: 0 2px 0 4px; border-radius: 50%; background: var(--hover); box-shadow: inset 0 0 0 1px var(--control-line); color: var(--ink-soft); font-size: .875rem; font-weight: 500; line-height: 1; text-indent: 0; vertical-align: text-bottom; cursor: pointer; user-select: none; }
+.markdown-editor .live-comment-pin.is-active { background: var(--accent-tint); box-shadow: 0 0 0 2px var(--accent); color: var(--accent); }
+@media (width < 941px) { .markdown-editor .live-comment-pin::before { content: ""; position: absolute; inset: -11px 0 -11px -22px; } }
+/* A blank line is drawn low, and would cut off a face that stands on it. */
+.markdown-editor .cm-md-gap:has(.live-comment-pin) { height: auto; overflow: visible; }
+.live-comment-card { grid-template-columns: minmax(0, 1fr); width: 240px; }
+.live-comment-head { display: flex; align-items: center; gap: var(--space-1); }
+.live-comment-quote { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.live-comment-head .live-comment-quote { flex: 1; min-width: 0; padding-left: var(--space-2); border-left: 2px solid var(--line-strong); }
+.live-comment-card .icon-action { flex: none; width: 28px; min-width: 0; height: 28px; min-height: 0; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--ink-soft); }
+.live-comment-card .icon-action:hover { background: var(--hover); color: var(--ink); }
+.live-comment-messages { display: grid; gap: var(--space-3); max-height: min(50dvh, 400px); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.live-comment-message { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px var(--space-2); }
+.live-comment-by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); min-width: 0; }
+.live-comment-name { font-weight: 500; overflow-wrap: anywhere; }
+.live-comment-message p { grid-column: 2 / -1; overflow-wrap: anywhere; white-space: pre-wrap; }
+.live-comment-resolved { display: flex; align-items: center; gap: var(--space-1); color: var(--ink-soft); }
+.live-comment-resolved svg, .live-comment-done svg { width: 16px; height: 16px; color: var(--ok); }
+.live-comment-field { display: grid; gap: var(--space-1); }
+.live-comment-card .live-instruct-send { flex: none; width: 28px; min-width: 0; height: 28px; min-height: 0; margin: 0 0 1px; padding: 0; border: 0; background: transparent; color: var(--accent); }
+.live-comment-card .live-instruct-send:hover { background: var(--hover); }
+.workbench .live-comment-card .live-instruct-send:disabled:not(.icon-action, .shell-icon, .assignee-option, .undo-chip) { background: transparent; box-shadow: none; color: var(--muted); }
+.live-comment-card .live-instruct-row textarea:focus { outline: none; box-shadow: none; }
+.live-comment-card .notebook-error { margin: 0; }
+.workbench .live-comment-count { color: var(--ink-soft); font-size: .875rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.live-comment-count svg { width: 18px; height: 18px; }
+.live-comment-list { box-sizing: border-box; width: 280px; max-width: 100%; }
+.live-comment-list .live-comment-quote, .live-comment-first { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (width < 941px) {
+  .live-comment-card .icon-action, .live-comment-card .live-instruct-send { width: 44px; height: 44px; }
+  .live-comment-card .live-instruct-send { margin-bottom: -1px; }
+}
+@media (max-width: 640px) {
+  .live-comment-card.is-sheet { width: auto; }
+  .live-comment-messages { max-height: 32dvh; }
+  .live-comment-list { width: auto; }
+}
 .live-suggest-pop.is-sheet { position: fixed; z-index: 20; inset: auto 0 0 0; width: auto; max-width: none; padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow); }
 .live-suggest-pop.is-sheet .live-suggest-pop-actions button { flex: 1 1 0; }
 @media (min-width: 641px) {

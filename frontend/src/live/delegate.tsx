@@ -215,7 +215,7 @@ function useDelegate(session: LiveSession, file: string, target: () => DelegateT
 
 // useKeyboardInset is how far a phone's on-screen keyboard covers the bottom of the layout viewport, which fixed
 // positions use, so a docked field can sit above it.
-function useKeyboardInset(enabled: boolean) {
+export function useKeyboardInset(enabled: boolean) {
   const [inset, setInset] = useState(0);
   useLayoutEffect(() => {
     const viewport = window.visualViewport;
