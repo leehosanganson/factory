@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/harness"
+	"github.com/leehosanganson/factory/internal/harness/claude"
 )
 
 const maxHarnessModels = 200
@@ -274,6 +276,9 @@ func (c *remoteWorkerClient) validateRun(ctx context.Context, name string) {
 		reason = failure.Reason
 	} else {
 		cause = err
+	}
+	if native.host != nil && native.adapter == "claude" && (reason == harness.ReasonCredentialsUnavailable || reason == harness.ReasonAuthenticationRejected) {
+		cause = errors.New(claude.SandboxSignInFix)
 	}
 	c.harnessMu.Lock()
 	run.result, run.reason = result, reason

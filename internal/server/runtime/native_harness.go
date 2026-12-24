@@ -198,13 +198,12 @@ func (h nativeHarness) credentialsReady() bool {
 	if h.hasOperatorLogin() {
 		return loginProblem(h.sandbox.login(h.adapter)) == nil
 	}
-	if h.adapter == "claude" {
-		return claude.CredentialsReady(h.sandbox != nil)
-	}
 	if h.sandbox != nil {
 		return false
 	}
 	switch h.adapter {
+	case "claude":
+		return claude.CredentialsReady(h.host != nil)
 	case "codex":
 		return codex.CredentialsReady()
 	case "opencode":

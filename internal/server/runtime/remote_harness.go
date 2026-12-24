@@ -126,7 +126,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	stateDir := ws.StatePath
 	if stateAgent != "" {
 		stateDir = filepath.Join(ws.StatePath, "agents", stateAgent)
-		if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		if err := makeAgentStateDir(ws.StatePath, stateAgent); err != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 		}
 	}
@@ -197,6 +197,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		reply.Truncated = reply.Text != "" && reply.Truncated
 	}
 	evidence := remoteCheckEvidence(config.VerificationChecks)
+	cacheRoot := filepath.Join(resultsBase, "check-cache")
+	if client.host != nil {
+		// A confined check can write its caches, so each project has its own.
+		cacheRoot = filepath.Join(cacheRoot, aliasDirectory(job.Request.Repository))
+	}
 	switch {
 	case err != nil:
 		if sandboxFailed {
@@ -210,10 +215,10 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
 	case sandboxed:
 		plan = sandboxHostCheckPlan(plan, attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook), ws.WorktreePath)
-		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
+		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	default:
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
-		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
+		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	}
 	if live.workLost() {
 		evidence.Limitations = append(evidence.Limitations, restjobs.LimitationNotePausedWorkNotKept)
@@ -332,6 +337,25 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		evidence.AwaitingAnswer = awaitingAnswer
 	}
 	return finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, publication)
+}
+
+// makeAgentStateDir creates an agent's own folder in a Thread's state. An earlier run may have had the whole state
+// folder and left a link at the same name, so a path that leads out of the state folder is refused.
+func makeAgentStateDir(statePath, agent string) error {
+	root, err := os.OpenRoot(statePath)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	dir := filepath.Join("agents", agent)
+	if err := root.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	opened, err := root.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	return opened.Close()
 }
 
 func attemptCheckPlan(config restserver.RemoteWorkerConfig, worktree, preset string, notebook bool) remoteCheckPlan {

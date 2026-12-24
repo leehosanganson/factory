@@ -28,7 +28,6 @@ import (
 
 	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/harness"
-	"github.com/leehosanganson/factory/internal/harness/claude"
 	"github.com/leehosanganson/factory/internal/hostsandbox"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
@@ -729,20 +728,9 @@ func runRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	var host *hostsandbox.Sandbox
 	if config.HostSandbox != nil && config.HostSandbox.Enabled {
 		// Fail closed: if the confinement cannot start here, no agent or check runs.
-		home, err := os.UserHomeDir()
-		if err != nil {
+		var err error
+		if host, err = openHostSandbox(ctx, config); err != nil {
 			return fmt.Errorf("host sandbox is not ready: %w", err)
-		}
-		results, err := serverResultsBase()
-		if err != nil {
-			return fmt.Errorf("host sandbox is not ready: %w", err)
-		}
-		protected := hostProtectedPaths(config, results)
-		if host, err = hostsandbox.Open(ctx, hostsandbox.Config{Home: home, ReadOnly: config.HostSandbox.ReadOnly, Protected: protected}); err != nil {
-			return fmt.Errorf("host sandbox is not ready: %w", err)
-		}
-		if claudeProfileConfigured(config) && !claude.CredentialsReady(true) {
-			log.Printf("host sandbox: Claude Code has no API key or token in this Worker's environment. %s", claude.SandboxSignInFix)
 		}
 	}
 	if natives := configuredNativeHarnesses(config); len(natives) > 0 {
@@ -800,28 +788,29 @@ func runRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	return runRemoteWorkerLoop(ctx, config, client)
 }
 
-// hostProtectedPaths are the Worker's own files and folders that a host-sandboxed program must not see: its config and
-// shared secret, the projects folder, the repository checkouts, and the results folder that holds every job's worktree
-// and Thread state. A job's own folders are mounted again inside the results folder.
+// openHostSandbox opens the operator's host sandbox with everything of this Worker hidden.
+func openHostSandbox(ctx context.Context, config restserver.RemoteWorkerConfig) (*hostsandbox.Sandbox, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	results, err := serverResultsBase()
+	if err != nil {
+		return nil, err
+	}
+	return hostsandbox.Open(ctx, hostsandbox.Config{Home: home, ReadOnly: config.HostSandbox.ReadOnly, Protected: hostProtectedPaths(config, results)})
+}
+
+// hostProtectedPaths are the Worker's own files and folders that a host-sandboxed program must not see: its config, its
+// secret files, its Claude and Pi folders, the projects folder, the repository checkouts, and the results folder that holds
+// every job's worktree and Thread state. A job's own folders are mounted again inside the results folder,
+// and Pi's sign-in file inside its folder for a Pi agent.
 func hostProtectedPaths(config restserver.RemoteWorkerConfig, results string) []string {
-	paths := []string{config.SourcePath, config.SharedSecretFile, config.ProjectsFolder, results}
+	paths := []string{config.SourcePath, config.SharedSecretFile, config.Provider.TokenFile, config.ProjectsFolder, results, os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("PI_CODING_AGENT_DIR")}
 	for _, root := range config.Repositories {
 		paths = append(paths, root)
 	}
-	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
-		paths = append(paths, dir)
-	}
-	return paths
-}
-
-// claudeProfileConfigured reports whether any configured agent runs Claude Code.
-func claudeProfileConfigured(config restserver.RemoteWorkerConfig) bool {
-	for _, profile := range config.HarnessProfiles {
-		if profile.Adapter == "claude" {
-			return true
-		}
-	}
-	return false
+	return slices.DeleteFunc(paths, func(path string) bool { return path == "" })
 }
 
 func runRemoteWorkerLoop(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient) error {
@@ -1057,7 +1046,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	gitProject := claim.GitProject
 	folder := claim.FolderProject != nil
 	profileName, profile, err := selectClaimedHarness(config, claim, project != nil || gitProject != nil || folder)
-	if err != nil || (project != nil || gitProject != nil || folder || client.sandbox != nil) && !isNativeAdapter(profile.Adapter) {
+	if err != nil || (project != nil || gitProject != nil || folder || client.sandbox != nil || client.host != nil) && !isNativeAdapter(profile.Adapter) {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureStart)
 	}
 	publisher := client.publisher
@@ -1138,7 +1127,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		defer evidenceMu.Unlock()
 		evidence = cloneRemoteEvidence(value)
 		return nil
-	}, ProjectChecks: projectChecks(config.AutoChecksEnabled(), func(string) (string, error) { return claim.ChecksPreset, nil }, filepath.Join(resultsBase, "check-cache"), client.host)})
+	}, ProjectChecks: projectChecks(config.AutoChecksEnabled(), func(string) (string, error) { return claim.ChecksPreset, nil }, filepath.Join(resultsBase, "check-cache"))})
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureStart)
 	}

@@ -94,14 +94,14 @@ func planRemoteChecks(config restserver.RemoteWorkerConfig, worktree, preset str
 // with a native agent does: the project's saved choice, then checks detected in
 // the job worktree unless autoChecks is off. The executor runs operator
 // verification_checks itself and calls this only when there are none.
-func projectChecks(autoChecks bool, preset func(alias string) (string, error), cacheRoot string, host *hostsandbox.Sandbox) func(context.Context, restjobs.Snapshot, string) (restworker.ProjectCheckResult, error) {
+func projectChecks(autoChecks bool, preset func(alias string) (string, error), cacheRoot string) func(context.Context, restjobs.Snapshot, string) (restworker.ProjectCheckResult, error) {
 	return func(ctx context.Context, job restjobs.Snapshot, worktree string) (restworker.ProjectCheckResult, error) {
 		chosen, err := preset(job.Request.Repository)
 		if err != nil {
 			return restworker.ProjectCheckResult{Evidence: configuredCheckPlan(nil).evidence()}, err
 		}
 		plan := planRemoteChecks(restserver.RemoteWorkerConfig{AutoChecks: &autoChecks}, worktree, chosen)
-		evidence, err := runRemoteCheckPlanIn(ctx, host, worktree, plan, cacheRoot)
+		evidence, err := runRemoteCheckPlan(ctx, worktree, plan, cacheRoot)
 		names := make([]string, len(plan.checks))
 		for i, check := range plan.checks {
 			names[i] = pullRequestCheckName(check)
@@ -231,8 +231,7 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 		return evidence, nil
 	}
 	var env []string
-	var stateDir string
-	var readWrite []string
+	runner := restworkflow.ProcessPipelineCheckRunner{Sandbox: host, StateDir: workdir}
 	if plan.checks[0].Advisory {
 		scratch, err := os.MkdirTemp("", "factory-checks-")
 		if err != nil {
@@ -258,19 +257,10 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 			}
 		}()
 		env = advisoryCheckEnvironment(workdir, scratch, caches)
-		stateDir = scratch
-		readWrite = []string{caches.xdg, caches.goBuild, caches.goModules, caches.npm}
+		runner.StateDir = scratch
+		runner.ReadWrite = []string{caches.xdg, caches.goBuild, caches.goModules, caches.npm}
 	} else {
 		env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + workdir, "PWD=" + workdir}
-	}
-	runner := restworkflow.ProcessPipelineCheckRunner{Sandbox: host, StateDir: stateDir, ReadWrite: readWrite}
-	if host != nil && stateDir == "" {
-		dir, err := os.MkdirTemp("", "factory-check-state-")
-		if err != nil {
-			return evidence, err
-		}
-		defer os.RemoveAll(dir)
-		runner.StateDir = dir
 	}
 	budgetEnd := remoteCheckBudgetEnd(ctx, len(plan.checks))
 	for i, check := range plan.checks {

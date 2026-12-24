@@ -188,6 +188,9 @@ func (c *agentGitController) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	w.Header().Set("Content-Type", "application/json")
 	switch filepath.Base(r.URL.Path) {
+	case "heartbeat":
+		_, _ = w.Write([]byte(`{"cancellation_requested":false}`))
+		return
 	case "provider-intent":
 		_, _ = w.Write([]byte(`{"status":"recorded"}`))
 		return

@@ -1,6 +1,7 @@
 package restserver
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,7 +9,7 @@ import (
 )
 
 func TestRemoteWorkerHostSandboxConfig(t *testing.T) {
-	const valid = `{"controller_base_url":"https://controller.example","shared_secret_file":"/run/secrets/worker","worker_id":"worker-a","repositories":{"widget":"/srv/widget"},"harness_profiles":{"fast":{"executable":"pi","args":["{system_prompt}","{task}"],"repositories":["widget"]}},"limits":{"job_timeout":"2m","harness_output_bytes":4096}%s}`
+	const valid = `{"controller_base_url":"https://controller.example","shared_secret_file":"/run/secrets/worker","worker_id":"worker-a","repositories":{"widget":"/srv/widget"},"harness_profiles":{"fast":{"adapter":"pi","executable":"/usr/bin/pi","repositories":["widget"]}},"limits":{"job_timeout":"2m","harness_output_bytes":4096}%s}`
 	path := filepath.Join(t.TempDir(), "worker.json")
 	for _, test := range []struct {
 		name    string
@@ -36,5 +37,26 @@ func TestRemoteWorkerHostSandboxConfig(t *testing.T) {
 				t.Fatalf("host sandbox enabled = %+v, want %t", config.HostSandbox, test.enabled)
 			}
 		})
+	}
+}
+
+// A profile without an adapter runs a plain program that the sandbox cannot confine, and Gemini CLI would lose its system
+// settings.
+func TestRemoteWorkerHostSandboxRefusesAgentsItCannotRun(t *testing.T) {
+	for profile, want := range map[string]string{
+		`"executable":"/usr/bin/agent","args":["{task}","{system_prompt}"]`: "without an adapter",
+		`"adapter":"gemini","executable":"/usr/bin/gemini"`:                 "gemini adapter",
+	} {
+		for _, enabled := range []bool{false, true} {
+			path := filepath.Join(t.TempDir(), "worker.json")
+			config := fmt.Sprintf(`{"controller_base_url":"https://controller.example","shared_secret_file":"/run/secrets/worker","worker_id":"worker-a","repositories":{"widget":"/srv/widget"},"harness_profiles":{"fast":{%s,"repositories":["widget"]}},"limits":{"job_timeout":"2m","harness_output_bytes":4096},"host_sandbox":{"enabled":%t}}`, profile, enabled)
+			if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := LoadRemoteWorkerConfig(path)
+			if (err != nil) != enabled || enabled && !strings.Contains(err.Error(), want) {
+				t.Errorf("%s enabled=%t: load error = %v", want, enabled, err)
+			}
+		}
 	}
 }

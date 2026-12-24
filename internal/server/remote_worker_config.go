@@ -346,8 +346,20 @@ func (c RemoteWorkerConfig) Validate() error {
 			return fmt.Errorf("sandbox: %w", err)
 		}
 	}
-	if c.HostSandbox != nil && c.HostSandbox.Enabled && c.Sandbox != nil && c.Sandbox.Enabled {
-		return errors.New("host_sandbox and sandbox cannot both be enabled")
+	if c.HostSandbox != nil && c.HostSandbox.Enabled {
+		if c.Sandbox != nil && c.Sandbox.Enabled {
+			return errors.New("host_sandbox and sandbox cannot both be enabled")
+		}
+		if generic > 0 {
+			return errors.New("host_sandbox cannot confine a harness profile without an adapter: use the pi, a2a-pi, claude, codex, or opencode adapter, or turn host_sandbox off")
+		}
+		for _, profile := range c.HarnessProfiles {
+			// Gemini CLI accepts its system settings only from a file root owns. In the sandbox every file of another user
+			// has no known owner, so Gemini would run without the settings that switch off a repository's hooks.
+			if profile.Adapter == "gemini" {
+				return errors.New("host_sandbox does not support the gemini adapter: remove that harness profile, or turn host_sandbox off")
+			}
+		}
 	}
 	if c.WebResearch != nil {
 		if err := c.WebResearch.Validate(); err != nil {
