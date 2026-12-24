@@ -22,6 +22,8 @@ import (
 // RemoteWorkerConfig contains only local execution choices and Controller
 // credentials. It deliberately has no persistence or human API fields.
 type RemoteWorkerConfig struct {
+	// SourcePath is the absolute path of the file this config was loaded from. It is not part of the JSON.
+	SourcePath           string         `json:"-"`
 	CommitName           string         `json:"commit_name,omitempty"`
 	CommitEmail          string         `json:"commit_email,omitempty"`
 	Provider             ProviderConfig `json:"provider,omitempty"`
@@ -47,6 +49,9 @@ type RemoteWorkerConfig struct {
 	// Sandbox runs each attempt in a locked-down container that reaches models
 	// only through the model gateway. It is off when nil or not enabled.
 	Sandbox *RemoteSandboxConfig `json:"sandbox,omitempty"`
+	// HostSandbox runs native agents and checks as ordinary programs on this machine, confined by the operating system
+	// to their job's folders. It is off when nil or not enabled. Enabled but unavailable, the Worker does not start.
+	HostSandbox *RemoteHostSandboxConfig `json:"host_sandbox,omitempty"`
 	// WebResearch lets the Worker search the web and read result pages
 	// before a notebook agent starts, only when the hand-off asks for it.
 	WebResearch *webresearch.Config `json:"web_research,omitempty"`
@@ -80,6 +85,14 @@ type RemoteSandboxConfig struct {
 // hold an agent's native login. The config holds names only, never values.
 type RemoteSandboxLogin struct {
 	Env []string `json:"env"`
+}
+
+// RemoteHostSandboxConfig is the operator's choice for the host sandbox. See docs/features/rest-worker.md.
+type RemoteHostSandboxConfig struct {
+	Enabled bool `json:"enabled"`
+	// ReadOnly lists extra folders the agents may read, such as a shared toolchain. Each must be an absolute path that
+	// exists, and none may be "/" or the home folder.
+	ReadOnly []string `json:"read_only,omitempty"`
 }
 
 // RemoteSandboxLimits bounds each sandbox container. Zero values take the
@@ -166,6 +179,10 @@ func LoadRemoteWorkerConfig(path string) (RemoteWorkerConfig, error) {
 		return RemoteWorkerConfig{}, fmt.Errorf("open remote Worker config: %w", err)
 	}
 	defer file.Close()
+	sourcePath, err := filepath.Abs(path)
+	if err != nil {
+		return RemoteWorkerConfig{}, fmt.Errorf("open remote Worker config: %w", err)
+	}
 	data, err := io.ReadAll(io.LimitReader(file, configFileLimit+1))
 	if err != nil || len(data) > configFileLimit {
 		return RemoteWorkerConfig{}, errors.New("read remote Worker config: invalid or oversized config")
@@ -195,6 +212,7 @@ func LoadRemoteWorkerConfig(path string) (RemoteWorkerConfig, error) {
 	if err := config.Validate(); err != nil {
 		return RemoteWorkerConfig{}, fmt.Errorf("invalid remote Worker config: %w", err)
 	}
+	config.SourcePath = sourcePath
 	return config, nil
 }
 
@@ -326,6 +344,21 @@ func (c RemoteWorkerConfig) Validate() error {
 	if c.Sandbox != nil && c.Sandbox.Enabled {
 		if err := c.validateSandbox(timeout); err != nil {
 			return fmt.Errorf("sandbox: %w", err)
+		}
+	}
+	if c.HostSandbox != nil && c.HostSandbox.Enabled {
+		if c.Sandbox != nil && c.Sandbox.Enabled {
+			return errors.New("host_sandbox and sandbox cannot both be enabled")
+		}
+		if generic > 0 {
+			return errors.New("host_sandbox cannot confine a harness profile without an adapter: use the pi, a2a-pi, claude, codex, or opencode adapter, or turn host_sandbox off")
+		}
+		for _, profile := range c.HarnessProfiles {
+			// Gemini CLI accepts its system settings only from a file root owns. In the sandbox every file of another user
+			// has no known owner, so Gemini would run without the settings that switch off a repository's hooks.
+			if profile.Adapter == "gemini" {
+				return errors.New("host_sandbox does not support the gemini adapter: remove that harness profile, or turn host_sandbox off")
+			}
 		}
 	}
 	if c.WebResearch != nil {

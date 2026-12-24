@@ -1678,6 +1678,29 @@ func TestFactoryExecutorPullRequestBodyListsWhatChangedWhenPublishing(t *testing
 	}
 }
 
+// The change list is made with Git, so a repository the agent left must be gone before it.
+func TestFactoryExecutorRemovesNestedRepositoriesBeforeListingChanges(t *testing.T) {
+	agent := &executorTestAgent{createFileDuringStage: "implement"}
+	executor, _, _ := newExecutorFixture(t, "10s", restJobOutputLimit, agent, []string{"git", "init", "-q", "nested"})
+	executor.server.Provider.Repositories = map[string]string{"trusted": "acme/widget"}
+	listed, found := false, false
+	executor.changedFiles = func(_ context.Context, worktree string) ([]restjobs.ChangedFile, bool) {
+		_, err := os.Stat(filepath.Join(worktree, "nested"))
+		_, gitErr := os.Lstat(filepath.Join(worktree, "nested", ".git"))
+		listed, found = err == nil, gitErr == nil
+		return nil, false
+	}
+	executor.provider = testJobPublisher(func(_ context.Context, request restprovider.PublishRequest) (restprovider.Outcome, error) {
+		return restprovider.Outcome{Provider: "github", Repository: "acme/widget", Number: 7, Branch: request.Branch, State: "open"}, nil
+	})
+	if result := executor.Execute(context.Background(), executorJob("add a greeting"), executorAttempt()); result.Err != nil {
+		t.Fatal(result.Err)
+	}
+	if !listed || found {
+		t.Fatalf("listed changes with the check's folder = %v, with its repository = %v", listed, found)
+	}
+}
+
 func TestFactoryExecutorSuccessDoesNotDependOnAttemptCleanupMarker(t *testing.T) {
 	agent := &executorTestAgent{}
 	executor, manager, _ := newExecutorFixture(t, "10s", restJobOutputLimit, agent)

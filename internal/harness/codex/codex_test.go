@@ -144,6 +144,18 @@ func TestReplyIsBoundedToTheReplyLimit(t *testing.T) {
 	}
 }
 
+func TestReplyFileThatIsALinkOutOfTheStateIsNotRead(t *testing.T) {
+	secret := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(secret, []byte("HOST-SECRET"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	exe, _ := fakeCodex(t, startedThread+replyWith("ok")+`rm "$last" && ln -s '`+secret+`' "$last"`+"\n")
+	reply, err := Runner{Executable: exe}.Run(context.Background(), task(t.TempDir(), t.TempDir(), "p", false))
+	if err == nil || strings.Contains(reply.Text, "HOST-SECRET") {
+		t.Fatalf("reply = %q, %v, want an error", reply.Text, err)
+	}
+}
+
 func TestCancelKillsTheProcessGroup(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	exe, _ := fakeCodex(t, startedThread+"sleep 300 & echo $! > '"+pidFile+"'\nwait\n")

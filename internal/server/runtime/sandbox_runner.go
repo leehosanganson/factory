@@ -669,7 +669,7 @@ func warnSandboxSettings(config restserver.RemoteWorkerConfig) {
 		logins = config.Sandbox.Logins
 	}
 	for _, profile := range config.HarnessProfiles {
-		if profile.Adapter == "claude" && logins["claude"].Env == nil && claude.CredentialsReady() {
+		if profile.Adapter == "claude" && logins["claude"].Env == nil && claude.CredentialsReady(false) {
 			log.Print("sandbox: the Worker's own Claude sign-in is ignored; save an Anthropic API key in Settings for sandboxed Claude Code")
 			break
 		}
