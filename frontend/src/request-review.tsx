@@ -466,6 +466,7 @@ type ReviewProps = DiscussionProps & {
   applyDueDate: (id: string, fields: DueFields) => void;
   setThreadGoal: (goal: GoalRef | null) => void;
   inspectThread: (id: string) => Promise<void>;
+  ticketChanged: (id: string) => void;
   repeatOnSchedule: (repo: string, task: string) => void;
   cancel: (id: string) => Promise<void>;
   readStatus: (id: string) => Promise<string>;
@@ -997,7 +998,7 @@ function canAskForCheck({ thread, threadJobs, threadRepository, session }: Owner
 const noteScope = ({ thread, threadJobs, threadReadOnly }: OwnerProps, job: Job): NoteScope =>
   ({ threadID: thread.id, jobID: job.id, canAdd: canSendBack(thread, threadJobs, threadReadOnly) });
 function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: number }) {
-  const { threadJobs, thread, session } = review;
+  const { threadJobs, thread, session, threadPending, completeThread, ticketChanged } = review;
   const earlier = index < threadJobs.length - 1;
   const showNotebookReview = isNotebookJob(job) && job.status === 'succeeded' && !!job.changes?.length && !!job.specification;
   // The run the page decides shows its checks beside the decision.
@@ -1017,7 +1018,8 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
       )}
       {!decided && !isNotebookJob(job) && <RunLine job={earlier ? job : { ...job, pull_request: undefined, download: false }} words={review.limitationWords} />}
       {showNotebookReview && job.specification && (
-        <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} />
+        <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => ticketChanged(thread.id)}
+          keptAction={['review', 'failed', 'stopped'].includes(requestStatus(thread).key) && <button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>} />
       )}
       {!isNotebookJob(job) && <ChangedFiles job={job} notes={earlier ? undefined : noteScope(review, job)} />}
     </>

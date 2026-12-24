@@ -553,7 +553,8 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	job, err := h.viewer(r, caller).Job(route.result)
+	person := h.viewer(r, caller)
+	job, err := person.Job(route.result)
 	if err != nil || job.ID != route.result || job.Request.Repository != route.name || job.Status != restjobs.StatusSucceeded ||
 		(caller.Role == "submitter" && job.Submitter != principal) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
@@ -576,20 +577,47 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 		if skipProblems {
 			kind = notebookKeepSupportedKind
 		}
-		h.notebookCall(w, r, http.StatusOK, kind, route.name, args)
+		h.settleResult(w, r, kind, job, args, "result_kept", func() { _ = h.finishKept(r.Context(), person, job) })
 	case "discard":
 		h.notebookCall(w, r, http.StatusOK, "discard", route.name, args)
 	case "restore-before":
 		args["credits"] = h.pageCredits(principal, "")
-		h.notebookCall(w, r, http.StatusOK, "restore_before", route.name, args)
+		h.settleResult(w, r, "restore_before", job, args, "result_restored", func() { _ = h.reopenKept(r.Context(), person, job) })
 	case "combine":
 		h.combineResult(w, r, route.name, job, principal)
 	case "choose":
 		if job.ClaimedAgent != "" {
 			args["credits"] = h.pageCredits(principal, job.ClaimedAgent)
 		}
-		h.chooseResult(w, r, route.name, job, args, principal)
+		h.chooseResult(w, r, route.name, job, args, person)
 	}
+}
+
+// settleResult keeps or restores a result, then moves its ticket. It also moves the ticket when the Worker refuses
+// because that was done before, so pressing Keep again finishes a ticket that an earlier Keep left open.
+func (h *Handler) settleResult(w http.ResponseWriter, r *http.Request, kind string, result restjobs.Snapshot, args any, done string, moveTicket func()) {
+	unlock, ok := h.lockResult(w, r, result.ID)
+	if !ok {
+		return
+	}
+	defer unlock()
+	data, err := h.callNotebook(r.Context(), kind, result.Request.Repository, args)
+	if err == nil || refusedAs(err, done) {
+		moveTicket()
+	}
+	var refusal *notebookCallError
+	switch {
+	case errors.As(err, &refusal):
+		refusal.respond(w)
+	case err == nil:
+		writeNotebookAnswer(w, data)
+	}
+}
+
+// refusedAs reports whether a notebook call was refused with this code.
+func refusedAs(err error, code string) bool {
+	var refusal *notebookCallError
+	return errors.As(err, &refusal) && refusal.code == code
 }
 
 // notebookKeepSupportedKind is the Worker call of a Keep that leaves out the pages it cannot keep.

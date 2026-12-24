@@ -766,14 +766,18 @@ function App() {
       }
     }
   }
+  // ticketChanged reads the open request and the board again after a change that moved the ticket.
+  function ticketChanged(id: string) {
+    if (activeThreadID.current === id) { threadMutationGeneration.current++; void inspectThread(id); }
+    void refreshThreads('quiet');
+    if (boardScope === 'project') void loadProjectThreads(false);
+  }
   // applyAssignee shows a saved assignee on the open request and on its board cards. An agent that started work moves
   // the request out of Todo, so the list and the open request are read again.
   function applyAssignee(id: string, fields: Partial<Thread>) {
     applyFields(id, fields);
     if (fields.status === undefined) return;
-    if (activeThreadID.current === id) { threadMutationGeneration.current++; void inspectThread(id); }
-    void refreshThreads('quiet');
-    if (boardScope === 'project') void loadProjectThreads(false);
+    ticketChanged(id);
   }
   const assign = { people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee, saved: applySaved, refused: readBoardAgain, labels: boardLabels([...threads, ...projectThreads]) };
   function applyFields(id: string, fields: Partial<Thread>) {
@@ -912,9 +916,7 @@ function App() {
     }
     boardFollowupAttempt.current = null;
     if (!mounted.current) return;
-    if (activeThreadID.current === id) { threadMutationGeneration.current++; void inspectThread(id); }
-    void refreshThreads('quiet');
-    if (boardScope === 'project') void loadProjectThreads(false);
+    ticketChanged(id);
   }
   // Start again, Check and Stop and send are explicit Job actions, not comments.
   async function sendFollowup(input: { repository: string; task: string; agent?: string }, notice?: string): Promise<boolean> {
@@ -1130,7 +1132,7 @@ function App() {
         threadGoal={threadGoal} setThreadGoal={setThreadGoal} projectSource={projectSource}
         limitationWords={limitationWords} threadPending={threadPending} assign={assign} applyDueDate={applyFields}
         sendFollowup={sendFollowup} readEntries={readEntries} sendComment={sendComment}
-        completeThread={completeThread} approveThread={approveThread} inspectThread={inspectThread} repeatOnSchedule={repeatOnSchedule}
+        completeThread={completeThread} approveThread={approveThread} inspectThread={inspectThread} ticketChanged={ticketChanged} repeatOnSchedule={repeatOnSchedule}
         cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)}
         readStatus={(id) => api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf).then((latest) => latest.status)}
       /> : unavailable === requestID ? (
