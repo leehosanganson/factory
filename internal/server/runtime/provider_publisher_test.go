@@ -133,18 +133,39 @@ func TestRemoteWorkerRefusesPolicyForAnotherProviderBackend(t *testing.T) {
 }
 
 func TestServerSecretsAreHidden(t *testing.T) {
-	tokenFile := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(tokenFile, []byte("made-up-provider-token\n"), 0o600); err != nil {
-		t.Fatal(err)
+	folder := t.TempDir()
+	secretFile := func(name string) string {
+		path := filepath.Join(folder, name)
+		if err := os.WriteFile(path, []byte("made-up-"+name+"-0123456789abcdef0123456789"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	config := restserver.Config{
+		APIKeyFile:      secretFile("api-key"),
+		Provider:        restserver.ProviderConfig{Backend: restserver.ProviderBackendGitHub, TokenFile: secretFile("provider")},
+		GitHubWebhook:   restserver.GitHubWebhookConfig{SecretFile: secretFile("webhook")},
+		RemoteWorkerAPI: &restserver.RemoteWorkerAPIConfig{SecretFile: secretFile("worker")},
+		WebUI: restserver.WebUIConfig{ModelKeySecretFile: secretFile("model-key"), SignInProviders: &restserver.SignInProvidersConfig{
+			Google: &restserver.SignInProviderConfig{ClientSecretFile: secretFile("google")},
+			GitHub: &restserver.SignInProviderConfig{ClientSecretFile: secretFile("github")},
+		}},
+	}
+	redact := redactServerSecrets(config)
+	for _, name := range []string{"api-key", "provider", "webhook", "worker", "model-key", "google", "github"} {
+		if got := redact("made-up-" + name + "-0123456789abcdef0123456789 ok"); got != "[redacted] ok" {
+			t.Errorf("%s: %q", name, got)
+		}
 	}
 	for _, tc := range []struct{ name, dsn, text, want string }{
-		{"provider token", "", "made-up-provider-token ok", "[redacted] ok"},
-		{"database password", "postgres://factory:long-password@db/factory", "long-password for factory", "[redacted] for factory"},
+		{"password before the host", "postgres://factory:long-password@db/factory", "long-password for factory", "[redacted] for factory"},
+		{"password as a parameter", "postgres://factory@db/factory?password=long-password", "long-password for factory", "[redacted] for factory"},
+		{"escaped before the host", "postgres://factory:long%2Fpass+word@db/factory", "long/pass+word long%2Fpass+word", "[redacted] [redacted]"},
+		{"escaped as a parameter", "postgres://factory@db/factory?password=long%2Fpass%2Bword", "long/pass+word long%2Fpass%2Bword", "[redacted] [redacted]"},
 		{"a password that is a common word", "postgres://factory:factory@db/factory", "factory tests", "factory tests"},
 		{"no password", "postgres://factory@db/factory", "factory tests", "factory tests"},
 	} {
-		redact := redactServerSecrets(restserver.Config{Provider: restserver.ProviderConfig{Backend: restserver.ProviderBackendGitHub, TokenFile: tokenFile}, Persistence: restserver.PersistenceConfig{DSN: tc.dsn}})
-		if got := redact(tc.text); got != tc.want {
+		if got := redactServerSecrets(restserver.Config{Persistence: restserver.PersistenceConfig{DSN: tc.dsn}})(tc.text); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}

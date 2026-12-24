@@ -1335,6 +1335,44 @@ func TestFactoryExecutorUsesConfiguredSharedOutputLimitAndDrainsStagesAndChecks(
 	}
 }
 
+func TestFactoryExecutorKeepsTheOutputOfAStoppedCheck(t *testing.T) {
+	started := filepath.Join(t.TempDir(), "started")
+	executor, _, _ := newExecutorFixture(t, "30s", restJobOutputLimit, &executorTestAgent{}, []string{"sh", "-c", `echo one passed; : > "$1"; exec sleep 30`, "sh", started})
+	var evidence restjobs.VerificationEvidence
+	executor.recordVerificationEvidence = func(_ restjobs.AttemptHandle, recorded restjobs.VerificationEvidence) error {
+		evidence = recorded
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan ExecutionResult, 1)
+	go func() { done <- executor.Execute(ctx, executorJob("do work"), executorAttempt()) }()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the check did not start")
+		}
+	}
+	cancel()
+	select {
+	case result := <-done:
+		if !errors.Is(result.Err, context.Canceled) {
+			t.Fatalf("Execute() error = %v, want it stopped", result.Err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the check did not stop")
+	}
+	if len(evidence.Checks) != 1 || evidence.Checks[0].DurationMS < 1 {
+		t.Fatalf("stopped check evidence = %+v, want one check with a time", evidence)
+	}
+	evidence.Checks[0].DurationMS = 0
+	if want := (restjobs.VerificationCheck{Name: "check-01", Outcome: restjobs.VerificationCanceled, Output: "one passed"}); evidence.Checks[0] != want {
+		t.Fatalf("stopped check = %+v, want %+v", evidence.Checks[0], want)
+	}
+}
+
 func TestFactoryExecutorPreservesOnlyConfirmedWorkflowCancellation(t *testing.T) {
 	t.Run("canceled execution preserves both sentinels", func(t *testing.T) {
 		agent := &executorTestAgent{}

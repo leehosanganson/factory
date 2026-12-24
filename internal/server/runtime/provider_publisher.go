@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -60,17 +62,48 @@ func providerToken(config restserver.ProviderConfig) string {
 	return token.Value()
 }
 
-// minRedactedPassword keeps a password that is a common word from hiding that word everywhere.
-const minRedactedPassword = 8
+// minRedactedSecret keeps a password that is a common word from hiding that word everywhere.
+const minRedactedSecret = 8
 
 // redactServerSecrets returns a function that hides the secrets a server or a separate worker process
-// holds as text: the provider token and the database password. It holds API keys only as hashes.
+// is configured with: the provider token, the API key, the webhook, sign-in, Worker API and model key
+// secrets, and the database password. Sign-in passwords and teammates' tokens are stored only as hashes.
 func redactServerSecrets(config restserver.Config) func(string) string {
-	secrets := []string{providerToken(config.Provider)}
-	if dsn, err := url.Parse(config.Persistence.DSN); err == nil && dsn.User != nil {
-		if password, _ := dsn.User.Password(); len(password) >= minRedactedPassword {
-			_, encoded, _ := strings.Cut(dsn.User.String(), ":")
-			secrets = append(secrets, password, encoded)
+	var secrets []string
+	add := func(secret string) {
+		if len(secret) >= minRedactedSecret && !slices.Contains(secrets, secret) {
+			secrets = append(secrets, secret)
+		}
+	}
+	add(providerToken(config.Provider))
+	files := []string{config.APIKeyFile, config.WebUI.ModelKeySecretFile}
+	if providers := config.WebUI.SignInProviders; providers != nil {
+		for _, provider := range []*restserver.SignInProviderConfig{providers.Google, providers.GitHub} {
+			if provider != nil {
+				files = append(files, provider.ClientSecretFile)
+			}
+		}
+	}
+	for _, file := range files {
+		if token, err := restserver.LoadProviderToken(file); err == nil {
+			add(token.Value())
+		}
+	}
+	if secret, err := restserver.LoadWebhookSecret(config.GitHubWebhook.SecretFile); err == nil {
+		add(string(secret.Value()))
+	}
+	if config.RemoteWorkerAPI != nil {
+		if secret, err := restserver.LoadRemoteWorkerSecret(config.RemoteWorkerAPI.SecretFile); err == nil {
+			add(string(secret.Value()))
+		}
+	}
+	if config.Persistence.DSN != "" {
+		// The address can hold the password before its host or as a parameter, and escapes it in either place.
+		if dsn, err := pgconn.ParseConfig(config.Persistence.DSN); err == nil && len(dsn.Password) >= minRedactedSecret {
+			_, user, _ := strings.Cut(url.UserPassword("", dsn.Password).String(), ":")
+			for _, form := range []string{dsn.Password, user, url.QueryEscape(dsn.Password)} {
+				add(form)
+			}
 		}
 	}
 	return func(text string) string {

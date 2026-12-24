@@ -20,7 +20,8 @@ func TestGitHubReview(t *testing.T) {
 		{"approved", open, `[` + changes + `,` + approved + `,{"state":"COMMENTED"}]`, `{"state":"approved","by":"Ada","at":"2026-01-02T11:00:00Z","base":"main"}`},
 		{"changes_requested", open, `[` + changes + `,` + other + `,` + approved + `]`, `{"state":"changes_requested","by":"sam","at":"2026-01-02T10:00:00Z","base":"main"}`},
 		{"merged", `{"state":"closed","merged":true,"merged_at":"2026-02-01T10:00:00Z","merged_by":{"login":"Lee"},"base":{"ref":"release/1.0"}}`, "", `{"state":"merged","by":"Lee","at":"2026-02-01T10:00:00Z","base":"release/1.0"}`},
-		{"closed", `{"state":"closed","merged":false}`, "", `{"state":"closed"}`},
+		{"closed", `{"state":"closed","merged":false,"base":{"ref":"main"}}`, "", `{"state":"closed","base":"main"}`},
+		{"no_branch", `{"state":"closed","merged":false}`, "", `{"state":"closed"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32

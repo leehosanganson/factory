@@ -2328,7 +2328,7 @@
           "detail": { "type": "string", "maxLength": 240, "description": "Plain sentence about a failed or incomplete website check, such as the page and the missing file. Never a command output." },
           "output": { "type": "string", "maxLength": 4096, "x-maxBytes": 4096, "description": "The end of what the check printed, at most 60 lines of plain text with known secrets, terminal codes, control characters and invisible direction marks removed. A check that passed keeps at most 1024 bytes and 15 lines; the Controller refuses more. Never returned in a Job snapshot; the dashboard shows it only to people who may read the changed lines." },
           "output_truncated": { "type": "boolean", "description": "True when the check printed more than output holds. The end that was kept can be blank, so output may then be absent." },
-          "duration_ms": { "type": "integer", "minimum": 0, "maximum": 2592000000, "description": "How long the check ran, in milliseconds. Absent when it did not run or the Worker does not say." }
+          "duration_ms": { "type": "integer", "minimum": 0, "maximum": 2592000000, "description": "How long the check ran, in milliseconds. Absent when Factory never started it or the Worker does not say." }
         }
       },
       "RemoteWorkerFinishResponse": {
@@ -3571,7 +3571,7 @@
           "name": { "type": "string", "pattern": "^(check-[0-9]{2}|tests|lint|vet|build|website)$", "description": "Generated safe check label (check-NN), or a named project check (tests, lint, vet, build); check output and command are never returned." },
           "outcome": { "type": "string", "enum": [ "not_completed", "passed", "failed", "canceled" ] },
           "detail": { "type": "string", "maxLength": 240, "description": "Plain sentence about a failed or incomplete website check, such as the page and the missing file. Never a command output." },
-          "duration_ms": { "type": "integer", "minimum": 0, "maximum": 2592000000, "description": "How long the check ran, in milliseconds. Absent when it did not run or the Worker does not say." }
+          "duration_ms": { "type": "integer", "minimum": 0, "maximum": 2592000000, "description": "How long the check ran, in milliseconds. Absent when Factory never started it or the Worker does not say." }
         }
       },
       "WorkerSummary": {
