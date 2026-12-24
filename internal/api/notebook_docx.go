@@ -148,7 +148,7 @@ func percentEncode(value string) string {
 // notebookPageDocx makes the .docx file for a page with this title and Markdown text. load reads the pictures the page
 // shows, by file name; one it leaves out shows its words.
 func notebookPageDocx(title, markdown string, load func(files []string) map[string][]byte) ([]byte, error) {
-	title = strings.TrimSpace(title)
+	title, markdown = strings.TrimSpace(title), projectsfolder.PageBody(markdown)
 	d := &docxBuilder{}
 	if err := d.page(title, markdown); err != nil {
 		return nil, err

@@ -335,8 +335,8 @@ func TestNotebooks(t *testing.T) {
 	api := newFakeAPI(t)
 	api.on("GET /v1/folder/notebooks", 200, `{"notebooks":[{"name":"notes","title":"Notes","pages":3}]}`)
 	api.want("list_notebooks", `{}`, `{"notebooks":[{"name":"notes","title":"Notes"}]}`)
-	api.on("GET /v1/folder/notebooks/notes/pages", 200, `{"pages":[{"file":"plan.md","title":"Plan","hash":"h","size":3,"updated_at":"x"}],"pictures":[{"file":"Kitchen plan.png","size":9}]}`)
-	api.want("list_pages", `{"notebook":"notes"}`, `{"pages":[{"page":"plan.md","title":"Plan","updated_at":"x"}],"pictures":["Kitchen plan.png"]}`)
+	api.on("GET /v1/folder/notebooks/notes/pages", 200, `{"pages":[{"file":"plan.md","title":"Plan","type":"decision","hash":"h","size":3,"updated_at":"x"}],"pictures":[{"file":"Kitchen plan.png","size":9}]}`)
+	api.want("list_pages", `{"notebook":"notes"}`, `{"pages":[{"page":"plan.md","title":"Plan","type":"decision","updated_at":"x"}],"pictures":["Kitchen plan.png"]}`)
 	api.on("POST /v1/folder/notebooks", 201, `{"name":"shed-1","title":"Shed","placed":false}`)
 	api.want("create_notebook", `{"title":"Shed","project_id":"g1"}`, `{"link":"https://factory.example/ui#notebook/shed-1","notebook":"shed-1","problem":"The notebook was made but is not in the project. Use move_folder.","title":"Shed"}`)
 	api.on("GET /v1/folder/notebooks/search", 200, `{"results":[{"file":"plan.md","title":"Plan","snippet":"a","notebook":"notes","notebook_title":"Notes"}],"truncated":false}`)
@@ -375,6 +375,18 @@ func TestCreatePage(t *testing.T) {
 		}
 	}
 	api.refused("create_page", `{"notebook":"notes","title":"a\nb"}`, "one line")
+	api.refused("create_page", `{"notebook":"notes","title":"a","type":"ticket"}`, "note, decision, research")
+	api.on(path+"Paint.md", 200, `{}`)
+	for arguments, content := range map[string]string{
+		`"type":"decision","text":"Blue."`:                                      `---\ntype: decision\n---\n# Paint\n\nBlue.\n`,
+		`"type":"note","text":"Blue."`:                                          `# Paint\n\nBlue.\n`,
+		`"text":"---\ntype: research\nsource: shop\n---\n\n# Paint\n\nBlue."`:   `---\ntype: research\nsource: shop\n---\n# Paint\n\nBlue.\n`,
+		`"type":"decision","text":"---\ntype: research\n---\n# Paint\n\nBlue."`: `---\ntype: decision\n---\n# Paint\n\nBlue.\n`,
+	} {
+		if text, failed := api.use(api.factory(), "create_page", `{"notebook":"notes","title":"Paint",`+arguments+`}`); failed || !strings.HasSuffix(api.calls[len(api.calls)-1], `{"base_hash":"","content":"`+content+`"}`) {
+			t.Errorf("%s: %s, sent %s", arguments, text, api.calls[len(api.calls)-1])
+		}
+	}
 }
 
 // A page's name goes to the API as it is and into the link in a form that a link can hold.

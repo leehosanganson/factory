@@ -61,6 +61,7 @@ type NotebookMeta struct {
 type Page struct {
 	Path      string    `json:"path"`
 	Title     string    `json:"title"`
+	Type      string    `json:"type"`
 	Hash      string    `json:"hash"`
 	Size      int64     `json:"size"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -556,6 +557,7 @@ func readPageFile(dir, pagePath string) (Page, string, error) {
 	return Page{
 		Path:      pagePath,
 		Title:     pageTitle(pagePath, content),
+		Type:      PageType(content),
 		Hash:      hex.EncodeToString(sum[:]),
 		Size:      int64(len(data)),
 		UpdatedAt: info.ModTime().UTC(),
@@ -565,7 +567,7 @@ func readPageFile(dir, pagePath string) (Page, string, error) {
 // pageTitle is the first "# " heading, or the file name. A file name without spaces or capitals, such as
 // house-plan.md, is made readable.
 func pageTitle(pagePath, content string) string {
-	for _, line := range strings.Split(content, "\n") {
+	for _, line := range strings.Split(PageBody(content), "\n") {
 		if heading, ok := strings.CutPrefix(line, "# "); ok {
 			if title := strings.TrimSpace(heading); title != "" {
 				return title

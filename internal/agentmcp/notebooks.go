@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -80,6 +81,7 @@ func runSearchNotebooks(ctx context.Context, factory Factory, arguments searchNo
 			NotebookTitle string `json:"notebook_title"`
 			Page          string `json:"file"`
 			Title         string `json:"title"`
+			Type          string `json:"type,omitempty"`
 			Snippet       string `json:"snippet"`
 		} `json:"results"`
 		Truncated bool `json:"truncated,omitempty"`
@@ -100,6 +102,7 @@ func runListPages(ctx context.Context, factory Factory, arguments listPages) (an
 		Pages []struct {
 			File      string `json:"file"`
 			Title     string `json:"title"`
+			Type      string `json:"type"`
 			UpdatedAt string `json:"updated_at"`
 		} `json:"pages"`
 		Pictures []struct {
@@ -112,11 +115,12 @@ func runListPages(ctx context.Context, factory Factory, arguments listPages) (an
 	type page struct {
 		Page      string `json:"page"`
 		Title     string `json:"title"`
+		Type      string `json:"type,omitempty"`
 		UpdatedAt string `json:"updated_at"`
 	}
 	pages := []page{}
 	for _, listed := range list.Pages {
-		pages = append(pages, page{listed.File, listed.Title, listed.UpdatedAt})
+		pages = append(pages, page{listed.File, listed.Title, listed.Type, listed.UpdatedAt})
 	}
 	pictures := []string{}
 	for _, picture := range list.Pictures {
@@ -167,6 +171,7 @@ func runReadPage(ctx context.Context, factory Factory, arguments readPage) (any,
 type createPage struct {
 	Notebook string `json:"notebook" desc:"The notebook's name from list_notebooks."`
 	Title    string `json:"title" desc:"The page's title. Factory writes it as the first heading."`
+	Type     string `json:"type,omitempty" desc:"note, decision or research. A page is a note if you leave it out."`
 	Text     string `json:"text,omitempty" desc:"The page in Markdown, without the title."`
 }
 
@@ -179,8 +184,15 @@ func runCreatePage(ctx context.Context, factory Factory, arguments createPage) (
 	if title == "" || strings.ContainsAny(title, "\r\n") {
 		return nil, refuse("The title is one line of text.")
 	}
-	content := "# " + title + "\n"
-	if text := strings.TrimSpace(arguments.Text); text != "" && text != "# "+title {
+	if arguments.Type != "" && !slices.Contains(projectsfolder.PageTypes, arguments.Type) {
+		return nil, refuse("The type is %s.", strings.Join(projectsfolder.PageTypes, ", "))
+	}
+	head, body := projectsfolder.SplitPageHead(strings.TrimSpace(arguments.Text) + "\n")
+	if head == "" || arguments.Type != "" {
+		head = projectsfolder.PageHead(arguments.Type)
+	}
+	content := head + "# " + title + "\n"
+	if text := strings.TrimSpace(body); text != "" && text != "# "+title {
 		content += "\n" + strings.TrimSpace(strings.TrimPrefix(text, "# "+title+"\n")) + "\n"
 	}
 	for attempt := 1; attempt <= maxPageNames; attempt++ {

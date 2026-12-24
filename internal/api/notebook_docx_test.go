@@ -262,6 +262,18 @@ func TestNotebookPageDocxAddsTheTitleWhenThePageHasNone(t *testing.T) {
 	}
 }
 
+// A page's head, which says its type, is not part of its text.
+func TestNotebookPageDocxLeavesOutThePagesHead(t *testing.T) {
+	document, err := notebookPageDocx("Paint", "---\ntype: decision\n---\n# Paint\n\nBlue it is.\n", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts, paragraphs := readDocx(t, document)
+	if len(paragraphs) != 2 || paragraphs[0].text != "Paint" || paragraphs[1].text != "Blue it is." || strings.Contains(parts["word/document.xml"], "decision") {
+		t.Fatalf("paragraphs = %+v", paragraphs)
+	}
+}
+
 // Characters XML can't hold become U+FFFD instead of breaking the file or going missing.
 func TestNotebookPageDocxKeepsCharactersXMLCannotHold(t *testing.T) {
 	document, err := notebookPageDocx("Odd", "a\x01b\x0bc \uFFFE end\n", nil)
