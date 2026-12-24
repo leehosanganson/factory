@@ -4,10 +4,28 @@ let
   blocks = pkgs.lib.splitString "```sh\n" (builtins.readFile ../../docs/features/nixos-server.md);
   command =
     n: builtins.toJSON (builtins.head (pkgs.lib.splitString "```" (builtins.elemAt blocks n)));
+  upgrade = {
+    networking.nftables.enable = true;
+    networking.nftables.flushRuleset = true;
+    services.factory-server.repositories.extra = "/var/lib/factory-worker/local/checkouts/extra";
+    services.factory-worker.instances.local = {
+      environment.OPENCODE_BASE_URL = "http://127.0.0.1:8080/v1";
+      settings.harness_profiles = pkgs.lib.mkForce {
+        opencode = {
+          adapter = "opencode";
+          executable = pkgs.lib.getExe pkgs.opencode;
+          repositories = [
+            "local"
+            "extra"
+          ];
+        };
+      };
+    };
+  };
 in
 pkgs.testers.runNixOSTest {
   name = "factory-server";
-  nodes.machine = { lib, ... }: {
+  nodes.machine = {
     imports = [ self.nixosModules.factory-server ];
     services.factory-server = {
       enable = true;
@@ -29,24 +47,11 @@ pkgs.testers.runNixOSTest {
       };
     };
     specialisation.off.configuration.networking.firewall.enable = false;
-    specialisation.upgrade.configuration = {
-      networking.nftables.enable = true;
-      networking.nftables.flushRuleset = true;
-      services.factory-server.repositories.extra = "/var/lib/factory-worker/local/checkouts/extra";
-      services.factory-worker.instances.local = {
-        environment.OPENCODE_BASE_URL = "http://127.0.0.1:8080/v1";
-        settings.harness_profiles = lib.mkForce {
-          opencode = {
-            adapter = "opencode";
-            executable = lib.getExe pkgs.opencode;
-            repositories = [
-              "local"
-              "extra"
-            ];
-          };
-        };
-      };
+    specialisation.sandbox.configuration = {
+      imports = [ upgrade ];
+      services.factory-worker.instances.local.settings.host_sandbox.enabled = true;
     };
+    specialisation.upgrade.configuration = upgrade;
   };
   testScript = ''
     import json
@@ -69,6 +74,10 @@ pkgs.testers.runNixOSTest {
         assert session['authenticated'] and session['role'] == 'operator'
         machine.wait_until_succeeds(f'{curl} -fb /tmp/cookies {url}/ui/api/v1/harness | grep -q worker_online.:true', timeout=40)
 
+        # Closed unless the operator turns on remote Workers, also for the right secret.
+        probe = "curl -sS -o /dev/null -w %{http_code} -X POST -H \"Authorization: Bearer $(cat /var/lib/factory-secrets/remote-worker-secret)\""
+        assert machine.succeed(f'{probe} http://127.0.0.1:997/v1/worker/probe') == '204'
+        assert machine.succeed(f'{probe} {curl.removeprefix("curl -sS")} {url}/v1/worker/probe') == '405'
         return session
 
     def check_proxy():
@@ -135,11 +144,19 @@ pkgs.testers.runNixOSTest {
         configure('validate')
         machine.wait_until_succeeds(f'{api}/harness | grep -q status.:.passed', timeout=60)
         configure('confirm')
-        task = json.dumps(dict(repository='local', task='Create proof.txt containing "done"'))
-        ticket = json.loads(machine.succeed(f'{api}/threads -H Idempotency-Key:vm-task --json {shlex.quote(task)}'))
-        job = ticket['job']['id']
-        machine.wait_until_succeeds(f'{api}/jobs/{job} | grep -q status.:.succeeded', timeout=90)
-        machine.succeed(f"grep -qx done /var/lib/factory-worker/local/state/factory/rest-server/*/threads/{ticket['thread']['id']}/worktree/proof.txt")
+        def run_task(key):
+            task = json.dumps(dict(repository='local', task='Create proof.txt containing "done"'))
+            ticket = json.loads(machine.wait_until_succeeds(f'{api}/threads -H Idempotency-Key:{key} --json {shlex.quote(task)}', timeout=60))
+            job = ticket['job']['id']
+            machine.wait_until_succeeds(f'{api}/jobs/{job} | grep -q status.:.succeeded', timeout=90)
+            machine.succeed(f"grep -qx done /var/lib/factory-worker/local/state/factory/rest-server/*/threads/{ticket['thread']['id']}/worktree/proof.txt")
+
+        run_task('vm-task')
+
+    with subtest('run the same agent in the host sandbox'):
+        machine.succeed('/run/booted-system/specialisation/sandbox/bin/switch-to-configuration test')
+        machine.succeed('systemctl show -p ExecStart factory-worker-local | grep -o "/nix/store/[^ ]*json" | xargs grep host_sandbox')
+        run_task('vm-sandbox-task')
 
     with subtest('reject a public admin file and refuse an empty secret'):
         machine.succeed('systemctl stop factory-controller && chmod 644 /etc/factory-admin')
@@ -154,8 +171,8 @@ pkgs.testers.runNixOSTest {
         check()
 
     with subtest('offline backup and restore'):
-        backup = ${command 1}
-        restore = ${command 2}
+        backup = ${command 3}
+        restore = ${command 4}
         machine.succeed(backup)
         check()
         machine.succeed("su -s /bin/sh factory-controller -c 'psql -c \"DROP TABLE backup_test\"'")
