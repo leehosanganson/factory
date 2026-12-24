@@ -86,6 +86,58 @@ func runThreadOwnerStore(t *testing.T, store ThreadStore) {
 		t.Fatalf("submitter view=(%+v,%v), want unassigned owner and submitter alice", fetched.Thread, err)
 	}
 	runCompletion(t, store)
+	runKeptThread(t, store)
+}
+
+// runKeptThread checks that keeping a run's pages finishes its Thread, and that only that finish can be undone.
+func runKeptThread(t *testing.T, store ThreadStore) {
+	t.Helper()
+	admit := func(key string) (string, string) {
+		created, _, err := store.AdmitThreadAs(key, "alice", Request{Repository: "widget", Task: "kept work"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return created.Thread.ID, created.Jobs[0].ID
+	}
+	id, run := admit("kept")
+	must := func(what string, thread ThreadSnapshot, err error, by, kept string) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		stored, err := store.GetThread(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, got := range []Thread{thread.Thread, stored.Thread} {
+			if got.CompletedBy != by || (got.CompletedAt != nil) != (by != "") || got.KeptJobID != kept {
+				t.Fatalf("%s: %+v, want finished by %q with kept run %q", what, got, by, kept)
+			}
+		}
+	}
+	if _, err := store.FinishKeptThreadAs(id, "mallory", false, run, run); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stranger finished a Thread: %v", err)
+	}
+	if _, err := store.FinishKeptThreadAs(id, "alice", false, "older-run", run); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("finished a Thread with a newer run: %v", err)
+	}
+	thread, err := store.FinishKeptThreadAs(id, "alice", false, run, run)
+	must("keep", thread, err, "alice", run)
+	thread, err = store.FinishKeptThreadAs(id, "ops", true, run, "other-run")
+	must("second keep", thread, err, "alice", run)
+	if _, err := store.ReopenKeptThreadAs(id, "mallory", false, run); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stranger reopened a Thread: %v", err)
+	}
+	thread, err = store.ReopenKeptThreadAs(id, "alice", false, "other-run")
+	must("undo of another run", thread, err, "alice", run)
+	thread, err = store.ReopenKeptThreadAs(id, "ops", true, run)
+	must("undo", thread, err, "", "")
+	thread, err = store.CompleteThreadAs(id, "alice", false)
+	must("close by hand", thread, err, "alice", "")
+	for _, kept := range []string{run, ""} {
+		thread, err = store.ReopenKeptThreadAs(id, "alice", false, kept)
+		must("undo after a close by hand", thread, err, "alice", "")
+	}
 }
 
 // runCompletion checks who may close a Thread: the submitter, the current owner or an operator, and nobody else.
