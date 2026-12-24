@@ -49,8 +49,7 @@ const matchesLabelFilter = (thread: Thread, filter: string) => filter === 'any'
 
 const waitsForMe = (thread: Thread) => !!personTurn(thread)?.mine;
 
-// waitsForOthers is true only when the row says so: another person owns it, or a teammate sent it.
-const waitsForOthers = (thread: Thread) => { const turn = personTurn(thread); return !!turn && !turn.mine && (turn.owner || thread.mine === false); };
+const waitsForOthers = (thread: Thread) => { const turn = personTurn(thread); return !!turn && !turn.mine; };
 // The lane and the note about hidden requests say "you" only when everything they count waits for you.
 const needsWord = (rows: Thread[]) => rows.some(waitsForOthers) ? 'Needs attention' : statuses.needs_you.word;
 

@@ -1,5 +1,5 @@
 import { expect, reopen, test } from './fixture.js';
-import type { Page, TestInfo } from '@playwright/test';
+import type { Page, Route, TestInfo } from '@playwright/test';
 import { card, lanes, mockTickets, self, signIn, todoRow, type Row } from './tickets-mock.js';
 import { visitPage } from './navigation.js';
 import { chooseOption, chooseProject } from './controls.js';
@@ -213,6 +213,29 @@ test('the lane and the hidden note say you only when all they count waits for yo
   await refresh(page).click();
   await expect(toggle(page)).toHaveAccessibleName('Waiting for you: 0');
   await expect(attention).toHaveText('Needs attention');
+});
+
+// An admin's list leaves out both mine and the owner on a teammate's request that nobody is assigned to.
+test('a request that does not say who sent it does not make the lane say you', async ({ page }, testInfo) => {
+  await openBoard(page, testInfo, [todoRow('unsaid', 'Name the garden', { status: 'needs_answer', mine: undefined, ...run })], false);
+  await expect(turn(page, 'unsaid')).toHaveAccessibleName('Waiting for whoever sent it');
+  await expect(page.locator('.ticket-lane[data-lane="attention"] h2')).toHaveText('Needs attention');
+  await page.locator('.filter-button').click();
+  await page.getByLabel('Search requests').fill('nothing like this');
+  await expect(page.locator('.hidden-needs-you')).toContainText('1 needs attention · hidden by filter');
+});
+
+test('Refresh takes away the error of an earlier failed load on Everyone', async ({ page }, testInfo) => {
+  await openBoard(page, testInfo, rows(), false);
+  const broken = (route: Route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The list could not be read.' } } });
+  await page.route('**/ui/api/v1/threads?scope=project*', broken);
+  await page.getByRole('button', { name: 'Everyone', exact: true }).click();
+  const problem = page.getByText('The list could not be read.');
+  await expect(problem.first()).toBeVisible();
+  await page.unroute('**/ui/api/v1/threads?scope=project*', broken);
+  await refresh(page).click();
+  await expect(card(page, 'review-bob')).toBeVisible();
+  await expect(problem).toHaveCount(0);
 });
 
 test('its face is filled while something waits, and only an outline at zero', async ({ page }, testInfo) => {
