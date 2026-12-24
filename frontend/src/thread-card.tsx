@@ -1,6 +1,5 @@
-import { memo, useContext, useEffect, useRef, useState, type ComponentProps, type Ref } from 'react';
+import { memo, useEffect, useRef, useState, type ComponentProps, type Ref } from 'react';
 import { useChangeRequest } from './change-request';
-import { FolderProjectsContext, repositoryLabel } from './folder-names';
 import { Icon, IconButton, IconLink, type IconName } from './icons';
 import { DueLine, dueWords } from './thread-due-date';
 import { answerPending, requestStatus, StatusChip, type StatusKey } from './status';
@@ -126,10 +125,10 @@ function TitleWords({ text }: { text: string }) {
 // laneStatus is the status the card's lane already names; the card then leaves out the same chip, so status is said once.
 // onRestart sends a stopped request's latest task again, as the request page's Start again does; restarting names the
 // card whose restart is being sent.
-function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, showProject, submitter, assign, laneStatus, onMenu, menuTools = false, canMark = false, menuOpen = false, shift, moving = false }: {
+function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onRestart, restarting = null, error, agentLabel, project, submitter, assign, laneStatus, onMenu, menuTools = false, canMark = false, menuOpen = false, shift, moving = false }: {
   thread: Thread; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
   onCheck?: (id: string) => void; asking: string | null; onRestart?: (id: string) => void; restarting?: string | null;
-  error?: string; agentLabel?: string; showProject: boolean; submitter: boolean;
+  error?: string; agentLabel?: string; project?: string; submitter: boolean;
   assign?: ThreadAssign; laneStatus?: StatusKey;
   // onMenu opens the card's More menu. menuTools keeps every tool in that menu, so a narrow card shows one button that
   // has its own place. canMark is true when the person may set the priority, labels and place.
@@ -137,7 +136,6 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
   // moving is true for the card being dragged, which marks the place it would land; shift moves a card to make that place.
   moving?: boolean; shift?: { x: number; y: number };
 }) {
-  const folders = useContext(FolderProjectsContext);
   const teammate = thread.mine === false;
   const owner = thread.owner && (thread.owner_name || thread.owner);
   const ownerLabel = owner + (thread.owner_mine ? ' (you)' : '');
@@ -167,7 +165,6 @@ function Card({ thread, selected, registerTicket, onSelect, onCheck, asking, onR
   const card = useRef<HTMLElement>(null);
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
   const swiped = useRef(false);
-  const project = showProject && thread.project ? repositoryLabel(thread.project, folders) : undefined;
   useCardFit(card, thread, project);
   useEffect(() => {
     if (!revealed) return;
