@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { IconButton } from './icons';
 import { cellClass, continuesItem, fenceClose, fenceLine, headingLine, itemLine, paragraphEnd, quoteLine, ruleLine, tableCells, tableEnd, tableStart, type Align } from './markdown-lines';
+import { Picture } from './picture';
 import { PageAnchor } from './page-links';
 import { linkedPage } from './page-names';
 import type { ReactNode } from 'react';
@@ -109,7 +110,7 @@ function parseBlocks(lines: string[], first: number, depth: number, breaks = fal
 // An underscore pair must not touch a word character, so names such as my_file stay as they are.
 // An address in angle brackets may hold spaces.
 // Every span is capped, and a link label cannot contain a bracket, so an unmatched delimiter costs a bounded search.
-const inlinePattern = /`([^`\n]{1,300})`|\[([^\][\n]{1,200})\]\((<[^<>\n]{1,700}>|(?:[^()\s]|\([^()\s]{0,200}\)){1,700})\)|\*\*([^*\n]{1,300}?)\*\*|__([^_\n]{1,300}?)__|\*([^*\n]{1,300}?)\*|(?<!\w)_([^_\n]{1,300}?)_(?!\w)/g;
+const inlinePattern = /`([^`\n]{1,300})`|!?\[([^\][\n]{0,200})\]\((<[^<>\n]{1,700}>|(?:[^()\s]|\([^()\s]{0,200}\)){1,700})\)|\*\*([^*\n]{1,300}?)\*\*|__([^_\n]{1,300}?)__|\*([^*\n]{1,300}?)\*|(?<!\w)_([^_\n]{1,300}?)_(?!\w)/g;
 
 // safeHref accepts only an absolute http or https address. The // after the scheme is required,
 // so http:foo and mixed-case javascript: schemes are never links.
@@ -139,11 +140,10 @@ export function renderInline(text: string, keyPrefix: string): ReactNode[] {
       // never as a link.
       const address = match[3].replace(/^<(.*)>$/, '$1');
       const page = linkedPage(address);
-      nodes.push(page ? <PageAnchor key={key} file={page} address={address}>{label}</PageAnchor> : safeHref(address) ? (
-        <a key={key} href={address} target="_blank" rel="noopener noreferrer">{label}</a>
-      ) : (
-        <Fragment key={key}>{label} ({address})</Fragment>
-      ));
+      if (safeHref(address)) nodes.push(<a key={key} href={address} target="_blank" rel="noopener noreferrer">{match[2] ? label : address}</a>);
+      else if (match[0].startsWith('!')) nodes.push(<Picture key={key} address={address} alt={match[2]} />);
+      else if (page) nodes.push(<PageAnchor key={key} file={page} address={address}>{match[2] ? label : null}</PageAnchor>);
+      else nodes.push(<Fragment key={key}>{match[2] ? <>{label} ({address})</> : address}</Fragment>);
     } else if (match[4] !== undefined || match[5] !== undefined) {
       nodes.push(<strong key={key}>{renderInline(match[4] ?? match[5], key)}</strong>);
     } else {

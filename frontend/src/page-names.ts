@@ -25,6 +25,12 @@ export function isPagePath(path: string): boolean {
   return !!file && (validName(file.slice(0, -3)) || earlier.test(file) && !secret.test(file));
 }
 
+// isPicturePath is true for a file of the notebook that is one of its pictures.
+export function isPicturePath(path: string): boolean {
+  const stem = /^pages\/([^/]+)\.(?:png|jpe?g|webp|gif)$/i.exec(path)?.[1];
+  return !!stem && validName(stem);
+}
+
 function clean(title: string): string {
   const words = title.replace(/:(?= |$)/g, '').replace(/[/\\|:]/g, '-');
   return keep(keep(words)).normalize('NFC').replace(/ +/g, ' ').trim().replace(/^[. ~-]+/, '');
@@ -72,6 +78,19 @@ export function linkedPage(address: string): string | null {
   }
   name = name.normalize('NFC');
   return /^[^./\\?:\p{Cc}][^/\\?:\p{Cc}]*\.md$/iu.test(name) ? name : null;
+}
+
+// Only a sibling file can be a picture, even after decoding the Markdown address.
+export function linkedPicture(address: string): string | null {
+  let file = address.replace(/^\.\//, '');
+  try {
+    file = decodeURIComponent(file);
+  } catch {
+    // As with a page link, a bare percent sign stands for itself.
+  }
+  file = file.normalize('NFC');
+  const stem = /^(.*)\.(?:png|jpe?g|webp|gif)$/i.exec(file)?.[1];
+  return stem && validName(stem) ? file : null;
 }
 
 // pageLink is the Markdown of a link to a page. A label cannot hold square brackets, and an address cannot hold a space

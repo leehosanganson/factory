@@ -52,6 +52,7 @@ var rawReadsAllowed = map[string]string{
 	"notebook_choose.go":   "review of a result",
 	"notebook_combine.go":  "combine of a result",
 	"notebook_docx.go":     "download of a page",
+	"notebook_pictures.go": "pictures of a notebook",
 	"notebook_sources.go":  "sources of a notebook, and the check of a hand-off's sources",
 	"livepages.go":         "live pages, and their saves",
 	"livedelegations.go":   "work handed off from a live page",

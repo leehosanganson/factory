@@ -178,6 +178,9 @@ func TestNotebookResultRefusesBeforeAnyCall(t *testing.T) {
 		{http.MethodGet, "/v1/folder/notebooks/plan/results/" + done + "/keep", http.StatusNotFound},
 		{http.MethodPost, "/v1/folder/notebooks/plan/results/" + done + "/merge", http.StatusNotFound},
 		{http.MethodPost, "/v1/folder/notebooks/plan/results/" + done + "/keep/extra", http.StatusNotFound},
+		{http.MethodGet, "/v1/folder/notebooks/plan/results/" + elsewhere + "/pictures/after/a.png", http.StatusNotFound},
+		{http.MethodGet, "/v1/folder/notebooks/plan/results/" + queued.ID + "/pictures/before/a.png", http.StatusNotFound},
+		{http.MethodGet, "/v1/folder/notebooks/plan/results/" + done + "/pictures/after/welcome.md", http.StatusNotFound},
 	}
 	for _, tc := range cases {
 		response := operatorRequest(handler, tc.method, tc.path, "")

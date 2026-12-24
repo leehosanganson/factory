@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,6 +27,12 @@ const (
 	problemPageTwin     = "Another page already has this name, or one that differs only in capital letters or accents. Discard these changes, then assign the work again and ask for another name."
 	problemPageNewName  = "Some computers can't hold a file with this page's name. Discard these changes, then assign the work again and ask for another name."
 	keepSubjectPrefix   = "Kept Factory's changes"
+
+	problemPictureLink     = "This picture is a link to another file, which Factory can't show or keep. Discard these changes, then assign the work again and say the picture must be a normal file."
+	problemPictureKind     = "This file is not the kind of picture its name says, so Factory can't show or keep it. Discard these changes, then assign the work again and ask for a real PNG, JPEG, GIF or WebP picture."
+	problemPictureTooLarge = "This picture is larger than 10 MB, which Factory can't keep. Discard these changes, then assign the work again and ask for a smaller picture."
+	problemPictureUnread   = "Factory couldn't read this picture. Discard these changes, then assign the work again."
+	problemPictureTwin     = "Another picture already has this name, or one that differs only in capital letters or accents. Discard these changes, then assign the work again and ask for another name."
 )
 
 // ReviewRegion is one place where a page changed. Before is the text the result removed and
@@ -164,7 +171,8 @@ func (pageLinkError) Error() string { return ErrPageUnsupported.Error() }
 func (pageLinkError) Is(target error) bool { return target == ErrPageUnsupported }
 
 // pageSideContent returns a page's content at a commit. A page must be a regular file
-// (100644 or 100755), at most MaxPageBytes, and plain text, or the change is refused.
+// (100644 or 100755), at most MaxPageBytes, and plain text, or the change is refused. For a picture
+// it returns the picture's bytes, once pictureVersion has checked them.
 func pageSideContent(ctx context.Context, dir, rev, pagePath string) (string, error) {
 	mode, err := pageFileMode(ctx, dir, rev, pagePath)
 	if err != nil {
@@ -176,6 +184,9 @@ func pageSideContent(ctx context.Context, dir, rev, pagePath string) (string, er
 	if mode != "100644" && mode != "100755" {
 		return "", ErrPageUnsupported
 	}
+	if ValidPicturePath(pagePath) {
+		return pictureVersion(ctx, dir, pagePath, rev)
+	}
 	return versionContent(ctx, dir, pagePath, rev)
 }
 
@@ -183,7 +194,7 @@ func pageSideContent(ctx context.Context, dir, rev, pagePath string) (string, er
 // empty when Factory can show and keep it, along with the page's content on each side. names holds
 // the problems with the names of added pages, from resultNameProblems.
 func changeProblem(ctx context.Context, dir string, change resultChange, base, tip string, names map[string]string) (before, after, problem string, err error) {
-	if !ValidPagePath(change.Path) {
+	if !ValidPagePath(change.Path) && !ValidPicturePath(change.Path) {
 		return "", "", problemOutsidePages, nil
 	}
 	if problem := names[change.Path]; problem != "" {
@@ -192,13 +203,13 @@ func changeProblem(ctx context.Context, dir string, change resultChange, base, t
 	if change.Status != "A" {
 		before, err = pageSideContent(ctx, dir, base, change.Path)
 		if err != nil {
-			return "", "", pageProblemText(err), nil
+			return "", "", pageProblemText(change.Path, err), nil
 		}
 	}
 	if change.Status != "D" {
 		after, err = pageSideContent(ctx, dir, tip, change.Path)
 		if err != nil {
-			return "", "", pageProblemText(err), nil
+			return "", "", pageProblemText(change.Path, err), nil
 		}
 	}
 	return before, after, "", nil
@@ -210,22 +221,33 @@ func resultNameProblems(ctx context.Context, dir string, changes []resultChange,
 	if !slices.ContainsFunc(changes, func(change resultChange) bool { return change.Status == "A" }) {
 		return nil, nil
 	}
-	inResult, err := notebookPageSet(ctx, dir, tip)
+	inResult, err := notebookFileSizes(ctx, dir, tip)
 	if err != nil {
 		return nil, err
 	}
-	var present map[string]bool
+	var present map[string]int64
 	if head != "" {
-		if present, err = notebookPageSet(ctx, dir, head); err != nil {
+		if present, err = notebookFileSizes(ctx, dir, head); err != nil {
 			return nil, err
 		}
 	}
 	return addedPageProblems(changes, inResult, present), nil
 }
 
-// pageProblemText maps a page read failure to the plain problem shown for the file, with the
-// next step the person can take.
-func pageProblemText(err error) string {
+// pageProblemText maps a page or picture read failure to the plain problem shown for the file, with
+// the next step the person can take.
+func pageProblemText(changed string, err error) string {
+	if ValidPicturePath(changed) {
+		switch {
+		case errors.Is(err, errPageLink):
+			return problemPictureLink
+		case errors.Is(err, ErrPictureKind):
+			return problemPictureKind
+		case errors.Is(err, ErrPictureTooLarge):
+			return problemPictureTooLarge
+		}
+		return problemPictureUnread
+	}
 	switch {
 	case errors.Is(err, errPageLink):
 		return problemPageLink
@@ -338,8 +360,14 @@ func reviewChanges(ctx context.Context, dir, base, tip string, kept bool) (Revie
 		if change.Status == "D" {
 			content = before
 		}
-		page := ReviewPage{Path: change.Path, Title: pageTitle(change.Path, content), Status: changeStatus(change.Status), Problem: problem, Regions: []ReviewRegion{}}
-		if problem == "" && !textCapped {
+		title := ""
+		if ValidPicturePath(change.Path) {
+			title = pictureTitle(change.Path)
+		} else {
+			title = pageTitle(change.Path, content)
+		}
+		page := ReviewPage{Path: change.Path, Title: title, Status: changeStatus(change.Status), Problem: problem, Regions: []ReviewRegion{}}
+		if problem == "" && !textCapped && !ValidPicturePath(change.Path) {
 			regions, err := pageRegions(ctx, dir, base, tip, change.Path)
 			if err != nil {
 				return ReviewResult{}, err
@@ -445,19 +473,28 @@ func resultSubject(prefix, request string) string {
 	return strings.TrimRight(string(cut), " :") + "…"
 }
 
-// notebookPageSet lists the valid page paths in a commit.
-func notebookPageSet(ctx context.Context, dir, rev string) (map[string]bool, error) {
-	out, err := gitRaw(ctx, dir, "ls-tree", "-r", "--name-only", "-z", rev, "--", notebookPagesDir)
+// notebookFileSizes lists the valid pages and pictures in a commit, with their size in bytes.
+func notebookFileSizes(ctx context.Context, dir, rev string) (map[string]int64, error) {
+	out, err := gitRaw(ctx, dir, "ls-tree", "-r", "-l", "-z", rev, "--", notebookPagesDir)
 	if err != nil {
 		return nil, historyFailure(err)
 	}
-	pages := map[string]bool{}
+	files := map[string]int64{}
 	for _, entry := range nulSplit(out) {
-		if ValidPagePath(entry) {
-			pages[entry] = true
+		// Each entry is the mode, type, object and size, then a tab and the path.
+		facts, file, _ := strings.Cut(entry, "\t")
+		fields := strings.Fields(facts)
+		if len(fields) != 4 || !ValidPagePath(file) && !ValidPicturePath(file) {
+			continue
 		}
+		size, err := strconv.ParseInt(fields[3], 10, 64)
+		if err != nil {
+			// Something without a size, such as a link to another project, still takes the name.
+			size = 0
+		}
+		files[file] = size
 	}
-	return pages, nil
+	return files, nil
 }
 
 // KeepResult merges a saved result into the notebook under the notebook's lock. Outside
@@ -540,7 +577,7 @@ func (f *Folder) keepResult(ctx context.Context, name, shortID, request, superse
 	if err != nil {
 		return err
 	}
-	if err := checkRoomAfterKeep(ctx, dir, keep, head); err != nil {
+	if err := f.checkRoomAfterKeep(ctx, dir, keep, head, tip, nil); err != nil {
 		return err
 	}
 	clash, err := clashingPages(ctx, dir, base, head, changes)
@@ -627,28 +664,63 @@ func mergeKeptPages(ctx context.Context, dir, message, head, tip string, keep []
 	return nil
 }
 
-// checkRoomAfterKeep refuses a Keep that would leave the notebook with more than MaxNotebookPages pages.
-func checkRoomAfterKeep(ctx context.Context, dir string, changes []resultChange, head string) error {
-	pages, err := notebookPageSet(ctx, dir, head)
+// checkRoomAfterKeep refuses to give the changed files their content at tip when the notebook would
+// then have more pages or pictures than it may hold, or when its pictures would take the room it needs
+// to stay open. both holds the files whose own version stays beside the one at tip.
+func (f *Folder) checkRoomAfterKeep(ctx context.Context, dir string, changes []resultChange, head, tip string, both []string) error {
+	now, err := notebookFileSizes(ctx, dir, head)
 	if err != nil {
 		return err
 	}
-	count := len(pages)
+	kept, err := notebookFileSizes(ctx, dir, tip)
+	if err != nil {
+		return err
+	}
+	after := maps.Clone(now)
+	var pictureGrowth int64
+	beside := 0
 	for _, change := range changes {
-		if !ValidPagePath(change.Path) {
+		size, inResult := kept[change.Path]
+		if _, stays := now[change.Path]; stays && slices.Contains(both, change.Path) {
+			if inResult && ValidPicturePath(change.Path) {
+				beside++
+				pictureGrowth += size
+			}
 			continue
 		}
-		switch {
-		case change.Status == "A" && !pages[change.Path]:
-			count++
-		case change.Status == "D" && pages[change.Path]:
-			count--
+		if ValidPicturePath(change.Path) {
+			pictureGrowth += size - now[change.Path]
+		}
+		if inResult {
+			after[change.Path] = size
+		} else {
+			delete(after, change.Path)
 		}
 	}
-	if count > MaxNotebookPages {
+	pagesNow, picturesNow := countNotebookFiles(now)
+	pages, pictures := countNotebookFiles(after)
+	pictures += beside
+	switch {
+	case pages > MaxNotebookPages && pages > pagesNow:
 		return ErrNotebookFull
+	case pictures > MaxNotebookPictures && pictures > picturesNow:
+		return ErrPicturesFull
+	case pictureGrowth > 0 && !f.roomForPicture(dir, pictureGrowth):
+		return ErrPicturesNoRoom
 	}
 	return nil
+}
+
+// countNotebookFiles counts the pages and the pictures in a list of a notebook's files.
+func countNotebookFiles(files map[string]int64) (pages, pictures int) {
+	for file := range files {
+		if ValidPicturePath(file) {
+			pictures++
+		} else {
+			pages++
+		}
+	}
+	return pages, pictures
 }
 
 // clashingPages returns the pages a result changes that the notebook also changed since base,
@@ -779,7 +851,7 @@ func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string, 
 	}
 	paths := make([]string, 0, len(changes))
 	for _, change := range changes {
-		if !ValidPagePath(change.Path) {
+		if !ValidPagePath(change.Path) && !ValidPicturePath(change.Path) {
 			return ErrResultUnsupported
 		}
 		paths = append(paths, change.Path)
@@ -796,6 +868,9 @@ func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string, 
 	}
 	if len(since) > 0 {
 		return &ChangedSinceKeepError{Pages: since}
+	}
+	if err := f.checkRoomAfterKeep(ctx, dir, changes, "HEAD", before, nil); err != nil {
+		return err
 	}
 	if err := writeBeforeContent(ctx, dir, before, changes); err != nil {
 		resetRestoredPaths(ctx, dir, paths)

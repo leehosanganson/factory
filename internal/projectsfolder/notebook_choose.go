@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,7 +17,8 @@ const (
 	ChooseMine = "mine"
 	// ChooseFactory applies the result's version of each clashing page.
 	ChooseFactory = "factory"
-	// ChooseBoth writes the person's text, a divider and the result's text for each clashing page.
+	// ChooseBoth writes the person's text, a divider and the result's text for each clashing page. A
+	// clashing picture stays as the person has it, and the result's picture is added under a new name.
 	ChooseBoth = "both"
 )
 
@@ -97,15 +99,19 @@ func (f *Folder) ChooseResult(ctx context.Context, name, shortID, choice, reques
 	if _, _, err := splitByProblems(ctx, dir, changes, base, tip, head, false); err != nil {
 		return err
 	}
-	if err := checkRoomAfterKeep(ctx, dir, changes, head); err != nil {
-		return err
-	}
 	clash, err := clashingPages(ctx, dir, base, head, changes)
 	if err != nil {
 		return err
 	}
 	if len(clash) == 0 {
 		return ErrNoClash
+	}
+	var both []string
+	if choice == ChooseBoth {
+		both = clash
+	}
+	if err := f.checkRoomAfterKeep(ctx, dir, changes, head, tip, both); err != nil {
+		return err
 	}
 	if err := refuseOverwrites(ctx, dir, tip); err != nil {
 		return err
@@ -122,7 +128,7 @@ func (f *Folder) ChooseResult(ctx context.Context, name, shortID, choice, reques
 // versions would be over MaxPageBytes, the largest page Factory saves.
 func refuseBothTooLong(ctx context.Context, dir, head, tip string, changes []resultChange, clash []string) error {
 	for _, change := range changes {
-		if change.Status == "D" || !slices.Contains(clash, change.Path) {
+		if change.Status == "D" || !slices.Contains(clash, change.Path) || ValidPicturePath(change.Path) {
 			continue
 		}
 		theirs, err := pageSideContent(ctx, dir, tip, change.Path)
@@ -198,6 +204,7 @@ func abortMerge(ctx context.Context, dir string) {
 func applyChoice(ctx context.Context, dir, choice string, changes []resultChange, clash []string, head, tip string) error {
 	for _, change := range changes {
 		clashed := slices.Contains(clash, change.Path)
+		written := change.Path
 		switch {
 		case change.Status == "D" && choice == ChooseBoth && clashed:
 			continue
@@ -215,17 +222,41 @@ func applyChoice(ctx context.Context, dir, choice string, changes []resultChange
 				if err != nil {
 					return err
 				}
-				content = bothContent(mine, hasMine, content)
+				if !ValidPicturePath(change.Path) {
+					content = bothContent(mine, hasMine, content)
+				} else if hasMine {
+					if written, err = pathBeside(dir, change.Path, content); err != nil {
+						return err
+					}
+				}
 			}
-			if err := writePageAtomic(dir, change.Path, content); err != nil {
+			if err := writePageAtomic(dir, written, content); err != nil {
 				return ErrUnsupportedLayout
 			}
 		}
-		if _, err := git(ctx, dir, "add", "--all", "--", change.Path); err != nil {
+		if _, err := git(ctx, dir, "add", "--all", "--", written); err != nil {
 			return ErrUnsupportedLayout
 		}
 	}
 	return nil
+}
+
+// pathBeside is where the result's picture goes when the person keeps both: the next free numbered name, or
+// the picture that already holds the same bytes.
+func pathBeside(dir, picturePath, content string) (string, error) {
+	pagesDir, err := openPagesDir(dir)
+	if err != nil {
+		return "", ErrUnsupportedLayout
+	}
+	defer pagesDir.Close()
+	name, same, pictures, err := newPictureName(pagesDir, path.Base(picturePath), []byte(content))
+	if err != nil {
+		return "", err
+	}
+	if !same && pictures >= MaxNotebookPictures {
+		return "", ErrPicturesFull
+	}
+	return notebookPagesDir + "/" + name, nil
 }
 
 // pageAt returns a page's content at a commit, and whether the page exists there.

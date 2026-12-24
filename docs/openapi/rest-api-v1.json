@@ -2021,6 +2021,28 @@
           }
         }
       },
+      "NotebookPicture": {
+        "type": "object",
+        "description": "Dashboard only: a picture beside the pages of a notebook. GET /ui/api/v1/folder/notebooks/{notebook}/pages lists them as pictures, in name order. GET /ui/api/v1/folder/notebooks/{notebook}/pictures/{file} answers the picture itself, and 404 when there is none or the caller may not open the notebook. GET /ui/api/v1/folder/notebooks/{notebook}/results/{job}/pictures/before/{file} and /pictures/after/{file} answer it as an agent's result found it and as it left it, for a caller who may read that result. A page shows a picture of its own notebook by name, such as ![Kitchen plan](Kitchen%20plan.png).",
+        "required": ["file", "size"],
+        "properties": {
+          "file": { "type": "string", "description": "A human name ending in .png, .jpg, .jpeg, .gif or .webp." },
+          "size": { "type": "integer", "maximum": 10485760, "description": "In bytes." }
+        }
+      },
+      "NotebookPicturePiece": {
+        "type": "object",
+        "description": "Dashboard only: POST /ui/api/v1/folder/notebooks/{notebook}/pictures adds a picture in pieces, in order. Each piece but the last answers the bytes received so far as size. The last one answers the file name the picture got: a number is added when the name is taken, and the same picture under the same name is not added twice. A piece may be sent again after a lost answer. Errors: 400 invalid_request for a name or a file that is not one of these pictures, 413 picture_too_large over 10 MB, 409 notebook_full at 500 pictures or when the notebook has no room, 409 notebook_busy or upload_lost to start again, and 400 worker_outdated.",
+        "required": ["upload"],
+        "properties": {
+          "upload": { "type": "string", "pattern": "^[0-9a-f]{32}$", "description": "Chosen by the sender, one for each picture." },
+          "file": { "type": "string" },
+          "offset": { "type": "integer", "minimum": 0 },
+          "data": { "type": "string", "contentEncoding": "base64", "description": "At most 256 KB when decoded." },
+          "done": { "type": "boolean", "description": "True on the last piece." },
+          "abort": { "type": "boolean", "description": "True, with only the upload, gives the picture up." }
+        }
+      },
       "NotebookSourceListing": {
         "type": "object",
         "description": "Dashboard operator only: GET /ui/api/v1/folder/notebooks/{notebook}/sources. Not a bearer-token REST route.",

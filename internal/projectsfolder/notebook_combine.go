@@ -23,7 +23,7 @@ type combineState struct {
 // combineStateLocked checks that a result can be combined now and returns the commits and the
 // clashing pages. The result must be pending, usable by Factory, and clash with the notebook.
 // Outside edits are committed as You first, as Keep does.
-func combineStateLocked(ctx context.Context, dir, shortID string) (combineState, error) {
+func (f *Folder) combineStateLocked(ctx context.Context, dir, shortID string) (combineState, error) {
 	if !validShortID(shortID) {
 		return combineState{}, ErrBadInput
 	}
@@ -68,7 +68,7 @@ func combineStateLocked(ctx context.Context, dir, shortID string) (combineState,
 	if len(clash) == 0 {
 		return combineState{}, ErrNoClash
 	}
-	if err := checkRoomAfterKeep(ctx, dir, changes, head); err != nil {
+	if err := f.checkRoomAfterKeep(ctx, dir, changes, head, tip, nil); err != nil {
 		return combineState{}, err
 	}
 	return combineState{base: base, tip: tip, head: head, clash: clash}, nil
@@ -84,15 +84,15 @@ func (f *Folder) CheckCombine(ctx context.Context, name, shortID string) error {
 	if err != nil {
 		return err
 	}
-	_, err = combineStateLocked(ctx, dir, shortID)
+	_, err = f.combineStateLocked(ctx, dir, shortID)
 	return err
 }
 
 // PrepareCombine writes the helper files for a combine job into the job's workspace at dest.
 // For each clashing page it writes <stem>.before.md (the common base), <stem>.yours.md (the
 // notebook's current text) and <stem>.factory.md (the result's text), where <stem> is the page's
-// file name without .md. request.md holds the original request. A side the page does not have
-// is an empty file.
+// file name without .md. A clashing picture gets the same three files with its own ending.
+// request.md holds the original request. A side the page does not have is an empty file.
 func (f *Folder) PrepareCombine(ctx context.Context, name, shortID, dest, request string) error {
 	unlock := f.lockProject(name)
 	defer unlock()
@@ -100,7 +100,7 @@ func (f *Folder) PrepareCombine(ctx context.Context, name, shortID, dest, reques
 	if err != nil {
 		return err
 	}
-	state, err := combineStateLocked(ctx, dir, shortID)
+	state, err := f.combineStateLocked(ctx, dir, shortID)
 	if err != nil {
 		return err
 	}
@@ -111,15 +111,16 @@ func (f *Folder) PrepareCombine(ctx context.Context, name, shortID, dest, reques
 	if err := os.MkdirAll(helpers, 0o700); err != nil {
 		return ErrUnsupportedLayout
 	}
-	sides := []struct{ suffix, rev string }{{".before.md", state.base}, {".yours.md", state.head}, {".factory.md", state.tip}}
+	sides := []struct{ suffix, rev string }{{".before", state.base}, {".yours", state.head}, {".factory", state.tip}}
 	for _, pagePath := range state.clash {
-		stem := strings.TrimSuffix(path.Base(pagePath), ".md")
+		ending := path.Ext(pagePath)
+		stem := strings.TrimSuffix(path.Base(pagePath), ending)
 		for _, side := range sides {
 			content, err := sideOrEmpty(ctx, dir, side.rev, pagePath)
 			if err != nil {
 				return err
 			}
-			if err := os.WriteFile(filepath.Join(helpers, stem+side.suffix), []byte(content), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(helpers, stem+side.suffix+ending), []byte(content), 0o600); err != nil {
 				return ErrUnsupportedLayout
 			}
 		}

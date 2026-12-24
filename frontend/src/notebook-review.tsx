@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { StatusChip } from './status';
 import { Markdown } from './markdown';
-import { LoadedPageLinks } from './page-links';
-import { isPagePath } from './page-names';
+import { LoadedPageLinks, PageLinks } from './page-links';
+import { isPagePath, isPicturePath } from './page-names';
+import { Picture, PictureFolder } from './picture';
 import { TrustLine, type RunDetails } from './trust-line';
 import { announce, useAnnounce } from './announcer';
 import { runAction, ToastSlot, UndoChip, useToastLive } from './actions';
@@ -54,6 +55,7 @@ const choiceAsks: Record<ChoiceAction, string> = {
 };
 const choiceYes: Record<ChoiceAction, string> = { mine: 'Yes, keep mine', factory: "Yes, use Factory's", both: 'Yes, keep both' };
 const reviewMarks: Record<string, { icon: IconName; word: string }> = { added: { icon: 'pageNew', word: 'New page' }, changed: { icon: 'pageChanged', word: 'Changed' }, removed: { icon: 'pageRemoved', word: 'Removed' } };
+const newPictureMark = { icon: 'pageNew', word: 'New picture' } as const;
 const reviewCannotKeep = "Can't keep";
 const reviewLeftOut = 'Left out';
 const reviewWillBeLeftOut = 'Will be left out';
@@ -61,28 +63,26 @@ const reviewWillBeLeftOut = 'Will be left out';
 // The server would refuse any Keep, so Keep is not offered.
 const cannotKeepWords = (left: ReviewPage[]) => `${changeCount(left)} can't be kept, so this result can't be kept. Discard these changes, then hand the work to an agent again.`;
 // cannotKeepSomeWords is the summary when some pages can be kept: it names the pages and files that will be left out.
-const cannotKeepSomeWords = (left: ReviewPage[], keepable: number) => `${changeCount(left)} can't be kept (${nameList(left.map(pageTitleOf))}), so ${left.length === 1 ? 'it will' : 'they will'} be left out if you keep the rest. The other ${pageCount(keepable)} can be kept.`;
+const cannotKeepSomeWords = (left: ReviewPage[], keepable: ReviewPage[]) => `${changeCount(left)} can't be kept (${nameList(left.map(pageTitleOf))}), so ${left.length === 1 ? 'it will' : 'they will'} be left out if you keep the rest. The other ${changeCount(keepable)} can be kept.`;
 // keepSomeAsk is the question before Keep of the pages that can be kept, and what happens to the rest.
-const keepSomeAsk = (keepable: number, left: ReviewPage[]) => `Keep the ${pageCount(keepable)} that can be kept? ${nameList(left.map(pageTitleOf))} ${left.length === 1 ? "can't be kept, so it is" : "can't be kept, so they are"} left out and not changed. You can restore the version before this from History.`;
+const keepSomeAsk = (keepable: ReviewPage[], left: ReviewPage[]) => `Keep the ${changeCount(keepable)} that can be kept? ${nameList(left.map(pageTitleOf))} ${left.length === 1 ? "can't be kept, so it is" : "can't be kept, so they are"} left out and not changed. You can restore the version before this from History.`;
 // keptSomeWords says what a partial Keep kept and what it left out.
-const keptSomeWords = (keepable: number, left: ReviewPage[]) => `Kept ${pageCount(keepable)}. ${nameList(left.map(pageTitleOf))} ${left.length === 1 ? "was" : "were"} left out, so ${left.length === 1 ? "it is" : "they are"} not in your notebook.`;
-// A changed file that is not one of the notebook's pages is named by its path rather than a page title.
-const isOutsidePages = (page: ReviewPage) => !isPagePath(page.path);
+const keptSomeWords = (keepable: ReviewPage[], left: ReviewPage[]) => `Kept ${changeCount(keepable)}. ${nameList(left.map(pageTitleOf))} ${left.length === 1 ? "was" : "were"} left out, so ${left.length === 1 ? "it is" : "they are"} not in your notebook.`;
+const isPicture = (page: ReviewPage) => isPicturePath(page.path);
+// A changed file that is not one of the notebook's pages or pictures is named by its path rather than a title.
+const isOutsidePages = (page: ReviewPage) => !isPagePath(page.path) && !isPicture(page);
 const pageTitleOf = (page: ReviewPage) => (isOutsidePages(page) ? page.path : page.title || pageFile(page.path));
-// changeCount counts changed pages and files outside the pages apart, such as "2 pages and 1 file".
+// changeCount counts changed pages, pictures and other files apart, such as "2 pages, 1 picture and 1 file".
 function changeCount(changes: ReviewPage[]): string {
   const files = changes.filter(isOutsidePages).length;
-  const pages = changes.length - files;
-  const fileWords = files === 1 ? '1 file' : `${files} files`;
-  return files === 0 ? pageCount(pages) : pages === 0 ? fileWords : `${pageCount(pages)} and ${fileWords}`;
+  const pictures = changes.filter(isPicture).length;
+  const counts: [number, string][] = [[changes.length - files - pictures, 'page'], [pictures, 'picture'], [files, 'file']];
+  return nameList(counts.filter(([count]) => count > 0).map(([count, word]) => `${count} ${word}${count === 1 ? '' : 's'}`));
 }
 const outsideLeftOutWords = "This file is outside the notebook's pages, so Factory can't keep it. It will be left out if you keep the rest.";
 // leftOutWords is the sentence shown for a change that will be left out when the rest can be kept: the reason, then
-// what happens. A page's reason is the server's problem without its next step.
+// what happens. The reason for a page or a picture is the server's problem without its next step.
 const leftOutWords = (page: ReviewPage) => (isOutsidePages(page) ? outsideLeftOutWords : `${(page.problem ?? '').split('. Discard these changes')[0]}. It will be left out if you keep the rest.`);
-function pageCount(count: number): string {
-  return count === 1 ? '1 page' : `${count} pages`;
-}
 // nameList ends a long list of names with "and N more".
 function nameList(names: string[]): string {
   const shown = names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
@@ -102,6 +102,7 @@ const discardedWords = 'Discarded. These changes are not in your notebook.';
 const restoredWords = "Restored. The pages show the versions from before this was kept. The newer text is still in each page's History.";
 const clashLead = "Your pages changed while Factory was working, so these changes can't be kept as they are. Combine them into one page you can review, or discard Factory's changes.";
 const staleWords = 'These pages changed after this was kept, so nothing was restored. Open History on each page to choose a version:';
+const stalePictureWords = 'These changed after this was kept, so nothing was restored:';
 
 // namesFile reports whether text names file on its own, not as part of a longer name such as data.md for a.md.
 function namesFile(text: string, file: string): boolean {
@@ -207,11 +208,14 @@ function pageFile(path: string): string {
   return path.replace(/^pages\//, '');
 }
 
+// hasHistory is false for a picture: only pages have a History to open.
+const hasHistory = (file: string) => !isPicturePath(`pages/${file}`);
+
 // ReviewRegionBlocks shows one changed place in a page. The text is shown with the bounded Markdown renderer, so a
 // heading or list reads as one, and a region that starts or ends inside a list or code block still shows its text.
 // Removed text is struck through and new text is underlined; a screen reader hears the words instead.
 // A new page's first heading is left out when it only repeats the title above it.
-function ReviewRegionBlocks({ region, title }: { region: ReviewRegion; title?: string }) {
+function ReviewRegionBlocks({ region, title, folder }: { region: ReviewRegion; title?: string; folder: string }) {
   const added = region.before === '';
   const removed = region.after === '';
   const [first, ...rest] = region.after.trimEnd().split('\n');
@@ -221,13 +225,34 @@ function ReviewRegionBlocks({ region, title }: { region: ReviewRegion; title?: s
       {!added && (
         <div className="review-block">
           <span className="visually-hidden">Before</span>
-          <div className="review-text"><Markdown source={region.before.trimEnd()} shift={3} /></div>
+          <div className="review-text"><PictureFolder value={`${folder}/before`}><Markdown source={region.before.trimEnd()} shift={3} /></PictureFolder></div>
         </div>
       )}
       {!removed && (
         <div className="review-block review-after">
           <span className="visually-hidden">{added ? 'Added' : 'After'}</span>
-          <div className="review-text"><Markdown source={after} shift={3} /></div>
+          <div className="review-text"><PictureFolder value={`${folder}/after`}><Markdown source={after} shift={3} /></PictureFolder></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ReviewPicture shows a picture the result adds, changes or removes, as the agent found it and as it left it.
+function ReviewPicture({ page, folder }: { page: ReviewPage; folder: string }) {
+  const address = encodeURIComponent(pageFile(page.path));
+  return (
+    <div className="review-pictures">
+      {page.status !== 'added' && (
+        <div className="review-block">
+          <span className="visually-hidden">Before</span>
+          <PictureFolder value={`${folder}/before`}><Picture address={address} alt={pageTitleOf(page)} /></PictureFolder>
+        </div>
+      )}
+      {page.status !== 'removed' && (
+        <div className="review-block review-after">
+          <span className="visually-hidden">{page.status === 'added' ? 'Added' : 'After'}</span>
+          <PictureFolder value={`${folder}/after`}><Picture address={address} alt={pageTitleOf(page)} /></PictureFolder>
         </div>
       )}
     </div>
@@ -267,6 +292,8 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   const keys = useRef<Partial<Record<ReviewAction, string>>>({});
   const sectionRef = useRef<HTMLElement>(null);
   const resultPath = `/${encodeURIComponent(name)}/results/${encodeURIComponent(jobID)}`;
+  // The pictures the review shows are the result's own, so they do not change when the notebook does.
+  const pictures = `results/${encodeURIComponent(jobID)}/pictures`;
   const headingID = `review-heading-${jobID}`;
   // An action's result shows in place, as this review's toast; once it ends, the state line and its Undo chip show.
   const resultScope = `review:${jobID}`;
@@ -427,7 +454,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
         }
       } else if (action === 'keep-rest') {
         // The body asks the server to keep the pages that can be kept and leave out the rest; the server checks them again.
-        await write(keptSomeWords(keepablePages.length, cannotKeepPages), () => notebookCall(`${resultPath}/keep`, 'POST', csrf, { skip_pages_with_problems: true }), true);
+        await write(keptSomeWords(keepablePages, cannotKeepPages), () => notebookCall(`${resultPath}/keep`, 'POST', csrf, { skip_pages_with_problems: true }), true);
         setPending('');
         setOutcome('kept');
         setReview((current) => current && { ...current, kept: true });
@@ -540,8 +567,8 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
     sectionRef.current?.querySelector<HTMLButtonElement>('.review-actions .icon-action')?.focus();
   };
 
-  const asks: Record<ReviewAction, string> = { keep: keepWords, 'keep-rest': keepSomeAsk(keepablePages.length, cannotKeepPages), discard: discardWords, restore: restoreWords, combine: combineWords, ...choiceAsks };
-  const yes: Record<ReviewAction, string> = { keep: 'Yes, keep these changes', 'keep-rest': `Yes, keep the ${pageCount(keepablePages.length)}`, discard: 'Yes, discard these changes', restore: 'Yes, restore it', combine: 'Yes, combine the changes', ...choiceYes };
+  const asks: Record<ReviewAction, string> = { keep: keepWords, 'keep-rest': keepSomeAsk(keepablePages, cannotKeepPages), discard: discardWords, restore: restoreWords, combine: combineWords, ...choiceAsks };
+  const yes: Record<ReviewAction, string> = { keep: 'Yes, keep these changes', 'keep-rest': `Yes, keep the ${changeCount(keepablePages)}`, discard: 'Yes, discard these changes', restore: 'Yes, restore it', combine: 'Yes, combine the changes', ...choiceYes };
   const busyWords: Record<ReviewAction, string> = { keep: 'Keeping…', 'keep-rest': 'Keeping…', discard: 'Discarding…', restore: 'Restoring…', combine: 'Starting…', mine: 'Keeping…', factory: 'Applying…', both: 'Keeping…' };
 
   return (
@@ -572,9 +599,9 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
       {review.pages.length > 0 && !combining && (
         <ul className="review-pages" aria-label="Changed pages">
           {review.pages.map((page) => {
-            const mark = reviewMarks[page.status] ?? reviewMarks.changed;
+            const mark = page.status === 'added' && isPicture(page) ? newPictureMark : reviewMarks[page.status] ?? reviewMarks.changed;
             // A kept page's name opens it in the notebook.
-            const open = kept && !page.problem && page.status !== 'removed';
+            const open = kept && !page.problem && page.status !== 'removed' && !isPicture(page);
             return <li className="review-page" key={page.path}>
               <div className="review-page-head">
                 <span className="review-page-mark" data-status={page.status} role="img" aria-label={mark.word} title={mark.word}><Icon name={mark.icon} /></span>
@@ -582,8 +609,9 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
                 {page.problem && <span className="review-status">{kept ? reviewLeftOut : keepSome ? reviewWillBeLeftOut : reviewCannotKeep}</span>}
               </div>
               {page.problem && !kept && <p className="review-problem">{keepSome ? leftOutWords(page) : page.problem}</p>}
+              {isPicture(page) && !page.problem && <PageLinks name={name} pages={null}><ReviewPicture page={page} folder={pictures} /></PageLinks>}
               <LoadedPageLinks name={name} text={page.regions.map((region) => `${region.before}\n${region.after}`).join('\n')}>
-                {page.regions.map((region, index) => <ReviewRegionBlocks key={index} region={region} title={page.status === 'added' && index === 0 ? pageTitleOf(page) : undefined} />)}
+                {page.regions.map((region, index) => <ReviewRegionBlocks key={index} region={region} folder={pictures} title={page.status === 'added' && index === 0 ? pageTitleOf(page) : undefined} />)}
               </LoadedPageLinks>
             </li>;
           })}
@@ -603,21 +631,21 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
         <div className="review-confirm" data-message="error" tabIndex={-1} data-outcome>
           <p>{clashLead}</p>
           <ul className="review-links review-history" aria-label="Pages to check">
-            {clash.map((file) => <li key={file}><a href={historyHref(name, file)}>History for {titleOf(file)}</a></li>)}
+            {clash.map((file) => <li key={file}>{hasHistory(file) ? <a href={historyHref(name, file)}>History for {titleOf(file)}</a> : titleOf(file)}</li>)}
           </ul>
         </div>
       )}
       {stale && !closed && (
         <div className="review-confirm" data-message="error" tabIndex={-1} data-outcome>
-          <p>{staleWords}</p>
+          <p>{stale.some(hasHistory) ? staleWords : stalePictureWords}</p>
           <ul className="review-links">
-            {stale.map((file) => <li key={file}><a href={historyHref(name, file)}>Open History for {titleOf(file)}</a></li>)}
+            {stale.map((file) => <li key={file}>{hasHistory(file) ? <a href={historyHref(name, file)}>Open History for {titleOf(file)}</a> : titleOf(file)}</li>)}
           </ul>
         </div>
       )}
       {error && <p data-message="error" tabIndex={-1} data-outcome className="notebook-error">{error}</p>}
       {cannotKeep > 0 && !closed && !kept && !released && !elsewhere && !combining && !handChoices && (!pending || pending === 'keep' || pending === 'keep-rest') && (
-        <p className="review-cannot-keep">{keepSome ? cannotKeepSomeWords(cannotKeepPages, keepablePages.length) : cannotKeepWords(cannotKeepPages)}</p>
+        <p className="review-cannot-keep">{keepSome ? cannotKeepSomeWords(cannotKeepPages, keepablePages) : cannotKeepWords(cannotKeepPages)}</p>
       )}
       {pending && !closed && (
         <div className="review-confirm">
@@ -650,7 +678,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
         <>
           <div className="review-actions actions">
             {!kept && !released && !clash && !elsewhere && !keepSome && !keepNone && <button type="button" data-action="keep" onClick={() => setPending('keep')} disabled={busy} aria-label="Keep these changes" title="Keep these changes">Keep</button>}
-            {!kept && !released && !clash && !elsewhere && keepSome && <button type="button" data-action="keep-rest" onClick={() => setPending('keep-rest')} disabled={busy}>Keep the {pageCount(keepablePages.length)} that can be kept</button>}
+            {!kept && !released && !clash && !elsewhere && keepSome && <button type="button" data-action="keep-rest" onClick={() => setPending('keep-rest')} disabled={busy}>Keep the {changeCount(keepablePages)} that can be kept</button>}
             {!kept && !released && clash && !elsewhere && <button type="button" data-action="combine" onClick={() => setPending('combine')} disabled={busy}>Combine the changes</button>}
             {!kept && <button type="button" className={keepNone && !clash && !elsewhere && !released ? undefined : 'secondary'} data-action="discard" onClick={() => setPending('discard')} disabled={busy} aria-label="Discard these changes" title="Discard these changes">Discard</button>}
             {kept && keptAction}

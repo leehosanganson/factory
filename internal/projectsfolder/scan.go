@@ -144,9 +144,13 @@ func (f *Folder) inspect(ctx context.Context, name string, taken func(string) bo
 // exceeds the file or byte limit. Version control internals and dependency
 // folders are skipped, as they are never copied for work.
 func (f *Folder) checkSize(dir string) error {
-	files := 0
-	var bytes int64
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	_, _, err := f.measure(dir)
+	return err
+}
+
+// measure is checkSize with the number of files and bytes it counted.
+func (f *Folder) measure(dir string) (files int, bytes int64, err error) {
+	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -168,7 +172,7 @@ func (f *Folder) checkSize(dir string) error {
 		return nil
 	})
 	if errors.Is(err, errOverLimit) {
-		return ErrTooLarge
+		return files, bytes, ErrTooLarge
 	}
-	return err
+	return files, bytes, err
 }

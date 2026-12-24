@@ -137,6 +137,19 @@ test('Changes shows words, rewrites and nearby text by default', async ({ page }
   await expect(article).toBeVisible();
 });
 
+test('note pictures in Changes and Whole page', async ({ page }) => {
+  const mock = freshMock();
+  mock.history[1].content = 'Plan';
+  mock.history[0].content = 'Plan\n\n![Oak](Oak.gif)';
+  await open(page, mock);
+  await page.route('**/house-plan/pictures/Oak.gif', route => route.fulfill({ body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64'), contentType: 'image/gif' }));
+  await openHistory(page);
+  await openVersion(page, mock.history[0].description, 'Current version');
+  await expect(page.getByAltText('Oak')).toBeVisible();
+  await page.getByRole('button', { name: 'Whole page' }).click();
+  await expect(page.getByAltText('Oak')).toBeVisible();
+});
+
 test('Changes keeps table cells, link destinations and formatting changes visible', async ({ page }) => {
   const mock = freshMock();
   mock.history[1].content = 'Room | Cost\n--- | ---\nBath | 42\n\nBudget\n\n[Plan](a.md)';

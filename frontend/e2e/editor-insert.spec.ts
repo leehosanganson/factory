@@ -13,7 +13,7 @@ test('typing / lists what can be inserted, typing filters it, and arrows and Ent
   const { editor } = await openEditor(page, 'Kitchen\n');
   await placePageCursor(editor);
   await page.keyboard.type('/');
-  await expect(menu(page).getByRole('option')).toHaveText(['Heading 1', 'Heading 2', 'Heading 3', 'Bulleted list', 'Numbered list', 'Checklist', 'Quote', 'Code', 'Table', 'Divider', 'Date', 'Link to a page', 'Assign to Claude Code', 'Assign to Codex']);
+  await expect(menu(page).getByRole('option')).toHaveText(['Heading 1', 'Heading 2', 'Heading 3', 'Bulleted list', 'Numbered list', 'Checklist', 'Quote', 'Code', 'Table', 'Divider', 'Date', 'Picture', 'Link to a page', 'Assign to Claude Code', 'Assign to Codex']);
   await expect(chosen(page)).toHaveText('Heading 1');
   await expect(editor).toBeFocused();
   // The text names the chosen row, so a screen reader reads it while focus stays in the text.
@@ -232,7 +232,8 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, {
     await expect(more).toBeVisible();
     await expect(more).not.toHaveAttribute('data-end');
     await expectWholeRows(page);
-    for (let row = 1; row < 14; row++) {
+    const rows = await menu(page).getByRole('option').count();
+    for (let row = 1; row < rows; row++) {
       await page.keyboard.press('ArrowDown');
       await expect(chosen(page)).toBeInViewport({ ratio: 1 });
       await expectWholeRows(page);

@@ -21,6 +21,10 @@ var (
 	notebookSyncInterval = 2 * time.Second
 	// notebookHotInterval is the faster interval the Controller asks for after a browser call.
 	notebookHotInterval = time.Second
+	// notebookPieceInterval follows a piece of a picture, for notebookPieceTime: the browser sends the next piece as soon
+	// as it has the answer, and a photo has many.
+	notebookPieceInterval = 50 * time.Millisecond
+	notebookPieceTime     = 2 * time.Second
 )
 
 const (
@@ -73,6 +77,7 @@ type notebookCall struct {
 // Answers that did not reach the Controller are sent again on the next sync.
 func runNotebookSync(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient) {
 	var pending []notebookResult
+	var pieceAt time.Time // when the last piece of a picture was here
 	for {
 		// One result goes per request, so a single refused result never holds back the others.
 		var send []notebookResult
@@ -102,6 +107,9 @@ func runNotebookSync(ctx context.Context, config restserver.RemoteWorkerConfig, 
 		}
 		for _, call := range response.Ops {
 			pending = append(pending, runNotebookDelivery(ctx, config.ProjectsFolder, call, received))
+			if call.Kind == "add_picture" {
+				pieceAt = time.Now()
+			}
 		}
 		if len(pending) > 0 {
 			continue
@@ -109,6 +117,9 @@ func runNotebookSync(ctx context.Context, config restserver.RemoteWorkerConfig, 
 		wait := notebookSyncInterval
 		if response.Hot {
 			wait = notebookHotInterval
+		}
+		if time.Since(pieceAt) < notebookPieceTime {
+			wait = min(wait, notebookPieceInterval)
 		}
 		if !sleepNotebook(ctx, wait) {
 			return
@@ -244,7 +255,56 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		for _, page := range list.Pages {
 			dtos = append(dtos, notebookPageFor(page))
 		}
-		return json.Marshal(map[string]any{"pages": dtos, "truncated": list.Truncated, "skipped": list.Skipped})
+		return json.Marshal(map[string]any{"pages": dtos, "pictures": list.Pictures, "truncated": list.Truncated, "skipped": list.Skipped})
+	case "add_picture":
+		var args struct {
+			Upload string `json:"upload"`
+			File   string `json:"file"`
+			Offset int64  `json:"offset"`
+			Data   []byte `json:"data"`
+			Done   bool   `json:"done"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		picture, err := folder.AddPicture(ctx, call.Notebook, projectsfolder.PictureChunk{Upload: args.Upload, File: args.File, Offset: args.Offset, Data: args.Data, Done: args.Done}, names.Credits)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(picture)
+	case "abort_picture":
+		var args struct {
+			Upload string `json:"upload"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		if err := folder.AbortPicture(ctx, call.Notebook, args.Upload); err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]bool{"aborted": true})
+	case "read_picture":
+		var args struct {
+			File    string `json:"file"`
+			Offset  int64  `json:"offset"`
+			Limit   int    `json:"limit"`
+			ShortID string `json:"short_id"`
+			Before  bool   `json:"before"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		var piece projectsfolder.PicturePiece
+		var err error
+		if args.ShortID == "" {
+			piece, err = folder.ReadPicture(ctx, call.Notebook, args.File, args.Offset, args.Limit)
+		} else {
+			piece, err = folder.ReadResultPicture(ctx, call.Notebook, args.ShortID, args.File, args.Before, args.Offset, args.Limit)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"size": piece.Size, "hash": piece.Hash, "data": piece.Data})
 	case "list_sources":
 		list, err := folder.ListSources(ctx, call.Notebook)
 		if err != nil {
@@ -507,6 +567,22 @@ func notebookMessage(err error) (string, string) {
 		return "not_found", projectsfolder.ErrPageNotFound.Error()
 	case errors.Is(err, projectsfolder.ErrVersionNotFound):
 		return "not_found", projectsfolder.ErrVersionNotFound.Error()
+	case errors.Is(err, projectsfolder.ErrBadPictureName):
+		return "invalid", projectsfolder.ErrBadPictureName.Error()
+	case errors.Is(err, projectsfolder.ErrPictureKind):
+		return "invalid", projectsfolder.ErrPictureKind.Error()
+	case errors.Is(err, projectsfolder.ErrPictureTooLarge):
+		return "picture_too_large", projectsfolder.ErrPictureTooLarge.Error()
+	case errors.Is(err, projectsfolder.ErrPictureMissing):
+		return "not_found", projectsfolder.ErrPictureMissing.Error()
+	case errors.Is(err, projectsfolder.ErrPictureUnsupported):
+		return "unsupported", projectsfolder.ErrPictureUnsupported.Error()
+	case errors.Is(err, projectsfolder.ErrPicturesFull):
+		return "notebook_full", projectsfolder.ErrPicturesFull.Error()
+	case errors.Is(err, projectsfolder.ErrPicturesNoRoom):
+		return "notebook_full", projectsfolder.ErrPicturesNoRoom.Error()
+	case errors.Is(err, projectsfolder.ErrPictureUploadsBusy):
+		return "uploads_busy", projectsfolder.ErrPictureUploadsBusy.Error()
 	case errors.Is(err, projectsfolder.ErrPageTooLarge):
 		return "page_too_large", projectsfolder.ErrPageTooLarge.Error()
 	case errors.Is(err, projectsfolder.ErrPageUnsupported):

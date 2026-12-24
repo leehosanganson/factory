@@ -354,8 +354,10 @@
 .review-actions:has([data-action="keep"]) { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; }
 .review-block:not(.review-after) { color: var(--muted); }
 .review-block:not(.review-after) .review-text { text-decoration: line-through; }
+.review-block:not(.review-after) .page-picture img { opacity: .5; }
 .review-block.review-after { color: var(--accent); }
 .review-after .review-text :is(p, li) { width: fit-content; background: var(--accent-tint); text-decoration: underline; }
+.review-after .review-text :is(p, li):has(> .page-picture) { background: none; }
 .review-block .review-text, .review-block .markdown { color: inherit; }
 @media screen and (max-width: 640px) {
   .writing-page .page-tools { top: env(safe-area-inset-top); }
