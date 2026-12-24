@@ -343,7 +343,15 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   </details>;
   const visible = threads.filter(thread => matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && matchesDueFilter(thread.due_date, requestStatus(thread).key === 'done', dueFilter)
     && matchesPriorityFilter(thread, priorityFilter) && matchesLabelFilter(thread, labelFilter));
-  const showProject = new Set(threads.map(thread => thread.project).filter(Boolean)).size > 1;
+  // A card has room for one name, so it shows the one that tells the board's requests apart: the project when they are in
+  // several, or the folder when all of them are in one. The request itself shows both.
+  const places = [...new Set(threads.flatMap(thread => thread.project ? [thread.project] : []))].map(folderLabel);
+  const severalProjects = new Set(places.map(({ project, alias }) => project?.id ?? alias)).size > 1;
+  const cardProject = (alias?: string) => {
+    if (!alias || places.length < 2) return undefined;
+    const { project, folder } = folderLabel(alias);
+    return severalProjects && project ? project.name : folder;
+  };
   const firstAnswer = awaitingAnswer[0]?.id;
   const [visibleAnswer, setVisibleAnswer] = useState<string>();
   useEffect(() => {
@@ -451,7 +459,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   const cards = (rows: Thread[], group: BoardLane) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
     registerTicket={registerTicket} onSelect={selectCard} onCheck={onAskCheck && checkCard} asking={asking}
     onRestart={onRestart && restartCard} restarting={restarting} error={cardErrors[thread.id]}
-    showProject={showProject} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={cardAssign} laneStatus={laneStatus[group]}
+    project={cardProject(thread.project)} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={cardAssign} laneStatus={laneStatus[group]}
     onMenu={openMenu} menuTools={!phone && group !== 'done' && group !== 'stopped'} canMark={editable(thread)} menuOpen={menuThread?.id === thread.id}
     moving={drag?.id === thread.id} shift={drag?.shifts?.[thread.id]}/>);
   const canAdd = !!repositories?.length;

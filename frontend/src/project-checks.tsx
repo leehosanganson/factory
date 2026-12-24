@@ -2,7 +2,7 @@ import { ListError } from './page';
 import { Hint } from './hint';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { repositoryLabel } from './folder-names';
+import { useFolderLabel } from './folder-names';
 import { announce, useAnnounce } from './announcer';
 
 // The project check presets a person can choose. The names are fixed on the server too.
@@ -173,7 +173,8 @@ export function ProjectChecksChoice({ project, csrf, label, hideWhenOpen = false
 }
 
 // ProjectChecksSettings lists the projects an operator can see and sets each one's check preset.
-export function ProjectChecksSettings({ csrf, projects, folders = [], notebooks }: { csrf: string; projects: string[]; folders?: string[]; notebooks?: string[] }) {
+export function ProjectChecksSettings({ csrf, projects, notebooks }: { csrf: string; projects: string[]; notebooks?: string[] }) {
+  const folderLabel = useFolderLabel();
   const [presets, setPresets] = useState<Record<string, ProjectCheckPreset | null>>({});
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -198,7 +199,7 @@ export function ProjectChecksSettings({ csrf, projects, folders = [], notebooks 
         {projects.map((project) => {
           const preset = presets[project];
           const title = presetChoices.find(option => option.value === preset)?.title ?? preset;
-          const name = notebooks?.includes(project) ? `Notebook: ${project}` : repositoryLabel(project, folders);
+          const name = (notebooks?.includes(project) ? 'Notebook: ' : '') + folderLabel(project).text;
           return (
             <li key={project}>
               <span className="project-checks-name">{name}</span>

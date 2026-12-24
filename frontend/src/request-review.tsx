@@ -14,7 +14,7 @@ import { SaveAsTemplate } from './request-templates';
 import { ThreadGoalControl, type GoalRef } from './goals';
 import { NotebookReview } from './notebook-review';
 import { isNotebookRepository } from './notebook-api';
-import { repositoryLabel } from './folder-names';
+import { useFolderLabel } from './folder-names';
 import { Discussion, type DiscussionProps } from './discussion';
 import { threadAgentLabel, type AgentChoice } from './agent-field';
 import { StopRequest } from './stop-request';
@@ -686,6 +686,7 @@ function TeammateJobs({ jobs, status, decidedAbove }: { jobs: Job[]; status: Sta
 }
 
 export function RequestReview(props: ReviewProps) {
+  const folderLabel = useFolderLabel();
   const { thread, threadJobs, threadReadOnly, session, threadGoal, threadHeading, assign, applyDueDate } = props;
   // The checks and Approve below ask whether every document can be read here.
   useShownWhole();
@@ -777,8 +778,8 @@ export function RequestReview(props: ReviewProps) {
         {threadRepository && (
           <p>
             {isNotebookRepository(threadRepository) || (!threadReadOnly && latest && isNotebookJob(latest))
-              ? 'Notebook: ' + threadRepository
-              : 'Project: ' + repositoryLabel(threadRepository, session.folder_projects ?? [])}
+              ? 'Notebook: '
+              : 'Project: '}{folderLabel(threadRepository).text}
           </p>
         )}
         {!threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
@@ -798,7 +799,7 @@ export function RequestReview(props: ReviewProps) {
           <p className="job-meta">
             Request <code>{thread.id}</code>
           </p>
-          <Instructions jobs={threadJobs} folders={session.folder_projects ?? []}/>
+          <Instructions jobs={threadJobs}/>
           {threadJobs.map((job, index) => (
             <div key={job.id}>
               <strong>{index === 0 ? 'First request' : 'Follow-up request ' + index}</strong>
@@ -1062,7 +1063,8 @@ function EarlierAttempts(review: OwnerProps) {
   );
 }
 // Instructions keeps what each run was sent. The discussion shows the same words, so they wait under Details.
-function Instructions({ jobs, folders }: { jobs: Job[]; folders: string[] }) {
+function Instructions({ jobs }: { jobs: Job[] }) {
+  const folderLabel = useFolderLabel();
   if (!jobs.some((job) => job.specification)) return null;
   return (
     <details className="submitted-specification">
@@ -1075,8 +1077,8 @@ function Instructions({ jobs, folders }: { jobs: Job[]; folders: string[] }) {
                 <strong>
                   {index === 0 ? 'First request' : 'Follow-up request ' + index} ·{' '}
                   {isNotebookJob(job)
-                    ? 'Notebook: ' + job.specification.repository
-                    : 'Project: ' + repositoryLabel(job.specification.repository, folders)}
+                    ? 'Notebook: '
+                    : 'Project: '}{folderLabel(job.specification.repository).text}
                 </strong>
               )}
               <p className="specification-text">{job.specification.task}</p>
