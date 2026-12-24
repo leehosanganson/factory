@@ -2,6 +2,7 @@ import { Select } from './select';
 import { Icon, IconButton, IconLink } from './icons';
 import { Face } from './face';
 import { date, shortAgo } from './dates';
+import { ProjectLock } from './project-lock';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { jobStatus, statusEntry, StatusChip } from './status';
@@ -86,7 +87,8 @@ function workingSummaryLine(counts: WorkingCounts): string {
 }
 
 // NotebooksPage lists the notebooks and offers New notebook.
-export function NotebooksPage({ csrf, agentOf }: { csrf: string; agentOf: AgentOf }) {
+// projects changes when the projects the person may open do, so the list is read again.
+export function NotebooksPage({ csrf, agentOf, projects }: { csrf: string; agentOf: AgentOf; projects?: string }) {
   const [notebooks, setNotebooks] = useState<NotebookSummary[]>();
   const [failed, setFailed] = useState('');
   // The Requests page links to #notebooks/new to open the New notebook form straight away.
@@ -133,7 +135,7 @@ export function NotebooksPage({ csrf, agentOf }: { csrf: string; agentOf: AgentO
       .catch((caught) => { if (active) setFailed(caught instanceof NotebookError && caught.message ? caught.message : listFailure); })
       .finally(() => { if (active) setPending(false); });
     return () => { active = false; };
-  }, [attempt]);
+  }, [attempt, projects]);
   const workingSummary = workingCounts ? workingSummaryLine(workingCounts) : '';
   // Working on is left out while it loads and when it has nothing to show, so an empty list adds no weight to the page.
   const failures = workingSummary && workingCounts ? workingCounts.failed : 0;
@@ -160,7 +162,7 @@ export function NotebooksPage({ csrf, agentOf }: { csrf: string; agentOf: AgentO
           {notebooks.map((notebook) => (
             <li key={notebook.name}><a className="notebook-link" href={notebookHref(notebook.name)}>
               <span className="notebook-cover" aria-hidden="true">{Array.from((notebook.title || notebook.name).trim())[0]?.toUpperCase()}</span>
-              <span>{notebook.title || notebook.name}</span>
+              <span>{notebook.title || notebook.name}</span><ProjectLock name={notebook.name}/>
             </a></li>
           ))}
         </ul>

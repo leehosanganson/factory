@@ -71,6 +71,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             or self.command == "DELETE" and re.fullmatch(r"/ui/api/v1/github/projects/[A-Za-z0-9_.-]+", path) and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/intake" and not parsed.query
             or self.command == "PUT" and re.fullmatch(r"/ui/api/v1/intake/[A-Za-z0-9_.-]+", path) and not parsed.query
+            or self.command == "GET" and path == "/ui/api/v1/projects/access" and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/teammates" and not parsed.query
             or self.command == "POST" and path in ("/ui/api/v1/teammates", "/ui/api/v1/teammates/reset", "/ui/api/v1/teammates/remove", "/ui/api/v1/teammates/team-name", "/ui/api/v1/teammates/member-invites", "/ui/api/v1/teammates/two-step/reset", "/ui/api/v1/account/password", "/ui/api/v1/account/name") and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/account/two-step" and not parsed.query
