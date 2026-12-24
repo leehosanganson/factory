@@ -634,17 +634,21 @@ test('focus in the list holds its order, and the order sorts once focus leaves',
   await expect.poll(async () => (await titles(page))[0]).toBe('Pay the plumber');
 });
 
-test('a list that empties under the pointer does not keep the hold when it comes back', async ({ page }) => {
+test('a list that empties under the pointer sorts what arrives after it comes back', async ({ page }) => {
   test.setTimeout(60000);
-  await signIn(page);
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  await signIn(page, { requestsHold: held });
   await openEverything(page);
-  await expect(rows(page).first()).toBeVisible();
+  await expect.poll(() => titles(page)).toContain('Home renovation');
   await rows(page).first().hover();
   await search(page).fill('zzzz');
-  await expect(page.getByText('Nothing found.', { exact: true })).toBeVisible({ timeout: 5000 });
+  await expect(rows(page)).toHaveCount(0);
   await page.mouse.move(0, 0);
   await search(page).fill('');
-  await expect.poll(() => titles(page)).toEqual(['Pay the plumber', 'Check the roof quote', 'Order tiles', 'Home renovation', 'Renovation plan', 'Shop plan', 'Window ideas', 'Kitchen budget', 'Plan the shop window', 'Fix the login bug']);
+  await expect.poll(() => titles(page)).toContain('Home renovation');
+  release();
+  await expect.poll(async () => (await titles(page))[0]).toBe('Pay the plumber');
 });
 
 test('a phone shows the project under each title and does not scroll sideways', async ({ page }) => {
