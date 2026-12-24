@@ -7,7 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { RequestPeek } from './request-peek';
 import { ConfirmHost, confirmLayer } from './layer';
 import { Announcer, useAnnounce, announce } from './announcer';
-import { leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
+import { forgetActions, leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { ListError, LoadingRows, Page, PageNotices } from './page';
 import { InboxList, type Notification } from './inbox';
@@ -60,7 +60,7 @@ import { SignInPage, passwordAdvice, passwordRefused, tokenRefused } from './sig
 import { clearUnsentText, loadCompose } from './draft-storage';
 import type { EntryPage } from './discussion';
 import { ProjectSourceContext, useProjectSource } from './project-source';
-import { FolderProjectsContext } from './repository-field';
+import { FolderNames, FolderProjectsContext } from './folder-names';
 import { LimitedProjectsContext } from './project-lock';
 import { type ApiError, passwordChangeRequiredEvent, api, idempotency } from './api';
 import { limitationWords } from './limitation-words';
@@ -229,6 +229,8 @@ function App() {
   const [threadReadOnly, setThreadReadOnly] = useState(false);
   const [boardScope, setBoardScope] = useState<'mine' | 'project'>('mine');
   const [projectThreads, setProjectThreads] = useState<Thread[]>([]);
+  // Before the effects of the pages, whose first reads belong to the new session.
+  useLayoutEffect(forgetActions, [session.authenticated]);
   const people = usePeople(!!session.authenticated, session.csrf ?? '', session.account_name);
   const [projectCursor, setProjectCursor] = useState('');
   const [projectHasMore, setProjectHasMore] = useState(false);
@@ -492,6 +494,8 @@ function App() {
     window.addEventListener(passwordChangeRequiredEvent, requireChange);
     return () => window.removeEventListener(passwordChangeRequiredEvent, requireChange);
   }, []);
+  // checkSession reads the session again, as after a change to the folders it lists.
+  const checkSession = useRef(() => {});
   const { live: threadsLive, refresh: readBoardAgain } = useThreadEvents(session.authenticated && !session.must_change_password, refreshFromEvents);
   useEffect(() => {
     if (!session.authenticated || session.must_change_password) return;
@@ -527,6 +531,7 @@ function App() {
       return false;
     }
     const checkOnFocus = () => { void checkSubmitterSession(); };
+    checkSession.current = session.role === 'submitter' ? checkOnFocus : () => { void refreshReadiness(); };
     if (session.role === 'submitter') window.addEventListener('focus', checkOnFocus);
     else if (session.role === 'operator') window.addEventListener('focus', refreshReadiness);
     let ticks = 0;
@@ -632,6 +637,7 @@ function App() {
       } catch {
         attached = false;
       }
+      if (loginGeneration.current !== generation) return;
     }
     // One message says how the send went, including a goal that could not be attached.
     if (attached) { if (!sentShown) notify(`Sent: ${shorten(request.task)}`, 'note', 'workbench'); }
@@ -654,6 +660,7 @@ function App() {
       } catch {
         attached = false;
       }
+      if (loginGeneration.current !== generation) return;
     }
     // Quick add shows the card right under its field, so it only reads the result out.
     if (attached && quiet) announce(`Added: ${shorten(ticket.task)}`);
@@ -1082,6 +1089,7 @@ function App() {
     <ProjectUser.Provider value={session.principal_id}>
     <AdminInvites.Provider value={session.role === 'submitter' && session.can_invite === false}>
     <FolderProjectsContext.Provider value={folderNames}>
+    <FolderNames.Provider value={directory.nameOf}>
     <LimitedProjectsContext.Provider value={session.limited_projects ?? noFolders}>
     <ProjectSourceContext.Provider value={session.role === 'operator' ? projectSource : null}>
       <div className="workbench">
@@ -1113,6 +1121,7 @@ function App() {
       </div>
     </ProjectSourceContext.Provider>
     </LimitedProjectsContext.Provider>
+    </FolderNames.Provider>
     </FolderProjectsContext.Provider>
     </AdminInvites.Provider>
     </ProjectUser.Provider>
@@ -1128,8 +1137,8 @@ function App() {
     unread={unreadSince(visit?.seen ?? lastSeen)} threads={threads} agentOf={agentOf} error={inboxError} retry={() => void refreshInbox()}
     open={(id) => void selectThread(id)}/>;
   const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
-  if (current === 'project') return frame(<ProjectPage key={hash + directory.session} directory={directory} onNewRequest={project => { startNextRequestFrom({ project }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={refreshReadiness} />);
-  if (current === 'everything') return frame(<EverythingPage key={session.principal_id ?? ''} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
+  if (current === 'project') return frame(<ProjectPage key={hash + directory.session} directory={directory} onNewRequest={(project, folders) => { startNextRequestFrom({ project, folders }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={() => checkSession.current()} />);
+  if (current === 'everything') return frame(<EverythingPage key={session.principal_id ?? ''} directory={directory} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
   if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={notificationLink}>{inbox}</Page>);
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'account') return frame(<Page id="account" title="Account">

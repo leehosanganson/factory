@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { agentValue, anyAgent, AssigneePicker, assigneeOptions, parseAssignee, personValue } from './assignee-picker';
 import type { AgentChoice } from './agent-field';
 import type { Person } from './thread-owner';
@@ -7,7 +7,8 @@ import { useAnnounce } from './announcer';
 import { type ApiError, api, idempotency } from './api';
 import { Sheet } from './layer';
 import { shorten } from './recent-requests';
-import { FolderProjectsContext, RepositoryField, repositoryLabel } from './repository-field';
+import { useFolderLabel } from './folder-names';
+import { RepositoryField } from './repository-field';
 import { SchedulePicker, describeCron } from './schedule-words';
 
 // ScheduleStart is a request to repeat, carried from a finished request or a saved one.
@@ -133,11 +134,11 @@ export function EditScheduleSheet({ definition, newer, repositories, people, age
   onSave: (change: Omit<ReturnType<typeof values>, 'assignee'> & { assignee?: ScheduleAssignee }) => Promise<void>;
   returnFocus: () => HTMLElement | null | undefined;
 }) {
-  const folders = useContext(FolderProjectsContext);
+  const folderLabel = useFolderLabel();
   const cancel = useRef<HTMLButtonElement>(null);
   const removed = newer?.status === 'removed';
   const conflict = newer && (removed ? 'This schedule was removed while you were editing, so your changes cannot be saved.'
-    : `This schedule changed while you were editing. Your changes are not saved. It now reads “${shorten(newer.task)}”, ${describeCron(newer.cron).replace(/^./, (first) => first.toLowerCase())}, in ${repositoryLabel(newer.repository, folders)}.`);
+    : `This schedule changed while you were editing. Your changes are not saved. It now reads “${shorten(newer.task)}”, ${describeCron(newer.cron).replace(/^./, (first) => first.toLowerCase())}, in ${folderLabel(newer.repository).text}.`);
   useAnnounce(conflict, 'assertive');
   // The safe choice has the focus, so Enter never saves over the newer version by surprise.
   useEffect(() => { if (newer) cancel.current?.focus(); }, [newer]);

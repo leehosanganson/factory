@@ -1,0 +1,132 @@
+import { useRef, useState, type FormEvent } from 'react';
+import { endToast, notify } from './actions';
+import { useAnnounce } from './announcer';
+import { MenuButton, Sheet } from './layer';
+import { messageOf, notebookCall, NotebookError } from './notebook-api';
+import { notebookHref } from './notebook-links';
+import { notebookTemplates } from './notebooks';
+import { FolderChoices, follow, keepFocus, makeMain, moveFolders, useOpen, type Editing } from './project-edit';
+import { ProjectMark } from './project-pictures';
+import { Select } from './select';
+
+// changed reads the folders of the session again, so a new notebook is known at once.
+type Adding = Editing & { changed: () => void };
+
+// ProjectAdd is the + of a project's page: everything that can be started or put in there.
+export function ProjectAdd({ newRequest, ...adding }: Adding & { newRequest?: () => void }) {
+  const [open, setOpen] = useState<'folders' | 'notebook'>();
+  const box = useRef<HTMLSpanElement>(null);
+  const close = () => setOpen(undefined);
+  return <span ref={box} className="project-add">
+    <MenuButton label="Add to project" icon="plus" className="page-more" menuClassName="page-more-menu">
+      {newRequest && <button type="button" onClick={newRequest}>New request</button>}
+      <button type="button" onClick={() => setOpen('notebook')}>New notebook</button>
+      <button type="button" onClick={() => setOpen('folders')}>Add folders</button>
+    </MenuButton>
+    {open === 'folders' && <FolderChoices {...adding} button={() => box.current?.querySelector('button') ?? null} onClose={close}/>}
+    {open === 'notebook' && <NewNotebook {...adding} onClose={close}/>}
+  </span>;
+}
+
+// NewNotebookButton stands where the pages of a project would be.
+export function NewNotebookButton(adding: Adding) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" className="project-start" aria-haspopup="dialog" onClick={() => setOpen(true)}>New notebook</button>
+    {open && <NewNotebook {...adding} onClose={() => setOpen(false)}/>}
+  </>;
+}
+
+// NewNotebook makes a notebook in a project and opens it. In an empty project the form itself says who will see the
+// project, so the notebook becomes the main folder only as ticked there. One that is made but could not be put in stays,
+// and is said to, with a second try.
+function NewNotebook({ project, directory, csrf, changed, onClose }: Adding & { onClose: () => void }) {
+  const [text, setText] = useState('');
+  const [template, setTemplate] = useState('blank');
+  const [error, setError] = useState('');
+  const [shown, setShown] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const empty = !project.main && !project.folders.length;
+  const sending = useRef(false);
+  const open = useOpen();
+  const field = useRef<HTMLInputElement>(null);
+  useAnnounce(error, 'assertive');
+  async function create(title: string, signedIn: () => boolean) {
+    // The project can have been filled meanwhile, and closing the form before anything was sent takes it back.
+    const into = (await directory.refresh())?.find(item => item.id === project.id) ?? project;
+    const first = empty && shown && !into.main && !into.folders.length;
+    if (!open.current || !signedIn()) return;
+    endToast();
+    let made: { name: string; placed: boolean };
+    try {
+      made = await notebookCall('', 'POST', csrf, { title, template, project: project.id });
+    } catch (failure) {
+      const why = failure instanceof NotebookError && failure.code === 'not_found' ? 'This project is not available.' : messageOf(failure);
+      if (!signedIn()) return;
+      if (open.current) setError(why);
+      else notify(`${title} was not made. ${why}`, 'error');
+      void directory.refresh();
+      return;
+    }
+    if (!signedIn()) return;
+    let problem = made.placed ? '' : `${title} is made, but it is not in ${into.name}.`;
+    if (made.placed && first) {
+      try { await makeMain({ directory, csrf }, into, { alias: made.name, title }, 'Someone changed this project first.'); } catch (failure) {
+        problem = `${title} is not the main folder. ${messageOf(failure)}`;
+      }
+    }
+    await directory.refresh();
+    if (!signedIn()) return;
+    changed();
+    const stayed = open.current;
+    if (stayed) onClose();
+    // One that is not in the project leaves the person here, where the folders are put in.
+    const href = stayed && made.placed ? notebookHref(made.name) : undefined;
+    if (href) window.location.hash = href;
+    if (problem) notify(problem, 'error', href, made.placed ? undefined : { text: `Add to ${into.name}`, run: () => {
+      if (signedIn()) void moveFolders({ directory, csrf }, [{ alias: made.name, title, notebook: true, there: true }], into, names => `Added ${names}`, undefined, empty ? first : undefined);
+    } });
+    else if (!stayed) notify(`${title} is made`);
+    if (href) keepFocus(() => { const heading = document.getElementById('notebook-title'); return heading?.textContent ? heading : null; });
+    // The second try is what comes next, and with the focus on it the message stays.
+    else if (stayed) window.setTimeout(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      keepFocus(() => document.querySelector<HTMLElement>('[data-toast] button'));
+    });
+  }
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (sending.current) return;
+    setError('');
+    if (!text.trim()) {
+      setError('Give the notebook a title.');
+      field.current?.focus();
+      return;
+    }
+    sending.current = true;
+    setBusy(true);
+    await create(text.trim(), follow(directory).signedIn);
+    sending.current = false;
+    setBusy(false);
+  }
+  return <Sheet open onClose={onClose} className="request-composer project-form" labelledBy="new-notebook-title" initialFocus={() => field.current}>
+    <h2 id="new-notebook-title">New notebook</h2>
+    <form noValidate autoComplete="off" onSubmit={event => void submit(event)}>
+      <div className="project-form-name">
+        <ProjectMark mark={{ notebook: true }}/>
+        <input ref={field} type="text" aria-label="Title" placeholder="Title" value={text} maxLength={80} required aria-invalid={!!error && !text.trim()} aria-describedby={error ? 'new-notebook-error' : undefined}
+          onChange={event => { setText(event.target.value); setError(''); }}/>
+      </div>
+      <label htmlFor="new-notebook-template">Start from</label>
+      <Select listboxLabel="Start from" id="new-notebook-template" value={template} onChange={event => setTemplate(event.target.value)}>
+        {notebookTemplates.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+      </Select>
+      {empty && <label className="project-shown"><input type="checkbox" checked={shown} onChange={event => setShown(event.target.checked)}/> <span>Show {project.name} to everyone who can open this notebook</span></label>}
+      {error && <p id="new-notebook-error" data-message="error">{error}</p>}
+      <div className="confirm-layer-actions">
+        <button type="button" className="secondary" onClick={onClose}>Cancel</button>
+        <button type="submit" aria-disabled={busy}>Create notebook</button>
+      </div>
+    </form>
+  </Sheet>;
+}

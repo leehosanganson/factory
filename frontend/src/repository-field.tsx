@@ -1,31 +1,34 @@
 import { Select } from './select';
 import { createContext, useContext, type ChangeEvent } from 'react';
-
-// Folder projects still use a different result destination.
-export const FolderProjectsContext = createContext<string[]>([]);
-
-// repositoryLabel shows the empty practice project in plain words; its alias stays "local".
-export function repositoryLabel(name: string, folders: string[] = []): string {
-  if (name === 'local' && !folders.includes(name)) return 'Practice project (empty)';
-  return name;
-}
+import { useFolderLabel } from './folder-names';
 
 export const ProjectUser = createContext<string | undefined>(undefined);
 
-export function useProjectOptions(repositories: string[]) {
+// useRecentFolders remembers the folders this person used, the last one first, on this device.
+export function useRecentFolders() {
   const user = useContext(ProjectUser);
-  const folders = useContext(FolderProjectsContext);
   const key = user && 'factory.projects.recent.' + user;
   let recent: string[] = [];
   try { if (key) recent = localStorage.getItem(key)?.split(',') ?? []; } catch { /* Storage is optional. */ }
   function remember(name: string) {
     try {
-      if (key) localStorage.setItem(key, [name, ...recent.filter(item => item !== name)].slice(0, 5).join(','));
+      if (key) localStorage.setItem(key, [name, ...recent.filter(item => item !== name)].slice(0, 50).join(','));
     } catch { /* Keep the server order. */ }
   }
+  return { recent, remember };
+}
+
+export function useProjectOptions(repositories: string[]) {
+  const label = useFolderLabel();
+  const { recent: used, remember } = useRecentFolders();
+  const recent = used.slice(0, 5);
   const rank = (name: string) => recent.includes(name) ? recent.indexOf(name) : recent.length;
-  const names = [...repositories].sort((a, b) => rank(a) - rank(b));
-  const options = names.map(name => <option key={name} value={name}>{repositoryLabel(name, folders)}</option>);
+  // The folders of one project stand together, after the recent ones and before those that stand alone. While there are
+  // no projects the order is the server's.
+  const labels = repositories.map(label);
+  const sorted = labels.some(({ project }) => project);
+  labels.sort((a, b) => rank(a.alias) - rank(b.alias) || Number(!a.project) - Number(!b.project) || (sorted ? a.text.localeCompare(b.text, undefined, { numeric: true }) : 0));
+  const options = labels.map(({ alias, text }) => <option key={alias} value={alias}>{text}</option>);
   return { options, remember };
 }
 

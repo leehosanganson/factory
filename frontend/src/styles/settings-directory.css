@@ -70,8 +70,9 @@
 
 /* Who may open a project: a group mark, or a lock and overlapping faces, in a column of its own at the end of the row. */
 .project-people-cell { display: flex; justify-content: end; flex: none; width: 156px; margin-right: -6px; }
-.settings-page .project-people { display: flex; align-items: center; justify-content: end; flex: none; gap: 6px; min-height: 30px; margin: 0; padding: 0 6px; border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); box-shadow: none; }
-.settings-page .project-people:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--ink); }
+:is(.settings-page, .project-page) .project-people { display: flex; align-items: center; justify-content: end; flex: none; gap: 6px; min-height: 30px; margin: 0; padding: 0 6px; border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); box-shadow: none; }
+:is(.settings-page, .project-page) .project-people:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--ink); }
+.project-page .project-people-cell { width: auto; margin-right: 0; }
 .face-stack { display: flex; }
 .face-stack > .ticket-face { box-shadow: 0 0 0 2px var(--paper); }
 .face-stack > .ticket-face + .ticket-face { margin-left: -2px; }
@@ -110,7 +111,7 @@
   .project-directory li > strong:has(+ .project-people-cell) { grid-row: 1 / span 3; align-self: center; }
   .project-people-reason { min-height: 44px; }
   .project-people-cell { grid-area: 1 / 2 / span 3; width: auto; }
-  .settings-page .project-people { min-width: 44px; min-height: 44px; }
+  :is(.settings-page, .project-page) .project-people { min-width: 44px; min-height: 44px; }
   .settings-page .github-repositories:not(.teammates-list) li { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-block: 8px; row-gap: 0; }
   .settings-page .github-repositories:not(.teammates-list) li > :is(strong, .folder-reason, .github-confirm) { grid-column: 1 / -1; }
   .settings-page .github-repositories:not(.teammates-list) li > .actions { grid-area: 2 / 2; }

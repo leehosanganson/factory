@@ -175,6 +175,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await page.getByRole('button', { name: 'Options for Suppliers' }).click();
       await expectIconOrWords(page, 'folder menu', 'Take out');
       await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Add to project' }).click();
       await page.getByRole('button', { name: 'Add folders' }).click();
       await page.getByRole('option').first().click();
       await expectIconOrWords(page, 'add list', 'Add');

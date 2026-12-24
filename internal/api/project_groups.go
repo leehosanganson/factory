@@ -328,6 +328,29 @@ func (h *Handler) setFolderProject(w http.ResponseWriter, r *http.Request, alias
 	writeJSON(w, http.StatusOK, answer)
 }
 
+// placeNotebook puts a notebook that was just made into a project its maker sees, and reports whether it is there. The
+// notebook exists either way. It never becomes the main folder, which could show the project's name to more people.
+func (h *Handler) placeNotebook(ctx context.Context, notebook, id string, maker viewer) bool {
+	if notebook == "" {
+		return false
+	}
+	err := maker.changeProjectGroups(ctx, func(ctx context.Context, change projectGroupChange) error {
+		seen, err := change.ProjectGroups(ctx)
+		if err != nil {
+			return err
+		}
+		// The project can be gone, or hidden from them, since the notebook was asked for.
+		if projectGroupByID(seen, id) == nil || !change.MayPlace(notebook, true, seen) {
+			return restjobs.ErrNotFound
+		}
+		return change.PlaceFolder(ctx, notebook, id, false)
+	})
+	if err != nil && !errors.Is(err, restjobs.ErrNotFound) {
+		log.Printf("a new notebook was not put in its project")
+	}
+	return err == nil
+}
+
 // leaveOldProject takes a new notebook out of the project that an older folder of the same name was in. A folder deleted
 // on disk tells nobody, so its place in the project can still be there.
 func (h *Handler) leaveOldProject(ctx context.Context, notebook string, maker viewer) {

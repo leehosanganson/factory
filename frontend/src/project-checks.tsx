@@ -2,7 +2,7 @@ import { ListError } from './page';
 import { Hint } from './hint';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { repositoryLabel } from './repository-field';
+import { repositoryLabel } from './folder-names';
 import { announce, useAnnounce } from './announcer';
 
 // The project check presets a person can choose. The names are fixed on the server too.
