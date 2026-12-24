@@ -132,6 +132,23 @@ test('lists and headings prefix each line the selection touches', async ({ page 
   await expectPageValue(area, '# Buy tiles\n');
 });
 
+test('words typed in front of a heading stay in the heading', async ({ page }) => {
+  const area = await openEditor(page, 'Rooms first\n\n## Budget\n');
+  const heading = 'Rooms first\n\n'.length;
+  await placePageCursor(area, heading);
+  await page.keyboard.type('Our ');
+  await expectPageValue(area, 'Rooms first\n\n## Our Budget\n');
+  await page.keyboard.press('Control+z');
+  await expectPageValue(area, 'Rooms first\n\n## Budget\n');
+  // A # still makes the heading one level smaller, and other lines take what is typed where it is typed.
+  await placePageCursor(area, heading);
+  await page.keyboard.type('#');
+  await expectPageValue(area, 'Rooms first\n\n### Budget\n');
+  await placePageCursor(area, 0);
+  await page.keyboard.type('All ');
+  await expectPageValue(area, 'All Rooms first\n\n### Budget\n');
+});
+
 test('the preview shows the formatting as the page will read it', async ({ page }) => {
   await openEditor(page);
   await select(page, 'kitchen');

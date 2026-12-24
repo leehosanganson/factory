@@ -224,6 +224,16 @@ export type MarkdownEditorProps = {
 // says whether that one had focus; otherwise autoFocus decides.
 export type EditorStart = { text: string; extensions: Extension; selection?: { anchor: number; head: number }; focus?: boolean };
 
+// keepHeading puts words typed in front of a heading's marks after them, so the line stays a heading.
+const keepHeading = EditorView.inputHandler.of((view, from, to, text) => {
+  const line = view.state.doc.lineAt(from);
+  const marks = /^#{1,6}[ \t]+/.exec(line.text);
+  if (view.state.readOnly || view.composing || from !== to || from !== line.from || !marks || !/^[\p{L}\p{N}]/u.test(text)) return false;
+  const at = from + marks[0].length;
+  view.dispatch({ changes: { from: at, insert: text }, selection: { anchor: at + text.length }, userEvent: 'input.type', scrollIntoView: true });
+  return true;
+});
+
 // MarkdownEditor edits Markdown as plain text with live styling. External value changes are applied as the smallest
 // edit, so the cursor stays where it was.
 export function MarkdownEditor({ value, onChange, readOnly = false, label, id, describedBy, autoFocus, onKeyDown, onSelectionChange, onView, live, extensions = [] }: MarkdownEditorProps) {
@@ -264,6 +274,7 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
           markdownLanguage,
           syntaxHighlighting(highlight),
           livePreview,
+          keepHeading,
           // The sticky page tools above and the formatting bar below stay clear of the cursor line.
           // The page's title row stays on top, and so does the bar of suggestions when there is one.
           EditorView.scrollMargins.of(() => ({ top: document.querySelector('.live-suggest-bar') ? 124 : 72, bottom: 96 })),
