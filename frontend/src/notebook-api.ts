@@ -54,9 +54,20 @@ export function messageOf(caught: unknown): string {
 // about six seconds. A refused call was never queued, so the same call can be sent again with its Idempotency-Key.
 const notebookRetryDelays = [2000, 4000];
 
+// pause waits, and stops waiting as soon as the signal is aborted, so a page that was left does not keep retrying.
+function pause(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const aborted = () => new DOMException('The call was stopped.', 'AbortError');
+    if (signal?.aborted) return reject(aborted());
+    const onAbort = () => { window.clearTimeout(timer); reject(aborted()); };
+    const timer = window.setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 // notebookCall sends one request to the notebook routes. Changes send the CSRF token. A refusal as not connected
-// (503 notebook_unavailable) is retried a few times; any other failure is thrown at once.
-export async function notebookCall<T>(path: string, method = 'GET', csrf = '', body?: unknown, key?: string): Promise<T> {
+// (503 notebook_unavailable) is retried a few times; any other failure is thrown at once. A signal stops the call and its retries.
+export async function notebookCall<T>(path: string, method = 'GET', csrf = '', body?: unknown, key?: string, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = {};
   if (key) headers['Idempotency-Key'] = key;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -67,12 +78,13 @@ export async function notebookCall<T>(path: string, method = 'GET', csrf = '', b
       headers,
       credentials: 'same-origin',
       cache: 'no-store',
+      signal,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const value = await response.json().catch(() => ({}));
     if (response.ok) return value as T;
     if (response.status === 503 && value.error?.code === 'notebook_unavailable' && attempt < notebookRetryDelays.length) {
-      await new Promise((resolve) => window.setTimeout(resolve, notebookRetryDelays[attempt]));
+      await pause(notebookRetryDelays[attempt], signal);
       continue;
     }
     const pages = Array.isArray(value.error?.pages) ? value.error.pages.filter((page: unknown): page is string => typeof page === 'string') : [];
