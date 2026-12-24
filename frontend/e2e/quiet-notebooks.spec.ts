@@ -93,34 +93,34 @@ for (const [size, width, height] of [['a laptop', 1280, 30], ['a phone', 390, 44
   await expect(page.locator('main p')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Download the whole notebook (.zip)' })).toHaveCount(0);
   const sent: unknown[] = [];
-  let refusal = { status: 409, code: 'notebook_full', message: 'This notebook is full.' };
-  await page.route('**/folder/notebooks/house-plan/pages/untitled.md', (route) => {
+  let refusal: { code: string; message: string } | null = { code: 'notebook_full', message: 'This notebook is full.' };
+  await page.route('**/folder/notebooks/house-plan/pages/Ideas.md', (route) => {
     if (route.request().method() !== 'PUT') return route.fallback();
     sent.push(route.request().postDataJSON());
-    const { status, code, message } = refusal;
-    return route.fulfill({ status, json: { error: { code, message } } });
+    return refusal ? route.fulfill({ status: 409, json: { error: refusal } }) : route.fulfill({ json: { page: info('Ideas.md', 'Ideas', 0) } });
   });
-  const error = page.locator('[data-message="error"]');
   await start.click();
-  await expect(error).toHaveText('This notebook is full.');
-  await expect(start).toBeEnabled();
-  // Someone else made the page first: it is on the list now, so the button does not fail again and again.
-  refusal = { status: 409, code: 'page_exists', message: 'This page already exists.' };
-  list.pages = [info('untitled.md', 'Untitled', 0)];
-  await start.click();
-  await expect(error).toHaveText('This page already exists.');
-  await expect(page.getByRole('list', { name: 'Pages' }).getByRole('link')).toHaveText(['Untitled']);
   await expect(start).toHaveCount(0);
-  expect(sent).toEqual(Array.from({ length: 2 }, () => ({ content: '# Untitled\n\n', base_hash: '' })));
+  await page.getByLabel('Page title', { exact: true }).fill(' Ideas ');
+  const create = page.getByRole('button', { name: 'Create page', exact: true });
+  expect(Math.round((await create.boundingBox())!.height)).toBe(height);
+  await create.click();
+  await expect(page.locator('[data-message="error"]')).toHaveText('This notebook is full.');
+  refusal = null;
+  await create.click();
+  await expect(page).toHaveURL(/#notebook\/house-plan\/Ideas\.md$/);
+  // Without a hash the save never replaces a page.
+  expect(sent).toEqual(Array.from({ length: 2 }, () => ({ content: '# Ideas\n\n', base_hash: '' })));
 });
 
-test('New page in an empty notebook opens the page it made', async ({ page }) => {
-  await openNotebook(page, { pages: [] });
-  await page.route('**/folder/notebooks/house-plan/pages/untitled.md', (route) => (route.request().method() === 'PUT'
-    ? route.fulfill({ json: { page: info('untitled.md', 'Untitled', 0), content: '# Untitled\n\n' } })
-    : route.fallback()));
-  await page.locator('main').getByRole('button', { name: 'New page', exact: true }).click();
-  await expect(page).toHaveURL(/#notebook\/house-plan\/untitled\.md$/);
+test('New page is an icon when the notebook has pages, and Cancel closes its form', async ({ page }) => {
+  await openNotebook(page);
+  const start = page.locator('main').getByRole('button', { name: 'New page', exact: true });
+  await start.click();
+  await expect(page.getByLabel('Page title', { exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByLabel('Page title', { exact: true })).toHaveCount(0);
+  await expect(start).toBeFocused();
 });
 
 test('finished work leaves when its last suggestion is kept or dropped; other outcomes stay on one line until dismissed', async ({ page }) => {

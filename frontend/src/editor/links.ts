@@ -22,7 +22,7 @@ function linksIn(state: EditorState, from: number, to: number): Link[] {
     enter(node) {
       if (node.name !== 'Link' && node.name !== 'Autolink') return;
       const url = node.node.getChild('URL');
-      const address = url ? state.sliceDoc(url.from, url.to) : '';
+      const address = url ? state.sliceDoc(url.from, url.to).replace(/^<(.*)>$/, '$1') : '';
       if (linkedPage(address) || safeHref(address)) links.push({ from: node.from, to: node.to, address });
     },
   });

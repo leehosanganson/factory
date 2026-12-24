@@ -106,8 +106,9 @@ function parseBlocks(lines: string[], first: number, depth: number, breaks = fal
 
 // The alternatives are: inline code, a link, strong with ** or __, and emphasis with * or _.
 // An underscore pair must not touch a word character, so names such as my_file stay as they are.
+// An address in angle brackets may hold spaces.
 // Every span is capped, and a link label cannot contain a bracket, so an unmatched delimiter costs a bounded search.
-const inlinePattern = /`([^`\n]{1,300})`|\[([^\][\n]{1,200})\]\(((?:[^()\s]|\([^()\s]{0,200}\)){1,300})\)|\*\*([^*\n]{1,300}?)\*\*|__([^_\n]{1,300}?)__|\*([^*\n]{1,300}?)\*|(?<!\w)_([^_\n]{1,300}?)_(?!\w)/g;
+const inlinePattern = /`([^`\n]{1,300})`|\[([^\][\n]{1,200})\]\((<[^<>\n]{1,700}>|(?:[^()\s]|\([^()\s]{0,200}\)){1,700})\)|\*\*([^*\n]{1,300}?)\*\*|__([^_\n]{1,300}?)__|\*([^*\n]{1,300}?)\*|(?<!\w)_([^_\n]{1,300}?)_(?!\w)/g;
 
 // safeHref accepts only an absolute http or https address. The // after the scheme is required,
 // so http:foo and mixed-case javascript: schemes are never links.
@@ -135,11 +136,12 @@ export function renderInline(text: string, keyPrefix: string): ReactNode[] {
       const label = renderInline(match[2], key);
       // A page's file name links to that page of the notebook the text is in. Any other address that is not http or https is shown as its text and address,
       // never as a link.
-      const page = linkedPage(match[3]);
-      nodes.push(page ? <PageAnchor key={key} file={page} address={match[3]}>{label}</PageAnchor> : safeHref(match[3]) ? (
-        <a key={key} href={match[3]} target="_blank" rel="noopener noreferrer">{label}</a>
+      const address = match[3].replace(/^<(.*)>$/, '$1');
+      const page = linkedPage(address);
+      nodes.push(page ? <PageAnchor key={key} file={page} address={address}>{label}</PageAnchor> : safeHref(address) ? (
+        <a key={key} href={address} target="_blank" rel="noopener noreferrer">{label}</a>
       ) : (
-        <Fragment key={key}>{label} ({match[3]})</Fragment>
+        <Fragment key={key}>{label} ({address})</Fragment>
       ));
     } else if (match[4] !== undefined || match[5] !== undefined) {
       nodes.push(<strong key={key}>{renderInline(match[4] ?? match[5], key)}</strong>);

@@ -11,6 +11,7 @@ import { openCommandMenu } from './app-shell';
 import { ListError, LoadingRows, Page } from './page';
 import { decodePart, downloadFailure, messageOf, notebookCall, NotebookError, notebookZip, saveFile, type NotebookSummary, type PageList, type WorkingHandOff } from './notebook-api';
 import { notebookHref, notebookResultHref, pageHref } from './notebook-links';
+import { pageFileName } from './page-names';
 import { handService, type HandSetup } from './notebook-hand';
 import { NotebookPage, PageBoundary } from './notebook-page';
 import { OldVersion, PageHistory } from './notebook-history';
@@ -240,6 +241,52 @@ function NewNotebook({ csrf, cancel }: { csrf: string; cancel: () => void }) {
   );
 }
 
+// maxPageNames is how many names a new page tries when pages with its title are already there.
+const maxPageNames = 20;
+
+// NewPage takes a title, which is also the name of the page's file. Success opens the new page.
+function NewPage({ csrf, name, cancel }: { csrf: string; name: string; cancel: () => void }) {
+  const [title, setTitle] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const words = title.trim();
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !words) return;
+    setBusy(true);
+    setError('');
+    for (let attempt = 1; ; attempt++) {
+      const file = pageFileName(words, attempt);
+      try {
+        // A save without a base hash never replaces a page.
+        await notebookCall(`/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`, 'PUT', csrf, { content: `# ${words}\n\n`, base_hash: '' });
+        window.location.hash = pageHref(name, file);
+        return;
+      } catch (caught) {
+        if (caught instanceof NotebookError && caught.code === 'page_exists' && attempt < maxPageNames) continue;
+        setError(messageOf(caught));
+        setBusy(false);
+        return;
+      }
+    }
+  }
+  useAnnounce(error, 'assertive');
+  return (
+    <section className="new-notebook">
+      <form className="notebook-form" onSubmit={submit} aria-labelledby="new-page-title">
+        <h2 id="new-page-title">New page</h2>
+        <label htmlFor="page-title">Page title</label>
+        <input id="page-title" value={title} maxLength={120} required autoFocus onChange={(event) => setTitle(event.target.value)} />
+        {error && <p data-message="error" className="notebook-error">{error}</p>}
+        <div className="actions">
+          <button type="submit" disabled={busy || !words}>{busy ? 'Creating…' : 'Create page'}</button>
+          <button type="button" className="secondary" onClick={cancel}>Cancel</button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
 // NotebookPages lists one notebook's pages. Files Factory cannot show are listed as skipped, with the reason.
 function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: string; serviceLabel?: string }) {
   const [title, setTitle] = useState('');
@@ -247,7 +294,8 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState('');
   const [downloading, setDownloading] = useState(false);
-  const [starting, setStarting] = useState(false);
+  // creating is false once the form was closed, and then its button has the focus again.
+  const [creating, setCreating] = useState<boolean>();
   const [actionError, setActionError] = useState('');
   useEffect(() => {
     let active = true;
@@ -274,20 +322,6 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
       setDownloading(false);
     }
   };
-  // The first page starts as an untitled one and opens for writing. A save without a base hash never replaces a page.
-  const startPage = async () => {
-    setStarting(true);
-    setActionError('');
-    try {
-      await notebookCall(`/${encodeURIComponent(name)}/pages/untitled.md`, 'PUT', csrf, { content: '# Untitled\n\n', base_hash: '' });
-      window.location.hash = pageHref(name, 'untitled.md');
-    } catch (caught) {
-      setActionError(messageOf(caught));
-      setStarting(false);
-      // Someone else made the page first, so show it.
-      if (caught instanceof NotebookError && caught.code === 'page_exists') setAttempt(value => value + 1);
-    }
-  };
   useAnnounce(failed, 'assertive');
   useAnnounce(!failed && !list && 'Loading pages', 'polite', 1000);
   useAnnounce(actionError, 'assertive');
@@ -295,6 +329,7 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
     <Page id="notebook" className="notebook-page" title={title}
       back={<IconLink icon="back" label="Back to notebooks" href="#notebooks" />}
       tools={<>
+        {list && list.pages.length > 0 && !creating && <IconButton icon="pageNew" label="New page" autoFocus={creating === false} onClick={() => setCreating(true)} />}
         <IconLink icon="info" label={notebookPrivacyWords(serviceLabel)} href="#agents" />
         {list && list.pages.length > 0 && <IconButton icon="download" label={downloading ? 'Preparing the zip…' : 'Download the whole notebook (.zip)'} disabled={downloading} onClick={() => void downloadNotebook()} />}
       </>}
@@ -303,7 +338,8 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
         {!failed && !list && <LoadingRows />}
         {actionError && <p data-message="error" className="notebook-error">{actionError}</p>}
       </>}>
-      {list && list.pages.length === 0 && <div className="actions"><button type="button" disabled={starting} onClick={() => void startPage()}>New page</button></div>}
+      {creating && <NewPage csrf={csrf} name={name} cancel={() => setCreating(false)} />}
+      {list && list.pages.length === 0 && !creating && <div className="actions"><button type="button" autoFocus={creating === false} onClick={() => setCreating(true)}>New page</button></div>}
       {list && list.pages.length > 0 && (
         <ul className="page-list" aria-label="Pages">
           {list.pages.map((page) => (
