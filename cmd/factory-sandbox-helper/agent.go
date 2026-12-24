@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,7 +44,8 @@ const (
 // out the run:
 //
 //	project/  the project, always at this path so a resumed session finds it
-//	job/      job.json and the agent's state, moved out of the project
+//	job/      job.json, the agent's state and the project's notes, moved out of
+//	          the project
 //	git/      the baseline Git repository, kept outside the project tree
 //	home/     HOME for the agent and the checks; tmp/ is TMPDIR and /tmp
 //
@@ -171,6 +173,10 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	}
 	agentLog := &harness.BoundedCapture{Max: maxAgentLogBytes}
 	task := harness.Task{WorkDir: r.project, StateDir: r.state, Prompt: r.spec.Prompt, ReplyLimit: r.spec.ReplyLimit, TextOnly: r.spec.TextOnly, Resume: r.spec.Resume, Log: agentLog}
+	notes := filepath.Join(filepath.Dir(r.state), path.Base(sandbox.JobNotesDir))
+	if _, err := os.Stat(notes); err == nil {
+		task.NotesDir = notes
+	}
 	// A runner names a new session before its agent starts, so a job stopped by
 	// now must not reach it: the next job would resume a session that never was.
 	reply, runErr := harness.Reply{}, ctx.Err()
@@ -183,6 +189,10 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		reply, runErr = agent.runner.Run(ctx, task)
 	}
 	if err := stopStrays(); err != nil {
+		return err
+	}
+	// The notes are for the agent and not for the checks.
+	if err := os.RemoveAll(notes); err != nil {
 		return err
 	}
 	if task.TextOnly {

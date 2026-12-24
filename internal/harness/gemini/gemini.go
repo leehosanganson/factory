@@ -127,6 +127,10 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 		return harness.Reply{}, err
 	}
 	args := []string{"--model", r.Model, "--approval-mode", "yolo", "--output-format", "json"}
+	if task.NotesDir != "" {
+		// Gemini's file tools refuse every path outside its working folder but these.
+		args = append(args, "--include-directories", task.NotesDir)
+	}
 	if task.Resume {
 		args = append(args, "--resume", session)
 	} else {

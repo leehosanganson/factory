@@ -505,3 +505,30 @@ func TestPostgresProjectAccessMigrationKeepsOldProjectsOpen(t *testing.T) {
 	t.Cleanup(func() { _ = store.CloseStore() })
 	checkUpgradedProjectAccess(t, store)
 }
+
+// A run may read a notebook only if everyone who may open the run's own folder may open the notebook too.
+func TestOpenToAllOf(t *testing.T) {
+	open := ProjectAccess{}
+	to := func(members ...string) ProjectAccess { return ProjectAccess{Limited: true, Members: members} }
+	for name, tt := range map[string]struct {
+		state ProjectAccessState
+		want  bool
+	}{
+		"nothing is limited":           {ProjectAccessState{AllOpen: true}, true},
+		"both open":                    {ProjectAccessState{Projects: map[string]ProjectAccess{"notes": open, "code": open}}, true},
+		"limited code, open notes":     {ProjectAccessState{Projects: map[string]ProjectAccess{"notes": open, "code": to("alice")}}, true},
+		"open code, limited notes":     {ProjectAccessState{Projects: map[string]ProjectAccess{"notes": to("alice", "bob"), "code": open}}, false},
+		"the same people":              {ProjectAccessState{Projects: map[string]ProjectAccess{"notes": to("alice", "bob"), "code": to("alice", "bob")}}, true},
+		"more people may open notes":   {ProjectAccessState{Projects: map[string]ProjectAccess{"notes": to("alice", "bob"), "code": to("bob")}}, true},
+		"fewer people may open notes":  {ProjectAccessState{Projects: map[string]ProjectAccess{"notes": to("bob"), "code": to("alice", "bob")}}, false},
+		"other people may open notes":  {ProjectAccessState{Projects: map[string]ProjectAccess{"notes": to("bob"), "code": to("alice")}}, false},
+		"only the admin opens the run": {ProjectAccessState{Projects: map[string]ProjectAccess{"notes": to("bob"), "code": to()}}, true},
+		"unknown notes":                {ProjectAccessState{Projects: map[string]ProjectAccess{"code": open}}, false},
+		"unknown code, limited notes":  {ProjectAccessState{Projects: map[string]ProjectAccess{"notes": to("alice")}}, false},
+		"access was not read":          {ProjectAccessState{}, false},
+	} {
+		if got := tt.state.OpenToAllOf("notes", "code"); got != tt.want {
+			t.Errorf("%s: %v, want %v", name, got, tt.want)
+		}
+	}
+}

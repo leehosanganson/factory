@@ -18,11 +18,15 @@ import (
 
 // JobDir is the reserved snapshot directory that carries the job to the
 // helper: JobFile and, for a thread, the agent's resume state under
-// JobStateDir. A project that has this path cannot be sent.
+// JobStateDir. A project that has this path cannot be sent. JobNotesDir holds
+// the project's notes, which the agent reads at AgentNotesDir and which never
+// come back.
 const (
-	JobDir      = ".factory-job"
-	JobFile     = JobDir + "/job.json"
-	JobStateDir = JobDir + "/state"
+	JobDir        = ".factory-job"
+	JobFile       = JobDir + "/job.json"
+	JobStateDir   = JobDir + "/state"
+	JobNotesDir   = JobDir + "/notes"
+	AgentNotesDir = ScratchDir + "/job/notes"
 )
 
 const (

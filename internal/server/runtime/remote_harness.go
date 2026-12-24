@@ -137,14 +137,28 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 		}
 	}
+	agent, sandboxed := runner.(sandboxAgent)
+	defer removeProjectNotes(ws.StatePath)
+	notesDir, err := prepareProjectNotes(ctx, config.ProjectsFolder, claim, ws.StatePath, stateDir)
+	if err != nil {
+		// The error can name a notebook, which its people may keep to themselves.
+		log.Printf("job %s: its project's notes could not be prepared", job.ID)
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+	}
+	if notesDir != "" {
+		seenDir := notesDir
+		if sandboxed {
+			seenDir = sandbox.AgentNotesDir
+		}
+		prompt = projectNotesPrompt(seenDir) + prompt
+	}
 	harnessTask := harness.Task{
-		WorkDir: ws.WorktreePath, StateDir: stateDir,
+		WorkDir: ws.WorktreePath, StateDir: stateDir, NotesDir: notesDir,
 		Prompt: prompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
 	}
 	var reply harness.Reply
 	var plan remoteCheckPlan
 	var sandboxChecks []sandbox.CheckResult
-	agent, sandboxed := runner.(sandboxAgent)
 	live := liveNotesFor(client, claim, thread && !notebook)
 	if sandboxed {
 		// The checks run in the sandbox right after the agent, so they are
@@ -165,6 +179,10 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		sandboxChecks = turns.checkResults
 	} else {
 		reply, err = runLiveTurns(ctx, runner, harnessTask, live)
+	}
+	// The checks and the result never see the notes, which are outside the worktree.
+	if removeProjectNotes(ws.StatePath) != nil {
+		log.Printf("job %s: its project's notes could not be removed; the ticket's next run tries again", job.ID)
 	}
 	if combine != nil {
 		// The helper files are not part of the result, so they go before checks and the result commit.

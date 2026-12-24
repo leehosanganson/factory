@@ -2,6 +2,7 @@ package restapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -68,6 +69,9 @@ type remoteClaimRequest struct {
 	// A run of a limited project goes only to such a Worker. Factory trusts the report and has no proof of it. An
 	// older Worker sends nothing, which counts as not sandboxed.
 	Sandboxed bool `json:"sandboxed,omitempty"`
+	// ProjectNotes is set by a Worker that gives the agent the notes of the job's project. Only then does the claim name
+	// them, so older Workers never see the field they reject.
+	ProjectNotes bool `json:"project_notes,omitempty"`
 }
 
 // liveNotesStore is optional: a store without it keeps every steer note for the next claim.
@@ -103,9 +107,17 @@ type remoteClaimResponse struct {
 	// NotebookFollowup is set only for a follow-up in a notebook thread whose earlier job made changes.
 	NotebookFollowup *remoteNotebookFollowupDTO `json:"notebook_followup,omitempty"`
 	// ChecksPreset is the project's check preset, sent with the job. A Worker that does not know the field runs automatic checks.
-	ChecksPreset string           `json:"checks_preset,omitempty"`
-	Job          remoteJobDTO     `json:"job"`
-	Attempt      remoteAttemptDTO `json:"attempt"`
+	ChecksPreset string `json:"checks_preset,omitempty"`
+	// ProjectNotes are the other notebooks of the job's project that the agent may read.
+	ProjectNotes []remoteProjectNotesDTO `json:"project_notes,omitempty"`
+	Job          remoteJobDTO            `json:"job"`
+	Attempt      remoteAttemptDTO        `json:"attempt"`
+}
+
+// remoteProjectNotesDTO names one notebook. The Worker reads its pages itself.
+type remoteProjectNotesDTO struct {
+	Alias string `json:"alias"`
+	Title string `json:"title"`
 }
 
 // remoteGitHubProjectDTO carries a connected project's clone target and the
@@ -572,6 +584,16 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		}
 		checksPreset = preset
 	}
+	var projectNotes []remoteProjectNotesDTO
+	if !reply && request.ProjectNotes {
+		var err error
+		if projectNotes, err = h.projectNotes(r.Context(), claim.Job.Request.Repository, request.WorkerID, folders.Notebooks); err != nil {
+			// The Worker asks again with the same claim ID and gets the same job. A run without the notes would look
+			// like any other, so nobody would know that the agent missed them.
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+	}
 	var notebookFollowup *remoteNotebookFollowupDTO
 	if folderProject != nil && claim.ThreadID != "" && claim.ThreadPosition > 1 {
 		followup, followupErr := h.notebookFollowupFor(claim)
@@ -594,9 +616,43 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		NotebookCombine:  notebookCombine,
 		NotebookFollowup: notebookFollowup,
 		ChecksPreset:     checksPreset,
+		ProjectNotes:     projectNotes,
 		Job:              job,
 		Attempt:          remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
 	})
+}
+
+// projectNotes are the notebooks whose pages a run in folder may read: those in the same project that the Worker holds
+// and that everyone who may open folder may open too. It is decided for each claim, so a change of access counts from
+// the next run.
+func (h *Handler) projectNotes(ctx context.Context, folder, workerID string, held []string) ([]remoteProjectNotesDTO, error) {
+	store, ok := h.manager.(restjobs.ProjectGroupStore)
+	if !ok || len(held) == 0 {
+		return nil, nil
+	}
+	access, groups, err := store.StoredProjectGroups(ctx)
+	if errors.Is(err, restjobs.ErrProjectGroupsUnsupported) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	index := slices.IndexFunc(groups, func(group restjobs.ProjectGroup) bool { return slices.Contains(group.Folders, folder) })
+	if index < 0 {
+		return nil, nil
+	}
+	titles := map[string]string{}
+	h.folders.mu.Lock()
+	for _, reported := range h.folders.lastKnown[workerID].projects {
+		titles[reported.Name] = reported.Title
+	}
+	h.folders.mu.Unlock()
+	var notes []remoteProjectNotesDTO
+	for _, alias := range groups[index].Folders {
+		if alias != folder && slices.Contains(held, alias) && access.OpenToAllOf(alias, folder) {
+			notes = append(notes, remoteProjectNotesDTO{Alias: alias, Title: cmp.Or(titles[alias], alias)})
+		}
+	}
+	return notes, nil
 }
 
 func validRemoteWorkerRepositories(repositories []string) bool {

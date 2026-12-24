@@ -119,8 +119,8 @@ func withoutTimes(t *testing.T, checks []sandbox.CheckResult) []sandbox.CheckRes
 // TestDockerIntegrationAgentRoundTrip runs each agent, through the Factory
 // runner the helper uses, in the agent sandbox with the gateway as its only
 // network peer. The fake agent answers with what the gateway's fake provider
-// saw, changes the project, and keeps session state; a second job on the same
-// thread resumes from the state the first returned.
+// saw, changes the project, reads the notes beside it, and keeps session state;
+// a second job on the same thread resumes from the state the first returned.
 func TestDockerIntegrationAgentRoundTrip(t *testing.T) {
 	image := agentTestImage(t)
 	for _, agent := range []struct{ adapter, provider string }{
@@ -140,7 +140,7 @@ func TestDockerIntegrationAgentRoundTrip(t *testing.T) {
 				Version: 1, Mode: sandbox.ModeAgent, Adapter: agent.adapter, Provider: agent.provider, Model: "test-model",
 				Prompt: "tidy the readme", ReplyLimit: 8 << 10,
 				Checks: []sandbox.CheckSpec{
-					{Name: "build", Argv: []string{"bash", "-c", "test -f new.txt && echo built > build.txt"}, TimeoutSeconds: 60},
+					{Name: "build", Argv: []string{"bash", "-c", "test -f new.txt && ! test -e /work/job/notes && echo built > build.txt"}, TimeoutSeconds: 60},
 					{Name: "go-test", Argv: []string{"go", "test", "./..."}, TimeoutSeconds: 60},
 				},
 			}
@@ -151,6 +151,9 @@ func TestDockerIntegrationAgentRoundTrip(t *testing.T) {
 				if err != nil {
 					t.Fatalf("BuildSnapshot: %v", err)
 				}
+				note := filepath.Join(t.TempDir(), "index.md")
+				mustWrite(t, note, "the notes\n", 0o400)
+				snapshot.Files = append(snapshot.Files, sandbox.SourceFile{Name: sandbox.JobNotesDir + "/index.md", Path: note})
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 				bundle, err := sandbox.Run(ctx, d, job, snapshot.Files, t.TempDir())
 				cancel()
@@ -185,7 +188,7 @@ func TestDockerIntegrationAgentRoundTrip(t *testing.T) {
 				if err := sandbox.ReplaceState(bundle, state); err != nil {
 					t.Fatalf("ReplaceState: %v", err)
 				}
-				for name, want := range map[string]string{"README.md": "changed\n", "new.txt": "new\n", "build.txt": "built\n"} {
+				for name, want := range map[string]string{"README.md": "changed\n", "new.txt": "new\n", "copied.txt": "the notes\n", "build.txt": "built\n"} {
 					if got, err := os.ReadFile(filepath.Join(project, name)); err != nil || string(got) != want {
 						t.Errorf("%s = %q, %v; want %q", name, got, err, want)
 					}
