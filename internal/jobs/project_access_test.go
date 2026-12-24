@@ -402,8 +402,11 @@ var oldProjectWork = []string{
 	`INSERT INTO factory_schedules(id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at) VALUES('schedule-1','alice','0 9 * * *','old-schedule','work','active',1,'` + oldScheduleAt + `','` + oldScheduleAt + `','2099-01-01T09:00:00Z')`,
 }
 
-func checkUpgradedProjectAccess(t *testing.T, store ProjectAccessStore) {
+func checkUpgradedProjectAccess(t *testing.T, store projectGroupTestStore) {
 	t.Helper()
+	if groups := readGroups(t, store); len(groups) != 0 {
+		t.Fatalf("projects after upgrade=%+v, want none", groups)
+	}
 	if state := readAccess(t, store); !state.AllOpen || len(state.Projects) != 0 || !state.CanOpen("old-ticket", "alice") {
 		t.Fatalf("state after upgrade=%+v, want no rows and every project open", state)
 	}

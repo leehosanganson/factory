@@ -89,6 +89,10 @@ var routes = append([]route{
 	{path: "/v1/digest", methods: "GET", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.getDigest(c.w, c.r, c.caller) }},
 	{path: "/v1/templates", methods: "GET, POST", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveTemplates(c.w, c.r, c.caller) }},
 	{path: "/v1/templates/{id}", methods: "GET, PUT, DELETE", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveTemplates(c.w, c.r, c.caller) }},
+	// A project groups folders. API tokens work with folders only, by alias.
+	{path: "/v1/project-groups", methods: "GET, POST", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveProjectGroups(c.w, c.r, c.caller) }},
+	{path: "/v1/project-groups/{id}", methods: "PUT, DELETE", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveProjectGroup(c.w, c.r, c.params["id"], c.caller) }},
+	{path: "/v1/project-folders/{alias}", methods: "PUT", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) { h.setFolderProject(c.w, c.r, c.params["alias"], c.caller) }},
 	{path: "/v1/goals", methods: "GET, POST", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveGoals(c.w, c.r, c.caller) }},
 	{path: "/v1/goals/{id}", methods: "GET, PUT, DELETE", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveGoals(c.w, c.r, c.caller) }},
 	// A longer Goal path answers 405, not 404, to an operator token.

@@ -47,6 +47,7 @@
 /v1/folder/actions
 /v1/folder/notebooksX
 /v1/worker
+/v1/project-folders
 /v1/webhooks/github/issues
 /v1/templates/
 /v1/templates/{template}/
@@ -227,6 +228,13 @@
 /v1/projects/{project}/access/extra
 /v1/projects/a/b/access
 /v1/projects//access
+/v1/project-groups/
+/v1/project-groups/{project}/
+/v1/project-groups/{project}/extra
+/v1/project-groups//extra
+/v1/project-folders/
+/v1/project-folders/{project}/extra
+/v1/project-folders/a/b
 /v1/goals/
 /v1/goals/{goal}/
 /v1/goals/{goal}/extra
@@ -334,6 +342,9 @@
 /v1/git/projects?limit=5
 /v1/projects/{project}/checks?limit=5
 /v1/webhooks/github/issues?limit=5
+/v1/project-groups?limit=5
+/v1/project-groups/{project}?limit=5
+/v1/project-folders/{project}?limit=5
 /v1/schedules/{schedule}?limit=5
 /v1/schedules?limit=5
 
@@ -525,6 +536,7 @@
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/templates
 /v1/goals
+/v1/project-groups
 
   admin: GET PUT DELETE 404 not_found; HEAD POST PATCH OPTIONS 404 refused
   submitter: GET PUT DELETE 404 not_found; HEAD POST PATCH OPTIONS 404 refused
@@ -572,6 +584,7 @@
 /v1/threads/{thread}/priority
 /v1/threads/{thread}/labels
 /v1/threads/{thread}/position
+/v1/project-folders/{project}
 
   admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 400
   submitter: GET 404 refused; HEAD POST PUT PATCH DELETE OPTIONS 400
@@ -706,6 +719,11 @@
   submitter: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 400
   no sign-in: GET 401; HEAD POST PUT PATCH DELETE OPTIONS 400
 /v1/threads?scope=project
+
+  admin: GET HEAD POST PATCH OPTIONS 404 refused; PUT 400 malformed_json; DELETE 503 durable_store_required
+  submitter: GET HEAD POST PATCH OPTIONS 404 refused; PUT 400 malformed_json; DELETE 503 durable_store_required
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/project-groups/{project}
 
   admin: GET POST 503 durable_store_required; HEAD PUT PATCH DELETE OPTIONS 404 refused
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused

@@ -843,6 +843,7 @@ func (h *Handler) createNotebook(w http.ResponseWriter, r *http.Request, maker v
 	}
 	created := h.noteNotebookCreated(data)
 	if kind == "create" {
+		h.leaveOldProject(r.Context(), created, maker)
 		// The first project was limited while the Worker made this notebook. Without its own access it stays closed.
 		if access, err := maker.fresh().access(); err == nil && !access.AllOpen {
 			if _, known := access.Projects[created]; !known && created != "" {

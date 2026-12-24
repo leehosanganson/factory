@@ -492,7 +492,8 @@ func storedProjectAliases(ctx context.Context, tx *sql.Tx, jobAlias string) ([]s
 		UNION SELECT notebook FROM factory_live_pages
 		UNION SELECT notebook FROM factory_live_delegations
 		UNION SELECT notebook FROM factory_live_page_comments
-		UNION SELECT alias FROM factory_project_check_presets) stored WHERE alias<>''`)
+		UNION SELECT alias FROM factory_project_check_presets
+		UNION SELECT alias FROM factory_project_group_folders) stored WHERE alias<>''`)
 	if err != nil {
 		return nil, errProjectAccessUnavailable
 	}
@@ -512,7 +513,15 @@ func storedProjectAliases(ctx context.Context, tx *sql.Tx, jobAlias string) ([]s
 }
 
 // removeProjectAccessTx keeps the row, so its revision never starts again and an old page cannot overwrite a newer choice.
+// It also takes the alias out of its project, so a new folder of that name does not appear there.
 func removeProjectAccessTx(ctx context.Context, tx *sql.Tx, alias, actor string) error {
+	access, err := readProjectAccess(ctx, tx) // Before the members go: who could open the folder decides who keeps the project.
+	if err != nil {
+		return err
+	}
+	if err := leaveProjectGroupTx(ctx, tx, access, alias); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_project_members WHERE alias=$1`, alias); err != nil {
 		return errProjectAccessUnavailable
 	}

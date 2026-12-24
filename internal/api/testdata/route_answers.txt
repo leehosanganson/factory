@@ -64,6 +64,7 @@
 /v1/folder/actions
 /v1/folder/notebooksX
 /v1/worker
+/v1/project-folders
 
   dashboard admin, dashboard submitter: any 404 not_found
   operator token, submitter token, shared key, worker token, no sign-in: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 401 unauthenticated
@@ -316,6 +317,13 @@
 /v1/projects/{project}/access/extra
 /v1/projects/a/b/access
 /v1/projects//access
+/v1/project-groups/
+/v1/project-groups/{project}/
+/v1/project-groups/{project}/extra
+/v1/project-groups//extra
+/v1/project-folders/
+/v1/project-folders/{project}/extra
+/v1/project-folders/a/b
 
   dashboard admin: GET 503 worker_sessions_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
   dashboard submitter, submitter token: any 404 not_found
@@ -783,6 +791,24 @@
   operator token, submitter token, shared key, worker token, no sign-in: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 400 invalid_request
 /v1/webhooks/github/issues?limit=5
 
+  dashboard admin, dashboard submitter: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 malformed_json
+  operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/project-groups
+/v1/project-groups?limit=5
+
+  dashboard admin, dashboard submitter: GET HEAD POST PATCH OPTIONS 404 not_found; PUT 400 malformed_json; DELETE 503 durable_store_required
+  operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/project-groups/{project}
+/v1/project-groups/{project}?limit=5
+
+  dashboard admin, dashboard submitter: GET HEAD POST PATCH DELETE OPTIONS 404 not_found; PUT 400 malformed_json
+  operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/project-folders/{project}
+/v1/project-folders/{project}?limit=5
+
 == SQLite store
 
   dashboard admin, submitter token: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 invalid_request
@@ -860,6 +886,17 @@
   operator token, shared key: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 405 "GET" method_not_allowed
   worker token, no sign-in: any 401 unauthenticated
 /v1/schedules/{schedule}/runs?limit=5
+
+  dashboard admin, dashboard submitter: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 malformed_json
+  operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/project-groups
+
+  dashboard admin, dashboard submitter: GET HEAD POST PATCH DELETE OPTIONS 404 not_found; PUT 400 malformed_json
+  operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/project-groups/{project}
+/v1/project-folders/{project}
 
 == not accepting work
 
@@ -997,6 +1034,21 @@
 /v1/worker/unknown
 /v1/worker%2Funknown
 
+  dashboard admin, dashboard submitter: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 malformed_json
+  operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/project-groups
+
+  dashboard admin, dashboard submitter: GET HEAD POST PATCH OPTIONS 404 not_found; PUT 400 malformed_json; DELETE 503 durable_store_required
+  operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/project-groups/{project}
+
+  dashboard admin, dashboard submitter: GET HEAD POST PATCH DELETE OPTIONS 404 not_found; PUT 400 malformed_json
+  operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/project-folders/{project}
+
 == not ready
 
   dashboard admin, dashboard submitter: any 404 not_found
@@ -1036,6 +1088,7 @@
   operator token, submitter token, shared key, worker token, no sign-in: any 503 not_ready
 /v1/threads
 /v1/browser-push
+/v1/project-groups
 
   dashboard admin, dashboard submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 503 not_ready
   operator token, submitter token, shared key, worker token, no sign-in: any 503 not_ready
@@ -1078,6 +1131,14 @@
   dashboard admin, dashboard submitter, worker token: any 404 not_found
   operator token, submitter token, shared key, no sign-in: any 401 unauthenticated
 /v1/worker%2Funknown
+
+  dashboard admin, dashboard submitter: GET HEAD POST PATCH OPTIONS 404 not_found; PUT DELETE 503 not_ready
+  operator token, submitter token, shared key, worker token, no sign-in: any 503 not_ready
+/v1/project-groups/{project}
+
+  dashboard admin, dashboard submitter: GET HEAD POST PATCH DELETE OPTIONS 404 not_found; PUT 503 not_ready
+  operator token, submitter token, shared key, worker token, no sign-in: any 503 not_ready
+/v1/project-folders/{project}
 
 == no Worker API, no webhook
 
@@ -1190,3 +1251,18 @@
   dashboard submitter, operator token, submitter token, shared key: any 404 not_found
   worker token, no sign-in: any 401 unauthenticated
 /v1/github/projects/jobs
+
+  dashboard admin, dashboard submitter: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 malformed_json
+  operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/project-groups
+
+  dashboard admin, dashboard submitter: GET HEAD POST PATCH OPTIONS 404 not_found; PUT 400 malformed_json; DELETE 503 durable_store_required
+  operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/project-groups/{project}
+
+  dashboard admin, dashboard submitter: GET HEAD POST PATCH DELETE OPTIONS 404 not_found; PUT 400 malformed_json
+  operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/project-folders/{project}

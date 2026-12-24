@@ -1,11 +1,13 @@
 package restapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -1021,4 +1023,135 @@ func (v viewer) OpenPages(answer json.RawMessage) json.RawMessage {
 		return nothing
 	}
 	return kept
+}
+
+// projectGroupView is a project as one person sees it. It never says that something is left out.
+type projectGroupView struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Main is null when the project has no main folder.
+	Main *string `json:"main"`
+	// Folders are those the person may open, the main folder first and then by alias.
+	Folders   []string `json:"folders"`
+	CanManage bool     `json:"can_manage"`
+	Revision  int64    `json:"revision"`
+
+	mine bool // The person made it.
+}
+
+// projectGroup is a stored project as the person sees it. A project is seen by the people who may open its main folder.
+// Without one its maker and the admin see it.
+func (v viewer) projectGroup(stored restjobs.ProjectGroup) (projectGroupView, bool) {
+	mine := stored.CreatedBy != "" && stored.CreatedBy == v.caller.ID
+	sees := v.operator() || mine && v.CanOpen("")
+	if stored.Main != "" {
+		sees = v.CanOpen(stored.Main)
+	}
+	if !sees {
+		return projectGroupView{}, false
+	}
+	seen := projectGroupView{ID: stored.ID, Name: stored.Name, Folders: []string{}, CanManage: mine || v.operator(), Revision: stored.Revision, mine: mine}
+	if stored.Main != "" {
+		seen.Main = &stored.Main
+		seen.Folders = append(seen.Folders, stored.Main)
+	}
+	for _, alias := range v.openNames(slices.Clone(stored.Folders)) {
+		if alias != stored.Main {
+			seen.Folders = append(seen.Folders, alias)
+		}
+	}
+	return seen, true
+}
+
+// projectGroups are the stored projects the person sees, by name. access is from the moment the projects were read.
+func (v viewer) projectGroups(access restjobs.ProjectAccessState, stored []restjobs.ProjectGroup) []projectGroupView {
+	v.access = func() (restjobs.ProjectAccessState, error) { return access, nil }
+	seen := []projectGroupView{}
+	for _, project := range stored {
+		if view, ok := v.projectGroup(project); ok {
+			seen = append(seen, view)
+		}
+	}
+	slices.SortFunc(seen, func(a, b projectGroupView) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
+	})
+	return seen
+}
+
+func (v viewer) projectGroupStore() (restjobs.ProjectGroupStore, error) {
+	store, ok := v.h.manager.(restjobs.ProjectGroupStore)
+	if !ok {
+		return nil, restjobs.ErrProjectGroupsUnsupported
+	}
+	return store, nil
+}
+
+// ProjectGroups lists the projects the person sees, each with only the folders they may open. It returns an error, never
+// a shorter list, when the access or the projects cannot be read.
+func (v viewer) ProjectGroups(ctx context.Context) ([]projectGroupView, error) {
+	store, err := v.projectGroupStore()
+	if err != nil {
+		return nil, err
+	}
+	access, stored, err := store.StoredProjectGroups(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return v.projectGroups(access, stored), nil
+}
+
+// projectGroupWriter changes projects. It checks nothing: every ID it is given comes from ProjectGroups of the change.
+type projectGroupWriter interface {
+	Create(ctx context.Context, name string) (string, error)
+	Rename(ctx context.Context, id, name string) error
+	Delete(ctx context.Context, id string) error
+	PlaceFolder(ctx context.Context, alias, id string, main bool) error
+	ChooseMain(ctx context.Context, id, alias string) error
+}
+
+// projectGroupChange is one change of projects by a person. Nobody's access and no other project changes until it ends,
+// so what the person sees here is what the change is decided and answered with.
+type projectGroupChange struct {
+	projectGroupWriter
+	// ProjectGroups are the projects the person sees, with the changes made so far.
+	ProjectGroups func(context.Context) ([]projectGroupView, error)
+	// MayPlace reports whether the person may put the folder in a project or take it out of one. known says that the
+	// server knows it. Until something is limited every name is open, also one that no folder has. A project the person
+	// does not see must then not tell that it holds such a name.
+	MayPlace func(alias string, known bool, seen []projectGroupView) bool
+}
+
+func (v viewer) changeProjectGroups(ctx context.Context, change func(context.Context, projectGroupChange) error) error {
+	store, err := v.projectGroupStore()
+	if err != nil {
+		return err
+	}
+	return store.ChangeProjectGroups(ctx, v.caller.ID, func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
+		now, access := v, tx.Access()
+		now.access = func() (restjobs.ProjectAccessState, error) { return access, nil }
+		return change(ctx, projectGroupChange{
+			projectGroupWriter: tx,
+			ProjectGroups: func(ctx context.Context) ([]projectGroupView, error) {
+				stored, err := tx.StoredProjectGroups(ctx)
+				if err != nil {
+					return nil, err
+				}
+				return now.projectGroups(access, stored), nil
+			},
+			MayPlace: func(alias string, known bool, seen []projectGroupView) bool {
+				_, listed := access.Projects[alias]
+				return now.CanOpen(alias) && (known || listed || projectGroupOf(seen, alias) != nil)
+			},
+		})
+	})
+}
+
+// projectGroupOf is the project of a folder among those the person sees, or nil.
+func projectGroupOf(seen []projectGroupView, alias string) *projectGroupView {
+	for i := range seen {
+		if slices.Contains(seen[i].Folders, alias) {
+			return &seen[i]
+		}
+	}
+	return nil
 }
