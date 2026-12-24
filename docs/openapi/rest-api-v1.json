@@ -330,6 +330,7 @@
           "200": { "description": "The project the folder is in now.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FolderProject" } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "description": "Only the maker or an administrator can take the main folder out (forbidden).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "description": "The folder or the project does not exist, or the caller cannot open it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Not sent here: another method gets 404, as every address only the dashboard serves." },
           "409": { "description": "The folder is not where the caller says it is (revision_conflict), or it is the main folder and the caller sees other folders in the project (main_folder). Nothing was changed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
@@ -2840,7 +2841,7 @@
           "name": { "type": "string", "minLength": 1, "maxLength": 80 },
           "main": { "type": "string", "nullable": true, "description": "The alias of the main folder. Who may open it sees the project." },
           "folders": { "type": "array", "items": { "type": "string" }, "description": "The aliases the caller may open, the main folder first." },
-          "can_manage": { "type": "boolean", "description": "True when the caller can choose the main folder and delete the project." },
+          "can_manage": { "type": "boolean", "description": "True when the caller can choose the main folder, take it out and delete the project." },
           "revision": { "type": "integer", "minimum": 1, "description": "Changes with the name only." }
         }
       },

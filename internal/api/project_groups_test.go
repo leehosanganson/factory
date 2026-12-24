@@ -212,6 +212,8 @@ func TestTheMainFolderLeavesLast(t *testing.T) {
 	for _, who := range []string{"", second} {
 		assertError(t, w.ask(aliceHere, "PUT", "/v1/project-folders/a-notes", moveBody(who, first)), http.StatusForbidden, "forbidden")
 	}
+	// The same answer when it is the only folder left.
+	assertError(t, w.ask(aliceHere, "PUT", "/v1/project-folders/b-notes", moveBody("", second)), http.StatusForbidden, "forbidden")
 	answer := func(alias, id string) string {
 		w.must(danaHere, "PUT", "/v1/project-folders/"+openNotebook, moveBody(id, ""))
 		refused := w.ask(danaHere, "PUT", "/v1/project-folders/"+alias, moveBody("", id))
