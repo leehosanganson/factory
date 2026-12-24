@@ -8,7 +8,7 @@ import { Kbd } from './shortcuts';
 // current page's message slot with the result in a few words and, for a change that can be taken back, Undo.
 // The toast stays 10 seconds (paused while it is hovered or the person has moved focus to its Undo). After it
 // ends, the card or line the change was made on shows a small Undo chip until the next action on it, a reload,
-// or 10 minutes. Going to another page ends a toast that has nothing left to do; a failure, or an Undo still
+// a sign-out, or 10 minutes. Going to another page ends a toast that has nothing left to do; a failure, or an Undo still
 // possible, stays its full time (leavePage). A take-back with its own name, such as Stop for work an assignment started, is never in the toast:
 // it shows on the card at once, so it has one place and stays beside the work it stops. Z undoes the latest change that can still be undone. Toasts sit in the page flow, never over cards or controls.
 export const toastTime = 10_000;
