@@ -1,8 +1,8 @@
 # Standalone Workers with Nix
 
-The repository's `flake.nix` packages the `factory` CLI and provides modules that run [standalone HTTP Workers](rest-worker.md#standalone-http-worker) (`factory worker remote --config <file>`) on machines you manage with Nix: a NixOS server through `nixosModules.factory-worker`, and a Mac (such as a Mac mini) through `darwinModules.factory-worker` for [nix-darwin](https://github.com/nix-darwin/nix-darwin). Kubernetes and Compose remain options; this page is for bare-metal hosts. The Worker is the only Factory process these modules install. The Controller runs elsewhere, and agents run in the Worker's [Docker sandbox](../roadmap/docker-sandbox-execution.md) when you enable it.
+The repository's `flake.nix` packages the `factory` CLI and provides modules that run [standalone HTTP Workers](rest-worker.md#standalone-http-worker) (`factory worker remote --config <file>`) on machines you manage with Nix: a NixOS server through `nixosModules.factory-worker`, and a Mac (such as a Mac mini) through `darwinModules.factory-worker` for [nix-darwin](https://github.com/nix-darwin/nix-darwin). Kubernetes and Compose remain options; this page is for bare-metal hosts. The Worker is the only Factory process these modules install. The Controller runs elsewhere, and agents run in the Worker's [Docker sandbox](../roadmap/docker-sandbox-execution.md) or, on Linux, its [host sandbox](#agents-without-docker) when you enable one.
 
-For the Controller, dashboard, PostgreSQL and a Worker together, see [Run Factory on NixOS](nixos-server.md).
+For the Controller, dashboard, PostgreSQL and a Worker together, see [Run Factory on NixOS](nixos-server.md). To connect a Worker here to that server, see [Run the Worker on another machine](nixos-server.md#run-the-worker-on-another-machine).
 
 ## What the flake provides
 
@@ -10,7 +10,7 @@ For the Controller, dashboard, PostgreSQL and a Worker together, see [Run Factor
 - `nixosModules.factory-worker`: one systemd unit `factory-worker-<name>.service` per instance.
 - `darwinModules.factory-worker`: one launchd daemon `org.nixos.factory-worker-<name>` per instance.
 - `overlays.default`, which adds `pkgs.factory`.
-- `checks`: the package build, an evaluation of both modules (including a nix-darwin system for `aarch64-darwin`, which needs no Mac), and a NixOS VM test that boots a Worker against a fake Controller.
+- `checks`: the package build, an evaluation of both modules (including a nix-darwin system for `aarch64-darwin`, which needs no Mac), and NixOS VM tests of a Worker against a fake Controller, and of a Worker that finishes a job for a server on another machine.
 
 ## Add the flake input
 
@@ -44,7 +44,7 @@ Both modules share these options under `services.factory-worker`:
 | `instances.<name>.stateDir` | Private state, default `/var/lib/factory-worker/<name>`. It is the Worker's `HOME`, and holds `XDG_STATE_HOME` (job worktrees, agent sessions), `XDG_CONFIG_HOME` and `XDG_CACHE_HOME`. |
 | `instances.<name>.environment` | Extra variables, such as `DOCKER_HOST`. They are stored in the Nix store, so never put a secret here. |
 | `instances.<name>.environmentFiles` | Files with `NAME=value` lines, such as `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, loaded at start. |
-| `instances.<name>.extraPackages` | Packages on the Worker's `PATH`. `bash` and `git` are always there, and the docker CLI is added when `settings.sandbox.enabled` is true. |
+| `instances.<name>.extraPackages` | Packages on the Worker's `PATH`. `bash` and `git` are always there, the docker CLI is added when `settings.sandbox.enabled` is true, and bubblewrap when `settings.host_sandbox.enabled` is true. |
 
 NixOS adds `instances.<name>.supplementaryGroups` (for example `[ "docker" ]`) and `instances.<name>.readWritePaths`. nix-darwin adds `uid` and `gid` for the created account, default 461; pick free ones with `dscl . -list /Users UniqueID`.
 
@@ -95,6 +95,18 @@ Each instance needs its own `stateDir` and `worker_id`. The Worker reads its con
 ```
 
 The unit runs as `factory-worker` with `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome=read-only`, `PrivateTmp`, `PrivateDevices`, no capabilities, `UMask=0077` and `Restart=on-failure`. It can write only its state directory, the `repositories` roots, the `projects_folder`, and `readWritePaths`. Give the account write access to each checkout yourself, for example with `systemd.tmpfiles` or `chown`. Membership in the `docker` group lets the Worker reach `/run/docker.sock`, which controls the Docker daemon and so the whole host; for a shared or public service, use a separate sandbox host through `DOCKER_HOST` instead. When the sandbox is enabled, the unit's `PATH` has `git`, the docker CLI and `ssh`, so an `ssh://` `DOCKER_HOST` works; add any other tool the Worker needs with `extraPackages`. Logs go to the journal: `journalctl -u factory-worker-main -f`.
+
+### Agents without Docker
+
+To run agents directly on a NixOS machine, but each confined to its own job, turn on the [host sandbox](rest-worker.md#host-sandbox) instead of `sandbox`:
+
+```nix
+services.factory-worker.instances.main.settings.host_sandbox.enabled = true;
+```
+
+The agent cannot read the Worker's secret, other jobs or other projects, but it can reach your network. If it needs a folder outside the Nix store, add it to `host_sandbox.read_only`. Do not keep `shared_secret_file` or `environmentFiles` in `/etc`, which agents see.
+
+The unit then runs without `ProtectKernelTunables` and `ProtectKernelLogs`, and with `ProtectHostname=private`: with the usual values, the kernel refuses the sandbox its own `/proc`. The Worker has no capabilities, so it still cannot change kernel settings or rename the machine, and `SystemCallFilter=~syslog:EPERM` still keeps it from the kernel log. With `configFile`, the module cannot see the setting, so set these four in `systemd.services.factory-worker-<name>.serviceConfig` with `lib.mkForce`, and add `pkgs.bubblewrap` to `extraPackages`.
 
 ## Mac mini with nix-darwin
 
@@ -185,7 +197,7 @@ The unit or daemon restarts with the new binary. A job running at that moment is
 
 ## Limits
 
-- The NixOS VM test boots the module against a fake Controller that answers every claim with "no work". It does not run a job, an agent or the Docker sandbox.
+- The NixOS VM tests use a fake agent or a fake model, and do not run the Docker sandbox.
 - The nix-darwin module is evaluated in CI on Linux, not run on a Mac.
 - Intel Macs (`x86_64-darwin`) have no package output, because nixpkgs 26.11 dropped that platform. On an Intel Mac with a nixpkgs 26.05 darwin pin, set `services.factory-worker.package` to `pkgs.callPackage "${inputs.factory}/nix/package.nix" { buildGoModule = pkgs.buildGoModule.override { go = pkgs.go_1_26; }; }`, which needs Go 1.26.12 or later in that pin. This has not been tried.
 - `settings` checks key names and simple types; the Worker still validates values (URLs, paths, durations, adapters) when it starts, and a bad value stops the unit with an error in the log.

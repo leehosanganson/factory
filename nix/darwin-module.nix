@@ -113,7 +113,12 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    assertions = lib.concatLists (lib.mapAttrsToList (common.assertions option) cfg.instances);
+    assertions =
+      lib.concatLists (lib.mapAttrsToList (common.assertions option) cfg.instances)
+      ++ lib.mapAttrsToList (name: instance: {
+        assertion = !common.hostSandboxEnabled instance;
+        message = "${option}.instances.${name}: host_sandbox works only on Linux.";
+      }) cfg.instances;
 
     users.knownUsers = lib.optional manageUser cfg.user;
     users.knownGroups = lib.optional manageGroup cfg.group;

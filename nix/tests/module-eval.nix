@@ -29,8 +29,9 @@ let
 
   storeSecret = toString (pkgs.writeText "not-a-secret" "placeholder");
 
-  darwinWith =
-    secretFile:
+  darwinWith = secretFile: darwinWithSettings (settings secretFile);
+  darwinWithSettings =
+    workerSettings:
     nix-darwin.lib.darwinSystem {
       system = "aarch64-darwin";
       modules = [
@@ -40,7 +41,7 @@ let
           services.factory-worker = {
             enable = true;
             instances.main = {
-              settings = settings secretFile;
+              settings = workerSettings;
               environment.DOCKER_HOST = "unix:///var/lib/factory-worker/.colima/default/docker.sock";
               environmentFiles = [ "/var/lib/factory-worker/secrets/env" ];
             };
@@ -76,10 +77,11 @@ let
   nixos = nixosWith "/run/agenix/factory-worker-shared";
   unit = nixos.systemd.services.factory-worker-main;
 
-  serverWith =
-    hostName: extra:
+  serverWith = serverOn pkgs.stdenv.hostPlatform.system;
+  serverOn =
+    system: hostName: extra:
     (import (pkgs.path + "/nixos/lib/eval-config.nix") {
-      system = pkgs.stdenv.hostPlatform.system;
+      inherit system;
       modules = [
         self.nixosModules.factory-server
         {
@@ -99,6 +101,38 @@ let
         extra
       ];
     }).config;
+  # A server whose Workers are all elsewhere, on a machine where any use of Pi fails.
+  remoteOnly =
+    system:
+    serverOn system "factory.home.arpa" {
+      nixpkgs.overlays = [ (_: _: { pi-coding-agent = throw "this server needs no Pi"; }) ];
+      services.factory-server = {
+        localWorker.enable = false;
+        remoteWorkers.enable = true;
+      };
+    };
+  remoteServer = remoteOnly pkgs.stdenv.hostPlatform.system;
+  serverFailures =
+    options:
+    lib.filter (lib.hasPrefix "services.factory-server") (
+      failedAssertions (serverWith "factory.home.arpa" { services.factory-server = options; })
+    );
+  allows =
+    address:
+    (builtins.tryEval (
+      builtins.deepSeq
+        (serverWith "factory.home.arpa" {
+          services.factory-server.remoteWorkers.allowedAddresses = [ address ];
+        }).services.factory-server.remoteWorkers.allowedAddresses
+        true
+    )).success;
+  evaluates = config: lib.hasSuffix ".drv" config.system.build.toplevel.drvPath;
+
+  hostSandbox.services.factory-worker.instances.local.settings.host_sandbox = {
+    enabled = true;
+    read_only = [ "/opt/tools" ];
+  };
+
   settingsFor =
     extra: (serverWith "factory.home.arpa" extra).services.factory-worker.instances.local.settings;
   defaults = settingsFor { };
@@ -179,6 +213,42 @@ let
           harness_output_bytes = 4096;
         }
       && overrides.harness_profiles.pi.executable == "/opt/bin/pi";
+    "a server without a local Worker evaluates without Pi" =
+      evaluates remoteServer && evaluates (remoteOnly "aarch64-linux");
+    "a server without a local Worker has no Worker unit or account" =
+      !(remoteServer.systemd.services ? factory-worker-local)
+      && !(remoteServer.users.users ? factory-worker);
+    "a server can have both kinds of Worker" = serverFailures { remoteWorkers.enable = true; } == [ ];
+    "a server without any Worker is refused" =
+      lib.length (serverFailures {
+        localWorker.enable = false;
+      }) == 1;
+    "remote Workers need an address list" =
+      lib.length (serverFailures {
+        remoteWorkers = {
+          enable = true;
+          allowedAddresses = [ ];
+        };
+      }) == 1;
+    "the address list takes only addresses and networks" =
+      lib.all allows [
+        "192.168.1.20"
+        "100.64.0.0/10"
+        "0.0.0.0/0"
+        "255.255.255.255/32"
+        "fd00::1"
+        "fc00::/7"
+      ]
+      && !lib.any allows [
+        "private_ranges"
+        "worker.home.arpa"
+        "10.0.0.0/8 0.0.0.0/0"
+        "10.0.0.0/8\n}"
+        "300.1.1.1"
+        "10.0.0.0/33"
+        "fc00::/129"
+        ""
+      ];
     "Claude replaces Pi without building it" =
       lib.attrNames claude.harness_profiles == [ "claude" ]
       && lib.hasSuffix "/bin/claude" claude.harness_profiles.claude.executable
@@ -188,6 +258,36 @@ let
           "widget"
         ];
     "nixos assertions pass" = failedAssertions nixos == [ ];
+    "the host sandbox changes only what bubblewrap needs and adds it" =
+      let
+        before = (serverWith "factory.home.arpa" { }).systemd.services.factory-worker-local;
+        after = (serverWith "factory.home.arpa" hostSandbox).systemd.services.factory-worker-local;
+        changed = lib.filterAttrs (
+          name: value: value != before.serviceConfig.${name} or null
+        ) after.serviceConfig;
+        hasBubblewrap = unit: lib.any (package: lib.getName package == "bubblewrap") unit.path;
+      in
+      removeAttrs changed [ "ExecStart" ] == {
+        ProtectKernelTunables = false;
+        ProtectKernelLogs = false;
+        ProtectHostname = "private";
+        SystemCallFilter = "~syslog:EPERM";
+      }
+      && hasBubblewrap after
+      && !hasBubblewrap before;
+    "the host sandbox evaluates on ARM Linux" = evaluates (
+      serverOn "aarch64-linux" "factory.home.arpa" hostSandbox
+    );
+    "darwin refuses the host sandbox" =
+      lib.length (
+        failedAssertions
+          (darwinWithSettings (
+            settings "/var/lib/factory-worker/secrets/shared"
+            // {
+              host_sandbox.enabled = true;
+            }
+          )).config
+      ) == 1;
     "nixos rejects a store secret" = failedAssertions (nixosWith storeSecret) != [ ];
   };
   failed = lib.attrNames (lib.filterAttrs (_: ok: !ok) checks);

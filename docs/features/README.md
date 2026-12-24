@@ -7,7 +7,7 @@ This index links to documentation for behavior in the current Factory CLI and RE
 - [REST job server](rest-server.md)
 - [Run Factory with Docker Compose](docker-compose.md) - install from two files, behind your own reverse proxy or without one, update and back up.
 - [Install a Factory server](server-install.md) - `factory install`: install, share, upgrade, roll back, back up and restore a separate Docker server.
-- [Run Factory on NixOS](nixos-server.md) - one machine with HTTPS, PostgreSQL and a Worker, without Docker.
+- [Run Factory on NixOS](nixos-server.md) - one machine with HTTPS and PostgreSQL, without Docker, and Workers there or on other machines.
 - [Run Factory on Kubernetes](kubernetes.md) - install, upgrade, back up and restore on your own cluster with Kustomize, also from your own GitOps repository.
 - [Local Compose task board](compose-local-control-plane.md)
 - [Back up and restore](compose-backup-restore.md) - save the checkout Compose stack in one private file and restore it.
