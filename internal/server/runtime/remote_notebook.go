@@ -21,6 +21,10 @@ var (
 	notebookSyncInterval = 2 * time.Second
 	// notebookHotInterval is the faster interval the Controller asks for after a browser call.
 	notebookHotInterval = time.Second
+	// notebookPieceInterval follows a piece of a picture, for notebookPieceTime: the browser sends the next piece as soon
+	// as it has the answer, and a photo has many.
+	notebookPieceInterval = 50 * time.Millisecond
+	notebookPieceTime     = 2 * time.Second
 )
 
 const (
@@ -73,6 +77,7 @@ type notebookCall struct {
 // Answers that did not reach the Controller are sent again on the next sync.
 func runNotebookSync(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient) {
 	var pending []notebookResult
+	var pieceAt time.Time // when the last piece of a picture was here
 	for {
 		// One result goes per request, so a single refused result never holds back the others.
 		var send []notebookResult
@@ -102,6 +107,9 @@ func runNotebookSync(ctx context.Context, config restserver.RemoteWorkerConfig, 
 		}
 		for _, call := range response.Ops {
 			pending = append(pending, runNotebookDelivery(ctx, config.ProjectsFolder, call, received))
+			if call.Kind == "add_picture" {
+				pieceAt = time.Now()
+			}
 		}
 		if len(pending) > 0 {
 			continue
@@ -109,6 +117,9 @@ func runNotebookSync(ctx context.Context, config restserver.RemoteWorkerConfig, 
 		wait := notebookSyncInterval
 		if response.Hot {
 			wait = notebookHotInterval
+		}
+		if time.Since(pieceAt) < notebookPieceTime {
+			wait = min(wait, notebookPieceInterval)
 		}
 		if !sleepNotebook(ctx, wait) {
 			return
