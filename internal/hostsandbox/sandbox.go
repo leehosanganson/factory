@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -82,35 +83,49 @@ func Open(ctx context.Context, cfg Config) (*Sandbox, error) {
 	if err != nil {
 		return nil, err
 	}
-	probe, err := os.MkdirTemp("", "factory-sandbox-probe-")
-	if err != nil {
-		return nil, errors.New("host sandbox probe could not create a folder")
-	}
-	defer os.RemoveAll(probe)
-	work := filepath.Join(probe, "work")
-	state := filepath.Join(probe, "state")
-	if err := errors.Join(os.Mkdir(work, 0o700), os.Mkdir(state, 0o700)); err != nil {
-		return nil, errors.New("host sandbox probe could not create a folder")
-	}
-	for _, program := range append([]string{""}, cfg.Programs...) {
-		if program, err = findProgram(program, work); err != nil {
-			continue
-		}
-		if _, err := sb.argv(Job{WorkDir: work, StateDir: state, Executable: program}, ""); err != nil {
-			return nil, err
-		}
-	}
-	var stderr bytes.Buffer
-	cmd := sb.Command(ctx, Job{WorkDir: work, StateDir: state}, "sh", "-c", "exit 0")
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("host sandbox cannot start on this machine: %s. Allow unprivileged user namespaces for bubblewrap (on Ubuntu 24.04 this may need an AppArmor profile for bwrap), or turn host_sandbox off", boundedText(stderr.String()))
+	if err := sb.probe(ctx, cfg.Programs); err != nil {
+		return nil, err
 	}
 	return sb, nil
 }
 
-// Command returns the command that runs name with args inside the sandbox, for job. A bare name is found on the host PATH first; a relative path such as ./test.sh is found inside the sandbox, from
-// job.WorkDir. The caller sets Dir and Env as usual; Dir should be job.WorkDir. An invalid job or a missing sandbox
+// probe runs a small command in the sandbox and checks what it would show for each program.
+func (s *Sandbox) probe(ctx context.Context, programs []string) error {
+	folder, err := os.MkdirTemp("", "factory-sandbox-probe-")
+	if err != nil {
+		return errors.New("host sandbox probe could not create a folder")
+	}
+	defer os.RemoveAll(folder)
+	work := filepath.Join(folder, "work")
+	state := filepath.Join(folder, "state")
+	if err := errors.Join(os.Mkdir(work, 0o700), os.Mkdir(state, 0o700)); err != nil {
+		return errors.New("host sandbox probe could not create a folder")
+	}
+	for _, program := range append([]string{""}, programs...) {
+		if program, err = findProgram(program, work); err != nil {
+			continue
+		}
+		if _, err := s.argv(Job{WorkDir: work, StateDir: state, Executable: program}, ""); err != nil {
+			return err
+		}
+	}
+	var stderr bytes.Buffer
+	cmd := s.Command(ctx, Job{WorkDir: work, StateDir: state}, "sh", "-c", "exit 0")
+	cmd.Stderr = &stderr
+	err = cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return nil
+	case !errors.As(err, &exit) || strings.TrimSpace(stderr.String()) == "":
+		return fmt.Errorf("host sandbox cannot start on this machine: %w", err)
+	default:
+		return fmt.Errorf("host sandbox cannot start on this machine: %s. Allow unprivileged user namespaces for bubblewrap (on Ubuntu 24.04 this may need an AppArmor profile for bwrap), or turn host_sandbox off", boundedText(stderr.String()))
+	}
+}
+
+// Command returns the command that runs name with args inside the sandbox, for job. A bare name is found on the host PATH
+// first; a relative path such as ./test.sh is found inside the sandbox, from job.WorkDir. The caller sets Dir and Env as usual; Dir should be job.WorkDir. An invalid job or a missing sandbox
 // binary makes Start fail, it never runs unconfined.
 //
 // The command gets its own process group, so a stop kills the group. Callers must keep the SysProcAttr set here: in the
@@ -119,6 +134,8 @@ func Open(ctx context.Context, cfg Config) (*Sandbox, error) {
 func (s *Sandbox) Command(ctx context.Context, job Job, name string, args ...string) *Cmd {
 	cmd, err := s.command(ctx, job, name, args)
 	if err != nil {
+		// The callers replace this error with a general one, so the reason is only here.
+		log.Printf("host sandbox did not run a program: %v", err)
 		cmd = &Cmd{Cmd: exec.CommandContext(ctx, s.bwrap, name)}
 		cmd.Err = err
 	}
@@ -252,9 +269,6 @@ func within(p, dir string) bool {
 
 func boundedText(s string) string {
 	s = strings.TrimSpace(s)
-	if s == "" {
-		return "no message from bubblewrap"
-	}
 	if len(s) > 400 {
 		s = s[:400]
 	}

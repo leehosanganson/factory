@@ -225,8 +225,25 @@ func TestSandboxCannotReachAnAbstractSocket(t *testing.T) {
 	if _, err := runSh(t, &old, fx.job(), fx.sh, "true"); err == nil || !strings.Contains(err.Error(), "desktop") || !strings.Contains(err.Error(), "Linux 6.12") {
 		t.Errorf("a desktop did not stop the run: %v", err)
 	}
+	// The Worker must not start with advice about AppArmor, which has no part in this.
+	if err := old.probe(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "desktop") || strings.Contains(err.Error(), "AppArmor") {
+		t.Errorf("the check at the start does not give the reason: %v", err)
+	}
 	old.socketList = filepath.Join(fx.home, "missing")
 	if _, err := runSh(t, &old, fx.job(), fx.sh, "true"); err == nil {
 		t.Error("a missing socket list did not stop the run")
+	}
+}
+
+// A stand-in for bubblewrap that fails as on Ubuntu, where AppArmor stops it.
+func TestTheCheckAtTheStartSaysHowToAllowBubblewrap(t *testing.T) {
+	fx := newFixture(t)
+	sb := *openSandbox(t, fx.cfg)
+	sb.bwrap = writeFile(t, filepath.Join(fx.home, "bwrap"), "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n")
+	if err := os.Chmod(sb.bwrap, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := sb.probe(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "uid map") || !strings.Contains(err.Error(), "AppArmor") {
+		t.Errorf("the check does not say what to do: %v", err)
 	}
 }
