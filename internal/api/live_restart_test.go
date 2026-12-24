@@ -187,3 +187,43 @@ func TestLiveDelegationWithoutItsJobIsLostAfterARestart(t *testing.T) {
 		t.Fatalf("kept %+v %v", kept, err)
 	}
 }
+
+// Text that was not saved when the server stopped is saved once the page is open again, without
+// another change to it.
+func TestLivePageSavesUnsavedTextAfterARestart(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store, err := restjobs.OpenSQLiteStore(filepath.Join(dir, "jobs.db"), restjobs.Config{QueueCapacity: 16, MaxConcurrentJobs: 1, MaxRecords: 50, MaxEventsPerJob: 20, MaxTaskBytes: 32 << 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.CloseStore() })
+	pages := &recordingPages{fakePages: &fakePages{pages: map[string]string{"plan/pages/welcome.md": "abc"}}}
+	before := newStoredLiveHarness(t, store, pages, &fakeResults{})
+	before.mustStep("admin", before.open("admin"), 0, "a1", `[3,[0,"d"]]`)
+	stopLive(before)
+
+	after := newStoredLiveHarness(t, store, pages, &fakeResults{})
+	clock := &manualLiveClock{now: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)}
+	after.handler.live.clock = clock
+	stream := after.streamFor("admin", after.open("admin"))
+	clock.Advance(liveCheckpointIdle - time.Second)
+	if pages.saveCount() != 0 {
+		t.Fatal("saved too early")
+	}
+	clock.Advance(time.Second)
+	if pages.saveCount() != 1 || pages.disk() != "abcd" {
+		t.Fatalf("saves %v, disk %q", pages.saves, pages.disk())
+	}
+	if saved := savedOf(t, stream.next()); !saved.Committed {
+		t.Fatalf("saved event %+v", saved)
+	}
+	// A page with nothing left to save sets no save of its own.
+	after.open("admin")
+	clock.Advance(liveCheckpointIdle)
+	if pages.saveCount() != 1 {
+		t.Fatalf("saves %v", pages.saves)
+	}
+}
