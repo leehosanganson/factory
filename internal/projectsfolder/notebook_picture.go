@@ -267,10 +267,57 @@ func (f *Folder) ReadPicture(ctx context.Context, name, file string, offset int6
 	if err != nil {
 		return PicturePiece{}, err
 	}
+	return pieceOf(data, offset, limit), nil
+}
+
+func pieceOf(data []byte, offset int64, limit int) PicturePiece {
 	sum := sha256.Sum256(data)
 	from := min(offset, int64(len(data)))
 	to := min(from+int64(limit), int64(len(data)))
-	return PicturePiece{Size: int64(len(data)), Hash: hex.EncodeToString(sum[:]), Data: data[from:to]}, nil
+	return PicturePiece{Size: int64(len(data)), Hash: hex.EncodeToString(sum[:]), Data: data[from:to]}
+}
+
+// ReadResultPicture is ReadPicture for a saved result, kept or not: the picture as the job left it, or, with before, as
+// it was when the job started.
+func (f *Folder) ReadResultPicture(ctx context.Context, name, shortID, file string, before bool, offset int64, limit int) (PicturePiece, error) {
+	if offset < 0 || limit < 0 || limit > MaxPictureReadBytes || !validShortID(shortID) {
+		return PicturePiece{}, ErrBadInput
+	}
+	if !ValidPictureName(file) {
+		return PicturePiece{}, ErrBadPictureName
+	}
+	unlock := f.lockProject(name)
+	defer unlock()
+	dir, _, err := f.openNotebookLocked(ctx, name)
+	if err != nil {
+		return PicturePiece{}, err
+	}
+	rev, err := revParse(ctx, dir, branchRef(shortID))
+	if err != nil {
+		return PicturePiece{}, ErrUnsupportedLayout
+	}
+	if rev == "" {
+		return PicturePiece{}, ErrPictureMissing
+	}
+	if before {
+		if rev, err = resultBase(ctx, dir, rev); err != nil {
+			return PicturePiece{}, err
+		}
+	}
+	picturePath := notebookPagesDir + "/" + file
+	if mode, err := pageFileMode(ctx, dir, rev, picturePath); err != nil {
+		return PicturePiece{}, err
+	} else if mode == "" {
+		return PicturePiece{}, ErrPictureMissing
+	}
+	data, err := pageSideContent(ctx, dir, rev, picturePath)
+	if errors.Is(err, ErrPageUnsupported) {
+		return PicturePiece{}, ErrPictureUnsupported
+	}
+	if err != nil {
+		return PicturePiece{}, err
+	}
+	return pieceOf([]byte(data), offset, limit), nil
 }
 
 // PictureFile returns the whole of a picture.
@@ -364,14 +411,19 @@ func (f *Folder) AddPicture(ctx context.Context, name string, chunk PictureChunk
 			return Picture{}, ErrPictureUploadsBusy
 		}
 	}
+	// The last piece can come again after its answer was lost. Then the picture is there, and needs no more room.
+	if chunk.Done {
+		if _, err := os.Lstat(filepath.Join(dir, notebookPagesDir, partial)); errors.Is(err, fs.ErrNotExist) {
+			if added, ok := pictureAlreadyAdded(pagesDir, chunk); ok {
+				return added, nil
+			}
+		}
+	}
 	if !f.roomForPicture(dir, int64(len(chunk.Data))) {
 		return fail(ErrPicturesNoRoom)
 	}
 	file, err := writeUploadPiece(dirFD, partial, chunk.Offset, chunk.Data)
 	if errors.Is(err, fs.ErrNotExist) {
-		if added, ok := pictureAlreadyAdded(pagesDir, chunk); ok {
-			return added, nil
-		}
 		return Picture{}, ErrSourceUploadLost
 	}
 	if err != nil {
@@ -478,7 +530,7 @@ func newPictureName(pagesDir *os.File, file string, data []byte) (final string, 
 // pictureAlreadyAdded answers a last piece that is sent again because its answer was lost. The upload's picture is the
 // one with its name or a numbered one, the same size, and the piece at its end.
 func pictureAlreadyAdded(pagesDir *os.File, chunk PictureChunk) (Picture, bool) {
-	if !chunk.Done {
+	if _, err := pagesDir.Seek(0, io.SeekStart); err != nil {
 		return Picture{}, false
 	}
 	entries, err := pagesDir.ReadDir(-1)

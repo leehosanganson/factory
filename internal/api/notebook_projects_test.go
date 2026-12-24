@@ -253,12 +253,16 @@ func TestNotebookRouteTableAllowsExactlyTheNotebookRoutes(t *testing.T) {
 		"GET /house/sources": true, "POST /house/sources": true,
 		"GET " + result: true, "POST " + result + "/keep": true, "POST " + result + "/discard": true,
 		"POST " + result + "/restore-before": true, "POST " + result + "/combine": true, "POST " + result + "/choose": true,
+		"GET " + result + "/pictures/before/a.png": true, "GET " + result + "/pictures/after/a.png": true,
+		"GET " + result + "/pictures/before/junk": true, "GET " + result + "/pictures/after/junk": true,
 	}
 	paths := []string{
 		"", "/working", "/house/pages", "/house/pages/plan.md", history, history + "/v1", history + "/v1/restore",
 		"/house/download", "/house/download/plan.docx", "/house/sources", result,
 		"X", "/house", "/unknown", "//pages", "/house/download/.docx", "/house/download/plan.md", "/house/pages/a/b.md",
 		"/house/sources/paper.pdf", "/house/pages/plan.md/restore", history + "//restore", "/house/results//keep", result + "/other",
+		result + "/pictures", result + "/pictures/a.png", result + "/pictures/before", result + "/pictures/after",
+		result + "/pictures/before/a.png", result + "/pictures/after/a.png", result + "/pictures/now/a.png",
 	}
 	for _, action := range notebookResultActions {
 		paths = append(paths, result+"/"+action)

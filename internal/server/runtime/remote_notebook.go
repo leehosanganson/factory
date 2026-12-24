@@ -285,14 +285,22 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		return json.Marshal(map[string]bool{"aborted": true})
 	case "read_picture":
 		var args struct {
-			File   string `json:"file"`
-			Offset int64  `json:"offset"`
-			Limit  int    `json:"limit"`
+			File    string `json:"file"`
+			Offset  int64  `json:"offset"`
+			Limit   int    `json:"limit"`
+			ShortID string `json:"short_id"`
+			Before  bool   `json:"before"`
 		}
 		if err := json.Unmarshal(call.Args, &args); err != nil {
 			return nil, projectsfolder.ErrBadInput
 		}
-		piece, err := folder.ReadPicture(ctx, call.Notebook, args.File, args.Offset, args.Limit)
+		var piece projectsfolder.PicturePiece
+		var err error
+		if args.ShortID == "" {
+			piece, err = folder.ReadPicture(ctx, call.Notebook, args.File, args.Offset, args.Limit)
+		} else {
+			piece, err = folder.ReadResultPicture(ctx, call.Notebook, args.ShortID, args.File, args.Before, args.Offset, args.Limit)
+		}
 		if err != nil {
 			return nil, err
 		}

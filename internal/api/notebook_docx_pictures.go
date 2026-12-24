@@ -85,7 +85,7 @@ func (h *Handler) docxPictureData(ctx context.Context, notebook string, files []
 		read := make([][]byte, len(few))
 		var reading sync.WaitGroup
 		for i, file := range few {
-			reading.Go(func() { read[i], _ = h.pictures.get(ctx, notebook, file) })
+			reading.Go(func() { read[i], _ = h.pictures.get(ctx, pictureKey{notebook: notebook, file: file}) })
 		}
 		reading.Wait()
 		for i, data := range read {

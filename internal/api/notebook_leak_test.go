@@ -320,6 +320,7 @@ func TestMembersAndAdminUseLimitedNotebooks(t *testing.T) {
 	w.must(bob, "POST", result+"/discard", "")
 	// The review stays with the person who asked for the work, also among members.
 	assertError(t, w.ask(alice, "GET", result, ""), http.StatusNotFound, "not_found")
+	assertError(t, w.ask(alice, "GET", result+"/pictures/after/"+leakMarker+".png", ""), http.StatusNotFound, "not_found")
 	// Members may stop each other's work on a passage.
 	w.must(alice, "POST", notes+"/delegations/"+w.notes[1].work+"/cancel", "")
 }

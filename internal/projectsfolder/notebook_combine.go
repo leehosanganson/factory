@@ -68,7 +68,7 @@ func (f *Folder) combineStateLocked(ctx context.Context, dir, shortID string) (c
 	if len(clash) == 0 {
 		return combineState{}, ErrNoClash
 	}
-	if err := f.checkRoomAfterKeep(ctx, dir, changes, head, tip); err != nil {
+	if err := f.checkRoomAfterKeep(ctx, dir, changes, head, tip, nil); err != nil {
 		return combineState{}, err
 	}
 	return combineState{base: base, tip: tip, head: head, clash: clash}, nil

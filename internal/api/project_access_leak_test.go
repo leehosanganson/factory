@@ -828,6 +828,14 @@ var leakExamples = map[string][]leakCall{
 	"GET " + anyNotebook + "/delegations/{delegation}":         {{path: secretNotes + "/delegations/{work}"}, {path: openNotes + "/delegations/{work}"}},
 	"POST " + anyNotebook + "/delegations/{delegation}/cancel": {{path: secretNotes + "/delegations/{work}/cancel"}, {path: openNotes + "/delegations/{work}/cancel"}},
 	"GET " + anyNotebook + "/results/{result}":                 {{path: secretNotes + "/results/{job}"}, {path: openNotes + "/results/{job}"}},
+	"GET " + anyNotebook + "/results/{result}/pictures/before/{file}": {
+		{path: secretNotes + "/results/{job}/pictures/before/" + leakMarker + ".png"},
+		{path: openNotes + "/results/{job}/pictures/before/" + leakMarker + ".png"},
+	},
+	"GET " + anyNotebook + "/results/{result}/pictures/after/{file}": {
+		{path: secretNotes + "/results/{job}/pictures/after/" + leakMarker + ".png"},
+		{path: openNotes + "/results/{job}/pictures/after/" + leakMarker + ".png"},
+	},
 	"POST " + anyNotebook + "/results/{result}/{action}": {
 		{path: secretNotes + "/results/{job}/keep"},
 		{secretNotes + "/results/{job}/keep", `{"skip_pages_with_problems":true}`},

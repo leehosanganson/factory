@@ -577,7 +577,7 @@ func (f *Folder) keepResult(ctx context.Context, name, shortID, request, superse
 	if err != nil {
 		return err
 	}
-	if err := f.checkRoomAfterKeep(ctx, dir, keep, head, tip); err != nil {
+	if err := f.checkRoomAfterKeep(ctx, dir, keep, head, tip, nil); err != nil {
 		return err
 	}
 	clash, err := clashingPages(ctx, dir, base, head, changes)
@@ -664,9 +664,10 @@ func mergeKeptPages(ctx context.Context, dir, message, head, tip string, keep []
 	return nil
 }
 
-// checkRoomAfterKeep refuses a Keep that would leave the notebook with more pages or pictures than it
-// may hold, or whose pictures would take the room the notebook needs to stay open.
-func (f *Folder) checkRoomAfterKeep(ctx context.Context, dir string, changes []resultChange, head, tip string) error {
+// checkRoomAfterKeep refuses to give the changed files their content at tip when the notebook would
+// then have more pages or pictures than it may hold, or when its pictures would take the room it needs
+// to stay open. both holds the files whose own version stays beside the one at tip.
+func (f *Folder) checkRoomAfterKeep(ctx context.Context, dir string, changes []resultChange, head, tip string, both []string) error {
 	now, err := notebookFileSizes(ctx, dir, head)
 	if err != nil {
 		return err
@@ -677,8 +678,16 @@ func (f *Folder) checkRoomAfterKeep(ctx context.Context, dir string, changes []r
 	}
 	after := maps.Clone(now)
 	var pictureGrowth int64
+	beside := 0
 	for _, change := range changes {
 		size, inResult := kept[change.Path]
+		if _, stays := now[change.Path]; stays && slices.Contains(both, change.Path) {
+			if inResult && ValidPicturePath(change.Path) {
+				beside++
+				pictureGrowth += size
+			}
+			continue
+		}
 		if ValidPicturePath(change.Path) {
 			pictureGrowth += size - now[change.Path]
 		}
@@ -688,10 +697,11 @@ func (f *Folder) checkRoomAfterKeep(ctx context.Context, dir string, changes []r
 			delete(after, change.Path)
 		}
 	}
-	_, picturesNow := countNotebookFiles(now)
+	pagesNow, picturesNow := countNotebookFiles(now)
 	pages, pictures := countNotebookFiles(after)
+	pictures += beside
 	switch {
-	case pages > MaxNotebookPages:
+	case pages > MaxNotebookPages && pages > pagesNow:
 		return ErrNotebookFull
 	case pictures > MaxNotebookPictures && pictures > picturesNow:
 		return ErrPicturesFull
@@ -858,6 +868,9 @@ func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string, 
 	}
 	if len(since) > 0 {
 		return &ChangedSinceKeepError{Pages: since}
+	}
+	if err := f.checkRoomAfterKeep(ctx, dir, changes, "HEAD", before, nil); err != nil {
+		return err
 	}
 	if err := writeBeforeContent(ctx, dir, before, changes); err != nil {
 		resetRestoredPaths(ctx, dir, paths)

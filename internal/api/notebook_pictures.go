@@ -114,13 +114,13 @@ func (h *Handler) addPicture(w http.ResponseWriter, r *http.Request, name string
 	writeNotebookAnswer(w, data)
 }
 
-// servePicture sends one picture. The caller was already found to have access to the notebook.
-func (h *Handler) servePicture(w http.ResponseWriter, r *http.Request, name, file string) {
-	if !projectsfolder.ValidPictureName(file) {
+// servePicture sends one picture. The caller was already found to have access to the notebook, and to the result.
+func (h *Handler) servePicture(w http.ResponseWriter, r *http.Request, key pictureKey) {
+	if !projectsfolder.ValidPictureName(key.file) {
 		writeNotFound(w)
 		return
 	}
-	data, err := h.pictures.get(r.Context(), name, file)
+	data, err := h.pictures.get(r.Context(), key)
 	var refusal *notebookCallError
 	switch {
 	case refusedAs(err, "not_found"):
@@ -133,7 +133,7 @@ func (h *Handler) servePicture(w http.ResponseWriter, r *http.Request, name, fil
 	case err != nil:
 		return // The request ended first.
 	}
-	w.Header().Set("Content-Type", projectsfolder.PictureContentType(file))
+	w.Header().Set("Content-Type", projectsfolder.PictureContentType(key.file))
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.Header().Set("Content-Disposition", "inline")
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
@@ -149,8 +149,12 @@ func allowSlowReader(w http.ResponseWriter) {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(pictureSendTime))
 }
 
-// pictureKey is one name in one notebook.
-type pictureKey struct{ notebook, file string }
+// pictureKey is one name in one notebook. With result, the short ID of a job, it is the picture as that job left it, or
+// as the job found it when before is set.
+type pictureKey struct {
+	notebook, file, result string
+	before                 bool
+}
 
 // keptPicture is a picture in memory. Its hash is the hash of data, and at seenAt or later the folder held it.
 type keptPicture struct {
@@ -193,8 +197,7 @@ func newPictureReader(call func(context.Context, string, string, any) (json.RawM
 
 // get returns a picture from memory when the folder held it a moment ago. Otherwise it asks the Worker, once for
 // everyone who asks at the same time. It returns a *notebookCallError, or ctx's error when ctx ended first.
-func (p *pictureReader) get(ctx context.Context, notebook, file string) ([]byte, error) {
-	key := pictureKey{notebook, file}
+func (p *pictureReader) get(ctx context.Context, key pictureKey) ([]byte, error) {
 	p.mu.Lock()
 	if element := p.kept[key]; element != nil {
 		if picture := element.Value.(*keptPicture); p.now().Sub(picture.seenAt) < pictureFreshFor {
@@ -297,8 +300,9 @@ func (p *pictureReader) dropLocked(key pictureKey) {
 func (p *pictureReader) forget(notebook, file string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.dropLocked(pictureKey{notebook, file})
-	delete(p.flights, pictureKey{notebook, file})
+	key := pictureKey{notebook: notebook, file: file}
+	p.dropLocked(key)
+	delete(p.flights, key)
 }
 
 // read reads a whole picture from the Worker and keeps nothing. It starts again when the picture changes meanwhile.
@@ -396,7 +400,11 @@ func (p *pictureReader) inTurn(ctx context.Context, ask func() error) error {
 
 // piece asks the Worker for one piece. A limit of 0 asks only for the size and the hash.
 func (p *pictureReader) piece(ctx context.Context, key pictureKey, offset int64, limit int) (projectsfolder.PicturePiece, error) {
-	answer, err := p.call(ctx, notebookReadPictureKind, key.notebook, map[string]any{"file": key.file, "offset": offset, "limit": limit})
+	args := map[string]any{"file": key.file, "offset": offset, "limit": limit}
+	if key.result != "" {
+		args["short_id"], args["before"] = key.result, key.before
+	}
+	answer, err := p.call(ctx, notebookReadPictureKind, key.notebook, args)
 	if err != nil {
 		return projectsfolder.PicturePiece{}, err
 	}
@@ -452,7 +460,7 @@ func (h *Handler) zipPictures(ctx context.Context, w http.ResponseWriter, archiv
 				}
 				ctx, cancel := context.WithTimeout(ctx, pictureReadTimeout)
 				defer cancel()
-				data, _, err := h.pictures.read(ctx, pictureKey{notebook, picture.File})
+				data, _, err := h.pictures.read(ctx, pictureKey{notebook: notebook, file: picture.File})
 				one <- read{picture.File, data, err}
 			})
 		}

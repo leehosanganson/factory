@@ -99,15 +99,19 @@ func (f *Folder) ChooseResult(ctx context.Context, name, shortID, choice, reques
 	if _, _, err := splitByProblems(ctx, dir, changes, base, tip, head, false); err != nil {
 		return err
 	}
-	if err := f.checkRoomAfterKeep(ctx, dir, changes, head, tip); err != nil {
-		return err
-	}
 	clash, err := clashingPages(ctx, dir, base, head, changes)
 	if err != nil {
 		return err
 	}
 	if len(clash) == 0 {
 		return ErrNoClash
+	}
+	var both []string
+	if choice == ChooseBoth {
+		both = clash
+	}
+	if err := f.checkRoomAfterKeep(ctx, dir, changes, head, tip, both); err != nil {
+		return err
 	}
 	if err := refuseOverwrites(ctx, dir, tip); err != nil {
 		return err

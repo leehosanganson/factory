@@ -309,9 +309,11 @@ type notebookRoute struct {
 	docx bool
 	// sources is set for the list of files in the notebook's sources folder.
 	sources bool
-	// pictures is set for the pictures beside the pages: adding one, or reading the one picture names.
+	// pictures is set for the pictures beside the pages: adding one, or reading the one picture names. With result,
+	// picture is one the job left, or one it found when before is set.
 	pictures bool
 	picture  string
+	before   bool
 	// live names a live page route: open, events, steps, presence, save, or a suggestion decision
 	// (keep, drop, keep-all, drop-all), or a comment route. suggestion is the suggestion ID of a single
 	// keep or drop.
@@ -394,6 +396,12 @@ var notebookRoutes = []notebookRouteSpec{
 		return notebookRoute{name: p["name"], delegations: true, delegation: p["delegation"], cancel: true}
 	}},
 	{"{name}/results/{result}", []string{http.MethodGet}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], result: p["result"]} }},
+	{"{name}/results/{result}/pictures/before/{file}", []string{http.MethodGet}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], result: p["result"], picture: p["file"], before: true}
+	}},
+	{"{name}/results/{result}/pictures/after/{file}", []string{http.MethodGet}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], result: p["result"], picture: p["file"]}
+	}},
 	{"{name}/results/{result}/{action}", []string{http.MethodPost}, func(p map[string]string) notebookRoute {
 		return notebookRoute{name: p["name"], result: p["result"], resultAction: p["action"]}
 	}},
@@ -447,7 +455,11 @@ func PathEncodingAllowed(u *url.URL) bool {
 		return false
 	}
 	// A page or picture stands after the notebook's name and one more part, as in /v1/folder/notebooks/{name}/pages/{file}.
+	// A result's picture stands last.
 	page := strings.Count(path[:len(path)-len(apiPath)]+"/v1/folder/notebooks/{name}/pages/", "/")
+	if route.result != "" {
+		page = strings.Count(path, "/")
+	}
 	writtenParts, parts := strings.Split(written, "/"), strings.Split(path, "/")
 	if len(writtenParts) != len(parts) {
 		return false
@@ -554,7 +566,7 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 	}
 	if route.pictures {
 		if route.picture != "" {
-			h.servePicture(w, r, route.name, route.picture)
+			h.servePicture(w, r, pictureKey{notebook: route.name, file: route.picture})
 			return
 		}
 		h.addPicture(w, r, route.name, caller)
@@ -621,6 +633,10 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 	if err != nil || job.ID != route.result || job.Request.Repository != route.name || job.Status != restjobs.StatusSucceeded ||
 		(caller.Role == "submitter" && job.Submitter != principal) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+		return
+	}
+	if route.picture != "" {
+		h.servePicture(w, r, pictureKey{notebook: route.name, file: route.picture, result: route.result[:8], before: route.before})
 		return
 	}
 	args := map[string]string{"short_id": route.result[:8]}

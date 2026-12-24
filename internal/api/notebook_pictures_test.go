@@ -45,9 +45,11 @@ type pictureWorker struct {
 }
 
 type pictureArgs struct {
-	File   string `json:"file"`
-	Offset int64  `json:"offset"`
-	Limit  int    `json:"limit"`
+	ShortID string `json:"short_id"`
+	Before  bool   `json:"before"`
+	File    string `json:"file"`
+	Offset  int64  `json:"offset"`
+	Limit   int    `json:"limit"`
 }
 
 func (p *pictureWorker) answer(op notebookOpDeliver) notebookResultDTO {
@@ -70,13 +72,21 @@ func (p *pictureWorker) answer(op notebookOpDeliver) notebookResultDTO {
 		} else {
 			p.reads++
 		}
-		data, found := p.files[args.File]
+		// The pictures of a result are kept under its short ID and side, as "1234abcd/after/a.png".
+		from, side := args.File, "/after/"
+		if args.Before {
+			side = "/before/"
+		}
+		if args.ShortID != "" {
+			from = args.ShortID + side + args.File
+		}
+		data, found := p.files[from]
 		if !found {
 			return notebookResultDTO{ID: op.ID, Code: "not_found", Message: projectsfolder.ErrPictureMissing.Error()}
 		}
 		sum := sha256.Sum256(data)
-		from := min(args.Offset, int64(len(data)))
-		answer = map[string]any{"size": len(data), "hash": hex.EncodeToString(sum[:]), "data": data[from:min(from+int64(args.Limit), int64(len(data)))]}
+		start := min(args.Offset, int64(len(data)))
+		answer = map[string]any{"size": len(data), "hash": hex.EncodeToString(sum[:]), "data": data[start:min(start+int64(args.Limit), int64(len(data)))]}
 	case "read_page":
 		answer = map[string]any{"page": map[string]string{"file": "plan.md", "title": "Kitchen"}, "content": p.page}
 	case "export_pages":
@@ -162,6 +172,31 @@ func getPicture(handler *Handler, file string) *httptest.ResponseRecorder {
 	return operatorRequest(handler, http.MethodGet, planPictures+"/"+file, "")
 }
 
+// One name can be three pictures: the notebook's, and the one a result found and left.
+func TestAResultsPicturesAreItsOwn(t *testing.T) {
+	handler, worker := pictureTestHandler(t, map[string][]byte{"Plan.png": testPicture(100, 'n')})
+	result := finishedNotebookJob(t, handler, "result-job", "plan", "Draw the plan")
+	large := testPicture(projectsfolder.MaxPictureReadBytes+500, 'a')
+	worker.put(result[:8]+"/before/Plan.png", testPicture(100, 'b'))
+	worker.put(result[:8]+"/after/Plan.png", large)
+	worker.serve(t, handler)
+	for range 2 {
+		for path, want := range map[string][]byte{
+			planPictures + "/Plan.png": testPicture(100, 'n'),
+			"/v1/folder/notebooks/plan/results/" + result + "/pictures/before/Plan.png": testPicture(100, 'b'),
+			"/v1/folder/notebooks/plan/results/" + result + "/pictures/after/Plan.png":  large,
+		} {
+			response := operatorRequest(handler, http.MethodGet, path, "")
+			if response.Code != http.StatusOK || !bytes.Equal(response.Body.Bytes(), want) || response.Header().Get("Content-Type") != "image/png" {
+				t.Fatalf("%s = %d, %d bytes", path, response.Code, response.Body.Len())
+			}
+		}
+	}
+	if missing := operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/plan/results/"+result+"/pictures/after/Gone.png", ""); missing.Code != http.StatusNotFound {
+		t.Errorf("a picture the result does not have = %d", missing.Code)
+	}
+}
+
 func TestPictureIsReadInPiecesAndKeptForAShortTime(t *testing.T) {
 	picture := testPicture(3*projectsfolder.MaxPictureReadBytes+17, 'a')
 	handler, worker := pictureTestHandler(t, map[string][]byte{"Kitchen plan.png": picture})
@@ -236,7 +271,7 @@ func TestManyPeopleReadOnePictureOnce(t *testing.T) {
 	waitUntil(t, func() bool {
 		handler.pictures.mu.Lock()
 		defer handler.pictures.mu.Unlock()
-		flight := handler.pictures.flights[pictureKey{"plan", "a.png"}]
+		flight := handler.pictures.flights[pictureKey{notebook: "plan", file: "a.png"}]
 		return flight != nil && flight.waiting == 30
 	})
 	worker.serve(t, handler)
@@ -276,7 +311,7 @@ func TestLeavingAPictureThatIsBeingRead(t *testing.T) {
 		waitUntil(t, func() bool {
 			handler.pictures.mu.Lock()
 			defer handler.pictures.mu.Unlock()
-			flight := handler.pictures.flights[pictureKey{"plan", "a.png"}]
+			flight := handler.pictures.flights[pictureKey{notebook: "plan", file: "a.png"}]
 			return want == 0 && flight == nil || flight != nil && flight.waiting == want
 		})
 	}

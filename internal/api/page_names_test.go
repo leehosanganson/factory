@@ -24,10 +24,16 @@ func TestPathEncodingAllowedOnlyForPageNames(t *testing.T) {
 		}
 	}
 	const pictures = "/v1/folder/notebooks/house/pictures/"
+	const result = "/v1/folder/notebooks/house/results/job-1/pictures/"
 	for _, file := range []string{"Kitchen plan.png", "Café – Plan (2027).JPG", "100% [draft] #1.webp", "日本語.gif", "v1..v2.jpeg"} {
 		allowed = append(allowed, pictures+url.PathEscape(file), "/ui/api"+pictures+url.PathEscape(file))
+		for _, side := range []string{"before/", "after/"} {
+			allowed = append(allowed, result+side+url.PathEscape(file), "/ui/api"+result+side+url.PathEscape(file))
+		}
 	}
 	refused := []string{
+		result + "after/..%2F..%2Fa.png", result + "%61fter/a.png", result + "after%2Fa.png", result + "after/Opening%20hours.md", result + "Kitchen%20plan.png",
+		"/v1/folder/notebooks/house/results/job%2D1/pictures/after/a.png", "/v1/folder/notebooks/house/results/job-1/p%69ctures/after/a.png",
 		pictures + "a%2Fb.png", pictures + "..%2Fpages%2Fa.png", pictures + "%2E%2E", pictures + "%2Ehidden.png", pictures + "a%5Cb.png", pictures + "a%00.png",
 		pictures + "Opening%20hours.md", pictures + "Kitchen%20plan.svg", pictures + "Cafe%CC%81.png", pictures + "caf%FF.png", pictures + "Kitchen%20plan.png/links",
 		pages + "Kitchen%20plan.png", "/v1/folder/notebooks/house/p%69ctures/a.png", "/v1/folder/notebooks/ho%75se/pictures/a.png", "/v1/folder/notebooks/house/pictures%2Fa.png",

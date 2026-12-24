@@ -67,6 +67,7 @@ func TestPictureCallsAddListAndReadAPicture(t *testing.T) {
 		{"add_picture", map[string]any{"upload": strings.Repeat("a", 32), "file": "late.png", "offset": 10, "data": []byte("x"), "done": true}, "upload_lost"},
 		{"read_picture", map[string]any{"file": "Missing.png", "limit": 10}, "not_found"},
 		{"read_picture", map[string]any{"file": "welcome.md", "limit": 10}, "invalid"},
+		{"read_picture", map[string]any{"file": "Kitchen plan.png", "limit": 10, "short_id": "0123abcd"}, "not_found"},
 		{"read_picture", map[string]any{"file": "Kitchen plan.png", "limit": projectsfolder.MaxPictureReadBytes + 1}, "invalid"},
 	} {
 		if answer := call(refusal.kind, refusal.args); answer.OK || answer.Code != refusal.code || answer.Message == "" {

@@ -13,18 +13,6 @@ import (
 
 const secondShortID = "5e6f7a8b"
 
-// publishPictures is publishTestResult for a notebook that pictures were just added to. A job works in its own copy,
-// so the hidden note of a finished upload never gets into its result.
-func publishPictures(t *testing.T, dir, short string, edit func()) {
-	t.Helper()
-	for _, left := range uploadLeftovers(t, filepath.Join(dir, "pages")) {
-		if err := os.Remove(filepath.Join(dir, "pages", left)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	publishTestResult(t, dir, short, edit)
-}
-
 func pictureBytes(t *testing.T, dir, file string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(dir, "pages", file))
@@ -39,7 +27,7 @@ func TestAPictureInAResultIsReviewedKeptAndRestoredLikeAPage(t *testing.T) {
 	ctx := context.Background()
 	mustAddPicture(t, folder, name, uploadOne, "Old.png", pngOf(100, "old"))
 	mustAddPicture(t, folder, name, uploadTwo, "Gone.png", pngOf(100, "gone"))
-	publishPictures(t, dir, testShortID, func() {
+	publishTestResult(t, dir, testShortID, func() {
 		editWelcomeAndAddNew(t, dir)()
 		writeFile(t, filepath.Join(dir, "pages", "Kitchen plan.PNG"), string(pngOf(5000, "new\x00\xff\n")))
 		writeFile(t, filepath.Join(dir, "pages", "Old.png"), string(pngOf(100, "OLD")))
@@ -86,7 +74,7 @@ func TestABadPictureInAResultIsAProblemAndTheGoodOneCanBeKept(t *testing.T) {
 	folder, name, dir := resultFixture(t)
 	ctx := context.Background()
 	mustAddPicture(t, folder, name, uploadOne, "Taken.png", pngOf(100, "a"))
-	publishPictures(t, dir, testShortID, func() {
+	publishTestResult(t, dir, testShortID, func() {
 		pages := filepath.Join(dir, "pages")
 		writeFile(t, filepath.Join(pages, "Good.png"), string(pngOf(100, "good")))
 		writeFile(t, filepath.Join(pages, "Fake.png"), "<svg onload=alert(1)>")
@@ -129,7 +117,7 @@ func TestAKeepNeverOverfillsTheNotebookWithPictures(t *testing.T) {
 	if _, err := folder.SavePage(context.Background(), name, "pages/ideas.md", "# Ideas\n", "", ActorYou, ""); err != nil {
 		t.Fatal(err)
 	}
-	publishPictures(t, dir, testShortID, func() { writeFile(t, filepath.Join(dir, "pages", "One more.png"), string(pngOf(50, "a"))) })
+	publishTestResult(t, dir, testShortID, func() { writeFile(t, filepath.Join(dir, "pages", "One more.png"), string(pngOf(50, "a"))) })
 	if err := folder.KeepResult(context.Background(), name, testShortID, "Draw"); !errors.Is(err, ErrPicturesFull) {
 		t.Fatalf("keep of picture 501: err = %v", err)
 	}
@@ -138,7 +126,7 @@ func TestAKeepNeverOverfillsTheNotebookWithPictures(t *testing.T) {
 	small := openFolder(t, root, Limits{MaxProjects: 10, MaxFiles: 1000, MaxBytes: 1 << 20})
 	other := newNotebookForTest(t, small, "Small", "blank")
 	otherDir := notebookDirFor(root, other)
-	publishPictures(t, otherDir, testShortID, func() {
+	publishTestResult(t, otherDir, testShortID, func() {
 		writeFile(t, filepath.Join(otherDir, "pages", "Big.png"), string(pngOf(1000<<10, "a")))
 	})
 	if err := small.KeepResult(context.Background(), other, testShortID, "Draw"); !errors.Is(err, ErrPicturesNoRoom) {
@@ -151,7 +139,7 @@ func clashingPicture(t *testing.T) (*Folder, string, string) {
 	t.Helper()
 	folder, name, dir := resultFixture(t)
 	mustAddPicture(t, folder, name, uploadOne, "Plan.png", pngOf(100, "before"))
-	publishPictures(t, dir, testShortID, func() {
+	publishTestResult(t, dir, testShortID, func() {
 		writeFile(t, filepath.Join(dir, "pages", "Plan.png"), string(pngOf(100, "factory")))
 	})
 	writeFile(t, filepath.Join(dir, "pages", "Plan.png"), string(pngOf(100, "mine")))
@@ -194,6 +182,146 @@ func TestAClashOverAPictureCanBeSettled(t *testing.T) {
 	}
 }
 
+// smallNotebook is a notebook in a folder whose projects may take 1 MB, with its folder on disk.
+func smallNotebook(t *testing.T) (*Folder, string, string) {
+	t.Helper()
+	root := t.TempDir()
+	folder := openFolder(t, root, Limits{MaxProjects: 10, MaxFiles: 1000, MaxBytes: 1 << 20})
+	name := newNotebookForTest(t, folder, "Small", "blank")
+	return folder, name, notebookDirFor(root, name)
+}
+
+func saveOutsidePictures(t *testing.T, folder *Folder, name, dir string, pictures map[string][]byte) {
+	t.Helper()
+	for file, data := range pictures {
+		writeFile(t, filepath.Join(dir, "pages", file), string(data))
+	}
+	if _, err := folder.SavePage(context.Background(), name, "pages/ideas"+pad3(len(pictures))+".md", "# Ideas\n", "", ActorYou, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKeepBothNeedsRoomForBothPictures(t *testing.T) {
+	ctx := context.Background()
+	folder, name, dir := smallNotebook(t)
+	const size = 500 << 10
+	saveOutsidePictures(t, folder, name, dir, map[string][]byte{"Plan.png": pngOf(size, "before")})
+	publishTestResult(t, dir, testShortID, func() { writeFile(t, filepath.Join(dir, "pages", "Plan.png"), string(pngOf(size, "factory"))) })
+	writeFile(t, filepath.Join(dir, "pages", "Plan.png"), string(pngOf(size, "mine")))
+	if err := folder.ChooseResult(ctx, name, testShortID, ChooseBoth, "Draw", ""); !errors.Is(err, ErrPicturesNoRoom) {
+		t.Fatalf("keep both with room for one: err = %v", err)
+	}
+	if got := listedPictures(t, folder, name); !slices.Equal(got, []string{"Plan.png"}) || !bytes.Equal(pictureBytes(t, dir, "Plan.png"), pngOf(size, "mine")) {
+		t.Fatalf("the refusal left %q", got)
+	}
+	assertCleanTree(t, dir)
+	if err := folder.ChooseResult(ctx, name, testShortID, ChooseFactory, "Draw", ""); err != nil {
+		t.Fatalf("one picture in the place of the other: %v", err)
+	}
+}
+
+func TestKeepBothNeedsAPlaceForTheSecondPicture(t *testing.T) {
+	folder, name, dir := resultFixture(t)
+	pictures := map[string][]byte{}
+	for i := range MaxNotebookPictures {
+		pictures["p"+pad3(i)+".png"] = pngOf(20, pad3(i))
+	}
+	saveOutsidePictures(t, folder, name, dir, pictures)
+	publishTestResult(t, dir, testShortID, func() { writeFile(t, filepath.Join(dir, "pages", "p000.png"), string(pngOf(50, "factory"))) })
+	writeFile(t, filepath.Join(dir, "pages", "p000.png"), string(pngOf(50, "mine")))
+	if err := folder.ChooseResult(context.Background(), name, testShortID, ChooseBoth, "Draw", ""); !errors.Is(err, ErrPicturesFull) {
+		t.Fatalf("keep both in a full notebook: err = %v", err)
+	}
+	assertCleanTree(t, dir)
+}
+
+func TestARestoreNeedsRoomForThePicturesItBringsBack(t *testing.T) {
+	ctx := context.Background()
+	folder, name, dir := smallNotebook(t)
+	big := pngOf(600<<10, "old")
+	saveOutsidePictures(t, folder, name, dir, map[string][]byte{"Big.png": big})
+	publishTestResult(t, dir, testShortID, func() {
+		if err := os.Remove(filepath.Join(dir, "pages", "Big.png")); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err := folder.KeepResult(ctx, name, testShortID, "Tidy"); err != nil {
+		t.Fatal(err)
+	}
+	saveOutsidePictures(t, folder, name, dir, map[string][]byte{"New.png": pngOf(400<<10, "new"), "Tiny.png": pngOf(20, "tiny")})
+	if err := folder.RestoreBeforeResult(ctx, name, testShortID); !errors.Is(err, ErrPicturesNoRoom) {
+		t.Fatalf("restore with no room: err = %v", err)
+	}
+	if got := listedPictures(t, folder, name); !slices.Equal(got, []string{"New.png", "Tiny.png"}) {
+		t.Fatalf("the refusal left %q", got)
+	}
+	assertCleanTree(t, dir)
+	if err := os.Remove(filepath.Join(dir, "pages", "New.png")); err != nil {
+		t.Fatal(err)
+	}
+	if err := folder.RestoreBeforeResult(ctx, name, testShortID); err != nil || !bytes.Equal(pictureBytes(t, dir, "Big.png"), big) {
+		t.Fatalf("restore with room again: %v", err)
+	}
+}
+
+func TestAResultsPicturesAreReadBeforeAndAfterItIsKept(t *testing.T) {
+	ctx := context.Background()
+	folder, name, dir := resultFixture(t)
+	mustAddPicture(t, folder, name, uploadOne, "Old.png", pngOf(100, "old"))
+	mustAddPicture(t, folder, name, uploadTwo, "Gone.png", pngOf(100, "gone"))
+	publishTestResult(t, dir, testShortID, func() {
+		pages := filepath.Join(dir, "pages")
+		writeFile(t, filepath.Join(pages, "New.png"), string(pngOf(3000, "new")))
+		writeFile(t, filepath.Join(pages, "Old.png"), string(pngOf(100, "OLD")))
+		writeFile(t, filepath.Join(pages, "Fake.png"), "<svg onload=alert(1)>")
+		if err := os.Symlink("welcome.md", filepath.Join(pages, "Link.png")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(pages, "Gone.png")); err != nil {
+			t.Fatal(err)
+		}
+	})
+	check := func(when string) {
+		t.Helper()
+		for _, tc := range []struct {
+			file   string
+			before bool
+			want   []byte
+			err    error
+		}{
+			{"New.png", false, pngOf(3000, "new"), nil},
+			{"New.png", true, nil, ErrPictureMissing},
+			{"Old.png", false, pngOf(100, "OLD"), nil},
+			{"Old.png", true, pngOf(100, "old"), nil},
+			{"Gone.png", false, nil, ErrPictureMissing},
+			{"Gone.png", true, pngOf(100, "gone"), nil},
+			{"Fake.png", false, nil, ErrPictureKind},
+			{"Link.png", false, nil, ErrPictureUnsupported},
+			{"welcome.md", false, nil, ErrBadPictureName},
+			{"../notebook.png", false, nil, ErrBadPictureName},
+		} {
+			piece, err := folder.ReadResultPicture(ctx, name, testShortID, tc.file, tc.before, 0, MaxPictureReadBytes)
+			if !errors.Is(err, tc.err) || !bytes.Equal(piece.Data, tc.want) || piece.Size != int64(len(tc.want)) {
+				t.Errorf("%s: %s, before %t: %d bytes, %v", when, tc.file, tc.before, piece.Size, err)
+			}
+		}
+	}
+	check("before the Keep")
+	if piece, err := folder.ReadResultPicture(ctx, name, testShortID, "New.png", false, 2990, 100); err != nil || len(piece.Data) != 10 || piece.Size != 3000 {
+		t.Errorf("last piece: %d bytes of %d, %v", len(piece.Data), piece.Size, err)
+	}
+	if err := folder.KeepSupportedPages(ctx, name, testShortID, "Draw", ""); err != nil {
+		t.Fatal(err)
+	}
+	check("after the Keep")
+	if _, err := folder.ReadResultPicture(ctx, name, secondShortID, "New.png", false, 0, 10); !errors.Is(err, ErrPictureMissing) {
+		t.Errorf("a result that is gone: %v", err)
+	}
+	if _, err := folder.ReadResultPicture(ctx, name, "../HEAD", "New.png", false, 0, 10); !errors.Is(err, ErrBadInput) {
+		t.Errorf("a result that is no job: %v", err)
+	}
+}
+
 func TestTheHelpersOfCombineAndFollowupHoldThePictures(t *testing.T) {
 	folder, name, dir := clashingPicture(t)
 	ctx := context.Background()
@@ -206,7 +334,7 @@ func TestTheHelpersOfCombineAndFollowupHoldThePictures(t *testing.T) {
 			t.Errorf("%s = %d bytes, err = %v", file, len(data), err)
 		}
 	}
-	publishPictures(t, dir, secondShortID, func() {
+	publishTestResult(t, dir, secondShortID, func() {
 		writeFile(t, filepath.Join(dir, "pages", "New.png"), string(pngOf(100, "new")))
 		writeFile(t, filepath.Join(dir, "pages", "Fake.png"), "<html>")
 	})
