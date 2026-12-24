@@ -976,7 +976,7 @@ function App() {
     try {
       const outcome = await runAction({
         inlineFailure: true,
-        label: (answer) => answer.applying ? 'Approved. Applying…' : documents ? 'Approved.' : answer.merged ? `Approved. Pull request #${merging?.pull_request?.number} merged.` : 'Approved. Request marked as done.',
+        label: (answer) => answer.applying ? 'Approval sent' : documents ? 'Approved.' : answer.merged ? `Approved. Pull request #${merging?.pull_request?.number} merged.` : 'Approved. Request marked as done.',
         run: async () => {
           const headers = job ? { 'If-Match': '"' + job.id + '"' } : undefined;
           return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);
