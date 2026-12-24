@@ -2,9 +2,11 @@ package runtime
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -67,12 +69,18 @@ func TestChangeCollectionDoesNotRunGitStateLeftByAgent(t *testing.T) {
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("change collection ran a program named by the agent's Git state")
 	}
+	// The folder the link replaced is gone, so its tracked file is listed as deleted: tracked/keep.txt with no added line.
+	// The link itself is one new file whose content is the link's target. Nothing behind the link is listed.
+	var got []string
 	for _, change := range changes {
-		// The replaced folder shows as deleted tracked files, which is true of the worktree. Content read through the link
-		// would appear as added lines.
-		if (strings.HasPrefix(change.Path, "tracked/") && change.Added > 0) || strings.Contains(change.Path, "secret") {
-			t.Fatalf("change collection reached through the link: %+v", change)
+		got = append(got, fmt.Sprintf("%s +%d -%d", change.Path, change.Added, change.Deleted))
+		if strings.Contains(change.Preview, "SECRET-OUTSIDE") {
+			t.Errorf("change collection read through the link: %+v", change)
 		}
+	}
+	want := []string{".gitattributes +1 -0", "sub/file.txt +1 -0", "tracked +1 -0", "tracked/keep.txt +0 -1"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("collected changes = %q, want %q", got, want)
 	}
 }
 

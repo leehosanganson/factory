@@ -562,6 +562,9 @@ func prepareProviderBranchWithIdentity(ctx context.Context, worktree, jobID, nam
 	} else if strings.TrimSpace(string(reported)) != worktree {
 		return "", errors.New("provider worktree is invalid")
 	}
+	if err := RemoveNestedRepositories(ctx, worktree); err != nil {
+		return "", err
+	}
 	if err := providerGitCommand(ctx, worktree, "switch", "--detach", "HEAD").Run(); err != nil {
 		return "", errors.New("provider worktree could not be detached safely")
 	}

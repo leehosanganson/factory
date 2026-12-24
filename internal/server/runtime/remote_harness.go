@@ -236,6 +236,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// what they created and the evidence matches the commit. A projects-folder
 	// ticket offers the changes a run lists for approval, so a run that saved no
 	// branch lists none; the next run that saves one lists them.
+	if harnessSucceeded {
+		if gitErr := restworker.RemoveNestedRepositories(ctx, ws.WorktreePath); gitErr != nil && err == nil {
+			err = gitErr
+			evidence.Failure = restjobs.FailureWorkspace
+		}
+	}
 	if harnessSucceeded && !(unpublished && claim.FolderProject != nil) {
 		evidence.Changes, evidence.ChangesTruncated = remoteChangesEvidence(ctx, ws.WorktreePath)
 	}
